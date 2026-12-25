@@ -372,6 +372,122 @@ test('a file whose name changed only in its case is one file, which is never rem
   assert.equal(s.read('name'), 'after');
 });
 
+test('two names that JavaScript takes for one and the disk does not are two files', { skip: process.platform !== 'win32' }, async () => {
+  const s = await Desk.start();
+  s.write('\u1e9e.txt', 'before');
+  s.git.names = ['\u1e9e.txt'];
+  await s.capture('m1', 1);
+  rmSync(s.path('\u1e9e.txt'));
+  s.write('\u00df.txt', 'another file');
+  s.git.names = ['\u00df.txt'];
+  await s.seal(2);
+  await s.restore('m1', 'files', 3);
+  assert.deepEqual([s.read('\u1e9e.txt'), s.has('\u00df.txt')], ['before', false]);
+});
+
+test('a protected or ignored file that a turn deleted cannot come back, and the preview says so', async () => {
+  const s = await Desk.start();
+  for (const name of ['file', '.env', 'tracked.pem', 'build/out', 'cache/a']) s.write(name, 'before');
+  s.git.names = ['file', '.env', 'tracked.pem'];
+  s.git.ignored = ['build/', 'cache/'];
+  await s.capture('m1', 1);
+  s.write('file', 'after');
+  for (const name of ['.env', 'tracked.pem', 'build', 'cache/a']) rmSync(s.path(name), { recursive: true });
+  // Git still lists its own file that is gone.
+  s.git.names = ['file', 'tracked.pem'];
+  s.git.ignored = ['cache/'];
+  await s.seal(2);
+  assert.deepEqual((await s.history.previewRestore(s.request('m1', 'files'))).coverage, { saved: 1, skipped: 3, unavailable: false, incomplete: true });
+  const { restored, partial } = await s.restore('m1', 'files', 3);
+  assert.deepEqual([restored, partial], [['file'], true]);
+  s.write('.env', 'made again');
+  s.write('tracked.pem', 'made again');
+  s.write('build/out', 'made again');
+  assert.equal((await s.history.previewRestore(s.request('m1', 'files'))).coverage.incomplete, false, 'what is there again is not missing');
+});
+
+test('a change of case that git lists under both names is one file, which going back never removes', { skip: process.platform !== 'win32' }, async () => {
+  // Git goes on listing the name it tracks, and lists the new one too where its own rule for case is not the disk's.
+  for (const [old, now, both] of [['Índice.md', 'índice.md', true], ['Ícones/a.svg', 'ícones/a.svg', true], ['Plain.md', 'plain.md', true], ['ΟΔΟΣ', 'οδοσ', false]] as const) {
+    for (const text of ['before', 'after']) {
+      const s = await Desk.start();
+      s.write(old, 'before');
+      s.git.names = [old];
+      await s.capture('m1', 1);
+      const [from, to] = [old.split('/')[0] as string, now.split('/')[0] as string];
+      renameSync(s.path(from), s.path(to));
+      s.write(now, text);
+      s.git.names = both ? [old, now] : [now];
+      await s.seal(2);
+      const preview = await s.history.previewRestore(s.request('m1', 'files'));
+      assert.deepEqual([preview.removals, preview.conflicts, preview.files.length], [0, 0, text === 'after' ? 1 : 0], `${old}, ${text}`);
+      const result = await s.restore('m1', 'files', 3);
+      assert.deepEqual([result.partial, s.has(now), s.read(now)], [false, true, 'before'], `${old}, ${text}`);
+      await s.history.acknowledge(result.id);
+      await s.redo(result.id, 4);
+      assert.equal(s.read(now), text, `${old}, ${text}`);
+    }
+  }
+});
+
+test('a folder in the place of a tracked file has a history of its own', async () => {
+  const s = await Desk.start();
+  for (const name of ['config/a.json', 'config/b.json']) s.write(name, 'of the person');
+  s.git.names = ['config', 'config/a.json', 'config/b.json'];
+  await s.capture('m1', 1);
+  s.write('config/a.json', 'of the AI');
+  rmSync(s.path('config/b.json'));
+  s.git.names = ['config', 'config/a.json'];
+  await s.seal(2);
+  const files = async () => (await s.history.previewRestore(s.request('m1', 'files'))).files.map(({ path, action, conflict }) => [path, action, conflict]);
+  assert.deepEqual(await files(), [['config/a.json', 'replace', false], ['config/b.json', 'recreate', false]]);
+  // A point of before says that nobody looks under `config`, and holds the files all the same.
+  const path = join(s.store, 'points', `${s.history.list(CONVERSATION)[0]?.id}.json`);
+  const older = json(path);
+  for (const side of [older.before, older.after]) Object.assign(side, { absent: side.absent.filter((name: string) => name !== 'config'), excluded: ['config'] });
+  writeFileSync(path, JSON.stringify(older));
+  await s.reopen(3);
+  assert.deepEqual(await files(), [['config/a.json', 'replace', false], ['config/b.json', 'recreate', true]], 'whether the turn deleted it is not known');
+  const { restored } = await s.restore('m1', 'files', 4, ['config/b.json']);
+  assert.deepEqual([restored, s.read('config/a.json'), s.read('config/b.json')], [['config/a.json', 'config/b.json'], 'of the person', 'of the person']);
+});
+
+test('a folder whose case is not the one git recorded goes back whole, and nothing private stays beside its files', { skip: process.platform !== 'win32' }, async () => {
+  const s = await Desk.start();
+  for (const name of ['docs/deep/x.txt', 'docs/gone.txt']) s.write(name, 'before');
+  s.git.names = ['Docs/Deep/x.txt', 'Docs/gone.txt', 'Docs/new.txt'];
+  await s.capture('m1', 1);
+  s.write('docs/deep/x.txt', 'after');
+  s.write('docs/new.txt', 'made');
+  rmSync(s.path('docs/gone.txt'));
+  await s.seal(2);
+  const result = await s.restore('m1', 'files', 3);
+  assert.deepEqual([result.failed, result.partial, [...result.restored].sort()], [[], false, ['Docs/Deep/x.txt', 'Docs/gone.txt', 'Docs/new.txt']]);
+  assert.deepEqual([readdirSync(s.path('docs')).sort(), readdirSync(s.path('docs/deep')), s.read('docs/deep/x.txt')], [['deep', 'gone.txt'], ['x.txt'], 'before']);
+  await s.history.acknowledge(result.id);
+  assert.equal((await s.redo(result.id, 4)).partial, false);
+  assert.deepEqual([readdirSync(s.path('docs')).sort(), readdirSync(s.path('docs/deep')), s.read('docs/deep/x.txt')], [['deep', 'new.txt'], ['x.txt'], 'after']);
+});
+
+test('what the person wrote between two turns is a conflict, and stays: the sequence of the second review', async () => {
+  const s = await Desk.start();
+  s.git.names = ['a.txt', 'other'];
+  for (const name of s.git.names) s.write(name, 'before');
+  await s.capture('m1', 1);
+  s.write('a.txt', 'of the AI');
+  await s.seal(2);
+  s.write('a.txt', 'of the person');
+  s.write('mine.txt', 'of the person');
+  s.git.names = ['a.txt', 'mine.txt', 'other'];
+  await s.capture('m2', 3);
+  s.write('other', 'of the AI');
+  await s.seal(4);
+  const { files } = await s.history.previewRestore(s.request('m1', 'files'));
+  assert.deepEqual(files.map(({ path, conflict }) => [path, conflict]), [['a.txt', true], ['mine.txt', true], ['other', false]]);
+  const { restored, kept } = await s.restore('m1', 'files', 5);
+  assert.deepEqual([restored, kept, s.read('a.txt'), s.read('mine.txt')], [['other'], ['a.txt', 'mine.txt'], 'of the person', 'of the person']);
+});
+
 test('the AI\'s own session goes back too only when it made the last answer and the messages go back', async () => {
   for (const [vendor, mode, native, kept] of [['codex', 'conversation', true, true], ['codex', 'both', true, true], ['codex', 'files', true, false], ['claude', 'conversation', true, false], ['codex', 'conversation', false, false]] as const) {
     const s = await Desk.start();

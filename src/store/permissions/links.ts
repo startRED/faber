@@ -1,9 +1,9 @@
 // Where a path really leads, before anything is allowed in it: no network, no stream, no link out of the folder.
-import { MAX_PATH, canonicalize, fullPath, linkStat, linkTarget, reached, type Asked } from './disk.ts';
+import { MAX_PATH, canonicalize, fullPath, linkStat, linkTarget, literally, reached, realOr, type Asked } from './disk.ts';
 import { WINDOWS, isAbsolute, join, parent, parts, relative, samePath, spelled } from './path.ts';
-import { inside, normal, secret } from './places.ts';
+import { absolute, inside, normal, onThisPc, secret, unified } from './places.ts';
 import { storeRoots } from './ports.ts';
-import { bare, sameAscii } from './text.ts';
+import { asciiLower, bare, sameAscii, unspaced } from './text.ts';
 
 /** What a place is a link to, or null: `linkTarget`, or a stand-in for it in a test. */
 export type Probe = (path: string) => Asked<string | null>;
@@ -44,6 +44,59 @@ export function localLinks(path: string, probe: Probe = linkTarget, left: number
   return true;
 }
 
+/** The times one path may lead to a network and back. */
+export const MAX_TRIPS = 8;
+const isVerbatim = (path: string): boolean => path.startsWith('\\\\?\\');
+/** Where on a network a path leads, as text and without asking there: a host an AI chose would be handed this PC's sign-in,
+ * and one that does not answer would hold the main loop. Null when the way stays on this PC, false when nobody can say. */
+export function onNetwork(path: string, probe: Probe = linkTarget): string | null | false {
+  if (!WINDOWS) return null;
+  let at = path;
+  let places = MAX_PLACES;
+  for (let left = MAX_LINKS; left > 0; left--) {
+    const text = unified(at);
+    if (text.startsWith('//')) return text;
+    if (/^[\\/]{2}[?.][\\/]/.test(at) && !absolute(text)) return false;
+    const whole = isVerbatim(at) && !/^.{4}UNC\\/i.test(at) ? at : fullPath(text);
+    if (whole.length > MAX_PATH) return null;
+    const list = parts(whole);
+    let next: string | null = null;
+    for (let count = 2; count <= list.length && next === null; count++) {
+      if (places-- === 0) return false;
+      const here = spelled(list.slice(0, count));
+      const found = probe(here);
+      if (found.ok ? found.value === null : found.why !== 'missing') {
+        // A disk mounted in a folder is on this PC, whatever it is; a link nobody can read may lead anywhere.
+        const own = found.ok ? null : linkStat(here);
+        if (own?.ok && own.value.isSymbolicLink()) return false;
+        continue;
+      }
+      // Below a missing folder there is no link.
+      if (!found.ok) return null;
+      const to = isAbsolute(found.value ?? '') ? (found.value ?? '') : join(parent(here) ?? '', found.value ?? '');
+      const rest = list.slice(count).map((part) => part.text).join('\\');
+      const start = isVerbatim(whole) && !unified(to).startsWith('//') ? literally(fullPath(to)) : to;
+      next = rest === '' ? start : join(start, rest);
+    }
+    if (next === null) return null;
+    at = next;
+  }
+  return false;
+}
+/** The real place of a path an AI wrote, in one spelling, or null when nobody can say. What lies on a network is not asked. */
+export function realPlace(path: string, trips: number = MAX_TRIPS): string | null {
+  const away = onNetwork(path);
+  if (away === false || trips === 0) return null;
+  if (away !== null) {
+    const here = onThisPc(away);
+    return here === away ? away : realPlace(here, trips - 1);
+  }
+  // Without a `\\?\` it may be a share of this PC, which is no reason to ask the network.
+  return unified(realOr(isVerbatim(path) && !/^.{4}UNC\\/i.test(path) ? path : unified(path)));
+}
+/** A name Windows reads as another: `lnk.` may be there beside `lnk`, and a program can open it. */
+export const misread = (name: string): boolean => WINDOWS && name !== '.' && name !== '..' && bare(name) !== name;
+
 interface Reach {
   writing: boolean;
   /** Refuses the folder itself. */
@@ -54,8 +107,12 @@ interface Reach {
 function localTarget(root: string, value: string, { writing, strict, agent }: Reach): string | null {
   if (value === '' || /[\0*?[\]$`~]/.test(value) || !value.isWellFormed()) return null;
   if (WINDOWS && !(localPath(value) && localPath(root) && localLinks(root))) return null;
+  // A CLI may drop the white space around a path, or open a name Windows reads as another: neither is the place judged here.
+  if (agent && unspaced(value) !== value) return null;
+  const named = parts(value);
+  if (named.some((part) => part.kind === 'up' || (part.kind === 'name' && misread(part.text)))) return null;
   const base = canonicalize(root);
-  if (!base.ok || parts(value).some((part) => part.kind === 'up')) return null;
+  if (!base.ok) return null;
   const path = isAbsolute(value) ? value : join(base.value, value);
   if (WINDOWS && !localLinks(path)) return null;
   const closed = (place: string): boolean => {
@@ -65,10 +122,19 @@ function localTarget(root: string, value: string, { writing, strict, agent }: Re
       parts(place).some((part) => sameAscii(bare(part.text), '.git') || sameAscii(bare(part.text), '.mcp.json'))
     );
   };
-  if (writing && closed(path)) return null;
+  if ((writing && closed(path)) || (agent && personal(path, writing))) return null;
   const resolved = throughParents(path);
   if (resolved === null || relative(resolved, base.value) === null || (strict && samePath(resolved, base.value))) return null;
-  return (writing && closed(resolved)) || secret(resolved, !writing) ? null : resolved;
+  return (writing && closed(resolved)) || (agent && personal(resolved, writing)) || secret(resolved, !writing) ? null : resolved;
+}
+const KEYS: readonly string[] = ['.netrc', '_netrc', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'credentials.toml'];
+/** What an isolated session has no business with beyond `secret`: other keys, and all of git's settings, which may hold a
+ * sign-in in their addresses. The checks a person set for this PC are theirs to change. */
+function personal(path: string, writing: boolean): boolean {
+  const names = parts(path).map((part) => asciiLower(bare(part.text)));
+  const name = names.at(-1) ?? '';
+  if (writing) return name === 'verify.local.json' && names.at(-2) === '.faber';
+  return KEYS.includes(name) || (names.includes('.git') && /^(?:config|credentials)/.test(name));
 }
 /** Existing ancestors are resolved too, so a new file under a junction cannot escape the canonical root. */
 export function throughParents(path: string): string | null {

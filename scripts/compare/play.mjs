@@ -8,6 +8,9 @@ import { absent } from './differ.mjs';
 import { calls, Engine, ROOT } from './engine.mjs';
 import { folded, LEFT_OUT, Normal } from './normal.mjs';
 
+/** Brazil's, whatever the PC's: the days money is counted in are cut by it, and Rust's answers are stored. */
+const UTC_OFFSET = -3 * 3600;
+
 const GIT = { GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' };
 
 function git(world, cwd, args) {
@@ -158,6 +161,13 @@ export async function play(test, kind, world, { keep = false } = {}) {
   const site = await served(test.site);
   let engine = new Engine(kind, world, clis, site?.origin);
   let from = 0;
+  // As the screen does with every engine it finds (ui/main.tsx): the billing stays unknown until then. No step, so none moves.
+  const open = async () => {
+    await engine.started();
+    const { error } = await engine.call('set_clock', { utcOffset: UTC_OFFSET });
+    if (error) problems.push(`set_clock answered ${JSON.stringify(error)}`);
+    await engine.idle(quiet);
+  };
   const trace = [];
   const stops = [];
   const end = async () => {
@@ -168,8 +178,7 @@ export async function play(test, kind, world, { keep = false } = {}) {
     said.push(...engine.said);
   };
   try {
-    await engine.started();
-    await engine.idle(quiet);
+    await open();
     for (const step of (typeof test.steps === 'function' ? test.steps(saved) : test.steps).flat()) {
       const label = step.cmd ?? Object.keys(step)[0];
       const t = Date.now();
@@ -223,8 +232,7 @@ export async function play(test, kind, world, { keep = false } = {}) {
         const next = step.engine === 'other' ? (engine.kind === 'rust' ? 'ts' : 'rust') : engine.kind;
         engine = new Engine(test.alone ? kind : next, world, clis, site?.origin);
         from = 0;
-        await engine.started();
-        await engine.idle(quiet);
+        await open();
       } else throw new Error(`unknown step ${JSON.stringify(step)}`);
       if (Date.now() - t > (process.env.FABER_COMPARE_SLOW ?? 1500)) trace.push(`${label} ${Date.now() - t} ms`);
     }

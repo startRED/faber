@@ -16,6 +16,7 @@ import type { Executor } from '../projects/project/git.ts';
 import type { Verifier } from '../projects/verify.ts';
 import type { ModelInfo, SendRequest } from '../shared/engine.ts';
 import type { Area, BackgroundWait, Choice, Conversation, Effort, FollowUpTask, Message, Permission, PermissionMode, Pick as ModelPick, Plan, Project, RunState, RunningList, Summary, ToolUse, Vendor, VendorUsage, Wake, WebSearch, WorkCopy, WrapUp, WaitPr } from '../shared/model.ts';
+import type { RewindSavedConversation } from '../shared/projects.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import type { ModuleName } from './commands.ts';
 import type { CallEvent, CallType, Driver, EngineEvent, EventSink, Given, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, ToolDelivery, Tuning } from './driver.ts';
@@ -102,6 +103,11 @@ export interface Conversations {
   append(id: string, messages: readonly Message[]): void;
   /** On the disk when it settles, or not in the record at all: it throws the save's failure. */
   appendSaved(id: string, messages: readonly Message[]): Promise<void>;
+  /**
+   * Puts back what going back before a message left, or its redo. The AI's own sessions do not go on, except the one `native`
+   * names: the next start cuts it. Only `changes` calls this, with the session retired. False when it is not in memory.
+   */
+  restored(id: string, saved: RewindSavedConversation): boolean;
   /** What was changed so far is on the disk. Throws the save's own failure; the memory keeps the change either way. */
   saved(id: string): Promise<void>;
   create(first: { readonly area: Area; readonly projectId?: string; readonly id?: string } & Partial<Conversation>): Read;
@@ -129,6 +135,8 @@ export interface Turns {
   stands(turn: TurnRef): boolean;
   /** Work under way of any kind: a turn, checks, helpers, a background command, a compaction. */
   busy(conversation: string): boolean;
+  /** Its last reply waits for the person: something of it asks them now, or it ended saying that it needs them. */
+  needsYou(conversation: string): boolean;
   interrupt(conversation: string, byPerson: boolean): void;
   /** Puts the reply's current form on the screen, at once or with the stream's next beat. */
   show(conversation: string, message: string, now?: boolean): void;

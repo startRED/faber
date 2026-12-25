@@ -150,7 +150,7 @@ export const dispatcher = ({ handlers, access, asks, announce, testHooks, firstU
 
     let ok = false;
     try {
-      let answer = await run(spec, command, args, agent, { outside, checkRevoked });
+      let answer = await run(spec, command, args, agent, { outside, agent: caller.kind === 'agent', checkRevoked });
       if (command === 'background_commands' && caller.kind === 'agent') answer = ownFamily(answer as BackgroundList, agent, access);
       const wire = onWire(spec, command, answer);
       ok = true;
@@ -167,7 +167,7 @@ export const dispatcher = ({ handlers, access, asks, announce, testHooks, firstU
 };
 
 /** The background commands of an agent's own family: another family's commands and output stay theirs. */
-const ownFamily = (list: BackgroundList, agent: string | undefined, access: Access): BackgroundList => {
+export const ownFamily = <L extends Pick<BackgroundList, 'items'>>(list: L, agent: string | undefined, access: Pick<Access, 'familyOf'>): L => {
   const owner = agent === undefined ? undefined : access.familyOf(agent);
   return { ...list, items: owner === undefined ? [] : list.items.filter((item) => access.familyOf(item.conversationId) === owner) };
 };

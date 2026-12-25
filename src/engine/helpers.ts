@@ -11,7 +11,6 @@ import { localCall, NO_ANSWER, report } from '../drivers/helper.ts';
 import { field, isRecord } from '../lib/json.ts';
 import { byCodePoint, takeChars, trim } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Vendor } from '../shared/model.ts';
 import { asides } from './aside.ts';
 import { creativeJudges } from './creative_judges.ts';
 import { type Asking, Gone, opening, type Opened } from './helpers/opening.ts';
@@ -21,6 +20,7 @@ import { team } from './helpers/team.ts';
 import { working } from './helpers/working.ts';
 import { unlessMissing } from './not_ported.ts';
 import { reviews } from './review.ts';
+import type { QuotaNews } from './routing/paid.ts';
 import { stages } from './stage.ts';
 
 const BY_PERSON = 'the person stopped this helper; go on without this piece and do not hand it out again unless they ask';
@@ -28,7 +28,19 @@ const CLOSING = 'the calling session is closing or its turn ended';
 /** How long a lead whose turn ended waits before the state of its helpers is looked at again. */
 const LOOK_AGAIN = 300_000;
 
-export const helpers = ((s: Services): Built<'helpers'> => {
+/**
+ * contract-request: `Helpers.released`: the CLI's result of this call is no word of the helper itself: it was a question or
+ * "still working", or the helper ended before it. The step keeps what it says; the call is no longer open.
+ */
+export interface WithReleased {
+  released(conversation: string, call: string): boolean;
+}
+/** contract-request: `Helpers.asking`: a question on the side of this conversation has a process at work in its folder. */
+export interface WithAsking {
+  asking(conversation: string): boolean;
+}
+
+export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking } => {
   const record = records(s);
   const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), closing: false };
   const { runs, starting, ending } = crew;
@@ -51,7 +63,7 @@ export const helpers = ((s: Services): Built<'helpers'> => {
   stages(s);
 
   const running = (conversation: string): readonly string[] => {
-    const under = [...runsIn(crew, conversation).map((run) => run.call), ...[...starting].filter(([, one]) => one.conversation === conversation).map(([call]) => call), ...[...ending].filter(([, one]) => one === conversation).map(([call]) => call)];
+    const under = [...runsIn(crew, conversation).map((run) => run.call), ...[...starting].filter(([, one]) => one.conversation === conversation).map(([call]) => call), ...[...ending].filter(([, one]) => one.conversation === conversation).map(([call]) => call)];
     return [...new Set(under)].map((call) => record.name(conversation, call)).sort(byCodePoint);
   };
   const markSeen = (call: string): void => {
@@ -92,7 +104,7 @@ export const helpers = ((s: Services): Built<'helpers'> => {
     const { vendor, permissions, web, session, hsid, release, prompt } = opened;
     const run: Run = {
       conversation, call, sid: start.sid, hsid, vendor, model: opened.model ?? vendor, permissions, web, session, release,
-      startedAt: s.clock.now(), reviewer: start.reviewer, report: '', newBlock: false, refused: new Set(), waiting: [], told: [], wakes: 0, spent: null, unpriced: false,
+      startedAt: s.clock.now(), reviewer: start.reviewer, report: '', newBlock: false, kept: 0, refused: new Set(), waiting: [], told: [], wakes: 0, spent: null, unpriced: false,
       // Antigravity says no turn start; a note to it is refused at once, never held.
       ready: vendor !== 'codex',
       early: [], questionTimed: false, sent: 0, commands: new Set(), timers: new Set(),
@@ -196,6 +208,12 @@ export const helpers = ((s: Services): Built<'helpers'> => {
     for (const one of starting.values()) if (one.conversation === conversation) one.stop.abort();
     for (const run of runsIn(crew, conversation)) work.stop(run, close, why, 'the calling conversation stopped or ended and the helper did not finish within ten seconds');
   };
+  /** The reply was cut only because its CLI never took a report, which waits to be the next turn: the other helpers go on. */
+  const cutForReport = (conversation: string): boolean => {
+    const c = s.conversations.get(conversation);
+    const reply = c?.messages.find((m) => m.id === s.turns.current(conversation)?.reply);
+    return !crew.closing && !c?.stopped && reply?.status === 'stopped' && reply.error === undefined && (c?.queued?.some((q) => q.id.startsWith('helper-report-')) ?? false);
+  };
   const settle = (conversation: string): void => {
     letGo(conversation, 'the calling turn ended; the actual helper continues', true);
     for (const run of runsIn(crew, conversation)) talk.answer(run, NO_ANSWER, true);
@@ -209,16 +227,16 @@ export const helpers = ((s: Services): Built<'helpers'> => {
     Promise.resolve(s.waits.wait(conversation, { until }, note) as unknown).catch(() => s.log('the wait for a helper was not saved'));
   };
   /** Nobody approved paid use for a helper: it ends as soon as its AI may bill beyond the plan. */
-  const stopPaid = (vendor: Vendor): void => {
+  const stopPaid = ({ vendor, spent = false }: QuotaNews): void => {
     const mine = [...runs.values()].filter((run) => run.vendor === vendor);
     if (mine.length === 0) return;
     const its = s.routing.snap(vendor);
     const paid = its.billing !== 'subscription' && vendor !== 'gemini';
-    if (!paid && !its.overageActive && !(its.paidFallback && exhausted(its, s.clock.now() / 1000))) return;
+    if (!spent && !paid && !its.overageActive && !(its.paidFallback && exhausted(its, s.clock.now() / 1000))) return;
     for (const run of mine) work.end(run, false, 'the other AI would be billed beyond its subscription');
   };
 
-  s.news.on('quota', ({ vendor }) => stopPaid(vendor));
+  s.news.on('quota', stopPaid);
   s.news.on('toolEnded', ({ conversation, call }) => {
     if (record.tool(conversation, call)?.name === 'Helper') record.echoed(conversation, call, runs.has(call) || starting.has(call));
     talk.startTimers(conversation);
@@ -263,25 +281,33 @@ export const helpers = ((s: Services): Built<'helpers'> => {
   return {
     port: {
       running,
-      stop: (conversation, why) => stopAll(conversation, why === undefined, why ?? (crew.closing ? 'the engine is shutting down' : CLOSING)),
+      stop: (conversation, why) => why === undefined && cutForReport(conversation) ? settle(conversation) : stopAll(conversation, why === undefined, why ?? (crew.closing ? 'the engine is shutting down' : CLOSING)),
       settle,
+      released(conversation, call) {
+        if (runs.get(call)?.conversation === conversation || starting.get(call)?.conversation === conversation || ending.get(call)?.conversation === conversation) return true;
+        const tool = record.tool(conversation, call);
+        return tool?.name === 'Helper' && tool.team !== undefined && tool.ok !== undefined;
+      },
       stopLooser(web) {
-        for (const run of [...runs.values()]) {
+        for (const run of runs.values()) {
           // One whose level cannot be read is held to the strictest.
           const now = s.conversations.get(run.conversation) ? s.approvals.mode(run.conversation) : 'plan';
           if (strictness(run.permissions) < strictness(now) || webStrictness(run.web) < webStrictness(web)) work.end(run, false, "the person reduced the helper's permissions or web access");
         }
       },
       start,
+      asking: side.busy,
     },
     handlers,
     calls: { helperCall, reviewCall: review.call },
     tools: { CreativeJudge: creativeJudges(s) },
     async stop() {
       crew.closing = true;
+      // The record is saved in this same tick: a report that waited for its file would miss it.
+      const written = [...ending.values()].map((one) => (one.now(), one.written));
       for (const conversation of new Set([...runs.values(), ...starting.values()].map((one) => one.conversation))) stopAll(conversation, true, 'the engine is shutting down');
       side.close();
-      while (ending.size > 0) await new Promise((done) => setImmediate(done));
+      await Promise.all(written);
     },
   };
 }) satisfies ModuleFactory<'helpers'>;

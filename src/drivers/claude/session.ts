@@ -80,6 +80,7 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[],
     } catch (error) {
       await config.remove();
       late.giveUp();
+      onEvent({ type: 'unsent' });
       return fail(`Claude Code could not start: ${error instanceof Error ? error.message : String(error)}`, true);
     }
     const emit: EventSink = (event) => {

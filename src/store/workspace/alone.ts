@@ -13,9 +13,10 @@ const refused = (e: unknown): boolean => e instanceof NativeError && e.osCode ==
 
 /**
  * `open`, with the record held until `close` or the end of the process. A start writes the record at most once, before it is
- * held here, and no engine replaces it afterwards, so the file held stays the one in the folder.
+ * held here, and no engine replaces it afterwards, so the file held stays the one in the folder. An engine that has the folder is
+ * waited for `withinMs`, or until `quit`.
  */
-export const openAlone = (dataDir: string, destination: string): Promise<{ path: string; held: { close(): void } }> => {
+export const openAlone = async (dataDir: string, destination: string, withinMs = 0, quit?: AbortSignal): Promise<{ path: string; held: { close(): void } }> => {
   const record = join(dataDir, RECORD);
   const alone = async (): Promise<Closable> => {
     const lock = await lockFile(record);
@@ -23,7 +24,7 @@ export const openAlone = (dataDir: string, destination: string): Promise<{ path:
     return lock;
   };
   // An engine that is just closing lets go in a moment.
-  return retryBusy(async () => {
+  const once = () => retryBusy(async () => {
     const { path, held } = await open(dataDir, destination).catch(async (e: unknown) => {
       // Refused because another holds the record, or for a reason of its own?
       if (refused(e)) (await alone()).close();
@@ -37,4 +38,11 @@ export const openAlone = (dataDir: string, destination: string): Promise<{ path:
       throw e;
     }
   }, { when: (e) => isFault(e, 'write') || refused(e) });
+  for (const until = performance.now() + withinMs; ; ) {
+    try {
+      return await once();
+    } catch (e) {
+      if (!isFault(e, 'write') || performance.now() >= until || quit?.aborted) throw e;
+    }
+  }
 };

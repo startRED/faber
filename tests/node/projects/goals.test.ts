@@ -191,3 +191,14 @@ test("only a folder with Faber's engine and shell crates is Faber's own reposito
   write('src-tauri/Cargo.toml', '[package]\nname = "other"\n[dependencies]\nname = "faber"\n');
   assert.equal(await faberRepo(dir), false, 'a name outside the package table does not count');
 });
+
+test("the package faber with the engine's entry is Faber's own repository too", async () => {
+  const dir = temporaryFolder('repo');
+  mkdirSync(join(dir, 'src/host'), { recursive: true });
+  writeFileSync(join(dir, 'package.json'), '{ "name": "faber" }');
+  assert.equal(await faberRepo(dir), false, "the engine's entry is missing");
+  writeFileSync(join(dir, 'src/host/main.ts'), '//');
+  assert.equal(await faberRepo(dir), true);
+  writeFileSync(join(dir, 'package.json'), '{ "name": "other", "dependencies": { "faber": "1" } }');
+  assert.equal(await faberRepo(dir), false);
+});

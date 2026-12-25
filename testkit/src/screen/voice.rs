@@ -79,10 +79,10 @@ fn install_kit(ctx: &Ctx) -> Result {
     // The launcher and the lock are the files the current install writes; a kit installed by an older Faber holds older ones.
     std::fs::write(
         target.join("runtimes/faster-whisper/requirements.txt"),
-        include_str!("../../../engine-projects/src/runtime-locks/faster-whisper-windows.txt"),
+        include_str!("../../../src/projects/runtime-locks/faster-whisper-windows.txt"),
     )
     .map_err(|e| e.to_string())?;
-    std::fs::write(target.join("runtimes/faster-whisper/run.py"), include_str!("../../../engine-projects/src/runtime-launch.py"))
+    std::fs::write(target.join("runtimes/faster-whisper/run.py"), include_str!("../../../src/projects/tools/runtime/audio-launch.py"))
         .map_err(|e| e.to_string())?;
     let pin = std::fs::read_to_string(kit.join("interpreter.json")).map_err(|e| e.to_string())?;
     let pin = pin.trim();

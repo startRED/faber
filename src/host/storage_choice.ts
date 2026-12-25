@@ -5,8 +5,9 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { Buffer } from 'node:buffer';
 import type { Services } from '../contract/ports.ts';
 import { realDisk, replaceFile } from '../lib/files.ts';
-import { validId, newEpoch } from '../lib/ids.ts';
+import { newEpoch } from '../lib/ids.ts';
 import { keyedMutex } from '../lib/mutex.ts';
+import { type Workers, workers } from '../lib/workers.ts';
 import { pathWithin, sameFolder } from '../projects/project/git.ts';
 import { realPath } from '../projects/project/lease.ts';
 import { home } from '../projects/project_settings.ts';
@@ -18,6 +19,7 @@ import { checkedFolder } from '../store/permissions.ts';
 import { protectExternalStorage } from '../store/roots.ts';
 import { CHOICE_FILE, externalRootName, ownsExternalRoot } from '../store/storage.ts';
 import { localFolder } from './folder.ts';
+import { entries, jsonOf } from './storage_choice/saved.ts';
 
 const UNREADABLE = 'reason.storage.unreadable';
 const CHANGE_UNREADABLE = 'error.storage.unreadable';
@@ -122,16 +124,6 @@ export async function validate(folder: string, data: string, roots: readonly str
   return (await writable(root)) ? root : undefined;
 }
 
-const entries = async (folder: string): Promise<string[]> => {
-  if (!(await accepted(folder))) return [];
-  const found = await readdir(folder, { withFileTypes: true }).catch(() => []);
-  return found.filter((entry) => entry.isFile() && entry.name.endsWith('.json')).map((entry) => join(folder, entry.name));
-};
-const jsonOf = async (path: string, limit: number): Promise<unknown> => {
-  if (!(await accepted(path)) || (await stat(path)).size > limit) return undefined;
-  return JSON.parse(await readFile(path, 'utf8')) as unknown;
-};
-
 /** When the choice is unreadable, the places of tools installed elsewhere come back from their location records. */
 async function toolRoots(data: string): Promise<string[]> {
   const found: string[] = [];
@@ -143,20 +135,6 @@ async function toolRoots(data: string): Promise<string[]> {
   }
   return found;
 }
-/** And the places of existing copies, from the paths their conversations saved. */
-async function copyRoots(data: string): Promise<string[]> {
-  const found: string[] = [];
-  for (const path of await entries(join(data, 'conversations'))) {
-    const record = (await jsonOf(path, 512 * 1024 * 1024).catch(() => undefined)) as { id?: unknown; copy?: { path?: unknown } | null } | undefined;
-    const id = record?.id;
-    const copy = record?.copy?.path;
-    if (typeof id !== 'string' || typeof copy !== 'string' || basename(path, '.json') !== id || !validId(id)) continue;
-    const root = dirname(dirname(copy));
-    if (externalRootName(root) && !pathWithin(root, data) && sameFolder(join(root, 'copies', id), copy)) found.push(root);
-  }
-  return found;
-}
-
 const newProfile = async (data: string): Promise<boolean> =>
   readdir(data).then(
     (found) => found.length === 0,
@@ -184,7 +162,7 @@ export interface Choice {
 }
 
 /** `isolated`: a test or a run with a data folder of its own, which never reads or writes a choice beside it. */
-export async function openChoice(data: string, isolated: boolean): Promise<Choice> {
+export async function openChoice(data: string, isolated: boolean, pool: () => Workers = workers): Promise<Choice> {
   const file = join(dirname(data), CHOICE_FILE);
   let saved: StorageChoiceSaved = { folder: null, roots: [] };
   let status: StorageChoice = { folder: data, custom: false, locked: isolated, notice: null, ask: false };
@@ -212,7 +190,10 @@ export async function openChoice(data: string, isolated: boolean): Promise<Choic
       }
     } catch {
       status.notice = UNREADABLE;
-      saved = { folder: null, roots: sortedRoots([...(await copyRoots(data)), ...(await toolRoots(data))]) };
+      // Every saved conversation is read for where its copy is, and one may be huge: off the loop.
+      const own = pool();
+      const copies = await own.run('copyRoots', data).finally(() => own.close());
+      saved = { folder: null, roots: sortedRoots([...copies, ...(await toolRoots(data))]) };
     }
   }
   protect(saved.roots);

@@ -13,10 +13,12 @@ import type { Attachment } from '../shared/store.ts';
 import type { SendRequest } from '../shared/engine.ts';
 import type { Wake } from '../shared/model.ts';
 import { settle } from './conversations/load.ts';
+import { nativePath } from '../projects/project/git.ts';
 import { folderOf } from './library/folder.ts';
 import { copyProjectAttachments } from './move_chat.ts';
 import { researchPhase } from './research.ts';
 import type { RoutingPlus } from './routing.ts';
+import { lessonsOf } from './lessons.ts';
 import { inherit } from './native_fork.ts';
 import { partsOf } from './parts.ts';
 import { sentTexts } from './sent.ts';
@@ -109,13 +111,13 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   }
   if (source.area === 'chat') {
     await s.store.groups.change((all) =>
-      all.map((g) => (g.conversationIds.includes(source.id) ? { ...g, conversationIds: [...g.conversationIds, id] } : g)),
+      all.some((g) => g.conversationIds.includes(source.id)) ? all.map((g) => (g.conversationIds.includes(source.id) ? { ...g, conversationIds: [...g.conversationIds, id] } : g)) : all,
     );
   }
   const from = folderOf(s, { ...source, workingFolder: source.workingFolder }) as string;
   const to = join(s.chatDir, id);
   // A moved project's earlier file cards still belong to its Chat workspace.
-  if (source.workingFolder === undefined && (await isFolder(join(s.chatDir, source.id)))) await copyFolder(join(s.chatDir, source.id), to);
+  if (source.workingFolder === undefined && (await isFolder(join(s.chatDir, source.id)))) await copyFolder(nativePath(join(s.chatDir, source.id)), nativePath(to));
   if (source.area === 'project') {
     const names = messages.flatMap((m) => m.attachments ?? []);
     if (names.length) {
@@ -154,8 +156,10 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   if (wake && !resend) throw new Fail('error.host.notPorted', 'retry of an approved research');
   const sent = await (wake && resend ? resend(request, wake) : s.turns.send(request));
   const answer = source.messages[at + 1];
-  // contract-request: `redone` in the port `routing`, and `retried` in a port of the memory (the lesson of a replaced answer).
+  // contract-request: `redone` in the port `routing`.
   if (picked.role === 'user' && answer?.role === 'assistant') (s.routing as Partial<RoutingPlus>).redone?.(answer, at === 0 && req.text === picked.text, req.choice);
+  // The same request asked again says the answer was not the one to learn from.
+  if (answer?.lesson) void lessonsOf(s).retried(source.id, answer.id).catch(() => s.log('a lesson was not taken back'));
   return sent;
 }
 

@@ -3,17 +3,17 @@
 import { rename } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, normalize } from 'node:path';
 import { retryBusy } from '../../../lib/files.ts';
-import { list } from '../../../shared/codec/codec.ts';
+import { type Codec, list, str } from '../../../shared/codec/codec.ts';
 import { decode, encode } from '../../../shared/codec/json.ts';
 import { storageLeftover, storageMoveJournal } from '../../../shared/codec/projects.ts';
-import type { StorageLeftover, StorageMoveJournal, StorageMoveOutcome } from '../../../shared/projects.ts';
+import type { StorageLeftover, StorageMoveJournal, StorageMoveOutcome, StorageMoving } from '../../../shared/projects.ts';
 import { plainFile } from '../../tool_inventory.ts';
 import { smallFile } from '../kits/files.ts';
 import { external, type Place, recordOf } from '../location.ts';
 import { validId } from '../names.ts';
 import { listed } from '../plain.ts';
 import { writtenLedger, strictText } from '../stock.ts';
-import { exists, makeDirs, type MoveDisk, moveDisk, mustBePlainRoot, removeDurable, removeTree, writeDurable } from './tree.ts';
+import { exists, makeDirs, type MoveDisk, moveDisk, mustBePlainRoot, readTree, removeDurable, removeTree, sameTree, writeDurable } from './tree.ts';
 
 /** Faber's own folder for moves, inside its data folder. */
 export const FOLDER = 'storage-move';
@@ -22,6 +22,10 @@ export const OLD = 'old';
 export const JOURNAL = 'journal.json';
 /** Copies a move could not delete because their drive was away, deleted by a later start that reaches it. */
 export const LEFTOVERS = 'leftovers.json';
+/** The `tools` folders beside which a cut move left half a copy while their drive was away. The first engine never reads it. */
+const HALVES = 'halves.json';
+/** Copies renamed into place with no note saying so, while their drive was away. The first engine never reads it. */
+const UNNOTED = 'unnoted.json';
 /** On the destination, beside its `tools`. */
 export const STAGING = 'move-staging';
 /** The folders of a store that hold tools. */
@@ -64,11 +68,12 @@ async function readJournal(path: string): Promise<StorageMoveJournal | 'damaged'
   }
 }
 const leftoverList = list(storageLeftover);
+const halvesList = list(str);
 /** A list that cannot be read only costs the room its copies take. */
-async function readLeftovers(path: string): Promise<StorageLeftover[]> {
+async function readList<T>(path: string, codec: Codec<T[]>): Promise<T[]> {
   try {
     const bytes = await smallFile(path);
-    return bytes ? decode(leftoverList, strictText(bytes)) : [];
+    return bytes ? decode(codec, strictText(bytes)) : [];
   } catch {
     return [];
   }
@@ -88,6 +93,37 @@ async function settle(place: Place, { id, target, folder }: StorageLeftover, dis
   await deleteCopy(join(target, folder), disk);
   await removeTree(join(dirname(target), STAGING));
   return true;
+}
+/** Deletes, where the drive is back, a copy nobody noted: only once it proves to be the move's own, byte for byte. */
+async function sweepUnnoted(place: Place, disk: MoveDisk): Promise<void> {
+  const path = join(place.data, FOLDER, UNNOTED);
+  const found = await readList(path, leftoverList);
+  const kept: StorageLeftover[] = [];
+  for (const left of found) {
+    const { id, target, folder } = left;
+    if (!itemFolder(id, folder) || !isTools(target)) continue;
+    if (!(await usable(place, target))) {
+      kept.push(left);
+      continue;
+    }
+    const own = unswitched(await recorded(place, id)) && (await unnoted(place, target, left));
+    if (own && !(await deleteCopy(join(target, folder), disk).then(() => true, () => false))) kept.push(left);
+  }
+  if (kept.length === found.length) return;
+  await (kept.length === 0 ? removeDurable(path, disk) : writeDurable(path, encode(leftoverList, kept), disk));
+}
+/** Deletes the half copies whose drive is back. Only with no move cut: a journal reads its own staging copy first. */
+async function sweepHalves(place: Place, disk: MoveDisk): Promise<void> {
+  const path = join(place.data, FOLDER, HALVES);
+  const found = await readList(path, halvesList);
+  const away: string[] = [];
+  for (const target of found) {
+    if (!isTools(target)) continue;
+    const gone = (await usable(place, target)) && (await removeTree(join(dirname(target), STAGING)).then(() => true, () => false));
+    if (!gone) away.push(target);
+  }
+  if (away.length === found.length) return;
+  await (away.length === 0 ? removeDurable(path, disk) : writeDurable(path, encode(halvesList, away), disk));
 }
 /** An original goes back to its place unless something is there. */
 async function putBack(aside: string, original: string, disk: MoveDisk): Promise<void> {
@@ -111,7 +147,7 @@ export async function recover(data: string, disk: MoveDisk = moveDisk): Promise<
   if (await exists(tools)) await mustBePlainRoot(tools);
   if (await exists(join(tools, 'locations'))) await disk.flush(join(tools, 'locations'));
 
-  const found = await readLeftovers(join(own, LEFTOVERS));
+  const found = await readList(join(own, LEFTOVERS), leftoverList);
   const waiting: StorageLeftover[] = [];
   // A copy that cannot go yet only costs room: it never holds back the rest.
   for (const left of found) if (!(await settle(place, left, disk).catch(() => false))) waiting.push(left);
@@ -123,6 +159,8 @@ export async function recover(data: string, disk: MoveDisk = moveDisk): Promise<
   const read = await readJournal(join(own, JOURNAL));
   if (read === undefined) {
     await saveLeftovers();
+    // Only room is at stake: it never stops the start. The staging copies go after what reads them.
+    await sweepUnnoted(place, disk).then(() => sweepHalves(place, disk)).catch(() => {});
     return undefined;
   }
   // Without its journal nothing says which copy was the move's own, but the originals of every attempt still go back.
@@ -154,7 +192,8 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
     refused = true;
   }
   if (refused) await writeDurable(join(place.data, FOLDER, JOURNAL), encode(storageMoveJournal, journal), disk);
-  for (const { id, folder, published: noted, publishing } of items) {
+  for (const item of items) {
+    const { id, folder, published: noted, publishing } = item;
     if (!itemFolder(id, folder)) continue;
     const [copy, original] = [join(target, folder), join(place.root, folder)];
     const published = noted || (reachable && publishing === true);
@@ -167,7 +206,7 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
       // The switch reached the disk and its copy did not: the original goes back and the record goes.
       await putBack(join(place.data, FOLDER, OLD, attempt, folder), original, disk);
       if (await exists(original)) await removeDurable(recordOf(place, id), disk);
-    } else if (unswitched(record) && published) {
+    } else if (unswitched(record) && (published || (reachable && (await unnoted(place, target, item))))) {
       if (!reachable) waiting.push({ id, target, folder });
       else if (await exists(original)) {
         // The original's way back is flushed first: the flush of a rollback may have failed.
@@ -176,5 +215,24 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
       }
     }
   }
-  if (reachable) await removeTree(join(dirname(target), STAGING));
+  if (reachable) return removeTree(join(dirname(target), STAGING));
+  // Nobody can look there now: a later start does, before it takes the staging copies away.
+  const unsure: StorageLeftover[] = [];
+  for (const { id, folder, published, publishing } of items) {
+    if (publishing && !published && itemFolder(id, folder) && unswitched(await recorded(place, id))) unsure.push({ id, target, folder });
+  }
+  if (unsure.length > 0) {
+    const list = join(place.data, FOLDER, UNNOTED);
+    await writeDurable(list, encode(leftoverList, [...(await readList(list, leftoverList)), ...unsure]), disk).catch(() => {});
+  }
+  const path = join(place.data, FOLDER, HALVES);
+  const halves = await readList(path, halvesList);
+  // Only room is at stake: a note that cannot be written never stops the start.
+  if (!halves.includes(target)) await writeDurable(path, encode(halvesList, [...halves, target]), disk).catch(() => {});
+}
+/** Whether a copy nobody noted is the move's own: the first engine renames it into its place and only then says so. Its
+ * staging copy is gone, and it is byte for byte the original, which stays. */
+async function unnoted({ root }: Place, target: string, { id, folder }: Pick<StorageMoving, 'id' | 'folder'>): Promise<boolean> {
+  if (!(await exists(join(target, folder))) || !(await exists(join(root, folder))) || (await exists(join(dirname(target), STAGING, id)))) return false;
+  return Promise.all([readTree(root, join(root, folder), () => {}), readTree(target, join(target, folder), () => {})]).then(([a, b]) => sameTree(a, b), () => false);
 }

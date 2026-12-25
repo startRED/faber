@@ -135,6 +135,7 @@ export const redactSink = (sink: EventSink, token: string): EventSink => {
       case 'commands':
       case 'started':
       case 'turnStarted':
+      case 'unsent':
       case 'ownTurn':
       case 'nativeGoalHoldCleared':
       case 'compactFinished':

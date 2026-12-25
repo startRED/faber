@@ -14,8 +14,9 @@ import { type Runner, SERVER } from './local_models/pc.ts';
 export const MAX_MODELS = 30;
 export const MAX_CONTEXT = 1_048_576;
 const DEFAULT_CONTEXT = 65_536;
-/** What Faber sets by itself, never the person's extra words. The last ones would give the server tools of its own, outside
- * Faber's permissions. */
+/** What Faber sets by itself, never the person's extra words. Then what would give the server tools of its own, outside Faber's
+ * permissions; hand the conversation to another PC, fetch a model from an address or load one this entry does not name; or write
+ * the conversation to a file. */
 const OWN_FLAGS = new Set([
   '--host',
   '--port',
@@ -35,6 +36,23 @@ const OWN_FLAGS = new Set([
   '--ui-mcp-proxy',
   '--webui-mcp-proxy',
   '--allow-unauthenticated-tools',
+  '--rpc',
+  '--hf-repo',
+  '-hf',
+  '-hfr',
+  '--hf-repo-draft',
+  '-hfd',
+  '-hfrd',
+  '--spec-draft-hf',
+  '--model-url',
+  '-mu',
+  '--mmproj-url',
+  '-mmu',
+  '--docker-repo',
+  '-dr',
+  '--models-dir',
+  '--models-preset',
+  '--log-file',
 ]);
 const CACHE_TYPES = new Set(['f32', 'f16', 'bf16', 'q8_0', 'q4_0']);
 
@@ -156,10 +174,10 @@ const without = (names: readonly string[], unwanted: RegExp): Record<string, nul
 
 /** What the server's process gets on top of Faber's environment: its key and the folders of its libraries. `inherited`: the names
  * set there. The engine reads every flag from a `LLAMA_*` name too, so what `OWN_FLAGS` refuses would come in that way: tools of
- * its own, another PC to work on, a file of keys. */
+ * its own, another PC to work on, a file of keys. The person's accounts are nothing to it either. */
 export function environment(runner: Runner, key: string, search: string | undefined, inherited: readonly string[] = []): Changes {
   const folders = [...runner.libraries, ...(search === undefined ? [] : [search])];
-  return { ...without(inherited, /^LLAMA_/i), LLAMA_API_KEY: key, PATH: folders.join(path.delimiter) };
+  return { ...without(inherited, /^(LLAMA|ANTHROPIC|CLAUDE|OPENAI|CODEX|GEMINI|GOOGLE|HF|HUGGING_?FACE)_/i), LLAMA_API_KEY: key, PATH: folders.join(path.delimiter) };
 }
 
 /** Each of these sends the conversation somewhere else, or something of the person's to the server. */
@@ -172,6 +190,8 @@ const ELSEWHERE = [
   'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD',
   'CLAUDE_CODE_USE_GATEWAY',
   'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CODE_OAUTH_REFRESH_TOKEN',
+  'CLAUDE_CODE_SUBAGENT_MODEL_FORCE',
   'ANTHROPIC_CUSTOM_HEADERS',
   'ANTHROPIC_UNIX_SOCKET',
   // The CLI's own reports, with the words of the conversation when the person asked for them.
@@ -182,8 +202,8 @@ const ELSEWHERE = [
   'BETA_TRACING_ENDPOINT',
   'CLAUDE_CODE_PROPAGATE_TRACEPARENT',
 ] as const;
-/** The settings of those reports, a name for each. */
-const REPORTS = /^(CLAUDE_CODE_)?OTEL_/i;
+/** The settings of those reports, and every setting of the maker's own: another account, address or model. A name for each. */
+const PERSONS = /^((CLAUDE_CODE_)?OTEL|ANTHROPIC)_/i;
 
 const clamp = (value: number, least: number, most: number): number => Math.min(Math.max(Math.floor(value), least), most);
 
@@ -209,7 +229,8 @@ export function agentEnvironment(model: LocalModel, port: number, key: string, d
   const near = direct ? `${direct},127.0.0.1` : '127.0.0.1';
   const room = roomOf(model.context);
   return {
-    ...without(inherited, REPORTS),
+    // First: of two spellings of a name the last counts.
+    ...without(inherited, PERSONS),
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
     ANTHROPIC_AUTH_TOKEN: key,
     // Unset, a key the CLI saved for a paid account would travel beside the token.
@@ -236,6 +257,9 @@ export function agentEnvironment(model: LocalModel, port: number, key: string, d
     ANTHROPIC_DEFAULT_HAIKU_MODEL: model.id,
     ANTHROPIC_DEFAULT_SONNET_MODEL: model.id,
     ANTHROPIC_DEFAULT_OPUS_MODEL: model.id,
+    ANTHROPIC_DEFAULT_FABLE_MODEL: model.id,
+    ANTHROPIC_SMALL_FAST_MODEL: model.id,
+    CLAUDE_CODE_SUBAGENT_MODEL: model.id,
   };
 }
 

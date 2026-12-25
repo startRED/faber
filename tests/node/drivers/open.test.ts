@@ -107,6 +107,16 @@ test('what Antigravity cannot do is refused before anything starts', async (t) =
   assert.equal(launcher.starts.length + waiting.launcher.starts.length, 1, 'only the folder the person trusts started');
 });
 
+test('the record of an Antigravity start has the words that go ahead of its first request', async (t) => {
+  const { driver } = antigravity(t, {});
+  const given = async (more: Partial<Launch>) => (await driver.given?.(launchOf({ groupInstructions: 'GROUP WORDS', progress: true, ...more }))) ?? [];
+  const [part, ...others] = await given({});
+  assert.deepEqual([part?.kind, others], ['instructions', []]);
+  for (const words of ['GROUP WORDS', 'registered under mcp_faber_']) assert.ok(part?.text?.includes(words), words);
+  assert.ok(!/User request:$/.test(part?.text ?? ''));
+  assert.match((await given({ resume: 's' }))[0]?.text ?? '', /^Faber's tools are now registered under mcp_faber_;/);
+});
+
 test('an Antigravity that is not installed says so in the reply', async (t) => {
   const { heard } = antigravity(t, {}, {}, { launcher: launcherOf(() => new FakeProcess(), []) });
   await heard.until('writerExit');
@@ -180,4 +190,29 @@ test('a CLI whose parts are not here yet opens nothing and says why', () => {
   for (const vendor of ['codex', 'gemini'] as const) {
     assert.throws(() => all[vendor].open({ launch: launchOf(), sink: () => {} }), { key: 'error.host.notPorted' });
   }
+});
+
+test('Claude Code takes a plugin folder only when its own help says so, and nothing is known before it was read', async () => {
+  let help = '';
+  let broken = false;
+  const parts = { ...claudeParts(new FakeProcess()), pluginsOff: () => broken, programs: { run: async () => ({ code: 0, stdout: new TextEncoder().encode(help), stderr: new Uint8Array(), cut: false }) } };
+  const driver = claudeDriver('claude', parts);
+  assert.equal(driver.takesPlugins(), undefined);
+  await driver.probe();
+  assert.equal(driver.takesPlugins(), undefined, 'a help that names nothing is no answer');
+  help = 'Options:\n  --autocompact <auto|tokens>            Compact at that size\n';
+  await driver.probe();
+  assert.equal(driver.takesPlugins(), false);
+  help += '  --plugin-dir <path>                    Load a plugin from a folder\n';
+  await driver.probe();
+  assert.equal(driver.takesPlugins(), true);
+  const passed = async (): Promise<number> => {
+    driver.open({ launch: launchOf({ tools: { ...NOTHING, guide: { kind: 'plugin', dir: 'C:/guide' } } }), sink: () => {} });
+    await settle();
+    return parts.launcher.starts.at(-1)?.args.filter((arg) => arg === '--plugin-dir').length ?? 0;
+  };
+  assert.equal(await passed(), 1);
+  broken = true;
+  assert.equal(await passed(), 0, 'a version that did not load the guide gets none');
+  assert.equal(driver.takesPlugins(), true, 'its help still says so');
 });

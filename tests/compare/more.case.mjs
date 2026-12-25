@@ -28,15 +28,16 @@ const SERVER = "require('node:http').createServer((_, answer) => answer.end('ok'
 export default [
   {
     name: 'moves-and-waits', clis: both, seed: known,
-    steps: [...paid, any, { cmd: 'move_to_project', args: { id: 'cut', projectId: 'shop' } }, { idle: true }, { cmd: 'open', args: { id: 'cut' } }, { cmd: 'move_to_project', args: { id: 'first', projectId: 'shop' }, ...bad },
+    // The cut reply goes on by itself first: a conversation at work is not moved.
+    steps: [...paid, any, { idle: true }, { cmd: 'move_to_project', args: { id: 'cut', projectId: 'shop' } }, { idle: true }, { cmd: 'open', args: { id: 'cut' } }, { cmd: 'move_to_project', args: { id: 'first', projectId: 'shop' }, ...bad },
       { cmd: 'continue_project_summary', args: { sourceId: 'work', sourceMessage: 'w2', projectId: 'shop', summary: 'The price was wrong and is now right.', choice: { vendor: 'claude' } }, ...either }, { idle: true },
       { cmd: 'pick_up', args: { projectId: 'shop', session: { vendor: 'claude', id: 'c5b9834c-dfc7-4086-beed-2212be93b723', title: 'From a terminal', updatedAt: 1700000000000 } }, ...either }, { idle: true },
       work('follow_up', { file: 'src/price.js', dismiss: true }, either), work('wake_wait', { since: 1, until: 2 }, either), work('approve_credits', { turnId: 'w2', vendor: 'claude' }, either), work('parked_seen', { turnId: 'w2' }, either),
       { cmd: 'archive', by: 'work', args: { id: 'child', on: true }, ...either }, { cmd: 'pin', by: 'work', args: { id: 'child', on: true }, ...either }, { cmd: 'message_conversation', by: 'work', args: { id: 'child', message: 'Look again.' }, ...either }, { idle: true }, { cmd: 'open', args: { id: 'child' } }, { cmd: 'state' }],
   },
   {
-    name: 'app-command', seed: { ...known, files: { ...known.files, 'site/serve.cjs': SERVER, 'site/package.json': '{"name":"bakery","scripts":{"dev":"node serve.cjs"}}\n' } },
-    steps: [work('run_app_status'), work('run_app_start', {}, { save: { seen: 'seen' } }), work('run_app_confirm', { seen: 'something else' }, either), work('run_app_confirm', { seen: '$seen' }, either), work('run_app_status', {}, { until: (view) => view.phase !== 'starting' }), work('run_app_output', {}, either), work('run_app_stop', {}, either), work('run_app_status'), { cmd: 'project_proof', args: { projectId: 'bakery' } }],
+    name: 'app-command', seed: { ...calm, files: { ...calm.files, 'site/serve.cjs': SERVER, 'site/package.json': '{"name":"bakery","scripts":{"dev":"node serve.cjs"}}\n' } },
+    steps: [work('run_app_status'), work('run_app_start', {}, { save: { seen: 'seen' } }), work('run_app_confirm', { seen: 'something else' }, either), work('run_app_confirm', { seen: '$seen' }, either), work('run_app_status', {}, { until: (view) => view.phase !== 'starting' }), work('run_app_output', {}, either), work('run_app_stop', {}, either), work('run_app_status', {}, { until: (view) => view.phase !== 'stopping' }), { cmd: 'project_proof', args: { projectId: 'bakery' } }],
   },
   {
     name: 'terminal', seed: known,

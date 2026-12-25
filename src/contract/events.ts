@@ -53,6 +53,8 @@ export interface EngineStart {
   commit: string;
   /** The installed Faber's data folder (`Services.installedDataDir`: read only), or null for a run that must not look at it. */
   installedDataDir: string | null;
+  /** The languages the person asked the system for, first choice first; only the main process can ask for the whole list. */
+  languages?: readonly string[];
   /** The process that owns Faber's windows, which no AI may operate. */
   windowsPid: number;
 }

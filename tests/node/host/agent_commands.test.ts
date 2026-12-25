@@ -210,6 +210,28 @@ test('in Full access it acts on its own family; what is another\'s, or nobody\'s
   assert.deepEqual([await reads(child), await reads(other), await reads('gone')], [['b1'], ['b2'], []]);
 });
 
+test('the AI of a private chat asks also in Full access, as it is in no family', async () => {
+  const o = await office('dontAsk');
+  const id = await o.at('dontAsk', { temporary: true });
+  assert.ok(asked(await o.tool(id, 'show_panel', { panel: 'look' })));
+  assert.ok(asked(await o.tool(id, 'save_settings', { patch: { language: 'en' } })));
+  assert.deepEqual(o.shown, []);
+});
+
+test('an AI that leaves its token out may do nothing it may not do with it', async () => {
+  const o = await office('dontAsk');
+  const id = await o.at('dontAsk');
+  const as = (kind: 'agent' | 'person', command: string, on: boolean): Promise<unknown> => keyOf(o.run({ kind }, command, { id, on }));
+  await as('person', 'pin', true);
+  assert.deepEqual(await as('agent', 'pin', false), { key: 'error.session.refused', detail: 'only the person unpins a conversation' });
+  await as('person', 'pin', false);
+  assert.equal(await as('agent', 'archive', true), 'error.session.agentOnly');
+  o.s.turns.interrupt(id, true);
+  await as('person', 'archive', true);
+  assert.equal(((await as('agent', 'archive', false)) as { key: string }).key, 'error.session.refused');
+  assert.ok(o.s.conversations.get(id)?.archivedAt);
+});
+
 test('an agent never drives a conversation of its family with more access, also one that was not in memory', async () => {
   const o = await office('ask');
   const lead = await o.at('ask', { access: { level: 'dontAsk', epoch: 'e', revision: 'r' } });

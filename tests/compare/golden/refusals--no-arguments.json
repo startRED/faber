@@ -227,7 +227,7 @@
 {"command":"visual_close","error":"error.host.badArgs"}
 ],
 "says":{
-"everywhere":[{"kind":"list"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
 },
 "calls":[
 

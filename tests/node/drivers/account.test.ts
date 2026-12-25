@@ -135,7 +135,7 @@ test('the control session sends two requests and no message, and ends', async ()
   assert.equal(events.filter((e) => e.type === 'quota').length, 2);
   assert.deepEqual(process.wrote.map((m) => (m as { type: string }).type), ['control_request', 'control_request']);
   assert.equal(process.killed(), true);
-  assert.deepEqual(started[0]?.slice(0, 2), ['cli.js', '-p']);
+  assert.equal(started[0]?.[0], '-p', 'what goes before its arguments is the launcher’s to add');
 });
 
 test('a control session that begins to answer, ends, is late or prints without end is no reading', async () => {

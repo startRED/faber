@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Lesson, LessonState } from '../../../src/shared/store.ts';
 import { CAP, REMEMBERED, SKILL_NOTE } from '../../../src/store/lessons.ts';
+import { branch } from '../../../src/engine/branch.ts';
+import { Fail } from '../../../src/shared/failure.ts';
 import { PROJECT, type Ran, type World, memoryWorld, tool } from './memory/world.ts';
 
 const PASSED: Ran = [['npm test', true]];
@@ -305,6 +307,27 @@ test("no question goes out for work that did not end well, or is not the person'
   w.now.off.clear();
   await work(w, 'Fix');
   assert.equal(w.asked.length, 1);
+});
+
+test('trying an answer again from the screen takes its lesson back once the new request was sent, and "Branch from here" does not', async () => {
+  const w = await memoryWorld();
+  w.answer(CHECKED);
+  const id = await work(w, 'Fix the parser');
+  let refused = true;
+  Object.assign(w.services, {
+    copies: { branched: async (_source: string, _branch: unknown, create: (copy: null) => Promise<void>) => create(null) },
+    turns: Object.assign({ ...w.services.turns }, { send: async ({ conversationId }: { conversationId: string }) => (refused ? Promise.reject(new Fail('error.quotaOut')) : conversationId) }),
+  });
+  const again = { conversationId: id, messageId: 'asked', text: 'Fix the parser', choice: { vendor: 'claude' } } as const;
+  await branch(w.services, { ...again, messageId: 'answer' }, true);
+  await assert.rejects(branch(w.services, again, false), { key: 'error.quotaOut' });
+  await w.lessons.settled();
+  assert.notEqual(noteOf(w, id).state, 'undone');
+  refused = false;
+  await branch(w.services, again, false);
+  for (let i = 0; i < 400 && noteOf(w, id).state !== 'undone'; i += 1) await new Promise((done) => setTimeout(done, 5));
+  assert.equal(noteOf(w, id).state, 'undone');
+  assert.equal(await w.carried(), '');
 });
 
 test('asking the same thing again takes back what Faber kept by itself, and not what the person kept', async () => {

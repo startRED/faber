@@ -1,9 +1,14 @@
 // What all clients of the channel share, so that no number of connections takes more of the engine than one.
 
-/** Commands under way for all clients, those included whose client left: nothing here can end one. */
-export const MAX_UNDER_WAY = 32;
-/** And for one caller, over all its connections: the person, one conversation's AI, or the programs of an AI with no name. */
+/** The caller whose places no AI can take. */
+export const PERSON = 'person';
+/**
+ * Commands under way for one caller, over all its connections, those included whose client left: nothing here can end one. A
+ * caller is the person, one conversation's AI, or the programs of an AI with no name.
+ */
 export const MAX_OF_CALLER = 8;
+/** And for all AIs together. The person's come on top, so `faber stop` never waits for an AI. */
+export const MAX_OF_AIS = 24;
 /** Characters of events kept for all slow readers together, and what each may keep whatever the others hold. */
 const EVENT_CHARS_KEPT = 16 * 1024 * 1024;
 const EVENT_CHARS_EACH = 1024 * 1024;
@@ -13,14 +18,17 @@ export type Leaving = Set<() => void>;
 /** Gives a place back. Saying it twice changes nothing. */
 export type GiveBack = () => void;
 
-/** Places for `all`, and for `each` name, given in the order they are asked for; a name that is full lets the others pass. */
-export const placesFor = (all: number, each: number) => {
+/**
+ * Places for `each` name, and for `others`: every name but the person's together. They are given in the order they are asked
+ * for; a name that is full lets the others pass.
+ */
+export const placesFor = (each: number, others = each) => {
   const asking = new Set<{ readonly name: string; readonly start: () => void }>();
   const taken = new Map<string, number>();
-  let total = 0;
-  const fits = (name: string): boolean => total < all && (taken.get(name) ?? 0) < each;
+  let ofOthers = 0;
+  const fits = (name: string): boolean => (taken.get(name) ?? 0) < each && (name === PERSON || ofOthers < others);
   const add = (name: string, by: 1 | -1): void => {
-    total += by;
+    if (name !== PERSON) ofOthers += by;
     const now = (taken.get(name) ?? 0) + by;
     if (now > 0) taken.set(name, now);
     else taken.delete(name);
@@ -68,7 +76,7 @@ export const roomFor = (): Room => {
   let last = Promise.resolve();
   return {
     round: () => (last = last.then(() => new Promise((next) => void setImmediate(next)))),
-    commands: placesFor(MAX_UNDER_WAY, MAX_OF_CALLER),
+    commands: placesFor(MAX_OF_CALLER, MAX_OF_AIS),
     mayKeep: (mine) => mine < EVENT_CHARS_EACH || events < EVENT_CHARS_KEPT,
     kept: (chars) => void (events += chars),
   };

@@ -36,7 +36,7 @@
 ],
 "says":{
 "copied":[{"kind":"message","message":{"acts":[{"actor":{"who":"faber"},"kind":"commit","what":"act.commit.saved"}],"at":1700000101000,"files":[{"path":"src/price.js","size":41}],"id":"w2","model":"claude-haiku-5-5","replyChecks":[["node --test",false]],"role":"assistant","status":"done","text":"Fixed the price.","took":"<took>","tools":[{"id":"t1","input":{"command":"node --test"},"name":"Bash","ok":false,"output":"not ok 1 - two loaves"},{"id":"t2","input":{"file_path":"src/price.js","new_string":"* 4","old_string":"* 3"},"name":"Edit","ok":true},{"id":"t3","input":{"file_path":"README.md"},"name":"Read","ok":true,"output":"# Bakery"}],"vendor":"claude","wrapUp":{"done":true,"recap":"The price is right."}},"states":["done"]}],
-"everywhere":[{"kind":"list"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
 },
 "calls":[
 

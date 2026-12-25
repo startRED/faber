@@ -208,25 +208,46 @@ export function undoStart(goal: Goal, before: Goal): void {
   else delete goal.crashes;
 }
 
-/**
- * Whether `folder` is Faber's own repository: its engine and shell crates are named `faber-engine` and `faber`. Two small files
- * read, nothing run. A copy of the repository passes too, which is the point; a folder that only imitates the names gets a crash
- * file of Faber's read for it, scrubbed, and only because the person added the goal.
- */
-export async function faberRepo(folder: string): Promise<boolean> {
+/** The start of a text file, at most `limit` bytes of it; nothing for one that cannot be read. */
+async function head(file: string, limit: number): Promise<string | null> {
+  const held = await open(file, 'r').catch(() => null);
+  if (!held) return null;
+  try {
+    const { buffer, bytesRead } = await held.read(Buffer.alloc(limit), 0, limit, 0);
+    return buffer.toString('utf8', 0, bytesRead);
+  } catch {
+    return null;
+  } finally {
+    await held.close();
+  }
+}
+
+/** The package `faber` with the engine's entry beside it: the repository since the move to TypeScript. */
+async function typescriptLayout(folder: string): Promise<boolean> {
+  const manifest = await head(join(folder, 'package.json'), 65_536);
+  if (manifest === null || (await head(join(folder, 'src/host/main.ts'), 1)) === null) return false;
+  try {
+    return field(parseJson(manifest), 'name') === 'faber';
+  } catch {
+    return false;
+  }
+}
+
+/** The crates `faber-engine` and `faber`: the repository before the move, which older checkouts still are. */
+async function crateLayout(folder: string): Promise<boolean> {
   const named = async (file: string, name: string): Promise<boolean> => {
-    const held = await open(join(folder, file), 'r').catch(() => null);
-    if (!held) return false;
-    try {
-      const { buffer, bytesRead } = await held.read(Buffer.alloc(8192), 0, 8192, 0);
-      const all = lines(buffer.toString('utf8', 0, bytesRead));
-      const end = all.findIndex((l) => l.startsWith('[dependencies]'));
-      return (end < 0 ? all : all.slice(0, end)).some((l) => trim(l).replaceAll(' ', '') === `name="${name}"`);
-    } catch {
-      return false;
-    } finally {
-      await held.close();
-    }
+    const all = lines((await head(join(folder, file), 8192)) ?? '');
+    const end = all.findIndex((l) => l.startsWith('[dependencies]'));
+    return (end < 0 ? all : all.slice(0, end)).some((l) => trim(l).replaceAll(' ', '') === `name="${name}"`);
   };
   return (await named('engine/Cargo.toml', 'faber-engine')) && named('src-tauri/Cargo.toml', 'faber');
+}
+
+/**
+ * Whether `folder` is Faber's own repository, in either of its layouts. A few small files read, nothing run. A copy of the
+ * repository passes too, which is the point; a folder that only imitates the names gets a crash file of Faber's read for it,
+ * scrubbed, and only because the person added the goal.
+ */
+export async function faberRepo(folder: string): Promise<boolean> {
+  return (await typescriptLayout(folder)) || crateLayout(folder);
 }

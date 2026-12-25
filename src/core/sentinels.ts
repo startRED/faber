@@ -38,13 +38,13 @@ export interface Seen {
   vendor: Vendor;
   version: string;
   /** Faber passed its guide as a plugin: the plugin and skill names the tool listed. */
-  guide?: string[];
+  guide?: readonly string[];
   /** Faber passed its own tool server: that server's status as listed, null when it is not listed at all. */
   tools?: string | null;
   /** Faber gave the catalog's skills folder and the tool answered. */
   skills?: { ok: true } | { ok: false; said: string };
   /** The ids of Auto's table the tool listed among its models at start. */
-  models?: string[];
+  models?: readonly string[];
 }
 
 export const newSeen = (vendor: Vendor, version: string): Seen => ({ vendor, version: cleanVersion(version) });

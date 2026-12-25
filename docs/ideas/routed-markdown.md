@@ -52,9 +52,9 @@ Checked on `origin/dev` at `3226530e2` (2026-12-01).
   `scripts/docs.mjs` fails when a page is missing from the list, passes 240 lines or 20,000 bytes, or links nowhere
   (rules 2 and 6). `AGENTS.md` makes the product map and design page follow in the same commit (rule 5).
 - **Project notes** have an index and topic files, a fixed path line in the start card (rule 8) and a stale mark for
-  cited files that disappeared (half of rule 3): `engine-projects/src/knowledge-skills/project-notes/SKILL.md`.
-- **Guides for a kind of work** exist as skills: `engine-projects/src/frontend-skills/` (frontend-craft, frontend-proof,
-  media-craft, media-proof, workflow-proof), `engine-projects/src/game-skills/roblox-game-dev/`, and the catalog.
+  cited files that disappeared (half of rule 3): `src/projects/guide/skills/project-notes/SKILL.md`.
+- **Guides for a kind of work** exist as skills: `src/projects/guide/skills/` (frontend-craft, frontend-proof,
+  media-craft, media-proof, workflow-proof), `src/projects/guide/skills/roblox-game-dev/`, and the catalog.
 - **The router** shipped with task 450 (R601, checked at `44f398895`): the AI picks a catalog guide from one frozen index
   and Faber loads only what is pinned or named, with no keyword matching (`engine-projects/src/tools/kits/`,
   [catalog](../design/catalog.md)). A project's own guides in `.agents/skills/` reach the three tools the same way,

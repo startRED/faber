@@ -80,7 +80,8 @@ test('a thousand files are read once, saved in one write, and only what changed 
   await measured('seal_eight_changed_durable', reused ? 1000 : 2000, () => desk.seal(4));
   assert.deepEqual(seen(), eight);
 
-  const result = await measured('restore_eight_durable', 1000, () => desk.restore('question', 'files', 5));
+  // They changed between the two turns, so going back over them has to be asked for.
+  const result = await measured('restore_eight_durable', 1000, () => desk.restore('question', 'files', 5, names.slice(0, 8)));
   assert.deepEqual([result.restored.length, result.partial, result.failed.length], [8, false, 0]);
   assert.deepEqual([history.work.objectsWritten, history.work.objectFlushes], [0, 0], 'what a restore replaces is saved already');
   await history.acknowledge(result.id);

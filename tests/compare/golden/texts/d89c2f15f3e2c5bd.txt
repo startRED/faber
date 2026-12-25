@@ -1,0 +1,60 @@
+{
+  "id": "first",
+  "title": "Why the sky is blue",
+  "area": "chat",
+  "createdAt": 1700000000000,
+  "updatedAt": 1700000005000,
+  "fromTheFuture": [
+    1,
+    2
+  ],
+  "sessions": {
+    "claude": "<id 2>"
+  },
+  "messages": [
+    {
+      "id": "q1",
+      "role": "user",
+      "text": "Why is the sky blue? <b>Really</b>",
+      "at": 1700000000000
+    },
+    {
+      "id": "a1",
+      "role": "assistant",
+      "text": "Because of **Rayleigh** scattering.\n\n```js\nconst blue = 1;\n```",
+      "at": 1700000001000,
+      "vendor": "claude",
+      "model": "claude-haiku-5-5",
+      "status": "done",
+      "took": 1200,
+      "costUsd": 0.01,
+      "inputTokens": 10,
+      "outputTokens": 20,
+      "unknownPart": "kept"
+    },
+    {
+      "id": "q2",
+      "role": "user",
+      "text": "And at sunset?",
+      "at": 1700000003000,
+      "attachments": [
+        "sunset.png"
+      ]
+    },
+    {
+      "id": "a2",
+      "role": "assistant",
+      "text": "The light crosses more air.",
+      "at": 1700000004000,
+      "vendor": "claude",
+      "model": "claude-haiku-5-5",
+      "status": "done",
+      "took": 1200,
+      "thinking": "Longer path.",
+      "wrapUp": {
+        "recap": "The sky was explained.",
+        "done": true
+      }
+    }
+  ]
+}

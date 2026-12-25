@@ -11,6 +11,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Conversation, Project } from '../shared/model.ts';
 import { mediaOf } from './media.ts';
 import { remember, rules } from './projects/recents.ts';
+import type { WithDraft } from './sessions/warm.ts';
 import { checkedFolder, forbiddenFolder, workingRoot } from '../store/permissions.ts';
 import { insideFolder } from '../store/workspace.ts';
 
@@ -84,6 +85,7 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
   const folder = path === null ? undefined : await chosenFolder(path);
   // The disk took a while: a message may have been sent since.
   await locked();
+  if (id === null) (s.sessions as Partial<WithDraft>).dropDraft?.();
   const chat = id ?? s.conversations.create({ area: 'chat' }).id;
   s.sessions.retire(chat, true);
   s.projects.workIn(chat, folder ?? null);
@@ -95,9 +97,18 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
   return { ...shown, messages: [] };
 }
 
+/** The window answers these itself (src/desktop/main.ts): one that comes here was sent where there is none. */
+const noWindow = (): never => {
+  throw new Fail('error.host.noWindow');
+};
+
 export const shell: LeafFactory<'shell'> = (s) => ({
   handlers: {
     ...mediaOf(s).handlers,
+    screen_ready: noWindow,
+    visual_open: noWindow,
+    visual_page: noWindow,
+    visual_close: noWindow,
     async open_folders({ paths }) {
       const opened: Project[] = [];
       let why: unknown = new Fail('error.environment.folders');
@@ -172,7 +183,12 @@ export const shell: LeafFactory<'shell'> = (s) => ({
       if (!/^https?:\/\//.test(url)) throw new Fail('error.link.web');
       await s.shell('openLink', { url });
     },
-    update_status: () => s.shell('updateStatus', null),
+    // With no window Faber never updates itself, so there is nothing to report.
+    update_status: () =>
+      s.shell('updateStatus', null).catch((e: unknown) => {
+        if (e instanceof Fail && e.key === 'error.host.noWindow') return { phase: 'none' as const };
+        throw e;
+      }),
     update_check: () => s.shell('updateCheck', null),
     update_restart: () => s.shell('updateRestart', null),
     draft_dirty: ({ dirty }) => s.shell('draftDirty', { dirty }),

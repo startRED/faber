@@ -36,3 +36,10 @@ test('a cut-off turn asks the new vendor to continue', () => {
   assert.ok(done.endsWith('any action):\n- none\n\nContinue from there.'));
   assert.ok(handover.withFull('H', 'go', { text: '', tools: [['Read', 'ok']] }).includes('any action):\n- Read: ok\n'));
 });
+
+test('a request that was stopped says so wherever the record is read, and an answer that was cut says that it was', () => {
+  const stopped = handover.transcript([message('user', 'delete it'), message('assistant', '', { status: 'stopped' })]);
+  assert.equal(stopped, `User: delete it\n\nAssistant: ${handover.STOPPED_REQUEST}`);
+  assert.match(handover.transcript([message('assistant', 'half', { status: 'stopped' })]), /^Assistant: half\n\[.*stopped.*\]$/);
+  assert.equal(handover.transcript([message('assistant', 'all', { status: 'done' })]), 'Assistant: all');
+});

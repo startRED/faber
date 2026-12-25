@@ -33,7 +33,7 @@
 {"command":"state","ok":{"background":{"items":[],"revision":"<revision>"},"conversations":[],"groups":[],"look":{"$value":"f45847cb0559ca6b"},"models":[],"profiles":{"$value":"0a87e11293fe9e36"},"projects":[{"goals":{"auto":false,"capSeen":true,"day":{"fixed":0,"n":0,"passed":0,"reviewed":0,"started":0,"usd":0},"items":[]},"id":"bakery","limits":{"maxConcurrent":2,"maxPendingReviews":4,"proposeBeforeStart":true,"requirePublishApproval":true},"name":"Bakery","path":"<world>\\site","proof":{"commands":["node --test test"],"declared":["npm test"],"setup":[]},"repository":true,"separateCopies":false,"state":"present"}],"quotas":[],"running":{"items":[],"revision":"<revision>"},"settings":{"autostart":false,"extensionDevMode":false,"extensionReload":true,"keepAwake":true,"notificationSound":true,"notifications":true,"permissions":"dontAsk","profile":"chat","programsOutOfReach":["1password.exe","bitwarden.exe","keepass.exe","keepassxc.exe","lastpass.exe","nordpass.exe","proton pass.exe","enpass.exe","roboform.exe","keeperpasswordmanager.exe","keeper password manager.exe","authenticator.exe","veracrypt.exe","kleopatra.exe","qw.exe","consent.exe","credentialuibroker.exe"],"resumeInterrupted":true,"seeOtherWindows":false,"strongerWhenStuck":false,"terminalFontSize":13,"terminalScrollback":5000,"terminalShell":"auto","userHooks":false},"storageChoice":{"ask":false,"custom":false,"folder":"<world>\\data","locked":true,"notice":null},"usage":[],"vendors":[],"version":"0.1.0"}}
 ],
 "says":{
-"everywhere":[{"kind":"list"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
 },
 "calls":[
 

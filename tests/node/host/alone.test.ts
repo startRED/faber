@@ -46,6 +46,15 @@ test('while one engine has the folder, neither a 2.0 nor a second one opens it',
   const third = openAlone(data, chat);
   setTimeout(() => second.held.close(), 150);
   (await third).held.close();
+  // A restart that moves the tools waits longer than that for the engine it follows, and only when asked to.
+  const closing = await openAlone(data, chat);
+  const follows = openAlone(data, chat, 20_000);
+  setTimeout(() => closing.held.close(), 2_000);
+  const after = await follows;
+  const quit = new AbortController();
+  setTimeout(() => quit.abort(), 100);
+  assert.equal(refusedStart(await openAlone(data, chat, 60_000, quit.signal).catch((e: unknown) => e)).why, 'running');
+  after.held.close();
 });
 
 test('a folder refused for a reason of its own keeps that reason', only, async () => {
@@ -64,7 +73,7 @@ test('a running engine holds it until its last save, and a start that fails lets
   const data = join(temporaryFolder('alone'), 'data');
   const parts: HostParts = { claude: { definitions: () => [], shorten: async () => undefined } };
   const outside = { shell: async () => null, tell: () => {}, show: () => {} } as unknown as Outside;
-  const start = { dataDir: data, test: true, version: '0.0.0', installedDataDir: null };
+  const start = { dataDir: data, test: true, version: '0.0.0', commit: '', installedDataDir: null };
   const host = await startHost(start, parts, outside);
   await shut(data);
   await host.dispatch({ kind: 'screen' }, 'save_settings', { patch: { userName: 'Ana' } });

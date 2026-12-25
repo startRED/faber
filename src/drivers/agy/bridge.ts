@@ -7,11 +7,9 @@ import { parse } from '../json.ts';
 import { LineSplitter } from '../process.ts';
 import { systemTimers, type Timers } from '../runner.ts';
 import type { RelayReply } from './calls.ts';
+import { LOCALHOST } from './stdio.ts';
 
-/** How the tool server gets the secret. */
-export const SECRET_VARIABLE = 'FABER_AGY_MCP_SECRET';
 export const SECRET_LENGTH = 64;
-export const LOCALHOST = '127.0.0.1';
 const MAX_REQUEST = 1024 * 1024;
 const MAX_UNSENT = 32;
 const MAX_HANDSHAKES = 16;

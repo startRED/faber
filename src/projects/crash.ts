@@ -91,6 +91,9 @@ export function crashLine({ at, version, commit, thread, message, location, home
   };
 }
 
+/** On the disk the names are in the order Rust always wrote them. */
+const inOrder = (line: object): string => JSON.stringify(Object.fromEntries(Object.entries(line).sort(([a], [b]) => (a < b ? -1 : 1))));
+
 /** Adds one line, and says whether it is on the disk. At the cap the oldest half goes and the newest lines stay. At once: the
  * process may be ending. */
 function append(path: string, line: object): boolean {
@@ -101,7 +104,7 @@ function append(path: string, line: object): boolean {
       writeFileSync(`${path}.part`, start < 0 ? '' : old.subarray(start + 1));
       renameSync(`${path}.part`, path);
     }
-    appendFileSync(path, `${JSON.stringify(line)}\n`);
+    appendFileSync(path, `${inOrder(line)}\n`);
     return true;
   }) ?? false;
 }
@@ -127,17 +130,25 @@ const placeOf = (error: unknown): string => {
   const frame = error instanceof Error ? /^ +at (?:.*\()?(?:file:\/\/\/?)?([^()\n]+:\d+:\d+)\)?$/m.exec(error.stack ?? '')?.[1] : undefined;
   return frame ?? '';
 };
-/** Makes every crash of this process leave a line in `dir`, then end as it would have. Answers what takes the hook off. Throws
- * for a data folder behind a link: nothing is written through one. */
+/** Makes every crash of this process leave a line in `dir`, then end, or live on, as it would have: where somebody handles an
+ * error nobody caught (src/host/serve.ts) the run goes on, and its marker stays. Answers what takes the hook off. Throws for a
+ * data folder behind a link: nothing is written through one. */
 export function installHook(dir: string, version: string, commit: string): () => void {
   realPathNow(dir);
   const home = process.env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] ?? '';
   const hook = (error: unknown): void => {
     // Nothing may fail in here: a second error would hide the first.
-    tryNow(() => recordCrash(dir, crashLine({ at: Date.now(), version, commit, thread: isMainThread ? 'main' : 'worker', message: saidBy(error), location: placeOf(error), home }), started));
+    tryNow(() => recordCrash(dir, crashLine({ at: Date.now(), version, commit, thread: isMainThread ? 'main' : 'worker', message: saidBy(error), location: placeOf(error), home }), started && process.listenerCount('uncaughtException') === 0));
   };
   process.on('uncaughtExceptionMonitor', hook);
-  return () => void process.off('uncaughtExceptionMonitor', hook);
+  // A promise nobody waited for comes as an exception too, unless somebody handles those apart. To listen for them where
+  // nobody does would keep alive a process that was to end.
+  const apart = process.listenerCount('unhandledRejection') > 0;
+  if (apart) process.on('unhandledRejection', hook);
+  return () => {
+    process.off('uncaughtExceptionMonitor', hook);
+    process.off('unhandledRejection', hook);
+  };
 }
 
 // ----- Reading the record -----
@@ -240,7 +251,7 @@ export async function startRun(dir: string, version: string, commit: string, now
   else if (at !== undefined) unclean.set(dir, { at, panic: true, panicOnly: true });
   else unclean.delete(dir);
   startedIn.add(dir);
-  tryNow(() => writeFileSync(join(dir, MARKER), JSON.stringify({ at: now, version, commit })));
+  tryNow(() => writeFileSync(join(dir, MARKER), inOrder({ at: now, version, commit })));
   started = true;
   return last !== undefined;
 }

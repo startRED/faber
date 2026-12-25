@@ -16,7 +16,9 @@ import type { Aside } from '../shared/engine.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message, Vendor } from '../shared/model.ts';
 import type { Store as OpenStore } from '../store/store.ts';
+import { counted } from './helpers/run.ts';
 import { withLanguageNote } from './reply_language.ts';
+import type { QuotaNews } from './routing/paid.ts';
 
 /** The turns the side thread keeps, and what a question carries of its last answered ones. */
 const KEPT = 50;
@@ -90,11 +92,11 @@ export const asides = (s: Services) => {
   };
   const refusal = (vendor: Vendor, model: string): string | null => s.routing.whyNot(vendor, model, true, 'turn');
   /** The account changed: a question it may no longer pay for stops and says why. Paid credits were never approved for one. */
-  const recheck = (vendor: Vendor): void => {
+  const recheck = ({ vendor, spent = false }: QuotaNews): void => {
     for (const [id, question] of asking) {
       if (question.vendor !== vendor) continue;
       const its = s.routing.snap(vendor);
-      const paid = its.billing !== 'usageBilled' && (its.overageActive || (its.paidFallback && exhausted(its, s.clock.now() / 1000)));
+      const paid = its.billing !== 'usageBilled' && (spent || its.overageActive || (its.paidFallback && exhausted(its, s.clock.now() / 1000)));
       const why = refusal(vendor, question.model) ?? (paid ? 'error.quotaOut' : null);
       if (why !== null) end(id, 'failed', why);
     }
@@ -135,10 +137,10 @@ export const asides = (s: Services) => {
         return end(id, 'failed', 'error.aside.failed');
       case 'quota':
         s.routing.quota(vendor, event);
-        return recheck(vendor);
+        return recheck({ vendor });
       case 'signals':
         s.routing.signals(vendor, event.signals);
-        return recheck(vendor);
+        return recheck({ vendor });
       default:
     }
   };
@@ -184,7 +186,8 @@ export const asides = (s: Services) => {
       let ready = false;
       const session = s.drivers[vendor].open({ launch, sink: (event) => void (ready ? hear(id, event) : early.push(event)) });
       given = true;
-      asking.set(id, { conversation, vendor, session, release: () => tools.release(), startedAt: s.clock.now(), model, newBlock: false, unsent: false });
+      const disown = counted(s, session);
+      asking.set(id, { conversation, vendor, session, release: () => (disown(), tools.release()), startedAt: s.clock.now(), model, newBlock: false, unsent: false });
       const turns = threads.get(conversation) ?? [];
       turns.push({ id, question: words, answer: '', vendor, model, state: 'running', error: null });
       threads.set(conversation, turns.slice(-KEPT));
@@ -201,7 +204,7 @@ export const asides = (s: Services) => {
   const close = (conversation?: string): void => {
     for (const [id, question] of asking) if (conversation === undefined || question.conversation === conversation) end(id, 'stopped');
   };
-  s.news.on('quota', ({ vendor }) => recheck(vendor));
+  s.news.on('quota', recheck);
   s.news.on('gone', ({ conversation }) => {
     close(conversation);
     threads.delete(conversation);
@@ -211,7 +214,7 @@ export const asides = (s: Services) => {
     async ask_aside({ id, question, model }) {
       const words = trim(question);
       if (words === '') throw new Fail('error.aside.empty');
-      if (opening.has(id) || [...asking.values()].some((one) => one.conversation === id)) throw new Fail('error.aside.busy');
+      if (busy(id)) throw new Fail('error.aside.busy');
       opening.add(id);
       try {
         return await open(id, words, model ?? undefined);
@@ -228,5 +231,7 @@ export const asides = (s: Services) => {
     },
     asides: async ({ id }) => (await thread(id)).map((a) => ({ ...a })),
   };
-  return { handlers, close };
+  /** Its process may write in the folder of the conversation, also while it opens. */
+  const busy = (id: string): boolean => opening.has(id) || [...asking.values()].some((one) => one.conversation === id);
+  return { handlers, close, busy };
 };

@@ -1,5 +1,6 @@
 // While Faber installs something for the person, no update of Faber ends the process.
 import type { Services } from '../../contract/ports.ts';
+import { Fail } from '../../shared/failure.ts';
 
 let last = 0;
 let under = 0;
@@ -10,11 +11,15 @@ export async function whileInstalling<T>(s: Pick<Services, 'shell' | 'log'>, wor
   const hold = (last += 1);
   under += 1;
   try {
-    await s.shell('holdInstall', { hold });
+    // With no window nothing updates Faber, so there is nothing to hold.
+    const held = await s.shell('holdInstall', { hold }).then(() => true, (e: unknown) => {
+      if (e instanceof Fail && e.key === 'error.host.noWindow') return false;
+      throw e;
+    });
     try {
       return await work();
     } finally {
-      await s.shell('releaseInstall', { hold }).catch(() => s.log('the hold of an install was not let go'));
+      if (held) await s.shell('releaseInstall', { hold }).catch(() => s.log('the hold of an install was not let go'));
     }
   } finally {
     under -= 1;

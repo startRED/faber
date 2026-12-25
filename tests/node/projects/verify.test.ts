@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { testClock } from '../../../src/lib/clock.ts';
@@ -531,6 +531,40 @@ test('a fresh copy installs its dependencies first and the PC adds its own envir
   // An install that fails is told, never hidden behind the checks.
   const broken = await verify(made_(passing({ [install]: ['no network', 1] })).v, request(dir, 'full', {}, { setup, commands: [DOCS] }));
   assert.ok(!ok(broken) && checkOf(broken, 'npm ci').verdict === 'failed');
+});
+
+test('an install that was cut is made again, and never through a link', async () => {
+  const install = 'npm ci --no-audit --no-fund';
+  const [dir, linked, whole] = [folder(), folder(), folder()];
+  mkdirSync(join(dir, 'node_modules/half'), { recursive: true });
+  mkdirSync(join(whole, 'node_modules'));
+  writeFileSync(join(whole, 'node_modules/.package-lock.json'), '{}');
+  symlinkSync(join(dir, 'node_modules'), join(linked, 'node_modules'), 'junction');
+  for (const [where, want] of [[dir, [install, DOCS]], [linked, [DOCS]], [whole, [DOCS]]] as const) {
+    const runner = passing({ [install]: ['', 0] });
+    await verify(made_(runner).v, request(where, 'full', {}, { setup: ['npm ci'], commands: [DOCS] }));
+    assert.deepEqual(runner.started, want);
+  }
+});
+
+test('a command that ends well over failed tests is no pass', () => {
+  const said = result('npm test', ran(' Test Files  1 failed (1)\n      Tests  3 failed (3)\n', 0), '');
+  assert.equal(said.verdict, 'notFinished');
+  assert.match(said.summary ?? '', /exit 0, but its own tally has failed tests/);
+  assert.equal(result('npm test', ran(' Test Files  1 passed (1)\n      Tests  3 passed (3)\n', 0), '').verdict, 'passed');
+});
+
+test('a guard that stops answering while a check is held back lets it go', async () => {
+  const dir = folder();
+  const runner = passing({ [DOCS]: ['', null] });
+  let asked = 0;
+  const { v, clock } = made_(runner, { guard: () => (asked++, asked < 3 ? Promise.resolve(false) : asked === 3 ? Promise.resolve(true) : new Promise(() => {})) });
+  const run = verify(v, request(dir, 'full', {}, { commands: [DOCS] }), 'me');
+  await until(() => runner.started.length === 1);
+  await pass(clock, 4 * GUARD_EVERY);
+  assert.deepEqual(runner.capped, [true, false]);
+  v.stop(dir, 'me');
+  await run;
 });
 
 test('a check that names a sign-in file never starts', async () => {
