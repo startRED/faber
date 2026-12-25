@@ -228,12 +228,12 @@ test('no setup starts while the engine is still answering', async () => {
 });
 
 test('the installer gets the folder last and unquoted, and never one that holds the data', () => {
-  assert.equal(rules.installerLine('E:\\Program Files\\Faber', 'C:\\Users\\Ana B\\Faber', 'tray'),
-    '/S /UPDATE /AFTER=tray /STATE="C:\\Users\\Ana B\\Faber" /D=E:\\Program Files\\Faber');
-  assert.match(rules.installerLine('\\\\?\\E:\\Faber', 'C:\\d', 'window')!, /\/AFTER=window .*\/D=E:\\Faber$/);
-  assert.match(rules.installerLine('\\\\?\\UNC\\pc\\share\\Faber', 'C:\\d', 'tray')!, /\/D=\\\\pc\\share\\Faber$/);
+  assert.equal(rules.installerLine('E:\\Program Files\\Faber', 'C:\\Users\\Ana B\\Faber', 'tray', 42),
+    '/S /UPDATE /AFTER=tray /PID=42 /STATE="C:\\Users\\Ana B\\Faber" /D=E:\\Program Files\\Faber');
+  assert.match(rules.installerLine('\\\\?\\E:\\Faber', 'C:\\d', 'window', 1)!, /\/AFTER=window .*\/D=E:\\Faber$/);
+  assert.match(rules.installerLine('\\\\?\\UNC\\pc\\share\\Faber', 'C:\\d', 'tray', 1)!, /\/D=\\\\pc\\share\\Faber$/);
   for (const [into, data] of [['C:\\a', 'c:\\A\\data'], ['C:\\a\\app', 'C:\\a'], ['C:\\a', 'C:\\A'], ['relative', 'C:\\d'], ['\\\\?\\Volume{1}\\x', 'C:\\d']]) {
-    assert.equal(rules.installerLine(into!, data!, 'tray'), null, `${into} with ${data}`);
+    assert.equal(rules.installerLine(into!, data!, 'tray', 1), null, `${into} with ${data}`);
   }
-  assert.ok(rules.installerLine('C:\\Faber', 'C:\\Faber data', 'tray'), 'a longer name is another folder');
+  assert.ok(rules.installerLine('C:\\Faber', 'C:\\Faber data', 'tray', 1), 'a longer name is another folder');
 });

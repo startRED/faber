@@ -117,10 +117,10 @@ export function dosPath(folder: string): string | null {
 }
 
 /** The installer's command line, written as is (NSIS wants `/D=` last and unquoted, whatever the folder holds). It waits
- * until this Faber has ended, installs, writes the outcome into the data folder and opens Faber again. Null when the folder
+ * until this Faber (`pid`) has ended, installs, writes the outcome into the data folder and opens Faber again. Null when the folder
  * cannot be written that way or holds Faber's data: an install must never go there. */
-export function installerLine(folder: string, dataDir: string, reopen: 'window' | 'tray'): string | null {
+export function installerLine(folder: string, dataDir: string, reopen: 'window' | 'tray', pid: number): string | null {
   const [into, data] = [dosPath(folder), dosPath(dataDir)];
   if (!into || !data || overlaps(into, data)) return null;
-  return `/S /UPDATE /AFTER=${reopen} /STATE="${data}" /D=${into}`;
+  return `/S /UPDATE /AFTER=${reopen} /PID=${pid} /STATE="${data}" /D=${into}`;
 }

@@ -9,7 +9,7 @@
 ; file or a cancel leaves the old Faber exactly as it was, and a command line still running from `bin\faber.exe` stops
 ; nothing: Windows lets a running program be renamed. Files Faber did not install are never touched.
 ;
-; This Faber's own updater adds `/AFTER=window|tray /STATE="<data folder>"`: the installer then waits for Faber to end,
+; This Faber's own updater adds `/AFTER=window|tray /PID=<its process> /STATE="<data folder>"`: the installer then waits for it to end,
 ; writes `update-failed` and `update.log` as 2.0 did, and opens Faber again whatever happened.
 Unicode true
 ManifestDPIAware true
@@ -56,6 +56,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 Var Update      ; 1: an updater runs this, so shortcuts stay as the person left them
 Var NoShortcuts
 Var After       ; window or tray: Faber's own updater asked to be opened again
+Var Pid         ; the process of the Faber that asked
 Var State       ; its data folder
 Var Reason      ; for `update-failed`
 Var New         ; the new files, whole, before they are in place
@@ -179,6 +180,7 @@ Function .onInit
   ${EndIf}
   ClearErrors
   ${GetOptions} $R0 "/AFTER=" $After
+  ${GetOptions} $R0 "/PID=" $Pid
   ${GetOptions} $R0 "/STATE=" $State
   ClearErrors
 
@@ -284,29 +286,49 @@ Function OpenAgain
   ${EndIf}
 FunctionEnd
 
-; Waits up to a minute until no process runs faber.exe: Windows refuses to open a running program for writing (32).
+; Waits up to a minute until the Faber that asked has ended. Not until nothing runs faber.exe: a command line (a tool server
+; of another program, open for days) runs it too, and goes on through the update.
 Function WaitForFaber
-  StrCpy $1 0
-  ${DoWhile} $1 < 600
-    System::Call 'kernel32::CreateFileW(w "$INSTDIR\faber.exe", i 0x40000000, i 7, p 0, i 3, i 0, p 0) p .r0 ? e'
-    Pop $2
-    ${If} $0 P<> -1
-      System::Call 'kernel32::CloseHandle(p r0)'
-      ${Break}
-    ${EndIf}
-    ${If} $2 <> 32
-      ${Break}
-    ${EndIf}
-    Sleep 100
-    IntOp $1 $1 + 1
-  ${Loop}
-  ${If} $1 >= 600
+  System::Call 'kernel32::OpenProcess(i 0x100000, i 0, i $Pid) p .r0'
+  ${If} $0 P= 0
+    Return
+  ${EndIf}
+  System::Call 'kernel32::WaitForSingleObject(p r0, i 60000) i .r1'
+  System::Call 'kernel32::CloseHandle(p r0)'
+  ${If} $1 <> 0
     StrCpy $Reason "open"
     Push "install-wait Faber was still closing; the install was skipped"
     Call Note
     SetErrorLevel ${EXIT_RUNNING}
     Abort
   ${EndIf}
+FunctionEnd
+
+; Renames $R3 to $R4. A file can be held for a moment by a window that is closing or by an antivirus: it is tried for some
+; seconds, and half way whatever still runs this Faber is ended. Leaves the error flag set when it could not.
+Function Move
+  StrCpy $1 0
+  ${Do}
+    ClearErrors
+    Rename $R3 $R4
+    ${IfNot} ${Errors}
+      Return
+    ${EndIf}
+    IntOp $1 $1 + 1
+    ${If} $1 = 25
+      System::Call 'rstrtmgr::RmStartSession(*i .r2, i 0, w .r3) i .r0'
+      ${If} $0 = 0
+        System::Call 'rstrtmgr::RmRegisterResources(i r2, i 1, *w "$INSTDIR\faber.exe", i 0, p 0, i 0, p 0) i .r0'
+        System::Call 'rstrtmgr::RmShutdown(i r2, i 1, p 0) i .r0'
+        System::Call 'rstrtmgr::RmEndSession(i r2)'
+      ${EndIf}
+    ${EndIf}
+    ${If} $1 >= 50
+      SetErrors
+      Return
+    ${EndIf}
+    Sleep 200
+  ${Loop}
 FunctionEnd
 
 ; Makes the folder that holds `$R1`, a path relative to `$R2`.
@@ -380,12 +402,16 @@ Function SwapIn
     ${If} ${FileExists} "$INSTDIR\$R1"
       StrCpy $R2 $Old
       Call MakeParent
-      Rename "$INSTDIR\$R1" "$Old\$R1"
+      StrCpy $R3 "$INSTDIR\$R1"
+      StrCpy $R4 "$Old\$R1"
+      Call Move
     ${EndIf}
     ${IfNot} ${Errors}
       StrCpy $R2 $INSTDIR
       Call MakeParent
-      Rename "$New\$R1" "$INSTDIR\$R1"
+      StrCpy $R3 "$New\$R1"
+      StrCpy $R4 "$INSTDIR\$R1"
+      Call Move
     ${EndIf}
     ${If} ${Errors}
       FileClose $R0
@@ -555,13 +581,15 @@ Section Install
   File "/oname=$PLUGINSDIR\files.txt" "${APPDIR}\${LIST}"
   SetOutPath $TEMP
 
-  ; Only now, with everything ready, is a Faber the person still has open closed.
-  !insertmacro CloseProgram "$INSTDIR\faber.exe" install
-  Pop $0
-  ${If} $0 <> 1
-    StrCpy $Reason "open"
-    SetErrorLevel ${EXIT_RUNNING}
-    Abort
+  ; Only now, with everything ready, is a Faber the person still has open closed. The one that asked has ended by itself.
+  ${If} $After == ""
+    !insertmacro CloseProgram "$INSTDIR\faber.exe" install
+    Pop $0
+    ${If} $0 <> 1
+      StrCpy $Reason "open"
+      SetErrorLevel ${EXIT_RUNNING}
+      Abort
+    ${EndIf}
   ${EndIf}
   Call SwapIn
   Call RemoveStale

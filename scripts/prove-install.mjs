@@ -102,7 +102,7 @@ async function prove() {
     const result = run(file, [line], { windowsVerbatimArguments: true });
     return { code: result.status, ms: Math.round(performance.now() - began) };
   };
-  const open = (args = [], env = {}) => spawn(exe, args, { detached: true, stdio: 'ignore', env: { ...process.env, ...env } }).unref();
+  const open = (args = []) => spawn(exe, args, { detached: true, stdio: 'ignore' }).unref();
   const walk = (at, under = '') => readdirSync(path.join(at, under), { withFileTypes: true })
     .flatMap((entry) => (entry.isDirectory() ? walk(at, `${under}${entry.name}/`) : [`${under}${entry.name}`])).sort();
   const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -158,7 +158,9 @@ async function prove() {
       });
     } finally { socket.close(); }
   };
-  const DEBUG = { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333 --remote-allow-origins=*' };
+  // The runner's account is elevated, where WebView2 ignores the environment variable for this and reads the machine's policy.
+  const POLICY = 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
+  assert.equal(run('reg.exe', ['add', POLICY, '/v', 'faber.exe', '/d', '--remote-debugging-port=9333 --remote-allow-origins=*', '/f']).status, 0);
   const invoke = (name) => `window.__TAURI_INTERNALS__.invoke('${name}')`;
   const TEXT = 'Rascunho que nunca enviei: ação, 你好, "aspas" \\ e\nduas linhas';
   const DRAFTS = `JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('faber.unsent')).sort())`;
@@ -227,7 +229,7 @@ async function prove() {
       id: chat, area: 'chat', title: 'Kept', createdAt: 1, updatedAt: 1, queued: [], messages: [{ id: 'seed', role: 'user', text: 'Keep me', at: 1 }],
     }));
     run('reg.exe', ['add', RUN, '/v', 'Faber', '/d', `"${exe}" --autostart`, '/f']);
-    open([], DEBUG);
+    open();
     await page(`(async () => {
       localStorage.setItem('faber.unsent.chat', ${JSON.stringify(TEXT)});
       localStorage.setItem('faber.unsent-attachments.chat', '1');
@@ -326,7 +328,7 @@ async function prove() {
     const again = async (how) => {
       registered(TWO.version, place);
       offer = { version: TWO.version, file: path.join(made, asset(GOOD)) };
-      open([], DEBUG);
+      open();
       assert.equal(await page(DRAFTS), drafts, "2.0's drafts");
       const told = JSON.parse(run(path.join(place, 'bin/faber.exe'), ['--json', '--no-start', 'call', 'conversation', JSON.stringify({ id: chat })]).stdout);
       assert.equal(told.messages[0].text, 'Keep me');
@@ -351,6 +353,7 @@ async function prove() {
     process.exitCode = 1;
     try {
       report.processes = processes();
+      report.browser = powershell(`(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1).CommandLine`);
       report.files = existsSync(place) ? walk(place) : [];
       report.data = existsSync(data) ? readdirSync(data) : [];
       const oops = path.join(data, 'smoke-error.txt');

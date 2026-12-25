@@ -4,8 +4,8 @@
 // closed to the tray or minimized and no work, setup install or unsent draft is active. The person can also choose "Update
 // ready, restart" (`restartNow`).
 //
-// The install is handed to the installer itself (installer/windows/faber.nsi), which waits until no process runs the
-// installed `faber.exe`, puts the new files in place whole or not at all, writes the outcome into the data folder and opens
+// The install is handed to the installer itself (installer/windows/faber.nsi), which waits until this process
+// has ended, puts the new files in place whole or not at all, writes the outcome into the data folder and opens
 // Faber again: with its window for the person's own restart, in the tray for the idle install. Faber 2.0 needed a copy of
 // itself for that; an Electron program does not run from a copy of its one file.
 //
@@ -151,7 +151,7 @@ export function createUpdater(host: UpdateHost): Updater {
   /** Both folders are resolved first, so a junction, a short name or a `..` cannot hide that they are the same place. */
   const line = async (reopen: 'window' | 'tray'): Promise<string | null> => {
     try {
-      return installerLine(await realpath(path.dirname(host.exe)), await realpath(host.dataDir), reopen);
+      return installerLine(await realpath(path.dirname(host.exe)), await realpath(host.dataDir), reopen, process.pid);
     } catch {
       return null;
     }
