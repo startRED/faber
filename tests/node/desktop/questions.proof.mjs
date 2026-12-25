@@ -101,6 +101,11 @@ async function proof() {
     const one = await until(`the card: ${what}`, card);
     return { text: await one.executeJavaScript('document.body.innerText'), run: (source) => one.executeJavaScript(source) };
   };
+  const escape = async () => {
+    const one = await until('a card', card);
+    void one.executeJavaScript('dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); 0').catch(() => {});
+    await until('the card went', async () => (await card()) !== one);
+  };
   const press = async (id, before = '') => {
     const one = await until('a card', card);
     await until('its buttons', () => one.executeJavaScript('!document.querySelector("button").disabled'));
@@ -221,7 +226,7 @@ async function proof() {
   for (let times = 0; times < 3; times += 1) {
     const told = now()(look);
     await asked('location');
-    await press('');
+    await escape();
     assert.equal(await told, 1);
   }
   assert.equal(await now()(look), 1, 'closed three times, it is asked no more');
