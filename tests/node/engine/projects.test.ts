@@ -377,6 +377,16 @@ test('a failed first snapshot leaves the next start free to retry', async () => 
   saved();
 });
 
+test('an expired read after a save cannot reuse an empty snapshot', async () => {
+  const p = await protecting([]);
+  await p.change(async () => {
+    p.write(p.path, ['secret']);
+    await keeps(p.b, p.id, p.path);
+  });
+  assert.equal(await refusal(p.projects.neverTouch(p.id, p.path, 0)), 'error.memory.rulesRead');
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+});
+
 test('a save spends its read deadline in the queue only once', async () => {
   const p = await protecting(['secret']);
   await p.rulesOf(p.path);
@@ -392,6 +402,40 @@ test('a save spends its read deadline in the queue only once', async () => {
   held.resolve([]);
   (await saving)();
   assert.equal(reads, 1);
+});
+
+test('expiry during damage recovery prevents another approval read', async () => {
+  const p = await protecting([]);
+  let reads = 0;
+  Object.assign(p.b.store.decisions, { checked: async () => {
+    reads++;
+    throw new Fail('error.store.corrupt');
+  } });
+  Object.assign(p.b.store, { setDecisionsAside: async () => (p.b.clock.tick(10_000), false) });
+  const reading = refusal(p.projects.neverTouch(p.id, p.path));
+  await new Promise(setImmediate);
+  p.b.clock.tick(250);
+  assert.equal(await reading, 'error.memory.rulesRead');
+  await new Promise(setImmediate);
+  assert.equal(reads, 2);
+});
+
+test('an early timer abandons recovery before the clock reaches the deadline', async () => {
+  const p = await protecting([]);
+  const clock = p.b.clock;
+  clock.steady = () => 0;
+  let active = true;
+  Object.assign(p.b.store.decisions, { checked: async () => { throw new Fail('error.store.corrupt'); } });
+  Object.assign(p.b.store, { setDecisionsAside: async (current: () => boolean) => {
+    clock.tick(10_000);
+    active = current();
+    return false;
+  } });
+  const reading = refusal(p.projects.neverTouch(p.id, p.path));
+  await new Promise(setImmediate);
+  clock.tick(250);
+  assert.equal(await reading, 'error.memory.rulesRead');
+  assert.equal(active, false);
 });
 
 test('a retry that reports damage after expiry cannot set the record aside', async () => {

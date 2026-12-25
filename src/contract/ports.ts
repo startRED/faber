@@ -605,7 +605,7 @@ export interface Helpers {
   /** The person took this tool server back: those that have it end. In every project, without `project`. */
   serverGone(name: string, project?: string): void;
   /** What nobody may touch in this project may have changed: those it reaches end. */
-  neverTouch(project: string): Promise<void>;
+  neverTouch(project: string, deadline?: number): Promise<void>;
 }
 export interface Siblings {
   /** Tells the conversation that started this one how it ended. */

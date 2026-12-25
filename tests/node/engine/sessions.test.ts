@@ -431,6 +431,12 @@ test('a server gone from every project begins the start of a project and of a ch
   }
 });
 
+test('a save that spends the deadline narrows a session even with cached paths', async () => {
+  const { at } = await guarded();
+  await takenBack(at).neverTouch('p', async () => at.pass(10_000));
+  assert.equal(at.services.sessions.live('x'), undefined);
+});
+
 test('helpers hear of a changed rule while the open conversations are still being looked at, and nothing of a server that was only replaced', async () => {
   const { at, project } = await guarded();
   const told: unknown[][] = [];
@@ -438,7 +444,7 @@ test('helpers hear of a changed rule while the open conversations are still bein
   const look = holds(at.services.projects, 'neverTouch', 1, project.paths);
   const taking = takenBack(at).neverTouch('p', async () => {});
   await look.asked;
-  assert.deepEqual(told, [['p']]);
+  assert.deepEqual(told, [['p', 10_000]]);
   look.go();
   await taking;
   Object.assign(at.services.sessions.live('x') as object, { given: [{ kind: 'server', name: 'files' }] });
@@ -597,7 +603,7 @@ test('helpers at work are told of what is taken back once it is, and one that ca
     Object.assign(at.services.helpers, { serverGone: tell, neverTouch: async (...what: unknown[]) => tell(...what) });
     takenBack(at).serverGone('files', 'p');
     await takenBack(at).neverTouch('p', async () => void (project.paths = ['F:/one', 'F:/two']));
-    assert.deepEqual(told, [['files', 'p', 1], ['p', 2]]);
+    assert.deepEqual(told, [['files', 'p', 1], ['p', 10_000, 2]]);
     assert.equal(at.services.sessions.live('x'), undefined);
   }
 });

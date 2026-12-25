@@ -23,6 +23,7 @@ export async function overDecisions<T>(s: Pick<Services, 'store' | 'tell' | 'log
       s.log('the record of kept decisions was damaged and is set aside');
       s.tell({ type: 'saveFailed', key: 'error.memory.approvalsDamaged' });
     }
+    if (active?.() === false) throw e;
     return work();
   }
 }

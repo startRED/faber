@@ -131,6 +131,7 @@ export const trustFiles = (dataDir: string, disk: Disk, locks: KeyedMutex): Trus
         if (!damaged || !active()) return false;
         await mkdir(join(dataDir, 'faber-trust'), { recursive: true });
         for (let n = 1; n <= 64; n++) {
+          if (!active()) return false;
           const backup = aside(n);
           if (await there(backup)) continue;
           await retryBusy(() => {

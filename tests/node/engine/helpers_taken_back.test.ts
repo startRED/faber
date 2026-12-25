@@ -58,6 +58,17 @@ test('one more path nobody may touch ends the helpers of that project, fewer pat
   assert.match(d.replies()[0]?.[2] ?? '', /changed what nobody may touch/);
 });
 
+test('helpers share the save deadline and stop on a late cached answer', async (t) => {
+  const d = await crewDesk(t);
+  const { id } = await d.crew(1);
+  const asked = forbids(d, []);
+  const deadline = d.s.clock.steady() + 1;
+  const checking = port(d).neverTouch('p', deadline);
+  d.clock.tick(1);
+  await checking;
+  assert.deepEqual([asked[0]?.[2], d.atWork(id)], [deadline, []]);
+});
+
 test('rules that cannot be read count as taken back', async (t) => {
   const d = await crewDesk(t);
   const { id } = await d.crew(1);
