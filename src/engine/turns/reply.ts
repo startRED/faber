@@ -89,7 +89,7 @@ const beginStep = (m: Message, on: Stream, event: Extract<EngineEvent, { type: '
 
 const modified = (file: string): number | null => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null;
 /** The result on the step it belongs to, which may be one of an earlier reply. */
-export const endStep = (m: Message, event: ToolResultEvent, parts: readonly Part[], folder: string, now: number, failureTail?: string): void => {
+export const endStep = (m: Message, event: ToolResultEvent, parts: readonly Part[], folder: string, now: number, failureTail?: string, later: readonly ToolUse[] = []): void => {
   const { id, ok, declined, exitCode, text } = event;
   changeTool(m, id, (tool) => {
     const { made: _made, exitCode: before, parts: _parts, declined: _declined, failure_tail: _tail, ...rest } = tool;
@@ -106,15 +106,16 @@ export const endStep = (m: Message, event: ToolResultEvent, parts: readonly Part
   if (line !== null && committed(line, tool?.output ?? '')) commits.push(id);
   if (commits.length) m.commits = commits;
   else delete m.commits;
-  settleFacts(m, id);
+  settleFacts(m, id, later);
 };
 /** The agent reads the saved output of a command, its own or of a conversation it started. */
 export const readsCommands = ({ name, input }: ToolUse): boolean =>
   name === CONVERSATION && isRecord(input) && typeof input.action === 'string' && input.action.trim() === 'command_results';
-/** What a subagent changed and checked, once its call ended. */
-export const settleFacts = (m: Message, id: string): void => {
+/** What a subagent changed and checked, once its call ended. `later`: the steps of the replies after `m`, where its own go
+ * once a message joined the turn. */
+export const settleFacts = (m: Message, id: string, later: readonly ToolUse[] = []): void => {
   const call = toolIn(m, id);
-  const facts = call && SUBAGENTS.has(call.name) ? factsOf(m.tools ?? [], call) : null;
+  const facts = call && SUBAGENTS.has(call.name) ? factsOf([...(m.tools ?? []), ...later], call) : null;
   if (facts) changeTool(m, id, (tool) => ({ ...tool, facts }));
 };
 

@@ -19,7 +19,11 @@ const DONE: WrapUp = { recap: 'PR open.', done: true };
 const words = (work: Promise<unknown>): Promise<string> => work.then(String, (e: unknown) => (e instanceof Fail ? (e.detail ?? e.key) : String(e)));
 const open = async (t: TestContext, options: Partial<DeskOptions> = {}): Promise<Desk> => {
   const desk = await openDesk({ folder: temporaryFolder('siblings'), replaced: { siblings, plans }, ...options });
-  t.after(() => desk.engine.stop());
+  t.after(() => {
+    // A close tries a full disk again for a while, by a clock only the test moves.
+    desk.failing.saves = false;
+    return desk.engine.stop();
+  });
   return desk;
 };
 const answered = (id: string, text: string, more: Partial<Message> = {}): Message => ({ ...newMessage(id, 'assistant', text, 2), vendor: 'claude', tools: [], status: 'done', ...more });
@@ -329,6 +333,28 @@ test('reports that end close together reach an idle lead as one turn', async (t)
   assert.ok(desk.s.turns.current(last));
 });
 
+test('a conversation whose report waits for the next one stays in memory until it went out', async (t) => {
+  const desk = await open(t);
+  const lead = resting(desk);
+  const { id: last } = await desk.working('project', { startedBy: lead });
+  const kid = resting(desk, { startedBy: lead }, answered('k1', 'One.', { wrapUp: DONE }));
+  // The look at what nobody uses falls inside the hold.
+  desk.clock.tick(5 * 60_000 - 1000);
+  await settled();
+  port(desk).report(kid);
+  await settled();
+  assert.deepEqual(reportsTo(desk, lead), []);
+  desk.clock.tick(1000);
+  await settled();
+  assert.ok(desk.s.conversations.get(kid));
+  desk.clock.tick(SETTLE);
+  await settled();
+  assert.equal(reportsTo(desk, lead).length, 1);
+  assert.equal(desk.s.conversations.get(kid)?.pendingParentReport, undefined);
+  for (let at = 0; at < 4; at += 1) (desk.clock.tick(5 * 60_000), await settled());
+  assert.deepEqual([desk.s.conversations.get(kid), desk.s.conversations.get(last) !== undefined], [undefined, true]);
+});
+
 test('reports that waited while the lead worked go out as one turn, and a message of the person keeps two apart', async (t) => {
   const desk = await open(t);
   const { id: lead } = await desk.working('project');
@@ -361,6 +387,55 @@ test('a full queue keeps a report owed, and it goes in once there is room', asyn
   desk.done(lead);
   await settled();
   assert.deepEqual([reportsTo(desk, lead).length, desk.s.conversations.get(child)?.pendingParentReport], [1, undefined]);
+});
+
+test('a report the full disk or a pause refused stays owed: the disk is asked again by itself, a paused lead hears at its next turn', async (t) => {
+  const desk = await open(t);
+  desk.clock.tick(60_000);
+  await settled();
+  const { id: lead } = await desk.working('project');
+  const owes = (child: string) => [reportsTo(desk, lead).length, desk.s.conversations.get(child)?.pendingParentReport];
+  const minute = async () => (desk.clock.tick(60_000), await settled(), await settled());
+
+  const first = resting(desk, { startedBy: lead });
+  desk.failing.saves = true;
+  port(desk).report(first);
+  await settled();
+  assert.deepEqual(owes(first), [0, true]);
+  await minute();
+  assert.deepEqual(owes(first), [0, true]);
+  desk.failing.saves = false;
+  await minute();
+  assert.deepEqual(owes(first), [1, undefined], 'while the lead still works');
+
+  // At rest: the report itself is the turn the disk refuses.
+  desk.done(lead);
+  await settled();
+  desk.done(lead);
+  await settled();
+  const second = resting(desk, { startedBy: lead }, answered('r2', 'More.'));
+  desk.failing.saves = true;
+  port(desk).report(second);
+  await settled();
+  await minute();
+  assert.equal(desk.s.turns.current(lead), undefined);
+  desk.failing.saves = false;
+  await minute();
+  await minute();
+  assert.deepEqual(owes(second), [2, undefined]);
+  assert.ok(desk.s.turns.current(lead), 'the lead reads it now');
+
+  const third = resting(desk, { startedBy: lead }, answered('r3', 'Rest.'));
+  await projectLimits(desk.s).setPaused('p', true);
+  desk.done(lead, false);
+  await settled();
+  port(desk).report(third);
+  await settled();
+  assert.deepEqual(owes(third), [2, true]);
+  await projectLimits(desk.s).setPaused('p', false);
+  await desk.s.turns.send({ conversationId: lead, area: 'project', projectId: 'p', text: 'Go on.', images: [], files: [], choice: { vendor: 'claude' } });
+  await settled();
+  assert.deepEqual(owes(third), [3, undefined]);
 });
 
 test('what a close cut off reports at the next start, and a quiet team leaves its lead to go on alone', async (t) => {

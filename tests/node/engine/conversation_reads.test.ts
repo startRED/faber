@@ -35,7 +35,7 @@ const opened = async (t: TestContext, records: readonly object[]) => {
       tell: () => {},
       log: () => {},
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items, revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }) },
+    { conversations, turns: fixed({ busy: () => false, current: () => undefined, running: () => ({ items, revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }) },
   );
   t.after(async () => {
     await engine.stop();

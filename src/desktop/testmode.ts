@@ -1,5 +1,5 @@
-// What the screen test runner asks of the shell (docs/dev/testing.md). Everything here is behind `app.isPackaged`: an
-// installed Faber ignores every one of these variables, so no test switch can reach a person's copy.
+// What the screen test runner asks of the shell (docs/dev/testing.md). An installed Faber ignores these variables
+// (`app.isPackaged`), but for the first and `FABER_DATA_DIR`, which it hears as 2.0 does.
 //
 // - `FABER_HIDDEN=1`: offscreen, out of the taskbar, never focused, no tray. An installed Faber hears this one too.
 // - `FABER_CDP_PORT`: the DevTools port the runner drives the page through.
@@ -21,7 +21,8 @@ export const testing = !app.isPackaged && hidden;
 export const checksOut = env('FABER_CHECKS_OUT');
 
 /** Where a test run takes programs from. The engine cannot tell an installed Faber with a data folder of its own from a test run,
- * so an installed one takes these out of what the engine inherits. */
+ * so an installed one takes these out of what the engine inherits. With FABER_DATA_DIR it still looks for the CLIs in that folder's
+ * `bin` before the PATH, as 2.0 does. */
 const TEST_PROGRAMS = /^FABER_(?:SETUP_SOURCE$|CLI_)/i;
 
 /** Called before the app is ready, while Chromium still takes switches, and before the engine starts. */
