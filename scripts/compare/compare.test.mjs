@@ -111,6 +111,26 @@ test('a saved point that Rust alone left open is accepted, and nothing else abou
   assert.equal(openAsRust(page(open), page(closed)), page(open));
 });
 
+test('a preview that Rust alone fills because the AI waits is accepted, and any other is not', () => {
+  const file = (path, action, conflict = false) => ({ path, action, conflict, unavailable: false });
+  const preview = (files, running = []) => ({
+    files, running, coverage: { saved: 2 }, conflicts: files.filter((one) => one.conflict).length,
+    ...Object.fromEntries([['replace', 'replacements'], ['recreate', 'recreations'], ['remove', 'removals']].map(([action, count]) => [count, files.filter((one) => one.action === action).length])),
+  });
+  const waits = [{ conversationId: '<id 1>', unknown: true, writers: ['process-tree:<pid>'] }];
+  const [rust, ts] = [preview([file('a', 'replace', true), file('b', 'replace', true)], waits), preview([file('a', 'replace'), file('made', 'remove')])];
+  const found = (a, b) => differences(a, openAsRust(a, b)).length;
+  assert.equal(found(rust, ts), 0);
+  assert.equal(found(preview([], waits), preview([])), 0);
+  assert.notEqual(found(ts, rust), 0, 'never the other way round');
+  assert.notEqual(found({ ...rust, running: [{ ...waits[0], writers: ['turn', 'process-tree:<pid>'] }] }, ts), 0, 'something else runs');
+  assert.notEqual(found(rust, { ...ts, coverage: { saved: 1 } }), 0);
+  assert.notEqual(found(rust, { ...ts, removals: 0 }), 0, 'its own count is wrong');
+  assert.notEqual(found(rust, preview([file('a', 'recreate')])), 0);
+  assert.notEqual(found(rust, preview([file('a', 'replace'), file('c', 'replace')])), 0, 'a file Rust did not save');
+  assert.notEqual(found(preview([file('a', 'replace', true), file('gone', 'recreate', true)], waits), preview([file('a', 'replace')])), 0, 'a file that has to come back');
+});
+
 test('the place of the AI in a saved point moves no other id', () => {
   const [one, two, three] = [1, 2, 3].map((n) => `${n}`.repeat(8) + '-1111-4111-8111-111111111111');
   const said = (sealed, entry) => {
@@ -121,6 +141,12 @@ test('the place of the AI in a saved point moves no other id', () => {
   assert.deepEqual(said(true, three)[2], said(false, null)[2]);
   assert.equal(said(true, three)[0].rewind.cursor.entry, '<cursor 1>');
   assert.match(said(true, three)[1], /"entry":"<cursor 1>"/);
+});
+
+test('a saved point tells whether a CLI had started programs, not how many', () => {
+  const writers = (...names) => new Normal('F:/w/world', Date.now()).text(JSON.stringify({ writers: names }));
+  assert.equal(writers('process-tree:12', 'process-tree:345', 'turn:x'), writers('process-tree:6', 'turn:x'));
+  assert.notEqual(writers('process-tree:12', 'turn:x'), writers('turn:x'));
 });
 
 test('an accepted difference covers its place alone', () => {
