@@ -19,22 +19,34 @@ const child = spawn(path.join(root, 'node_modules/electron/dist/electron.exe'), 
 
 /** Writes the folder in the dialog of this Faber and presses its button, or its Cancel. */
 const answer = (folder) => {
+  // WM_SETTEXT and BM_CLICK: its field and its buttons are plain Windows controls, which PowerShell's automation cannot press.
   const script = `
-    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-    $is = { param($p, $v) New-Object System.Windows.Automation.PropertyCondition($p, $v) }
-    $E = [System.Windows.Automation.AutomationElement]
-    $dialog = New-Object System.Windows.Automation.AndCondition((& $is $E::ClassNameProperty '#32770'), (& $is $E::ProcessIdProperty ${child.pid}))
-    $all = [System.Windows.Automation.TreeScope]::Descendants
-    $found = $null
-    for ($i = 0; $i -lt 100 -and -not $found; $i++) { $found = $E::RootElement.FindFirst($all, $dialog); Start-Sleep -Milliseconds 200 }
-    if (-not $found) { throw 'no dialog came' }
+    $ErrorActionPreference = 'Stop'
+    Add-Type -Namespace Faber -Name Win -MemberDefinition '
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string title);
+      [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+      [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+      [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wide, string text);
+      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wide, IntPtr text);'
+    $none = [IntPtr]::Zero
+    $dialog = $none
+    for ($i = 0; $i -lt 100 -and $dialog -eq $none; $i++) {
+      Start-Sleep -Milliseconds 200
+      for ($one = [Faber.Win]::FindWindowEx($none, $none, '#32770', $null); $one -ne $none; $one = [Faber.Win]::FindWindowEx($none, $one, '#32770', $null)) {
+        $process = 0
+        [void][Faber.Win]::GetWindowThreadProcessId($one, [ref]$process)
+        if ($process -eq ${child.pid} -and [Faber.Win]::IsWindowVisible($one)) { $dialog = $one; break }
+      }
+    }
+    if ($dialog -eq $none) { throw 'no dialog came' }
     Start-Sleep -Milliseconds 800
-    ${folder === null ? '' : `$edit = New-Object System.Windows.Automation.AndCondition((& $is $E::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)), (& $is $E::AutomationIdProperty '1152'))
-    if (-not $found.FindFirst($all, $edit)) { throw 'the dialog has no field for the folder' }
-    $found.FindFirst($all, $edit).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('${folder}')`}
-    $button = New-Object System.Windows.Automation.AndCondition((& $is $E::IsInvokePatternAvailableProperty $true), (& $is $E::AutomationIdProperty '${folder === null ? 2 : 1}'))
-    if (-not $found.FindFirst($all, $button)) { $found.FindAll($all, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.ClassName + '|' + $_.Current.AutomationId + '|' + $_.Current.Name + '|' + $_.Current.ControlType.ProgrammaticName }; throw 'the dialog has no such button' }
-    $found.FindFirst($all, $button).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()`;
+    ${folder === null ? '' : `$field = [Faber.Win]::GetDlgItem($dialog, 1152)
+    if ($field -eq $none) { throw 'the dialog has no field for the folder' }
+    [void][Faber.Win]::SendMessage($field, 0x000C, $none, '${folder}')`}
+    $button = [Faber.Win]::GetDlgItem($dialog, ${folder === null ? 2 : 1})
+    if ($button -eq $none) { throw 'the dialog has no such button' }
+    [void][Faber.Win]::PostMessage($button, 0x00F5, $none, $none)`;
   execFileSync(`${SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: 'inherit', timeout: 60_000 });
 };
 
