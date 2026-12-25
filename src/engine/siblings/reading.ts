@@ -7,6 +7,7 @@ import type { Read } from '../../contract/state.ts';
 import type { Version } from '../../contract/store.ts';
 import { TOOL_OUTPUT_CHARS } from '../../contract/driver.ts';
 import type { CommandRecord } from '../../core/background.ts';
+import { savedState } from '../../core/conversation_state.ts';
 import { said, visibleWords } from '../../core/model.ts';
 import { valueText } from '../../drivers/json.ts';
 import { refuse } from '../../drivers/progress/common.ts';
@@ -197,7 +198,7 @@ export const reading = (s: Services) => {
     return { title: c.title, state: liveState(s, c), reply: last?.id, words: last ? said(last as Message) : '' };
   };
   /** Nothing runs a conversation that is not in memory: a reply its file calls under way was cut off. */
-  const savedState = (row: Summary | undefined, last: Readonly<Message> | undefined): RunStateName => (last?.status === 'streaming' ? 'interrupted' : (row?.state ?? 'unconcluded'));
+  const rowState = (row: Summary, last: Readonly<Message> | undefined): RunStateName => (last?.status === 'streaming' ? 'interrupted' : (row.state ?? 'unconcluded'));
   const preview = (reader: string, id: string): Promise<Preview> =>
     from(reader, id, previewOf, async (project) => {
       const read = await files.projectHistoryRecord(id, project);
@@ -209,8 +210,8 @@ export const reading = (s: Services) => {
       }
       const { messages } = history.complete;
       const last = messages.findLast((m) => m.role === 'assistant');
-      const row = files.list().find((one) => one.id === id);
-      return { version, of: (head) => ({ title: head.title, state: savedState(row, messages.at(-1)), reply: last?.id, words: last ? said(last) : '' }) };
+      const state = last?.status === 'streaming' ? 'interrupted' : savedState(history.complete);
+      return { version, of: (head) => ({ title: head.title, state, reply: last?.id, words: last ? said(last) : '' }) };
     });
 
   /** Reading the same answer again in one turn is answered briefly, unless the context shrank since: it was compacted. */
@@ -247,7 +248,7 @@ export const reading = (s: Services) => {
     const last = busy ? (await files.page(row.id, -1, 1).catch(() => null))?.messages[0] : undefined;
     const now = s.conversations.get(row.id);
     if (now) return live(now);
-    return head?.projectId === project ? { state: savedState(row, last), folder: head.copy?.path ?? null } : undefined;
+    return head?.projectId === project ? { state: rowState(row, last), folder: head.copy?.path ?? null } : undefined;
   };
   const list = async (reader: string, { offset, limit }: Of<'list'>): Promise<string> => {
     const project = projectOf(reader) ?? refuse(NO_PROJECT);

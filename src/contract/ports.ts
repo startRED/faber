@@ -181,6 +181,7 @@ export interface Turns {
   looked(conversation: string): void;
   /** Has the conversation until the answer is called: a message sent meanwhile waits. */
   moving(conversation: string): () => void;
+  isMoving(conversation: string): boolean;
   /** One thing the subagent of `call` said or did, kept as pages. `tool`: the step it is about. A call without pages keeps nothing. */
   keepChild(conversation: string, call: string, kind: TranscriptEntry['kind'], text: string, tool?: string): void;
   /** The long inputs a conversation kept whole before Faber moved them out. Looked at once each time it is read from the disk. */

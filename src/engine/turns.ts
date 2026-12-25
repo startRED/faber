@@ -1737,6 +1737,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   const port: Turns = {
     shrink: inputs.shrink,
+    isMoving: (id) => moves.has(id),
     moving(id) {
       const { promise, resolve } = Promise.withResolvers<void>();
       moves.set(id, promise);

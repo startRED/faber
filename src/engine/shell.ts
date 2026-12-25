@@ -1,7 +1,7 @@
 // Files, media and the window: what the engine answers with the desktop's main process. A command the window answers by itself
 // (`screen_ready`, `visual_*`) never comes here (src/desktop/main.ts).
 import { constants } from 'node:fs';
-import { copyFile, open, rename, rm, stat } from 'node:fs/promises';
+import { chmod, copyFile, open, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
@@ -40,6 +40,7 @@ async function saveCopy(source: string, target: string): Promise<void> {
   const beside = join(dirname(target), `.faber-${newEpoch().slice(0, 12)}`);
   try {
     await copyFile(source, beside, constants.COPYFILE_EXCL);
+    if (process.platform === 'win32') await chmod(beside, 0o600);
     const file = await open(beside, 'r+');
     try {
       await file.sync();
