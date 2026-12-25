@@ -852,13 +852,16 @@ async function prove() {
     look = await consoles();
     const { tools: given, said: toolSaid } = await here.tool('site');
     await here.say('A console must not show for this either');
-    await pause(1000);
-    assert.deepEqual(await look.seen(), []);
     assert.ok(given.includes('faber') && /rename/.test(toolSaid), toolSaid);
     const servers = readFileSync(path.join(world, 'servers.txt'), 'utf8').trim().split('\n').map(Number);
     assert.ok(processesOf(path.join(place, 'bin/faber.exe')).some((row) => servers.includes(row.pid)), 'the tool server is the packed command line');
+    const main4 = here.processes().find((row) => !row.line.includes('--type=') && !row.line.includes('main.js'));
+    const serverEndedMs = { afterItsCli: await here.serverEnds('site', world, (cli) => process.kill(cli)) };
+    serverEndedMs.afterFaberKilled = await here.serverEnds('site', world, () => process.kill(main4.pid, 'SIGKILL'));
+    await pause(1000);
+    assert.deepEqual(await look.seen(), []);
     await stop();
-    said('Antigravity answered with one of the tools of the installed Faber, and no console window showed', { tools: given });
+    said('Antigravity answered with one of the tools of the installed Faber, whose tool server ended with its owner though nobody read it, and no console window showed', { tools: given, serverEndedMs });
     report.pass = true;
   } catch (error) {
     report.error = error.stack ?? String(error);

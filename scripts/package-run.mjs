@@ -1,7 +1,7 @@
 // Drives an unpacked or installed Faber as a person's own programs would: through its command line. Shared by the proof on
 // this PC (prove-package.mjs) and the one that installs for real (prove-install.mjs).
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -101,6 +101,25 @@ export function faber({ folder, env, data }) {
       const reply = await eventually('Antigravity did not answer', () => { const last = read(id).at(-1); return ['done', 'error'].includes(last.status) && last; }, 90_000);
       if (reply.status === 'error') throw new Error(`Antigravity failed: ${readFileSync(path.join(data, 'conversations', `${id}.json`), 'utf8')}`);
       return JSON.parse(reply.text);
+    },
+    /** Has an Antigravity in `world` start its tool server and read nothing more of it, ends whoever owns the server with `end`
+     * (given the CLI's process id) and answers how long the server's two processes lived after that. */
+    async serverEnds(project, world, end) {
+      const deaf = path.join(world, 'deaf');
+      writeFileSync(deaf, '');
+      await this.tool(project);
+      rmSync(deaf);
+      const server = Number(readFileSync(path.join(world, 'servers.txt'), 'utf8').trim().split('\n').at(-1));
+      const starter = () => processesOf(path.join(folder, 'bin/faber.exe')).find((row) => row.pid === server);
+      const program = () => processesOf(exe).find((row) => row.parent === server);
+      await pause(1500);
+      const [outer, inner] = [starter(), program()];
+      if (!outer || !inner) throw new Error('The tool server ended before its owner');
+      const began = performance.now();
+      await end(outer.parent);
+      const lives = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
+      await eventually('The tool server outlived its owner', () => !lives(outer.pid) && !lives(inner.pid), 10_000);
+      return Math.round(performance.now() - began);
     },
     /** The conversation as its file holds it, which is what the other Faber finds. */
     read,
