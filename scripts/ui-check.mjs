@@ -50,14 +50,6 @@ export function shell(look) {
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
 }
 
-/** The default look the stand-in answers with at the start. */
-export function standInLook() {
-  const themes = JSON.parse(readFileSync(join(root, 'src-tauri/src/themes.json'), 'utf8'));
-  const effects = { ambient: false, texture: false, glow: false };
-  const appearance = { base: 'sala', ground: 'sala', accent: '#f3f0e8', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'full', effects };
-  return { vars: themes.css.base, scheme: 'dark', motion: 'full', effects, checks: [], notices: [], appearance };
-}
-
 export function summary(results) {
   const failed = results.filter((r) => !r.ok);
   const lines = failed.map((r) => `FAIL  ui      ${r.name} (${Math.round(r.ms)} ms)\n          ${r.message}`);
@@ -111,7 +103,10 @@ async function main(filter) {
       const debug = `http://127.0.0.1:${readFileSync(port, 'utf8').split('\n')[0]}/json/list`;
       const page = (await (await fetch(debug)).json()).find((target) => target.type === 'page');
       send = await connect(page.webSocketDebuggerUrl);
-      const look = standInLook();
+      const themes = JSON.parse(readFileSync(join(root, 'src-tauri/src/themes.json'), 'utf8'));
+      const effects = { ambient: false, texture: false, glow: false };
+      const appearance = { base: 'sala', ground: 'sala', accent: '#f3f0e8', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'full', effects };
+      const look = { vars: themes.css.base, scheme: 'dark', motion: 'full', effects, checks: [], notices: [], appearance };
       await send('Page.enable');
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.origin === ${JSON.stringify(origin)} && window === top) (${shell})(${JSON.stringify(look)});` });
       await send('Page.navigate', { url: `${origin}/?checks${filter ? `&filter=${encodeURIComponent(filter)}` : ''}` });

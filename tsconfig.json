@@ -15,5 +15,5 @@
     "types": ["node", "vite/client"]
   },
   "include": ["ui", "tests", "vite.config.ts"],
-  "exclude": ["tests/fixtures", "tests/node", "tests/runner", "tests/screen"]
+  "exclude": ["tests/fixtures", "tests/node", "tests/screen"]
 }

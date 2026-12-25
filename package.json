@@ -24,7 +24,7 @@
     "ui:dev": "vite",
     "build": "vite build",
     "dist": "node scripts/cargo.mjs --tauri build",
-    "lint": "oxlint ui src tests/ui tests/node tests/runner tests/screen",
+    "lint": "oxlint ui src tests/ui tests/node tests/screen",
     "ui:check": "node scripts/ui-check.mjs",
     "test:ui": "node scripts/ui-suite.mjs",
     "test:screen": "node tests/screen/run.ts",
