@@ -261,6 +261,9 @@ test('what another AI cost does not settle the answer that still runs', async ()
   d.port.spent({ part: 'main', conversation: 'c', vendor: 'codex', model: 'gpt-6-luna', startedAt: 3, costUsd: 0.01, incomplete: false });
   await settle();
   assert.equal(load(d.disk.ledger).unbounded.claude, 1);
+  d.port.spent({ part: 'main', conversation: 'c', vendor: 'claude', model: 'claude-sonnet-5-6', startedAt: 3, costUsd: 0.01, incomplete: false });
+  await settle();
+  assert.equal(load(d.disk.ledger).unbounded.claude, 0, 'its own cost still does');
 });
 
 test('a question on the side does not settle the answer that still runs', async () => {
