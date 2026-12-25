@@ -157,6 +157,13 @@ test('a process started while the person types still hears what was said before'
   assert.equal(talks(world).length, 2, 'the warm process answered: one start for each engine');
   const told = talks(world).at(-1)?.sent.map((line) => JSON.stringify(line)).join('') ?? '';
   assert.ok(told.includes(ASKED) && told.includes('And at sunset?'), 'the history went along');
+  const added = (await lastOf(engine, id)).sent.find((part: { kind: string }) => part.kind === 'before');
+  assert.ok((await engine.call('sent_text', { id, text: added.text })).ok.includes(ASKED), 'and the reply shows that it did');
+
+  // Research runs at a level of its own, which is not here yet: it must not run at this one.
+  const known = (await engine.call('conversations', {})).ok.length;
+  for (const one of [id, undefined]) assert.equal((await engine.call('send', request('/research the sky', one))).error?.key ?? 'sent', 'error.host.notPorted');
+  assert.deepEqual([talks(world).length, (await engine.call('conversations', {})).ok.length], [2, known]);
 });
 
 test('a session the CLI no longer has is said to be lost, and the next message starts another with the history', async (t) => {
