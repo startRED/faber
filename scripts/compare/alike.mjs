@@ -46,6 +46,9 @@ const FILES = [
     if (record.title === '' && record.messages?.length === 0) return undefined;
     return timeless(today({ ...record, sessions: record.sessions ?? {} }));
   }],
+  // Written once, with the first page a helper leaves, for a record a crash cut: whether the person had already told the helper
+  // something by then is chance. The record of the chat keeps what they told it, and that is compared.
+  [/^data\/child-transcripts\/.+\/call\.json$/, (text) => { const held = parsed(text); return held?.tool ? { ...held, tool: only(held.tool, (name) => name !== 'told') } : text; }],
   [/^data\/(settings|projects)\.json$/, (text) => { const held = parsed(text); return held ? today(held) : text; }],
 ];
 
