@@ -480,6 +480,12 @@ test('a card of Faber’s own, or of a process that was replaced, does not follo
   d.approvals.own(turn, { requestId: 'faber', tool: 'faber.settings', input: {}, answered: async () => {}, dropped: () => void heard.push('dropped') });
   const now = await joins(d, id);
   assert.deepEqual([d.waiting(id, turn.reply), d.waiting(id, now), heard], [[], [], ['dropped']]);
+
+  const plan = await desk({ settings: { permissions: 'plan' } });
+  const at = await plan.working('project');
+  await plan.asks(at.id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  assert.deepEqual(plan.waiting(at.id), ['plan']);
+  assert.deepEqual(plan.waiting(at.id, await joins(plan, at.id)), [], 'the message changes what the plan is about');
 });
 
 test('a request being looked at while a message joins gets its card on the new reply, not a no', async () => {
