@@ -51,7 +51,7 @@ export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { rea
   /** Answers false when the card is the CLI's. */
   const answerOwn = async (id: string, reply: string, request: string, given: { readonly allow: boolean; readonly always: boolean; readonly answers?: unknown }): Promise<boolean> => {
     const shown = cards.shown(id, reply, request);
-    if (!shown || !(shown.tool.startsWith('faber.') || field(shown.input, 'bigger') === true)) return false;
+    if (!shown || !(shown.tool.startsWith('faber.') || (shown.tool === 'AskUserQuestion' && field(shown.input, 'bigger') === true))) return false;
     const known = cards.known(id, reply, request);
     const card = known?.own;
     const stands = known !== undefined && ownStands(id, reply, known.sid, card?.outlives ?? false);

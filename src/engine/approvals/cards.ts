@@ -10,7 +10,7 @@ import type { Permission } from '../../shared/model.ts';
 export const STALE = 'error.permission.stale';
 export const stale = (): Fail => new Fail(STALE);
 
-interface Known {
+export interface Known {
   readonly reply: string;
   readonly sid: number;
   readonly card: Permission;

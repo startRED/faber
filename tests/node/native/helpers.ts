@@ -120,6 +120,20 @@ export async function ownChildren(): Promise<number[]> {
   return (await processes()).filter((one) => one.parent === process.pid).map((one) => one.pid);
 }
 
+/** Fails, after ending them, when programs started since `before` still run 3 s from now. */
+export async function noneLeft(before: readonly number[]): Promise<void> {
+  const deadline = performance.now() + 3000;
+  for (;;) {
+    const left = (await ownChildren()).filter((pid) => !before.includes(pid));
+    if (!left.length) return;
+    if (performance.now() > deadline) {
+      for (const pid of left) process.kill(pid);
+      throw new Error(`still running: ${left.join(', ')}`);
+    }
+    await pause(20);
+  }
+}
+
 /** A folder where running a batch file leaves the file `ran`, and the ways to name one that must all be refused. */
 export function batchFolder(t: TestContext): { dir: string; refused: Record<string, string> } {
   const dir = folder(t);

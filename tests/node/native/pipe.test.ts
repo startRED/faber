@@ -83,10 +83,13 @@ test('the access list of the pipe names only the signed-in user', only, async (t
   const short = name.slice('\\\\.\\pipe\\'.length);
   const { stdout } = await run('powershell.exe', ['-NoProfile', '-Command', `
     $p = New-Object IO.Pipes.NamedPipeClientStream('.', '${short}', [IO.Pipes.PipeAccessRights]'ReadData,ReadPermissions', 0, 0, 0)
-    $p.Connect(2000); $p.GetAccessControl().GetSecurityDescriptorSddlForm('Access')
+    $p.Connect(2000); $l = $p.GetAccessControl(); $l.AreAccessRulesProtected
+    foreach ($r in $l.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) { "$($r.AccessControlType) $($r.PipeAccessRights) $($r.IdentityReference.Value)" }
     [Security.Principal.WindowsIdentity]::GetCurrent().User.Value`], { windowsHide: true });
-  const [sddl, sid] = stdout.trim().split(/\r?\n/);
-  assert.equal(sddl, `D:P(A;;FA;;;${sid})`);
+  // 0x1f01ff is every right on a file. By number: Windows writes some accounts, such as the built-in administrator, under a short name of their own.
+  const lines = stdout.trim().split(/\r?\n/);
+  assert.deepEqual(lines, ['True', `Allow ${0x1f01ff} ${lines.at(-1)}`, lines.at(-1)]);
+  assert.match(lines.at(-1) ?? '', /^S-1-/);
 });
 
 test('a program of lower integrity is kept out, and its look-alike pipe is refused', only, async (t) => {
