@@ -78,6 +78,7 @@ export const schedulesOf = (s: Services, { quiet, held, admit }: ScheduleParts) 
   const look = async (project: Project, book: ScheduleBook, mayLaunch: boolean): Promise<Launch | null> => {
     const now = s.clock.now();
     if (!book.entries.some((e) => busy(e) || dueOf(e, now))) return null;
+    if (mayLaunch && s.git.missing() === undefined) await s.git.refresh();
     const theirs = await conversationsOf(book);
     const may = mayLaunch && !s.git.missing() && project.separateCopies !== false && admit(project.id) && (await quiet(project.id)) && !held();
     let launch: Launch | null = null;
@@ -112,11 +113,16 @@ export const schedulesOf = (s: Services, { quiet, held, admit }: ScheduleParts) 
     }
   };
   const start = async ({ project, schedule, conversation, receipt, text }: Launch): Promise<void> => {
+    let unname: (() => void) | undefined;
     try {
-      if (!s.copies.name(conversation)) throw new Fail('error.copy.failed');
+      unname = s.copies.name(conversation);
+      if (!unname) throw new Fail('error.copy.failed');
       await s.turns.sendByItself(conversation, text, { why: 'wake.schedule' }, receipt);
     } catch (e) {
-      if (s.conversations.get(conversation)?.messages.length === 0) await drop(conversation);
+      if (s.conversations.get(conversation)?.messages.length === 0) {
+        unname?.();
+        await drop(conversation);
+      }
       await changeProject(s, project, (now) => {
         const book = readBook(now);
         const entry = book.entries.find((item) => item.schedule.id === schedule);

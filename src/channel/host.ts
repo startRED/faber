@@ -57,7 +57,7 @@ export const channelHost = ({ version, testHooks, recovered, dispatch, isPrivate
       // window or the browser pane.
       const kind = specOf(command)?.kind;
       if (kind === 'window') throw new Fail('error.host.noWindow');
-      if (kind === 'write' || kind === 'startsTurn') await recovered();
+      if (command !== 'interrupt' && (kind === 'write' || kind === 'startsTurn')) await recovered();
       return dispatch(callerOf(who), command, args, revoked ? { revoked } : {});
     },
     subscribe(heard, stateOnly, who) {

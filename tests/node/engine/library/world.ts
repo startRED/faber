@@ -42,7 +42,7 @@ export async function libraryWorld(projects: Project[] = []): Promise<LibraryWor
   if (projects.length) await store.projects.change(() => projects);
   const world = {
     dataDir, chatDir: join(dataDir, 'chats'), installedDataDir: null, test: true, version: '1', clock: testClock(1_800_000_000_000), newId, store, native: { openRoot },
-    log: () => {}, tell: () => {}, news: eventBus<EngineNews>(() => {}),
+    workers: pool, log: () => {}, tell: () => {}, news: eventBus<EngineNews>(() => {}),
     // Git answers what a repository would list: no process starts.
     git: { missing: () => false, executeWindow: async () => assert.fail('not listed by window'), execute: async () => ({ success: true, stdout: Buffer.from('src/price.js\0') }) },
   };

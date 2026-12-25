@@ -54,7 +54,7 @@ export interface Conclusions {
   /** The agent's own call. Throws what it must read; answers where the work stands. */
   call(turn: TurnRef, input: unknown): Promise<string>;
   /** The closing block of a reply, which nobody answers: why it was refused stays on the reply. */
-  closed(turn: TurnRef, payload: Payload): void | Promise<void>;
+  closed(turn: TurnRef, payload: Payload, signal?: AbortSignal): void | Promise<void>;
   /** The done that was refused last, taken once. */
   refused(id: string): RefusedDone | null;
   gone(id: string): void;
@@ -80,7 +80,7 @@ export const conclusions = (s: Services): Conclusions => {
   };
 
   /** Weighs the box and puts it on the reply now. The answer is what the disk still has to do. */
-  const conclude = (turn: TurnRef, input: unknown): (() => Promise<string>) => {
+  const conclude = (turn: TurnRef, input: unknown, signal?: AbortSignal, saved?: () => void): (() => Promise<string>) => {
     const { conversation: id, reply } = turn;
     const box = wrapUp(input) as WrapUp;
     if (!s.turns.stands(turn)) throw new Refused(NO_REPLY);
@@ -108,18 +108,26 @@ export const conclusions = (s: Services): Conclusions => {
       });
       if (estimate) s.conversations.edit(id, 'plans', (c) => void (c.estimate ??= estimate));
     };
+    signal?.addEventListener('abort', takeBack, { once: true });
     const release = s.conversations.hold(id);
     return () =>
       oneByOne.run(id, async () => {
         try {
-          await writeTasks(s, id, tasks, done === true, question);
+          signal?.throwIfAborted();
+          await writeTasks(s, id, tasks, done === true, question, signal);
+          signal?.throwIfAborted();
           // On the disk before any task file goes, which may be on another drive.
           await s.conversations.saved(id);
         } catch (e) {
+          if (signal?.aborted) throw e;
           takeBack();
           s.turns.show(id, reply, true);
           throw e;
+        } finally {
+          signal?.removeEventListener('abort', takeBack);
         }
+        signal?.throwIfAborted();
+        saved?.();
         let notice = '';
         if (done) {
           countClose(id);
@@ -144,7 +152,6 @@ export const conclusions = (s: Services): Conclusions => {
     );
   };
 
-  /** Nobody waits for a closing block, so a break of Faber's own is written down here and never thrown. */
   const wrongWith = (e: unknown): string => {
     const words = wordsOf(e);
     if (words === null) s.log(`a conclusion broke: ${e instanceof Error ? e.stack : 'unknown'}`);
@@ -165,22 +172,31 @@ export const conclusions = (s: Services): Conclusions => {
 
   return {
     call: async (turn, input) => conclude(turn, input)(),
-    closed(turn, payload) {
+    closed(turn, payload, signal) {
       const { conversation: id, reply } = turn;
       refusedDones.delete(id);
       if (!s.turns.stands(turn)) return;
       if (!payload.ok) return reject(turn, payload.error);
+      // The turn's deadline covers the save, not cleanup of already completed tasks.
+      const saved = signal && Promise.withResolvers<void>();
       let rest: () => Promise<string>;
       try {
-        rest = conclude(turn, payload.value);
+        rest = conclude(turn, payload.value, signal, saved?.resolve);
       } catch (e) {
-        return reject(turn, wrongWith(e), payload);
+        reject(turn, wrongWith(e), payload);
+        if (!(e instanceof Refused)) return Promise.reject(e);
+        return;
       }
       s.conversations.message(id, reply, (m) => void delete m.conclusionError);
-      return rest().then(
+      const work = rest().then(
         () => {},
-        (e: unknown) => reject(turn, wrongWith(e), payload),
+        (e: unknown) => {
+          if (signal?.aborted) return;
+          reject(turn, wrongWith(e), payload);
+          if (!(e instanceof Refused)) throw e;
+        },
       );
+      return saved ? Promise.race([saved.promise, work]) : work;
     },
     refused(id) {
       const done = refusedDones.get(id) ?? null;

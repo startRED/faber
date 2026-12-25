@@ -185,6 +185,31 @@ const sideDesk = async (t: Parameters<typeof crewDesk>[0], options: CrewOptions 
   return { d, talk, ask, thread };
 };
 
+test('a side question is refused while its chat moves', async (t) => {
+  const { d, ask } = await sideDesk(t);
+  const { id } = d.s.conversations.create({ area: 'chat', choice: { vendor: 'codex' } });
+  const over = d.s.turns.moving(id);
+  try {
+    assert.equal(await keyOf(ask(id, 'What changed?')), 'error.moveChat.busy');
+    assert.equal(d.opened.length, 0);
+  } finally {
+    over();
+  }
+});
+
+test('a move checks for a side question again before writing', async (t) => {
+  const { d } = await sideDesk(t);
+  const { id } = d.s.conversations.create({ area: 'chat', choice: { vendor: 'codex' } });
+  d.s.store.archive.nextGeneration = () => 1;
+  d.s.store.moveChatToProject = async (_chat, _generation, ready) => {
+    t.mock.method(d.s.helpers, 'asking', () => true);
+    await ready?.();
+    return true;
+  };
+  assert.equal(await keyOf(d.call('move_to_project', { id, projectId: 'p' })), 'error.moveChat.busy');
+  assert.equal(d.s.conversations.get(id)?.area, 'chat');
+});
+
 test('a question on the side reads the record, changes nothing and stays out of the conversation', async (t) => {
   const { d, talk, ask, thread } = await sideDesk(t);
   const id = talk('codex');
@@ -318,6 +343,20 @@ test('a question stops when the person, the account or its process says so', asy
   assert.deepEqual([await thread(id), d.opened[3]?.closed, d.kept.side.get(id)], [[], true, []]);
 });
 
+test('clearing stops a question opened during the first thread read', async (t) => {
+  const { d, talk, ask, thread } = await sideDesk(t);
+  const id = talk('codex');
+  const read = Promise.withResolvers<Aside[]>();
+  let first = true;
+  Object.assign(d.s.store, { sideChat: async () => first ? ((first = false), read.promise) : [] });
+  const clearing = d.call('clear_asides', { id });
+  await until(() => !first);
+  await ask(id, 'One?');
+  read.resolve([]);
+  await clearing;
+  assert.deepEqual([d.opened[0]?.closed, await thread(id)], [true, []]);
+});
+
 test('paid credit that goes away ends a question of that AI, and only of it', async (t) => {
   const { d, talk, ask, thread } = await sideDesk(t, { replaced: { routing: realRouting } });
   for (const vendor of ['claude', 'codex'] as const) d.s.routing.signals(vendor, { billing: 'subscription', creditBalance: 100 });
@@ -382,7 +421,7 @@ const judging = async (t: Parameters<typeof crewDesk>[0], says: (asked: Asked) =
       asked.push(one);
       resolve(says(one));
     };
-    if (one.dispatch) one.dispatch(send);
+    if (one.dispatch) one.dispatch(send, () => true);
     else send();
   });
   const { id, turn } = await d.working('project');
@@ -390,6 +429,23 @@ const judging = async (t: Parameters<typeof crewDesk>[0], says: (asked: Asked) =
   const judge = (input: unknown = COMPARISON): Promise<unknown> => Promise.resolve(d.engine.tools.CreativeJudge?.(turn, { id: 'comparison', input } as never, ((ok: boolean, text: string) => void got.push([ok, text])) as never));
   return { d, id, asked, got, judge };
 };
+for (const interruption of ['Stop', 'peer failure'])
+  test(`neither judge receives drafts on ${interruption} during open`, async (t) => {
+    const { d, id, judge, got } = await judging(t, async () => null);
+    d.s.sessions.ask = asker(d.s, async () => {}, () => {
+      if (d.opened.length === 2) {
+        if (interruption === 'Stop') d.s.conversations.edit(id, 'turns', (c) => void (c.stopped = true));
+        else d.opened[0]!.says({ type: 'error', message: 'closed', fatal: true });
+      }
+      return () => {};
+    }, 1000).ask;
+    const work = judge();
+    await settled();
+    assert.deepEqual(d.opened.map((one) => [one.sent, one.closed]), [[[], true], [[], true]]);
+    await work;
+    assert.deepEqual(got.map(([ok]) => ok), interruption === 'Stop' ? [] : [false]);
+  });
+
 test('neither judge receives drafts if the second session cannot open', async (t) => {
   const { d, judge, got } = await judging(t, async () => null);
   Object.assign(d.s.drivers.codex, { open: () => { throw new Error('unavailable'); } });

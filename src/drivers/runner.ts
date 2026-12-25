@@ -126,7 +126,7 @@ export const run = <Later>(
     let read = 0;
     while (!machine.over) {
       const due = inbox.length === 0 || read >= MOST_BEFORE_TIMER ? machine.deadline : machine.stopDeadline;
-      if (due !== undefined && due <= timers.now() && inbox[0]?.kind !== 'tick') {
+      if (due !== undefined && due <= timers.now() && inbox[0]?.kind !== 'tick' && inbox[0]?.kind !== 'exit') {
         read = 0;
         await carryOut(machine.handle({ kind: 'tick' }));
         continue;

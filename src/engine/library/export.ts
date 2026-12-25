@@ -38,7 +38,7 @@ async function exported(s: Services, id: string, words: ExportWords): Promise<Ex
   const saved = !s.conversations.get(id)?.messages.length || (await s.conversations.saved(id).then(() => true, () => false));
   const c = s.conversations.get(id) ?? (await s.store.conversations.read(id).catch(() => null))?.conversation;
   if (!c) throw unreadable();
-  return s.store.exported(id, words, folderOf(s, c) ?? '', process.env['USERPROFILE'] ?? process.env['HOME'] ?? homedir(), saved ? undefined : (c as Conversation));
+  return s.store.exported(id, words, (await folderOf(s, c)) ?? '', process.env['USERPROFILE'] ?? process.env['HOME'] ?? homedir(), saved ? undefined : (c as Conversation));
 }
 
 export function exportPart(s: Services): { handlers: Pick<HandlersOf<'library'>, 'conversation_markdown' | 'export_conversation'> } {

@@ -7,11 +7,15 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { type Disk, realDisk } from '../../../src/lib/files.ts';
+import { keyedMutex } from '../../../src/lib/mutex.ts';
 import { str } from '../../../src/shared/codec/codec.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation } from '../../../src/shared/model.ts';
 import type { KeptDecision } from '../../../src/shared/kept.ts';
 import type { ChatGroup, Lesson } from '../../../src/shared/store.ts';
+import { MOVE_LOCK } from '../../../src/store/conversations.ts';
+import { groupsFile } from '../../../src/store/groups.ts';
+import { keptFile, readKept } from '../../../src/store/kept.ts';
 import { file as methodFile, note } from '../../../src/store/method_log.ts';
 import { storeRoots } from '../../../src/store/permissions/ports.ts';
 import { bounded, recentsRules } from '../../../src/store/recents.ts';
@@ -20,7 +24,7 @@ import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { type Store, type StoreParts, openStore } from '../../../src/store/store.ts';
 import { SKILL_HASHES } from '../../../src/store/trust.ts';
 import { temporaryFolder } from '../temp.ts';
-import { failingDisk, recorded, said } from './support.ts';
+import { failingDisk, failure, recorded, said } from './support.ts';
 
 const base = temporaryFolder('store-files');
 let folders = 0;
@@ -172,6 +176,121 @@ describe('the store of the contract', () => {
 });
 
 describe('settings', () => {
+  test('an expired change skips both preparation and rereading', async (t) => {
+    let now = 0;
+    t.mock.method(performance, 'now', () => now);
+    const locks = keyedMutex();
+    const path = join(root(), 'blocked.json');
+    const before = t.mock.fn(async () => {});
+    const read = t.mock.fn(async () => { throw new Fail('error.store.read'); });
+    const file = await keptFile({ path, locks, before, read, none: () => false, write: async () => {} });
+    t.after(file.stop);
+    const ahead = locks.run(path, () => { now = 1_100; });
+    const changing = file.change(() => true);
+    await ahead;
+    await rejects(changing, 'error.store.read');
+    assert.deepEqual([before.mock.callCount(), read.mock.callCount()], [0, 1]);
+  });
+
+  test('a queued change cannot outlive a blocked read', async (t) => {
+    let now = 0;
+    t.mock.method(performance, 'now', () => now);
+    const file = await keptFile({
+      path: join(root(), 'budget.json'), locks: keyedMutex(), none: () => false,
+      async read() {
+        if (!now) throw new Fail('error.store.read');
+        return true;
+      },
+      write: async () => assert.fail('the blocked change reached the disk'),
+    });
+    try {
+      const changing = file.change(() => false);
+      now = 1_300;
+      await rejects(changing, 'error.store.read');
+      assert.equal(await file.checked(), true);
+    } finally {
+      file.stop();
+    }
+  });
+
+  test('a late retry cannot turn a blocked read into a save', { skip: process.platform !== 'win32' }, async (t) => {
+    const path = join(root(), 'settings.json');
+    writeFileSync(path, '"original"');
+    let now = 0;
+    t.mock.method(performance, 'now', () => now);
+    const read = t.mock.method(fs, 'readFile');
+    read.mock.mockImplementationOnce(async () => {
+      now = 1_300;
+      throw failure('EBUSY');
+    });
+    syncBuiltinESMExports();
+    try {
+      await rejects(readKept(path, str), 'error.store.read');
+    } finally {
+      read.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
+
+  test('a stamp change after a failed read does not give a save two retries', async () => {
+    const path = join(root(), 'settings.json');
+    let reads = 0;
+    const file = await keptFile({
+      path, locks: keyedMutex(), none: () => false, meanwhile: () => false,
+      async read() {
+        if (++reads <= 2) throw new Fail('error.store.read');
+        return true;
+      },
+      write: async () => {},
+    });
+    try {
+      writeFileSync(path, '{}');
+      assert.equal(file.now(), false);
+      await rejects(file.change(() => false), 'error.store.read');
+      assert.equal(await file.checked(), true);
+    } finally {
+      file.stop();
+    }
+  });
+
+  test('restricted settings and failed reads skip synchronous stamps', async (t) => {
+    const dir = root();
+    writeFileSync(join(dir, 'settings.json'), '{"permissions":"ask"}');
+    const store = await opened(dir);
+    const failed = await keptFile({
+      path: join(dir, 'blocked.json'), locks: keyedMutex(), none: () => false, meanwhile: () => false,
+      async read() { throw new Fail('error.store.read'); },
+      write: async () => {},
+    });
+    const stat = t.mock.method(syncFs, 'statSync');
+    syncBuiltinESMExports();
+    try {
+      assert.equal(failed.now(), false);
+      assert.equal(store.settings.now().permissions, 'ask');
+      assert.equal(stat.mock.callCount(), 0);
+    } finally {
+      stat.mock.restore();
+      syncBuiltinESMExports();
+      failed.stop();
+      await store.close();
+    }
+  });
+
+  test('an unreadable settings stamp immediately withholds full access', async (t) => {
+    const dir = root();
+    writeFileSync(join(dir, 'settings.json'), '{"permissions":"dontAsk"}');
+    const store = await opened(dir);
+    const stat = t.mock.method(syncFs, 'statSync', () => { throw Object.assign(new Error(), { code: 'EACCES' }); });
+    syncBuiltinESMExports();
+    try {
+      assert.equal(store.settings.now().permissions, 'ask');
+    } finally {
+      stat.mock.restore();
+      syncBuiltinESMExports();
+      await store.close();
+    }
+  });
+
   test('none is full access; what cannot be read asks before every change', async () => {
     const cases: [string | undefined, string | undefined][] = [
       [undefined, undefined],
@@ -246,6 +365,15 @@ describe('settings', () => {
 });
 
 describe('projects and the other small files', () => {
+  test('checking the groups stamp leaves the move lock free', async () => {
+    const dir = root();
+    const locks = keyedMutex();
+    const groups = await groupsFile(dir, join(dir, 'conversations'), realDisk, locks);
+    groups.now();
+    assert.equal(locks.busy(MOVE_LOCK), false);
+    groups.stop();
+  });
+
   test('project order refreshes without a synchronous stat', async (t) => {
     const dir = root();
     const store = await opened(dir);
@@ -617,6 +745,16 @@ describe('groups of chats', () => {
     const again = await opened(dir);
     assert.deepEqual(again.groups.now().map((g) => [g.name, g.conversationIds]), [['Renamed', [chats[2]!.id]]]);
     assert.deepEqual(again.conversations.list().map((r) => r.area).sort(), ['chat', 'project', 'project']);
+  });
+
+  test('a cut move blocks deletion of a damaged chat', async () => {
+    const dir = root();
+    const { store, c } = await grouped(dir);
+    writeFileSync(join(dir, 'chat-group-move.json'), JSON.stringify({ conversationId: c.id, groups: store.groups.now() }));
+    const file = join(dir, 'conversations', `${c.id}.json`);
+    writeFileSync(file, '{');
+    await rejects(store.conversations.remove(c.id), 'error.store.corrupt');
+    assert.equal(readFileSync(file, 'utf8'), '{');
   });
 
   test('a cut move survives a damaged chat until its file returns', async () => {

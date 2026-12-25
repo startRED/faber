@@ -2,13 +2,14 @@
 // what the views tell. A view is a page of the main window with no preload and no Node, sandboxed, that opens no window,
 // starts no download and goes nowhere the engine's last list of blocked hosts refuses.
 import { type AuthenticationResponseDetails, type AuthInfo, type BrowserWindow, type Certificate, clipboard, screen, type WebContents, WebContentsView } from 'electron';
+import { randomUUID } from 'node:crypto';
 import { PARKED, type PaneCalls, type PaneNews, type PanePlace, type PaneView } from '../../contract/pane.ts';
 import { field, textAt } from '../../host/pane/fields.ts';
 import { worth } from '../../host/pane/page_errors.ts';
 import { localAppUrl } from '../../core/browser.ts';
 import type { Lot } from './lot.ts';
 import { allowedUrl, CALL, LOAD } from '../../host/pane/rules.ts';
-import { LATE, within } from '../../host/pane/wait.ts';
+import { within } from '../../host/pane/wait.ts';
 import { systemClock } from '../../lib/clock.ts';
 import { neverBar } from '../bar.ts';
 import type { HandlersOf } from '../link.ts';
@@ -38,7 +39,7 @@ export type ViewsHost = {
   lot: Lot;
   /** Shows a menu where the mouse is. */
   menu: (items: MenuItem[]) => void;
-  /** Asks at once, holding everything: a page that is left has no later answer. Only with the person at the window. */
+  /** Asks at once, holding everything: a page that is left has no later answer. An explicit tab close may have lost focus. */
   leave: (words: { title: string; text: string; go: string; stay: string }) => boolean;
   /** The person has the window in front of them. */
   attended: () => boolean;
@@ -61,6 +62,7 @@ type Entry = {
   loads: number;
   stirs: number;
   leaving?: (leave: boolean) => void;
+  confirmed?: boolean;
   live?: 'waiting' | 'reloading';
   missedCertificate?: string;
   /** The bar that looks for words; the person's view only. */
@@ -265,7 +267,7 @@ export function createViews(host: ViewsHost): Views {
       return true;
     }
     if (name !== 'main' || (host.lot.holds(view) && !leaving)) return false;
-    if (!host.attended()) return !!leaving;
+    if (!host.attended() && !leaving) return false;
     const word = words();
     return !host.leave({ title: word('leaveTitle'), text: word('leaveText', { site: siteName(contents.getURL(), word) }), go: word('leaveGo'), stay: word('leaveStay') });
   }
@@ -293,7 +295,8 @@ export function createViews(host: ViewsHost): Views {
     contents.on('will-attach-webview', (event) => event.preventDefault());
     contents.on('will-prevent-unload', (event) => {
       entry.stirs += 1;
-      if (!entry.open || !staysOn(entry)) return event.preventDefault();
+      if (!entry.open || entry.confirmed || !staysOn(entry)) return event.preventDefault();
+      if (entry.live === 'reloading') delete entry.live;
       entry.leaving?.(false);
       entry.loading = null;
       tell(entry, { kind: 'stayed', url: contents.getURL() });
@@ -304,8 +307,8 @@ export function createViews(host: ViewsHost): Views {
     contents.on('will-frame-navigate', refuse);
     contents.on('will-redirect', refuse);
     contents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
-      if (isMainFrame && entry.live === 'waiting') delete entry.live;
-      if (!isMainFrame || isSameDocument) return;
+      if (isMainFrame && (entry.live === 'waiting' || (!isSameDocument && url !== contents.getURL()))) delete entry.live;
+      if (!isMainFrame || isSameDocument || url === entry.held.leaveUrl) return;
       entry.stirs += 1;
       if (name === 'main') {
         delete entry.missedCertificate;
@@ -391,7 +394,7 @@ export function createViews(host: ViewsHost): Views {
       const site = entry.missedCertificate;
       delete entry.missedCertificate;
       const url = entry.loading ?? contents.getURL();
-      void questions.ask({
+      if (mayGo(url)) void questions.ask({
         title: word('certificateTitle', { site }), text: word('certificateRetry'), timeout: LOAD,
         buttons: [{ id: 'reopen', label: word('reopen') }, { id: '', label: word('leaveStay'), main: true }],
       }).then((said) => {
@@ -433,18 +436,34 @@ export function createViews(host: ViewsHost): Views {
     if (method === 'Faber.testCrash' && host.testing) return need(name).contents.forcefullyCrashRenderer();
     if (method === 'Faber.leave' && name === 'main') {
       const entry = need(name);
+      if (entry.leaving) return false;
       delete entry.live;
       entry.loads += 1;
-      // Unload through Chromium without losing the shared profile when another tab takes this view.
       const { promise, resolve } = Promise.withResolvers<boolean>();
+      const confirmed = field(params, 'confirmed') === true;
+      const { protocol } = entry.held.session;
+      const target = confirmed ? 'about:blank' : `faber-leave://check/${randomUUID()}`;
+      let requested = false;
+      // Chromium checks beforeunload before requesting the target. A 204 aborts the load without replacing the document.
+      if (!confirmed) {
+        protocol.handle('faber-leave', (request) => {
+          if (request.url === target) requested = true;
+          return new Response(null, { status: 204 });
+        });
+        entry.held.leaveUrl = target;
+      }
       entry.leaving = resolve;
+      entry.confirmed = confirmed;
       try {
-        void entry.contents.loadURL('about:blank').then(() => resolve(true), () => resolve(false));
-        // The synchronous Leave dialog stops this clock's callbacks, but not the engine's.
-        const left = await within(systemClock, CALL, promise);
-        return left === LATE ? 'timeout' : left;
+        void entry.contents.loadURL(target).then(() => resolve(confirmed || requested), () => resolve(requested));
+        return (await within(systemClock, CALL, promise)) === true;
       } finally {
+        delete entry.confirmed;
         delete entry.leaving;
+        if (!confirmed) {
+          delete entry.held.leaveUrl;
+          protocol.unhandle('faber-leave');
+        }
       }
     }
     const { held } = need(name);

@@ -192,6 +192,48 @@ test('an earlier restore to the same message does not hide the messages of a cut
   assert.deepEqual(s.history.redos(s.conversation, 9).map((one) => one.id), [id, second.id], 'the clock was set back');
 });
 
+test('two shorter rewinds never revive a completed redo', async () => {
+  const s = await Desk.start();
+  s.saved.messages.push(message('m1'), message('m2'));
+  const first = await s.restore('m1', 'conversation', 8);
+  await s.history.acknowledge(first.id);
+  await s.redo(first.id, 9);
+  await s.history.acknowledge(first.id);
+  const second = await s.restore('m2', 'conversation', 4);
+  await s.history.acknowledge(second.id);
+  const last = await s.restore('m1', 'conversation', 5);
+  await s.history.acknowledge(last.id);
+  await s.reopen(6);
+  assert.deepEqual(s.history.redos(s.conversation, 6).map((one) => one.id), [last.id]);
+  await assert.rejects(s.redo(first.id, 6), key('unavailable'));
+});
+
+test('a cut redo survives an identical completed redo with a later clock', async () => {
+  const { s, id } = await wentBack();
+  await s.redo(id, 4);
+  await s.history.acknowledge(id);
+  const next = await s.restore('m1', 'conversation', 2);
+  await s.history.acknowledge(next.id);
+  const path = join(s.store, 'journals', `${next.id}.json`);
+  writeFileSync(path, JSON.stringify({ ...json(path), redo: true }));
+  await s.reopen(5);
+  assert.deepEqual(s.history.redos(s.conversation, 5).map((one) => one.id), [next.id]);
+});
+
+test('retrying a file after another rewind leaves the messages alone', async () => {
+  const { s, id } = await wentBack();
+  s.write('b', 'mine');
+  await s.redo(id, 4);
+  await s.history.acknowledge(id);
+  const next = await s.restore('m1', 'conversation', 5);
+  await s.history.acknowledge(next.id);
+  await s.reopen(6);
+  assert.equal(s.history.redos(s.conversation, 6).find((one) => one.id === id)?.mode, 'files');
+  assert.equal((await s.history.previewRedo({ conversationId: CONVERSATION, id, savedVersions: ['b'] }, s.conversation, 6)).messages, 0);
+  await s.redo(id, 6, ['b']);
+  assert.deepEqual(s.saved.messages, []);
+});
+
 test('a redo stays offered for the file the person changed, until they choose it', async () => {
   const { s, id } = await wentBack();
   s.write('b', 'mine');

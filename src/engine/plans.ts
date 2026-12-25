@@ -143,8 +143,8 @@ export const plans = ((s: Services): Built<'plans'> => {
       tellPlan(s, id);
     },
     refusedDone: (id) => closing.refused(id),
-    conclude: (turn, input) => closing.closed(turn, { ok: true, value: input }),
-    closed: (turn, payload) => closing.closed(turn, payload),
+    conclude: (turn, input) => void closing.closed(turn, { ok: true, value: input })?.catch(() => {}),
+    closed: closing.closed,
     followUp: (id, file, dismiss) => tasks.act(id, file, dismiss),
   };
 

@@ -385,6 +385,10 @@ test('a full queue keeps a report owed, and it goes in once there is room', asyn
   await settled();
   assert.deepEqual([reportsTo(desk, lead).length, desk.s.conversations.get(child)?.pendingParentReport], [0, true]);
   desk.s.conversations.edit(lead, 'turns', (c) => void (c.queued = items.slice(0, 5)));
+  desk.s.news.say('queueChanged', { conversation: lead });
+  await settled();
+  assert.equal(reportsTo(desk, lead).length, 0, 'startup has not finished');
+  desk.clock.tick(20_000);
   desk.done(lead);
   await settled();
   assert.deepEqual([reportsTo(desk, lead).length, desk.s.conversations.get(child)?.pendingParentReport], [1, undefined]);
@@ -406,6 +410,9 @@ test('a report the full disk or a pause refused stays owed: the disk is asked ag
   await minute();
   assert.deepEqual(owes(first), [0, true]);
   desk.failing.saves = false;
+  desk.s.news.say('queueChanged', { conversation: lead });
+  await settled();
+  assert.deepEqual(owes(first), [0, true], 'queue changes respect the disk retry timer');
   await minute();
   assert.deepEqual(owes(first), [1, undefined], 'while the lead still works');
 
@@ -676,6 +683,7 @@ test('the command that archives asks as the agent whenever one is named, also wi
 
 test('removing a queued message admits an owed report', async (t) => {
   const d = await open(t);
+  d.clock.tick(20_000);
   const queued = Array.from({ length: 10 }, (_, i) => ({ id: `w${i}`, text: 'Later', at: 1, choice: { vendor: 'claude' as const }, held: true }));
   const id = resting(d, { queued });
   d.s.conversations.edit(id, 'turns', (c) => void (c.stopped = true));

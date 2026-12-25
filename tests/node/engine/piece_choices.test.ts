@@ -62,6 +62,30 @@ test('a chat moved into a project keeps every choice and can still change it', a
   assert.deepEqual(saved?.pieceValues?.find((v) => v.messageId === 'answer')?.value, [false, false]);
 });
 
+test('two refused choices leave only the saved values', async () => {
+  const { w, s, values } = await world();
+  Object.assign(w.store.conversations, { write: async () => { throw new Fail('error.store.full'); } });
+  await Promise.all(['answer', 'later-answer'].map((messageId) =>
+    assert.rejects(w.run('save_piece_value', { id: 'c', messageId, block: 0, value: [true, true] }), { key: 'error.store.full' }),
+  ));
+  assert.deepEqual(s.conversations.get('c')?.pieceValues, values);
+});
+
+test('a choice that timed out in the queue is never written', async () => {
+  const { w, s } = await world();
+  const held = Promise.withResolvers<void>();
+  let writes = 0;
+  Object.assign(w.store.conversations, { write: () => (++writes, held.promise) });
+  const save = () => w.run('save_piece_value', { id: 'c', messageId: 'answer', block: 0, value: [true, true] });
+  const first = save();
+  await new Promise((done) => setImmediate(done));
+  const second = save();
+  (s.clock as TestClock).tick(10_000);
+  held.resolve();
+  await Promise.all([first, assert.rejects(second, { key: 'error.store.write' })]);
+  assert.equal(writes, 1);
+});
+
 test('a full disk refuses a choice without a conversation warning or retry', async () => {
   const { w, s, values } = await world();
   let writes = 0;

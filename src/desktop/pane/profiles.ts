@@ -47,6 +47,7 @@ export interface Held {
   readonly session: Session;
   readonly developer: boolean;
   readonly trust: Trust;
+  leaveUrl?: string;
 }
 type Kept = Held & { key: string; users: number; ready: Promise<void> };
 
@@ -89,11 +90,12 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
     return one;
   };
 
-  function guardRequests(made: Session, developer: boolean, capture: readonly string[] | null): void {
+  function guardRequests(profile: Held, capture: readonly string[] | null): void {
+    const { session: made, developer } = profile;
     const mine = of(made);
     made.webRequest.onBeforeRequest(({ id, url, resourceType }, answer) => {
       mine.last = Math.max(mine.last, id);
-      const own = url.startsWith(PDF) || (developer && url.startsWith('chrome-extension:'));
+      const own = (resourceType === 'mainFrame' && url === profile.leaveUrl) || url.startsWith(PDF) || (developer && url.startsWith('chrome-extension:'));
       const allowed = capture ? mayCapture(url, capture) : own || (mayRequest(url) && (resourceType !== 'mainFrame' || mayGo(url)));
       answer({ cancel: mine.resting || !allowed });
     });
@@ -190,8 +192,8 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
       if (!kept) {
         const developer = profile.kind === 'developer';
         const made = developer ? developerSession(profile.folder) : privateSession();
-        guardRequests(made, developer, capture);
         kept = { key, session: made, developer, trust: of(made).trust, users: 0, ready: renew(made) };
+        guardRequests(kept, capture);
         held.set(key, kept);
       }
       kept.users += 1;

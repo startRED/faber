@@ -8,6 +8,7 @@ import type { CopyNeeds } from '../../../src/engine/copies/needs.ts';
 import { PRESSED_WAIT, buildWaits } from '../../../src/engine/copies/sweep.ts';
 import type { Copies } from '../../../src/contract/ports.ts';
 import type { LiveConversation } from '../../../src/contract/state.ts';
+import { claim } from '../../../src/edition.ts';
 import { BUILD_KEEP, home } from '../../../src/projects/project/copy.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { WorkCopy } from '../../../src/shared/model.ts';
@@ -80,12 +81,26 @@ test('each project conversation gets a copy of its own on a branch of its own, n
   const a = await making;
   const b = await s.sent('two');
   assert.deepEqual(a, { path: join(home(s.data), 'one'), branch: 'faber/fix-the-login-page-one', root: s.root, base: 'refs/heads/main' });
-  assert.deepEqual([record.copy, s.port.due('one'), s.port.folder('one')], [a, false, a?.path]);
+  assert.deepEqual([record.copy, s.port.due('one'), await s.port.folder('one')], [a, false, a?.path]);
   assert.notEqual(b.branch, a?.branch);
   assert.deepEqual(adds(s), [a, b].map((copy) => `worktree add -b ${copy?.branch} -- ${copy?.path} ${HEAD}`));
   assert.ok(s.saved.includes('one'));
   assert.equal(await s.port.ready('one', 'later'), a, 'one that is there is used as it is');
   assert.equal(adds(s).length, 2);
+});
+
+test("the test edition's branch for a conversation is never the one the installed Faber has for it", async () => {
+  const s = setup();
+  const marked = join(base, 'marked', 'data');
+  mkdirSync(marked, { recursive: true });
+  claim({ name: 'FaberTest', id: 'x' }, marked);
+  const w = world(marked, s.git);
+  w.projects.set('p', { id: 'p', name: 'Project', path: s.root, separateCopies: true });
+  const { port } = copiesWith(() => ({}))(w.services);
+  const theirs = await s.sent('one');
+  conversation(w, 'one');
+  const copy = await port.ready('one', 'one-a');
+  assert.deepEqual([theirs.branch, copy?.branch], ['faber/fix-the-login-page-one', 'faber/fabertest-fix-the-login-page-one']);
 });
 
 test('a second message meanwhile waits for the same copy', async () => {
@@ -215,10 +230,18 @@ test('new copies go to the chosen drive, and one there needs that drive with thi
   await assert.rejects(s.port.ready('two', 'two-a'), failsWith('error.storage.unreachable'));
   renameSync(`${chosen}-away`, chosen);
   fresh = null;
-  assert.equal(s.port.folder('one'), copy.path);
+  assert.equal(await s.port.folder('one'), copy.path);
   assert.equal((await s.sent('three')).path, join(home(s.data), 'three'));
   writeFileSync(join(chosen, '.faber-owner'), 'a different profile');
-  assert.equal(s.port.folder('one'), null);
+  assert.equal(await s.port.folder('one'), null);
+});
+
+test('a slow copy folder check fails closed after ten seconds', async () => {
+  const s = setup();
+  const checking = s.port.folder('one', { path: join(s.data, 'legacy'), branch: 'b' });
+  s.clock.tick(10_000);
+  assert.equal(await checking, null);
+  await s.stop();
 });
 
 // ---- Deleting ----

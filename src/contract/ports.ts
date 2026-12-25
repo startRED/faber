@@ -77,8 +77,8 @@ export interface Git extends Executor {
   run(call: { readonly root: string; readonly args: readonly string[]; readonly withinMs?: number; readonly limit?: number }): Promise<Finished>;
   /** With the person's own identity, hooks and signing: only for a commit they asked for. */
   asPerson(call: { readonly root: string; readonly args: readonly string[]; readonly withinMs?: number }): Promise<Finished>;
-  /** Whether git is installed, as last looked for. */
-  missing(): boolean;
+  /** Undefined until the first look answers. */
+  missing(): boolean | undefined;
   /** Keeps the last answer while looking for a new installation. */
   refresh(): void | Promise<void>;
 }
@@ -118,6 +118,8 @@ export interface Conversations {
   restored(id: string, saved: RewindSavedConversation): boolean;
   /** Saves pending changes. A piece choice is rolled back on failure and reports the storage error inline. */
   saved(id: string, pieces?: Conversation['pieceValues']): Promise<void>;
+  /** Save a draft before announcing it when the caller keeps the editor open on failure. */
+  saveDraft(id: string, change: (record: Editable<'turns'>) => void): Promise<void>;
   /**
    * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
    * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
@@ -181,6 +183,7 @@ export interface Turns {
   looked(conversation: string): void;
   /** Has the conversation until the answer is called: a message sent meanwhile waits. */
   moving(conversation: string): () => void;
+  isMoving(conversation: string): boolean;
   /** One thing the subagent of `call` said or did, kept as pages. `tool`: the step it is about. A call without pages keeps nothing. */
   keepChild(conversation: string, call: string, kind: TranscriptEntry['kind'], text: string, tool?: string): void;
   /** The long inputs a conversation kept whole before Faber moved them out. Looked at once each time it is read from the disk. */
@@ -262,7 +265,7 @@ export interface SideQuestion {
   readonly withinMs: number;
   readonly sent?: () => void;
   /** A creative comparison dispatches both questions only once both sessions are open. */
-  readonly dispatch?: (send: () => void) => void;
+  readonly dispatch?: (send: () => void, live: () => boolean) => void;
   /** The account and money it is counted on. */
   readonly conversation?: string;
   readonly stop?: AbortSignal;
@@ -644,7 +647,7 @@ export interface Plans {
    * The closing block of a reply, taken off its text: `turns` hands it over when the CLI says the turn is done, before anything
    * reads how the reply ended. The box is on the reply when this returns, or why it was refused.
    */
-  closed(turn: TurnRef, block: ClosingBlock): void | Promise<void>;
+  closed(turn: TurnRef, block: ClosingBlock, signal?: AbortSignal): void | Promise<void>;
   /** Weighs a closing block again, as when it came with the reply. */
   conclude(turn: TurnRef, input: unknown): void;
   /** The done Faber refused on this reply, taken once: what the block said and how many calls the reply had by then. */
@@ -759,7 +762,7 @@ export interface Copies {
   ready(conversation: string, reply: string): Promise<WorkCopy | null>;
   guarded(conversation: string, permissions: Permissions): GuardedCopy | null;
   /** Where its agent works, when it has a copy; null when that folder is not what Faber made. */
-  folder(conversation: string, copy?: WorkCopy): string | null;
+  folder(conversation: string, copy?: WorkCopy): Promise<string | null>;
   /** The data folder its copy is in, or the chosen one; null when it has none or that drive is away. */
   storage(conversation: string): string | null;
   /** Throws `error.copy.unsaved` when the copy holds what is found nowhere else, with a few of the files, unless `discard`. */

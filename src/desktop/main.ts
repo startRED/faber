@@ -10,9 +10,9 @@ import type { Settings } from '../shared/model.ts';
 import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { adoptAutostart, windowsAutostart } from './autostart.ts';
-import { dataOf, installedPlaces } from '../edition.ts';
+import { claim, dataOf, homeOf, installedPlaces } from '../edition.ts';
 import { hearErrors, recordCrashes } from './crashes.ts';
-import { editionWords, firstStart, refuseInstalled } from './edition/first.ts';
+import { editionWords, firstStart, refuseFolder } from './edition/first.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
 import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
@@ -66,9 +66,10 @@ if (edition) {
   // starts, its engine and the AIs' own programs too, hears the folder it has.
   try {
     process.env.FABER_DATA_DIR = dataOf(edition, process.env, app.getPath('appData'));
+    claim(edition, process.env.FABER_DATA_DIR);
   } catch (error) {
     console.error('Faber did not start:', error instanceof Error ? error.message : error);
-    if (!testmode.hidden) refuseInstalled(NAME, String((error as { folder?: unknown }).folder ?? ''), app.getPreferredSystemLanguages()[0] ?? '');
+    if (!testmode.hidden) refuseFolder(NAME, homeOf(edition, app.getPath('appData')), error, app.getPreferredSystemLanguages()[0] ?? '');
     process.exit(1);
   }
 }
@@ -117,7 +118,7 @@ let place: { close(): void } | null = null;
 /** Whether the start is over. */
 let opened = false;
 /** Whether it ended in a refusal. */
-let refused = false;
+let refused: Promise<void> | null = null;
 /** Whether the engine opened the data: its first word. */
 const engineUp = Promise.withResolvers<boolean>();
 /** Somebody asked to see Faber when it could not show itself: still starting, or already closing. */
@@ -221,7 +222,7 @@ const views = createViews({
   },
   leave: ({ title, text, go, stay }) => {
     const own = window.current();
-    return !own || dialog.showMessageBoxSync(own, { type: 'question', title: NAME, message: title, detail: text, buttons: [go, stay], defaultId: 1, cancelId: 1, noLink: true }) === 0;
+    return quitting === 'no' && !!own && dialog.showMessageBoxSync(own, { type: 'question', title: NAME, message: title, detail: text, buttons: [go, stay], defaultId: 1, cancelId: 1, noLink: true }) === 0;
   },
   attended: () => quitting === 'no' && window.current()?.isFocused() === true,
   testing: testmode.testing,
@@ -352,7 +353,6 @@ function endWithWindows(): void {
 /** The engine would not open: Faber says why, and stays only until the person closes the message. Opening the folder brings
  * the message back, since it holds the steps to follow there. */
 async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
-  refused = true;
   engineUp.resolve(false);
   log(dataDir, reopen ? 'engine' : 'refused', why.why === null || reopen ? why.detail : `${why.why} ${path.basename(why.path ?? '')}`);
   console.error('Faber did not start:', why.detail);
@@ -396,7 +396,8 @@ const shellHandlers: HandlersOf<ShellCalls> = {
   refused: (why) => {
     quitting = 'done';
     engine?.kill();
-    void giveUp(why, false);
+    refused = giveUp(why, false);
+    void refused.catch(() => app.exit(1));
   },
   running: ({ revision, items }) => {
     awake.syncRuns(items.map((item) => item.turnId));
@@ -533,12 +534,15 @@ const inTheWay = alone();
 void app.whenReady().then(async () => {
   hearSessionEnd(endWithWindows, () => quitting !== 'no');
   const why = await inTheWay;
-  if (why) return giveUp(why, false);
+  if (why) {
+    refused = giveUp(why, false);
+    return refused;
+  }
   if (edition) {
     const words = editionWords(app.getPreferredSystemLanguages()[0] ?? '');
     const from = path.join(app.getPath('appData'), 'Faber');
     const go = await firstStart({
-      name: NAME, data: dataDir, from, installed: installedPlaces(process.env, app.getPath('appData')), words, hidden: testmode.hidden,
+      edition, data: dataDir, from, installed: installedPlaces(process.env, app.getPath('appData')), words, hidden: testmode.hidden,
       log: (stage, detail) => log(dataDir, stage, detail),
     });
     if (!go) return app.exit(0);
@@ -561,7 +565,8 @@ void app.whenReady().then(async () => {
     handlers: shellHandlers,
     ended: (detail) => {
       quitting = 'done';
-      void giveUp({ why: refusal.STOPPED, path: null, detail }, true);
+      refused = giveUp({ why: refusal.STOPPED, path: null, detail }, true);
+      void refused.catch(() => app.exit(1));
     },
   });
   keepSpellingHere(session.defaultSession);

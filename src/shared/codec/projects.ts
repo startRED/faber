@@ -504,6 +504,7 @@ export const rewindJournal: Codec<RewindJournal> = struct<RewindJournal>({
   files_done: req(bool),
   conversation_done: req(bool),
   redo: req(bool),
+  messages_restored: opt(bool),
   retained: req(list(tuple(str, rewindImage))),
   partial: req(bool),
 });

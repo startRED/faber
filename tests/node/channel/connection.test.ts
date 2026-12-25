@@ -214,6 +214,25 @@ test('interrupt has a place when all personal requests are busy', async () => {
   assert.deepEqual(asked, [...Array<string>(MAX_OF_CALLER).fill('never'), 'interrupt']);
 });
 
+test('a blocked request and a slow Stop leave room for another Stop', async () => {
+  const { backend, asked } = fakeBackend();
+  const channel = channelOver(backend, testClock());
+  const reader = await channel.greet();
+  const other = await channel.greet();
+  for (let n = 0; n <= MAX_OF_CALLER; n++) void reader.call('never').catch(() => {});
+  await settled();
+  const dispatch = backend.dispatch;
+  backend.dispatch = (who, cmd, args) => dispatch(who, cmd === 'interrupt' ? 'never' : cmd, args);
+  void other.call('interrupt').catch(() => {});
+  await settled();
+  backend.dispatch = dispatch;
+  void reader.call('interrupt').catch(() => {});
+  await settled();
+  reader.close();
+  other.close();
+  assert.deepEqual(asked, [...Array<string>(MAX_OF_CALLER + 1).fill('never'), 'interrupt']);
+});
+
 test('AIs together leave the person places of their own', async () => {
   const { backend, asked } = fakeBackend();
   const channel = channelOver(backend);

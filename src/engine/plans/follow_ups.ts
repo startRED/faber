@@ -41,7 +41,7 @@ export const sentTasks = (input: unknown): FollowUp[] => {
 };
 
 /** Writes the tasks. A task whose record cannot be saved leaves no file behind. */
-export const writeTasks = async (s: Services, id: string, tasks: readonly FollowUp[], done: boolean, question: string | undefined): Promise<void> => {
+export const writeTasks = async (s: Services, id: string, tasks: readonly FollowUp[], done: boolean, question: string | undefined, signal?: AbortSignal): Promise<void> => {
   if (tasks.length === 0) return;
   const project = projectOf(s, id);
   if (!project) throw new Refused('Follow-ups need a project folder.');
@@ -49,12 +49,14 @@ export const writeTasks = async (s: Services, id: string, tasks: readonly Follow
   const kept = (): readonly FollowUpTask[] => s.conversations.get(id)?.followUps ?? [];
   if (kept().length + tasks.length > MAX_KEPT) throw new Refused('Dismiss existing follow-ups before adding more.');
   for (const task of tasks) {
+    signal?.throwIfAborted();
     const text = revision(taskFile(task));
     // One this conclusion will remove cannot stand in for a new offer.
     if (kept().some((t) => t.revision === text && !(done && t.sent && t.message === question))) continue;
     const saved = await writeFollowUp(project.path, task);
     s.conversations.edit(id, 'plans', (r) => void (r.followUps = [...(r.followUps ?? []), saved]));
     try {
+      signal?.throwIfAborted();
       await s.conversations.saved(id);
     } catch (e) {
       await removeFollowUp(project.path, saved);

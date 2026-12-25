@@ -65,7 +65,7 @@ export interface ConversationFiles {
    */
   read(id: string, newest?: Newest): Promise<{ readonly conversation: Conversation; readonly version: Version } | null>;
   /** Only the record, with no messages: cheap for a big conversation. */
-  head(id: string): Promise<Conversation | null>;
+  head(id: string, strict?: boolean): Promise<Conversation | null>;
   projectHistoryRecord(id: string, project: string): Promise<{ history: ProjectHistory; version: Version } | null>;
   current(id: string, version: Version): Promise<boolean>;
   /**
@@ -74,7 +74,7 @@ export interface ConversationFiles {
    * another program holds.
    */
   write(conversation: Conversation, patient?: boolean): Promise<void>;
-  remove(id: string, temporary?: boolean): Promise<void>;
+  remove(id: string, temporary?: boolean, owned?: () => Promise<string[]>): Promise<void>;
   /** Reads the messages without keeping the conversation in memory. A negative `start` counts from the end. */
   page(id: string, start: number, limit: number): Promise<HistoryPage | null>;
   headers(id: string, start: number, limit: number): Promise<ConversationHeaders | null>;

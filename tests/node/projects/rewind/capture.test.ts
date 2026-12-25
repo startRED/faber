@@ -535,6 +535,22 @@ test('a damaged restore older than a month waits for its conversation to be told
   assert.deepEqual(s.packs(), []);
 });
 
+test('a note lost after listing leaves the journal to be reported again', async () => {
+  const s = await Desk.start();
+  await s.capture('m1', 1);
+  const { id } = await s.restore('m1', 'conversation', 2);
+  const path = join(s.store, 'journals', `${id}.json`);
+  writeFileSync(path, '{"conversation_done":true}');
+  writeFileSync(`${path}.told`, '');
+  await during((name, real, asked) => {
+    if (name === 'openFile' && String(asked[0]).endsWith(`${id}.json`)) rmSync(`${path}.told`);
+    return real(...asked);
+  }, () => s.reopen(3));
+  assert.deepEqual(s.history.damagedFor(), [[CONVERSATION, true]]);
+  await s.history.putDamagedApart();
+  assert.ok(existsSync(`${path}.told`));
+});
+
 test('a restore of a later Faber keeps its name and holds nobody once told, is found by that Faber, and goes when it is old', async () => {
   const now = Date.now();
   const s = await Desk.start();

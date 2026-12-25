@@ -25,7 +25,7 @@ import { editable } from '../store/messages.ts';
 import type { Newest } from '../store/records.ts';
 import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
-import { removeOwned } from './conversations/attachments.ts';
+import { ownedFiles } from './conversations/attachments.ts';
 import { LATER } from './conversations/later.ts';
 import { leftoversOf } from './conversations/leftovers.ts';
 import { afterReading, atRest, freezeTools } from './conversations/load.ts';
@@ -79,13 +79,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const changed = (): void => void (built = undefined);
   let cancelLetGo = (): void => {};
 
-  const write = async (id: string): Promise<void> => {
+  const write = async (id: string, draft?: LiveConversation): Promise<void> => {
     const entry = memory.get(id);
-    if (!entry?.kept) return void failing.delete(id);
+    if (!entry || (!entry.kept && !draft)) return void failing.delete(id);
     // One that failed already is not waited for at each change: whoever clicks would wait for nothing. The retry comes by itself.
     const patient = !refused.has(id);
     refused.add(id);
-    await s.store.conversations.write(entry.record, patient);
+    await s.store.conversations.write(draft ?? entry.record, patient);
     refused.delete(id);
     failing.delete(id);
     stopRetry(id);
@@ -108,13 +108,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
   const saves = coalesced(s.clock, SAVE_AFTER, write, saveFailed);
   /** The conversations changed by the work that runs now, for `savedBy`. */
-  const changedBy = new AsyncLocalStorage<Set<string>>();
+  const changedBy = new AsyncLocalStorage<{ ids: Set<string>; draft: boolean }>();
   const touch = (entry: Entry, wait = SAVE_AFTER): void => {
     changed();
     if (entry.record.messages.length > 0) entry.kept = true;
     if (!entry.kept) return;
     saves.mark(entry.record.id, wait);
-    changedBy.getStore()?.add(entry.record.id);
+    changedBy.getStore()?.ids.add(entry.record.id);
   };
   const saveNow: Conversations['saved'] = async (id, pieces) => {
     const entry = memory.get(id);
@@ -147,9 +147,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
 
   const savedBy: Conversations['savedBy'] = async (work, atMost, draft) => {
-    const mine = new Set<string>();
+    const mine = { ids: new Set<string>(), draft: draft === true };
     const answer = await changedBy.run(mine, work);
-    const saved = Promise.all([...mine].map((id) => (draft ? saveNow(id) : saves.flush(id).catch((e: unknown) => saveFailed(id, e)))));
+    const saved = Promise.all([...mine.ids].map((id) => (mine.draft ? saveNow(id) : saves.flush(id).catch((e: unknown) => saveFailed(id, e)))));
     if (atMost === undefined) await saved;
     else {
       const late = Promise.withResolvers<void>();
@@ -260,6 +260,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
   };
 
+  const workingChatFolder = ({ id, workingFolder }: Read): Promise<string> => workingFolder === undefined ? chatFolder(id) : checked(workingFolder);
+
   const forget = (id: string, deleted: boolean): void => {
     memory.delete(id);
     changed();
@@ -273,9 +275,16 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
   /** Answers how to take it back, which leaves alone what else happened to the groups meanwhile. */
   const leaveGroups = async (id: string): Promise<() => Promise<void>> => {
-    const places = new Map(s.store.groups.now().map((g) => [g.id, g.conversationIds.indexOf(id)] as const).filter(([, at]) => at >= 0));
+    const places = new Map<string, number>();
+    // Recovery can put the chat back in its group before the change runs.
+    await s.store.groups.change((all) => {
+      for (const g of all) {
+        const at = g.conversationIds.indexOf(id);
+        if (at >= 0) places.set(g.id, at);
+      }
+      return places.size ? all.map((g) => (places.has(g.id) ? { ...g, conversationIds: g.conversationIds.filter((c) => c !== id) } : g)) : all;
+    });
     if (!places.size) return async () => {};
-    await s.store.groups.change((all) => all.map((g) => (g.conversationIds.includes(id) ? { ...g, conversationIds: g.conversationIds.filter((c) => c !== id) } : g)));
     return async () => {
       await s.store.groups.change((all) =>
         all.some((g) => g.conversationIds.includes(id))
@@ -309,7 +318,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     let putBack = async (): Promise<void> => {};
     let draft: Entry | undefined;
     try {
-      putBack = await leaveGroups(id);
+      if ((head?.area === 'chat' && !head.temporary) || s.store.groups.now().some((g) => g.conversationIds.includes(id))) putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
       await s.apps.end({ conversation: id, ...(head?.copy && { copy: head.copy.path }) });
       // A restore may have begun while git looked and the app ended: that one is waited for, and no other begins.
@@ -325,15 +334,18 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         memory.delete(id);
       }
       await saves.drop(id);
-      if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
-      await s.store.conversations.remove(id, head?.temporary);
+      const c = memory.get(id)?.record ?? head;
+      await s.store.conversations.remove(id, head?.temporary, c?.temporary && c.temporaryAttachments?.length ? async () => {
+        const root = c.area === 'chat' ? await workingChatFolder(c) : s.dataDir;
+        return ownedFiles(root, c);
+      } : undefined);
     } catch (e) {
       if (draft && !memory.has(id)) memory.set(id, draft);
       leaving.delete(id);
       await putBack().catch(() => {});
       // What was not saved yet when its mark was dropped still has to be.
       const entry = memory.get(id);
-      if (entry) touch(entry);
+      if (entry && !(head?.temporary && e instanceof Fail && e.key === 'error.store.corrupt')) touch(entry);
       // Its process may be gone already: the reply it was writing ends as a stopped one.
       if (entry && !s.sessions.live(id) && s.turns.busy(id)) s.turns.interrupt(id, true);
       listed(id);
@@ -348,7 +360,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
-    const saved = validId(id) ? await s.store.conversations.head(id).catch(() => {
+    const saved = validId(id) ? await s.store.conversations.head(id, true).catch(() => {
       throw new Fail('error.chat.deleteFailed');
     }) : undefined;
     const known = memory.get(id)?.record ?? saved;
@@ -474,6 +486,28 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       }
     },
     saved: saveNow,
+    async saveDraft(id, change) {
+      const entry = memory.get(id);
+      if (!entry) throw gone();
+      const mine = changedBy.getStore();
+      if (!mine?.draft) return void port.edit(id, 'turns', change);
+      const before = entry.record.queued;
+      const draft = { ...entry.record };
+      change(draft);
+      try {
+        await write(id, draft);
+      } catch (e) {
+        saveFailed(id, e);
+        throw new Fail(saveKey(e));
+      }
+      mine.draft = false;
+      if (memory.get(id) !== entry) throw gone();
+      entry.kept = true;
+      if (entry.record.queued !== before || saves.pending(id)) return void port.edit(id, 'turns', change);
+      entry.record.queued = draft.queued;
+      entry.record.updatedAt = Math.max(entry.record.updatedAt, draft.updatedAt);
+      changed();
+    },
     savedBy,
     create(first) {
       const now = s.clock.now();
@@ -499,11 +533,11 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     archive: (id, on) => setArchived(s, id, on),
     async folder(id) {
       const c = await port.open(id);
-      const { area, workingFolder, copy, projectId } = c;
-      if (area === 'chat') return workingFolder === undefined ? chatFolder(id) : checked(workingFolder);
+      const { area, copy, projectId } = c;
+      if (area === 'chat') return workingChatFolder(c);
       if (projectId === undefined) throw new Fail('error.projectGone');
       if (!copy) return s.projects.folder(projectId);
-      const own = folderOf(s, c);
+      const own = await folderOf(s, c);
       if (own === undefined) throw new Fail('error.projectGone');
       if (own === null) throw new Fail('error.copy.failed');
       return checked(own);

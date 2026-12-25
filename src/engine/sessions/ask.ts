@@ -174,7 +174,7 @@ export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Pr
         s.log(`a question on the side was not sent: ${e instanceof Error ? e.message : 'unknown'}`);
       }
     };
-    if (question.dispatch) question.dispatch(send);
+    if (question.dispatch) question.dispatch(send, () => !over);
     else send();
     return promise;
   };

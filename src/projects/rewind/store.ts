@@ -282,8 +282,11 @@ export class Store {
         const over = kind === 'points' || whole?.conversation_done === true;
         const said = later && !over ? { ...(typeof whole?.root === 'string' && { root: whole.root }), ...(typeof whole?.conversation === 'string' && { conversation: whole.conversation }) } : {};
         const told = `${folder}/${kind}/${id}${TOLD}`;
-        const apart = later && over && this.#told.has(told);
-        const written = apart ? Math.max(found.mtimeMs, (await lstat(join(this.data, told))).mtimeMs) : found.mtimeMs;
+        const listedNote = later && over && this.#told.has(told);
+        const note = listedNote ? await lstat(join(this.data, told)).catch(() => null) : null;
+        if (listedNote && !note) this.#told.delete(told);
+        const apart = note !== null;
+        const written = note ? Math.max(found.mtimeMs, note.mtimeMs) : found.mtimeMs;
         this.#setAside.set(name, { folder, kind, id, damaged: damaged && (!later || over), later, apart, written, ...said });
       }
     }
