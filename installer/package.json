@@ -1,6 +1,7 @@
 {
   "name": "faber-installer",
   "private": true,
+  "type": "module",
   "description": "Build-time tools of scripts/dist.mjs only. Nothing here ships inside Faber.",
   "devDependencies": {
     "@electron/asar": "4.3.4",

@@ -14,8 +14,12 @@
 Unicode true
 ManifestDPIAware true
 ManifestDPIAwareness PerMonitorV2
-SetCompressor /SOLID lzma
-SetCompressorDictSize 64
+!ifdef FAST ; the proof builds several: larger, in seconds
+  SetCompressor zlib
+!else
+  SetCompressor /SOLID lzma
+  SetCompressorDictSize 64
+!endif
 RequestExecutionLevel user
 
 !include MUI2.nsh

@@ -99,15 +99,15 @@ function stageApp(to, version, smoke) {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
   if (smoke) {
     scripts(path.join(root, 'src/desktop'), path.join(to, 'src/desktop'), (file) => /^(update|legacy_drafts)\b/.test(file));
-    scripts(path.join(root, 'installer/smoke'), path.join(to, 'src/smoke'));
-    renameSync(path.join(to, 'src/smoke/cli'), path.join(to, 'src/cli'));
+    scripts(path.join(root, 'installer/smoke'), path.join(to, 'installer/smoke'));
+    renameSync(path.join(to, 'installer/smoke/cli'), path.join(to, 'src/cli'));
   } else {
     if (!existsSync(path.join(root, 'dist/index.html'))) throw new Error('Run `npm run build` first: there is no screen in dist/');
     scripts(path.join(root, 'src'), path.join(to, 'src'), (file) => !file.endsWith('.d.ts'));
     cpSync(path.join(root, 'dist'), path.join(to, 'dist'), { recursive: true });
   }
   const { description, author, license } = pkg;
-  const main = smoke ? 'src/smoke/main.js' : 'src/desktop/main.js';
+  const main = smoke ? 'installer/smoke/main.js' : 'src/desktop/main.js';
   writeFileSync(path.join(to, 'package.json'), JSON.stringify({ name: 'faber', productName: 'Faber', version, type: 'module', main, description, author, license }, null, 2));
 }
 

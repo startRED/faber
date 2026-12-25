@@ -5,9 +5,9 @@ import { BrowserWindow, app, net, protocol, session } from 'electron';
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { BUNDLE, moveFrom2 } from '../desktop/legacy_drafts.ts';
-import { createUpdater } from '../desktop/update.ts';
-import { log } from '../desktop/update/notes.ts';
+import { BUNDLE, moveFrom2 } from '../../src/desktop/legacy_drafts.ts';
+import { createUpdater } from '../../src/desktop/update.ts';
+import { log } from '../../src/desktop/update/notes.ts';
 
 if (process.argv.includes('--version')) {
   process.stdout.write(`Faber ${app.getVersion()}\n`);
