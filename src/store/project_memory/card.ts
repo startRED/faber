@@ -5,7 +5,7 @@ import type { KeptDecision } from '../../shared/kept.ts';
 import type { LearningKind, MemoryEntry, MemoryList } from '../../shared/store.ts';
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { revision } from '../../lib/ids.ts';
-import { byteLength, charCount, trim, words } from '../../lib/text.ts';
+import { byteLength, charCount, trim, withoutLast, words } from '../../lib/text.ts';
 import { Fail } from '../../shared/failure.ts';
 import { LEARNING, learningAt, namesIn } from './edit.ts';
 import { MAX_ENTRIES, STALE, entries } from './entries.ts';
@@ -143,7 +143,7 @@ export const keptProtected = async (path: string, kept: readonly KeptDecision[])
     const said = words(body.toLowerCase().replaceAll('’', "'")).join(' ');
     if (author !== 'person' || !NEVER_TOUCH.some((rule) => said.includes(rule))) continue;
     for (const written of namesIn(body)) {
-      const name = trim(written).replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
+      const name = withoutLast(trim(written).replace(/^(?:\.\/)+/, ''), '/');
       if (!PATTERN.test(name) && plainRelative(name) && (await orNone(reached(project.root, name)))) names.add(name);
     }
   }

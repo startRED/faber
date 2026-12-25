@@ -2,7 +2,7 @@
 import { charCount, lines as split, takeChars, trimStart } from '../../../../lib/text.ts';
 import { counted, splitOnce, stripPrefix } from '../output.ts';
 
-const FLOAT = /^[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|inf|infinity|nan)$/i;
+const FLOAT = /^[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|inf|infinity|nan)$/i;
 const isFooter = (line: string): boolean => line.startsWith('ℹ tests ') || line.startsWith('# tests ');
 
 /** The name a passing line of either Node reporter gives, when the line is one. */

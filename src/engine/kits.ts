@@ -213,6 +213,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
       }
     },
     standing: async () => JSON.stringify([[...(await kits.installed())].sort(([a], [b]) => (a < b ? -1 : 1)), await kits.selection()]),
+    version: () => kits.version(),
     async installed() {
       const installed = await kits.installed();
       return new Set(kits.store.resources.filter((item) => serves(item) && installed.has(item.id)).map(launchName));

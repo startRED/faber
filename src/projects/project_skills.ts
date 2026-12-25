@@ -58,6 +58,13 @@ export async function session(folder: string, kept: Kept, copiesIn: string | und
   return { inUse: inUse.map(([name]) => name), ...(plugin === undefined ? {} : { plugin }), ...told(found) };
 }
 
+/** All that `session` decides from, as one word: two that are the same give a session the same skills and tell the same off. */
+export async function standing(folder: string, kept: Kept): Promise<string> {
+  const found = await look(folder, kept);
+  const { off, offNames, uncovered } = told(found);
+  return JSON.stringify([found.list.skills.map(({ name, state, revision }) => [name, state, revision ?? null]), off, offNames, uncovered]);
+}
+
 /** Every skill folder told off by path, in use or not, with no file opened: for a side question, which needs no skill. */
 export const skipAll = async (folder: string): Promise<SkillSession> => ({ inUse: [], ...told(await look(folder, undefined)) });
 

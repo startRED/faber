@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { type HeldFile, type ProtectedRoot, type SwapStage, openRoot, swapPaths } from '../../../../src/native/index.ts';
 import { FILE_LIMIT, FOLDER_LIMIT } from '../../../../src/projects/rewind/budget.ts';
-import { CONVERSATION, Desk, json } from './support.ts';
+import type { RewindSavedConversation } from '../../../../src/shared/projects.ts';
+import { CONVERSATION, Desk, json, message } from './support.ts';
 
 const blob = (bytes: string): string => createHash('sha256').update(`blob ${bytes.length}\0${bytes}`).digest('hex');
 const identityOf = async (s: Desk, name: string): Promise<number[]> => {
@@ -119,6 +120,7 @@ test('a process that ends before or after the word of any step loses no version,
           assert.ok(s.history.recoveryFor(CONVERSATION), label);
           await s.recover();
           assert.ok([old, made].includes(now()), `${label}: ${now()}`);
+          if (way === 'redo') assert.equal(now(), made, `${label}: the start goes on with it`);
           assert.deepEqual(leftovers(s), [], label);
           await s.history.acknowledge(result.id);
           assert.equal(s.history.recoveryFor(CONVERSATION), false);
@@ -126,6 +128,89 @@ test('a process that ends before or after the word of any step loses no version,
       }
     }
   }
+});
+
+/** Two files and two messages, gone back and written down as done. */
+const wentBack = async (): Promise<{ s: Desk; id: string; whole: RewindSavedConversation }> => {
+  const s = await Desk.start();
+  s.git.names = ['a', 'b'];
+  for (const name of s.git.names) s.write(name, `${name} before`);
+  await s.capture('m1', 1);
+  for (const name of s.git.names) s.write(name, `${name} after`);
+  await s.seal(2);
+  s.saved.messages.push(message('r1', { role: 'assistant', at: 2 }));
+  const whole = structuredClone(s.saved);
+  const { id } = await s.restore('m1', 'both', 3);
+  await s.history.acknowledge(id);
+  return { s, id, whole };
+};
+const files = (s: Desk): string[] => ['a', 'b'].map((name) => s.read(name));
+const LATER = ['a after', 'b after'];
+
+test('a redo that ended at any write is finished by the next start, files and messages', async (t) => {
+  // Counted first, so that no write is left out.
+  for (let at = 1, last = false; !last; at++) {
+    const { s, id, whole } = await wentBack();
+    const root = await openRoot(s.folder);
+    const kind = Object.getPrototypeOf(root) as ProtectedRoot;
+    root.close();
+    let writes = 0;
+    const names = ['replaceOwned', 'mutate', 'openRemovable', 'renameNew', 'removePreserved', 'privateCreate', 'removeOwned'] as const;
+    const mocks = names.map((name) => {
+      const real = kind[name] as (...args: unknown[]) => Promise<unknown>;
+      return t.mock.method(kind, name, function (this: ProtectedRoot, ...args: unknown[]) {
+        return ++writes >= at ? Promise.reject(new Error('the process ended')) : real.apply(this, args);
+      } as never);
+    });
+    const cut = await s.redo(id, 4).catch(() => null);
+    for (const mock of mocks) mock.mock.restore();
+    last = writes < at;
+    if (last) assert.ok(at > 10 && cut && !cut.partial);
+    await s.reopen(5);
+    // Before its first word reached the disk nothing had begun, and it is still offered as it was.
+    if (s.history.recoveryFor(CONVERSATION)) await s.recover();
+    else if (!last) assert.equal((await s.redo(id, 6)).partial, false, `write ${at}`);
+    await s.history.acknowledge(id);
+    assert.deepEqual([files(s), s.saved.messages, leftovers(s)], [LATER, whole.messages, []], `write ${at}`);
+    assert.deepEqual(s.history.redos(s.conversation, 7), [], `write ${at}: nothing is left to give back`);
+  }
+});
+
+test('a redo stays offered for the file it could not give back, also after a restart and another message', async () => {
+  const { s, id, whole } = await wentBack();
+  const root = await openRoot(s.folder);
+  const held = await root.openRemovable('b');
+  const first = await s.redo(id, 4);
+  assert.deepEqual([first.restored, first.failed, first.partial, first.recovery], [['a'], ['b'], true, false]);
+  await s.history.acknowledge(id);
+  held.close();
+  root.close();
+  assert.deepEqual([files(s), s.saved.messages], [['a after', 'b before'], whole.messages]);
+  await s.reopen(5);
+  s.saved.messages.push(message('m2', { at: 5 }));
+  const [offer] = s.history.redos(s.conversation, 6);
+  assert.deepEqual([offer?.id, offer?.mode, offer?.recovery], [id, 'files', false]);
+  const request = { conversationId: CONVERSATION, id, savedVersions: [] };
+  const preview = await s.history.previewRedo(request, s.conversation, 6);
+  assert.deepEqual([preview.files.map(({ path, conflict }) => [path, conflict]), preview.messages], [[['b', false]], 0]);
+  const second = await s.redo(id, 6);
+  assert.deepEqual([second.restored, second.partial], [['b'], false]);
+  await s.history.acknowledge(id);
+  assert.deepEqual([files(s), s.saved.messages.map((m) => m.id)], [LATER, ['m1', 'r1', 'm2']], 'what was said since stays');
+  assert.deepEqual(s.history.redos(s.conversation, 7), []);
+});
+
+test('a redo stays offered for the file the person changed, until they choose it', async () => {
+  const { s, id } = await wentBack();
+  s.write('b', 'mine');
+  assert.deepEqual((await s.redo(id, 4)).kept, ['b']);
+  await s.history.acknowledge(id);
+  assert.deepEqual(files(s), ['a after', 'mine']);
+  assert.equal(s.history.redos(s.conversation, 5).length, 1);
+  assert.deepEqual((await s.redo(id, 5)).kept, ['b'], 'asking again takes nothing by itself');
+  await s.history.acknowledge(id);
+  assert.deepEqual((await s.redo(id, 6, ['b'])).restored, ['b']);
+  assert.deepEqual(files(s), LATER);
 });
 
 test('a version somebody else put aside is saved before it goes back, or goes back unread when it is too large', async () => {

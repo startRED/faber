@@ -2,6 +2,7 @@
 // file is removed.
 import { stat } from 'node:fs/promises';
 import { isUtf8 } from 'node:buffer';
+import { withoutLineEnd } from '../../lib/text.ts';
 import { canonicalizeLater } from '../../store/permissions/disk.ts';
 import { isAbsolute, join } from '../../store/permissions/path.ts';
 import { GitError, invocation, type Executor, type Invocation } from './git.ts';
@@ -42,7 +43,7 @@ async function objectsOf(git: Executor, root: string): Promise<string | null> {
   const call = invocation(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'], performance.now() + 10_000);
   const out = await git.executeWindow(call, 0, LONGEST);
   if (!out.success || out.stdout.length > LONGEST || !isUtf8(out.stdout)) return null;
-  const common = out.stdout.toString().replace(/[\r\n]+$/, '');
+  const common = withoutLineEnd(out.stdout.toString());
   if (!isAbsolute(common)) return null;
   for (const inside of ['', 'objects', 'objects/pack', 'objects/info', 'objects/info/commit-graphs']) {
     if (!(await isReal(inside ? join(common, inside) : common))) return null;

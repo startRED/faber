@@ -1,20 +1,23 @@
 // What comes from a cloned project or from the network must never keep the engine from answering: each of these held the main
 // loop for up to minutes. The limits are far from both what the work takes and what it took.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { frontValue, standaloneSkill, withoutLast } from '../../../src/projects/project_skills/front.ts';
+import { frontValue, standaloneSkill } from '../../../src/projects/project_skills/front.ts';
 import { look } from '../../../src/projects/project_skills/found.ts';
+import { folderDigest } from '../../../src/projects/tools/kits/files.ts';
 import { checkPrompt } from '../../../src/projects/tools/plugins/check.ts';
 import { bundles } from '../../../src/projects/tools/runtime/bundles.ts';
 import { SITE, sitePackagesAre } from '../../../src/projects/tools/runtime/integrity.ts';
 import { inByteOrder } from '../../../src/projects/tools/runtime/walk.ts';
-import { unpackTar, unpackZip } from '../../../src/projects/tools/unpack.ts';
+import { extractSkill, unpackTar, unpackZip } from '../../../src/projects/tools/unpack.ts';
+import { withoutLast } from '../../../src/lib/text.ts';
 import { byteOrder } from '../../../src/shared/codec/codec.ts';
 import { longestHold } from './support/hold.ts';
 import { fresh, open, put, skill } from './support/tool_depot.ts';
-import { paxOf, repoZip, saved, tarOf, zipOf } from './support/tool_files.ts';
+import { digestFor, paxOf, repoZip, saved, SKILL, tarOf, zipOf } from './support/tool_files.ts';
 
 const LONG = 60_000;
 /** Front matter whose key has a long run in its middle. */
@@ -83,4 +86,36 @@ test('a name full of slashes does not hold the engine', async () => {
     await assert.rejects(unpackTar(tar, join(dir, 'tar')), /error\.tools\.digest/);
     await assert.rejects(unpackZip(zip, join(dir, 'zip')), /error\.tools\.digest/);
   })) < 500);
+});
+
+test('a skill is taken out of a repository of sixty thousand files in short steps', async () => {
+  const dir = fresh();
+  const others = Array.from({ length: 60_000 }, (_, i): [string, string] => [`repo-0123/docs/some/folder/with/a/long/name/page-${i}.md`, '']);
+  // Without the mark of UTF-8 names, as git writes plain ones.
+  const bend = (central: Buffer): void => void central.writeUInt16LE(0, 8);
+  const zip = saved(dir, zipOf([...others, ['repo-0123/skills/careful/SKILL.md', SKILL]], { bend }));
+  const hold = await longestHold(() => extractSkill(zip, 'skills/careful', join(dir, 'out')));
+  assert.ok(hold < 200, `${hold} ms`);
+  assert.equal(await folderDigest(join(dir, 'out')), await digestFor(dir, [['SKILL.md', SKILL]]));
+});
+
+test('a list of files longer than any repository has is refused before it is read', async () => {
+  const [long, locator, end] = [Buffer.alloc(56), Buffer.alloc(20), Buffer.alloc(22)];
+  long.writeUInt32LE(0x06064b50, 0);
+  long.writeBigUInt64LE(200_001n, 32);
+  locator.writeUInt32LE(0x07064b50, 0);
+  end.writeUInt32LE(0x06054b50, 0);
+  const dir = fresh();
+  await assert.rejects(unpackZip(saved(dir, Buffer.concat([long, locator, end])), join(dir, 'out')), /too many files/);
+});
+
+test('a large file is hashed in short steps, to the same digest', async () => {
+  const dir = fresh();
+  const bytes = Buffer.alloc(60 * 1024 * 1024 + 7, 'faber');
+  mkdirSync(join(dir, 'tool'));
+  writeFileSync(join(dir, 'tool/model.bin'), bytes);
+  let digest = '';
+  const hold = await longestHold(async () => void (digest = await folderDigest(join(dir, 'tool'))));
+  assert.ok(hold < 100, `${hold} ms`);
+  assert.equal(digest, createHash('sha256').update(`model.bin\0${bytes.length}\0`).update(bytes).digest('hex'));
 });

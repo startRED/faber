@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { copyChecked, folderDigest, temporaryCopy } from '../../../src/projects/tools/kits/files.ts';
+import { lockFile } from '../../../src/native/index.ts';
+import { copyChecked, folderDigest, sweepCopies, temporaryCopy } from '../../../src/projects/tools/kits/files.ts';
 import { ABOUT, CHOOSE, COMPACT_INDEX_BUDGET } from '../../../src/projects/tools/kits/profile.ts';
 import { CONTEXT_BUDGET, eligible, RUNTIME_INDEX_HEAD } from '../../../src/projects/tools/kits/choose.ts';
 import { instructions, type Kit, resources, skillIndex } from '../../../src/projects/tools/kits.ts';
@@ -360,6 +361,54 @@ test('a start of Faber finds the copy of the last one, and clears what was cut s
   await active.done();
   assert.deepEqual(readdirSync(shelf.root).filter((name) => name.startsWith('.')), []);
   kit.release();
+});
+
+test('a download cut by a crash goes away at the next start, and one under way stays', async () => {
+  const shelf = await skills(['debug', 'debugging', 10]);
+  const file = (name: string, hours = 0): string => {
+    const path = join(shelf.root, name);
+    writeFileSync(path, 'half');
+    utimesSync(path, Date.now() / 1000 - hours * 3600, Date.now() / 1000 - hours * 3600);
+    return path;
+  };
+  // The first engine leaves no mark: only its age tells a download under way from one that was cut.
+  const cut = [file('.download-a'), file('.download-a.lease'), file('.download-old', 25), file('.download-b.lease')];
+  const young = file('.download-young', 23);
+  const active = await temporaryCopy(shelf.root, '.download-');
+  writeFileSync(active.path, 'half');
+  await once(shelf.again(), '@debug');
+  assert.deepEqual(cut.filter(existsSync), []);
+  assert.ok(existsSync(young) && existsSync(active.path));
+  await active.done();
+  assert.deepEqual(readdirSync(shelf.root).filter((name) => name.startsWith('.')), ['.download-young']);
+});
+
+test('what another Faber is making or reading is never swept', async () => {
+  const shelf = await skills(['debug', 'debugging', 10]);
+  const snapshot = 'kits/00000000-0000-4000-8000-000000000000';
+  mkdirSync(join(shelf.root, '.staging-a'));
+  mkdirSync(join(shelf.root, snapshot), { recursive: true });
+  writeFileSync(join(shelf.root, '.download-a'), 'half');
+  // A lock of its own on each mark, as another program holds it. The last has not made its folder yet.
+  const marks = ['.staging-a.lease', '.download-a.lease', `${snapshot}/.lease`, '.kit-staging-b.lease'].map((name) => join(shelf.root, name));
+  const locks = await Promise.all(marks.map(lockFile));
+  await once(shelf.again(), '@debug');
+  const kept = [...marks, ...['.staging-a', '.download-a', snapshot].map((name) => join(shelf.root, name))];
+  assert.deepEqual(kept.filter((path) => !existsSync(path)), []);
+  for (const lock of locks) lock!.close();
+  await once(shelf.again(), '@debug');
+  assert.deepEqual(kept.filter(existsSync), []);
+});
+
+test('a copy being made is locked for every other Faber until it is done', async () => {
+  const dir = temporaryFolder('making');
+  const made = await temporaryCopy(dir, '.staging-');
+  mkdirSync(made.path);
+  assert.equal(await lockFile(`${made.path}.lease`), null);
+  await sweepCopies(dir);
+  assert.ok(existsSync(made.path));
+  await made.done();
+  assert.deepEqual(readdirSync(dir), []);
 });
 
 test('the server set is known by the servers alone, and a saved thread keeps its own', async () => {

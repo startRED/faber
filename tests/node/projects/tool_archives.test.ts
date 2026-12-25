@@ -94,7 +94,7 @@ async function bring(item: ToolItem, reach: Net): Promise<string> {
   const got: TreeFiles = { files: [], packages: new Map() };
   const dest = fresh();
   await downloadTree(item.server!, dir, reach, got);
-  await extractTree(item.server!, got.files[0]!, got.packages, dest);
+  await extractTree(item.server!, got.files[0]!.path, got.packages, dest);
   return dest;
 }
 const refused = async (item: ToolItem, archives: Record<string, Buffer>, key: string): Promise<Net> => {

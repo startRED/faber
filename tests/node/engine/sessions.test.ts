@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { EngineEvent, SessionOpen } from '../../../src/contract/driver.ts';
+import { type EngineEvent, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
-import type { WithFirst } from '../../../src/engine/sessions.ts';
+import type { WithCommands, WithFirst } from '../../../src/engine/sessions.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
-import type { Conversation } from '../../../src/shared/model.ts';
+import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
 
 test('forgetting a session drops its saved and its unproven id, and leaves the other vendors theirs', () => {
   const record = { sessions: { claude: 'a', codex: 'b' }, tentative: { claude: 'c', codex: 'd' } };
@@ -20,7 +20,7 @@ test('forgetting a session drops its saved and its unproven id, and leaves the o
 });
 
 /** A conversation with one session open, a clock moved by hand and the session's own sink. */
-const withSession = async () => {
+const withSession = async (ceiled = false) => {
   let now = 0;
   const timers = new Set<{ at: number; then: () => void }>();
   const clock = { now: () => now, steady: () => now, after: (ms: number, then: () => void) => (timers.add({ at: now + ms, then }), () => [...timers].forEach((one) => one.then === then && timers.delete(one))) };
@@ -30,11 +30,20 @@ const withSession = async () => {
   };
   const done: string[] = [];
   let sink: (event: EngineEvent) => void = () => {};
-  const driver = { probe: async () => {}, runs: (mode: string) => mode, open: (start: SessionOpen) => ((sink = start.sink), { close: () => done.push('close'), retire: () => done.push('retire') }), close: async () => {} };
-  const record = { id: 'x', area: 'chat', title: '', messages: [], sessions: {} };
+  const sinks: ((event: EngineEvent) => void)[] = [];
+  let opened = 0;
+  const driver = { probe: async () => {}, runs: (mode: string) => mode, open: (start: SessionOpen) => {
+    const of = opened++ ? ` ${opened}` : '';
+    sinks.push((sink = start.sink));
+    return sessionFrom((command) => {
+      if (command.kind === 'stopBackground') command.ack.send('delivered');
+      if (command.kind !== 'contextUsage') done.push(`${command.kind}${of}`);
+    });
+  }, close: async () => {} };
+  const record = { id: 'x', area: 'chat', title: '', messages: [{ id: 'r', role: 'assistant', text: '', at: 0, status: 'done' }], sessions: {} };
   const port = (made: object) => (() => ({ port: made })) as never;
-  const { services } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] } } } as never,
+  const { services, handlers } = buildModules(
+    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] } } } as never,
     {
       sessions,
       routing: port({ codexModels: () => [] }),
@@ -44,12 +53,12 @@ const withSession = async () => {
       turns: port({ busy: () => false, current: () => undefined, heard: () => {} }),
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),
-      waits: port({ waitingCommand: () => null }),
+      waits: port({ waitingCommand: () => null, ceiled: () => ceiled }),
       changes: port({ writers: () => {}, blocked: () => false }),
     },
   );
   await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
-  return { done, pass, say: (event: EngineEvent) => sink(event), services };
+  return { done, pass, say: (event: EngineEvent) => sink(event), sinks, services, handlers };
 };
 
 test('an idle process closes after two minutes', async () => {
@@ -71,6 +80,61 @@ test('a background command keeps its process, and the two minutes start when it 
   assert.deepEqual(done, []);
   pass(1_000);
   assert.deepEqual(done, ['close']);
+});
+
+const command = (update: object): EngineEvent => ({ type: 'background', update }) as EngineEvent;
+const STARTED = command({ kind: 'start', id: 'native', command: 'npm run dev', stoppable: true, turnEnded: false });
+const ENDED = command({ kind: 'end', id: 'native', state: 'done' });
+const listed = ({ handlers }: Awaited<ReturnType<typeof withSession>>): readonly string[] => (handlers.background_commands?.({}, { outside: false, checkRevoked: () => {} }) as BackgroundList).items.map(({ command: line, state }) => `${line}: ${state}`);
+
+test('a command the CLI names is listed and keeps its process until it ends', async () => {
+  const at = await withSession();
+  at.say(STARTED);
+  assert.deepEqual([listed(at), at.services.sessions.background('x')?.commands], [['npm run dev: running'], 1]);
+  at.pass(600_000);
+  assert.deepEqual(at.done, []);
+  at.say(ENDED);
+  (at.services.sessions as unknown as WithCommands).commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0);
+  assert.deepEqual([listed(at), at.services.sessions.background('x')], [[], null]);
+  at.pass(120_000);
+  assert.deepEqual(at.done, ['close']);
+});
+
+test('once the wait reached its ceiling, what still runs no longer keeps the process', async () => {
+  const at = await withSession(true);
+  at.say(STARTED);
+  at.pass(120_000);
+  assert.deepEqual(at.done, ['close']);
+});
+
+test('a conversation that is removed leaves no result behind, one that only went back to its file keeps them', async () => {
+  const at = await withSession();
+  at.say(STARTED);
+  at.say(ENDED);
+  const { commands } = at.services.sessions as unknown as WithCommands;
+  assert.equal(commands.results('x', null, 9).length, 1);
+  at.services.news.say('gone', { conversation: 'x', removed: false });
+  assert.equal(commands.results('x', null, 9).length, 1);
+  at.services.news.say('gone', { conversation: 'x', removed: true });
+  assert.deepEqual(commands.results('x', null, 9), []);
+});
+
+test('a process another replaced still stops its command and says its end, and once it is gone nothing of it stands', async () => {
+  const at = await withSession();
+  at.say(STARTED);
+  at.services.sessions.retire('x', false);
+  await at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
+  await at.handlers.stop_background?.({ id: 'row' }, { outside: false, checkRevoked: () => {} });
+  assert.deepEqual(at.done, ['retire', 'stopBackground']);
+  at.sinks[0]?.(ENDED);
+  assert.deepEqual(listed(at), ['npm run dev: done']);
+  at.sinks[0]?.({ type: 'writers', active: ['task:helper'], unknown: false });
+  assert.equal(at.services.sessions.background('x')?.agents, 1);
+  at.sinks[0]?.({ type: 'writerExit', confirmed: true });
+  assert.deepEqual([listed(at), at.services.sessions.background('x')], [[], null]);
+  at.sinks[0]?.(STARTED);
+  assert.deepEqual(listed(at), [], 'a process that is gone starts nothing');
+  assert.ok(at.services.sessions.live('x'));
 });
 
 /** One start in a project, with the answers its rules give. What was opened and what was let go stay visible. */

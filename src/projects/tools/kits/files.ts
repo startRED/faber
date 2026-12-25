@@ -1,12 +1,13 @@
 // Folders of catalog tools as Faber checks and copies them: the digest that pins a tool, copies within a budget, and the names
 // of copies that are being made or used, which nobody sweeps.
-import { createHash, randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { copyFile, link, lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash, type Hash, randomUUID } from 'node:crypto';
+import { constants, type Stats } from 'node:fs';
+import { copyFile, link, lstat, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { missing } from '../../../lib/files.ts';
-import { byteOrder } from '../../../shared/codec/codec.ts';
+import { type Closable, lockFile } from '../../../native/index.ts';
 import { plain, plainFile, plainFolder } from '../../tool_inventory.ts';
+import { inByteOrder } from '../runtime/walk.ts';
 
 /** No tool is larger. A file planted to be huge stops a check before it is read. */
 const TOOL_LIMIT = 64 * 1024 * 1024;
@@ -48,7 +49,25 @@ async function filesOf(root: string): Promise<string[]> {
       else throw new Error(`Not a plain file: ${join(root, rel)}`);
     }
   }
-  return files.sort(byteOrder);
+  return inByteOrder(files, (rel) => rel);
+}
+const PIECE = 1024 * 1024;
+/** Hashes `length NUL bytes`, a large file in pieces so that the engine answers others meanwhile. */
+async function hashFile(hash: Hash, path: string): Promise<void> {
+  const file = await open(path, 'r');
+  try {
+    const { size } = await file.stat();
+    hash.update(`${size}\0`);
+    const piece = Buffer.allocUnsafe(Math.min(size, PIECE) + 1);
+    let done = 0;
+    for (let read = -1; read !== 0 && done <= size; done += read) {
+      read = (await file.read(piece, 0, piece.length, done)).bytesRead;
+      hash.update(piece.subarray(0, read));
+    }
+    if (done !== size) throw new Error(`Changed while it was read: ${path}`);
+  } finally {
+    await file.close();
+  }
 }
 /**
  * The digest that pins a tool: SHA-256 over every file, sorted by its path with forward slashes, each as
@@ -60,8 +79,8 @@ export async function folderDigest(folder: string): Promise<string> {
   for (const rel of files) if ((total += (await stat(join(folder, rel))).size) > TOOL_LIMIT) throw new Error('Larger than any tool may be');
   const hash = createHash('sha256');
   for (const rel of files) {
-    const bytes = await readFile(join(folder, rel));
-    hash.update(`${rel}\0${bytes.length}\0`).update(bytes);
+    hash.update(`${rel}\0`);
+    await hashFile(hash, join(folder, rel));
   }
   return hash.digest('hex');
 }
@@ -94,8 +113,7 @@ export async function copyChecked(source: string, target: string, room: Room, sh
   }
 }
 
-/** Folders in use by this Faber: a copy being made, or a snapshot a session reads. contract-request: the first engine kept a
- * system lock on each folder's `.lease` too, which Node cannot take; it matters only to a second Faber on the same data. */
+/** Snapshots a session of this Faber reads. */
 const used = new Map<string, number>();
 export const inUse = (path: string): boolean => used.has(resolve(path));
 /** Keeps a folder from the sweep until the answer is called. */
@@ -120,42 +138,72 @@ export interface TemporaryCopy {
   /** Removes what is left of it. */
   done(): Promise<void>;
 }
-/** A name for a folder nobody has yet, which stays out of every sweep until it is done. */
-export async function temporaryCopy(root: string, prefix: string): Promise<TemporaryCopy> {
+/** Locks the mark of a copy, so no Faber on the same data sweeps it. Nothing when one is sweeping that name right now. */
+async function lockMark(path: string): Promise<Closable | undefined> {
+  const lock = await lockFile(markerOf(path));
+  // A sweep may have removed the mark between its making and its lock, which would then guard nothing.
+  if (lock && (await plainFile(markerOf(path)))) return lock;
+  lock?.close();
+  return undefined;
+}
+/** A name nobody has yet for a folder or a file, which stays out of every sweep, of another Faber too, until it is done. */
+export async function temporaryCopy(root: string, prefix: (typeof COPIES)[number] | typeof DOWNLOAD): Promise<TemporaryCopy> {
   if (!(await plainFolder(root))) throw new Error('Not a plain tool store');
-  const path = join(root, `${prefix}${randomUUID()}`);
-  const release = keep(path);
-  try {
-    await writeFile(markerOf(path), '', { flag: 'wx' });
-  } catch (e) {
-    release();
-    throw e;
+  for (let tries = 0; tries < 3; tries++) {
+    const path = join(root, `${prefix}${randomUUID()}`);
+    const lock = await lockMark(path);
+    if (!lock) continue;
+    return {
+      path,
+      async done() {
+        // What is still open in some program stays with its mark, for a later sweep.
+        const gone = await rm(path, { recursive: true, force: true }).then(() => true, () => false);
+        lock.close();
+        if (gone) await rm(markerOf(path), { force: true }).catch(() => {});
+      },
+    };
   }
-  return {
-    path,
-    async done() {
-      await rm(path, { recursive: true, force: true }).catch(() => {});
-      await rm(markerOf(path), { force: true }).catch(() => {});
-      release();
-    },
-  };
+  throw new Error('The tool store is being cleaned');
 }
 
-const COPIES = ['.kit-staging-', '.staging-', '.trash-'];
-/** Removes copies that were cut short. */
+const COPIES = ['.kit-staging-', '.staging-', '.trash-'] as const;
+const DOWNLOAD = '.download-';
+/** The first engine and older versions leave no mark beside a download: one this old is nobody's. */
+const DOWNLOAD_AGE = 24 * 60 * 60 * 1000;
+/** Removes copies and downloads that were cut short. */
 export async function sweepCopies(root: string): Promise<void> {
-  for (const name of (await namesOf(root)) ?? []) {
-    if (!COPIES.some((prefix) => name.startsWith(prefix))) continue;
-    const path = join(root, name);
-    if (name.endsWith(MARKER)) {
-      const copy = path.slice(0, -MARKER.length);
-      const alone = await lstat(copy).then(() => false, missing);
-      if (alone && !inUse(copy) && (await plainFile(path))) await rm(path, { force: true }).catch(() => {});
-      continue;
-    }
-    const mark = await lstat(markerOf(path)).then((own) => own.isFile(), missing);
-    if (inUse(path) || !mark || !(await plainFolder(path))) continue;
-    await rm(path, { recursive: true, force: true }).catch(() => {});
-    await rm(markerOf(path), { force: true }).catch(() => {});
+  const names = [...((await namesOf(root)) ?? [])].filter((name) => [...COPIES, DOWNLOAD].some((prefix) => name.startsWith(prefix)));
+  for (const name of new Set(names.map((one) => (one.endsWith(MARKER) ? one.slice(0, -MARKER.length) : one)))) {
+    await sweepCopy(join(root, name), name.startsWith(DOWNLOAD)).catch(() => {});
   }
+}
+async function sweepCopy(path: string, download: boolean): Promise<void> {
+  const look = (at: string): Promise<Stats | undefined> => lstat(at).catch((e: unknown) => {
+    if (missing(e)) return undefined;
+    throw e;
+  });
+  const [own, mark] = [await look(path), await look(markerOf(path))];
+  // Only what Faber makes under this name: a link, or a mark that is not a file, was planted and is left for the person.
+  if (own && !(await (download ? plainFile : plainFolder)(path))) return;
+  if (!mark) {
+    if (own && (!download || Date.now() - own.mtimeMs > DOWNLOAD_AGE)) await rm(path, { recursive: true, force: true });
+    return;
+  }
+  if (!(await plainFile(markerOf(path)))) return;
+  const lock = await lockFile(markerOf(path));
+  if (!lock) return;
+  try {
+    await rm(path, { recursive: true, force: true });
+  } finally {
+    lock.close();
+  }
+  await rm(markerOf(path), { force: true });
+}
+/** Whether a Faber, this one or another, holds the mark. One that is not there is held by nobody. */
+export async function markFree(marker: string): Promise<boolean> {
+  if (await lstat(marker).then(() => false, missing)) return true;
+  // A mark that is not a file was planted.
+  const lock = (await plainFile(marker)) ? await lockFile(marker).catch(() => null) : null;
+  lock?.close();
+  return lock !== null;
 }

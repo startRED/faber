@@ -2,11 +2,12 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
+import { withoutLast } from '../../lib/text.ts';
 import { hexName, uuidName } from '../../projects/rewind/store.ts';
 import { Fail } from '../../shared/failure.ts';
 
 const spelled = (path: string): string => {
-  const plain = path.replaceAll('\\', '/').replace(/^\/\/\?\//, '').replace(/\/+$/, '');
+  const plain = withoutLast(path.replaceAll('\\', '/').replace(/^\/\/\?\//, ''), '/');
   return process.platform === 'win32' ? plain.toLowerCase() : plain;
 };
 /** The same folder, or one inside the other. */

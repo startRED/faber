@@ -345,7 +345,7 @@ export const localFetches = (s: Services, parts: FetchParts, list: LocalList) =>
       // The engine the person chose may have left: the one Faber brought is still no reason to bring it again.
       if (!list.runner() && !ownEngine(s.dataDir)) await engine();
       const [owner = '', title = ''] = repo.split('/');
-      await add({ id: s.newId(), name: `${title.replace(/(-GGUF)+$/, '').replace(/(-gguf)+$/, '')} ${version.name}`, engine: false, folder: path.join(list.folder(), owner, title), files: version.files });
+      await add({ id: s.newId(), name: `${title.replace(/(?<!-GGUF)(-GGUF)+$/, '').replace(/(?<!-gguf)(-gguf)+$/, '')} ${version.name}`, engine: false, folder: path.join(list.folder(), owner, title), files: version.files });
     },
     /** Pauses a download, goes on with it, or gives it up with what came of it. */
     act: (id: string, action: DownloadAction): Promise<void> =>

@@ -12,7 +12,7 @@ const said = (state: LocalState, progress?: number, speed?: number): Said => ({ 
 
 /** The number a text begins with, spaces first; undefined when its first word is no plain number. */
 const numberOf = (text: string | undefined): number | undefined => {
-  const word = /^\s*(\S+)/.exec(text ?? '')?.[1]?.replace(/,+$/, '') ?? '';
+  const word = /^\s*(\S+)/.exec(text ?? '')?.[1]?.replace(/(?<!,),+$/, '') ?? '';
   return /^\d+(\.\d+)?$/.test(word) ? Number(word) : undefined;
 };
 const after = (line: string, name: string): number | undefined => {

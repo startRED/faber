@@ -609,6 +609,7 @@ export const storageMoving: Codec<StorageMoving> = struct<StorageMoving>({
   id: req(str),
   folder: req(str),
   published: def(bool, () => false),
+  publishing: opt(bool),
 });
 
 export const storageMoveJournal: Codec<StorageMoveJournal> = struct<StorageMoveJournal>({

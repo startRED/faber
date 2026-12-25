@@ -1,6 +1,7 @@
 // The pane's rules that need no view: what loads, how long things wait, how a screen size is drawn, what the agent hears.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { withoutLast } from '../../lib/text.ts';
 import type { FirefoxCookie } from './firefox.ts';
 import { mobile as isMobile, type Viewport } from '../../core/screens.ts';
 
@@ -71,7 +72,7 @@ const act = script('act.js');
 /** The page's rounded corners and thin scrollbars, drawn in a world of Faber's own on every document. */
 export const roundSource = script('round.js');
 /** The function `act.js` exports, as text to run inside a page. */
-export const actFunction = (): string => (act().split('export default ')[1] ?? act()).trimEnd().replace(/;+$/, '');
+export const actFunction = (): string => withoutLast((act().split('export default ')[1] ?? act()).trimEnd(), ';');
 
 /** The share of a page at `size` its picture takes: the capture counts device pixels, so a dense phone screen is scaled down
  * further than a PC's, and every picture's longest side is `LOOK_SIDE`. */
@@ -97,7 +98,7 @@ const parsed = (url: string): URL | null => (URL.canParse(url) ? new URL(url) : 
 export function allowedUrl(address: string): boolean {
   const url = parsed(address);
   if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) return false;
-  const host = url.hostname.replace(/\.+$/, '').toLowerCase();
+  const host = withoutLast(url.hostname, '.').toLowerCase();
   return host !== '' && !host.endsWith('.localhost');
 }
 
@@ -178,7 +179,7 @@ const INNER = new Set(['local', 'localhost', 'internal', 'intranet', 'corp', 'ho
 export function wentTo(visited: string[], address: string): void {
   const url = parsed(address);
   if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) return;
-  const host = url.hostname.replace(/\.+$/, '').toLowerCase();
+  const host = withoutLast(url.hostname, '.').toLowerCase();
   const labels = host.split('.');
   const tld = labels.at(-1) ?? '';
   if (!/^[a-z0-9.-]{1,253}$/.test(host) || /^[0-9.]+$/.test(host) || labels.length < 2 || labels.some((l) => l === '' || l.length > 63) || INNER.has(tld)) return;
