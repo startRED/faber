@@ -1,6 +1,6 @@
 // A helper at work: what its session says goes under the lead's call, nobody answers its cards, and its last words go back as the
 // call's result, once. However it ends, the lead hears of it: in its turn, or as a message of its own when that turn is over.
-import type { DoneEvent, EngineEvent } from '../../contract/driver.ts';
+import { type DoneEvent, type EngineEvent, TOOL_OUTPUT_CHARS } from '../../contract/driver.ts';
 import { apiPriceForPrompt } from '../../core/usage.ts';
 import { fromPerson, NO_ANSWER, report, shortReport, toldNote } from '../../drivers/helper.ts';
 import { resolveLanguage, systemLanguages } from '../../projects/guide.ts';
@@ -10,7 +10,7 @@ import { unlessMissing } from '../not_ported.ts';
 import { withLanguageNote } from '../reply_language.ts';
 import type { WithChildPages } from '../turns/child_pages.ts';
 import { COMMAND_GRACE, COMMAND_OWN } from '../waits/next.ts';
-import { type Crew, type Held, later, type Run, stands, STOP_GRACE, TAKEN_WITHIN } from './run.ts';
+import { type Crew, type Ending, type Held, later, type Run, stands, STOP_GRACE, TAKEN_WITHIN } from './run.ts';
 import type { Team } from './team.ts';
 
 const OWN_TURN = 'A background command you started has ended. Read its result and go on with the task.';
@@ -314,17 +314,24 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
     const rest = (!ok && !run.reviewer ? RECOVERY : '') + (run.told.length ? toldNote(run.told) : '') + (run.early.length ? NOT_READ : '');
     const folder = s.sessions.live(conversation)?.folder;
     if (charCount(text) <= WHOLE || folder === undefined) return over(run, ok, text + rest, spent, incomplete);
+    const cause = !ok && why !== undefined ? `\nFailure reason: ${takeChars(why, 300)}` : '';
+    const denied = refused.size > 0 ? `\nThe helper was refused approval for: ${takeChars([...refused].join(', '), 200)}.` : '';
+    const tail = cause + denied + rest;
+    // As much as its call keeps, and why it ended.
+    const cut = takeChars(text, Math.max(TOOL_OUTPUT_CHARS - charCount(tail), WHOLE)) + tail;
+    if (crew.closing) return over(run, ok, cut, spent, incomplete);
     // Still at work for everybody else until its report is written down.
-    crew.ending.set(call, conversation);
-    void shortReport(folder, text, ok)
+    const handOver = (words: string): void => {
+      if (crew.ending.get(call) !== mine) return;
+      crew.ending.delete(call);
+      over(run, ok, words, spent, incomplete);
+    };
+    const written = shortReport(folder, text, ok)
       .catch(() => takeChars(text, WHOLE))
-      .then((short) => {
-        crew.ending.delete(call);
-        const cause = !ok && why !== undefined ? `\nFailure reason: ${takeChars(why, 300)}` : '';
-        const denied = refused.size > 0 ? `\nThe helper was refused approval for: ${takeChars([...refused].join(', '), 200)}.` : '';
-        over(run, ok, short + cause + denied + rest, spent, incomplete);
-      })
+      .then((short) => handOver(short + tail))
       .catch((e: unknown) => s.log(`a helper's report was not handed over: ${e instanceof Error ? e.message : 'unknown'}`));
+    const mine: Ending = { conversation, now: () => handOver(cut), written };
+    crew.ending.set(call, mine);
   };
   const stop: Working['stop'] = (run, close, why, late) => {
     if (close || run.question !== undefined || waitsForCommand(run)) {

@@ -424,6 +424,21 @@ test('Faber closing keeps the return of a lead that had ended, and sends nothing
   assert.deepEqual(saved?.queued ?? [], []);
 });
 
+test('Faber closing keeps the long text of a helper, at work or with its report still being written', async (t) => {
+  const d = await crewDesk(t);
+  const { id, team: [h0, h1] } = await d.crew(2);
+  const long = 'What it found so far. '.repeat(500);
+  h0?.says({ type: 'text', text: long });
+  h1?.report(long);
+  assert.equal(d.tool(id, 'h1')?.ok, undefined, 'its file is still being written');
+  await d.engine.stop();
+  const [first, second] = ['h0', 'h1'].map((call) => d.disk.get(id)?.messages.flatMap((m) => m.tools ?? []).find((one) => one.id === call));
+  assert.deepEqual([first?.ok, first?.team?.state, second?.ok, second?.team?.state], [false, 'ended', true, 'ended']);
+  assert.match(first?.output ?? '', /^What it found so far[^]*Failure reason: the engine is shutting down/);
+  assert.ok((first?.output?.length ?? 0) > 3500, 'as much of it as the call keeps');
+  assert.match(second?.output ?? '', /^What it found so far/);
+});
+
 // ---- What it may be ----
 
 test('a helper gets its brief and its kind of tools, and none of what only a lead has', async (t) => {

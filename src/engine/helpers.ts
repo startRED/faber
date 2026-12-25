@@ -63,7 +63,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
   stages(s);
 
   const running = (conversation: string): readonly string[] => {
-    const under = [...runsIn(crew, conversation).map((run) => run.call), ...[...starting].filter(([, one]) => one.conversation === conversation).map(([call]) => call), ...[...ending].filter(([, one]) => one === conversation).map(([call]) => call)];
+    const under = [...runsIn(crew, conversation).map((run) => run.call), ...[...starting].filter(([, one]) => one.conversation === conversation).map(([call]) => call), ...[...ending].filter(([, one]) => one.conversation === conversation).map(([call]) => call)];
     return [...new Set(under)].map((call) => record.name(conversation, call)).sort(byCodePoint);
   };
   const markSeen = (call: string): void => {
@@ -284,7 +284,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
       stop: (conversation, why) => why === undefined && cutForReport(conversation) ? settle(conversation) : stopAll(conversation, why === undefined, why ?? (crew.closing ? 'the engine is shutting down' : CLOSING)),
       settle,
       released(conversation, call) {
-        if (runs.get(call)?.conversation === conversation || starting.get(call)?.conversation === conversation || ending.get(call) === conversation) return true;
+        if (runs.get(call)?.conversation === conversation || starting.get(call)?.conversation === conversation || ending.get(call)?.conversation === conversation) return true;
         const tool = record.tool(conversation, call);
         return tool?.name === 'Helper' && tool.team !== undefined && tool.ok !== undefined;
       },
@@ -303,9 +303,11 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     tools: { CreativeJudge: creativeJudges(s) },
     async stop() {
       crew.closing = true;
+      // The record is saved in this same tick: a report that waited for its file would miss it.
+      const written = [...ending.values()].map((one) => (one.now(), one.written));
       for (const conversation of new Set([...runs.values(), ...starting.values()].map((one) => one.conversation))) stopAll(conversation, true, 'the engine is shutting down');
       side.close();
-      while (ending.size > 0) await new Promise((done) => setImmediate(done));
+      await Promise.all(written);
     },
   };
 }) satisfies ModuleFactory<'helpers'>;

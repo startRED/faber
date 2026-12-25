@@ -91,13 +91,19 @@ export interface Start {
   readonly reviewer: boolean;
   readonly stop: AbortController;
 }
+export interface Ending {
+  readonly conversation: string;
+  /** Hands the report over without waiting for its file. */
+  readonly now: () => void;
+  readonly written: Promise<void>;
+}
 export interface Crew {
   readonly s: Services;
   readonly record: Records;
   readonly runs: Map<string, Run>;
   readonly starting: Map<string, Start>;
-  /** Ended, with a long report still being written down. By call: the conversation. */
-  readonly ending: Map<string, string>;
+  /** Ended, with a long report still being written down, by call. */
+  readonly ending: Map<string, Ending>;
   /** Faber closes. */
   closing: boolean;
 }
