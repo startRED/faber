@@ -10,9 +10,9 @@ import { listenUserPipe } from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import { type Guard, turnGuard } from './guard.ts';
 import { pipeOf } from './place.ts';
-import { type Leaving, placesFor, type Room, roomFor } from './room.ts';
+import { type Leaving, PERSON, placesFor, type Room, roomFor } from './room.ts';
 import { type AgentSession, type Secret, writeSecret } from './secret.ts';
-import { eventLine, MAX_REQUEST, parseRequest, PROTOCOL, readLines, replyLine, type Request, type WireError } from './wire.ts';
+import { eventLine, idPastLimits, MAX_REQUEST, parseRequest, PAST_LIMITS, PROTOCOL, readLines, replyLine, type Request, type WireError } from './wire.ts';
 
 /** Who a connection speaks for. `depth` counts the AI turns above it and is only for the limits on starting more. */
 export type Who = { readonly kind: 'person' } | { readonly kind: 'agent'; readonly conversation: string | null; readonly depth: number };
@@ -30,8 +30,8 @@ export interface Backend {
   startsTurn(command: string): boolean;
   /** Runs a command. It throws `Fail`. `revoked` ends with the caller's right to ask. */
   dispatch(who: Who, command: string, args: unknown, revoked?: AbortSignal): Promise<unknown>;
-  /** The events from now on, or only those that say a state changed. The answer stops them. */
-  subscribe(heard: (event: Heard) => void, stateOnly: boolean): () => void;
+  /** The events from now on, or only those that say a state changed. The answer stops them. An AI hears of no private chat. */
+  subscribe(heard: (event: Heard) => void, stateOnly: boolean, who: Who): () => void;
   /** Somebody missed events: what goes in parts goes whole once more. */
   missed(): void;
   /** The conversations that run, each time that changes. The answer stops it. */
@@ -42,6 +42,11 @@ export interface Backend {
 export const MAX_AGENT_DEPTH = 2;
 /** Requests one connection may have in flight; the next waits for one to be answered before it is read. */
 export const MAX_IN_FLIGHT = 16;
+/**
+ * Requests of one connection that may wait for a place, and as many characters as one may hold. Past either nothing more is read,
+ * and if none starts for a while, what still comes is refused.
+ */
+export const MAX_WAITING = 64;
 export const MAX_CONNECTIONS = 16;
 /** Events kept for a client that reads slowly. Past either, newer ones are dropped and it is told how many. */
 export const EVENTS_KEPT = 256;
@@ -115,15 +120,21 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
   const gone = new Promise<void>((resolve) => (stream.destroyed ? resolve() : void stream.once('close', () => resolve())));
   stream.once('close', () => [...leaving].forEach((leave) => leave()));
   const send = writerOf(stream, clock);
-  const mine = placesFor(MAX_IN_FLIGHT, MAX_IN_FLIGHT);
+  const mine = placesFor(MAX_IN_FLIGHT);
   const underWay = new Set<Promise<void>>();
+  const waiting: { readonly request: Request; readonly size: number }[] = [];
+  let waitingSize = 0;
+  let starting: Promise<void> | undefined;
+  /** When the first one waiting came to be the first. */
+  let since = 0;
+  let oneLess = (): void => {};
   let who: Who | undefined;
   let session: AgentSession | undefined;
   let unsubscribe: (() => void) | undefined;
   const cutOff = (): void => void stream.destroy();
   const cancelHello = clock.after(PATIENCE, cutOff);
 
-  const refuse = (id: number, key: string): Promise<void> => send(replyLine(id, { error: { key } }));
+  const refuse = (id: number, key: string, detail?: string): Promise<void> => send(replyLine(id, { error: { key, ...(detail === undefined ? {} : { detail }) } }));
 
   /** Why a caller that says this gets nothing, not even the name of a command. */
   const whyUnknown = ({ secret: said, token }: Hello): string | undefined => {
@@ -185,7 +196,7 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
     if (limited && !ticket) return replyLine(id, { error: { key: 'error.channel.agentTurns' } });
     let held = ticket;
     const settle = (answer?: unknown): void => {
-      if (held) guard.answered(held, args, answer);
+      if (held) guard.answered(held, cmd, args, answer);
       held = undefined;
     };
     const cancels: (() => void)[] = [];
@@ -217,8 +228,55 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
     }
   };
 
-  /** Answers one request, or starts it. False ends the connection. */
-  const hear = async (request: Request): Promise<boolean> => {
+  /** Starts what waits, in order, each as a place comes free. When the client leaves first, none of it starts. */
+  const startWaiting = async (caller: Who): Promise<void> => {
+    const name = caller.kind === 'person' ? PERSON : `agent ${caller.conversation ?? ''}`;
+    try {
+      while (waiting.length > 0 && !stream.destroyed) {
+        const answered = await mine.take('', leaving);
+        const ended = answered && (await room.commands.take(name, leaving));
+        if (!ended) return;
+        await room.round();
+        const next = stream.destroyed ? undefined : waiting.shift();
+        if (!next) return ended();
+        waitingSize -= next.size;
+        since = clock.steady();
+        oneLess();
+        const work = run(caller, next.request, ended)
+          .finally(ended)
+          .then(send)
+          .finally(() => {
+            answered();
+            underWay.delete(work);
+          });
+        underWay.add(work);
+      }
+    } finally {
+      starting = undefined;
+    }
+  };
+  /** Whether one more may wait: at once, or as soon as one of them starts. */
+  const mayWait = async (): Promise<boolean> => {
+    while (waiting.length >= MAX_WAITING || waitingSize >= MAX_REQUEST) {
+      const left = since + PATIENCE - clock.steady();
+      if (left <= 0 || stream.destroyed) return false;
+      await new Promise<void>((go) => {
+        const on = (): void => {
+          cancel();
+          leaving.delete(on);
+          oneLess = () => {};
+          go();
+        };
+        const cancel = clock.after(left, on);
+        leaving.add(on);
+        oneLess = on;
+      });
+    }
+    return true;
+  };
+
+  /** Answers one request, or puts it with those that wait to start. False ends the connection. */
+  const hear = async (request: Request, size: number): Promise<boolean> => {
     const { id, cmd, args } = request;
     if (!who) {
       if (cmd === 'hello') return greet(id, args);
@@ -227,23 +285,16 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
     }
     if (cmd === 'hello') await refuse(id, 'error.channel.hello');
     else if (cmd === 'subscribe') {
-      unsubscribe ??= backend.subscribe(forward(), isRecord(args) && args.stateOnly === true);
+      unsubscribe ??= backend.subscribe(forward(), isRecord(args) && args.stateOnly === true, who);
       await send(replyLine(id, { ok: true }));
     } else if (who.kind === 'agent' && who.depth >= MAX_AGENT_DEPTH && backend.startsTurn(cmd)) await refuse(id, 'error.channel.agentDepth');
     else {
-      // What still waits here when its client leaves never starts, and the next line is not read before it does.
-      if (stream.destroyed) return false;
-      const answered = await mine.take('', leaving);
-      const ended = answered && (await room.commands.take(who.kind === 'person' ? who.kind : `${who.kind} ${who.conversation ?? ''}`, leaving));
-      if (!ended) return false;
-      const work = run(who, request, ended)
-        .finally(ended)
-        .then(send)
-        .finally(() => {
-          answered();
-          underWay.delete(work);
-        });
-      underWay.add(work);
+      // It waits here and not in the stream: the system says that a client left only once all it sent was read.
+      if (!(await mayWait())) return refuse(id, 'error.channel.busy').then(() => !stream.destroyed);
+      if (waiting.length === 0) since = clock.steady();
+      waiting.push({ request, size });
+      waitingSize += size;
+      starting ??= startWaiting(who);
     }
     return true;
   };
@@ -253,16 +304,27 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
     for await (const line of readLines(stream.iterator({ destroyOnReturn: false }), MAX_REQUEST)) {
       await room.round();
       const request = parseRequest(line);
+      if (request) {
+        // Every answer goes through the system before the next line is taken, so no flood of lines keeps the loop.
+        if (!(await hear(request, line.length))) break;
+        continue;
+      }
       // A line that is not a request has no id to answer: the client broke the wire, so the connection ends.
-      // Every answer goes through the system before the next line is taken, so no flood of lines keeps the loop.
-      if (!request || !(await hear(request))) break;
+      const id = who && idPastLimits(line);
+      if (id === undefined) break;
+      await refuse(id, PAST_LIMITS.key, PAST_LIMITS.detail);
     }
   } catch {}
   cancelHello();
   unsubscribe?.();
-  // What is still being answered has a moment to finish. The client may only have closed its own half.
-  const late = new Promise<void>((resolve) => void (underWay.size > 0 ? clock.after(PATIENCE, resolve) : resolve()));
-  await Promise.race([Promise.allSettled(underWay), late, gone]);
+  // What was asked has a moment to finish. The client may only have closed its own half.
+  const finished = async (): Promise<void> => {
+    while (starting || underWay.size > 0) await (starting ?? Promise.allSettled(underWay));
+  };
+  let cancelLate = (): void => {};
+  await Promise.race([finished(), new Promise<void>((over) => (cancelLate = clock.after(PATIENCE, over))), gone]);
+  cancelLate();
+  waiting.length = 0;
   await hangUp(stream, clock);
   session?.revoked.removeEventListener('abort', cutOff);
 };

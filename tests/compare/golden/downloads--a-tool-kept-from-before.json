@@ -14,7 +14,7 @@
 {"command":"tools_clear_removed","ok":null}
 ],
 "says":{
-"everywhere":[{"kind":"catalog"},{"kind":"list"}]
+"everywhere":[{"kind":"catalog"},{"kind":"list"},{"kind":"usage","vendors":[]}]
 },
 "calls":[
 

@@ -83,6 +83,6 @@ guide 0.78, so no verdict: its description alone (`.faber/notes/`) carries most 
 0.79, none 0.46, no verdict, since the cap stopped the emptied arm after three of four cases. Run it when a guide changes and when a new model or tool version arrives. `guide.rs` compiles in only each
 `SKILL.md`: on 2026-12-03 the release `faber-sidecar` was 23,508,480 bytes before and after the `evals/` folders.
 
-The three guides a project session's own words name (`engine-projects/src/work-skills/`: `team-work`, `record-decision`,
+The three guides a project session's own words name (`src/projects/guide/skills/`: `team-work`, `record-decision`,
 `fix-a-bug`, task 454) hold rules that used to be always loaded, so their cases are the lead cases of
 `scripts/persona-eval.mjs` above, old words against new, rather than `evals/` folders here.

@@ -25,7 +25,7 @@
 {"command":"recents","ok":{"environments":[],"folders":[{"name":"moved","parent":"<world>","path":"<world>\\moved","reason":null},{"name":"other","parent":"<world>","path":"<world>\\other","reason":null}]}}
 ],
 "says":{
-"everywhere":[{"kind":"list"}],
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}],
 "orders":[{"kind":"reveal","path":"<world>\\site"},{"filter":null,"kind":"pick","mode":"folder","name":null}]
 },
 "calls":[

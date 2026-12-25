@@ -723,6 +723,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     turn?.openTools.delete(said.id);
     const owner = s.conversations.get(conversation)?.messages.findLast((m) => toolIn(m, said.id));
     const tool = toolIn(owner, said.id);
+    // The CLI let go of a helper's call that Faber settles itself: its step stays as it is.
+    // contract-request: `Helpers.released` (`WithReleased` of the lane helpers).
+    const helpers = s.helpers as { released?(conversation: string, call: string): boolean };
+    if (owner && soft('helpers.released', () => helpers.released?.(conversation, said.id) ?? false, false)) {
+      s.news.say('toolEnded', { conversation, reply: owner.id, call: said.id, ok: said.ok, output: said.text });
+      return void (turn && handOver(turn));
+    }
     // What the agent read of a command was for it alone: its echo stays out of the work log.
     const event = said.ok && tool && readsCommands(tool) ? { ...said, text: '', parts: [] } : said;
     const child = tool?.transcript ? tool.id : tool?.parent;
@@ -1235,6 +1242,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
   // contract-request: `keepChild` belongs in the port: a helper of Faber's own says its words through it.
   const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain & WithChildPages = {
+    needsYou: screen.needsYou,
     keepChild: pages.keep,
     startAgain(id) {
       const turn = open.get(id);

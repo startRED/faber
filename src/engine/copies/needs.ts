@@ -3,7 +3,10 @@
 import type { Services } from '../../contract/ports.ts';
 import type { WorkCopy } from '../../shared/model.ts';
 import type { GoalsPlus } from '../goals.ts';
+import { appsOf } from '../apps.ts';
+import { editWorkerStep } from '../plans/members.ts';
 import type { ProjectsPlus } from '../projects.ts';
+import { terminalsOf } from '../terminals.ts';
 import { availableSpaceOf } from './space.ts';
 
 export interface CopyNeeds {
@@ -17,8 +20,10 @@ export interface CopyNeeds {
    * a question on the side, a check (lanes changes, apps, terminals, checks). Null while nobody can tell: then no stopped copy
    * gives its build folders up, since a server the person left running there would lose its packages. */
   readonly inUse: ((conversation: string, folder: string) => boolean) | null;
-  /** Checks rest and no game is in front (lane checks). */
+  /** No check runs. */
   quiet(): boolean;
+  /** A game is in front: the sweep waits for another time. */
+  playing(): Promise<boolean>;
   /** A standing goal runs somewhere (lane goals). */
   goalRunning(): boolean;
   /** Build folders copied into a new copy from the project's (`project/seed.ts`, lane projects). */
@@ -31,7 +36,7 @@ export interface CopyNeeds {
   room(folder: string): Promise<number | null>;
 }
 export const NONE: CopyNeeds = {
-  storage: () => ({ fresh: null, roots: [] }), startAt: () => undefined, stepStarted: () => {}, inUse: null, quiet: () => true, goalRunning: () => false,
+  storage: () => ({ fresh: null, roots: [] }), startAt: () => undefined, stepStarted: () => {}, inUse: null, quiet: () => true, playing: async () => false, goalRunning: () => false,
   seed: { begin: () => {}, seeding: () => false, sweepLeftovers: async () => {} }, room: availableSpaceOf,
 };
 /** What the running engine gives. The goals are built after the copies, so their port is read when it is asked. */
@@ -40,4 +45,15 @@ export const given = (s: Services): Partial<CopyNeeds> => ({
   goalRunning: () => (s.goals as GoalsPlus).goalRunning(),
   seed: (s.projects as ProjectsPlus).seeds,
   storage: () => (s.projects as ProjectsPlus).storage(),
+  stepStarted(conversation, { branch, base }) {
+    const lead = s.conversations.get(conversation)?.startedBy;
+    // What the step started from stays: a copy made again after it retired starts elsewhere.
+    if (lead !== undefined) editWorkerStep(s, lead, conversation, ({ worker }) => void (worker && !worker.branch && Object.assign(worker, { branch, base })));
+  },
+  // contract-request: `Helpers.asking(conversation)`, a question on the side whose process works in this folder.
+  inUse: (conversation, folder) =>
+    (appsOf(s)?.active(conversation, folder) ?? false) || (terminalsOf(s)?.holds(conversation) ?? false) || (s.checks.verifier?.activeIn(folder) ?? false) ||
+    ((s.helpers as { asking?(conversation: string): boolean }).asking?.(conversation) ?? false),
+  quiet: () => s.checks.verifier?.idle() ?? true,
+  playing: async () => (await s.checks.verifier?.gameInFront()) ?? false,
 });

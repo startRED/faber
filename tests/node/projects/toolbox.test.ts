@@ -10,7 +10,7 @@ import type { PluginDefinition } from '../../../src/shared/projects.ts';
 import { item, server } from './support/tool_store.ts';
 
 /** The catalog as it ships. */
-const shipped = JSON.parse(readFileSync(new URL('../../../engine-projects/src/tools.json', import.meta.url), 'utf8')) as { skills: unknown[]; servers: unknown[]; kits: { id: string; for: string; items: string[] }[] };
+const shipped = JSON.parse(readFileSync(new URL('../../../src/projects/tools/tools.json', import.meta.url), 'utf8')) as { skills: unknown[]; servers: unknown[]; kits: { id: string; for: string; items: string[] }[] };
 const items = decode(list(toolItem), JSON.stringify([...shipped.skills, ...shipped.servers]));
 const kits = shipped.kits.map(({ for: purpose, ...kit }) => ({ ...kit, purpose }));
 const words = await english();

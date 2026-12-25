@@ -33,7 +33,7 @@ const world = async (native?: object, members: () => { pid: number; created: big
     world: { drivers: { claude: driver }, native } as never,
     replaced: {
       sessions: sessionsWith({ measured: true, ...(native ? {} : { snapshot: async () => ({ used: GIB, total: 16 * GIB, available: now.room ? 4 * GIB : GIB }) }) }),
-      tools: () => ({ port: { busy: () => false, tuning: async () => ({}), standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) } as never }),
+      tools: () => ({ port: { busy: () => false, tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) } as never }),
     },
   });
   const { whyNot } = d.s.routing;

@@ -55,7 +55,7 @@
 {"command":"storage_usage","ok":{"byKind":{"conversations":4662,"copies":0,"helperTranscripts":0,"reports":0,"rest":"<rest>","rewind":0,"tools":0},"copiesByProject":{},"freeBytes":"<freeBytes>","partial":false,"totalBytes":"<totalBytes>","unassignedCopyBytes":0}}
 ],
 "says":{
-"everywhere":[{"kind":"list"}],
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}],
 "orders":[{"filter":{"extensions":["md"],"name":"Markdown"},"kind":"pick","mode":"save","name":"Why the sky is blue.md"},{"kind":"reveal","path":"<world>\\data\\conversations\\broken.json.damaged"}]
 },
 "calls":[

@@ -1,6 +1,6 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { Find } from '../../ui/Find.tsx';
 import { installContextMenu } from '../../ui/contextmenu.ts';
 import { LIMIT, rangesIn } from '../../ui/find.ts';

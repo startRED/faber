@@ -5,7 +5,7 @@
 {"command":"setup_install","ok":null}
 ],
 "says":{
-"everywhere":[{"kind":"list"},{"kind":"setup","step":"prerequisite","vendor":"claude"},{"kind":"setup","step":"download","vendor":"claude"},{"detail":"Failed to fetch latest Claude version: HTTP error 404 Not Found","error":"reason.setup.blocked","kind":"setup","step":"failed","vendor":"claude"},{"detail":"Unknown vendor","error":"error.setup.unsupported","kind":"setup","step":"failed","vendor":"claude"},{"kind":"setup","step":"prerequisite","vendor":"codex"},{"kind":"setup","step":"download","vendor":"codex"},{"kind":"setup","step":"verify","vendor":"codex"},{"kind":"setup","step":"install","vendor":"codex"},{"kind":"setup","step":"done","vendor":"codex"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]},{"kind":"setup","step":"prerequisite","vendor":"claude"},{"kind":"setup","step":"download","vendor":"claude"},{"detail":"Failed to fetch latest Claude version: HTTP error 404 Not Found","error":"reason.setup.blocked","kind":"setup","step":"failed","vendor":"claude"},{"detail":"Unknown vendor","error":"error.setup.unsupported","kind":"setup","step":"failed","vendor":"claude"},{"kind":"setup","step":"prerequisite","vendor":"codex"},{"kind":"setup","step":"download","vendor":"codex"},{"kind":"setup","step":"verify","vendor":"codex"},{"kind":"setup","step":"install","vendor":"codex"},{"kind":"setup","step":"done","vendor":"codex"}]
 },
 "calls":[
 

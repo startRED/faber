@@ -1,6 +1,6 @@
 import { type Accessor, createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { api, type Area, type Message, type Project, type RunningItem, type Summary, type Unsaved } from '../../ui/api.ts';
 import { ContextMenuHost } from '../../ui/ContextMenu.tsx';
 import { installContextMenu, openMenu } from '../../ui/contextmenu.ts';

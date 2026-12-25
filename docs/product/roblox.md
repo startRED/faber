@@ -2,7 +2,7 @@
 
 Choose **Pipelines** in Catalog or search for Roblox. Open a card, copy its starter request, and add the idea, references or
 current build in Projects. A short idea starts with concept and a testable hypothesis. The original
-[Roblox game development skill](../../engine-projects/src/game-skills/roblox-game-dev/SKILL.md) reaches the agent through Faber's
+[Roblox game development skill](../../src/projects/guide/skills/roblox-game-dev/SKILL.md) reaches the agent through Faber's
 existing guide. Opening a card or copying its request uses no model, tool installation, project draft, or new permission.
 
 ## Skills and tools
