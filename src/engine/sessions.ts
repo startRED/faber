@@ -15,6 +15,7 @@ import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Pick, Vendor } from '../shared/model.ts';
 import { notPorted } from './not_ported.ts';
+import { asker } from './sessions/ask.ts';
 
 /** How many idle processes stay warm, and how long one waits for the next message. */
 const MAX_WARM = 3;
@@ -307,6 +308,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   });
 
   const waiting = notPorted<Sessions>('sessions');
+  const asides = asker(s, known);
   const port: Sessions = {
     live: (conversation) => open.get(conversation),
     start: (conversation, pick, mode) => starts.run(conversation, () => begin(conversation, pick, mode)),
@@ -314,7 +316,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     compact: (conversation) => waiting.compact(conversation),
     // A compaction starts only when one was asked for, and nothing can ask for one yet.
     compactAtBoundary: () => false,
-    ask: async () => null,
+    ask: asides.ask,
     background: () => null,
     openApart: (apart) => waiting.openApart(apart),
     room: (key, conversation, stop) => waiting.room(key, conversation, stop),
@@ -344,6 +346,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     },
     async stop() {
       closing = true;
+      asides.close();
       for (const id of [...open.keys()]) retire(id, true);
       await Promise.all(Object.values(s.drivers).map((driver) => driver.close()));
     },

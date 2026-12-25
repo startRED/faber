@@ -20,6 +20,9 @@ const slowly = (world: string, ms: number): void => {
 };
 const use = (world: string, claude: unknown): void => writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ claude }));
 
+/** The conversations' own processes, without the ones asked for a title. */
+const talks = (world: string) => calls(world).filter((call) => call.args.includes('stream-json') && !call.args.join(' ').includes('Name the conversation'));
+
 const ASKED = 'In one sentence: why is the sky blue?';
 const worldOf = (name: string): string => {
   const world = join(ROOT, name);
@@ -43,6 +46,14 @@ const messagesOf = (said: readonly Said[], id: string, role: string) => said.fla
 /** The words a screen ends with when it puts the pieces together as they come. */
 const followed = (said: readonly Said[], id: string): string => messagesOf(said, id, 'assistant').reduce((text, m) => (m.textFrom === undefined ? m.text : text.slice(0, m.textFrom) + m.text), '');
 
+/** The title a small model gives after the first answer; nothing waits for it. */
+const named = async (engine: Engine, id: string, title: string): Promise<void> => {
+  for (let left = 100; (await engine.call('open', { id })).ok.title !== title; left -= 1) {
+    assert.ok(left > 0, 'the title never came');
+    await new Promise((over) => setTimeout(over, 50));
+  }
+};
+
 test('a message is answered as it streams, saved, and there again after a restart', async (t) => {
   const world = worldOf('happy');
   slowly(world, 25);
@@ -50,7 +61,10 @@ test('a message is answered as it streams, saved, and there again after a restar
   assert.deepEqual((await engine.call('state')).ok.conversations, []);
   const id = await send(engine, ASKED);
   await engine.idle();
+  const title = 'A short title';
+  await named(engine, id, title);
   const { ok: before } = await engine.call('open', { id });
+  assert.equal(before.title, title);
   const [question, reply] = before.messages;
   assert.equal(question.text, ASKED);
   assert.equal(reply.status, 'done');
@@ -65,7 +79,7 @@ test('a message is answered as it streams, saved, and there again after a restar
   // The next message goes on in the same session of the CLI.
   await send(again, 'And at sunset?', id);
   await again.idle();
-  const starts = calls(world).filter((call) => call.args.includes('stream-json') && call.args.includes('--model'));
+  const starts = talks(world);
   assert.equal(starts.at(-1)?.args[starts.at(-1)!.args.indexOf('--resume') + 1], before.sessions.claude);
   assert.equal((await again.call('open', { id })).ok.messages.length, 4);
 });
@@ -89,7 +103,7 @@ test('a reply that is stopped keeps its words, and the conversation goes on', as
   await send(engine, 'Reply with just the word: pong', id);
   await engine.idle();
   assert.deepEqual([(await lastOf(engine, id)).status, (await lastOf(engine, id)).text], ['done', 'pong']);
-  assert.equal(calls(world).filter((call) => call.args.includes('stream-json')).length, 1, 'the same process answered');
+  assert.equal(talks(world).length, 1, 'the same process answered');
 });
 
 test('a CLI that dies in the middle of a reply ends that reply alone', async (t) => {
@@ -137,8 +151,7 @@ test('a process started while the person types still hears what was said before'
   assert.deepEqual(await engine.call('warm', request('', id)), { ok: null });
   await send(engine, 'And at sunset?', id);
   await engine.idle();
-  const talks = calls(world).filter((call) => call.args.includes('stream-json'));
-  assert.equal(talks.length, 2, 'the warm process answered: one start for each engine');
-  const told = talks.at(-1)?.sent.map((line) => JSON.stringify(line)).join('') ?? '';
+  assert.equal(talks(world).length, 2, 'the warm process answered: one start for each engine');
+  const told = talks(world).at(-1)?.sent.map((line) => JSON.stringify(line)).join('') ?? '';
   assert.ok(told.includes(ASKED) && told.includes('And at sunset?'), 'the history went along');
 });
