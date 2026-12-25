@@ -1,7 +1,7 @@
 // Codex's notifications about a thread: turns that start and end, steps in between, and the same for a subagent's own thread.
 import type { EngineEvent } from '../contract.ts';
 import { at, isObject, str } from '../json.ts';
-import { filled } from './fields.ts';
+import { filled, idText } from './fields.ts';
 import { parseCodexNotification } from './notifications.ts';
 import { cardDropped, decision } from './replies.ts';
 import {
@@ -31,10 +31,13 @@ export const STOP_UNCONFIRMED = 'error.cli.stopUnconfirmed';
 /** Codex closed a request of its own (the server gave up, the turn moved on): its card goes, and no answer is owed. */
 export const requestResolved = (svc: Service, request: string): void => {
   for (const { asks, sink } of svc.threads.values()) {
-    // It also says this after Faber's own answer, when nothing is left to take away.
-    if (!asks.approvals.delete(request)) continue;
-    asks.cards.delete(request);
-    sink({ type: 'permissionWithdrawn', requestId: request });
+    // It also says this after Faber's own answer, when nothing is left to take away. A request put twice has a name of its own.
+    for (const [requestId, id] of [...asks.approvals]) {
+      if (idText(id) !== request) continue;
+      asks.approvals.delete(requestId);
+      asks.cards.delete(requestId);
+      sink({ type: 'permissionWithdrawn', requestId });
+    }
   }
 };
 
