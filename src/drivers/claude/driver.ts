@@ -65,6 +65,9 @@ interface Unread {
 type HelperReply = Extract<SessionCommand, { kind: 'helperReply' }>;
 type Permission = Extract<EngineEvent, { type: 'permission' }>;
 
+/** What the CLI says by itself of a command or a subagent that ended, not the answer to a line. */
+const ofCommand = (result: unknown): boolean => str(at(result, 'origin', 'kind')) === 'task-notification';
+
 export class ClaudeDriver implements Machine<Later> {
   readonly #parts: DriverParts;
   readonly #emit: EventSink;
@@ -83,6 +86,7 @@ export class ClaudeDriver implements Machine<Later> {
   #queued: UserTurn[] = [];
   /** In the order they were written. An echo is matched by its words, so an older recording reads the same. */
   #unread: Unread[] = [];
+  #echoes = false;
   /** The person stopped the reply to a line the CLI had not begun with. It begins with it all the same, and is stopped again:
    * nothing of it is anybody's. */
   #unwanted = false;
@@ -272,6 +276,8 @@ export class ClaudeDriver implements Machine<Later> {
     this.#noteWriters(msg, type);
     this.#noteTurn(msg, type);
     if (this.#unwanted && messageStarts(msg)) yield* this.#control({ subtype: 'interrupt' });
+    // The turn's own answer ended, so its line was taken in, echoed or not: what subagents left running say after it is no crossing.
+    if (type === 'result' && !ofCommand(msg)) this.#ownRead();
     const finished = this.#background.endsReply(msg, this.#watch.stopping) && (this.#watch.stopping || !this.#crossed(msg));
     if (finished) this.#endTurn(msg);
     if (this.#replays && type === 'user' && at(msg, 'isReplay') === true) return this.#echoed(wordsOf(at(msg, 'message', 'content')));
@@ -330,14 +336,17 @@ export class ClaudeDriver implements Machine<Later> {
     this.#turnSent = this.#clock.unix();
     this.#emit({ type: 'ownTurn' });
   }
-  /** The turn's own line was not taken in yet. */
+  /** The turn's own line was not taken in yet. Only a CLI that echoed a line before can tell: with another a reply would never end. */
   get #ahead(): boolean {
-    return this.#unread.some((line) => line.tag === undefined);
+    return this.#echoes && this.#unread.some((line) => line.tag === undefined);
   }
   /** The end of what the CLI said of a command that had ended, while the turn's own line was on its way: the answer to that line
    * comes after it, in the same reply. */
   #crossed(msg: unknown): boolean {
-    return at(msg, 'type') === 'result' && str(at(msg, 'origin', 'kind')) === 'task-notification' && this.#ahead;
+    return at(msg, 'type') === 'result' && ofCommand(msg) && this.#ahead;
+  }
+  #ownRead(): void {
+    this.#unread = this.#unread.filter((line) => line.tag !== undefined);
   }
   #endTurn(result: unknown): void {
     this.#search.finished(result);
@@ -348,6 +357,7 @@ export class ClaudeDriver implements Machine<Later> {
   }
   /** The CLI echoes each line when it takes it in, so one the person wrote while it worked is known to be read. */
   #echoed(words: string): void {
+    this.#echoes = true;
     const at = this.#unread.findIndex((line) => line.words === words);
     const tag = at < 0 ? undefined : this.#unread.splice(at, 1)[0]?.tag;
     if (tag !== undefined) this.#emit({ type: 'injected', tag });
@@ -461,14 +471,14 @@ export class ClaudeDriver implements Machine<Later> {
     if (this.#crossed(msg)) {
       // What was stopped is over, and the CLI begins with the line now. What is sent meanwhile waits for the end of that.
       this.#unwanted = true;
-      this.#unread = this.#unread.filter((line) => line.tag !== undefined);
+      this.#ownRead();
       this.#watch.begin();
       return this.#watch.interrupt(this.#clock.now());
     }
     this.#unwanted = false;
     // A turn's own line is echoed before its result. A line the person wrote that is still unread is a turn of its own, and
     // it starts now, after a stop too (fixtures `steer*`, `helper-told-later`).
-    this.#unread = this.#unread.filter((line) => line.tag !== undefined);
+    this.#ownRead();
     if (this.#unread.length > 0) this.#watch.begin();
     const queued = this.#queued;
     this.#queued = [];
