@@ -3,10 +3,13 @@ import { basename, dirname, join } from 'node:path';
 import type { Launcher, Programs } from '../contract/ports.ts';
 import { driverProcess } from '../drivers/native_process.ts';
 import { processes, spawn, type NativeChild } from '../native/index.ts';
+import { onBudget } from '../projects/verify/budget.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Vendor } from '../shared/model.ts';
 import { findCliSoon } from '../store/cli.ts';
 import type { Cli } from '../shared/store.ts';
+
+const agentSpawn = onBudget(spawn);
 
 /** The Chat's folders stand beside the data folder, never in it: an agent works in one, and the data is closed to agents. */
 export const chatDirOf = (dataDir: string): string => join(dirname(dataDir), `${basename(dataDir)}-chat-work`);
@@ -49,7 +52,7 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
     async open({ cli, args, cwd, env }) {
       let child: NativeChild;
       try {
-        child = await spawn({ file: cli.command, args: [...cli.prefix, ...args], cwd, env });
+        child = await agentSpawn({ file: cli.command, args: [...cli.prefix, ...args], cwd, env });
       } catch (e) {
         if ((e as { code?: string }).code === 'NotFound') throw new Fail('error.notConnected');
         throw e;
