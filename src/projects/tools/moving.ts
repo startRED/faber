@@ -5,7 +5,7 @@
 // content, then the copy where it lies. The original is set aside, and only then is its record in `tools/locations/` written:
 // that record is the switch. A journal names what is in flight, so the next start can put right a move cut at any step.
 import { randomUUID } from 'node:crypto';
-import { lstat, open, rename, stat } from 'node:fs/promises';
+import { lstat, mkdir, open, rename, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { retryBusy } from '../../lib/files.ts';
 import { renameNew } from '../../native/index.ts';
@@ -18,6 +18,7 @@ import { linked, plainFolder } from '../tool_inventory.ts';
 import { smallFile } from './kits/files.ts';
 import { external, locationUnavailable, type Place, record, recordOf, sourceRoot } from './location.ts';
 import { FOLDER, HELD, JOURNAL, OLD, PAYLOADS, placeIn, recover, STAGING } from './moving/recovery.ts';
+import { mayDelete } from './fate.ts';
 import { settledReceipt } from './replacement.ts';
 import { copyTree, exists, hashFile, makeDirs, type Manifest, type MoveDisk, moveDisk, mustBePlainRoot, readTree, removeDurable, removeTree, sameTree, type Tick, treeBytes, writeDurable } from './moving/tree.ts';
 import { isPin, validId } from './names.ts';
@@ -332,6 +333,22 @@ async function namesIn(folder: string): Promise<string[]> {
   if (!found) throw new Error('The folder of old copies cannot be read');
   return found;
 }
+/** An original the rule does not let go (`fate.ts`) leaves the old copies first: held, where each start puts it back. */
+async function holdWhatStays(place: Place, old: string): Promise<void> {
+  for (const attempt of await namesIn(old)) {
+    for (const parent of PAYLOADS) {
+      for (const id of (await listed(join(old, attempt, parent))) ?? []) {
+        const path = join(old, attempt, parent, id);
+        if (await mayDelete(place, id, place.root, path)) continue;
+        const held = join(place.data, FOLDER, HELD, parent, id);
+        // One already held keeps its place: this removal is refused rather than lose the other.
+        if (await exists(held)) throw new Error('An original of this tool is already held');
+        await mkdir(dirname(held), { recursive: true });
+        await retryBusy(() => rename(path, held));
+      }
+    }
+  }
+}
 /** Deletes the originals earlier moves set aside. No tool resolves to them, so nothing can hold them and no lock is needed.
  * Refused while a move is unfinished: its originals may still be needed. `begun`: only what an earlier removal was still at when
  * Faber closed. */
@@ -352,6 +369,7 @@ export async function removeOld(data: string, begun = false): Promise<void> {
   const old = join(folder, OLD);
   if (!begun && (await exists(old))) {
     await mustBePlain(old, 'folder');
+    await holdWhatStays(place, old);
     await retryBusy(() => rename(old, join(folder, `${REMOVING}${randomUUID().replaceAll('-', '')}`)));
   }
   let failed: { readonly error: unknown } | undefined;
