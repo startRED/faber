@@ -13,7 +13,7 @@ import { agyFolder } from '../../../src/drivers/agy/folders.ts';
 import type { Session } from '../../../src/drivers/contract.ts';
 import { connectStoreRoots } from '../../../src/store/permissions.ts';
 import { openMemoryDirectory, openRemoval, removeTree, spawn } from '../../../src/native/index.ts';
-import { removeFolder, removeWithin } from '../../../src/store/removal.ts';
+import { allowRemovals, endRemovals, removeFolder, removeWithin } from '../../../src/store/removal.ts';
 import { folder, server } from '../drivers/agy_support.ts';
 import { identityOf, launcherOf, launchOf } from '../drivers/open_support.ts';
 import { FakeProcess, Heard, TEMPORARY } from '../drivers/replay.ts';
@@ -62,6 +62,25 @@ test('one folder in use holds the removal for one limit, and all the rest goes',
   await removeFolder(join(tree, 'never', 'there'));
   const spentOnFile = await took(assert.rejects(removeFolder(file(tree)), { code: 'NotADirectory' }));
   assert.ok(spentOnFile < 1_500 && existsSync(tree), `a file in its place is refused at once, not after ${spentOnFile} ms`);
+});
+
+test('a large folder nothing refuses goes whole, in parts that leave the disk to others, unless Faber closes', { skip: !windows, timeout: 120_000 }, async (t) => {
+  const tree = join(folder(t), 'tree');
+  for (let i = 0; i < 40; i++) {
+    mkdirSync(join(tree, `${i}`), { recursive: true });
+    for (let j = 0; j < 150; j++) writeFileSync(join(tree, `${i}`, `${j}`), '');
+  }
+  t.after(allowRemovals);
+  endRemovals();
+  await new Promise((resolve) => setTimeout(resolve, 1_100));
+  // Long after it began to close, one more folder still gets its moment, and no more than that.
+  const spent = await took(removeFolder(tree, 60_000).catch(() => {}));
+  assert.ok(spent < 4_000, `${spent} ms`);
+  allowRemovals();
+  for (let j = 0; j < 3_000; j++) file(tree, 'more', `${j}`);
+  // Far less than it takes: only what refuses to go is a reason to stop.
+  await removeFolder(tree, 1);
+  assert.ok(!existsSync(tree));
 });
 
 test('a link Windows does not let go is never gone through', { skip: !windows }, async (t) => {

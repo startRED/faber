@@ -53,7 +53,8 @@ export const planCards = (s: Services, levels: Levels, cards: Cards, answers: An
     live.session.answer(request, !rewritten, rewritten ? { planEdited: REWRITTEN } : undefined).cancel();
     live.session.interrupt();
     live.session.close();
-    s.helpers.stop(id);
+    // With a reason they still report what they found, for up to ten seconds: the work that starts now reads it.
+    s.helpers.stop(id, 'the calling turn ended during plan approval');
   };
   const start = async (id: string, reply: string, mode: PermissionMode, words: string): Promise<void> => {
     s.conversations.message(id, reply, (m) => {

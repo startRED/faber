@@ -53,9 +53,21 @@ export interface WithClose {
   leave(conversation: string): void;
 }
 
-export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking & WithClose & WithWorkers } => {
+/** contract-request: `Helpers.serverGone` and `Helpers.neverTouch`: what the person took back ends the helpers that have it. */
+export interface WithTakenBackFromHelpers {
+  /** This tool server is off, gone or another one. In every project, without `project`. */
+  serverGone(name: string, project?: string): void;
+  /** What nobody may touch in this project may have changed. */
+  neverTouch(project: string): Promise<void>;
+}
+/** contract-request: the third argument of `Projects.neverTouch`: a read that fails throws, and never answers the last list seen. */
+interface StrictRules {
+  neverTouch(project: string, folder: string, strict: boolean): Promise<readonly string[]>;
+}
+
+export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking & WithClose & WithWorkers & WithTakenBackFromHelpers } => {
   const record = records(s);
-  const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), closing: false };
+  const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), takenBack: 0, closing: false };
   const { runs, starting, ending } = crew;
   /** Written by the person before the helper had a session, by `keyOf`. */
   const early = new Map<string, (readonly [string, string])[]>();
@@ -120,9 +132,9 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
   /** Its session is open: from here on everything it says is heard. */
   const enter = (asking: Asking, start: Start, opened: Opened): Run => {
     const { conversation, call, input } = asking;
-    const { vendor, permissions, web, session, hsid, release, prompt } = opened;
+    const { vendor, permissions, web, folder, servers, session, hsid, release, prompt } = opened;
     const run: Run = {
-      conversation, call, sid: start.sid, hsid, vendor, model: opened.model ?? vendor, permissions, web, session, release,
+      conversation, call, sid: start.sid, hsid, vendor, model: opened.model ?? vendor, permissions, web, folder, servers, protected: opened.protected, session, release,
       startedAt: s.clock.now(), paid: s.routing.paying?.(vendor) ?? (() => {}), reviewer: start.reviewer, report: '', newBlock: false, kept: 0, refused: new Set(), waiting: [], told: [], wakes: 0, spent: null, unpriced: false,
       // Antigravity says no turn start; a note to it is refused at once, never held.
       ready: vendor !== 'codex',
@@ -258,6 +270,23 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     for (const run of mine) work.end(run, false, 'the other AI would be billed beyond its subscription');
   };
 
+  const inProject = ({ conversation }: { readonly conversation: string }, project: string): boolean => s.conversations.get(conversation)?.projectId === project;
+  const neverTouch = async (project: string): Promise<void> => {
+    crew.takenBack += 1;
+    const folders = [...runs.values()].filter((run) => inProject(run, project)).map((run) => run.folder);
+    // One still getting ready reads the rules again by itself, but a read that fails would give it the last list seen.
+    for (const start of starting.values()) if (inProject(start, project)) folders.push(s.sessions.live(start.conversation)?.folder ?? '');
+    await Promise.all([...new Set(folders)].filter((folder) => folder !== '').map(async (folder) => {
+      const now = await (s.projects as StrictRules).neverTouch(project, folder, true).catch(() => undefined);
+      if (!now) for (const start of starting.values()) if (inProject(start, project)) start.refused = 'what nobody may touch in this project could not be read; tell the person';
+      for (const run of runs.values()) {
+        if (!inProject(run, project) || run.folder !== folder) continue;
+        // Rules that cannot be read may forbid anything.
+        if (!now || now.some((path) => !run.protected.includes(path))) work.end(run, false, 'the person changed what nobody may touch in this project');
+      }
+    }));
+  };
+
   s.news.on('quota', stopPaid);
   s.news.on('toolEnded', ({ conversation, call }) => {
     const key = keyOf({ conversation, call });
@@ -326,6 +355,13 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
           if (strictness(run.permissions) < strictness(now) || webStrictness(run.web) < webStrictness(web)) work.end(run, false, "the person reduced the helper's permissions or web access");
         }
       },
+      serverGone(name, project) {
+        crew.takenBack += 1;
+        for (const run of runs.values()) {
+          if (run.servers.includes(name) && (project === undefined || inProject(run, project))) work.end(run, false, `the person took back the tool server ${name}`);
+        }
+      },
+      neverTouch,
       start,
       asking: side.busy,
       workers: (conversation) => [...runs.values(), ...[...starting.values()].filter((one) => one.placed)].filter((one) => one.conversation === conversation && !one.reviewer).length,

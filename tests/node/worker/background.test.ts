@@ -1,6 +1,6 @@
 // The worker of the work nobody waits for: behind everything else, with its file calls on its own thread.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -50,11 +50,10 @@ test('its thread is behind the others and leaves no file call to the shared thre
     worker.postMessage(message);
     return answer;
   };
-  const jobs: [string, ...unknown[]][] = [['wordsOf', join(data, 'conversations'), 'one'], ['measureStorage', data, new Map()], ['plannedMove', data], ['oldToolBytes', data], ['removeOldTools', data], ['removeTree', join(data, 'copies')]];
+  const jobs: [string, ...unknown[]][] = [['wordsOf', join(data, 'conversations'), 'one'], ['measureStorage', data, new Map()], ['plannedMove', data], ['oldToolBytes', data], ['removeOldTools', data]];
   for (const [name, ...args] of jobs) assert.equal((await ask({ id: 1, name, args })).error, undefined, name);
   const { shared, before, now } = await ask({ id: 2, name: 'look', args: [] });
   assert.equal(shared, 0);
-  await assert.rejects(readdir(join(data, 'copies')), { code: 'ENOENT' });
   if (process.platform === 'win32') assert.ok(now < before, `${now} is not below ${before}`);
 });
 
@@ -72,8 +71,6 @@ test('it answers what the same work answers on the main thread', async (t) => {
   assert.deepEqual(await background('storage').run('plannedMove', data), await plan(data));
   assert.equal(await background('storage').run('oldToolBytes', data), await oldBytes(data));
   assert.equal(await readFile(join(data, 'copies', 'one', 'file.txt'), 'utf8'), 'x'.repeat(1234));
-  await background('sweep').run('removeTree', join(data, 'copies'));
-  await assert.rejects(background('sweep').run('removeTree', join(data, 'copies')), { code: 'NotFound' });
 });
 
 test('the search index is made there, and what the person searches is not', async (t) => {
