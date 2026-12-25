@@ -18,8 +18,20 @@ import { READS, SHELLS, programOf, words } from './words.ts';
 /** The fields that hold what a request writes (a file's text, an edit's old and new strings, a patch), not what it acts on. */
 export const CONTENTS: readonly string[] = ['content', 'old_string', 'new_string', 'diff', 'new_source'];
 
-/** Where an AI works, as its links lead: null when it is not said, and false when nobody can say. */
-const workedIn = (cwd: string | null): string | null | false => (cwd === null ? null : (realPlace(cwd) ?? false));
+/** Where an AI works, as its links lead: null when it is not said. Empty when nobody can say. A link to another drive is there
+ * as it is written too: Windows counts `\x` from the drive a program was started on. */
+const workedIn = (cwd: string | null): readonly (string | null)[] => {
+  if (cwd === null) return [null];
+  const real = realPlace(cwd);
+  if (real === null) return [];
+  const written = unified(cwd);
+  return !absolute(written) || normal(onDriveOf(written, '/')) === normal(onDriveOf(real, '/')) ? [real] : [real, written];
+};
+/** Whether a check says yes from where an AI works, or nobody can say where that is. */
+const fromThere = (cwd: string | null, check: (here: string | null) => boolean): boolean => {
+  const folders = workedIn(cwd);
+  return folders.length === 0 || folders.some(check);
+};
 
 /** A command line that only prints the folder or reads files (`pwd`, `cat`, `type`, `Get-Content`, `ls` without options). */
 function plainRead(tool: string, input: unknown): boolean {
@@ -44,7 +56,7 @@ function placesOf(word: string, cwd: string | null, read: Var = environment): st
     found.push(folded(`${name}:/${rest}`));
   }
   // Git Bash, Cygwin and WSL.
-  const mounted = /^\/(?:(?:proc\/+)?cygdrive\/+|mnt\/+)?([a-z])(?:\/(.*))?$/is.exec(token);
+  const mounted = /^\/(?:(?:proc\/+)?cygdrive\/+|mnt\/+)?([a-z])(?:\/(.*))?$/is.exec(token.startsWith('/') ? folded(token) : '');
   if (WINDOWS && mounted && !token.startsWith('//')) found.push(folded(`${mounted[1]}:/${mounted[2] ?? ''}`));
   const own = /^~(?=\/|$)/.test(token) ? home(read) : null;
   if (own !== null) found.push(folded(`${unified(own)}/${token.slice(2)}`));
@@ -171,8 +183,9 @@ function pathFields(value: unknown): unknown[] {
 export function namesProtected(tool: string, input: unknown, cwd: string | null, paths: readonly string[]): boolean {
   if (paths.length === 0 || READS.includes(tool) || plainRead(tool, input)) return false;
   const roots = paths.map((path) => normal(realOr(path)));
-  const here = workedIn(cwd);
-  if (here === false) return true;
+  return fromThere(cwd, (here) => namesOne(tool, input, here, roots));
+}
+function namesOne(tool: string, input: unknown, here: string | null, roots: readonly string[]): boolean {
   const shell = SHELLS.includes(tool);
   if (shell && here !== null && insideAny(normal(here), roots)) return true;
   // Only what names a target is read: a command line, a file change, or a path-shaped field. A description, a commit
@@ -199,13 +212,13 @@ export function deniesDataWrite(mode: Permissions, tool: string, input: unknown,
   if (mode === 'dontAsk') return false;
   const roots = writeRoots();
   if (roots.length === 0 || plainRead(tool, input)) return false;
-  const here = workedIn(cwd);
-  if (here === false) return true;
-  if (SHELLS.includes(tool) && here !== null && insideAny(normal(here), roots)) return true;
-  if (tool === PATCH && asksAround(input, here, roots)) return true;
-  // A folder on a network is the person's to allow: Faber's data is known there by its name alone.
-  if (GRANTS.includes(tool) && foldersOf(field(input, 'permissions')).some(opensTo(here, roots, false))) return true;
-  return names(input, here, roots);
+  return fromThere(cwd, (here) => {
+    if (SHELLS.includes(tool) && here !== null && insideAny(normal(here), roots)) return true;
+    if (tool === PATCH && asksAround(input, here, roots)) return true;
+    // A folder on a network is the person's to allow: Faber's data is known there by its name alone.
+    if (GRANTS.includes(tool) && foldersOf(field(input, 'permissions')).some(opensTo(here, roots, false))) return true;
+    return names(input, here, roots);
+  });
 }
 
 /** `recordPiece` of any piece of a text in the normal form, without cutting it: a request may be a megabyte long. */
@@ -233,12 +246,11 @@ function strings(value: unknown): string[] {
  * Best effort, and only for a command line: a shell can build a name from pieces (`cat .co""dex/auth.json`, a variable, a
  * glob) that no text match can follow. The folders themselves are protected where the CLI can enforce it (deny rules); for
  * the rest this is a net, and nothing on screen claims more. */
-export function touchesCredentials(input: unknown, cwd: string | null, read: Var): boolean {
+export const touchesCredentials = (input: unknown, cwd: string | null, read: Var): boolean => fromThere(cwd, (worked) => credentialIn(input, worked, read));
+function credentialIn(input: unknown, worked: string | null, read: Var): boolean {
   const moved = relocatedCredentials(read).map(([path]) => normal(path));
   // A path is a credential when a piece of it is a credential name or it is inside a moved sign-in folder.
   const credential = (path: string): boolean => insideAny(path, moved) || path.split('/').some(credentialPiece);
-  const worked = workedIn(cwd);
-  if (worked === false) return true;
   const here = worked === null ? null : normal(worked);
   if (here !== null && (credential(here) || here.split('/').some(recordPiece))) return true;
   if (namesRecord(input)) return true;
@@ -253,7 +265,7 @@ export function touchesCredentials(input: unknown, cwd: string | null, read: Var
   return strings(input).flatMap(readings).some((raw) => {
     const text = normal(raw);
     if (moved.some((dir) => text.includes(dir)) || text.split(CUT_PIECES).some(credentialPiece)) return true;
-    return here !== null && text.split(CUT).some((token) => (relative(token) ? credential(resolve(here, token)) : token.startsWith('/') && credential(normal(full(onDriveOf(here, token))))));
+    return here !== null && text.split(CUT).some((token) => (relative(token) ? credential(resolve(here, token)) : token.startsWith('/') && placesOf(token, here, read).some((at) => credential(normal(at)))));
   });
 }
 
@@ -289,22 +301,30 @@ export interface Landing {
   readonly at: string;
 }
 const LOADED: readonly string[] = ['.claude', '.mcp.json', '.codex', '.agents', '.git'];
-/** `edits` is false for a request that only reads: nothing runs because of it, so it is never `loaded`. */
-export function landing(asked: readonly string[], cwd: string | null, edits: boolean = true): Landing {
-  const paths = asked.flatMap((path) => spellings(path, cwd));
+/** `edits` is false for a request that only reads: nothing runs because of it, so it is never `loaded`. `variables` are
+ * `GIT_VARIABLES` as the main thread has them. */
+export function landing(asked: readonly string[], cwd: string | null, edits: boolean = true, variables?: Readonly<Record<string, string | null>>): Landing {
+  const read: Var = variables ? (name) => variables[name] ?? null : environment;
+  const paths = asked.flatMap((path) => spellings(path, cwd, read));
   // Windows opens `.Claude`, `.claude.` and `.claude::$INDEX_ALLOCATION` as the same folder.
   const loaded = (path: string): boolean => path.split(/[/\\:]/).some((part) => LOADED.includes(trimEndOf(part, '. ').toLowerCase()));
   const places = paths.map(lander(cwd));
-  const at = createHash('sha256').update(JSON.stringify(places.map((place) => place && normal(place)))).digest('hex');
   const byGit = (): boolean => {
     try {
-      const git = gitPlaces(cwd, (word, from) => placesOf(word, from), environment);
-      return places.some((place) => place !== null && git.runs(place)) || paths.some((path) => placesOf(path, cwd).some(git.names));
+      const git = gitPlaces(cwd, (word, from) => placesOf(word, from, read), read, places.filter((place) => place !== null));
+      return places.some((place) => place !== null && git.runs(place)) || paths.some((path) => placesOf(path, cwd, read).some(git.names));
     } catch {
       return true;
     }
   };
-  return { loaded: edits && (paths.some(loaded) || places.some((place) => loaded(place ?? '.claude')) || byGit()), at };
+  return { loaded: edits && (paths.some(loaded) || places.some((place) => loaded(place ?? '.claude')) || byGit()), at: digestOf(places) };
+}
+const digestOf = (places: readonly (string | null)[]): string =>
+  createHash('sha256').update(JSON.stringify(places.map((place) => place && normal(place)))).digest('hex');
+/** The digest of a `landing` for each of many requests, all looked at together: their files mostly share the folders. */
+export function landings(asked: readonly (readonly string[])[], cwd: string | null): string[] {
+  const land = lander(cwd);
+  return asked.map((paths) => digestOf(paths.flatMap((path) => spellings(path, cwd)).map(land)));
 }
 /** The paths one request may name in its fields; a request that names more is not looked through. */
 const MOST_PATHS = 256;
@@ -375,9 +395,8 @@ function plainPlaces(tool: string, input: unknown, here: string | null, moved: r
  * refusal Full access keeps (R564): a token a tool printed would be saved in the conversation and sent to the model's maker.
  * `auth.json` is a common name, so it counts only beside its folder (`.codex`, a moved sign-in folder) or in a command run
  * from inside one. Best effort for a command line, like `touchesCredentials`. */
-export function touchesSignIn(input: unknown, cwd: string | null, read: Var, tool: string = ''): boolean {
-  const worked = workedIn(cwd);
-  if (worked === false) return true;
+export const touchesSignIn = (input: unknown, cwd: string | null, read: Var, tool: string = ''): boolean => fromThere(cwd, (worked) => signInFrom(input, worked, read, tool));
+function signInFrom(input: unknown, worked: string | null, read: Var, tool: string): boolean {
   const here = worked === null ? null : full(normal(worked));
   const moved = relocatedSignIns(read).map(normal).filter(Boolean);
   const places = plainPlaces(tool, input, here, moved, read);

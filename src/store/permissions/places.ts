@@ -52,7 +52,8 @@ export function withoutDevice(given: string): string {
 /** One spelling of a path: forward slashes and no `\\?\` or `\\.\` prefix. A network name that points back at this PC
  * (`\\localhost\C$\Windows`) is the local path (`C:/Windows`). */
 export function unified(path: string): string {
-  const text = withoutDevice(path.replaceAll('\\', '/'));
+  // Three slashes or more are the top of the drive in use to Node and Git Bash, not a share.
+  const text = withoutDevice(path.replaceAll('\\', '/')).replace(/^\/{3,}/, '/');
   if (!text.startsWith('//')) return text;
   const [host, tail] = splitOnce(text.slice(2), '/') ?? [text.slice(2), ''];
   const thisPc = process.env.COMPUTERNAME ?? '';

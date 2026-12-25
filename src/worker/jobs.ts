@@ -16,7 +16,7 @@ import { hashWhole } from '../store/install/download.ts';
 import { STORE_JOBS } from '../store/jobs.ts';
 import { searchNotes } from '../projects/memory_search.ts';
 import { NOTE_JOBS } from '../store/project_memory/jobs.ts';
-import { landing } from '../store/permissions/names.ts';
+import { landing, landings } from '../store/permissions/names.ts';
 import { judgeRequest } from '../store/permissions/request.ts';
 import { savedUsage } from '../store/usage_history.ts';
 
@@ -43,8 +43,9 @@ export const JOBS = {
   exportJob,
   /** Whether a long request of an AI must be refused. In a thread of its own: `store/permissions/request.ts`. */
   judgeRequest,
-  /** Where the files of a long edit lead. In a thread of its own: `store/permissions/request.ts`. */
+  /** Where the files of a long edit, or of many, lead. In a thread of its own: `store/permissions/request.ts`. */
   landing,
+  landings,
   /** The rooms of a project's folder, whose every source file is read and taken apart. */
   rooms: roomsOf,
   /** A new copy's build folders, from the project's. In a thread of its own: src/engine/projects/seeds.ts. */
