@@ -111,9 +111,6 @@ jobs:
   tests:
     runs-on: windows-latest
     timeout-minutes: 30
-    env:
-      TEMP: ${{ runner.temp }}
-      TMP: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,4 +123,7 @@ jobs:
         run: node scripts/native-build.mjs --check || node scripts/native-build.mjs
       - run: npx tsc --noEmit -p tsconfig.node.json
       - shell: bash
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: node --test tests/node/projects/tools_*.test.ts tests/node/engine/tools_*.test.ts
