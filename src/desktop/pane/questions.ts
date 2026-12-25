@@ -14,6 +14,9 @@ export interface Questions {
   drop(): void;
 }
 
+/** The moment, in milliseconds, a page just opened may take to come into view. */
+export const SOON = 1500;
+
 export interface Patience {
   ask(question: Question): Promise<Said | null>;
   /** The page went elsewhere: it may ask again. */
@@ -28,7 +31,7 @@ export function createPatience(questions: Questions): Patience {
     async ask(question) {
       const asked = mine;
       if (asked.closed >= 3) return null;
-      const said = await questions.ask(question, 1500);
+      const said = await questions.ask(question, SOON);
       // One nobody saw, or that went with its page, is no answer of theirs.
       if (said) asked.closed = said.id ? 0 : asked.closed + 1;
       return said;

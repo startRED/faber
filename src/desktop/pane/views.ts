@@ -19,7 +19,7 @@ import { openMessages, PROMPT } from './messages.ts';
 import {
   asksPerson, certificateQuestion, isDark, permissionQuestion, pickedCertificate, privateQuestion, type Box, signInQuestion, siteName, wordsIn,
 } from './question-rules.ts';
-import { createPatience, createQuestions } from './questions.ts';
+import { createPatience, createQuestions, SOON } from './questions.ts';
 import { BINDING, keyIn, LISTENER, type PageKey, WORLD } from './shortcuts.ts';
 import { mayPass } from './trust.ts';
 
@@ -451,7 +451,7 @@ export function createViews(host: ViewsHost): Views {
       const { trust } = entry.held;
       if (trust.passes(site, certificate.fingerprint)) return true;
       if (entry.name !== 'main' || !mainFrame) return false;
-      const said = await questions.ask(privateQuestion(words(), site, error));
+      const said = await questions.ask(privateQuestion(words(), site, error), SOON);
       if (said?.id !== 'pass') return false;
       trust.pass(site, certificate.fingerprint);
       return true;
