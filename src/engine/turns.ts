@@ -67,6 +67,7 @@ import { childPages, type WithChildPages } from './turns/child_pages.ts';
 import { type LongInputs, longInputs } from './turns/inputs.ts';
 import { writtenFiles } from './turns/visuals.ts';
 import type { WithTemporary } from './conversations.ts';
+import type { WithMoves } from './move_chat.ts';
 
 // contract-request: `Turns.shrink`: a conversation the person opened goes over its old steps.
 export interface WithInputs {
@@ -128,6 +129,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const texts = sentTexts(s.dataDir);
   /** Conversations whose next turn looks at its folder first: what comes meanwhile waits behind it. Each with what to do if none starts. */
   const starting = new Map<string, { readonly after: (() => void)[]; cut: boolean }>();
+  /** Chats moving to a project, each until it is over: no turn starts and no file is saved in the old folder meanwhile. */
+  const moves = new Map<string, Promise<void>>();
   /** Messages of the queue whose own save has not ended: whoever sent one may still hear that it was not kept, so no agent gets it. */
   const saving = new Set<string>();
   /** Messages an agent was handed right before its process went: it may have read them, and they go out again. */
@@ -201,7 +204,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** Something has the conversation: a new message waits behind it. */
   const taken = (id: string): boolean => {
     const c = s.conversations.get(id);
-    return open.has(id) || ending.has(id) || starting.has(id) || (c?.compacting ?? false) || c?.messages.at(-1)?.status === 'streaming';
+    return open.has(id) || ending.has(id) || starting.has(id) || moves.has(id) || (c?.compacting ?? false) || c?.messages.at(-1)?.status === 'streaming';
   };
 
   // ---- Starting a turn ----
@@ -1442,6 +1445,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
   const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false, screen: person = false }: { readonly wake?: Wake; readonly outside?: boolean; readonly screen?: boolean } = {}): Promise<string> => {
     nothingHeld();
+    if (asking.conversationId) await moves.get(asking.conversationId);
     // What the person typed to a conversation that is gone starts a new one, so the words are never lost.
     const known = asking.conversationId
       ? await s.conversations.open(asking.conversationId).catch((e: unknown) => {
@@ -1470,10 +1474,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const id = known?.id ?? draft ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(access && { access }) }).id;
     if (person) await others(id);
     // The files are on the disk before anything is said: from here to the turn nothing waits, so no other message comes between.
-    const attachments = req.files.length === 0 ? [] : await saveAttachments(s, id, req.files).catch(async (e: unknown) => {
+    const keep = async (): Promise<string[]> => (req.files.length === 0 ? [] : saveAttachments(s, id, req.files));
+    let attachments = await keep().catch(async (e: unknown) => {
       if (!known) await s.conversations.remove(id).catch(() => {});
       throw e;
     });
+    // It moved to a project meanwhile, which keeps its files somewhere else.
+    if (moves.has(id)) await moves.get(id);
+    if (known && known.area !== area) attachments = await keep();
     const fileBytes = req.files.reduce((all, { base64 }) => all + Math.floor(base64.length / 4) * 3, 0);
     const asked: Asked = { id: s.newId(), text: req.text, images: req.images, attachments, fileBytes, choice: req.choice, ...(wake ? { wake } : {}) };
     if (outside) computerOf(s)?.unattended(id, asked.id);
@@ -1482,8 +1490,17 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
   // contract-request: `keepChild` belongs in the port: a helper of Faber's own says its words through it.
-  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain & WithChildPages & WithInputs = {
+  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain & WithChildPages & WithInputs & WithMoves = {
     shrink: inputs.shrink,
+    moving(id) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      moves.set(id, promise);
+      return () => {
+        moves.delete(id);
+        resolve();
+        if (!taken(id) && !sendAsked(id)) drain(id);
+      };
+    },
     needsYou: screen.needsYou,
     keepChild: pages.keep,
     startAgain(id) {
