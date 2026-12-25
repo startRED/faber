@@ -11,6 +11,7 @@ import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
+import type { WithClose } from './helpers.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import type { WithInputs } from './turns.ts';
 import { moveToProject } from './move_chat.ts';
@@ -238,6 +239,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     // contract-request: `Changes.mayRemove`. A restore of it that was cut has to be finished first: only its record says how.
     const changes: Changes & { mayRemove?(conversation: string): Promise<void> } = s.changes;
     await unlessMissing(() => changes.mayRemove?.(id), undefined);
+    // What still writes in its folder ends before that folder is judged.
+    (s.helpers as unknown as WithClose).leave(id);
     // Work found nowhere else but in its copy is never deleted without the person's word.
     const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};

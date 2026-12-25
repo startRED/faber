@@ -240,7 +240,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         return { vendor: picked, model: null, effort: 'medium', reason: 'reason.chosen', pace: null };
       } } };
     },
-    helpers: () => ({ port: { running: (id) => around.helpers.get(id) ?? [], stop: (id) => void stopped.push(id), close: (id: string) => void stopped.push(id), settle: () => {}, stopLooser: (web) => void loose.push(web), start: () => {} } as Helpers & WithClose }),
+    helpers: () => ({ port: { running: (id) => around.helpers.get(id) ?? [], stop: (id) => void stopped.push(id), close: (id: string) => void stopped.push(id), leave: () => {}, settle: () => {}, stopLooser: (web) => void loose.push(web), start: () => {} } as Helpers & WithClose }),
     projects: (s) => ({
       port: {
         get: (id) => s.store.projects.now().find((p) => p.id === id),
