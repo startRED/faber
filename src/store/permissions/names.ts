@@ -34,22 +34,29 @@ const MOST_READ = 1_000_000;
 /** The folders the command of a request moves to. A move counts from where the one before it led and, as that one may have
  * been undone or meant for one program, from where the command starts. */
 function movedTo(input: unknown, starts: readonly (string | null)[], read: Var): string[] {
-  const steps = moves(input);
-  if (steps.length === 0) return [];
+  const lines = moves(input);
+  if (lines.length === 0) return [];
   const length = strings(input).reduce((sum, text) => sum + text.length, 0);
   const most = Math.min(MOST_MOVED, Math.ceil(MOST_READ / (length + 1)));
   const found = new Set<string>();
-  let at = new Set<string | null>();
-  for (const ways of steps) {
-    const next = new Set<string | null>();
-    for (const from of new Set([...at, ...starts])) {
-      for (const place of ways.flatMap((way) => placesOf(way, from, read)).map((to) => (to.endsWith(':') ? `${to}/` : to)).filter(absolute)) {
-        if (found.size >= most) return [...found];
-        for (const real of workedIn(place)) if (real !== null) found.add(real);
-        next.add(place);
+  const known = new Map<string, readonly (string | null)[]>();
+  for (const line of lines) {
+    // Each folder once, by its real place: a link may lead back to where it is.
+    let at = new Map<string, string>();
+    for (const word of line) {
+      const next = new Map<string, string>();
+      for (const from of new Set([...starts, ...at.values()])) {
+        for (const place of placesOf(word, from, read).map((to) => (to.endsWith(':') ? `${to}/` : to)).filter(absolute)) {
+          if (known.size >= most) return [...found];
+          const real = known.get(place) ?? workedIn(place);
+          known.set(place, real);
+          for (const folder of real) if (folder !== null) found.add(folder);
+          const key = normal(real[0] ?? place);
+          if (!next.has(key)) next.set(key, place);
+        }
       }
+      at = next;
     }
-    at = next;
   }
   return [...found].filter((place) => !starts.includes(place));
 }

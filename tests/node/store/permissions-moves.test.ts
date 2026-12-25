@@ -1,7 +1,10 @@
 // A command that moves to another folder first: its words are judged from there too, as well as from where it starts.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { namesProtected as namesProtectedSoon } from '../../../src/store/permissions.ts';
 import { moves } from '../../../src/store/permissions/moves.ts';
 import { deniesDataWrite, namesProtected, touchesCredentials, touchesSignIn } from '../../../src/store/permissions/names.ts';
@@ -12,7 +15,7 @@ test('a move is read in the words of every shell', () => {
     ['cd sub && npm test', 'sub'], ['cd /d D:\\a & dir', 'D:\\a'], ['cd..&&dir', '..'], ['cd\\a', '\\a'], ['CHDIR /D "a b"', 'a b'], ["cd 'a b'; ls", 'a b'], ['cd a\\ b && ls', 'a b'], ['cd a\\ && dir', 'a'],
     ['cd my notes && dir', 'my notes'], ['pushd ..\\a', '..\\a'], ['(cd "$HOME"/a; ls)', '$HOME/a'], ['Set-Location -LiteralPath ../a; ls', '../a'], ['sl a', 'a'], ['Push-Location a', 'a'],
     ['bash -c "cd a && ls"', 'a'], ['bash -c \'cd "a b" && ls\'', 'a b'], ['cmd /c "cd \\"a b\\" && dir"', 'a b'], ['git -C ../a status', '../a'], ['git -c x=y -C "a b" log', 'a b'], ['D: && dir', 'D:'], ['cd -- a', 'a'], ['cd && ls', '~'],
-    ['ls\ncd a\nls', 'a'],
+    ['ls\ncd a\nls', 'a'], ['\\cd a && ls', 'a'], ['env --chdir=../a ls', '../a'], ['env --chdir a ls', 'a'], ['Set-Location -LiteralPath:../a; ls', '../a'],
   ] as const) assert.ok(moves({ command }).flat().includes(folder), `${command}: ${JSON.stringify(moves({ command }))}`);
   assert.deepEqual(moves(['git', '-C', '../a', 'rm', 'x']), [['../a']]);
   for (const command of ['npm run cd-tools', 'ls abcd', 'cat x/cd', 'python -c "print(1)"', 'echo http://a', 'cd -']) assert.deepEqual(moves({ command }), [], command);
@@ -53,6 +56,41 @@ test('what a command names after a move is judged from where it moved to', windo
   }
   // Another tool moves nowhere, whatever its text says.
   assert.ok(!namesProtected('Write', { file_path: 'a.md', content: 'cd .. && rm keys/a' }, start, keys));
+});
+
+test('one or two moves are followed on the main loop, and more in the worker, each folder once', windows, async (t) => {
+  stores(t);
+  const root = folder(t);
+  link(root, path.join(root, 'loop'));
+  const keys = [path.join(root, 'keys')];
+  const { mock } = t.mock.method(Worker.prototype, 'postMessage');
+  for (const [command, sent] of [
+    ['cd sub && npm test', 0], ['cd client && npm ci && cd ../server && npm ci', 0], ['cd a; cd b; cd c', 1], ['cd /a/z;'.repeat(8), 1], ['cd a\\ b;'.repeat(7), 1], [`cd lo""op;${'cd a\\ b;'.repeat(6)}`, 1], ['cd loop;'.repeat(12), 1],
+  ] as const) {
+    mock.resetCalls();
+    const { answer, most } = await held(() => namesProtectedSoon('Bash', { command }, root, keys));
+    assert.deepEqual([answer, mock.callCount()], [false, sent], command);
+    assert.ok(most < 32, `${command} held the main loop for ${most} ms`);
+    // However many moves lead to the same few places, those places are asked about, and not every way there.
+    const asked = t.mock.method(fs, 'lstatSync');
+    syncBuiltinESMExports();
+    namesProtected('Bash', { command }, root, keys);
+    const count = asked.mock.callCount();
+    asked.mock.restore();
+    syncBuiltinESMExports();
+    assert.ok(count < 2_500, `${command}: ${count} looks`);
+  }
+  assert.ok(await namesProtectedSoon('Bash', { command: 'cd sub && cd deep && cd ../.. && rm keys/a' }, root, keys));
+});
+
+test('a word is read once, whatever its quotes and backslashes', () => {
+  const many = 120_000;
+  for (const command of [`cd "${'\\'.repeat(many)}`, `cd "${'`'.repeat(many)}`, `cd "${'\\'.repeat(many)}a"`, `cd '${'\\ '.repeat(many)}`, `cd ${'-a '.repeat(many)}`, 'cd "'.repeat(many / 4)]) {
+    const from = performance.now();
+    moves({ command });
+    // The first of them took 37 seconds.
+    assert.ok(performance.now() - from < 1_000, `${command.slice(0, 12)}: ${performance.now() - from} ms`);
+  }
 });
 
 test('a command of many moves ends, and holds nothing else', windows, async (t) => {

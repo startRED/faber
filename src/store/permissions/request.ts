@@ -2,7 +2,7 @@
 // seconds: a short one is judged at once, any other in a thread of its own, so that nothing else in Faber waits.
 import { type Workers, workers } from '../../lib/workers.ts';
 import { GIT_VARIABLES, HEAVY } from './git_places.ts';
-import { countMoves } from './moves.ts';
+import { moves } from './moves.ts';
 import * as names from './names.ts';
 import { type Var, SIGN_IN_VARIABLES, environment } from './places.ts';
 import { type Permissions, type StoreRoots, connectStoreRoots, openRoots } from './ports.ts';
@@ -45,6 +45,8 @@ export type Check = keyof Asked;
 const SHORT = 1_000;
 /** The files looked up at once: the disk is asked about each folder on the way to one, about a millisecond in all. */
 const AT_ONCE = 5;
+/** The moves of a command (`cd a`) followed at once. */
+const MOVED_AT_ONCE = 2;
 let last: Promise<unknown> = Promise.resolve();
 /** Each look on the main loop in a turn of its own, one after another: a request has five, and many may come together. */
 function inTurn<T>(look: () => T): Promise<T> {
@@ -81,8 +83,9 @@ async function ask(input: unknown, question: Question): Promise<boolean> {
   // Only the check of credentials reads what a request writes.
   const long = size(input, LONGEST, question.check === 'touchesCredentials');
   if (long > LONGEST) return true;
-  // A command is read again from each folder it moves to.
-  if (long * (1 + countMoves(input)) <= SHORT && names.pathTexts(input, false).length <= AT_ONCE) return inTurn(() => judged(question));
+  // A command is read again from each folder it moves to, and each move counts from all of those before it.
+  const moved = long <= SHORT ? moves(input) : [];
+  if (long * (1 + moved.flat().length) <= SHORT && moved.every((line) => line.length <= MOVED_AT_ONCE) && names.pathTexts(input, false).length <= AT_ONCE) return inTurn(() => judged(question));
   thread ??= workers();
   return thread.run('judgeRequest', question);
 }
