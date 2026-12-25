@@ -51,3 +51,17 @@ test('a research turn with only Antigravity says no AI can run at its level', as
   d.sent('c', '/research Which batteries last longer?', { area: 'chat' });
   await assert.rejects(d.route('c', 'Which batteries last longer?'), (e) => e instanceof Fail && e.key === 'error.access.noAi');
 });
+
+test('the connected AIs, and who answers, follow the programs found now, with no new engine', async () => {
+  const installed: ('claude' | 'codex')[] = [];
+  const d = await routingDesk({ installed });
+  assert.deepEqual(d.port.vendors(), []);
+  installed.push('claude');
+  d.subscribe('claude');
+  assert.deepEqual(d.port.vendors(), ['claude']);
+  assert.equal(d.port.fallback({ vendor: 'claude' }, 'chat').vendor, 'claude');
+  installed.splice(0, 1, 'codex');
+  d.subscribe('codex');
+  assert.deepEqual(d.port.vendors(), ['codex']);
+  assert.equal(d.port.fallback(AUTO, 'chat').vendor, 'codex');
+});
