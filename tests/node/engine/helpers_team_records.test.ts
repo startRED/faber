@@ -126,3 +126,30 @@ test('a late echo of a team question leaves the message the person sent meanwhil
     assert.deepEqual(sending(), before, vendor);
   }
 });
+
+test('the AI that already helped still counts in the request’s team after it left, and a new message of the person starts over', async (t) => {
+  for (const [vendor, other] of [['claude', 'codex'], ['codex', 'claude']] as const) {
+    const d = await crewDesk(t, { vendor, on: other });
+    d.around.vendors = ['claude', 'codex'];
+    const { id } = await d.working('project');
+    const piece = { job: 'read', title: 'Piece', brief: BRIEF, difficulty: 'easy' };
+    const hired: string[] = [];
+    const hire = async (call: string): Promise<void> => {
+      const helper = await d.hire(id, call, piece);
+      hired.push(helper.vendor);
+      helper.report();
+      await settled();
+      d.echo(id, call, 'Reported.');
+      d.done(id);
+      await settled();
+    };
+    await hire('h0');
+    await d.s.turns.sendByItself(id, 'Continue', { why: 'wake.keepGoing' });
+    await settled();
+    await hire('h1');
+    await d.call('send', { req: { conversationId: id, area: 'project', projectId: 'p', text: 'Next task', images: [], files: [], choice: { vendor } } } as never);
+    await settled();
+    await hire('h2');
+    assert.deepEqual(hired, [other, 'codex', other], vendor);
+  }
+});
