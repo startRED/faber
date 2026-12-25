@@ -9,7 +9,7 @@ import { localFolder } from '../host/folder.ts';
 import { failedView, view } from '../projects/fileview.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Project } from '../shared/model.ts';
-import { checked, folderOf } from './library/folder.ts';
+import { folderOf } from './library/folder.ts';
 import { mediaOf } from './media.ts';
 import { openFolders } from './projects.ts';
 import { remember, rules } from './projects/recents.ts';
@@ -58,7 +58,8 @@ async function chatFiles(s: Services, id: string): Promise<string | null> {
   try {
     const c = await s.conversations.open(id);
     if (c.area === 'chat') return await s.conversations.folder(id);
-    return (await checked(folderOf(s, { ...c, area: 'chat' }))) ?? null;
+    const folder = await folderOf(s, { ...c, area: 'chat' });
+    return folder == null ? null : await checkedFolder(folder);
   } catch (error) {
     if (error instanceof Fail && error.key !== 'error.host.notPorted') return null;
     throw error;

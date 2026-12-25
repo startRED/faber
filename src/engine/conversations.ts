@@ -503,7 +503,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (area === 'chat') return workingFolder === undefined ? chatFolder(id) : checked(workingFolder);
       if (projectId === undefined) throw new Fail('error.projectGone');
       if (!copy) return s.projects.folder(projectId);
-      const own = folderOf(s, c);
+      const own = await folderOf(s, c);
       if (own === undefined) throw new Fail('error.projectGone');
       if (own === null) throw new Fail('error.copy.failed');
       return checked(own);

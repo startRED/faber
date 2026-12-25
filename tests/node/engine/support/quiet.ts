@@ -13,7 +13,7 @@ export const quietGoals: Goals = {
 export const quietCopies: Copies = {
   ready: async () => null,
   guarded: () => null,
-  folder: () => null,
+  folder: async () => null,
   storage: () => null,
   release: async () => ({ stands: () => true, drop: () => {} }),
   branched: async (_source, _branch, create) => create(null),

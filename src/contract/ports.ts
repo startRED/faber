@@ -757,7 +757,7 @@ export interface Copies {
   ready(conversation: string, reply: string): Promise<WorkCopy | null>;
   guarded(conversation: string, permissions: Permissions): GuardedCopy | null;
   /** Where its agent works, when it has a copy; null when that folder is not what Faber made. */
-  folder(conversation: string, copy?: WorkCopy): string | null;
+  folder(conversation: string, copy?: WorkCopy): Promise<string | null>;
   /** The data folder its copy is in, or the chosen one; null when it has none or that drive is away. */
   storage(conversation: string): string | null;
   /** Throws `error.copy.unsaved` when the copy holds what is found nowhere else, with a few of the files, unless `discard`. */

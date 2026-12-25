@@ -21,7 +21,7 @@ const fault = (e: unknown): never => {
 export async function copyProjectAttachments(s: Services, source: Read, id: string, messages: readonly Readonly<Message>[]): Promise<void> {
   const chat = source.area === 'chat';
   // The rules read plain paths, and the chat folder may come in Windows' long form.
-  const root = nativePath(chat ? (folderOf(s, source) as string) : s.dataDir);
+  const root = nativePath(chat ? ((await folderOf(s, source)) as string) : s.dataDir);
   const target = join(s.dataDir, 'attachments', id);
   for (const name of new Set(messages.flatMap((m) => m.attachments ?? []))) {
     const from = await insideFolder(root, chat ? `attachments/${name}` : `attachments/${source.id}/${name}`);

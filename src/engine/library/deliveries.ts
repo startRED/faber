@@ -3,7 +3,6 @@ import { localOutputLinks } from '../../core/results.ts';
 import { edited } from '../../core/nudge.ts';
 import { fileReceipt, hasUnsettledChecks } from '../../core/proof.ts';
 import { literal, parse } from '../../projects/fileview.ts';
-import { insideFolder } from '../../store/workspace.ts';
 import type { ProtectedRoot } from '../../native/types.ts';
 import type { Services } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
@@ -68,10 +67,10 @@ export function candidates(root: string, messages: readonly Readonly<Message>[])
   return records;
 }
 
-export async function resolve(record: Candidate, root: string, opened: ProtectedRoot | undefined): Promise<Delivery> {
+export async function resolve(s: Services, record: Candidate, root: string, opened: ProtectedRoot | undefined): Promise<Delivery> {
   let size: number | undefined;
   let modified: number | undefined;
-  const inside = await insideFolder(root, record.path);
+  const inside = await checked(s, root, record.path);
   const file = inside === undefined ? undefined : await opened?.openFile(record.path).catch(() => undefined);
   if (file) {
     try {
@@ -94,7 +93,7 @@ export async function resolve(record: Candidate, root: string, opened: Protected
 
 export async function requestDeliveries(s: Services, id: string, request: string): Promise<Delivery[]> {
   const c = s.conversations.get(id) ?? (await s.store.conversations.read(id).catch(() => null))?.conversation;
-  const root = c && (await checked(folderOf(s, c)));
+  const root = c && (await checked(s, await folderOf(s, c)));
   const start = c?.messages.findIndex((m) => m.id === request) ?? -1;
   const user = c?.messages[start];
   if (!c || root === undefined || user?.role !== 'user' || user.wake) throw new Fail('error.messageGone');
@@ -102,7 +101,7 @@ export async function requestDeliveries(s: Services, id: string, request: string
   const opened = await s.native.openRoot(root).catch(() => undefined);
   try {
     const answers: Delivery[] = [];
-    for (const record of records) answers.push(await resolve(record, root, opened));
+    for (const record of records) answers.push(await resolve(s, record, root, opened));
     return answers;
   } finally {
     await opened?.close();
