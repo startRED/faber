@@ -1,6 +1,6 @@
 // What the setup guide needs in the running app: the accounts of the routing, the start reports the store keeps, the person's
 // terminal and the installers' downloads.
-import { tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Services } from '../../contract/ports.ts';
 import { broken } from '../../core/sentinels.ts';
@@ -16,8 +16,8 @@ import { testSource } from './test_source.ts';
 const PLAN_LIMIT = 5000;
 /** The key of the person's own environment, under `HKEY_CURRENT_USER`. */
 const PERSON = 'Environment';
-/** Every Faber of this person, whatever its data folder, finds the same one: the PATH is one too. */
-const PATH_LOCK = 'faber-user-path.lock';
+/** Every Faber of this person, whatever its data folder or its TEMP, finds the same one: the PATH is one too. */
+const pathLock = (): string => join(homedir(), 'AppData', 'Local', 'faber-user-path.lock');
 
 /** `openTerminal`: for a test. */
 export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = openTerminalWindow): SetupParts {
@@ -56,8 +56,8 @@ export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = ope
       register: (dir) =>
         registerPath(dir, {
           read: () => s.native.readUserPath(PERSON),
-          write: (value) => s.native.writeUserPath(PERSON, value),
-          lock: () => s.native.lockFile(join(tmpdir(), PATH_LOCK)),
+          change: (seen, value) => s.native.changeUserPath(PERSON, seen, value),
+          lock: () => s.native.lockFile(pathLock()),
         }),
     },
   };

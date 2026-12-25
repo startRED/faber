@@ -78,6 +78,84 @@ async function session(entries: Entry[], options: { models?: string; waits: bool
   return options.strict && replay.mismatches.length ? 1 : 0;
 }
 
+/** Antigravity's ACP server as the account check meets it: it answers the handshake, then a new session while the marker
+ * says signed in and "Authentication required" otherwise. `acp --login` sets the marker. */
+async function agyAccount(): Promise<number> {
+  if (!state) throw new Error('the Antigravity fake needs FABER_FAKE_STATE_DIR');
+  const marker = path.join(state, 'gemini.signed-in');
+  if (is('acp', '--login')) return writeFileSync(marker, 'true'), 0;
+  for await (const line of createInterface({ input: process.stdin })) {
+    let request: Message;
+    try {
+      request = JSON.parse(line) as Message;
+    } catch {
+      continue;
+    }
+    const reply = (body: object) => say({ jsonrpc: '2.0', id: request.id, ...body });
+    const session = { sessionId: '00000000-0000-4000-8000-000000000001', models: { currentModelId: 'gemini-4-neon-high', availableModels: [{ modelId: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' }] } };
+    if (request.method === 'initialize') reply({ result: { protocolVersion: 1, agentInfo: { name: 'Antigravity ACP Server' } } });
+    else if (request.method === 'session/new') reply(existsSync(marker) ? { result: session } : { error: { code: -32000, message: 'Authentication required' } });
+    else reply({ error: { code: -32601, message: 'Method not found' } });
+  }
+  return 0;
+}
+
+type Recorded = { dir: string; msg: unknown };
+const rows = (file: string): Recorded[] => readFileSync(file, 'utf8').split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line) as Recorded);
+
+/** An `agy -p` recording: what it printed, in order, then its exit code. */
+function agyPrint(file: string): number {
+  let code = 0;
+  for (const { dir, msg } of rows(file)) {
+    if (dir === 'out') say(msg as object);
+    else if (dir === 'stdout') process.stdout.write(`${String(msg)}\n`);
+    else if (dir === 'stderr') process.stderr.write(`${String(msg)}\n`);
+    else if (dir === 'exit') code = typeof msg === 'number' ? msg : 1;
+  }
+  return code;
+}
+
+/** The first process of an ACP recording, adapting response ids to the live client. */
+async function agyRecording(file: string): Promise<number> {
+  const entries = rows(file)[Symbol.iterator]();
+  const input = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+  const ids = new Map<string, unknown>();
+  const read = async (): Promise<Message | undefined> => {
+    const { value, done } = await input.next();
+    return done ? undefined : (JSON.parse(value) as Message);
+  };
+  const mismatch = () => new Error('ACP request differs from the recording');
+  for (const entry of entries) {
+    if (entry.dir === 'in') {
+      const expected = entry.msg as Message;
+      let actual = await read();
+      if (!actual) break;
+      if (actual.method === 'session/set_mode' && expected.method !== 'session/set_mode') {
+        say({ jsonrpc: '2.0', id: actual.id, result: {} });
+        actual = await read();
+        if (!actual) break;
+      }
+      if (expected.method === 'session/set_model' && actual.method !== 'session/set_model') {
+        // The recording selected a model, and a client using the CLI default omits the exchange.
+        const skipped = entries.next().value as Recorded | undefined;
+        const prompt = entries.next().value as Recorded | undefined;
+        const asked = prompt?.msg as Message | undefined;
+        if (skipped?.dir !== 'stdout' || prompt?.dir !== 'in' || !asked || actual.method !== asked.method) throw mismatch();
+        ids.set(JSON.stringify(asked.id), actual.id);
+      } else {
+        const answered = (m: Message & { result?: unknown }) => JSON.stringify([m.id, m.result]);
+        if (actual.method !== expected.method || (actual.method === undefined && answered(actual) !== answered(expected))) throw mismatch();
+        if (expected.method !== undefined && expected.id !== undefined) ids.set(JSON.stringify(expected.id), actual.id);
+      }
+    } else if (entry.dir === 'stdout') {
+      const msg = JSON.parse(String(entry.msg)) as Message;
+      if (msg.method === undefined && ids.has(JSON.stringify(msg.id))) msg.id = ids.get(JSON.stringify(msg.id));
+      say(msg);
+    } else if (entry.dir === 'exit') return typeof entry.msg === 'number' ? entry.msg : 0;
+  }
+  return 0;
+}
+
 async function setup(file: string): Promise<number> {
   const spec = JSON.parse(readFileSync(file, 'utf8')) as Setup;
   if (!state) throw new Error('Setup replay requires an isolated FABER_FAKE_STATE_DIR');
@@ -111,11 +189,11 @@ async function setup(file: string): Promise<number> {
 
 async function main(): Promise<number> {
   if (!recording) throw new Error('set FABER_FAKE_RECORDING to a recording under tests/fixtures');
+  if (args[0] === 'acp') return args[1] === '--gemini-dir' && path.basename(recording).startsWith('acp-') ? agyRecording(recording) : agyAccount();
+  if (path.basename(path.dirname(recording)) === 'agy') return agyPrint(recording);
   if (recording.endsWith('.setup.json')) return setup(recording);
   if (is('auth', 'status')) return say({ loggedIn: true, subscriptionType: 'max', authMethod: 'claude.ai' }), 0;
   if (is('--help')) return say('Usage: claude [options] [prompt]\n\nOptions:\n  -p, --print   Print the response and exit'), 0;
-  // Antigravity recordings are not ported yet; the scenarios that use them say so.
-  if (args[0] === 'acp' || path.basename(path.dirname(recording)) === 'agy') throw new Error('this fake does not replay Antigravity yet');
   let entries = entriesOf(recording);
   // A second recording in a file belongs to a process started with these arguments.
   const at = entries.findIndex((entry) => entry.dir === 'in' && entry.msg._faberStart);

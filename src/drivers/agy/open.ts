@@ -11,7 +11,7 @@ import * as persona from '../persona.ts';
 import { trim } from '../../lib/text.ts';
 import { firstTurnText } from './first_turn.ts';
 import { systemTimers, type Timers, within } from '../runner.ts';
-import { sweep } from './folders.ts';
+import { leftovers, sweep } from './folders.ts';
 import { type AgyOptions, NO_TOOLS, type Spawner, startAntigravity } from './session.ts';
 
 export interface AntigravityParts {
@@ -67,7 +67,10 @@ export const antigravityDriver = (parts: AntigravityParts): Driver => {
   const { launcher, toolServer } = parts;
   // At the start of Faber, not of the first session: a temporary chat of a Faber that was killed goes even if nobody uses this
   // CLI again.
-  const before = sweep(parts.dataDir);
+  const left = leftovers(parts.dataDir);
+  // A start waits only until they are known, so its own is never among them, and never for one that is in use.
+  const before = left.then(() => {});
+  const swept = left.then(sweep);
   const open = new Set<Promise<void>>();
   const spawnerOf =
     (identity: ConversationIdentity | undefined): Spawner =>
@@ -126,7 +129,7 @@ export const antigravityDriver = (parts: AntigravityParts): Driver => {
     runs: (mode) => mode,
     probe: async () => {},
     close: async () => {
-      await within(Promise.all([before, ...open]), CLEAN_LIMIT, undefined, parts.timers ?? systemTimers);
+      await within(Promise.all([swept, ...open]), CLEAN_LIMIT, undefined, parts.timers ?? systemTimers);
     },
   };
 };

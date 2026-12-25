@@ -61,7 +61,7 @@ export interface AgyOptions {
   /** The person's home folder, whose sign-in folders a read-only session never reads. */
   readonly home?: string;
   readonly spawn: Spawner;
-  /** What must be done before the first start: the folders of the run before are gone. */
+  /** What must be done before the first start: the folders of the run before are known. */
   readonly before?: Promise<void>;
   readonly identity?: ConversationIdentity;
   readonly timers?: Timers;
@@ -185,6 +185,11 @@ const begin = async (opts: AgyOptions, servers: readonly ServerLaunch[], undo: U
   if (refused !== undefined) throw new Fail(refused);
   await opts.before;
   const folder = await agyFolder(opts.data);
+  // One temp folder per process, new each time and removed with it: the CLI reads and writes its temp folder unasked, so
+  // nothing one conversation left there may wait for the next. It goes last: a program may still use something in it, and what
+  // the person said does not wait for that.
+  const { path: tmp, remove } = await ownFolder(folder, 'tmp');
+  undo.add(remove);
   // The CLI has no way to not keep a conversation, and an empty profile stays signed in (docs/dev/antigravity-cli.md). A
   // temporary chat is never resumed, so its profile is needed only as long as its process.
   let profile: string;
@@ -195,11 +200,6 @@ const begin = async (opts: AgyOptions, servers: readonly ServerLaunch[], undo: U
   } else profile = await openFolder(folder, 'profile');
   const skips = await skip(profile, opts.permissions === 'plan' ? [] : opts.skillsOff);
   undo.add(() => skips.release());
-  // One temp folder per process, new each time and removed with it: the CLI reads and writes its temp folder unasked, so
-  // nothing one conversation left there may wait for the next.
-  const own = await ownFolder(folder, 'tmp');
-  undo.add(own.remove);
-  const tmp = own.path;
   const { work, readOnly } = await placeOf(opts, tmp);
   const relay = await relayOf(opts, timers);
   if (relay) undo.add(() => relay.bridge.close());

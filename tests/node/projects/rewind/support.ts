@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { type Conversing, History, gitNames, type Restored } from '../../../../src/projects/rewind.ts';
 import { taken } from '../../../../src/projects/rewind/restore.ts';
 import { executorOver, type Invocation } from '../../../../src/projects/project/git.ts';
@@ -33,6 +34,8 @@ export class Listing {
   leftOut: string[] = [];
   /** Git never answers while this is not left out. */
   lostWithout = '';
+  /** Milliseconds that the names take while nothing is left out. */
+  takes = 0;
   fail: boolean | Error = false;
   readonly executor = executorOver(async (call) => {
     let args = [...call.args];
@@ -50,6 +53,7 @@ export class Listing {
     this.leftOut = args.filter((arg) => arg.startsWith('--exclude='));
     args = args.filter((arg) => !arg.startsWith('--exclude='));
     assert.deepEqual(args, ['ls-files', ...(ignored || own ? [] : ['--cached']), '--others', ...(ignored ? ['--ignored'] : []), '--exclude-standard', ...(ignored ? ['--directory'] : []), '-z', '--']);
+    if (this.leftOut.length === 0 && !ignored) await delay(this.takes);
     if (this.lostWithout && !this.leftOut.includes(this.lostWithout)) return new Promise(() => {});
     if (this.fail) throw this.fail === true ? new Error('git failed') : this.fail;
     return { success: !this.noRepository || own, stdout: Buffer.from((ignored ? this.ignored : this.names).map((name) => `${name}\0`).join('')) };
