@@ -108,7 +108,7 @@ export function net(answers: Readonly<Record<string, Uint8Array | (() => Respons
     if (answer === undefined) return new Response('', { status: 404, statusText: 'Not Found' });
     return typeof answer === 'function' ? answer() : new Response(Buffer.from(answer));
   };
-  return { version: '0.0.0-test', allowed: [], loopback: origin, request, asked, redirects };
+  return { version: '0.0.0-test', loopback: origin, request, asked, redirects };
 }
 
 /** A server of three packages, the last inside the second: the item and the archive of each address. */

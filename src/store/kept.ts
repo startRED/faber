@@ -1,16 +1,17 @@
 // One small file kept whole in memory: settings, projects, groups. `now` answers at once; a change goes to the disk before
 // anyone hears of it, so what is in memory was saved. Before a change the file is looked at, and read again when someone
 // else wrote it, so a change never goes over words it did not see.
-import { mkdir, readFile } from 'node:fs/promises';
+import { statSync } from 'node:fs';
+import { mkdir, readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { type Disk, missing, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import type { KeyedMutex } from '../lib/mutex.ts';
 import type { Codec } from '../shared/codec/codec.ts';
 import { decode, encodePretty } from '../shared/codec/json.ts';
 import type { Kept, KeptByProject } from '../contract/store.ts';
-import { readFault, utf8 } from './fault.ts';
+import { isFault, readFault, utf8 } from './fault.ts';
 import { stampOf } from './list.ts';
-import type { Stamp } from './plain.ts';
+import { type Stamp, stampFrom } from './plain.ts';
 import { saidOnce } from './scan.ts';
 
 /**
@@ -36,6 +37,25 @@ export const writeKept = async <T>(disk: Disk, path: string, codec: Codec<T>, va
   await replaceFile(disk, path, text);
 };
 
+/** Copies a damaged file under another name, once. Throws the fault of a copy that could not be made. */
+export const setAside = async (disk: Disk, path: string, copy: string): Promise<void> => {
+  if (await stat(copy).then(() => true, () => false)) return;
+  const bytes = await readFile(path).catch((e: unknown) => {
+    throw readFault(e);
+  });
+  await replaceFile(disk, copy, bytes);
+};
+
+/** How long `now` believes what it last saw of the file. */
+const SEEN_MS = 50;
+/** A file another program holds is looked at again after this, then less often. */
+const AGAIN_MS = 500;
+const AGAIN_AT_MOST_MS = 10_000;
+const stampNow = (path: string): Stamp | undefined => {
+  const found = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return found && stampFrom(found);
+};
+
 export interface KeptOptions<T> {
   path: string;
   /** One change at a time under this key. */
@@ -47,8 +67,14 @@ export interface KeptOptions<T> {
   none(): T;
   /** What `now` answers while the file cannot be read; without it, what a missing file means. */
   unreadable?(error: unknown): T;
-  /** Whether a change may go over a file that cannot be read. By default it is refused: what the file held may matter. */
-  overDamage?: boolean;
+  /** What `now` answers for the moment between seeing that another program wrote the file and having read it. */
+  meanwhile?(value: T): T;
+  /**
+   * Given when a change may go over a file that is damaged; it runs before the first write over it and may throw to refuse. By
+   * default the change is refused: what the file held may matter. A file that is only held by another program is never
+   * written over.
+   */
+  overDamage?(): Promise<void>;
   /** Runs with the lock held before a change looks at the file. */
   before?(): Promise<void>;
   /** The file was read again or written. */
@@ -59,6 +85,8 @@ export interface KeptFile<T> extends Kept<T> {
   change(change: (now: T) => T | Promise<T>): Promise<T>;
   /** What the file says, read again if it changed. Throws when it cannot be read, where `now` answers a safe value. */
   checked(): Promise<T>;
+  /** Looks at the file no more by itself: the store is closing. */
+  stop(): void;
   /** The same work for who already holds the lock. */
   readonly inside: {
     look(again?: boolean): Promise<void>;
@@ -74,10 +102,26 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
   let stamp: Stamp | undefined;
   let error: unknown;
   let read = false;
+  let stopped = false;
+  /** Another program wrote the file, and it was not read yet. */
+  let behind = false;
+  let seen = -Infinity;
+  let again: NodeJS.Timeout | undefined;
+  let wait = AGAIN_MS;
 
-  const look = async (again = false): Promise<void> => {
+  const lookLater = (): void => {
+    clearTimeout(again);
+    if (!isFault(error, 'read')) wait = AGAIN_MS;
+    else if (!stopped) {
+      again = setTimeout(() => void locks.run(key, () => look()), wait);
+      again.unref();
+      wait = Math.min(2 * wait, AGAIN_AT_MOST_MS);
+    }
+  };
+  const look = async (anew = false, left = 3): Promise<void> => {
     const at = await stampOf(path);
-    if (read && !again && error === undefined && at === stamp) return;
+    behind = false;
+    if (read && !anew && error === undefined && at === stamp) return;
     try {
       value = (await o.read()) ?? o.none();
       error = undefined;
@@ -86,9 +130,25 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
       value = (o.unreadable ?? o.none)(e);
     }
     [stamp, read] = [at, true];
+    // Reading can write: words of an older Faber, a move that was cut. Then what counts is the file as it is after that.
+    if (left && error === undefined && (await stampOf(path)) !== at) return look(true, left - 1);
+    lookLater();
     o.took?.(value);
   };
+  /** The first engine read the file at every use. A look at its stamp costs little, and finds what another program wrote. */
+  const now = (): T => {
+    // Who holds the lock is looking at the file or writing it.
+    if (!stopped && !behind && !locks.busy(key) && performance.now() - seen >= SEEN_MS) {
+      seen = performance.now();
+      if (stampNow(path) !== stamp) {
+        behind = true;
+        void locks.run(key, () => look());
+      }
+    }
+    return behind && o.meanwhile ? o.meanwhile(value) : value;
+  };
   const put = async (next: T): Promise<void> => {
+    if (isFault(error, 'corrupt')) await o.overDamage?.();
     await o.write(next);
     [value, error, stamp] = [next, undefined, await stampOf(path)];
     o.took?.(value);
@@ -99,7 +159,11 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
   };
   await locks.run(key, () => look());
   return {
-    now: () => value,
+    now,
+    stop() {
+      stopped = true;
+      clearTimeout(again);
+    },
     checked: () =>
       locks.run(key, async () => {
         await look();
@@ -109,7 +173,7 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
       locks.run(key, async () => {
         await o.before?.();
         await look();
-        if (error !== undefined && !o.overDamage) throw error;
+        if (error !== undefined && !(o.overDamage && isFault(error, 'corrupt'))) throw error;
         const next = await change(value);
         if (next !== value) await put(next);
         return value;

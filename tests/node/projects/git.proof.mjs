@@ -126,6 +126,16 @@ const until = async (what, name, within = 60_000) => {
     await new Promise((done) => setTimeout(done, 50));
   }
 };
+/** Only what differs is shown, each with where it is. */
+const equal = (here, there, what) => {
+  const found = [];
+  const walk = (a, b, at) => {
+    if (a && b && typeof a === 'object' && typeof b === 'object') for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) walk(a[key], b[key], `${at}.${key}`);
+    else if (a !== b) found.push(`${at}: ${JSON.stringify(a)?.slice(0, 300)}\n    Rust: ${JSON.stringify(b)?.slice(0, 300)}`);
+  };
+  walk(here, there, what);
+  assert.ok(found.length === 0, `\n${found.join('\n')}`);
+};
 /** Does the same in two equal worlds and compares what each engine answered and left. */
 const both = async (name, projectMore, prepare, play) => {
   const mine = worldAt(`${name}-ts`, projectMore);
@@ -137,9 +147,9 @@ const both = async (name, projectMore, prepare, play) => {
   const engine = new Engine('rust', theirs.real, ['claude']);
   try {
     await engine.started();
-    const expected = await play(theirs, { engine, call: (command, args) => engine.call(command, args), sweep: async () => {} });
-    assert.deepEqual(placed(mine.real, answered), placed(theirs.real, expected), 'the answers');
-    assert.deepEqual(stateOf(mine), stateOf(theirs), 'the repositories');
+    const expected = await play(theirs, { engine, call: async (command, args) => { const t = Date.now(); const a = await engine.call(command, args); if (process.env.PROOF_TIMES) console.log(command, args.path ?? '', Date.now() - t, 'ms'); return a; }, sweep: async () => {} });
+    equal(placed(mine.real, answered), placed(theirs.real, expected), 'the answers');
+    equal(stateOf(mine), stateOf(theirs), 'the repositories');
   } finally {
     await engine.stop();
   }
@@ -337,6 +347,9 @@ async function firstMessage() {
     const made = await port.ready(id, record.messages[1].id);
     rest(record);
     assert.deepEqual(placed(mine.real, made), placed(theirs.real, expected));
+    // A whole turn also writes the project's brief in the folder of the project. That is the turn's work, not the copy's.
+    assert.ok(existsSync(path.join(theirs.site, '.faber/rules.md')), 'the brief of the project');
+    rmSync(path.join(theirs.site, '.faber'), { recursive: true });
     assert.deepEqual(stateOf(mine), stateOf(theirs));
   } finally {
     await engine.stop();

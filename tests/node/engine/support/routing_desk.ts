@@ -3,13 +3,14 @@
 import { testClock } from '../../../../src/lib/clock.ts';
 import { eventBus } from '../../../../src/lib/bus.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
-import type { Finished, Services, SideQuestion } from '../../../../src/contract/ports.ts';
+import type { Dispatch, Finished, Services, SideQuestion } from '../../../../src/contract/ports.ts';
 import type { EngineEvent } from '../../../../src/contract/driver.ts';
 import { PROFILES } from '../../../../src/core/route.ts';
 import type { ModelInfo } from '../../../../src/shared/engine.ts';
 import type { Conversation, Message, Project, Settings, Vendor } from '../../../../src/shared/model.ts';
 import type { AppEvent } from '../../../../src/shared/screen.ts';
 import type { AutoLearned, Ledger } from '../../../../src/shared/store.ts';
+import { Fail } from '../../../../src/shared/failure.ts';
 import { newLedger } from '../../../../src/store/ledger.ts';
 import { routingWith } from '../../../../src/engine/routing.ts';
 
@@ -47,7 +48,9 @@ export const routingDesk = async ({ installed = ['claude', 'codex'], settings = 
   const retired: string[] = [];
   const asked: SideQuestion[] = [];
   const ran: { args: readonly string[]; env: unknown }[] = [];
-  const answers: { ask: (question: SideQuestion) => Promise<string | null> } = { ask: async () => null };
+  const answers: { ask: (question: SideQuestion) => Promise<string | null>; start: () => Promise<void> } = { ask: async () => null, start: async () => {} };
+  const dispatched: Dispatch[] = [];
+  const moves = { left: 4, switched: 0, outOfMoney: false };
   const saves = { ledger: 0, fails: false };
   const disk = { ledger, learned: { kinds: {} } as AutoLearned };
   const kept = <N extends 'ledger' | 'learned'>(name: N) => ({
@@ -75,7 +78,11 @@ export const routingDesk = async ({ installed = ['claude', 'codex'], settings = 
     drivers: { codex: { models: async () => codexModels } },
     switches: { automatic: () => true, off: () => false },
     store: { settings: { now: () => settings }, projects: { now: () => projects }, ledger: kept('ledger'), learned: kept('learned'), localModels: { now: () => ({ models: [] }) } },
+    waits: { anotherMove: () => (moves.left -= 1) >= 0, switched: () => void (moves.switched += 1) },
+    goals: { outOfMoney: () => moves.outOfMoney },
     conversations: {
+      open: async (id: string) => records.get(id),
+      folder: async () => { throw new Error('no folder in this test'); },
       get: (id: string) => records.get(id),
       loaded: () => records.values(),
       message(id: string, message: string, change: (m: Message) => void) {
@@ -91,6 +98,27 @@ export const routingDesk = async ({ installed = ['claude', 'codex'], settings = 
         if (event.type === 'done') running.delete(id);
       },
       show: () => {},
+      /** Asks the gate and marks the reply as the real one does; the CLI is up at once, unless the test holds or refuses it. */
+      async dispatch(work: Dispatch) {
+        const { conversation, reply, pick } = work;
+        const why = module.port.whyNot(pick.vendor, pick.model ?? undefined, work.byHand, 'turn');
+        if (why !== null) throw new Fail(why);
+        dispatched.push(work);
+        const m = desk.last(conversation);
+        Object.assign(m, { vendor: pick.vendor, effort: pick.effort, reason: pick.reason, status: 'streaming' });
+        if (pick.model !== null) m.model = pick.model;
+        for (const field of ['waitUntil', 'error', 'finishedAt'] as const) delete m[field];
+        await answers.start();
+        live.set(conversation, { sid: 2, vendor: pick.vendor });
+        running.set(conversation, { conversation, reply, sid: 2 });
+        s.news.say('turnStarted', { conversation, reply, sid: 2, vendor: pick.vendor });
+      },
+      fail({ conversation, reply }: { conversation: string; reply: string }, error: string) {
+        const m = desk.last(conversation);
+        Object.assign(m, { status: 'error', error });
+        running.delete(conversation);
+        s.news.say('turnEnded', { conversation, reply, sid: 1, ok: false, stopped: false, end: 'error' as never });
+      },
     },
     sessions: {
       live: (id: string) => live.get(id),
@@ -118,12 +146,12 @@ export const routingDesk = async ({ installed = ['claude', 'codex'], settings = 
   };
   let messages = 0;
   const desk = {
-    s, clock, port, module, told, logged, heard, retired, asked, ran, answers, saves, disk, records, live, running, background, subscribe,
+    s, clock, port, module, told, logged, heard, retired, asked, ran, answers, dispatched, moves, saves, disk, records, live, running, background, subscribe,
     /** A conversation as it stands when a message was just sent: its question and the reply that waits for a model. */
     sent(id: string, text: string, more: Partial<Conversation> = {}, earlier: readonly Partial<Message>[] = []): string {
       const reply = `reply-${(messages += 1)}`;
       records.set(id, {
-        id, title: 'T', area: 'project', projectId: 'p', sessions: {}, createdAt: 1, updatedAt: 1, ...more,
+        id, title: 'T', area: 'project', ...(more.area === 'chat' ? {} : { projectId: 'p' }), sessions: {}, createdAt: 1, updatedAt: 1, ...more,
         messages: [
           ...earlier.map((m, i): Message => ({ id: `old-${i}`, role: 'assistant', text: 'x', at: 1, status: 'done', ...m })),
           { id: `question-${messages}`, role: 'user', text, at: 2 },
@@ -139,6 +167,16 @@ export const routingDesk = async ({ installed = ['claude', 'codex'], settings = 
       live.set(id, { sid: 1, vendor });
       running.set(id, { conversation: id, reply: reply.id, sid: 1 });
       s.news.say('turnStarted', { conversation: id, reply: reply.id, sid: 1, vendor });
+    },
+    /** The turn ran on this pick and its account said that the plan is used up. */
+    async out(id: string, vendor: Vendor, more: Partial<Message> = {}): Promise<boolean> {
+      const reply = desk.last(id);
+      Object.assign(reply, { vendor, model: 'm', effort: 'high', reason: 'reason.route.code.hard', ...more });
+      desk.turn(id, vendor);
+      port.limited(vendor, 'usage limit reached');
+      reply.status = 'stopped';
+      live.delete(id);
+      return port.recover(id, reply.id);
     },
     route: (id: string, text: string) => port.route({ conversation: id, text, attached: 0, fileBytes: 0 }),
   };

@@ -17,7 +17,15 @@ export interface PaidStop {
   /** `spent`: the CLI said that credit went away. */
   (vendor: Vendor, spent: boolean): void;
 }
-export const paidStop = (s: Services, accounts: Accounts, approved: (turn: TurnRef, vendor: Vendor) => boolean, goOn: (turn: TurnRef) => boolean): PaidStop => (vendor, spent) => {
+export interface Consent {
+  /** The person said yes to paid credits for this turn. */
+  approved(turn: TurnRef, vendor: Vendor): boolean;
+  /** They picked its model themselves. */
+  chosen(turn: TurnRef): boolean;
+  /** It goes on elsewhere, or later: nothing is left to end here. */
+  goOn(turn: TurnRef): boolean;
+}
+export const paidStop = (s: Services, accounts: Accounts, { approved, chosen, goOn }: Consent): PaidStop => (vendor, spent) => {
   const { saved, live } = accounts.account(vendor);
   const paid = spent || live.overageActive || ((saved.paid_fallback ?? true) && exhausted(accounts.snap(vendor), accounts.now()));
   const billing = accounts.billing(vendor);
@@ -26,8 +34,8 @@ export const paidStop = (s: Services, accounts: Accounts, approved: (turn: TurnR
   const turns = [...s.conversations.loaded()].flatMap(({ id }) => {
     const turn = s.turns.current(id);
     if (!turn || s.sessions.live(id)?.vendor !== vendor) return [];
-    const chosen = byHand(s, turn);
-    const stops = (!chosen && (unknown || billed)) || (paid && !approved(turn, vendor) && !(chosen && billed));
+    const mine = chosen(turn);
+    const stops = (!mine && (unknown || billed)) || (paid && !approved(turn, vendor) && !(mine && billed));
     return stops ? [turn] : [];
   });
   if (paid && turns.length > 0) live.reach = { out: null };
