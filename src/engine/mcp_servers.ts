@@ -1,0 +1,223 @@
+// What a start gets of tools and written context, and the project's list of MCP servers. The delivery is put together away from
+// the conversation's record, from the files as they are now: what is off, unapproved, changed since its approval or from a
+// project nobody trusted is left out here, before a driver sees it.
+import { join } from 'node:path';
+import type { Guide as GuideAt, Permissions, Reported, ServerLaunch, ToolDelivery } from '../contract/driver.ts';
+import type { HandlersOf } from '../contract/handlers.ts';
+import type { Services, Tools } from '../contract/ports.ts';
+import { VENDOR_ORDER } from '../core/model.ts';
+import { FOLDER, fullName } from '../core/own_servers.ts';
+import { type Guide, note, plugin, resolveLanguage, systemLanguages } from '../projects/guide.ts';
+import { projectNames, rows } from '../projects/mcp_servers.ts';
+import { session as ownSession } from '../projects/own_launch.ts';
+import { file as instructionsFile, textForCodex } from '../projects/project_instructions.ts';
+import { foundBy, home, loads } from '../projects/project_settings.ts';
+import { session as skillSession, skipAll } from '../projects/project_skills.ts';
+import { byteOrder } from '../shared/codec/codec.ts';
+import { Fail } from '../shared/failure.ts';
+import type { Area, Vendor } from '../shared/model.ts';
+import type { McpServerList } from '../shared/projects.ts';
+import { cardOnThisPc } from '../store/project_rules.ts';
+import type { ProjectSettings } from './project_settings.ts';
+import { projectOf } from './project_settings.ts';
+import type { ProjectSkills } from './project_skills.ts';
+
+const STATUS_WITHIN = 5_000;
+type Start = Parameters<Tools['delivery']>[0];
+
+/** What a start is, as far as the catalog's checked copy goes. */
+export interface KitAsked {
+  readonly vendor: Vendor;
+  readonly area: Area;
+  readonly permissions: Permissions;
+  readonly folder: string;
+  readonly request: string;
+  readonly disabled: readonly string[];
+  /** The stacks of the project's own files. */
+  readonly stacks: readonly string[];
+  readonly conversation: string;
+}
+export type KitPart = Pick<ToolDelivery, 'catalogReady' | 'root' | 'plugin' | 'skills' | 'skillIds' | 'servers' | 'skillInstructions' | 'agentOverrides' | 'release'>;
+/** The installed catalog as a start and the list of servers read it (`engine/kits.ts`). */
+export interface CatalogKit {
+  /** Verified against its pins at this very start. */
+  kit(asked: KitAsked): Promise<KitPart>;
+  /** The names its installed servers are listed under. */
+  installed(): Promise<ReadonlySet<string>>;
+  /** Every server of the catalog, installed or not. */
+  serves(name: string): boolean;
+  /** Its names that this CLI never gets, whatever the project says. */
+  withheld(vendor: Vendor): Promise<readonly string[]>;
+}
+/** No catalog on this computer: nothing of it is offered, and nothing pretends to be. */
+export const NO_CATALOG: CatalogKit = {
+  kit: async () => ({ catalogReady: false, servers: [], agentOverrides: [], release: () => {} }),
+  installed: async () => new Set(),
+  serves: () => false,
+  withheld: async () => [],
+};
+
+const NOTHING = { manifestStacks: [], servers: [], disabledServers: [], guide: { kind: 'off' }, agentOverrides: [], ownConfig: false } as const satisfies Partial<ToolDelivery>;
+/** Claude Code's program also runs the model on this PC. */
+const byClaude = (vendor: Vendor): boolean => vendor === 'claude' || vendor === 'local';
+
+interface Reading {
+  readonly sid: number;
+  readonly conversation: string;
+  /** What Faber handed to the session. */
+  readonly added: ReadonlySet<string>;
+  readonly folder: string;
+  servers: readonly Reported[];
+  readAt?: number;
+}
+
+export interface McpServers extends Pick<Tools, 'delivery' | 'servers'> {
+  readonly handlers: Pick<HandlersOf<'tools'>, 'mcp_servers' | 'set_mcp_server'>;
+}
+
+export function mcpServers(s: Services, { settings, skills, catalog }: { settings: ProjectSettings; skills: ProjectSkills; catalog: CatalogKit }): McpServers {
+  /** The latest start of each project with each CLI. */
+  const readings = new Map<string, Reading>();
+  const started = new Map<string, { readonly key: string; readonly added: ReadonlySet<string>; readonly folder: string }>();
+  const keyOf = (project: string, vendor: Vendor): string => `${vendor} ${project}`;
+  s.news.on('sessionStarted', ({ conversation, sid }) => {
+    const start = started.get(conversation);
+    if (!start) return;
+    started.delete(conversation);
+    readings.set(start.key, { sid, conversation, added: start.added, folder: start.folder, servers: [] });
+  });
+  s.news.on('gone', ({ conversation }) => started.delete(conversation));
+  s.news.on('projects', ({ project, removed }) => {
+    if (project !== undefined && removed) for (const vendor of VENDOR_ORDER) readings.delete(keyOf(project, vendor));
+  });
+
+  const disabledFor = async (project: string | undefined, vendor: Vendor): Promise<string[]> => {
+    const switched = (project === undefined ? undefined : s.projects.get(project)?.disabledMcpServers) ?? [];
+    return [...new Set([...switched, ...(await catalog.withheld(vendor))])].sort(byteOrder);
+  };
+
+  /** How Faber's own guide reaches a session: never a request of Faber itself, and never a model on this PC, which gets its few
+   * lines from the persona alone. Every session can read a file, so the words go only where the folder cannot be written. */
+  const guideFor = async ({ vendor, permissions }: Start, area: Area): Promise<Guide> => {
+    if (permissions === 'isolated' || vendor === 'local' || s.switches.off('guide')) return { kind: 'off' };
+    const language = resolveLanguage(s.store.settings.now().language, systemLanguages());
+    const dir = await plugin(s.dataDir, language);
+    if (dir === undefined) return { kind: 'text', language };
+    return { kind: vendor === 'claude' && area === 'project' ? 'plugin' : 'index', dir, language };
+  };
+  const guidePart = async (guide: Guide): Promise<Pick<ToolDelivery, 'guide' | 'guideNote'>> => {
+    const words = await note(guide);
+    const at: GuideAt = 'dir' in guide ? { kind: guide.kind, dir: guide.dir } : { kind: guide.kind };
+    return { guide: at, ...(words === undefined ? {} : { guideNote: words }) };
+  };
+
+  /** The project's own skills this session may get, with the record of what Faber wrote or the person turned on. A project
+   * Faber does not know has no record: everything in its folder is told off. */
+  const skillsPart = async ({ vendor, permissions, folder }: Start, project: string | undefined): Promise<Pick<ToolDelivery, 'projectSkills'>> => {
+    // Only the tool that does not read the folder itself gets copies; one that loads the project's own ones needs none twice.
+    const native = vendor === 'claude' && permissions !== 'isolated' && (await settings.loads(project, folder, vendor));
+    const projectSkills = await skillSession(folder, await skills.kept(project), byClaude(vendor) ? s.dataDir : undefined, native);
+    // A tool that reads the folder by itself is not started where Faber could not tell it everything to skip.
+    if (!byClaude(vendor) && projectSkills.uncovered) throw new Fail('error.skills.uncovered');
+    return { projectSkills };
+  };
+  /** The project's written instructions, for the tool that did not get the folder's own settings; and for one that takes no list
+   * of sources, whether it may load what the folder brings. */
+  const sourcesPart = async ({ vendor, permissions, folder }: Start, project: string | undefined): Promise<Pick<ToolDelivery, 'projectInstructions' | 'codexInstructions' | 'ownConfig'>> => {
+    const person = home();
+    if (byClaude(vendor)) {
+      const projectInstructions = await instructionsFile(folder, person, s.dataDir);
+      return { ownConfig: false, ...(projectInstructions === undefined ? {} : { projectInstructions }) };
+    }
+    const found = await foundBy(vendor, folder, person);
+    const ownConfig = found.size === 0 || (permissions !== 'isolated' && loads(found, await settings.trusted(project), vendor));
+    const codexInstructions = vendor === 'codex' && !ownConfig ? await textForCodex(folder, person) : undefined;
+    return { ownConfig, ...(codexInstructions === undefined ? {} : { codexInstructions }) };
+  };
+  /** The start card is the lead's alone. */
+  const cardPart = async ({ conversation, vendor, helper }: Start): Promise<Pick<ToolDelivery, 'startCard' | 'manifestStacks'>> => {
+    const { text, stacks } = await s.projects.startCard(conversation);
+    const wanted = text !== undefined && !['is', 'reviewer'].includes(helper) && !s.switches.off('start-card');
+    return { manifestStacks: stacks, ...(wanted ? { startCard: vendor === 'local' ? cardOnThisPc(text) : text } : {}) };
+  };
+
+  /** A question on the side needs no tool; Codex would read every skill of the folder, so all are told off, by listing alone. */
+  const aside = async ({ vendor, folder }: Start, area: Area, own: ToolDelivery['own']): Promise<ToolDelivery> => {
+    const projectSkills = vendor === 'codex' && area === 'project' ? await skipAll(folder) : undefined;
+    if (projectSkills?.uncovered) throw new Fail('error.skills.uncovered');
+    return { ...NOTHING, catalogReady: false, own, release: () => {}, ...(projectSkills ? { projectSkills } : {}) };
+  };
+
+  const delivery = async (start: Start): Promise<ToolDelivery> => {
+    const { conversation, vendor, permissions, folder, request, helper } = start;
+    const record = s.conversations.get(conversation);
+    if (!record) throw new Fail('error.conversationGone');
+    const { area, projectId } = record;
+    const ownFolder = join(s.dataDir, FOLDER);
+    if (helper === 'aside') return aside(start, area, { servers: [], folder: ownFolder });
+    const project = area === 'project';
+    const disabled = await disabledFor(projectId, vendor);
+    const context = project ? { ...(await cardPart(start)), ...(await skillsPart(start, projectId)), ...(await sourcesPart(start, projectId)) } : NOTHING;
+    const own = await ownSession(s.store.ownServers.now(), { area, permissions, disabled }, ownFolder);
+    const guide = await guidePart(await guideFor(start, area));
+    // Last: what was checked is held for the session from here on.
+    const kit = await catalog.kit({ vendor, area, permissions, folder, request, disabled, stacks: context.manifestStacks, conversation });
+    if (helper === 'offers' && projectId !== undefined) {
+      const added = new Set([...kit.servers, ...own.servers].map((server: ServerLaunch) => server.name));
+      started.set(conversation, { key: keyOf(projectId, vendor), added, folder });
+    }
+    return { ...NOTHING, ...context, ...guide, ...kit, disabledServers: disabled, own: { servers: own.servers, folder: own.folder } };
+  };
+
+  const heard = (conversation: string, sid: number, servers: readonly Reported[]): void => {
+    for (const reading of readings.values()) {
+      if (reading.conversation !== conversation || reading.sid !== sid) continue;
+      reading.servers = servers;
+      reading.readAt = s.clock.now();
+    }
+  };
+  /** Codex says how its servers are when asked; the session that is open is asked, and never one started for it. */
+  const askCodex = async (project: string): Promise<void> => {
+    const reading = readings.get(keyOf(project, 'codex'));
+    const live = reading && s.sessions.live(reading.conversation);
+    if (!reading || live?.sid !== reading.sid || live.vendor !== 'codex') return;
+    const asked = live.session.mcpStatus();
+    const cancel = s.clock.after(STATUS_WITHIN, () => asked.cancel());
+    const servers = await asked.value;
+    cancel();
+    if (servers) heard(reading.conversation, reading.sid, servers);
+  };
+  const vendors = (): Vendor[] => VENDOR_ORDER.filter((vendor) => s.launcher.cli(vendor) !== undefined && (vendor !== 'local' || s.store.localModels.now().models.length > 0));
+
+  return {
+    delivery,
+    servers: heard,
+    handlers: {
+      async mcp_servers({ projectId }) {
+        projectOf(s, projectId);
+        await askCodex(projectId);
+        const { path, disabledMcpServers = [] } = projectOf(s, projectId);
+        const installed = await catalog.installed();
+        const out: McpServerList[] = [];
+        for (const vendor of vendors()) {
+          const reading = readings.get(keyOf(projectId, vendor));
+          const project = await projectNames(reading?.folder ?? path, vendor);
+          out.push({
+            vendor,
+            ...(reading?.readAt === undefined ? {} : { readAt: reading.readAt }),
+            rows: rows(reading?.servers ?? [], { added: reading?.added ?? new Set(), installed, disabled: new Set(disabledMcpServers), project }),
+          });
+        }
+        return out;
+      },
+      // contract-request: computer use must hear of this change and let go (`computer_revoke`), once that module is ported.
+      async set_mcp_server({ projectId, name, enabled }) {
+        if (!catalog.serves(name) && !s.store.ownServers.now().some((server) => fullName(server) === name)) throw new Fail('error.tools.unknown');
+        await s.projects.edit(projectId, (project) => {
+          const others = (project.disabledMcpServers ?? []).filter((one) => one !== name);
+          return { ...project, disabledMcpServers: enabled ? others : [...others, name].sort(byteOrder) };
+        });
+      },
+    },
+  };
+}
