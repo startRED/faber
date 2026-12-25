@@ -3,28 +3,55 @@
 import { at, isObject, text } from '../json.ts';
 
 export const FILE_CHANGE = 'item/fileChange/requestApproval';
-/** The changes of the patches under way, by thread, then by item. A subagent's own thread counts like any other. */
-export type Changes = Map<string, Map<string, unknown>>;
+const UPDATED = 'item/fileChange/patchUpdated';
+/** What Codex waits for an answer to: its request, and how often it was put to the person. */
+export interface AskedPatch {
+  readonly id: unknown;
+  readonly params: unknown;
+  readonly times: number;
+}
+interface Patch {
+  changes?: unknown;
+  asked?: AskedPatch;
+}
+/** The patches under way, by thread, then by item. A subagent's own thread counts like any other. */
+export type Patches = Map<string, Map<string, Patch>>;
 
-/** Read before a request that names the item. A patch that ended, and every one of a turn that ended, is forgotten. */
-export const noteChange = (all: Changes, method: string, params: unknown): void => {
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+const entry = (all: Patches, thread: string, item: string): Patch => {
+  const patches = all.get(thread) ?? new Map<string, Patch>();
+  const patch = patches.get(item) ?? {};
+  all.set(thread, patches.set(item, patch));
+  return patch;
+};
+
+/**
+ * Read before a request that names the item. A patch that ended, and every one of a turn that ended, is forgotten. Gives
+ * back the request already made for a patch whose files are others now: a yes to what the card showed is no yes to them.
+ */
+export const noteChange = (all: Patches, method: string, params: unknown): AskedPatch | undefined => {
   const thread = text(at(params, 'threadId'));
   if (method === 'turn/completed' || method === 'thread/closed') all.delete(thread);
   const item = at(params, 'item');
-  // The list may still change while the patch is under way: the last one said is the one that would be applied.
-  const updated = method === 'item/fileChange/patchUpdated';
-  if (!updated && at(item, 'type') !== 'fileChange') return;
+  const updated = method === UPDATED;
+  if (!updated && at(item, 'type') !== 'fileChange') return undefined;
   const id = text(updated ? at(params, 'itemId') : at(item, 'id'));
-  const changes = at(updated ? params : item, 'changes');
   if (method === 'item/completed') all.get(thread)?.delete(id);
-  if ((!updated && method !== 'item/started') || changes === null) return;
-  const patches = all.get(thread) ?? new Map<string, unknown>();
-  all.set(thread, patches.set(id, changes));
+  // Before the start, an update is the draft the model still writes.
+  if (id === '' || (updated ? !all.get(thread)?.has(id) : method !== 'item/started')) return undefined;
+  const patch = entry(all, thread, id);
+  const changes = at(updated ? params : item, 'changes') ?? undefined;
+  if (same(patch.changes, changes)) return undefined;
+  patch.changes = changes;
+  return patch.asked;
 };
 
 /** The request with the files it writes, unless it lists them itself. One nobody told of stays bare, and only the person answers it. */
-export const withChanges = (all: Changes, method: string, params: unknown): unknown => {
-  if (method !== FILE_CHANGE || !isObject(params) || at(params, 'changes') !== null) return params;
-  const changes = all.get(text(at(params, 'threadId')))?.get(text(at(params, 'itemId')));
-  return changes === undefined ? params : { ...params, changes };
+export const withChanges = (all: Patches, method: string, asked: AskedPatch): unknown => {
+  const { params } = asked;
+  const id = text(at(params, 'itemId'));
+  if (method !== FILE_CHANGE || !isObject(params) || at(params, 'changes') !== null || id === '') return params;
+  const patch = entry(all, text(at(params, 'threadId')), id);
+  patch.asked = asked;
+  return patch.changes === undefined ? params : { ...params, changes: patch.changes };
 };

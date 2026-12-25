@@ -259,6 +259,55 @@ test('a request to apply a patch is judged and shown by the files its item start
   assert.deepEqual(await asks('plain'), [{}], 'a patch nobody told of goes to the engine without a file');
 });
 
+test('a yes belongs to the files the card showed: when they change, the card goes and the new list is asked', async () => {
+  const { wire, open: openThread } = serverBench({ rules });
+  await greet(wire);
+  const { heard, session } = openThread(threadOf('ask', {}, { protected: ['never/touch'] }));
+  await openAs(wire, 'thread');
+  wire.emit(turnStarted('thread', 'turn'));
+  const change = (path: string) => [{ path, kind: { type: 'update', move_path: null }, diff: '-a\n+b' }];
+  const start = (changes?: unknown) => wire.emit({ method: 'item/started', params: { threadId: 'thread', turnId: 'turn', item: { type: 'fileChange', id: 'item', changes, status: 'inProgress' } } });
+  const update = (changes: unknown) => wire.emit({ method: 'item/fileChange/patchUpdated', params: { threadId: 'thread', turnId: 'turn', itemId: 'item', changes } });
+  const request = (id: number, itemId: unknown = 'item') => wire.emit({ id, method: 'item/fileChange/requestApproval', params: { threadId: 'thread', turnId: 'turn', itemId } });
+  const cards = async () => {
+    await flush();
+    const seen = [heard.of('permission').map(({ requestId, input }) => [requestId, input]), heard.of('permissionWithdrawn').map(({ requestId }) => requestId)];
+    heard.clear();
+    return seen;
+  };
+  update(change('draft'));
+  start(change('a.txt'));
+  request(1);
+  assert.deepEqual(await cards(), [[['1', { changes: change('a.txt') }]], []], 'the draft before the start is not the patch');
+  update(change('a.txt'));
+  assert.deepEqual(await cards(), [[], []], 'the same list again changes nothing');
+  update(change('b.txt'));
+  assert.deepEqual(await cards(), [[['1#2', { changes: change('b.txt') }]], ['1']]);
+  assert.equal(await session.answer('1', true).value, 'unknown', 'a yes to the first card, on its way');
+  start();
+  assert.deepEqual(await cards(), [[['1#3', {}]], ['1#2']], 'a start with no list leaves none of the old one');
+  update(change('never/touch'));
+  assert.deepEqual(await cards(), [[], ['1#3']]);
+  assert.deepEqual((await wire.unread()).filter(({ id }) => id === 1).map(({ result }) => result), [{ decision: 'decline' }], 'one answer, and no yes');
+
+  start(change('a.txt'));
+  request(2);
+  update(change('c.txt'));
+  await cards();
+  assert.equal(await session.answer('2#2', true).value, 'delivered');
+  assert.deepEqual((await wire.unread()).filter(({ id }) => id === 2).map(({ result }) => result), [{ decision: 'accept' }]);
+  update(change('d.txt'));
+  assert.deepEqual(await cards(), [[], []], 'answered already');
+  request(3);
+  update(change('e.txt'));
+  await cards();
+  wire.emit({ method: 'serverRequest/resolved', params: { threadId: 'thread', requestId: 3 } });
+  assert.deepEqual(await cards(), [[], ['3#2']], 'Codex takes its request back by its own id');
+  wire.emit({ method: 'item/started', params: { threadId: 'thread', turnId: 'turn', item: { type: 'fileChange', id: '', changes: change('a.txt') } } });
+  for (const [id, itemId] of [[4, ''], [5, 7], [6, null]] as const) request(id, itemId);
+  assert.deepEqual((await cards())[0], [['4', {}], ['5', {}], ['6', {}]], 'an item with no name lends its files to none');
+});
+
 test('the account and the models are read from a server of their own, which then ends', async () => {
   const { driver, wires } = bench();
   const models = driver.models?.();

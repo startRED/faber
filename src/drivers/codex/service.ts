@@ -1,7 +1,7 @@
 // The shared server's state, and the few actions every part of the driver needs: writing, asking, stopping.
 // One warm server serves every conversation of an area, so a mistake here reaches a peer: state is kept per thread or per
 // concern, and only this file ends the process.
-import type { Changes } from './changes.ts';
+import type { Patches } from './changes.ts';
 import type { AppAnswer, AppRequest, Area, IdleThreadRelease, Permissions, Reply, Reported, UserTurn } from '../contract.ts';
 import { writeLine } from './process.ts';
 import type { ServerProcess, Written } from './process.ts';
@@ -119,7 +119,7 @@ export interface Service {
   readonly threads: Map<number, Thread>;
   readonly byId: Map<string, number>;
   readonly subagents: Subagents;
-  readonly changes: Changes;
+  readonly patches: Patches;
   readonly waiting: Map<string, Waiting>;
   readonly openings: Openings;
   readonly greeting: Greeting;
@@ -145,7 +145,7 @@ export const newService = (
     threads: new Map(),
     byId: new Map(),
     subagents: new Map(),
-    changes: new Map(),
+    patches: new Map(),
     waiting: new Map(),
     openings: { pending: [], resuming: new Map(), reopening: new Map(), exposure: new Map() },
     greeting: { ready: false, guardedMxc: false, releases: false, seenSent: false, tools: parts.options.tools },

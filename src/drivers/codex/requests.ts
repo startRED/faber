@@ -1,7 +1,8 @@
 // What Codex asks of Faber: a tool call, an approval, a question, a form. Every request gets an answer, and a refusal is
 // always safe: with no live conversation to ask, nothing is allowed.
 import { approvalAction, approvalDetails, withFolder } from './approvals.ts';
-import { FILE_CHANGE, withChanges } from './changes.ts';
+import { FILE_CHANGE, noteChange, withChanges } from './changes.ts';
+import type { AskedPatch } from './changes.ts';
 import { guarded } from '../contract.ts';
 import { at, str, text } from '../json.ts';
 import { idText } from './fields.ts';
@@ -30,7 +31,7 @@ export const serverRequest = async (svc: Service, method: string, id: unknown, p
   const key = svc.byId.get(named);
   if (method === CALL) return toolCall(svc, accepts(svc.threads.get(key ?? -1)), id, params);
   const t = key === undefined ? subagentOwner(svc, named) : accepts(svc.threads.get(key));
-  if (method.endsWith('requestApproval')) return approval(svc, t, method, id, withChanges(svc.changes, method, params));
+  if (method.endsWith('requestApproval')) return approval(svc, t, method, { id, params, times: 1 });
   // An internal question has nobody to ask.
   const asks = t?.params.instructions === undefined ? t : undefined;
   if (method === QUESTION) return question(svc, asks, id, params);
@@ -113,8 +114,9 @@ export const commandEnded = async (svc: Service, key: number, request: unknown, 
 
 // ------------------------------------------------------------------------------------------------- approvals and questions
 
-const show = (t: Thread, id: unknown, tool: string, input: unknown, reply?: CardReply): void => {
-  const requestId = idText(id);
+const show = (t: Thread, id: unknown, tool: string, input: unknown, reply?: CardReply, times = 1): void => {
+  // Asked again it is another request to the engine, so that an answer to the first card on its way reaches nothing.
+  const requestId = times === 1 ? idText(id) : `${idText(id)}#${times}`;
   t.asks.approvals.set(requestId, id);
   if (reply) t.asks.cards.set(requestId, reply);
   t.sink({ type: 'permission', requestId, tool, input });
@@ -148,14 +150,30 @@ const forbidden = async (svc: Service, t: Thread, method: string, params: unknow
   }
 };
 
-const approval = async (svc: Service, t: Thread | undefined, method: string, id: unknown, params: unknown): Promise<void> => {
+const approval = async (svc: Service, t: Thread | undefined, method: string, asked: AskedPatch): Promise<void> => {
+  const { id, times } = asked;
+  const params = withChanges(svc.patches, method, asked);
   if (!t || !mayAsk(t, method) || (await forbidden(svc, t, method, params))) {
     await answer(svc, id, refusal(method));
     return;
   }
   const { tool, input } = approvalDetails(method, params);
   const reply: CardReply | undefined = method === PERMISSIONS ? { kind: 'grant', permissions: at(params, 'permissions') } : undefined;
-  show(t, id, tool, withFolder(input, str(at(params, 'cwd')), t.params.cwd), reply);
+  show(t, id, tool, withFolder(input, str(at(params, 'cwd')), t.params.cwd), reply, times);
+};
+
+/** A patch's news. When its files change while its card waits, that card goes and the new list is judged and asked instead. */
+export const patchNews = async (svc: Service, method: string, params: unknown): Promise<void> => {
+  const asked = noteChange(svc.patches, method, params);
+  if (!asked) return;
+  for (const t of [...svc.threads.values()]) {
+    for (const [requestId, id] of [...t.asks.approvals]) {
+      if (idText(id) !== idText(asked.id)) continue;
+      t.asks.approvals.delete(requestId);
+      t.sink({ type: 'permissionWithdrawn', requestId });
+      await approval(svc, accepts(t), FILE_CHANGE, { ...asked, times: asked.times + 1 });
+    }
+  }
 };
 
 /** A question is a card in every mode, like Claude Code's `AskUserQuestion`; nobody there, it goes on unanswered. */
