@@ -2,11 +2,11 @@
 // a start is asked to be. A driver knows its CLI's protocol and nothing of conversations, the store or the screen.
 import { byteLength } from '../lib/text.ts';
 import type { Signals } from '../core/signals.ts';
-import type { Area, ContextPart, Effort, Image, NativePoint, Part, PermissionMode, ReasoningSummary, ReplyStyle, RunsOn, Vendor, WebSearch } from '../shared/model.ts';
+import type { AdvertisedCommand, Area, BackgroundState, ContextPart, Effort, Image, NativePoint, Part, PermissionMode, ReasoningSummary, ReplyStyle, RunsOn, Vendor, WebSearch } from '../shared/model.ts';
 import { valueText } from '../shared/codec/json.ts';
 import type { ProcessTree } from '../native/types.ts';
 
-export type { Area, ContextPart, Image, NativePoint, Part, RunsOn, Signals, Vendor, WebSearch };
+export type { AdvertisedCommand, Area, ContextPart, Image, NativePoint, Part, RunsOn, Signals, Vendor, WebSearch };
 
 // ---- What a start is asked to be ----
 
@@ -48,7 +48,7 @@ export interface Tuning {
 }
 
 /** What the session is: the person's own agent (`offers` may call helpers), a helper, a reviewer or a question on the side. */
-export type Role = 'off' | 'offers' | 'is' | 'reviewer' | 'aside';
+export type Helper = 'off' | 'offers' | 'is' | 'reviewer' | 'aside';
 /** The models of the CLI's own subagents: a reading one, and every other. */
 export interface Subagents {
   readonly read: RunsOn;
@@ -109,7 +109,7 @@ export interface Launch {
   readonly permissions: Permissions;
   readonly tuning: Tuning;
   readonly tools: ToolDelivery;
-  readonly role: Role;
+  readonly helper: Helper;
   readonly model?: string;
   readonly effort?: Effort;
   readonly resume?: string;
@@ -186,7 +186,7 @@ export interface Driver {
   /** Only for a shared process: it takes no new thread, and ends after the ones it has. */
   retireServer?(key: ServerKey): void;
   /** Account windows read with a local request that spends nothing. */
-  readAccount?(): Promise<readonly DriverEvent[]>;
+  readAccount?(): Promise<readonly EngineEvent[]>;
   /** The models the account lists. */
   models?(): Promise<{ readonly recommended?: string; readonly listed: readonly string[] }>;
   close(): Promise<void>;
@@ -201,11 +201,6 @@ export interface UserTurn {
 export interface Reported {
   readonly name: string;
   readonly status?: string;
-}
-export interface AdvertisedCommand {
-  readonly name: string;
-  readonly skill: boolean;
-  readonly note?: string;
 }
 
 /**
@@ -222,7 +217,6 @@ export interface Seen {
   readonly models?: readonly string[];
 }
 
-export type BackgroundState = 'running' | 'done' | 'stopped' | 'failed';
 export type Capture = 'delta' | 'snapshot' | 'terminal';
 export type BackgroundUpdate =
   | { readonly kind: 'start'; readonly id: string; readonly command: string; readonly stoppable: boolean; readonly turnEnded: boolean }
@@ -277,7 +271,7 @@ export interface CallEvent {
   readonly input: unknown;
 }
 
-export type DriverEvent =
+export type EngineEvent =
   | ToolResultEvent
   | DoneEvent
   | CallEvent
@@ -342,7 +336,7 @@ export type DriverEvent =
   /** `fatal`: this session cannot serve another turn. */
   | { readonly type: 'error'; readonly message: string; readonly fatal: boolean };
 
-export type EventSink = (event: DriverEvent) => void;
+export type EventSink = (event: EngineEvent) => void;
 
 /** How the card of a server's own yes or no is named: `mcp__<server>` and this. */
 export const FORM_TOOL = '__elicitation';
@@ -357,15 +351,15 @@ export const MAX_FAILURE_SCAN_BYTES = 512 * 1024;
 /** Base64 characters of one picture: about 4 MB of image. */
 export const MAX_PART_IMAGE = 6 * 1024 * 1024;
 
-const take = (text: string, chars: number): string => [...text.slice(0, chars * 2)].slice(0, chars).join('');
+const take = (text: string, chars: number): string => Array.from(text.slice(0, chars * 2)).slice(0, chars).join('');
 /** An event Faber does not interpret, its payload held to `NATIVE_PAYLOAD_BYTES`. */
-export const native = (vendor: Vendor, kind: string, call: string | undefined, payload: unknown): DriverEvent => {
+export const native = (vendor: Vendor, kind: string, call: string | undefined, payload: unknown): EngineEvent => {
   const text = valueText(payload);
   const kept = byteLength(text) <= NATIVE_PAYLOAD_BYTES ? payload : take(text, NATIVE_PAYLOAD_BYTES);
   return { type: 'native', vendor, kind: take(kind, 80), ...(call !== undefined && { call }), payload: kept };
 };
 /** Whether the event is the reply's own words or work: true from the main thread, false from a subagent or a result. */
-export const movesReply = (event: DriverEvent): boolean | undefined => {
+export const movesReply = (event: EngineEvent): boolean | undefined => {
   if (event.type === 'text' || event.type === 'thinking') return true;
   if (event.type === 'tool') return event.parent === undefined;
   return ['childWords', 'toolDetached', 'toolResult', 'helperDone'].includes(event.type) ? false : undefined;

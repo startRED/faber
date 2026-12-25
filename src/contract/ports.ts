@@ -10,14 +10,15 @@ import type { Asked } from '../core/route.ts';
 import type { Bus } from '../lib/bus.ts';
 import type { Clock } from '../lib/clock.ts';
 import type { Workers } from '../lib/workers.ts';
-import type { NativeApi } from '../native/types.ts';
+import type { DriverProcess } from '../drivers/process.ts';
+import type { NativeApi, ProcessTree } from '../native/types.ts';
 import type { SendRequest } from '../shared/engine.ts';
 import type { Area, BackgroundWait, Choice, Conversation, Effort, FollowUpTask, Message, Permission, PermissionMode, Pick as ModelPick, Plan, Project, RunState, RunningItem, ToolUse, Vendor, VendorUsage, Wake, WebSearch, WorkCopy, WrapUp } from '../shared/model.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import type { ModuleName } from './commands.ts';
-import type { CallEvent, CallType, Driver, EventSink, GuardedCopy, Image, LocalRun, Permissions, Reported, Role, Session, Signals, ToolDelivery, Tuning } from './driver.ts';
+import type { CallEvent, CallType, Driver, EventSink, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, ToolDelivery, Tuning } from './driver.ts';
 import type { ShellCalls } from './events.ts';
-import type { AllHandlers, HandlersOf } from './handlers.ts';
+import type { HandlersOf } from './handlers.ts';
 import type { EngineNews } from './news.ts';
 import type { Editable, Owner, Read, TurnRef } from './state.ts';
 import type { Store } from './store.ts';
@@ -50,6 +51,19 @@ export interface Programs {
     readonly background?: boolean;
     readonly stop?: AbortSignal;
   }): Promise<Finished>;
+}
+/** How a CLI is started: a real executable and what goes before the arguments (npm's script). Never a `.cmd`, never a shell. */
+export interface Cli {
+  readonly command: string;
+  readonly prefix: readonly string[];
+}
+/** Finds the CLIs the person installed, and starts them unmodified in a tree of their own. It never reads their sign-in. */
+export interface Launcher {
+  cli(vendor: Vendor): Cli | undefined;
+  /** Looks again after an install or an update; says `clis` when something differs. */
+  refresh(): Promise<void>;
+  /** `env` changes what is inherited; null removes a name. Rejects with `error.notConnected` when the program is gone. */
+  open(start: { readonly cli: Cli; readonly args: readonly string[]; readonly cwd: string; readonly env: Readonly<Record<string, string | null>> }): Promise<{ readonly process: DriverProcess; readonly tree: ProcessTree }>;
 }
 /** Git over a checked list of arguments (src/projects/project/git.ts builds them; the executor only runs them). */
 export interface Git {
@@ -178,10 +192,9 @@ export interface Sessions {
   /** The background commands its processes run. */
   background(conversation: string): BackgroundWait | null;
   /** A helper, a reviewer or a question on the side: a session apart from the conversation's own, ended with it. */
-  openApart(apart: { readonly conversation: string; readonly role: Role; readonly pick: ModelPick; readonly brief: string; readonly tools: ToolDelivery; readonly permissions: Permissions; readonly sink: EventSink }): Promise<LiveSession>;
+  openApart(apart: { readonly conversation: string; readonly helper: Helper; readonly pick: ModelPick; readonly brief: string; readonly tools: ToolDelivery; readonly permissions: Permissions; readonly sink: EventSink }): Promise<LiveSession>;
   /** Waits for room when the PC is short of memory. Throws when `stop` fires first. */
   room(key: string, conversation: string, stop: AbortSignal): Promise<void>;
-  driver(vendor: Vendor): Driver | undefined;
 }
 
 // ---- Approvals: the mode, the grants and the cards ----
@@ -343,7 +356,7 @@ export interface Goals {
 
 export interface Tools {
   /** What a start gets: catalog, own servers, project skills, guide. Reads files on a worker; `release` it when unused. */
-  delivery(start: { readonly conversation: string; readonly vendor: Vendor; readonly permissions: Permissions; readonly folder: string; readonly request: string; readonly role: Role }): Promise<ToolDelivery>;
+  delivery(start: { readonly conversation: string; readonly vendor: Vendor; readonly permissions: Permissions; readonly folder: string; readonly request: string; readonly helper: Helper }): Promise<ToolDelivery>;
   /** The settings part of a start, with the project's own trust and "never touch" rules in it. */
   tuning(conversation: string, vendor: Vendor, folder: string): Promise<Tuning>;
   /** The servers the CLI listed for a session. */
@@ -387,6 +400,7 @@ export interface Services {
   readonly newId: () => string;
   readonly native: NativeApi;
   readonly programs: Programs;
+  readonly launcher: Launcher;
   readonly git: Git;
   readonly net: Net;
   readonly shell: Shell;
@@ -397,6 +411,8 @@ export interface Services {
   /** One line in the log, never with a person's words, paths of theirs or a key. */
   readonly log: (line: string) => void;
   readonly store: Store;
+  /** One for each CLI Faber knows, installed or not (`launcher.cli` says). */
+  readonly drivers: Readonly<Record<Vendor, Driver>>;
   readonly switches: Switches;
 
   readonly conversations: Conversations;
@@ -428,10 +444,10 @@ export type CallAnswerer = (turn: TurnRef, call: CallEvent, answer: (ok: boolean
  * What a module gives when it is built. While it builds it may keep `services` but use only what stands above the ports
  * there; the other modules are ready from `start` on.
  */
-export interface Built<P> {
-  readonly port: P;
+export interface Built<N extends PortName | ModuleName> {
+  readonly port: N extends PortName ? Services[N] : never;
   /** The commands it answers, of the rows that name its module (src/contract/commands.ts). */
-  readonly handlers?: AllHandlers;
+  readonly handlers?: N extends ModuleName ? HandlersOf<N> : never;
   /** The agent's tools it answers. For `toolboxCall` and `progressCall`, by the tool's own name in `tools`. */
   readonly calls?: Partial<Record<CallType, CallAnswerer>>;
   readonly tools?: Readonly<Record<string, CallAnswerer>>;
@@ -440,6 +456,6 @@ export interface Built<P> {
   /** The engine closes: end what runs, save. At most a few seconds. */
   stop?(): Promise<void>;
 }
-export type ModuleFactory<N extends PortName> = (services: Services) => Built<Services[N]>;
+export type ModuleFactory<N extends PortName> = (services: Services) => Built<N>;
 /** The same for a module nobody calls: it only answers commands (app, apps, dictation, lessons, shell, storage, terminals, testing). */
-export type LeafFactory<M extends ModuleName> = (services: Services) => Omit<Built<never>, 'port'> & { readonly handlers: HandlersOf<M> };
+export type LeafFactory<M extends ModuleName> = (services: Services) => Omit<Built<M>, 'port'>;

@@ -1,6 +1,6 @@
 // Every command Faber answers: who may send it, what it takes and what it answers. The names, the descriptions and the
 // argument types are what the screen, the command line and an AI's tools already know, so they do not change with a port.
-// The code behind a command is in src/host/handlers/<module>.ts. To add one: a row here, a handler there.
+// The code behind a command is in src/engine/<module>.ts. To add one: a row here, a handler there.
 import { type Codec, json, jsonMap, list, map, nothing, orNull, str, tuple, bool, uint } from '../shared/codec/codec.ts';
 import {
   agentCommand, area, backgroundList, childWords, choice, cliSession, conversation, message, ownServer, ownServerView,
