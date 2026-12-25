@@ -489,6 +489,13 @@ test('Full access takes a patch of many files, and still finds the sign-in among
   assert.deepEqual(d.answers(), ['many:yes', 'one:no', 'folder:yes', 'closed:no', 'itself:no', 'few:no']);
 });
 
+test('Full access gives Codex no more permissions over a folder that holds a sign-in', async () => {
+  const d = await desk({ vendor: 'codex', settings: { permissions: 'dontAsk' } });
+  const { id } = await d.working('chat');
+  for (const [name, at] of [['plain', join(root, 'src')], ['closed', join(root, '.codex')]] as const) await d.asks(id, name, 'permissions', { permissions: { fileSystem: { write: [at] } } });
+  assert.deepEqual(d.answers(), ['plain:yes', 'closed:no']);
+});
+
 test('a patch that asks for a folder is the person\'s every time', async () => {
   const d = await desk();
   const { id } = await d.working('chat', { allowAlways: ['fileChange'] });
@@ -550,9 +557,11 @@ test('what git runs by itself is asked every time, for each CLI and wherever a r
   // The person's own settings, for the hooks of every repository.
   file('person', '[Core]\n\thooksPath = "own-hooks" ; for all\n[include]\n  path = more/shared\n');
   file('more/shared', `[core] HooksPath=${join(at, 'shared-hooks').replaceAll('\\', '\\\\')}\n[user]\n hooksPath = src`);
-  const before = process.env.GIT_CONFIG_GLOBAL;
-  process.env.GIT_CONFIG_GLOBAL = join(at, 'person');
-  t.after(() => (before === undefined ? delete process.env.GIT_CONFIG_GLOBAL : (process.env.GIT_CONFIG_GLOBAL = before)));
+  for (const [name, value] of [['GIT_CONFIG_GLOBAL', 'person'], ['XDG_CONFIG_HOME', 'home']] as const) {
+    const before = process.env[name];
+    process.env[name] = join(at, value);
+    t.after(() => (before === undefined ? delete process.env[name] : (process.env[name] = before)));
+  }
   repository('work/.git', '[core]\n\tbare = false\n\thooksPath = .husky/_\n[includeIf "gitdir:x"]\n\tpath = ../team.gitconfig\n');
   file('work/team.gitconfig', '[core]\nhooksPath = tools\\\\hooks');
   // A submodule, a worktree of a bare repository, and one whose folder is elsewhere.
@@ -576,7 +585,7 @@ test('what git runs by itself is asked every time, for each CLI and wherever a r
   const asked: [string, string[]][] = [
     [work, [
       '.git/hooks/pre-commit', '.git/config', '.GIT/config', '.git./config', '.git::$INDEX_ALLOCATION/config', 'src/../.git/hooks/new/x', '.git', 'new/.git', 'way/pre-commit', 'way/new/x', 'conf/pre-commit',
-      '.husky/_/pre-commit', 'tools/hooks/pre-push', 'team.gitconfig', 'own-hooks/x', 'sub/.git', 'sub/checks/pre-commit', '.git/modules/sub/hooks/x', join(work, '.git', 'config'), `\\\\?\\${join(work, 'way', 'x')}`,
+      '.husky/_/pre-commit', '.husky/pre-commit', '.husky/new-hook', join(at, 'home', 'husky', 'init.sh'), 'tools/hooks/pre-push', 'team.gitconfig', 'own-hooks/x', 'sub/.git', 'sub/checks/pre-commit', '.git/modules/sub/hooks/x', join(work, '.git', 'config'), `\\\\?\\${join(work, 'way', 'x')}`,
       '../shared-hooks/pre-commit', '../person', '../more/shared', '../store/hooks/pre-commit', '../store/config',
     ]],
     [join(work, 'src'), ['../.git/hooks/x', '../.husky/_/x', '../tools/hooks/x']],
@@ -584,7 +593,7 @@ test('what git runs by itself is asked every time, for each CLI and wherever a r
     [join(at, 'plain'), ['../shared-hooks/x', '../work/.husky/_/x']],
   ];
   for (const [folder, paths] of asked) for (const path of paths) assert.deepEqual(await every(path, folder), Array(8).fill(true), `${folder}: ${path}`);
-  for (const path of ['a.md', '.github/workflows/ci.yml', '.gitignore', '.gitattributes', '.husky/pre-commit', 'src/hooks/use.ts', 'tools/a.ts', 'sub/a.ts', 'my.git/x', 'hooks/pre-commit', 'HEAD', 'config']) {
+  for (const path of ['a.md', '.github/workflows/ci.yml', '.gitignore', '.gitattributes', '.huskyrc.md', '../home/husky/other.sh', 'src/hooks/use.ts', 'tools/a.ts', 'sub/a.ts', 'my.git/x', 'hooks/pre-commit', 'HEAD', 'config']) {
     assert.deepEqual(await every(path, work), Array(8).fill(false), path);
   }
   assert.ok(!(await everyTime('Read', { file_path: '.git/config' }, work)));

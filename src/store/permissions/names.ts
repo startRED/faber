@@ -8,7 +8,7 @@ import { gitPlaces } from './git_places.ts';
 import { leadsInto } from './lookup.ts';
 import { WINDOWS, besideIt } from './path.ts';
 import {
-  ENGINE_NOTES, FABER_RECORDS, absolute, claudeRulePath, credentialPiece, environment, folded, inside, insideAny, normal, onThisPc, pieceName, recordPiece, relocatedCredentials, relocatedSignIns, resolve,
+  ENGINE_NOTES, FABER_RECORDS, absolute, claudeRulePath, credentialPiece, environment, folded, inside, insideAny, normal, onDriveOf, onThisPc, pieceName, recordPiece, relocatedCredentials, relocatedSignIns, resolve,
   unified, type Var,
 } from './places.ts';
 import { CHOICE_FILE, storeRoots, type Permissions } from './ports.ts';
@@ -48,7 +48,8 @@ function placesOf(word: string, cwd: string | null, read: Var = environment): st
   if (WINDOWS && mounted && !token.startsWith('//')) found.push(folded(`${mounted[1]}:/${mounted[2] ?? ''}`));
   const own = /^~(?=\/|$)/.test(token) ? home(read) : null;
   if (own !== null) found.push(folded(`${unified(own)}/${token.slice(2)}`));
-  const path = onThisPc(!absolute(token) ? resolve(cwd ?? '', token) : token.startsWith('//') ? `/${folded(token)}` : folded(token));
+  const whole = onDriveOf(cwd, token);
+  const path = onThisPc(!absolute(whole) ? resolve(cwd ?? '', whole) : whole.startsWith('//') ? `/${folded(whole)}` : folded(whole));
   return [path, ...found];
 }
 /** A file's name and the other files a CLI may open for it: without the white space around it, and as Git Bash writes a drive. */
@@ -100,7 +101,8 @@ function names(value: unknown, cwd: string | null, roots: readonly string[], fie
 /** Whether leave to write in this folder would reach one of these paths: the path itself, a folder inside or around it, or
  * a place nobody can tell. `away` is the answer for a network folder that names none of them. */
 const opensTo = (cwd: string | null, roots: readonly string[], away: boolean = true) => (value: unknown): boolean => {
-  const path = typeof value === 'string' ? unified(value) : '';
+  const text = typeof value === 'string' ? unified(value) : '';
+  const path = onDriveOf(cwd, text);
   if (!absolute(path)) return true;
   // Only the disk says what a place is, and nobody asks a network host for an AI, but for where the person's work is.
   if (path.startsWith('//') && !(cwd !== null && inside(normal(`/${folded(path)}`), normal(cwd)))) {
@@ -109,7 +111,7 @@ const opensTo = (cwd: string | null, roots: readonly string[], away: boolean = t
     if (!here.startsWith('//')) return opensTo(cwd, roots, away)(here);
     return roots.some((root) => inside(root, normal(here))) || names(here, cwd, roots);
   }
-  const real = realPlace(String(value));
+  const real = realPlace(path === text ? String(value) : path);
   if (real === null) return true;
   // A `..` in a path that does not exist cannot be resolved, so nobody knows what it opens.
   const unsure = real === path && path.split('/').includes('..');
@@ -251,7 +253,7 @@ export function touchesCredentials(input: unknown, cwd: string | null, read: Var
   return strings(input).flatMap(readings).some((raw) => {
     const text = normal(raw);
     if (moved.some((dir) => text.includes(dir)) || text.split(CUT_PIECES).some(credentialPiece)) return true;
-    return here !== null && text.split(CUT).some((token) => relative(token) && credential(resolve(here, token)));
+    return here !== null && text.split(CUT).some((token) => (relative(token) ? credential(resolve(here, token)) : token.startsWith('/') && credential(normal(full(onDriveOf(here, token))))));
   });
 }
 
@@ -326,6 +328,17 @@ function holdsSignIn(folder: unknown, here: string | null, moved: readonly strin
     return real === null || [place, full(normal(real))].some((way) => pieceName(way.split('/').at(-1) ?? '') === '.codex' || homes.some((dir) => inside(dir, way)));
   });
 }
+/** The folders a request for more permissions names to write in. The whole disk and a form nobody knows are `''`, which holds anything. */
+function leaveToWrite(asked: unknown): unknown[] {
+  const files = field(asked, 'fileSystem');
+  const listed = (key: string): unknown[] => {
+    const value = field(files, key);
+    return value === null ? [] : Array.isArray(value) ? value : [''];
+  };
+  const writes = listed('entries').filter((entry) => field(entry, 'access') !== 'read' && field(entry, 'access') !== 'none').map((entry) => field(entry, 'path'));
+  const own = (place: unknown): boolean => field(place, 'type') === 'special' && field(field(place, 'value'), 'kind') !== 'root';
+  return [...listed('write'), ...writes.filter((place) => !own(place)).map((place) => (field(place, 'type') === 'path' ? (field(place, 'path') ?? '') : ''))];
+}
 /** What the paths of a request really are, or null when nobody can tell, or when it searches the texts of a sign-in folder: that
  * reads the sign-in without naming it. Any other use of those folders is the person's to allow (R564). */
 function plainPlaces(tool: string, input: unknown, here: string | null, moved: readonly string[], read: Var): string[] | null {
@@ -368,7 +381,7 @@ export function touchesSignIn(input: unknown, cwd: string | null, read: Var, too
   const here = worked === null ? null : full(normal(worked));
   const moved = relocatedSignIns(read).map(normal).filter(Boolean);
   const places = plainPlaces(tool, input, here, moved, read);
-  if (places === null || holdsSignIn(field(input, 'grantRoot'), here, moved, read)) return true;
+  if (places === null || [field(input, 'grantRoot'), ...leaveToWrite(field(input, 'permissions'))].some((folder) => holdsSignIn(folder, here, moved, read))) return true;
   const texts = [...actedOn(input).flatMap(readings), ...places];
   if (here?.split('/').some(recordPiece) || texts.some(namesRecord)) return true;
   // A moved sign-in folder named in a text, ending where a path piece ends: `cred` is not `credits`, and Windows drops a
@@ -391,7 +404,7 @@ export function touchesSignIn(input: unknown, cwd: string | null, read: Var, too
     const lands = (raw: string): boolean => {
       const path = unified(trim(raw));
       if (path === '') return false;
-      return absolute(path) ? signedIn(full(path)) : here !== null && signedIn(resolve(here, trimmed(path)));
+      return absolute(path) ? signedIn(full(onDriveOf(here, path))) : here !== null && signedIn(resolve(here, trimmed(path)));
     };
     return lands(text) || text.split(QUOTES).some(lands) || text.split(CUT).some(lands);
   };
