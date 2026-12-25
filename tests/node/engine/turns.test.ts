@@ -643,6 +643,7 @@ test('a conversation opened from the disk still says that its last reply needs t
     ] as never),
   });
   const opened = async (id: string) => ((await desk.engine.handlers.open?.({ id }, { outside: false, checkRevoked: () => {} })) as { messages: Message[] }).messages.at(-1)?.needsYou ?? false;
-  assert.deepEqual([await opened('done'), await opened('blocked'), await opened('plan')], [false, true, true]);
+  assert.equal(await opened('plan'), true);
   assert.deepEqual(desk.s.turns.running().items.map((item) => [item.conversationId, item.state]), [['plan', 'needsYou']]);
+  assert.deepEqual([await opened('done'), await opened('blocked')], [false, true]);
 });
