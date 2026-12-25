@@ -133,6 +133,14 @@ async function proof() {
   await load('main', `http://${host}/b`);
   assert.equal(await left, null, 'the page went, and its question with it');
 
+  // One after another, each card as the last one goes.
+  const pageB = pageOf(`http://${host}/b`);
+  for (let turn = 0; turn < 40; turn += 1) {
+    const again = certificate(pageB, list);
+    await press(turn % 2 ? 'send' : '');
+    assert.equal(await again, turn % 2 ? list[0] : null, `turn ${turn}`);
+  }
+
   // Where nobody looks, nobody is asked.
   await paneOpen({ view: 'behind', opening: 1, profile: { kind: 'private', name: 'one' } });
   await load('behind', `http://${host}/behind`);

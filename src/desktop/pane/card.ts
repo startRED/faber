@@ -68,7 +68,8 @@ export async function openCard(window: BrowserWindow, over: Box, look: Look, dra
   view.setBackgroundColor(look.back);
   view.setBorderRadius(10);
   try {
-    await contents.loadURL('about:blank');
+    // The page process of the card before may still be ending: Chromium then fails this load once.
+    await contents.loadURL('about:blank').catch((error: unknown) => (closed ? Promise.reject(error) : contents.loadURL('about:blank')));
     await run(script());
     // Its width first: the height follows from it.
     height = 1;

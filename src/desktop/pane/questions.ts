@@ -45,7 +45,10 @@ export function createQuestions(open: (over: Box, drawn: { question: Question } 
     ask(question) {
       if (!box) return Promise.resolve(null);
       const mine = turn;
-      const answer = line.then(() => show(question, mine)).catch(() => null);
+      const answer = line.then(() => show(question, mine)).catch((error: unknown) => {
+        console.error('faber: a question was not shown:', error);
+        return null;
+      });
       line = answer;
       return answer;
     },
