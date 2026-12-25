@@ -1,18 +1,19 @@
 // Makes the store hold exactly what was checked. An install that was cut, a file an agent with full access planted, a tool that
 // no longer matches its pin: all of it leaves the folders sessions read. The store is held.
-import { mkdir, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { isTemporary } from '../../lib/files.ts';
 import type { ToolItem } from '../../shared/projects.ts';
 import { plainFolder } from '../tool_inventory.ts';
 import { checkShelves, type Depot, MANIFEST, writeManifest } from './depot.ts';
 import { holdsExactly, smallFile, sweepCopies } from './kits/files.ts';
-import { checkRoot, fileRoots, forgottenOf, isAway, record, recordedRoot, sameStore } from './location.ts';
-import { discard, listed, move } from './plain.ts';
+import { checkRoot, fileRoots, isAway, record, recordedRoot, sameStore } from './location.ts';
+import { discard, listed } from './plain.ts';
 import { recoverRestores } from './receipts.ts';
 import { recoverAt } from './replacement.ts';
 import { verifyState } from './runtime.ts';
 import { disabledCopy, folderAt, itemOf, present, relist, shelfOf, standing, taken, verifyItem, writtenLedger } from './stock.ts';
+import { forgottenOn, retire, setAside } from './fate.ts';
 
 const SHELVES = ['plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled'] as const;
 type Verdict = 'keep' | 'leave' | 'out';
@@ -28,6 +29,8 @@ async function judge(depot: Depot, root: string, shelf: string, name: string, le
   if (known && isAway(depot, home!) && listedOnly(name)) return 'leave';
   // Listed, with nothing at home and no record naming this drive: the record was lost, and this may be the only copy.
   if (known && root !== depot.root && home === depot.root && listedOnly(name) && !(await atHome(depot, known))) return 'leave';
+  // Listed, and not of this catalog: a newer Faber's, or one a catalog dropped.
+  if (!known && listedOnly(name)) return 'leave';
   const item: ToolItem | undefined = known && (off || shelfOf(depot, known) === shelf) && home !== undefined && (await sameStore(home, root)) ? known : undefined;
   const commit = ledger.get(name);
   // Only the person's own replacement may take the place of an older pin, or of its copy.
@@ -53,13 +56,6 @@ async function adopt(depot: Depot, roots: readonly string[], item: ToolItem): Pr
     if (whole || (await plainFolder(join(root, 'disabled', item.id)))) return record(depot, item.id, root);
   }
 }
-/** Into `forgotten` of its drive, under a name nothing there has yet. */
-async function setAside(root: string, path: string, name: string): Promise<void> {
-  let to = join(root, 'forgotten', name);
-  for (let next = 2; await taken(to); next++) to = join(root, 'forgotten', `${name}-${next}`);
-  await mkdir(dirname(to), { recursive: true });
-  await move(path, to);
-}
 /** Nothing but the skills and the right manifest may lie in the folder Claude Code loads as a plugin. */
 async function cleanPlugin(depot: Depot): Promise<void> {
   const plugin = join(depot.root, 'plugin');
@@ -77,7 +73,6 @@ async function cleanPlugin(depot: Depot): Promise<void> {
 export async function prune(depot: Depot): Promise<Set<string> | undefined> {
   const checked = new Set<string>();
   let clean = true;
-  const out = async (root: string, path: string): Promise<void> => discard(root, path).catch(() => void (clean = false));
   try {
     await checkShelves(depot, 'runtimes');
     const stuck = await recoverRestores(depot);
@@ -101,15 +96,15 @@ export async function prune(depot: Depot): Promise<Set<string> | undefined> {
           // Its replacement was cut and cannot be undone yet: what is there may be all that is left.
           if (stuck.has(name)) continue;
           const path = join(root, shelf, name);
-          // Removed while this drive was away: out of the shelves now that it is back, and never deleted.
-          if (root !== depot.root && !Object.hasOwn(written, name) && (await taken(forgottenOf(depot, name)))) {
-            await setAside(root, path, name);
+          // Removed while this drive was away: out of the shelves now that it is back. One that cannot move waits there.
+          if (await forgottenOn(depot, name, root)) {
+            await setAside(root, path, name).catch(() => {});
             continue;
           }
           // A link in the place of a tool's folder would be followed and read as if it were the folder.
           const verdict = (await plainFolder(path)) ? await judge(depot, root, shelf, name, ledger, (id) => Object.hasOwn(written, id)) : 'out';
           if (verdict === 'keep') checked.add(name);
-          if (verdict === 'out') await out(root, path);
+          if (verdict === 'out') await retire(depot, name, root, path).catch(() => void (clean = false));
         }
       }
     }
