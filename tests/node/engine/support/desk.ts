@@ -58,9 +58,11 @@ export interface DeskOptions {
   readonly disk?: Map<string, Conversation>;
   readonly files?: Map<string, unknown>;
   readonly start?: number;
+  /** What the test brings to the world itself, such as the drivers of the real `sessions`. */
+  readonly world?: Partial<Services>;
 }
 
-export const openDesk = async ({ folder, settings = {}, vendor = 'claude', replaced = {}, disk = new Map(), files = new Map(), start = 1_000_000 }: DeskOptions) => {
+export const openDesk = async ({ folder, settings = {}, vendor = 'claude', replaced = {}, disk = new Map(), files = new Map(), start = 1_000_000, world: more = {} }: DeskOptions) => {
   const at = (name: string): string => {
     mkdirSync(join(folder, name), { recursive: true });
     return realpathSync(join(folder, name));
@@ -174,6 +176,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     news: eventBus<EngineNews>((name, e) => logged.push(`${name}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`)),
     log: (line: string) => void logged.push(line),
     switches: { automatic: (name: string) => around.automatic.has(name), off: () => false },
+    ...more,
   };
   const engine = buildModules(world as unknown as Partial<Services>, {
     ...standIns,
@@ -203,6 +206,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         retire(id) {
           if (live.delete(id)) retired.push(id);
         },
+        died: () => {},
         compact: async () => {},
         compactAtBoundary: () => false,
         forget: () => {},

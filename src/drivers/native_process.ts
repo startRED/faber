@@ -59,8 +59,8 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
 
 /**
  * What the CLI started, without the console Windows gives every program that has none (`conhost.exe`): it does no work of its
- * own and lives as long as the CLI, so a session that counted it would never be seen at rest. A process counts until its name
- * is known; ending the tree ends the console too.
+ * own and lives as long as the CLI, so a session that counted it would never be seen at rest. Only the one the CLI itself was
+ * given: another program may have that name. A process counts until its name is known; ending the tree ends the console too.
  */
 const workersOf = (child: Child, processes: () => Promise<readonly ProcessInfo[]>): (() => readonly ProcessIdentity[]) => {
   const key = ({ pid, created }: ProcessIdentity): string => `${pid}:${created}`;
@@ -69,7 +69,7 @@ const workersOf = (child: Child, processes: () => Promise<readonly ProcessInfo[]
   const ask = async (unknown: readonly string[]): Promise<void> => {
     for (const one of unknown) asked.add(one);
     try {
-      for (const found of await processes()) if (found.name.toLowerCase() === 'conhost.exe' && asked.has(key(found))) consoles.add(key(found));
+      for (const found of await processes()) if (found.name.toLowerCase() === 'conhost.exe' && found.parent === child.tree.root.pid && asked.has(key(found))) consoles.add(key(found));
     } catch {
       for (const one of unknown) asked.delete(one);
     }

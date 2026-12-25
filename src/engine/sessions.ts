@@ -8,7 +8,7 @@ import { contextMessages, resumable } from '../core/model.ts';
 import { settle as settleCost } from '../core/usage.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
-import { type EngineEvent, type Given, type Permissions, type SessionOpen, type Tuning } from '../contract/driver.ts';
+import { type BackgroundUpdate, type EngineEvent, type Given, type Permissions, type Session, type SessionOpen, type Tuning } from '../contract/driver.ts';
 import type { LiveSession, ModuleFactory, Sessions, StartMode } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
@@ -27,10 +27,14 @@ import { firstOf, kitCompacted, type Planned, saveDigests, saveKit, type Session
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
+import type { WaitsPlus } from './waits.ts';
+import { type BackgroundWork, backgroundWork } from './waits/background.ts';
 
 /** How many idle processes stay warm, and how long one waits for the next message. */
 const MAX_WARM = 3;
 const IDLE = 120_000;
+/** Starts begun again because what they were made from changed on the way, before the reply says so. */
+const MAX_AGAIN = 5;
 
 type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
 interface Held extends LiveSession {
@@ -62,8 +66,18 @@ interface Held extends LiveSession {
   /** Something it started may still write: a background command, or a worker of its own. */
   writing: boolean;
   used: number;
+  /** Where its driver says what happens. */
+  readonly sink: (event: EngineEvent) => void;
   cancelIdle?: () => void;
   readonly letGo: () => void;
+}
+
+/** One process of a CLI, as its events know it: also after another took its place. */
+interface Process {
+  readonly sid: number;
+  readonly vendor: Vendor;
+  session?: Session;
+  gone: boolean;
 }
 
 /** Nothing in these shows that a turn ran on the session. */
@@ -81,6 +95,12 @@ export interface Handed {
 export interface WithFirst {
   /** The message as it goes to the open session: what it was not told yet stands ahead. */
   first(conversation: string, text: string, images: readonly Image[]): Handed;
+}
+
+// contract-request: `Sessions.commands`.
+export interface WithCommands {
+  /** The commands and tasks the CLIs left running: for the screen, the end of a turn, and the agent that may read a result. */
+  readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver']: BackgroundWork[N] };
 }
 
 // contract-request: `Turns.startAgain`.
@@ -103,6 +123,11 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     return under;
   };
 
+  const background = backgroundWork(s);
+  /** What it started still runs and nobody gave up on it: closing its process would cut that. */
+  const leftAtWork = (id: string, held: Held): boolean =>
+    (held.writing || background.work(id) !== null) && !unlessMissing(() => (s.waits as Partial<WaitsPlus>).ceiled?.(id) ?? false, false);
+
   const retire = (conversation: string, now: boolean): void => {
     const held = open.get(conversation);
     if (!held) return;
@@ -116,7 +141,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   };
   /** Nothing of the conversation needs its process now. Closing it earlier would cut a background command. */
   const atRest = (id: string, held: Held): boolean =>
-    !s.turns.busy(id) && !held.writing && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
+    !s.turns.busy(id) && !leftAtWork(id, held) && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
   /** An idle process closes after a while, and at once when it was only waiting to be replaced. */
   const rest = (conversation: string): void => {
     const held = open.get(conversation);
@@ -256,8 +281,16 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
         return false;
     }
   };
-  const hear = (conversation: string, sid: number, event: EngineEvent): void => {
+  /** A process that another replaced still says what became of its commands, and may stop them. */
+  const heardCommand = (conversation: string, { sid, vendor, session, gone }: Process, update: BackgroundUpdate): void => {
+    if (session && !gone) background.heard(conversation, sid, vendor, session, update);
+    else background.late(conversation, sid, update);
+  };
+  const hear = (conversation: string, from: Process, event: EngineEvent): void => {
+    const { sid } = from;
+    if (event.type === 'background') return heardCommand(conversation, from, event.update);
     if (event.type === 'writers') {
+      background.writers(conversation, sid, event.active);
       unlessMissing(() => s.changes.writers(conversation, sid, event.active, event.unknown), undefined);
       const live = open.get(conversation);
       if (live?.sid !== sid) return;
@@ -268,7 +301,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       return rest(conversation);
     }
     if (event.type === 'writerExit') {
-      if (event.confirmed) s.news.say('writersGone', { conversation, sid });
+      if (!event.confirmed) return;
+      from.gone = true;
+      if (!closing) background.exited(conversation, sid);
+      s.news.say('writersGone', { conversation, sid });
       return;
     }
     const held = open.get(conversation);
@@ -288,13 +324,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     s.turns.heard(conversation, sid, event.type === 'done' ? ownCost(conversation, held, event) : event);
   };
   /** One conversation's failure stays its own: whatever breaks while an event is handled ends that turn alone. */
-  const sinkOf = (conversation: string, sid: number) => (event: EngineEvent): void => {
+  const sinkOf = (conversation: string, from: Process) => (event: EngineEvent): void => {
     try {
-      hear(conversation, sid, event);
+      hear(conversation, from, event);
     } catch (e) {
       const key = e instanceof Fail ? e.key : 'error.driverStopped';
       s.log(`an event of a session failed (${event.type}): ${e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? e.stack : 'unknown'}`);
-      if (open.get(conversation)?.sid !== sid) return;
+      if (open.get(conversation)?.sid !== from.sid) return;
       const turn = s.turns.current(conversation);
       retire(conversation, true);
       if (turn) s.turns.fail(turn, key);
@@ -372,16 +408,16 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const servers = [...tools.servers, ...tools.own.servers].filter(({ name }) => vendor === 'gemini' || ((vendor === 'codex' || offersServers(area, permissions)) && !tools.disabledServers.includes(name)));
     return [...((await s.drivers[vendor].given?.(launch)) ?? []), ...(names.length > 0 ? [{ kind: 'faberTools' as const, name: names.join(',') }] : []), ...servers.map(serverPart), { kind: 'mode', name: runs }];
   };
-  /** Whether the history goes with this turn. A session that was only prepared keeps owing it. */
-  const heardFirst = (held: Held, record: Read, mode: StartMode): boolean => {
-    const fresh = held.untold && contextMessages(read(record)).length > 0;
-    if (mode === 'turn') {
-      held.untold = false;
-      held.prepared = false;
+  /** Whether the history goes with this turn. The session owes it until a message is handed to it (`first`). */
+  const heardFirst = (held: Held, record: Read): boolean => held.untold && contextMessages(read(record)).length > 0;
+  type Started = Awaited<ReturnType<Sessions['start']>>;
+  /** `stands`: whoever asked still wants it. It is asked again after every wait: a stopped reply loads no model and opens nothing. */
+  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0): Promise<Started> => {
+    if (rounds > MAX_AGAIN) {
+      s.log('a session did not start: its settings changed at every look');
+      throw new Fail('error.driverStopped');
     }
-    return fresh;
-  };
-  const begin = async (conversation: string, asked: Pick, mode: StartMode): Promise<{ live: LiveSession; fresh: boolean }> => {
+    const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, rounds + 1);
     const pick = available(s, asked);
     const { vendor } = pick;
     const cli = s.launcher.cli(vendor);
@@ -395,10 +431,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     await known(vendor);
     const seen = looking(s, { conversation, vendor, folder, level: () => allowed(conversation, vendor) });
     const settings = await seen.tuning();
+    if (!stands()) return null;
+    if (seen.moved(level)) return afresh();
     // Its server first: another address or another size of context is another session, as any other setting is.
     const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
     const before = await seen.standing(permissions);
-    if (seen.moved(level)) return begin(conversation, asked, mode);
+    if (!stands()) return null;
+    if (seen.moved(level)) return afresh();
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
     const runs = s.drivers[vendor].runs(permissions);
@@ -406,10 +445,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group?.instructions ?? '', research: researchPhase(record.messages, permissions), own: before.own };
     const held = open.get(conversation);
     const same = held !== undefined && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning);
-    const reused = (live: Held): { live: LiveSession; fresh: boolean } => {
+    const reused = (live: Held): Started => {
       live.used = s.clock.steady();
       live.cancelIdle?.();
-      return { live, fresh: heardFirst(live, record, mode) };
+      return { live, fresh: heardFirst(live, record) };
     };
     // One that was only prepared did not know the words yet: its tools are chosen again. Codex keeps those a thread began with.
     const again = same && held.prepared && mode === 'turn';
@@ -439,9 +478,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       throw e;
     }
     // Nothing waits between this look and the start.
-    if (stale) {
+    if (!stands() || stale) {
       launch.tools.release();
-      return begin(conversation, asked, mode);
+      return stands() ? afresh() : null;
     }
     if (again && open.get(conversation) === held && held.kit.identity === kit.identity) {
       launch.tools.release();
@@ -456,26 +495,30 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       hold();
       launch.tools.release();
     };
+    const process: Process = { sid, vendor, gone: false };
+    const sink = sinkOf(conversation, process);
     let session;
     try {
-      session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, sid), identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
-      if (vendor === 'local') session = s.local.untilLoaded(session);
+      session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
+      if (vendor === 'local') session = s.local.untilLoaded(session, tuning.local!);
     } catch (e) {
       letGo();
       throw e;
     }
-    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), letGo };
+    process.session = session;
+    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), sink, letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
     if (mode === 'prepare') rest(conversation);
-    return { live, fresh: heardFirst(live, record, mode) };
+    return { live, fresh: heardFirst(live, record) };
   };
 
   s.news.on('work', ({ conversation }) => rest(conversation));
-  s.news.on('gone', ({ conversation }) => {
+  s.news.on('gone', ({ conversation, removed }) => {
     retire(conversation, true);
     reported.delete(conversation);
+    if (removed) background.forget(conversation);
   });
   s.news.on('clis', ({ vendors }) => {
     for (const vendor of vendors) probed.delete(vendor);
@@ -488,17 +531,23 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
 
   const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known);
-  const port: Sessions & WithContext & WithFirst = {
+  const port: Sessions & WithContext & WithFirst & WithCommands = {
     live: (conversation) => open.get(conversation),
     first(conversation, text, images) {
       const held = open.get(conversation);
       if (!held) return { ahead: '', body: text, images };
+      held.untold = false;
+      held.prepared = false;
       const { files } = held;
       delete held.files;
       const ahead = firstOf(held.kit, text);
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
-    start: (conversation, pick, mode) => starts.run(conversation, () => begin(conversation, pick, mode)),
+    start: (conversation, pick, mode, stands = () => true) => starts.run(conversation, async () => (stands() ? begin(conversation, pick, mode, stands) : null)),
+    died(conversation, sid, why) {
+      const held = open.get(conversation);
+      if (held?.sid === sid) held.sink({ type: 'error', message: why, fatal: true });
+    },
     retire,
     forget(conversation, vendor) {
       s.conversations.edit(conversation, 'sessions', (c) => {
@@ -520,11 +569,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     compactAtBoundary: context.atBoundary,
     context,
     ask: asides.ask,
-    background: () => null,
+    background: background.work,
+    commands: background,
     openApart: (apart) => waiting.openApart(apart),
     room: (key, conversation, stop) => waiting.room(key, conversation, stop),
   };
   const handlers: HandlersOf<'sessions'> = {
+    ...background.handlers,
     compact_now: ({ id }) => context.now(id),
     context_parts: ({ id }) => context.parts(id),
     /** The person started to type: the CLI starts now, so the first words come sooner. It never fails the typing. */

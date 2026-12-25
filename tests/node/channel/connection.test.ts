@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
 import { type Client, clientOver, EVENTS_KEPT as CLIENT_KEEPS } from '../../../src/channel/client.ts';
+import { MAX_OF_CALLER } from '../../../src/channel/room.ts';
 import { EVENTS_KEPT, MAX_AGENT_DEPTH, MAX_IN_FLIGHT } from '../../../src/channel/server.ts';
 import { testClock } from '../../../src/lib/clock.ts';
 import { duplexPair } from 'node:stream';
@@ -159,11 +161,62 @@ test('a slow answer does not hold the ones after it, and only so many run at onc
   await Promise.all(['slow', 'open'].map(async (command) => void (await client.call(command), order.push(command))));
   assert.deepEqual(order, ['open', 'slow']);
   asked.length = 0;
-  const all = Array.from({ length: MAX_IN_FLIGHT + 4 }, () => client.call('slow'));
+  const all = Array.from({ length: MAX_OF_CALLER + 4 }, () => client.call('slow'));
   await settled();
-  assert.equal(asked.length, MAX_IN_FLIGHT);
+  assert.equal(asked.length, MAX_OF_CALLER);
   await Promise.all(all);
-  assert.equal(asked.length, MAX_IN_FLIGHT + 4);
+  assert.equal(asked.length, MAX_OF_CALLER + 4);
+});
+
+test('clients that left leave no more commands behind than one caller may run, and the others are still served', async () => {
+  const clock = testClock();
+  const { backend, asked } = fakeBackend();
+  const logged: string[] = [];
+  const channel = channelOver(backend, clock, undefined, (line) => logged.push(line));
+  const visit = async (cmd: string): Promise<void> => {
+    const { stream, ended, leave } = channel.open(1);
+    stream.resume();
+    stream.write(hello() + Array.from({ length: MAX_IN_FLIGHT }, (_, n) => `{"id":${n + 2},"cmd":"${cmd}"}\n`).join(''));
+    await settled();
+    leave();
+    await ended;
+  };
+  for (let i = 0; i < 5; i++) await visit('never');
+  assert.equal(asked.length, MAX_OF_CALLER, 'what had not started was dropped');
+  assert.deepEqual(await (await channel.greet()).call('open'), { ok: { cmd: 'open', args: null } }, 'the person waits for no AI');
+  assert.deepEqual(await (await channel.greet({ token: channel.secret.token('c1') })).call('open'), { ok: { cmd: 'open', args: null } });
+  clock.tick(600_000);
+  await settled();
+  assert.equal(logged.length, MAX_OF_CALLER, 'commands that hang give their places back in the end');
+  asked.length = 0;
+  await visit('open');
+  assert.ok(asked.length > 0);
+});
+
+test('each round of the loop starts one request, however many clients send at once', async () => {
+  const { backend } = fakeBackend();
+  let started = 0;
+  const channel = channelOver({ ...backend, dispatch: async () => void started++ });
+  const clients = await Promise.all([channel.greet(), channel.greet(), channel.greet({ agentDepth: 1 })]);
+  const all = Promise.all(clients.flatMap((client) => ['a', 'b', 'c'].map((cmd) => client.call(cmd))));
+  let most = 0;
+  for (let round = 0, before = 0; round < 60; round++, before = started) {
+    await settled(1);
+    most = Math.max(most, started - before);
+  }
+  await all;
+  assert.deepEqual([started, most], [9, 1]);
+});
+
+test('a refused turn keeps nothing of its request', async () => {
+  const { backend } = fakeBackend();
+  const channel = channelOver({ ...backend, dispatch: async () => Promise.reject(new Fail('error.reach.ask')) });
+  const token = channel.secret.token('c1');
+  const { revoked } = channel.secret.sessionOf(token)!;
+  const client = await channel.greet({ token });
+  const before = getEventListeners(revoked, 'abort').length;
+  for (let i = 0; i < 30; i++) assert.equal(await errorOf(client, 'send', {}), 'error.reach.ask');
+  assert.equal(getEventListeners(revoked, 'abort').length, before);
 });
 
 test('a flood of requests leaves the engine its turns', async () => {
@@ -284,6 +337,25 @@ test('a connection that falls behind is told how much it missed, and holds no mo
   assert.deepEqual(events.at(-1), { type: 'lagged', skipped: EVENTS_KEPT + 50 - kept });
   assert.ok(kept <= EVENTS_KEPT && kept > 0);
   assert.equal(fake.missed(), 1);
+});
+
+test('slow readers share one store of events, and each keeps a little whatever the others hold', async () => {
+  const fake = fakeBackend();
+  const channel = channelOver(fake.backend, testClock());
+  const { stream } = channel.open();
+  stream.write(`${hello()}{"id":2,"cmd":"subscribe"}\n`);
+  await settled();
+  const others = 16 * 1024 * 1024;
+  channel.room.kept(others);
+  for (let n = 0; n < 5; n++) fake.say({ type: 'reply', text: 'x'.repeat(400_000) } as never);
+  assert.ok(!channel.room.mayKeep(1024 * 1024));
+  let text = '';
+  stream.on('data', (part: Buffer) => (text += String(part)));
+  await settled(400);
+  const events = text.trim().split('\n').flatMap((line) => (JSON.parse(line) as { event?: { type: string; skipped?: number } }).event ?? []);
+  assert.deepEqual(events.map(({ type, skipped }) => skipped ?? type), ['reply', 'reply', 'reply', 2]);
+  channel.room.kept(-others);
+  assert.ok(channel.room.mayKeep(1024 * 1024), 'what was read is given back');
 });
 
 test('a reader that falls behind hears it lagged even when no event follows', async () => {

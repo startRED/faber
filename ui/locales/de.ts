@@ -3917,6 +3917,7 @@ export const de: Messages = {
   'error.storage.moveSpace': "Auf dem Laufwerk des gewählten Ordners ist kein Platz mehr. Die übrigen Werkzeuge sind geblieben, wo sie waren.",
   'error.storage.moveTarget': "Nichts wurde verschoben: Der gewählte Ordner hat sich geändert oder ist nicht mehr nutzbar.",
   'error.storage.moveInterrupted': "Das letzte Verschieben wurde unterbrochen. Werkzeuge, die nicht fertig waren, sind wieder an ihrem Platz.",
+  'error.storage.moveUnrecovered': "Faber konnte ein unterbrochenes Verschieben nicht vollständig rückgängig machen. Nichts wurde gelöscht; beiseitegelegte Werkzeuge bleiben im Ordner storage-move, und beim nächsten Start versucht Faber es erneut.",
   'error.storage.moveNothing': "Es gibt keine Werkzeuge mehr zu verschieben.",
   'error.storage.move': "Faber konnte nicht lesen, welche Werkzeuge sich verschieben lassen.",
   'error.storage.moveRemove': "Faber konnte nicht alle alten Kopien entfernen. Versuch es noch einmal.",

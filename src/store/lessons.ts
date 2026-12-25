@@ -2,7 +2,7 @@
 // asked first or refused, and the counts that let a lesson leave. No file, no clock, no model. The engine supplies what its
 // own records say happened in the task; the proposing model's word never keeps anything by itself, it can only send a lesson
 // to the person.
-import { charCount, words } from '../lib/text.ts';
+import { charCount, withoutLast, words } from '../lib/text.ts';
 import { type Codec, bool, byteOrder, def, list, opt, str, struct } from '../shared/codec/codec.ts';
 import { decode } from '../shared/codec/json.ts';
 import { lessonSort } from '../shared/codec/store.ts';
@@ -236,7 +236,7 @@ export const skillName = (topic: string): string => `learned-${topic}`;
 function skill(topic: string, lessons: Lesson[]): LessonSkill {
   let description = `What worked in this project for ${topic}. Use when:`;
   for (const [n, lesson] of lessons.entries()) {
-    const next = `${n === 0 ? '' : ';'} ${lesson.when.replace(/\.+$/, '')}`;
+    const next = `${n === 0 ? '' : ';'} ${withoutLast(lesson.when, '.')}`;
     if (charCount(description) + charCount(next) > DESCRIPTION_CHARS) break;
     description += next;
   }

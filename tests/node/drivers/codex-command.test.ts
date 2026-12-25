@@ -49,7 +49,7 @@ const play = (more: Partial<CommandParts> = {}) => {
 const LS = { argv: ['C:/codex.exe', 'sandbox', 'ls'], prepareTmp: true } as const;
 
 test('only what the rules allow is planned, the sandbox around it; Faber runs its own command line without one', async () => {
-  const { runner } = play({ faber: 'C:/faber.exe' });
+  const { runner } = play({ faber: () => 'C:/faber.exe' });
   assert.deepEqual(await runner.plan('root', { command: 'ls' }), LS);
   assert.equal(await runner.plan('root', { command: 'curl x' }), undefined);
   assert.deepEqual(await runner.plan('root', { command: 'faber list' }), { argv: ['C:/faber.exe', 'list'], prepareTmp: false });

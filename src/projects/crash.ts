@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { isMainThread } from 'node:worker_threads';
 import { codeOf, missing } from '../lib/files.ts';
 import { asText, field } from '../lib/json.ts';
-import { takeChars, trim } from '../lib/text.ts';
+import { takeChars, trim, withoutLast } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
 import type { UncleanExit } from '../shared/projects.ts';
 import { realPathNow } from './project/lease.ts';
@@ -48,7 +48,7 @@ const slash = (c: string): boolean => c === '/' || c === '\\';
  * (`/`, `C:`) is left alone: it would turn every slash into `~`.
  */
 export function clean(text: string, home: string, max: number, caseBlind = process.platform !== 'linux'): string {
-  const plain = home.replace(/^\\\\\?\\/, '').replace(/[/\\]+$/, '');
+  const plain = withoutLast(home.replace(/^\\\\\?\\/, ''), '/\\');
   const needles = Array.from(plain).length < 3 ? [] : [`\\\\?\\${plain}`, plain].map((n) => Array.from(n));
   const same = (a: string | undefined, b: string): boolean => a === b || (a !== undefined && ((slash(a) && slash(b)) || (caseBlind && a.toLowerCase() === b.toLowerCase())));
   const chars = Array.from(text);

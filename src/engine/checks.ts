@@ -4,6 +4,7 @@
 // still is (look.ts).
 import type { ModuleFactory, Services } from '../contract/ports.ts';
 import { onDisk, realRunner, type Verifier, verifier } from '../projects/verify.ts';
+import { workers } from '../lib/workers.ts';
 import { join } from '../store/permissions/path.ts';
 import { doneGate } from './checks/gate.ts';
 import { committing } from './commit.ts';
@@ -15,7 +16,7 @@ const real = (s: Services): Verifier =>
   verifier({
     runner: realRunner(s.clock),
     clock: s.clock,
-    jobs: s.workers,
+    worker: () => workers(),
     // Without a window there is nobody at the PC to disturb.
     guard: async () => !s.test && (await s.shell('gameInFront', null).catch(() => false)),
     failed: (e) => s.log(`a run of checks broke: ${e instanceof Error ? (e.stack ?? e.message) : 'unknown'}`),

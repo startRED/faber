@@ -18,6 +18,8 @@ export const guarded = (mode: Permissions): boolean => mode !== 'dontAsk' && mod
 
 /** The model on this PC that answers. */
 export interface LocalRun {
+  /** Which start of the server it is: another one may get the same port. */
+  readonly server: number;
   readonly port: number;
   readonly context: number;
   readonly name: string;
