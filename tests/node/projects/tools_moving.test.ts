@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { FOLDER, MARGIN, type MoveDisk, type MoveStep, oldBytes, type OnStep, plan, recover, removeOld, run } from '../../../src/projects/tools/moving.ts';
+import { FOLDER, MARGIN, type MoveDisk, type MoveStep, oldBytes, type OnStep, plan, recover, removeOld, run, Stopped } from '../../../src/projects/tools/moving.ts';
 import type { Services } from '../../../src/contract/ports.ts';
 import { storageWith } from '../../../src/engine/storage.ts';
 import { allowRemovals, endRemovals } from '../../../src/store/removal.ts';
@@ -78,6 +78,54 @@ test('rollback sets a changed destination aside', async () => {
   await move(f, during('published', () => put(join(f.to, VOICE, 'notes'), 'mine')));
   await f.whole('voice', false);
   assert.equal(read(f.to, 'forgotten/voice/notes'), 'mine');
+});
+
+test('recovery saves edits before a switch, even after a drive returns', async () => {
+  for (const away of [false, true]) {
+    const f = fixture();
+    await crash(f, 'published');
+    if (away) {
+      renameSync(f.chosen, join(f.base, 'Away'));
+      await mend(f);
+      renameSync(join(f.base, 'Away'), f.chosen);
+    }
+    put(join(f.to, VOICE, 'source'), 'edited');
+    await mend(f);
+    await f.whole('voice', false);
+    assert.equal(read(f.to, 'forgotten/voice/source'), 'edited');
+  }
+});
+
+test('closing during rollback leaves the copy for recovery', async () => {
+  const f = fixture();
+  let undoing = false;
+  await assert.rejects(move(f, (step) => {
+    if (undoing && step.at === 'checking') throw new Stopped();
+  }, { flush: async (path) => {
+    if (path === dirname(join(f.to, VOICE)) && existsSync(join(f.to, VOICE))) {
+      undoing = true;
+      throw new Error('flush failed');
+    }
+  } }), Stopped);
+  assert.ok(existsSync(f.journal) && existsSync(join(f.to, VOICE)));
+  await mend(f);
+  await f.whole('voice', false);
+  assert.deepEqual(names(f.to, 'forgotten'), []);
+});
+
+test('forgotten originals stay held without blocking another removal', async () => {
+  const f = fixture();
+  put(join(f.tools, 'installed.json'), '{}');
+  put(join(f.tools, 'locations/voice.forgotten'), '');
+  const own = join(f.data, FOLDER);
+  for (const attempt of ['a', 'b']) {
+    put(join(own, 'old', attempt.repeat(32), VOICE, 'source'), attempt);
+    await removeOld(f.data);
+    await mend(f);
+    assert.equal(await oldBytes(f.data), 0);
+    assert.equal(read(own, 'held', VOICE, 'source'), 'a');
+  }
+  assert.equal(read(f.tools, 'forgotten/voice/source'), 'b');
 });
 
 test('an unreadable shelf stops removal of old copies', async () => {

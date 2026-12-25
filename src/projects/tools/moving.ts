@@ -159,11 +159,15 @@ async function moveOne({ place, target, to, attempt, disk, step }: Run, { id, fo
     await removeTree(staged).catch(() => {});
     try {
       if (made && (await exists(published))) {
-        const unchanged = await readTree(to, published, checking).then((tree) => sameTree(tree, expected), () => false);
+        const unchanged = await readTree(to, published, checking).then((tree) => sameTree(tree, expected), (e: unknown) => {
+          if (e instanceof Stopped) throw e;
+          return false;
+        });
         if (unchanged) await removeTree(published);
         else await setAside(to, published, id);
       }
-    } catch {
+    } catch (e) {
+      if (e instanceof Stopped) throw e;
       return new Refusal(UNREACHABLE, true);
     }
     const there = await stat(target).then((own) => own.isDirectory(), () => false);
@@ -349,8 +353,10 @@ async function holdWhatStays(place: Place, old: string): Promise<void> {
         const path = join(old, attempt, parent, id);
         if (await mayDelete(place, id, place.root, path)) continue;
         const held = join(place.data, FOLDER, HELD, parent, id);
-        // One already held keeps its place: this removal is refused rather than lose the other.
-        if (await exists(held)) throw new Error('An original of this tool is already held');
+        if (await exists(held)) {
+          await setAside(place.root, path, id);
+          continue;
+        }
         await mkdir(dirname(held), { recursive: true });
         await retryBusy(() => rename(path, held));
       }

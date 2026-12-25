@@ -101,7 +101,8 @@ async function publish(depot: Depot, asked: ReplacementPlan, made: string, stora
     if (plan.previous_receipt !== null) {
       const previous = await readJournal(journal);
       const old = join(journal, 'old');
-      if ((await taken(old)) && (await fingerprint(old)) !== previous.plan.old_digest) await setAside(storage, journal, id);
+      const extra = (await readdir(journal)).some((name) => name !== 'state.json' && name !== 'old');
+      if (extra || ((await taken(old)) && (await fingerprint(old)) !== previous.plan.old_digest)) await setAside(storage, journal, id);
       else await retire(depot, id, storage, journal);
     }
     await move(pending.path, journal);

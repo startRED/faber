@@ -13,6 +13,7 @@ import { checkRoot, fileRoots, record, sourceRoot } from './location.ts';
 import { validId } from './names.ts';
 import { move } from './plain.ts';
 import { recoverFor, replaceFrom } from './replacement.ts';
+import { fingerprint } from './replacement/fingerprint.ts';
 import { stage } from './stage.ts';
 import { folderAt, hasFiles, installed, ledger, pluginOf, present, removedCopy, SHELVES, writeLedger } from './stock.ts';
 import { switches } from './switches.ts';
@@ -43,7 +44,7 @@ async function admit(depot: Depot, item: ToolItem, agent: boolean): Promise<void
   }
   if (await occupied(depot, item)) throw confirm();
 }
-async function publish(depot: Depot, item: ToolItem, root: string, made: string, agent: boolean): Promise<void> {
+async function publish(depot: Depot, item: ToolItem, root: string, made: string, agent: boolean, digest: string | undefined): Promise<void> {
   await admit(depot, item, agent);
   const saved = await ledger(depot);
   const { disabled } = await switches(depot);
@@ -66,7 +67,7 @@ async function publish(depot: Depot, item: ToolItem, root: string, made: string,
   await writeLedger(depot, { ...saved, [item.id]: item.commit }).catch(async (e: unknown) => {
     // The files go out again: nothing unlisted may be loaded. Files that cannot be taken back keep their drive, where a later
     // install finds them.
-    if (await retire(depot, item.id, root, dest).then(() => true, () => false)) await forget();
+    if (await retire(depot, item.id, root, dest, first && digest ? { digest } : undefined).then(() => true, () => false)) await forget();
     throw new Error(`Could not publish the catalog ledger: ${String(e)}`, { cause: e });
   });
   await tell(depot, true);
@@ -81,7 +82,8 @@ export async function installFrom(depot: Depot, item: ToolItem, sources: Sources
   const root = await downloadRoot(depot, item);
   const made = await stage(depot, root, item, sources);
   try {
-    await locked(depot, () => publish(depot, item, root, made.path, agent));
+    const digest = await fingerprint(made.path).catch(() => undefined);
+    await locked(depot, () => publish(depot, item, root, made.path, agent, digest));
   } finally {
     await made.done();
   }
