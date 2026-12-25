@@ -1,6 +1,6 @@
 // What one start of Claude Code is asked to be. The parts that belong to other modules (the persona, the catalog, the
 // permission rules) come in as plain values and small interfaces.
-import type { Area, Permissions, Tuning } from '../contract.ts';
+import type { Area, Guide, Permissions, ServerLaunch, Subagents, ToolDelivery as WholeDelivery, Tuning } from '../contract.ts';
 import type { Helper, Tools } from './faber_server.ts';
 
 /** contract-request: `ClaudeFlags` of src/shared/model.ts or src/core/model.ts. What the installed CLI is known to accept. */
@@ -11,42 +11,12 @@ export interface ClaudeFlags {
   readonly pluginDir?: boolean;
   readonly agents?: boolean;
 }
-/** contract-request: `Launch` of src/projects/tools.ts. One server as the CLIs start it: a program, or a web address. */
-export interface ServerLaunch {
-  readonly name: string;
-  readonly command: string;
-  readonly args: readonly string[];
-  readonly env: Readonly<Record<string, string>>;
-  readonly remote?: { readonly url: string; readonly headers: Readonly<Record<string, string>> };
-}
-/** contract-request: `Guide` of src/projects/guide.ts. How Faber's own guide reaches the session. */
-export type Guide = { readonly kind: 'off' | 'text' } | { readonly kind: 'index' | 'plugin'; readonly dir: string };
-/** contract-request: `Delivery` of src/projects/tools.ts, the part this driver reads. */
-export interface ToolDelivery {
-  readonly startCard?: string;
-  readonly servers: readonly ServerLaunch[];
-  readonly disabledServers: readonly string[];
-  /** The person's own servers, and the folder their config file is written in. */
-  readonly own: { readonly servers: readonly ServerLaunch[]; readonly folder: string };
-  /** The folder of the catalog's tools, which the agent may never change (`tools_root`). */
-  readonly root?: string;
-  readonly plugin?: string;
-  readonly guide: Guide;
-  readonly projectSkills?: { readonly plugin?: string; readonly inUse: readonly string[] };
-  /** The project's written instructions as one file. */
-  readonly projectInstructions?: string;
-}
+export type { Guide, ServerLaunch, Subagents };
+/** The part of a delivery this driver reads. */
+export type ToolDelivery = Pick<WholeDelivery, 'startCard' | 'servers' | 'disabledServers' | 'own' | 'root' | 'plugin' | 'guide' | 'projectInstructions'> & {
+  readonly projectSkills?: Pick<NonNullable<WholeDelivery['projectSkills']>, 'plugin' | 'inUse'>;
+};
 export const NO_TOOLS: ToolDelivery = { servers: [], disabledServers: [], own: { servers: [], folder: '' }, guide: { kind: 'off' } };
-
-interface RunsOn {
-  readonly model: string;
-  readonly effort?: string;
-}
-/** The models of the CLI's own subagents: a reading one, and every other. */
-export interface Subagents {
-  readonly read: RunsOn;
-  readonly build: RunsOn;
-}
 
 export interface ClaudeLaunch {
   readonly area: Area;
