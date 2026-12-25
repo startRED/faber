@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { PtyOptions } from '../../../src/native/types.ts';
 import { openPty } from '../../../src/native/index.ts';
 import {
-  alive, all, answerCursor, atEnd, batchFolder, cmd, eventually, folder, node, ownChildren, pause, terminal, until, windows, withBrokenSocket,
+  alive, all, answerCursor, atEnd, batchFolder, cmd, eventually, folder, node, noneLeft, ownChildren, pause, terminal, until, windows, withBrokenSocket,
 } from './helpers.ts';
 
 const script = `
@@ -82,10 +82,7 @@ test('a terminal whose streams cannot be made is ended, not left running', { ski
   const given = await withBrokenSocket(2, async () => {
     await assert.rejects(openPty({ file: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'], cwd: folder(t), cols: 80, rows: 24 }), /no socket/);
   });
-  await pause(200);
-  const running = (await ownChildren()).filter((pid) => !before.includes(pid));
-  atEnd(t, () => { for (const pid of running) process.kill(pid); });
-  assert.deepEqual(running, []);
+  await noneLeft(before);
   assert.throws(() => fstatSync(given[1] ?? -1), { code: 'EBADF' });
 });
 
