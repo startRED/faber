@@ -1,9 +1,9 @@
 name: release trial
 
-# TEMPORARY, only on check/ts-release-3: the preview's proof of trial 2 again and again, over its own signed installer.
+# TEMPORARY, only on check/ts-release-4: the preview's proof of trial 2 again and again, over its own signed installer.
 on:
   push:
-    branches: ['check/ts-release-3']
+    branches: ['check/ts-release-4']
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
       matrix:
         machine: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,9 +34,9 @@ jobs:
         run: curl -fsSL -o "$RUNNER_TEMP/two.exe" https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_x64-setup.exe
       - shell: bash
         run: |
-          for i in 1 2 3 4 5 6; do
+          for i in $(seq 1 30); do
             echo "==== try $i"
             node scripts/prove-release.mjs signed 99.0.1-preview.1 "$RUNNER_TEMP/two.exe" --trial
             sleep 3
-            rm -rf "$APPDATA/Faber" "$LOCALAPPDATA/io.github.startred.faber"
+            rm -rf "$APPDATA"/Faber* "$LOCALAPPDATA/io.github.startred.faber"
           done
