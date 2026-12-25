@@ -50,6 +50,7 @@ interface Held extends LiveSession {
   readonly tuning: Tuning;
   /** The CLI it was started with: an updated one replaces it at the next turn. */
   readonly cli: string;
+  /** What the chat's group says and the files it has: another file is another session, which is told of it. */
   readonly group: string;
   /** The files of the chat's group, until the first message took them along. */
   files?: GroupFiles;
@@ -542,7 +543,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const runs = s.drivers[vendor].runs(permissions);
     const group = groupOf(conversation, record);
     const goal = nativeGoalOf(record, vendor);
-    const wanted = { vendor, goalHeld: goal === 'checkStopped', effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group?.instructions ?? '', research: researchPhase(record.messages, permissions), own: before.own };
+    const wanted = { vendor, goalHeld: goal === 'checkStopped', effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group ? JSON.stringify([group.instructions, group.files.map((f) => f.id)]) : '', research: researchPhase(record.messages, permissions), own: before.own };
     const held = open.get(conversation);
     const same = held !== undefined && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning);
     const reused = (live: Held): Started => {
