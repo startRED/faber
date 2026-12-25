@@ -9,13 +9,13 @@ permissions:
 
 jobs:
   memory:
-    name: Memory (${{ matrix.variant }})
+    name: Memory (${{ matrix.run }})
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        variant: [asis, exec, set, setonly]
+        run: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,7 +27,35 @@ jobs:
       - run: npm ci
       - run: node node_modules/electron/install.js
       - run: node node_modules/vite/bin/vite.js build --mode test --outDir ../dist-test --logLevel warn
-      - run: node variant.mjs ${{ matrix.variant }}
       - shell: bash
         run: |
           for name in "long session" "streaming: a long reply into" "a long answer streaming hundreds" "warm" "a thousand messages" "thirty-two capped"; do node tests/screen/run.ts "$name" || true; done
+  frozen:
+    name: Finished steps never change in place
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - name: Every engine and store test, as it is
+        if: always()
+        shell: bash
+        run: node --test "tests/node/**/*.test.ts" > asis.log 2>&1; grep -E "^ *✖|^ℹ (pass|fail)" asis.log | sort | uniq | head -40
+      - name: The same with each finished step frozen to the bottom
+        if: always()
+        shell: bash
+        run: |
+          node -e "
+          const fs = require('fs'); const f = 'src/engine/conversations/load.ts'; const t = fs.readFileSync(f, 'utf8');
+          const from = 'message.tools?.forEach(Object.freeze);'; if (!t.includes(from)) throw new Error('not there');
+          fs.writeFileSync(f, t.replace(from, 'const deep = (v: unknown): void => { if (typeof v !== \"object\" || v === null || Object.isFrozen(v)) return; Object.freeze(v); Object.values(v).forEach(deep); }; message.tools?.forEach(deep);'));
+          const g = 'src/engine/conversations.ts'; const u = fs.readFileSync(g, 'utf8'); const at = 'return Object.freeze(next);'; if (!u.includes(at)) throw new Error('not there');
+          fs.writeFileSync(g, u.replace(at, 'const holder = { tools: [next] } as Message; freezeTools(holder); return next;'));"
+          node --test "tests/node/**/*.test.ts" > deep.log 2>&1; grep -E "^ *✖|^ℹ (pass|fail)|read only|not extensible" deep.log | sort | uniq | head -60
