@@ -365,6 +365,8 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
       cards.drop(id, reply, [requestId]);
       return deny();
     }
+    // Codex's plan comes in one breath with the end of its turn, so its card goes up before anything waits.
+    if (tool === PLAN && live.vendor === 'codex') return decide(turn, live, request, null, false);
     deciding.set(id, open.set(requestId, request));
     const folder = await folderOf(s, id);
     // A check that fails refuses, never allows.

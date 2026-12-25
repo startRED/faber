@@ -591,6 +591,17 @@ test('two clicks on the plan contract say it once to an AI that hears only the d
 
 const approve = (d: D, id: string, turnId: string, requestId: string, mode: PermissionMode | null, plan: string | null = null) => keyOf(d.call('approve_plan', { id, turnId, requestId, mode, plan }));
 
+test('a Codex plan that arrives with the end of its turn keeps its card', async () => {
+  const d = await desk({ vendor: 'codex', settings: { permissions: 'plan' } });
+  const { id } = await d.working();
+  // The CLI's last two words come together: the request is not awaited before the turn ends.
+  const asking = d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Check the parser.' });
+  d.done(id);
+  await asking;
+  assert.equal(d.card(id, 'plan')?.tool, 'ExitPlanMode');
+  assert.deepEqual(d.answers(), []);
+});
+
 test('approving a plan names the card that was clicked, and starts the work in the mode picked', async () => {
   const d = await desk({ settings: { permissions: 'plan', beforePlan: 'dontAsk' } });
   const { id, turn } = await d.working();
