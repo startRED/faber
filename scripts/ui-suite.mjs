@@ -6,8 +6,7 @@
 //   --shards <n>      split the checks into n parts, each in its own window (default 2)
 //   --shard <i/n>     run only part i of n (a CI job of its own)
 //   --jobs <n>        windows open at once (default 2)
-//   --app <file>      the Electron main file to start (default tests/runner/host.ts, a stand-in shell;
-//                     `src/desktop/main.ts` is the real one)
+//   --app <file>      the Electron main file to start (default src/desktop/main.ts, the real shell and engine)
 //   --no-build        use the test screen already in dist-test/
 //   --out <folder>    where report.json and each window's log go (default .faber/verify/ui-suite)
 //
@@ -15,11 +14,11 @@
 // GitHub Actions and not on the nightly run.
 
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { Sandbox } from '../tests/screen/driver/sandbox.ts';
 
 const root = resolve(import.meta.dirname, '..');
 /** A page that says nothing new for this long is stuck; a check itself is limited to 60 s (tests/ui/check.ts). */
@@ -32,7 +31,7 @@ export function options(argv) {
     args: argv, allowPositionals: true,
     options: {
       filter: { type: 'string' }, shards: { type: 'string', default: '2' }, shard: { type: 'string' }, jobs: { type: 'string', default: '2' },
-      app: { type: 'string', default: 'tests/runner/host.ts' }, 'no-build': { type: 'boolean', default: false }, out: { type: 'string', default: '.faber/verify/ui-suite' },
+      app: { type: 'string', default: 'src/desktop/main.ts' }, 'no-build': { type: 'boolean', default: false }, out: { type: 'string', default: '.faber/verify/ui-suite' },
     },
   });
   const count = (text) => {
@@ -91,13 +90,6 @@ export function judge(results, { filter, listed }) {
   return { code: failed.length ? 1 : 0, passed, failed, held, lines };
 }
 
-/** Where a run's throwaway data goes: the maintainer's PC builds only on F:, a runner has its own temporary folder. */
-function scratch(env) {
-  const base = env.FABER_UI_TMP ?? env.RUNNER_TEMP ?? (existsSync('F:/wt') ? 'F:/wt/ts-tmp/ui-tests' : tmpdir());
-  mkdirSync(base, { recursive: true });
-  return mkdtempSync(join(base, 'ui-suite-'));
-}
-
 function node(script, args, env = process.env) {
   return new Promise((done, fail) => {
     const child = spawn(process.execPath, [join(root, script), ...args], { cwd: root, env, stdio: 'inherit' });
@@ -123,19 +115,12 @@ function end(child) {
 const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim() : '');
 
 /** One window: its results, or one failed result that says why none came. */
-async function runPart(program, part, { filter, shards, app, out }, folder) {
-  const home = join(folder, `part-${part}`);
-  const temp = join(home, 'temp');
-  mkdirSync(temp, { recursive: true });
-  const report = join(home, 'checks.json');
+async function runPart(program, part, { filter, shards, app, out }) {
+  // A world of its own for each window: the app never sees the person's files, keys or CLIs.
+  const sandbox = new Sandbox();
+  const report = join(sandbox.data, '..', 'checks.json');
   const wanted = pageFilter(filter, part, shards);
-  const env = {
-    ...process.env, FABER_HIDDEN: '1', FABER_CHECKS_OUT: report, FABER_TEST_DIST: join(root, 'dist-test'),
-    FABER_DATA_DIR: join(home, 'data'), TEMP: temp, TMP: temp,
-  };
-  delete env.ELECTRON_RUN_AS_NODE;
-  if (wanted === undefined) delete env.FABER_CHECKS_FILTER;
-  else env.FABER_CHECKS_FILTER = wanted;
+  const env = { ...sandbox.env({}), FABER_CHECKS_OUT: report, FABER_TEST_DIST: join(root, 'dist-test'), ...(wanted === undefined ? {} : { FABER_CHECKS_FILTER: wanted }) };
   const child = spawn(program, [resolve(root, app)], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   const keep = (text) => { output = (output + text).slice(-20_000); };
@@ -166,9 +151,15 @@ async function runPart(program, part, { filter, shards, app, out }, folder) {
   end(child);
   await ended;
   writeFileSync(join(out, `part-${part}.log`), output);
+  const text = why ? '' : read(report);
+  try {
+    sandbox.dispose();
+  } catch (error) {
+    console.error(`Left at ${sandbox.root}: ${error.message}`);
+  }
   if (why) return [{ name: `launch of part ${part}`, ok: false, message: `${why}. ${output.slice(-2000)}`, ms: Date.now() - started }];
   try {
-    return parseReport(read(report));
+    return parseReport(text);
   } catch (error) {
     return [{ name: `report of part ${part}`, ok: false, message: error.message, ms: 0 }];
   }
@@ -181,17 +172,12 @@ async function main(argv) {
   if (run.build) await node('node_modules/vite/bin/vite.js', ['build', '--mode', 'test', '--outDir', '../dist-test', '--logLevel', 'warn']);
   if (!existsSync(join(root, 'dist-test/index.html'))) throw new Error('dist-test/ has no test screen; run without --no-build.');
   const program = await electron();
-  const folder = scratch(process.env);
   const results = [];
-  try {
-    const queue = [...run.parts];
-    const worker = async () => {
-      for (let part = queue.shift(); part !== undefined; part = queue.shift()) results.push(...await runPart(program, part, run, folder));
-    };
-    await Promise.all(Array.from({ length: Math.min(run.jobs, queue.length) }, worker));
-  } finally {
-    try { rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch (error) { console.error(`Left at ${folder}: ${error.message}`); }
-  }
+  const queue = [...run.parts];
+  const worker = async () => {
+    for (let part = queue.shift(); part !== undefined; part = queue.shift()) results.push(...await runPart(program, part, run));
+  };
+  await Promise.all(Array.from({ length: Math.min(run.jobs, queue.length) }, worker));
   const listed = tolerated(process.env) ? quarantine(readFileSync(join(root, 'testkit/quarantine.txt'), 'utf8')) : new Set();
   // A part with no check of its own (a narrow filter) is no failure; the whole run having none is.
   const verdict = judge(results, { filter: run.filter, listed });

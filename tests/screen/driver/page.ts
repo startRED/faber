@@ -98,6 +98,18 @@ export class Page {
     }
   }
 
+  /** Loads the page again and waits until the new document is ready. */
+  async reload(): Promise<void> {
+    await this.eval('window.__beforeReload = true');
+    await this.cdp.call('Page.reload');
+    const deadline = Date.now() + DEFAULT_WAIT;
+    while ((await this.eval('window.__beforeReload === true').catch(() => true)) === true) {
+      if (Date.now() >= deadline) throw new Error('the page did not reload');
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    await this.waitReady(deadline);
+  }
+
   /** The screen's own translation, so a scenario never writes a sentence. */
   async textOf(key: string, language?: string, vars: Record<string, string | number> = {}): Promise<string> {
     const value = await this.eval(`(typeof window.__faberText === 'function') ? window.__faberText(${JSON.stringify(key)}, ${JSON.stringify(vars)}, ${JSON.stringify(language ?? null)}) : null`);

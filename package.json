@@ -24,7 +24,7 @@
     "ui:dev": "vite",
     "build": "vite build",
     "dist": "vite build && node scripts/dist.mjs",
-    "lint": "oxlint ui src tests/ui tests/node tests/runner tests/screen",
+    "lint": "oxlint ui src tests/ui tests/node tests/screen",
     "ui:check": "node scripts/ui-check.mjs",
     "test": "node scripts/test-changed.mjs",
     "test:all": "node scripts/test-changed.mjs --all",
