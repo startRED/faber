@@ -143,21 +143,21 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
     if (plainId(id) && (await saved.exists(id))) throw new Fail('error.conversationDamaged');
     return null;
   },
-  head: async (id) => (await saved.head(id)) ?? null,
+  head: async (id, strict) => (await saved.head(id, strict)) ?? null,
   current: (id, version) => saved.still(id, stampOfVersion(version)),
   write: (c: Conversation, patient?: boolean) => saved.saveChecked(c, patient),
-  async remove(id, temporary) {
+  async remove(id, temporary, removeOwned) {
     // A temporary chat keeps its record until every private file is gone, so a clean-up that fails is tried again.
-    const head = await saved.head(id).catch((e: unknown) => {
+    const head = temporary ? undefined : await saved.head(id).catch((e: unknown) => {
       throw writeFault(e);
     });
-    if (temporary && head && !head.temporary) throw fault('corrupt');
     if (temporary || head?.temporary) {
-      await transcripts.removeConversation(id);
-      return saved.removeTemporaryChecked(id);
+      return saved.removeTemporaryChecked(id, async () => {
+        await transcripts.removeConversation(id, 'temporary');
+        await removeOwned?.();
+      });
     }
-    await saved.removeChecked(id);
-    if (plainId(id)) await transcripts.removeConversation(id).catch(() => {});
+    if (plainId(id)) await transcripts.removeConversation(id, () => saved.removeChecked(id));
   },
   async page(id, start, limit) {
     let from = start;

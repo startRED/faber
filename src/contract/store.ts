@@ -57,14 +57,14 @@ export interface ConversationFiles {
   /** Null: there is none. Throws `error.conversationDamaged` for one that cannot be read, and never repairs it by itself. */
   read(id: string): Promise<{ readonly conversation: Conversation; readonly version: Version } | null>;
   /** Only the record, with no messages: cheap for a big conversation. */
-  head(id: string): Promise<Conversation | null>;
+  head(id: string, strict?: boolean): Promise<Conversation | null>;
   current(id: string, version: Version): Promise<boolean>;
   /**
    * Writes it as it is at this call; later changes are not in it. Two writes of one conversation land in the order asked,
    * and a write that a later one replaced is skipped and answers with that one.
    */
   write(conversation: Conversation): Promise<void>;
-  remove(id: string, temporary?: boolean): Promise<void>;
+  remove(id: string, temporary?: boolean, removeOwned?: () => Promise<void>): Promise<void>;
   /** Reads the messages without keeping the conversation in memory. A negative `start` counts from the end. */
   page(id: string, start: number, limit: number): Promise<HistoryPage | null>;
   headers(id: string, start: number, limit: number): Promise<ConversationHeaders | null>;

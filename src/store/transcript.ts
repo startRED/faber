@@ -133,7 +133,7 @@ export interface TranscriptStore {
   /** The same answer means the same pages; undefined when it cannot be told. */
   recoveryRevision(conversation: string): Promise<string | undefined>;
   copyCalls(source: string, destination: string, calls: readonly [string, number][]): Promise<void>;
-  removeConversation(conversation: string): Promise<void>;
+  removeConversation(conversation: string, record?: 'temporary' | (() => Promise<void>)): Promise<void>;
 }
 
 let temporaries = 0;
@@ -141,6 +141,17 @@ let temporaries = 0;
 export const transcriptStore = (root: string, disk: Disk = realDisk): TranscriptStore => {
   const locks = keyedMutex();
   const writing = new Map<Promise<unknown>, string>();
+  const removed = new Map<string, 'removing' | 'removed'>();
+  const write = async <T>(conversation: string, work: () => Promise<T>): Promise<T> => {
+    if (removed.has(conversation)) throw fault('write');
+    const saving = work();
+    writing.set(saving, conversation);
+    try {
+      return await saving;
+    } finally {
+      writing.delete(saving);
+    }
+  };
   const checked = (conversation: string, call?: string): void => {
     if (!validConversation(conversation) || (call !== undefined && !validCall(call))) throw fault('corrupt');
   };
@@ -287,20 +298,17 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
   };
 
   return {
-    appendPage: (conversation, call, page, entries) => append(conversation, call, page, entries, false),
+    appendPage: (conversation, call, page, entries) => write(conversation, () => append(conversation, call, page, entries, false)),
     readPage: (conversation, call, page) => read(conversation, call, page, false),
     async keepInput(conversation, call, name, input) {
       const text = valueText(input);
       if (byteLength(text) <= 4096) return undefined;
-      const saving = keepWhole(conversation, call, text).catch(() => undefined);
-      writing.set(saving, conversation);
-      const detail = await saving;
-      writing.delete(saving);
+      const detail = await write(conversation, () => keepWhole(conversation, call, text)).catch(() => undefined);
       if (!detail) return undefined;
       const wholeRoot = name === 'commandExecution' && typeof input === 'string';
       return { input: shorten(parseJson(text), wholeRoot, ['Agent', 'Task', 'Helper'].includes(name)), detail };
     },
-    appendDetail,
+    appendDetail: (conversation, call, input) => write(conversation, () => appendDetail(conversation, call, input)),
     async readDetail(conversation, call, pages, bytes) {
       const texts: string[] = [];
       let length = 0;
@@ -316,7 +324,7 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
       if (length !== bytes) throw fault('corrupt');
       return texts.join('');
     },
-    async copyDetails(source, destination, calls) {
+    copyDetails: (source, destination, calls) => write(destination, async () => {
       for (const [call, pages] of calls) {
         for (let page = 0; page < pages; page++) {
           const entries = await read(source, call, page, true);
@@ -324,9 +332,9 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
           await append(destination, call, page, entries, true);
         }
       }
-    },
-    appendTool: (conversation, call, page, tool) => appendBeside(conversation, call, `${numbered(page)}.tool.json`, encode(toolUse, tool)),
-    appendCall: (conversation, message, tool) => appendBeside(conversation, tool.id, CALL_FILE, encode(transcriptCallRecord, { message, tool })),
+    }),
+    appendTool: (conversation, call, page, tool) => write(conversation, () => appendBeside(conversation, call, `${numbered(page)}.tool.json`, encode(toolUse, tool))),
+    appendCall: (conversation, message, tool) => write(conversation, () => appendBeside(conversation, tool.id, CALL_FILE, encode(transcriptCallRecord, { message, tool }))),
     async recover(conversation, messages) {
       if (!validConversation(conversation)) return messages;
       // A conversation no helper ever kept a page for has nothing to find.
@@ -381,7 +389,7 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
       }
       return (await folderTime(folder)) === before ? [String(before), ...calls.sort()].join('|') : undefined;
     },
-    async copyCalls(source, destination, calls) {
+    copyCalls: (source, destination, calls) => write(destination, async () => {
       checked(source);
       checked(destination);
       for (const [call, pages] of calls) {
@@ -392,23 +400,40 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
           await append(destination, call, page, entries, false);
         }
       }
-    },
-    async removeConversation(conversation) {
+    }),
+    async removeConversation(conversation, record) {
       checked(conversation);
+      const removeRecord = typeof record === 'function' ? record : undefined;
+      const already = removed.get(conversation);
+      if (already === 'removing') throw fault('write');
+      removed.set(conversation, 'removing');
       const pending = [...writing].filter(([, id]) => id === conversation).map(([work]) => work);
-      if (pending.length) {
-        let timer: NodeJS.Timeout | undefined;
-        const limit = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(fault('write')), 5_000);
+      let timer: NodeJS.Timeout | undefined;
+      let gone = false;
+      try {
+        if (pending.length) {
+          // Temporary cleanup holds the move lock. Keep the record for the next sweep instead of waiting at shutdown.
+          if (record === 'temporary') throw fault('write');
+          const limit = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(fault('write')), removeRecord ? 250 : 2_000);
+          });
+          await Promise.race([Promise.allSettled(pending), limit]);
+        }
+        await removeRecord?.();
+        gone = true;
+        if (!(await folderThere(root))) return;
+        const folder = join(root, conversation);
+        if (await folderThere(folder)) await rm(folder, { recursive: true }).catch((e: unknown) => {
+          throw writeFault(e);
         });
-        await Promise.race([Promise.all(pending), limit]).finally(() => clearTimeout(timer));
+      } catch (e) {
+        // An ordinary record is already gone. A temporary one must stay for another attempt.
+        if (!gone || !removeRecord) throw e;
+      } finally {
+        clearTimeout(timer);
+        if (gone || already) removed.set(conversation, 'removed');
+        else removed.delete(conversation);
       }
-      if (!(await folderThere(root))) return;
-      const folder = join(root, conversation);
-      if (!(await folderThere(folder))) return;
-      await rm(folder, { recursive: true }).catch((e: unknown) => {
-        throw writeFault(e);
-      });
     },
   };
 };

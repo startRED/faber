@@ -62,7 +62,7 @@ export interface Conversations {
   /** With the version of its file, which is missing when the file changed while it was read. */
   getAsOf(id: string, newest?: Newest): Promise<{ conversation: Conversation; version: Version | undefined } | undefined>;
   /** Every field but, when it is long, its earlier messages. */
-  head(id: string): Promise<Conversation | undefined>;
+  head(id: string, strict?: boolean): Promise<Conversation | undefined>;
   /** Whether the file is still the one `version` was read from. */
   still(id: string, version: Version): Promise<boolean>;
   /** Whether the file is still the one this store last listed or wrote. */
@@ -84,7 +84,7 @@ export interface Conversations {
   /** Deletes the record, or says why it stayed. One that is not there is already removed. */
   removeChecked(id: string): Promise<void>;
   /** The same for a temporary conversation alone: anything else under that id is refused. */
-  removeTemporaryChecked(id: string): Promise<void>;
+  removeTemporaryChecked(id: string, beforeRemove?: () => Promise<void>): Promise<void>;
 
   temporaryIds(): Promise<string[]>;
   /** Which conversation branched from which: child, then parent. Looks at the start of every file. */
@@ -248,7 +248,7 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     const real = basename(await realpath(path(id)).catch(() => name));
     return real !== name && real.toLowerCase() === name.toLowerCase();
   };
-  const remove = async (id: string, temporaryOnly: boolean): Promise<void> => {
+  const remove = async (id: string, temporaryOnly: boolean, beforeRemove?: () => Promise<void>): Promise<void> => {
     if (!plainId(id)) return;
     const mine = saves(id);
     if (await underAnotherName(id)) throw fault('corrupt');
@@ -258,6 +258,7 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
         if (temporaryOnly) {
           const c = await loadMain(directory, id, paced());
           if (c && (c.id !== id || !c.temporary)) throw fault('corrupt');
+          await beforeRemove?.();
           await around.removeSideChat(id);
         }
         try {
@@ -394,12 +395,13 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     conversationWrites: () => writes,
     get: async (id) => (await getAsOf(id))?.conversation,
     getAsOf,
-    async head(id) {
+    async head(id, strict) {
       if (!plainId(id)) return undefined;
       const c = await loadMain(directory, id, paced()).catch((e: unknown) => {
-        if (isFault(e, 'corrupt')) return undefined;
+        if (!strict && isFault(e, 'corrupt')) return undefined;
         throw e;
       });
+      if (strict && c && c.id !== id) throw fault('corrupt');
       return c?.id === id ? c : undefined;
     },
     still: async (id, version) => (await stampOf(path(id))) === version,
@@ -414,7 +416,7 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
         return headers.id === id && (project === undefined || inProject(page, project)) ? { headers, version: record.stamp } : undefined;
       }),
     removeChecked: (id) => remove(id, false),
-    removeTemporaryChecked: (id) => remove(id, true),
+    removeTemporaryChecked: (id, beforeRemove) => remove(id, true, beforeRemove),
     async temporaryIds() {
       await rows.ready();
       const found: string[] = [];

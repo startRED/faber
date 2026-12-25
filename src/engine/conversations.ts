@@ -322,18 +322,17 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       // Its process goes first: a turn still running would write the record again.
       s.sessions.retire(id, true);
       await saves.drop(id);
-      if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
       // Written down before the record goes: from then on nothing else names its folders, and Faber may end at any moment.
-      // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
+      // Another chat may work in a temporary chat's folder: only the files it listed as its own may go.
       if (!head?.temporary) folders = await leftovers.leaving(id, head?.workingFolder);
-      await s.store.conversations.remove(id, head?.temporary);
+      await s.store.conversations.remove(id, head?.temporary, head?.temporary ? () => removeOwned(s, memory.get(id)?.record ?? head) : undefined);
     } catch (e) {
       leaving.delete(id);
       await folders?.stay();
       await putBack().catch(() => {});
       // What was not saved yet when its mark was dropped still has to be.
       const entry = memory.get(id);
-      if (entry) touch(entry);
+      if (entry && !(head?.temporary && e instanceof Fail && e.key === 'error.store.corrupt')) touch(entry);
       // Its process may be gone already: the reply it was writing ends as a stopped one.
       if (entry && !s.sessions.live(id) && s.turns.busy(id)) s.turns.interrupt(id, true);
       listed(id);
@@ -347,7 +346,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
-    const saved = validId(id) ? await s.store.conversations.head(id).catch(() => {
+    const saved = validId(id) ? await s.store.conversations.head(id, true).catch(() => {
       throw new Fail('error.chat.deleteFailed');
     }) : undefined;
     const known = memory.get(id)?.record ?? saved;

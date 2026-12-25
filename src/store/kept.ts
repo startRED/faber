@@ -9,10 +9,13 @@ import type { KeyedMutex } from '../lib/mutex.ts';
 import type { Codec } from '../shared/codec/codec.ts';
 import { decode, encodePretty } from '../shared/codec/json.ts';
 import type { Kept, KeptByProject } from '../contract/store.ts';
-import { isFault, readFault, utf8 } from './fault.ts';
+import { fault, isFault, readFault, utf8 } from './fault.ts';
 import { stampOf } from './list.ts';
 import { type Stamp, stampFrom } from './plain.ts';
 import { saidOnce } from './scan.ts';
+
+// The eight waits total 900 ms, but Windows can resume a retry much later on a busy disk.
+const READ_RETRY_MS = 1_000;
 
 /**
  * Reads a small JSON file, waiting for one another program holds for a moment: undefined when there is none, the store's
@@ -20,7 +23,11 @@ import { saidOnce } from './scan.ts';
  */
 export const readKept = async <T>(path: string, codec: Codec<T>): Promise<T | undefined> => {
   try {
-    const bytes = await retryBusy(() => readFile(path));
+    const until = performance.now() + READ_RETRY_MS;
+    const bytes = await retryBusy(() => {
+      if (performance.now() >= until) throw fault('read');
+      return readFile(path);
+    });
     saidOnce(bytes);
     return decode(codec, utf8(bytes));
   } catch (e) {
@@ -51,9 +58,13 @@ const SEEN_MS = 50;
 /** A file another program holds is looked at again after this, then less often. */
 const AGAIN_MS = 500;
 const AGAIN_AT_MOST_MS = 10_000;
-const stampNow = (path: string): Stamp | undefined => {
-  const found = statSync(path, { bigint: true, throwIfNoEntry: false });
-  return found && stampFrom(found);
+const stampNow = (path: string): Stamp | undefined | null => {
+  try {
+    const found = statSync(path, { bigint: true, throwIfNoEntry: false });
+    return found && stampFrom(found);
+  } catch {
+    return null;
+  }
 };
 
 export interface KeptOptions<T> {
@@ -120,8 +131,7 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
   };
   const look = async (anew = false, left = 3): Promise<void> => {
     const at = await stampOf(path);
-    behind = false;
-    if (read && !anew && error === undefined && at === stamp) return;
+    if (read && !anew && !behind && error === undefined && at === stamp) return;
     try {
       value = (await o.read()) ?? o.none();
       error = undefined;
@@ -132,19 +142,23 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
     [stamp, read] = [at, true];
     // Reading can write: words of an older Faber, a move that was cut. Then what counts is the file as it is after that.
     if (left && error === undefined && (await stampOf(path)) !== at) return look(true, left - 1);
+    behind = false;
     lookLater();
     o.took?.(value);
   };
   const now = (): T => {
     // Who holds the lock is looking at the file or writing it.
-    if (!stopped && !behind && !locks.busy(key) && performance.now() - seen >= SEEN_MS) {
+    if (!stopped && !behind && !locks.busy(key) && (path === key || !locks.busy(path)) && performance.now() - seen >= SEEN_MS) {
       seen = performance.now();
       if (!o.meanwhile) {
-        void locks.run(key, async () => {
-          if ((await stampOf(path)) !== stamp) await look();
+        void locks.run(path, async () => {
+          if ((await stampOf(path)) === stamp || stopped) return;
+          if (path === key) await look();
+          else await locks.run(key, () => look());
         });
-      } else if (stampNow(path) !== stamp) {
+      } else if (stampNow(path) !== stamp && !isFault(error, 'read')) {
         // Settings must withhold grants immediately when their file changes.
+        // A failed read already withheld them and scheduled a retry. A second retry would delay the next change.
         behind = true;
         void locks.run(key, () => look());
       }
@@ -173,15 +187,20 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
         await look();
         return current();
       }),
-    change: (change) =>
-      locks.run(key, async () => {
+    change(change) {
+      // A change queued behind recovery shares its read budget, even if the file opens before it gets the lock.
+      const blocked = isFault(error, 'read') ? error : undefined;
+      const until = performance.now() + READ_RETRY_MS;
+      return locks.run(key, async () => {
         await o.before?.();
         await look();
+        if (blocked && performance.now() >= until) throw blocked;
         if (error !== undefined && !(o.overDamage && isFault(error, 'corrupt'))) throw error;
         const next = await change(value);
         if (next !== value) await put(next);
         return value;
-      }),
+      });
+    },
     inside: { look, put, value: current },
   };
 };

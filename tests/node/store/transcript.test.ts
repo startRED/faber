@@ -149,6 +149,43 @@ describe('pages', () => {
 });
 
 describe('copies for a branch', () => {
+  test('temporary cleanup defers a live writer while standalone removal drains it', async (t) => {
+    const root = temporaryFolder('draining');
+    const store = transcriptStore(root);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const writing = store.keepInput('chat', 'call', 'Write', 'x'.repeat(16_000));
+    await assert.rejects(store.removeConversation('chat', 'temporary'), (e) => isFault(e, 'write'));
+    const draining = store.removeConversation('chat');
+    t.mock.timers.tick(500);
+    await Promise.all([writing, draining]);
+    assert.equal(existsSync(join(root, 'chat')), false);
+  });
+
+  test('a stalled detail write keeps the record for retry', async (t) => {
+    const store = transcriptStore(temporaryFolder('stalled'));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const writing = store.appendDetail('branch', 'call', 'private');
+    let deleted = false;
+    const remove = () => store.removeConversation('branch', async () => { deleted = true; });
+    const removing = remove();
+    t.mock.timers.tick(500);
+    await assert.rejects(removing, (e) => isFault(e, 'write'));
+    assert.equal(deleted, false);
+    await writing;
+    await remove();
+    assert.equal(deleted, true);
+  });
+
+  test('a deleted branch stays gone through pending and late detail copies', async () => {
+    const root = temporaryFolder('branch');
+    const store = transcriptStore(root);
+    const pages = await store.appendDetail('parent', 'call', 'private');
+    const copy = () => store.copyDetails('parent', 'branch', [['call', pages]]);
+    await Promise.all([copy(), store.removeConversation('branch')]);
+    await assert.rejects(copy(), (e) => isFault(e, 'write'));
+    assert.equal(existsSync(join(root, 'branch')), false);
+  });
+
   test('take the calls named and outlive their origin', async () => {
     const store = transcriptStore(join(temporaryFolder('store'), 'pages'));
     await store.appendPage('parent', 'chosen', 0, [text(1, 'kept')]);

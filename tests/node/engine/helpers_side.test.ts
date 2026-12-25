@@ -318,6 +318,20 @@ test('a question stops when the person, the account or its process says so', asy
   assert.deepEqual([await thread(id), d.opened[3]?.closed, d.kept.side.get(id)], [[], true, []]);
 });
 
+test('clearing stops a question opened during the first thread read', async (t) => {
+  const { d, talk, ask, thread } = await sideDesk(t);
+  const id = talk('codex');
+  const read = Promise.withResolvers<Aside[]>();
+  let first = true;
+  Object.assign(d.s.store, { sideChat: async () => first ? ((first = false), read.promise) : [] });
+  const clearing = d.call('clear_asides', { id });
+  await until(() => !first);
+  await ask(id, 'One?');
+  read.resolve([]);
+  await clearing;
+  assert.deepEqual([d.opened[0]?.closed, await thread(id)], [true, []]);
+});
+
 test('paid credit that goes away ends a question of that AI, and only of it', async (t) => {
   const { d, talk, ask, thread } = await sideDesk(t, { replaced: { routing: realRouting } });
   for (const vendor of ['claude', 'codex'] as const) d.s.routing.signals(vendor, { billing: 'subscription', creditBalance: 100 });

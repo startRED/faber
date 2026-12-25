@@ -236,7 +236,10 @@ export const asides = (s: Services) => {
     stop_aside: ({ asideId }) => end(asideId, 'stopped'),
     async clear_asides({ id }) {
       close(id);
-      if (!threads.has(id)) await thread(id);
+      if (!threads.has(id)) {
+        await thread(id);
+        close(id);
+      }
       threads.set(id, []);
       await store.saveSideChat(id, codec, []).catch(() => s.log('a side thread was not cleared'));
       tell(id);

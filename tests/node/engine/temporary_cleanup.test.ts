@@ -56,6 +56,25 @@ const says = (id: string): Message => ({ id, role: 'user', text: id, at: 1 });
 const record = (w: World, id: string) => join(w.dataDir, 'conversations', `${id}.json`);
 const NOTE = { name: 'private.txt', base64: Buffer.from('private').toString('base64') };
 
+test('a replaced temporary record keeps its attachments and transcripts', async (t) => {
+  const w = await opened(t);
+  const id = await temporaryChat(w);
+  const [name] = await saveAttachments(w.engine.services, id, [NOTE]);
+  const own = join(await w.port.folder(id), 'attachments', name as string);
+  const pages = join(w.dataDir, 'child-transcripts', id);
+  mkdirSync(pages, { recursive: true });
+  const remove = w.files.remove;
+  w.files.remove = async (...args) => {
+    w.files.remove = remove;
+    writeFileSync(record(w, id), '{');
+    await remove(...args);
+  };
+  await assert.rejects(w.engine.handlers.close_chat?.({ id }, { outside: false, checkRevoked: () => {} }) as Promise<unknown>, { key: 'error.chat.deleteFailed' });
+  await w.stop();
+  assert.deepEqual([own, pages].map(existsSync), [true, true]);
+  assert.equal(readFileSync(record(w, id), 'utf8'), '{');
+});
+
 test('a temporary chat whose transcripts cannot be cleared keeps its record, and the next start tries again', async (t) => {
   const w = await opened(t);
   const id = await temporaryChat(w);

@@ -412,7 +412,8 @@ const readPart = async (bytes: Buffer, count: number, rest: Rest): Promise<Messa
   let messages: Message[];
   if (bytes.length > WHOLE) {
     const cut = await cutList(Buffer.concat([Buffer.from('{"messages":'), bytes, Buffer.from('}')]), 'messages', rest);
-    messages = await readMessages(cut?.items ?? [], rest);
+    if (!cut || !/^\{"messages":[ \t\r\n]*\[\][ \t\r\n]*\}$/.test(cut.rest)) throw fault('corrupt');
+    messages = await readMessages(cut.items, rest);
   } else {
     const found = parseJson(utf8(bytes)) as unknown;
     if (!Array.isArray(found)) throw fault('corrupt');
