@@ -195,7 +195,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     siblings: (s) => {
       const report = (id: string): void => void (s.conversations.get(id)?.keepGoing || s.turns.current(id) || around.reports.push(id));
       s.news.on('turnEnded', ({ conversation }) => report(conversation));
-      return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
+      return { port: { stalled: () => {}, looked: () => {}, report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
     copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {} } }),
     goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => around.capped, spent: () => {}, goalRunning: () => around.checkingGoal } as Pick<GoalsPlus, 'watched' | 'reviewed' | 'outOfMoney' | 'spent' | 'goalRunning'> }),

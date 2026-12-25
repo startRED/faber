@@ -48,7 +48,7 @@ export const world = async (desk: LocalDesk, vendor: Vendor) => {
     replaced: {
       sessions: (s) => sessions(Object.assign(s, { launcher, drivers: { claude: driver('claude'), local: driver('local'), codex } as unknown as Services['drivers'] })),
       local: () => ({ port: desk.port }),
-      tools: () => ({ port: { busy: () => false, servers: () => {}, tuning: async () => (await during.settings(), settings.now), standing: async () => ({ all: '' }), delivery: async () => (await during.tools(), NOTHING) } as never }),
+      tools: () => ({ port: { busy: () => false, servers: () => {}, tuning: async () => (await during.settings(), settings.now), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => (await during.tools(), NOTHING) } as never }),
       routing: (s) => {
         const made = standIns.routing!(s);
         return { port: { ...made.port, vendors: () => [vendor], fallback: () => ({ vendor, model: vendor === 'local' ? model : vendor === 'codex' ? 'test' : 'claude-sonnet-5-6', effort: 'medium', reason: 'reason.chosen', pace: null }) } };
