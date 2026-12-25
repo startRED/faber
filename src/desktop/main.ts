@@ -1,6 +1,6 @@
 // Faber's desktop shell: one window, a tray icon, Faber's browser, and the engine in a process of its own. Nothing here
 // decides what a person sees; the commands and their rules are the engine's (`src/host`). This file joins the parts.
-import { app, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, net, powerSaveBlocker, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, net, powerSaveBlocker, session, shell } from 'electron';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
@@ -11,7 +11,7 @@ import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { windowsAutostart } from './autostart.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
-import { importOldProfile, legacyDrafts } from './legacy-profile.ts';
+import { draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
 import { frontReads } from './native.ts';
 import { isolatedData } from './pane/app-rules.ts';
@@ -20,7 +20,7 @@ import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
 import * as refusal from './refusal.ts';
 import { answerTo, dataFolder, frameColor, isScreen, PROFILE } from './rules.ts';
-import { installScreen, registerSchemes } from './screen.ts';
+import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
 import { createTray, type FaberTray } from './tray.ts';
@@ -45,8 +45,10 @@ if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe', 'remote
 
 const dataDir = dataFolder(process.env, app.getPath('appData'));
 mkdirSync(dataDir, { recursive: true });
-app.setPath('userData', path.join(dataDir, PROFILE));
-app.setPath('sessionData', path.join(dataDir, PROFILE));
+const localFolder = process.env.LOCALAPPDATA ?? path.join(app.getPath('appData'), '..', 'Local');
+const profile = path.join(dataDir, PROFILE);
+app.setPath('userData', profile);
+app.setPath('sessionData', profile);
 // A second launch brings the open window forward. Runs with their own data folder (tests) stay separate.
 if (!process.env.FABER_DATA_DIR && !app.requestSingleInstanceLock()) process.exit(0);
 
@@ -314,6 +316,18 @@ const shellHandlers: HandlersOf<ShellCalls> = {
   relaunch,
 };
 
+/** Where an earlier Faber left its drafts, and the screen that gets them. A run with its own data folder looks only there: the
+ * installed Faber's profile is not its to read. */
+const oldDrafts = (): Move => ({
+  electron: { BrowserWindow, session },
+  dataDir,
+  localAppData: process.env.FABER_DATA_DIR ? dataDir : localFolder,
+  profile,
+  temp: app.getPath('temp'),
+  into: { session: session.defaultSession, page: BLANK },
+  log: (stage, detail) => log(dataDir, stage, detail),
+});
+
 type Given = Record<string, unknown>;
 /** The commands only the window answers. The screen's list of them is in `ui/shell.ts`. */
 const windowCommands: testmode.WindowCommands = new Map<string, (given: Given) => unknown>([
@@ -324,7 +338,7 @@ const windowCommands: testmode.WindowCommands = new Map<string, (given: Given) =
     pendingConversation = null;
     return id;
   }],
-  ['legacy_draft_export', ({ completed }) => legacyDrafts(dataDir, Array.isArray(completed) ? completed.map(String) : [])],
+  ['legacy_draft_export', ({ completed }) => draftsFrom1(oldDrafts(), Array.isArray(completed) ? completed.map(String) : [])],
   ['visual_open', () => pages.open()],
   ['visual_close', ({ id }) => pages.close(String(id))],
   ['visual_page', async ({ id, revision, document, offline, csp }) => {
@@ -409,13 +423,8 @@ void app.whenReady().then(async () => {
       void giveUp({ why: null, path: null, detail }, true);
     },
   });
-  try {
-    const brought = await importOldProfile(dataDir, process.env.FABER_DATA_DIR ? null : (process.env.LOCALAPPDATA ?? null));
-    if (brought !== null) log(dataDir, 'imported', brought);
-  } catch (error) {
-    // The old profile is untouched, and the next start tries again.
-    log(dataDir, 'import', String(error));
-  }
+  // Before the screen loads for the first time, and once: what it never sent, and its layout.
+  await moveFrom2(oldDrafts());
   if (!testmode.hidden) {
     tray = createTray({
       dataDir,
