@@ -82,7 +82,7 @@ export const prepareReport = async (dataDir: string, version: string, language: 
     os: SYSTEMS[process.platform] ?? process.platform,
     osVersion: osVersion(),
     arch: ARCHES.includes(os.machine()) ? os.machine() : 'unknown',
-    shell: 'Electron',
+    shell: process.versions['electron'] ? 'Electron' : 'unknown',
     language: ['en', 'pt-BR', 'es', 'fr', 'de'].includes(language) ? language : 'unknown',
     crash: includeCrash ? await lastCrash(dataDir) : undefined,
   });

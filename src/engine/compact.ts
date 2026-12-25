@@ -449,3 +449,7 @@ export const compaction = (s: Services, hooks: CompactHooks) => {
   };
 };
 export type Compaction = ReturnType<typeof compaction>;
+// contract-request: `Sessions.context` and `Turns.compacting`. Until then the two modules find each other's half here.
+export type WithContext = { readonly context?: Compaction };
+export type WithHooks = { readonly compacting?: CompactHooks };
+export const contextOf = (s: Services): Compaction | undefined => (s.sessions as WithContext).context;
