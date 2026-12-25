@@ -133,9 +133,9 @@ const ALLOWED: readonly string[] = [
 ];
 
 test('a lesson remembers the newest texts Faber wrote for its topic, each once', () => {
-  const kept = lesson();
-  for (let n = 0; n < WROTE + 2; n += 1) rememberWritten(kept, `hash-${n}`);
-  rememberWritten(kept, 'hash-3');
+  let kept = lesson();
+  for (let n = 0; n < WROTE + 2; n += 1) kept = rememberWritten(kept, `hash-${n}`);
+  kept = rememberWritten(kept, 'hash-3');
   assert.deepEqual(kept.wrote, ['hash-2', 'hash-4', 'hash-5', 'hash-6', 'hash-7', 'hash-3'], 'the oldest go, written again is the newest');
 });
 
@@ -225,13 +225,11 @@ test('parse takes one object and nothing else', () => {
 });
 
 test('two failures in a row turn a lesson off and a pass between them does not', () => {
-  const kept = lesson();
-  for (const passed of [false, true, false]) used(kept, passed);
+  let kept = [false, true, false].reduce(used, lesson());
   assert.deepEqual([kept.state, kept.uses, kept.passes, kept.failures, kept.failed], ['kept', 3, 1, 1, undefined]);
-  used(kept, false);
+  kept = used(kept, false);
   assert.deepEqual([kept.state, kept.failed, carried(kept)], ['off', true, false]);
-  used(kept, false);
-  assert.equal(kept.uses, 4, 'a lesson that is off is in no session, so nothing counts against it');
+  assert.equal(used(kept, false).uses, 4, 'a lesson that is off is in no session, so nothing counts against it');
 });
 
 test('only kept lessons are rendered, one skill per topic', () => {
@@ -263,15 +261,14 @@ test('at the cap the least used is offered to go and forgotten records are bound
   const lessons = many(CAP, 'l', (n) => ({ uses: n === 7 || n === 9 ? 1 : 5, at: n }));
   assert.equal(room(lessons), false);
   assert.equal(offeredToGo(lessons), 'l7');
-  used(lessons[3] ?? assert.fail(), false);
-  used(lessons[3] ?? assert.fail(), false);
-  assert.equal(room(lessons), true);
-  assert.equal(offeredToGo(lessons), undefined);
-  lessons.push(...many(REMEMBERED, 'g', () => ({ state: 'gone' })));
-  trim(lessons);
-  assert.equal(lessons.length, REMEMBERED);
-  assert.equal(lessons.filter((kept) => kept.id.startsWith('l')).length, CAP, 'listed lessons stay');
-  assert.equal(lessons.find((kept) => kept.state === 'gone')?.id, `g${CAP}`, 'the oldest forgotten go first');
+  const fewer = lessons.map((kept) => (kept.id === 'l3' ? { ...kept, state: 'off' as const } : kept));
+  assert.equal(room(fewer), true);
+  assert.equal(offeredToGo(fewer), undefined);
+  const left = [...fewer, ...many(REMEMBERED, 'g', () => ({ state: 'gone' }))];
+  trim(left);
+  assert.equal(left.length, REMEMBERED);
+  assert.equal(left.filter((kept) => kept.id.startsWith('l')).length, CAP, 'listed lessons stay');
+  assert.equal(left.find((kept) => kept.state === 'gone')?.id, `g${CAP}`, 'the oldest forgotten go first');
 });
 
 test('a second command or an outward act riding on a clean check is asked', async () => {

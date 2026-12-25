@@ -80,6 +80,7 @@ try {
   at("It goes nowhere it may not, whoever asks");
   assert.equal(await site.run('window.open("http://127.0.0.1/pop?x=1")'), null);
   for (const away of ['http://blocked.test/', '/away', '/file', 'faber://app/index.html']) {
+    step = away;
     await site.run(`location.href = ${JSON.stringify(away)}; 1`);
     await wait(400);
     assert.equal(await site.run('location.pathname + document.title'), '/First', away);

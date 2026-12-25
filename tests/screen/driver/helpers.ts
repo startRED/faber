@@ -79,3 +79,9 @@ export async function selectModel(page: Page, model: string): Promise<void> {
   await page.fill(css('.model-menu .model-search'), model);
   await page.click(css('.model-content .model-option').hasText(model));
 }
+
+/** The screen follows `resize`, which comes a moment after the override. */
+export async function setSize(page: Page, width: number, height: number): Promise<void> {
+  await page.cdp.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await page.waitFor('the screen to follow the new width', `(document.querySelector('.side-toggle')?.getAttribute('aria-haspopup') === 'dialog') === ${width < 900}`);
+}

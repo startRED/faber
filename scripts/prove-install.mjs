@@ -323,9 +323,9 @@ async function prove() {
     open();
     await eventually('The new Faber did not keep the update', () => smokeOf(GOOD)?.update.phase === 'ready');
     const own = walk(place);
-    rmSync(smoke(GOOD));
+    const pressed = smokeOf(GOOD).pid;
     writeFileSync(path.join(data, 'smoke-restart'), '');
-    await eventually('The new Faber did not come back from a failed install', () => smokeOf(GOOD));
+    await eventually('The new Faber did not come back from a failed install', () => smokeOf(GOOD)?.pid !== pressed && smokeOf(GOOD)?.pid);
     assert.equal(failed()?.reason, 'blocked');
     assert.deepEqual(walk(place), own);
     said('its own failed install is undone and Faber opens again', failed());
