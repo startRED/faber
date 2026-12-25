@@ -16,6 +16,7 @@ import * as persona from '../drivers/persona.ts';
 import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { installGate } from '../engine/install_gate.ts';
 import { notPorted } from '../engine/not_ported.ts';
+import { resumeAtStart } from '../engine/resume_cut.ts';
 import { eventBus } from '../lib/bus.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
@@ -157,8 +158,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   }
   const { services } = engine;
   const gate = installGate(services, (id) => services.waits.resumeQueued(id));
-  // What the last update cut is worth a try, never a Faber that does not open.
-  await gate.resumeAfterUpdate().catch(() => log('the work an update cut could not be read'));
+  await resumeAtStart(services, gate);
   // Without it Faber works, only the command line and what the AIs send through it find nobody.
   serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock }).catch((e: unknown) => void log(`the command line's channel did not open: ${e instanceof Error ? e.message : 'unknown'}`));
   return {

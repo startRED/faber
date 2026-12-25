@@ -4,7 +4,6 @@
 // Nothing a client does holds the engine: a line, a queue, the wait for a `hello` and the wait for a reader all have an end,
 // and past any of them only that client's connection closes.
 import type { Duplex } from 'node:stream';
-import { setImmediate as nextRound } from 'node:timers/promises';
 import type { Clock } from '../lib/clock.ts';
 import { isRecord } from '../lib/json.ts';
 import { listenUserPipe } from '../native/index.ts';
@@ -48,8 +47,6 @@ export const EVENTS_KEPT = 256;
 const EVENT_CHARS_KEPT = 16 * 1024 * 1024;
 /** How long a client may take for its `hello`, a line may wait for its reader, and answers may still come after the last request. */
 const PATIENCE = 5000;
-/** The longest the requests of one connection keep the engine's loop without a pause, in milliseconds. */
-const SLICE = 8;
 
 const failureOf = (e: unknown): WireError => {
   if (!(e instanceof Fail)) return { key: 'error.host.badReply' };
@@ -235,15 +232,12 @@ export const serveConnection = async (stream: Duplex, { backend, guard, secret, 
   };
 
   try {
-    let since = clock.steady();
     // A connection that was cut off throws here, and so does a line that is too long or no text.
     for await (const line of readLines(stream.iterator({ destroyOnReturn: false }), MAX_REQUEST)) {
       const request = parseRequest(line);
       // A line that is not a request has no id to answer: the client broke the wire, so the connection ends.
+      // Every answer goes through the system before the next line is taken, so no flood of lines keeps the loop.
       if (!request || !(await hear(request))) break;
-      if (clock.steady() - since < SLICE) continue;
-      await nextRound();
-      since = clock.steady();
     }
   } catch {}
   cancelHello();

@@ -90,3 +90,19 @@ test('arithmetic has precedence, decimals, unary signs and resource limits', () 
   assert.equal(p.evaluate('x', Number.NaN), null);
   assert.equal(p.evaluate(' '.repeat(129), 0), null);
 });
+
+test('a long answer with no end of marks is read at once', () => {
+  // Each of these held the engine for seconds: a crontab, one line of marks, links in one paragraph.
+  for (const text of ['*/5 * * * * /usr/bin/run\n'.repeat(5000), `${'* '.repeat(60_000)}x`, '[a](b) '.repeat(16_000)]) {
+    const since = performance.now();
+    assert.equal(p.detect(answer(`${text}\n\n${valid}`), []).length, 1, text.slice(0, 20));
+    assert.ok(performance.now() - since < 1000, text.slice(0, 20));
+  }
+});
+
+test('a line of marks further in than three spaces ends no piece, and a link with an emoji moves nothing', () => {
+  assert.deepEqual(p.detect(answer(`\`\`\`faber-piece\n${notice}\n    \`\`\``), []), []);
+  const text = `[a](b😀) \`c\`\n\n${valid}`;
+  const [found] = p.detect(answer(text), []);
+  assert.equal(text.slice(found?.start, found?.end), valid);
+});
