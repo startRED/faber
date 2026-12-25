@@ -95,6 +95,12 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       exists: (id: string) => disk.has(id),
       read: async (id: string) => (disk.has(id) ? { conversation: structuredClone(disk.get(id)), version: { length: 0, modifiedNs: 0n } } : null),
       head: async (id: string) => structuredClone(disk.get(id)) ?? null,
+      async page(id: string, start: number, limit: number) {
+        const all = disk.get(id)?.messages;
+        if (!all) return null;
+        const from = start < 0 ? Math.max(0, all.length + start) : Math.min(start, all.length);
+        return { messages: structuredClone(all.slice(from, from + limit)), start: from, total: all.length, version: { length: 0, modifiedNs: 0n } };
+      },
       current: async () => true,
       async write(c: Conversation) {
         const copy = JSON.parse(JSON.stringify(c)) as Conversation;
