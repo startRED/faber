@@ -13,9 +13,26 @@ const kept = (dir: string): Record<string, unknown>[] => (existsSync(join(dir, C
 
 test('a line has only the fields of a crash and nothing of the person', () => {
   const line = crashLine({ ...crash, at: 7, message: `cannot open ${HOME}\\Faber\\x\nsecond line: a prompt`, location: `${HOME}\\repo\\src\\a.ts:3:9`, home: HOME });
-  assert.deepEqual(line, { at: 7, kind: 'panic', version: 'v', commit: 'c', thread: 'main', message: 'cannot open ~\\Faber\\x', location: '~/repo/src/a.ts:3:9' });
+  assert.deepEqual(line, { at: 7, kind: 'panic', version: 'v', commit: 'c', thread: 'main', message: 'cannot open ', location: '~/repo/src/a.ts:3:9' });
   assert.equal(Array.from(crashLine({ ...crash, message: '😀'.repeat(900) }).message).length, 200, 'cut by characters, never in the middle of one');
-  assert.equal(crashLine({ ...crash, message: `Unexpected token 'a', "a secret prompt" is not valid JSON` }).message, "Unexpected token 'a', ");
+  assert.equal(crashLine({ ...crash, message: `Unexpected token 'a', "a secret prompt" is not valid JSON` }).message, 'Unexpected token ');
+});
+
+test('a message ends before a quote of any kind and before a path, so no file of the person is named', () => {
+  const said = (message: string): string => crashLine({ ...crash, message, home: HOME }).message;
+  for (const [message, want] of [
+    ["Cannot find module 'F:\\Client\\x'", 'Cannot find module '],
+    ['no plan in \u201Cthe client\u201D', 'no plan in '],
+    ['cannot open F:\\My Client\\the plan.txt now', 'cannot open '],
+    ['cannot open \\\\server\\share\\plan.txt', 'cannot open '],
+    ['cannot open /srv/My Client/plan.txt', 'cannot open '],
+    ['cannot open Client/plan.txt', 'cannot open '],
+    ['cannot import file:///F:/Client/a.ts', 'cannot import '],
+    [`cannot open ${HOME}\\x`, 'cannot open '],
+    ['x.map is not a function', 'x.map is not a function'],
+  ] as const) assert.equal(said(message), want, message);
+  assert.equal(said(`${'a '.repeat(97)}Client${'t'.repeat(20)}/plan.txt`), 'a '.repeat(97), 'the slash comes after the cut');
+  assert.equal(said('b'.repeat(1_000_000)).length, 200);
 });
 
 test('the home folder is found in any case, slash and long form, and a bare root is left alone', () => {

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -31,6 +33,35 @@ test('the hash of what Faber would write is the revision of the folder it wrote'
   const at = join(rootOf(project), 'learned-tests', 'SKILL.md');
   writeFileSync(at, readFileSync(at, 'utf8').replaceAll('\n', '\r\n'));
   assert.equal((await list(project, {})).skills[0]?.revision, hash, 'with Windows line ends it is the same text');
+});
+
+test('a link put in the way after the check of a skill to remove leads nowhere', { skip: process.platform !== 'win32' }, async (t) => {
+  const [project, outside] = [temporaryFolder('skills'), temporaryFolder('outside')];
+  const own = skillAt(project, 'Documents');
+  const theirs = join(outside, 'Documents', 'work.txt');
+  file(theirs, 'words');
+  // The last thing the check asks is where the skill really is. A program at work in the project moves right after it.
+  const real = fsp.realpath;
+  let exchanged = false;
+  t.after(() => {
+    fsp.realpath = real;
+    syncBuiltinESMExports();
+  });
+  fsp.realpath = (async (path: string) => {
+    const found = await real(path);
+    if (!exchanged && found.endsWith('Documents')) {
+      renameSync(rootOf(project), join(project, 'aside'));
+      symlinkSync(outside, rootOf(project), 'junction');
+      exchanged = true;
+    }
+    return found;
+  }) as typeof real;
+  syncBuiltinESMExports();
+  assert.ok(existsSync(own));
+  await assert.rejects(remove(project, 'Documents'), { key: 'error.skills.write' });
+  assert.ok(exchanged);
+  assert.equal(readFileSync(theirs, 'utf8'), 'words');
+  assert.ok(existsSync(join(project, 'aside', 'Documents', 'SKILL.md')));
 });
 
 test('one count measures the guides of Faber and the skills of a project', () => {

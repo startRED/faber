@@ -22,6 +22,7 @@ import { narrowDelegatedSkills, sessionIdentity, type StartedWith } from './kits
 import type { ProjectSettings } from './project_settings.ts';
 import { projectOf } from './project_settings.ts';
 import type { ProjectSkills } from './project_skills.ts';
+import type { WithTakenBack } from './sessions.ts';
 import { takesPlugins } from './tools/plugins.ts';
 
 const STATUS_WITHIN = 5_000;
@@ -324,6 +325,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
           const others = (project.disabledMcpServers ?? []).filter((one) => one !== name);
           return { ...project, disabledMcpServers: enabled ? others : [...others, name].sort(byteOrder) };
         });
+        if (!enabled) (s.sessions as Partial<WithTakenBack>).serverGone?.(name, projectId);
       },
     },
   };
