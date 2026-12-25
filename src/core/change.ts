@@ -3,7 +3,7 @@
 import { at } from './at.ts';
 import type { Change, ChangedLine } from '../shared/model.ts';
 import { field, isRecord } from '../lib/json.ts';
-import { byCodePoint } from './text.ts';
+import { byCodePoint } from '../lib/text.ts';
 
 export type { Change, ChangedLine };
 

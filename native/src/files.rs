@@ -311,6 +311,17 @@ impl RawStep {
     }
 }
 
+/// Waits for the journal. A thread of JavaScript that ends may leave the question in its queue for good.
+fn approved(answered: &mpsc::Receiver<bool>, gone: impl Fn() -> bool) -> bool {
+    loop {
+        match answered.recv_timeout(Duration::from_millis(200)) {
+            Ok(go) => return go,
+            Err(mpsc::RecvTimeoutError::Timeout) if !gone() => {}
+            Err(_) => return false,
+        }
+    }
+}
+
 #[napi]
 pub struct RawRoot {
     root: Slot<Root>,
@@ -421,7 +432,7 @@ impl RawRoot {
                 let result = root.mutate_staged(&path, expected, desired, &temporary, |stage, file| {
                     let (answer, answered) = mpsc::channel();
                     let step = RawStep { stage, file: Mutex::new(Some(file.try_clone()?)), answer };
-                    if journal.call(step, NonBlocking) == Status::Ok && answered.recv() == Ok(true) {
+                    if journal.call(step, NonBlocking) == Status::Ok && approved(&answered, || journal.aborted()) {
                         Ok(())
                     } else {
                         Err(io::Error::other("the swap was not journaled"))

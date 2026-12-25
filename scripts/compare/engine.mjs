@@ -106,7 +106,7 @@ export class Engine {
   }
 
   /** Waits until `done()` holds, looked at with every line heard. */
-  when(done, what, timeout = 20_000) {
+  when(done, what, timeout = 60_000) {
     return new Promise((resolve, reject) => {
       const look = () => {
         const found = done();

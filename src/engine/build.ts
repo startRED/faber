@@ -1,7 +1,8 @@
 // Puts the engine together: every module once, each given the same `Services`. Only this file knows them all.
 import type { AllHandlers } from '../contract/handlers.ts';
 import type { CallAnswerer, ModuleFactory, PortName, Services } from '../contract/ports.ts';
-import type { CallType } from '../contract/driver.ts';
+import type { CallEvent, CallType } from '../contract/driver.ts';
+import { Fail } from '../shared/failure.ts';
 import { notPorted } from './not_ported.ts';
 import { conversations } from './conversations.ts';
 import { turns } from './turns.ts';
@@ -36,8 +37,8 @@ type Ports = { readonly [N in PortName]: ModuleFactory<N> };
 const PORTS: Ports = { conversations, turns, sessions, approvals, waits, routing, helpers, siblings, plans, checks, changes, projects, copies, goals, pulls, tools, browser, local };
 const LEAVES = { app, apps, commits, dictation, library, memory, shell, storage, terminals, testing };
 
-/** What the host gives the engine: `Services` without the engine's own modules. */
-export type World = Omit<Services, PortName>;
+/** What the host gives the engine: `Services` without the engine's own modules and the door to their tools. */
+export type World = Omit<Services, PortName | 'answer'>;
 export interface Engine {
   readonly services: Services;
   readonly handlers: AllHandlers;
@@ -60,12 +61,34 @@ const merged = <T extends object>(what: string, parts: readonly (T | undefined)[
   return all as T;
 };
 
+/** The tools with a name of their own come first; a type may have one module for all the rest. */
+const answererOf = ({ calls, tools }: Pick<Engine, 'calls' | 'tools'>, { type, tool }: CallEvent): CallAnswerer | undefined =>
+  // The agent wrote the name: only what a module put there counts.
+  (type === 'toolboxCall' || type === 'progressCall') && tool !== undefined && Object.hasOwn(tools, tool) ? tools[tool] : calls[type];
+const answering = (found: () => Pick<Engine, 'calls' | 'tools'>, log: (line: string) => void): CallAnswerer => async (turn, call, answer) => {
+  let answered = false;
+  const once: typeof answer = (...said) => {
+    if (answered) return;
+    answered = true;
+    answer(...said);
+  };
+  const answerer = answererOf(found(), call);
+  if (!answerer) return once(false, 'This tool is not available in this version of Faber.');
+  try {
+    await answerer(turn, call, once);
+  } catch (e) {
+    if (!(e instanceof Fail)) log(`the call ${call.type} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
+    once(false, e instanceof Fail ? e.key : 'This tool failed inside Faber.');
+  }
+};
+
 type Part = { handlers?: AllHandlers; calls?: Engine['calls']; tools?: Engine['tools']; start?(): Promise<void>; stop?(): Promise<void> };
-/** The whole engine. */
-export const buildEngine = (world: World): Engine => buildModules(world, PORTS, Object.values(LEAVES));
+/** The whole engine. `replaced`: other modules in the place of its own, for a test of the whole. */
+export const buildEngine = (world: World, replaced: Partial<Ports> = {}): Engine => buildModules(world, { ...PORTS, ...replaced }, Object.values(LEAVES));
 /** Only these modules, for a test: a port that is not given says so (`error.host.notPorted`) when something is asked of it. */
 export const buildModules = (world: Partial<World>, ports: Partial<Ports>, leaves: readonly ((services: Services) => object)[] = []): Engine => {
-  const services = { ...world } as Record<string, unknown>;
+  let found: Pick<Engine, 'calls' | 'tools'> = { calls: {}, tools: {} };
+  const services: Record<string, unknown> = { ...world, answer: answering(() => found, (line) => world.log?.(line)) };
   const built: Part[] = [];
   for (const name of Object.keys(PORTS) as PortName[]) {
     const make = (ports[name] ?? (() => ({ port: notPorted(name) }))) as (services: Services) => Part & { port: unknown };
@@ -74,11 +97,11 @@ export const buildModules = (world: Partial<World>, ports: Partial<Ports>, leave
     built.push(module);
   }
   for (const make of leaves) built.push(make(services as unknown as Services) as Part);
+  found = { calls: merged('call', built.map((b) => b.calls)), tools: merged('tool', built.map((b) => b.tools)) };
   return {
     services: services as unknown as Services,
     handlers: merged('command', built.map((b) => b.handlers)),
-    calls: merged('call', built.map((b) => b.calls)),
-    tools: merged('tool', built.map((b) => b.tools)),
+    ...found,
     start: async () => {
       for (const module of built) await module.start?.();
     },

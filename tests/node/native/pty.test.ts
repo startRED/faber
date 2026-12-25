@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { copyFileSync, existsSync, fstatSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import type { PtyOptions } from '../../../src/native/types.ts';
 import { openPty } from '../../../src/native/index.ts';
-import { alive, atEnd, eventually, folder, terminal, until } from './helpers.ts';
+import {
+  alive, all, answerCursor, atEnd, batchFolder, cmd, eventually, folder, node, ownChildren, pause, terminal, until, windows, withBrokenSocket,
+} from './helpers.ts';
 
 const script = `
   console.log('size ' + process.stdout.columns + 'x' + process.stdout.rows + ' ' + process.env.FABER_NATIVE_PTY);
@@ -62,4 +66,59 @@ test('a zero byte or an odd name cannot slip another variable or argument into a
   for (const more of odd) {
     await assert.rejects(openPty({ ...base, ...more }), { code: 'InvalidInput' }, JSON.stringify(more));
   }
+});
+
+test('of two spellings of one variable the last one counts in a terminal too', { skip: !windows }, async (t) => {
+  for (let i = 0; i < 8; i++) {
+    const pty = await openPty({ file: cmd, args: ['/d', '/c', 'set', 'FABER_CASE'], cwd: folder(t), cols: 80, rows: 24, env: { Faber_Case: 'first', FABER_CASE: 'last' } });
+    answerCursor(pty);
+    atEnd(t, () => { pty.close(); });
+    await until(pty.output, /=(first|last)/).then((text) => { assert.match(text, /=last/); });
+  }
+});
+
+test('a terminal whose streams cannot be made is ended, not left running', { skip: !windows }, async (t) => {
+  const before = await ownChildren();
+  const given = await withBrokenSocket(2, async () => {
+    await assert.rejects(openPty({ file: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'], cwd: folder(t), cols: 80, rows: 24 }), /no socket/);
+  });
+  await pause(200);
+  const running = (await ownChildren()).filter((pid) => !before.includes(pid));
+  atEnd(t, () => { for (const pid of running) process.kill(pid); });
+  assert.deepEqual(running, []);
+  assert.throws(() => fstatSync(given[1] ?? -1), { code: 'EBADF' });
+});
+
+test('a terminal does not open somewhere else when its folder is gone', async (t) => {
+  const dir = folder(t);
+  for (const cwd of [path.join(dir, 'gone'), `${dir}\0x`, process.execPath]) {
+    await assert.rejects(openPty({ file: process.execPath, args: ['-e', '1'], cwd, cols: 80, rows: 24 }), { code: 'NotADirectory' }, JSON.stringify(cwd));
+  }
+});
+
+test('no way of naming a batch file runs one in a terminal, and an odd PATHEXT harms nothing', { skip: !windows }, async (t) => {
+  const { dir, refused } = batchFolder(t);
+  for (const [file, code] of Object.entries(refused)) {
+    for (const PATHEXT of ['.EXE;.CMD', '.EXE;']) {
+      await assert.rejects(openPty({ file, cwd: dir, cols: 80, rows: 24, env: { PATHEXT } }), { code }, JSON.stringify(file));
+    }
+  }
+  await pause(100);
+  assert.equal(existsSync(path.join(dir, 'ran')), false);
+});
+
+test('a conpty.dll in the current folder is not loaded', { skip: !windows }, async (t) => {
+  const dir = folder(t);
+  // Any library with the names a terminal needs would be taken for the real one.
+  copyFileSync(path.join(process.env.SystemRoot ?? '', 'System32', 'kernel32.dll'), path.join(dir, 'conpty.dll'));
+  const child = await node(t, `
+    import(${JSON.stringify(new URL('../../../src/native/index.ts', import.meta.url).href)}).then(async ({ openPty }) => {
+      const pty = await openPty({ file: process.execPath, args: ['-e', '1'], cwd: process.cwd(), cols: 80, rows: 24 });
+      console.log(JSON.stringify(process.report.getReport().sharedObjects));
+      pty.close();
+      process.exit(0);
+    });`, { cwd: dir });
+  const loaded = JSON.parse((await all(child.stdout)).toString()) as string[];
+  assert.ok(loaded.some((file) => /kernel32\.dll$/i.test(file)));
+  assert.deepEqual(loaded.filter((file) => /conpty\.dll$/i.test(file)), []);
 });

@@ -112,3 +112,5 @@ export function mergeTotals(to: UsagePartTotals, other: UsagePartTotals): void {
   settleLateCost(to, other.apiValueUsd);
   to.unmetered += other.unmetered;
 }
+/** The part a saved key names; nothing for one a newer Faber wrote. */
+export const usagePartFromKey = (key: string): UsagePart | null => USAGE_PARTS.find((part) => part === key) ?? null;

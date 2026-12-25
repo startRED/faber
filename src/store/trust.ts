@@ -16,6 +16,9 @@ import type { KeptDecision } from '../shared/kept.ts';
 import type { AdoptedKind, LearningKind, Lesson, RulesRecord } from '../shared/store.ts';
 import { fault } from './fault.ts';
 import { type ByProject, byProject, readKept, writeKept } from './kept.ts';
+import { trim as trimLessons } from './lessons.ts';
+import { type AdoptedTasks, readAdoptedSource, readAdoptedTasks } from './project_memory/adopted.ts';
+import { type Facts, refreshCached } from './project_rules.ts';
 
 /** One project's skills that may load: folder name, then the hashes it may load with. */
 export type SkillRecords = Record<string, string[]>;
@@ -23,17 +26,7 @@ export type LearningRecords = Partial<Record<LearningKind, string[]>>;
 /** How many versions of one skill stay approved: the current one and the ones older copies of the project still hold. */
 export const SKILL_HASHES = 16;
 
-export interface ProjectReaders<Facts, Tasks> {
-  /** Reads a project's rule files again, those that changed (`project_rules.rs`, `refresh_cached`). Throws `Fail`. */
-  refreshRules(folder: string, before: RulesRecord | undefined): Promise<{ record: RulesRecord; facts: Facts }>;
-  /** A file of the project under the bounds of an approved source (`project_memory.rs`). Throws `Fail`. */
-  readAdoptedSource(root: string, target: string): Promise<string>;
-  readAdoptedTasks(root: string, target: string): Promise<Tasks>;
-  /** Cuts a project's lessons to what is kept (`lessons.rs`, `trim`). */
-  trimLessons(lessons: readonly Lesson[]): Lesson[];
-}
-
-export interface Trust<Facts, Tasks> {
+export interface Trust {
   readonly lessons: ByProject<readonly Lesson[]>;
   /** The decisions the person kept, by identity and content, or by the older hash of their words alone. */
   readonly decisions: ByProject<readonly KeptDecision[]>;
@@ -60,12 +53,12 @@ export interface Trust<Facts, Tasks> {
   approveAdoptedTasks(project: string, root: string, target: string): Promise<void>;
   /** The approved place is opened again each time: no text of the repository and no other project can lead elsewhere. */
   readAdoptedFile(project: string, root: string, kind: AdoptedKind): Promise<string | undefined>;
-  readAdoptedTasks(project: string, root: string): Promise<Tasks | undefined>;
+  readAdoptedTasks(project: string, root: string): Promise<AdoptedTasks | undefined>;
 }
 
 const refused = (): Fail => new Fail('error.memory.refused');
 
-export const trustFiles = <Facts, Tasks>(dataDir: string, disk: Disk, locks: KeyedMutex, readers: ProjectReaders<Facts, Tasks>): Trust<Facts, Tasks> => {
+export const trustFiles = (dataDir: string, disk: Disk, locks: KeyedMutex): Trust => {
   const records = <T>(name: string, codec: Codec<T>, none: () => T, empty?: (value: T) => boolean): ByProject<T> =>
     byProject<T>({ disk, locks, path: join(dataDir, name), codec: map(codec) as Codec<Record<string, T>>, none, ...(empty ? { empty } : {}) });
   const decisions = records<readonly KeptDecision[]>('decisions-kept.json', list(keptDecision) as Codec<readonly KeptDecision[]>, () => []);
@@ -103,7 +96,10 @@ export const trustFiles = <Facts, Tasks>(dataDir: string, disk: Disk, locks: Key
   return {
     lessons: { ...lessons, change: (project, change) => lessons.change(project, (now) => {
       const next = change(now);
-      return next === now ? now : readers.trimLessons(next);
+      if (next === now) return now;
+      const kept = [...next];
+      trimLessons(kept);
+      return kept;
     }) },
     decisions,
     async migrateKeptDecisions(project, expected, upgraded) {
@@ -146,7 +142,7 @@ export const trustFiles = <Facts, Tasks>(dataDir: string, disk: Disk, locks: Key
       locks.run(rules, async () => {
         const all = (await readKept(rules, rulesCodec).catch(() => undefined)) ?? {};
         const before = Object.hasOwn(all, project) ? all[project] : undefined;
-        const { record, facts } = await readers.refreshRules(folder, before);
+        const { record, facts } = await refreshCached(folder, before);
         if (!before || encode(rulesRecord, before) !== encode(rulesRecord, record)) await writeKept(disk, rules, rulesCodec, { ...all, [project]: record });
         return facts;
       }),
@@ -154,22 +150,22 @@ export const trustFiles = <Facts, Tasks>(dataDir: string, disk: Disk, locks: Key
     async approveAdoptedFile(project, root, kind, target) {
       if (kind === 'tasks') throw refused();
       mayApprove(project, root);
-      await readers.readAdoptedSource(root, target);
+      await readAdoptedSource(root, target);
       await place(project, root, kind, target);
     },
     async approveAdoptedTasks(project, root, target) {
       mayApprove(project, root);
-      await readers.readAdoptedTasks(root, target);
+      await readAdoptedTasks(root, target);
       await place(project, root, 'tasks', target);
     },
     async readAdoptedFile(project, root, kind) {
       if (kind === 'tasks') throw refused();
       const target = await placeOf(project, root, kind);
-      return target === undefined ? undefined : readers.readAdoptedSource(root, target);
+      return target === undefined ? undefined : readAdoptedSource(root, target);
     },
     async readAdoptedTasks(project, root) {
       const target = await placeOf(project, root, 'tasks');
-      return target === undefined ? undefined : readers.readAdoptedTasks(root, target);
+      return target === undefined ? undefined : readAdoptedTasks(root, target);
     },
   };
 };

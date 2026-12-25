@@ -3,7 +3,7 @@
 import { encode } from '../shared/codec/json.ts';
 import { ownServer } from '../shared/codec/model.ts';
 import type { OwnServer, OwnServerView } from '../shared/model.ts';
-import { byCodePoint, trim } from './text.ts';
+import { byCodePoint, trim } from '../lib/text.ts';
 
 /**
  * Their folder in Faber's data, under the records no agent's file tool may change and, unlike those, may not read either:

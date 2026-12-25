@@ -7,6 +7,8 @@ const both = ['claude', 'codex'];
 const old = (...names) => Object.fromEntries(names.map((name) => [`data/conversations/${name}.json`, OLD_DATA[`data/conversations/${name}.json`]]));
 const SHOP = { id: 'shop', name: 'Shop', path: '$world\\shop', separateCopies: false };
 const known = { files: { ...SITE, 'shop/README.md': '# Shop\n', 'data/projects.json': [PROJECT, SHOP], ...old('first', 'cut', 'work', 'child', 'failed') }, repos: ['site', 'shop'] };
+/** The same, without the conversation that goes on by itself when Faber opens and takes a recording and quota with it. */
+const calm = { ...known, files: Object.fromEntries(Object.entries(known.files).filter(([name]) => !name.endsWith('/cut.json'))) };
 const paid = both.map((vendor) => ({ cmd: 'setup_check', args: { vendor } }));
 const any = { use: { claude: { file: 'claude/chat.jsonl', any: true }, codex: { file: 'codex/chat.jsonl', any: true } } };
 const either = { either: true };
@@ -40,27 +42,27 @@ export default [
     steps: [work('terminal_status'), work('terminal_resize', { cols: 80, rows: 24 }, either), work('terminal_open', { cols: 80, rows: 24 }, { either: true, skip: 'what the shell printed so far' }), work('terminal_status'), work('terminal_write', { data: 'exit\r' }), work('terminal_resize', { cols: 100, rows: 30 }, either), work('terminal_detach'), work('terminal_close'), work('terminal_status'), work('open_terminal', {}, either)],
   },
   ...['tell', 'stop'].map((what) => ({
-    name: `helper-${what}`, clis: both, seed: known,
+    name: `helper-${what}`, slow: 2, clis: both, seed: calm,
     steps: [...paid, { use: { claude: 'claude/helper-call.jsonl', codex: { file: 'codex/helper-told.jsonl', any: true, hold: what === 'stop' } } }, { cmd: 'send', args: { req: { area: 'project', projectId: 'bakery', text: HELP, choice: { vendor: 'claude' } } }, save: { c: '' } },
       { cmd: 'open', args: { id: '$c' }, until: helped, save: { call: helped }, skip: 'read while the helper works' }, { cmd: 'child_words', args: { id: '$c', callId: '$call' }, skip: 'read while the helper works' }, { cmd: 'tell_helper', args: { id: '$c', callId: '$call', text: '' }, ...bad },
       ...(what === 'stop' ? [{ held: true }, { cmd: 'stop_helper', args: { id: '$c', callId: '$call' } }, { release: true }] : [{ cmd: 'tell_helper', args: { id: '$c', callId: '$call', text: 'Also say whether retries above 5 would be risky.' }, ...either }]),
       { idle: true }, { cmd: 'open', args: { id: '$c' } }, { cmd: 'child_transcript', args: { id: '$c', callId: '$call', page: 0 }, ...either }, { cmd: 'stop_helper', args: { id: '$c', callId: '$call' }, ...bad }, work('stop_helper', { callId: 't1' }, bad)],
   })),
   {
-    name: 'background', clis: both, seed: known,
+    name: 'background', clis: both, seed: calm,
     steps: [{ use: { claude: 'claude/background-command-own-turn.jsonl' } }, { cmd: 'send', args: { req: { area: 'project', projectId: 'bakery', text: 'Use the Bash tool with run_in_background true to run exactly: sleep 8 && echo finished. Then answer only "started" and end your turn. Do not wait for it.', choice: { vendor: 'claude' } } }, save: { c: '' } }, { held: true },
       { cmd: 'background_commands', until: (list) => list.items.length, save: { job: 'items.0.id' } }, { cmd: 'conversation_command_results', by: '$c', args: { runningOnly: true }, ...either }, { cmd: 'stop_background', args: { id: '$job' }, ...either }, { release: true }, { idle: true }, { cmd: 'background_commands' }, { cmd: 'open', args: { id: '$c' } }],
   },
   {
-    name: 'quota-out', clis: both, seed: { files: { ...known.files, ...Object.fromEntries(['wait', 'move', 'pay'].map((id) => [`data/conversations/${id}.json`, OUT(id)])) }, repos: ['site', 'shop'] },
-    steps: [...paid, any, { cmd: 'open', args: { id: 'pay' } }, { cmd: 'approve_credits', args: { id: 'pay', turnId: 'pay-a', vendor: 'codex' }, ...bad }, { cmd: 'approve_credits', args: { id: 'pay', turnId: 'pay-a', vendor: 'claude' }, ...either }, { idle: true }, { cmd: 'open', args: { id: 'pay' } },
+    name: 'quota-out', clis: both, seed: { files: { ...calm.files, 'fake/use.json': { claude: { file: 'claude/chat.jsonl', any: true, credits: true }, codex: any.use.codex }, ...Object.fromEntries(['wait', 'move', 'pay'].map((id) => [`data/conversations/${id}.json`, OUT(id)])) }, repos: ['site', 'shop'] },
+    steps: [...paid, { cmd: 'open', args: { id: 'pay' } }, { cmd: 'approve_credits', args: { id: 'pay', turnId: 'pay-a', vendor: 'codex' }, ...bad }, { cmd: 'approve_credits', args: { id: 'pay', turnId: 'pay-a', vendor: 'claude' }, ...either }, { idle: true }, { cmd: 'open', args: { id: 'pay' } },
       ...['wait', 'move'].flatMap((id) => [{ cmd: 'open', args: { id } }, { cmd: `${id}_turn`, args: { id, turnId: 'none' }, ...bad }, { cmd: `${id}_turn`, args: { id, turnId: `${id}-a` }, ...either }, { idle: true }, { cmd: 'open', args: { id } }]), { cmd: 'state' }],
   },
   {
     name: 'follow-ups', clis: both,
     seed: {
       files: {
-        ...known.files, 'site/.faber/tasks/001-say-the-price.md': LEFT, 'site/.faber/tasks/002-not-now.md': LEFT, 'site/.faber/tasks/003-changed.md': `${LEFT}More.\n`,
+        ...calm.files, 'site/.faber/tasks/001-say-the-price.md': LEFT, 'site/.faber/tasks/002-not-now.md': LEFT, 'site/.faber/tasks/003-changed.md': `${LEFT}More.\n`,
         'data/conversations/work.json': { ...OLD_DATA['data/conversations/work.json'], choice: { vendor: 'claude' }, followUps: [left('Say the price in the page', '001-say-the-price.md'), left('Not now', '002-not-now.md'), left('Changed', '003-changed.md')] },
       },
       repos: ['site', 'shop'],
@@ -70,7 +72,7 @@ export default [
   },
   {
     name: 'mcp-app', clis: both,
-    seed: { files: { ...known.files, 'data/conversations/map.json': { ...OLD_DATA['data/conversations/work.json'], id: 'map', title: 'A map', choice: { vendor: 'claude' }, messages: [{ id: 'm1', role: 'user', text: 'Show the map', at: 1700000000000 }, { id: 'm2', role: 'assistant', text: 'Here.', at: 1700000001000, status: 'done', vendor: 'claude', model: 'claude-haiku-5-5', tools: [{ id: 'c1', name: 'mcp__maps__show', input: { city: 'Lisbon' }, ok: true, app: { server: 'maps', tool: 'show', uri: 'ui://maps/view' } }] }] } }, repos: ['site', 'shop'] },
+    seed: { files: { ...calm.files, 'data/conversations/map.json': { ...OLD_DATA['data/conversations/work.json'], id: 'map', title: 'A map', choice: { vendor: 'claude' }, messages: [{ id: 'm1', role: 'user', text: 'Show the map', at: 1700000000000 }, { id: 'm2', role: 'assistant', text: 'Here.', at: 1700000001000, status: 'done', vendor: 'claude', model: 'claude-haiku-5-5', tools: [{ id: 'c1', name: 'mcp__maps__show', input: { city: 'Lisbon' }, ok: true, app: { server: 'maps', tool: 'show', uri: 'ui://maps/view' } }] }] } }, repos: ['site', 'shop'] },
     steps: [...paid, any, ...['mcp_app', 'mcp_app_check'].map((cmd) => ({ cmd, args: { id: 'map', callId: 'c1' }, ...bad })), { cmd: 'set_access', args: { id: 'map', level: 'dontAsk' } },
       { cmd: 'send', args: { req: { conversationId: 'map', area: 'project', projectId: 'bakery', text: SKY, choice: { vendor: 'claude' } } } }, { idle: true }, { cmd: 'mcp_app', args: { id: 'map', callId: 'c1' }, ...either }, { cmd: 'mcp_app_check', args: { id: 'map', callId: 'c1' }, ...either },
       ...[['show', false], ['add', false], ['add', true], ['inner', true], ['none', true]].map(([name, approved]) => ({ cmd: 'mcp_app_call', args: { id: 'map', callId: 'c1', name, arguments: { a: 1 }, approved }, ...either })), { cmd: 'open', args: { id: 'map' } },

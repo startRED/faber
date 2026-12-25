@@ -5,10 +5,10 @@
 //
 // Nothing runs while the mode is off, and nothing is kept: the layer lives in the page only while the screen waits on it,
 // and goes by itself a few seconds after the screen stops asking.
+import { mask } from '../../core/browser/mask.ts';
 import { takeChars } from '../../lib/text.ts';
 import type { SitePick } from '../../shared/screen.ts';
 import { isObject, listAt, numberAt, textAt } from './fields.ts';
-import { mask } from './pending.ts';
 import { actFunction } from './rules.ts';
 
 /** How long one wait for the person's pick lasts in the page: well under the pane's own deadline for a call. */

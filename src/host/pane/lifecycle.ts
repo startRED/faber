@@ -1,12 +1,12 @@
 // Making, loading, keeping and closing the pane's view, and what the view tells back.
 import { join } from 'node:path';
 import type { PaneNews, PaneProfile } from '../../contract/pane.ts';
+import { checkBlockedUrl } from '../../core/browser.ts';
 import { Fail } from '../../shared/failure.ts';
 import { startExtensions } from './developer.ts';
 import { PROFILE_DIR } from './extensions.ts';
 import { listAt, numberAt, textAt } from './fields.ts';
 import { ERROR_DOMAINS, errorLine } from './page_errors.ts';
-import { checkBlockedUrl } from './pending.ts';
 import { showSize } from './person.ts';
 import { allowedUrl, CALL, checked, KEEP_EVERY, keepsNow, LOOK_CALL, MAX_SEEN, MAX_SEEN_LINE, MOVED, wentTo } from './rules.ts';
 import { setCookies } from './signins.ts';

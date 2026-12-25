@@ -1,7 +1,7 @@
 // Engine-enforced project guardrails (R615): durable whole-project pause, real concurrency caps, propose-before-start
 // gates, and human-review queue limits. Pure logic: no disk, no clock, no processes.
 import type { ProjectLimits } from '../shared/model.ts';
-import { lines, trim } from './text.ts';
+import { lines, trim } from '../lib/text.ts';
 
 /** Maximum configurable concurrent workers per project. */
 export const MAX_CONCURRENT_CEILING = 16;

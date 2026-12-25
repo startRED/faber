@@ -62,6 +62,8 @@ pub use locale::user_language;
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
+mod dll_search;
+#[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
 mod plain_pipe;
@@ -69,6 +71,8 @@ mod plain_pipe;
 mod user_file;
 #[cfg(windows)]
 pub use desktop::Desktop;
+#[cfg(windows)]
+pub use dll_search::ignore_current_folder_libraries;
 pub use files::{create_cloned, open_catalog_file, open_plain_file, open_regular, rename_new, single_name, unlinked};
 #[cfg(windows)]
 pub use pipe::{PipeClient, pipe_peer_is_user, user_pipe};
