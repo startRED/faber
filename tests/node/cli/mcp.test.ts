@@ -15,7 +15,7 @@ test('the tools are the whole table', () => {
 });
 
 test('a call keeps the identity of who started the server, and its refusal says all of it', windows, async () => {
-  const served = await serve({ conversation: ({ id }, { kind, conversation }) => ({ id, caller: { kind, conversation } }), answer_ask: refuse('error.reach.ask', 'field', { request: 'abcd1234' }) });
+  const served = await serve({ conversation: ({ id }, who) => ({ id, caller: who.kind === 'agent' ? { kind: who.kind, conversation: who.conversation } : who }), answer_ask: refuse('error.reach.ask', 'field', { request: 'abcd1234' }) });
   const token = served.secret.token('c1');
   const mcp = (stdin: string, env: Record<string, string>) => faber(served.data, ['mcp'], { stdin, env });
   try {
