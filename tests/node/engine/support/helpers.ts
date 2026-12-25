@@ -3,7 +3,9 @@
 import type { TestContext } from 'node:test';
 import { type Driver, type EngineEvent, type SessionCommand, sessionFrom, type SessionOpen } from '../../../../src/contract/driver.ts';
 import { helpers } from '../../../../src/engine/helpers.ts';
+import { routing } from '../../../../src/engine/routing.ts';
 import type { Conversation, ToolUse, Vendor } from '../../../../src/shared/model.ts';
+import { newLedger } from '../../../../src/store/ledger.ts';
 import { temporaryFolder } from '../../temp.ts';
 import { type Desk, type DeskOptions, openDesk, settled, until } from './desk.ts';
 
@@ -150,3 +152,9 @@ export const crewDesk = async (t: TestContext, { on = 'codex', ...options }: Cre
 };
 export type CrewDesk = Awaited<ReturnType<typeof crewDesk>>;
 export type { Desk };
+/** The real routing in the place of the stand-in, over an account book in memory, for what an account says of its credits. */
+export const realRouting: NonNullable<DeskOptions['replaced']>['routing'] = (s) => {
+  const kept = <T>(now: T) => ({ now: () => now, change: async (make: (now: T) => T) => (now = make(now)) });
+  Object.assign(s.store, { ledger: kept(newLedger()), learned: kept({ kinds: {} }) });
+  return routing(s) as never;
+};

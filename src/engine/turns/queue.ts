@@ -17,7 +17,8 @@ export const needsSend = (q: QueuedTurn): boolean => typeof q.wake?.waitRestart 
 export const nextQueued = (c: Read): number => {
   const last = c.messages.at(-1);
   const queued = c.queued ?? [];
-  if (last?.status === 'done') return queued.findIndex((q) => !q.held && !needsSend(q));
+  // None at all: the first message of the conversation was not kept, and this one came right behind it.
+  if (!last || last.status === 'done') return queued.findIndex((q) => !q.held && !needsSend(q));
   if (last?.status === 'error' && !c.keepGoing) return queued.findIndex((q) => q.wake !== undefined && !needsSend(q));
   return -1;
 };

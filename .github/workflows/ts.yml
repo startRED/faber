@@ -53,7 +53,7 @@ jobs:
           cache: npm
       - run: npm ci
       # The hosted machine's own folder comes as a short 8.3 name, which paths read back from Windows never are.
-      - run: node --test --test-shard=${{ matrix.part }}/3 "tests/node/**/*.test.ts"
+      - run: node --test --test-timeout=180000 --test-shard=${{ matrix.part }}/3 "tests/node/**/*.test.ts"
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
