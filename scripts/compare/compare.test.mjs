@@ -22,6 +22,16 @@ test('ids and times of a run are forgiven, which id is which is not', () => {
   assert.ok(!same({ at: now }, { at: null }));
 });
 
+test("Faber's own program is one, whether it is Rust's file or Node on its script, and another script is another", () => {
+  const server = (command, ...args) => ({ name: 'faber', command, args });
+  const flag = '--faber-conversation-mcp';
+  const script = path.join(ROOT, 'src/cli/main.ts');
+  const rust = seen(1, { ...server('x', flag, '5000'), command: '<engine>' });
+  assert.deepEqual(seen(2, server(process.execPath, script, flag, '6000')), rust);
+  assert.notDeepEqual(seen(2, server(process.execPath, path.join(ROOT, 'other.ts'), flag, '6000')), rust);
+  assert.notDeepEqual(seen(2, server(process.execPath, script, 'status')), rust);
+});
+
 test('the folder of a run is forgiven however it is written, another folder is not', () => {
   const inside = (run, more) => `${world(run)}${more}`;
   assert.ok(same({ path: inside(1, '\\site') }, { path: inside(2, '\\site') }));

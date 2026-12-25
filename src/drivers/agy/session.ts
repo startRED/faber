@@ -63,7 +63,7 @@ export interface AgyOptions {
 }
 
 const STOPPED = 'error.driverStopped';
-const NO_TOOLS: Tools = {
+export const NO_TOOLS: Tools = {
   helper: false,
   team: false,
   browse: false,

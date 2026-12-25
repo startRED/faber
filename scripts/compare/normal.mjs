@@ -96,6 +96,8 @@ export class Normal {
     if (!(name in LISTS)) return this.text(raw);
     const [list, by] = LISTS[name];
     const held = this.value(JSON.parse(raw));
+    // Which program wrote it last: a case that ends in the other engine names the other one.
+    if ('build' in held) held.build = '<build>';
     held[list].sort((a, b) => a[by].localeCompare(b[by], 'en', { numeric: true }));
     return JSON.stringify(held);
   }
@@ -151,7 +153,10 @@ export class Normal {
     if (Array.isArray(value)) return value.map((item) => this.value(item));
     // The loopback server an Antigravity session gets: its port and its secret, as a list of arguments and variables.
     if (value?.name === 'FABER_AGY_MCP_SECRET') return { name: value.name, value: '<random>' };
-    if (value?.args?.[0] === '--faber-conversation-mcp' && value.args[1] !== '<port>') return this.value({ ...value, args: [value.args[0], '<port>', ...value.args.slice(2)] });
+    // Faber's own program is one file in Rust; from the sources it is Node on the command line's script.
+    const flag = Array.isArray(value?.args) ? value.args.indexOf('--faber-conversation-mcp') : -1;
+    const ours = flag === 0 || (flag === 1 && /[\\/]src[\\/]cli[\\/]main\.ts$/.test(value.args[0]));
+    if (ours && value.args[flag + 1] !== '<port>') return this.value({ ...value, command: '<engine>', args: [value.args[flag], '<port>', ...value.args.slice(flag + 2)] });
     if (value && typeof value === 'object') {
       const marks = [value.grantsEpoch, value.permissionsRevision, value.modeRevision, ...(value.epoch ? [value.epoch, value.revision] : [])];
       for (const mark of marks) if (/^[0-9a-f]{64}$/.test(mark ?? '')) this.digests.add(mark);
