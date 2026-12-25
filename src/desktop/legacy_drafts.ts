@@ -12,12 +12,15 @@ import { type Dirent } from 'node:fs';
 import { copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
+import { removeFolder } from '../store/removal.ts';
 
 /** Where 2.0's shell (Tauri) keeps the window's profile unless another was chosen: named after the bundle. */
 export const BUNDLE = 'io.github.startred.faber';
 /** Left in the new profile's folder by a move: `Seen`. */
 export const MARKER = 'moved-from-2';
 const READER = 'faber-draft-reader-';
+/** The whole name `mkdtemp` gives one: the temporary folder is everybody's. */
+const OURS = /^faber-draft-reader-[A-Za-z0-9]{6}$/;
 const PREFIX = 'faber.';
 /** The fields of `ui/unsent.ts`: the text, the mark of its attachments, and how far 2.0's own import of a 1.0 draft came. */
 const [KEPT, ATTACHED, IMPORTED] = ['faber.unsent.', 'faber.unsent-attachments.', 'faber.legacy-drafts-imported.'];
@@ -387,7 +390,7 @@ export async function draftsFrom1(move: Move, completed: readonly string[]): Pro
 /** Removes the copies earlier starts left: a browser holds its folder open until the program ends. */
 export async function sweep(temp: string): Promise<void> {
   for (const name of await readdir(temp).catch(() => [] as string[])) {
-    if (name.startsWith(READER)) await rm(path.join(temp, name), { recursive: true, force: true }).catch(() => {});
+    if (OURS.test(name)) await removeFolder(path.join(temp, name), 0).catch(() => {});
   }
 }
 
