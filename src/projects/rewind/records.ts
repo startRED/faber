@@ -88,8 +88,11 @@ export const coverageOf = (snapshot: Snapshot): RewindCoverage => ({
 });
 /** What the snapshot says of a path: its version, null when nothing was there, `undefined` when it cannot say. */
 export const known = (snapshot: Snapshot, path: string): Image | null | undefined => {
+  // What was read counts: an older record can name a folder among what it leaves out and hold the files in it.
+  const saved = snapshot.files.get(path);
+  if (saved) return saved;
   if (snapshot.skipped.has(path) || excludes(snapshot.excluded, path)) return undefined;
-  return snapshot.files.get(path) ?? (snapshot.complete || snapshot.absent.has(path) ? null : undefined);
+  return snapshot.complete || snapshot.absent.has(path) ? null : undefined;
 };
 /** The path itself or a folder above it. */
 export const excludes = (excluded: ReadonlySet<string>, path: string): boolean => {

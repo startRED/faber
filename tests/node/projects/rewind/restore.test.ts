@@ -430,6 +430,28 @@ test('a change of case that git lists under both names is one file, which going 
   }
 });
 
+test('a folder in the place of a tracked file has a history of its own', async () => {
+  const s = await Desk.start();
+  for (const name of ['config/a.json', 'config/b.json']) s.write(name, 'of the person');
+  s.git.names = ['config', 'config/a.json', 'config/b.json'];
+  await s.capture('m1', 1);
+  s.write('config/a.json', 'of the AI');
+  rmSync(s.path('config/b.json'));
+  s.git.names = ['config', 'config/a.json'];
+  await s.seal(2);
+  const files = async () => (await s.history.previewRestore(s.request('m1', 'files'))).files.map(({ path, action, conflict }) => [path, action, conflict]);
+  assert.deepEqual(await files(), [['config/a.json', 'replace', false], ['config/b.json', 'recreate', false]]);
+  // A point of before says that nobody looks under `config`, and holds the files all the same.
+  const path = join(s.store, 'points', `${s.history.list(CONVERSATION)[0]?.id}.json`);
+  const older = json(path);
+  for (const side of [older.before, older.after]) Object.assign(side, { absent: side.absent.filter((name: string) => name !== 'config'), excluded: ['config'] });
+  writeFileSync(path, JSON.stringify(older));
+  await s.reopen(3);
+  assert.deepEqual(await files(), [['config/a.json', 'replace', false], ['config/b.json', 'recreate', true]], 'whether the turn deleted it is not known');
+  const { restored } = await s.restore('m1', 'files', 4, ['config/b.json']);
+  assert.deepEqual([restored, s.read('config/a.json'), s.read('config/b.json')], [['config/a.json', 'config/b.json'], 'of the person', 'of the person']);
+});
+
 test('a folder whose case is not the one git recorded goes back whole, and nothing private stays beside its files', { skip: process.platform !== 'win32' }, async () => {
   const s = await Desk.start();
   for (const name of ['docs/deep/x.txt', 'docs/gone.txt']) s.write(name, 'before');
