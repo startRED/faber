@@ -3,6 +3,7 @@
 import { isUtf8 } from 'node:buffer';
 import { unlink } from 'node:fs/promises';
 import type { Finished, Git } from '../contract/ports.ts';
+import { withoutLineEnd } from '../lib/text.ts';
 import { spawn as nativeSpawn, type EnvChanges, type NativeChild, type SpawnOptions } from '../native/index.ts';
 import {
   CONFIG_QUERY, FIXED_ARGS, GitError, NULL_DEVICE, PERSON_ARGS, configOverrides, invocation, past, personInvocation, repositoryOptions, successful,
@@ -194,7 +195,7 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
       const call = maintenanceCall(root);
       const args = [...(await overrides(call, soon())), ...call.args];
       const where = await window(root, [...FIXED_ARGS, 'rev-parse', '--path-format=absolute', '--git-path', 'objects/maintenance.lock'], 0, QUERY_LIMIT, soon());
-      const lock = where.code === 0 ? where.stdout.toString().replace(/[\r\n]+$/, '') : '';
+      const lock = where.code === 0 ? withoutLineEnd(where.stdout.toString()) : '';
       const theirs = lock === '' || exists(lock);
       const ending = await run(spawn, {
         options: { file: program(), args, cwd: root, env: own, memoryCap: MAINTENANCE_MEMORY }, deadline: performance.now() + housekeeping,

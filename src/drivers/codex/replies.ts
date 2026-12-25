@@ -68,7 +68,7 @@ const typed = (field: Field, words: string): unknown => {
   if (choice) return choice.value;
   if (field.choices.length > 0) return undefined;
   if (field.kind === 'string') return words;
-  const whole = field.kind === 'integer' ? /^[+-]?\d+$/ : /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+  const whole = field.kind === 'integer' ? /^[+-]?\d+$/ : /^[+-]?(\d+(?:\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
   const value = whole.test(words) ? Number(words) : Number.NaN;
   const fits = field.kind === 'integer' ? Number.isSafeInteger(value) : Number.isFinite(value);
   return fits ? value : undefined;

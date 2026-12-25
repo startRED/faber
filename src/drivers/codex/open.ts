@@ -3,7 +3,7 @@
 import type { Launcher } from '../../contract/ports.ts';
 import * as browser from '../../core/browser.ts';
 import * as map from '../../core/map.ts';
-import { markedEnv } from '../../core/proc.ts';
+import { cliBinary, markedEnv } from '../../core/proc.ts';
 import * as review from '../../core/review.ts';
 import { defaultModel, EFFORT } from '../../core/router.ts';
 import type { ProcessApi } from '../../native/types.ts';
@@ -34,8 +34,6 @@ export interface CodexParts {
   readonly codexFolders: LaunchRules['codexFolders'];
   /** contract-request: the tools whose modules are not on ts/base yet. */
   readonly tools: Pick<ToolRules, 'helper' | 'sibling' | 'verify' | 'faberTool' | 'toolbox' | 'showView'>;
-  /** Faber's own command line, once it ships. */
-  readonly faberCli?: string;
   readonly runner?: CommandRunner;
   readonly clock?: Clock;
 }
@@ -95,7 +93,7 @@ export const codexDriver = (parts: CodexParts): Driver => {
     return (await launcher.open({ cli, args, cwd: folder, env: markedEnv() })).process;
   };
   const common = { command: '', cwd, windows, spawn, rules, ...(clock && { clock }) };
-  const runner = parts.runner ?? commandRunner({ spawn: parts.spawn, sandbox: () => launcher.cli('codex'), ...(parts.faberCli !== undefined && { faber: parts.faberCli }) });
+  const runner = parts.runner ?? commandRunner({ spawn: parts.spawn, sandbox: () => launcher.cli('codex'), faber: cliBinary });
   const pool = new CodexPool({ apps: parts.apps, options: () => ({ ...common, command: launcher.cli('codex')?.command ?? '', runner }) });
   const control: ControlOptions = { ...common, timeoutMs: CONTROL_MS };
   return {

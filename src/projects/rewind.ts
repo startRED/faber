@@ -3,6 +3,7 @@
 //
 // It reads and hashes whole projects, so it belongs in a thread of its own (src/engine/rewind/). One call at a time.
 import { newId } from '../lib/ids.ts';
+import { withoutLast } from '../lib/text.ts';
 import { openRoot, type ProtectedRoot } from '../native/index.ts';
 import { utf8 } from '../store/fault.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
@@ -115,7 +116,7 @@ export class History extends Reviewer {
     const ignored = await list(true);
     const snapshot = emptySnapshot(listed.length <= LISTING_LIMIT && ignored.length <= LISTING_LIMIT);
     for (const path of namesIn(ignored, snapshot)) {
-      snapshot.excluded.add(path.replace(/\/+$/, ''));
+      snapshot.excluded.add(withoutLast(path, '/'));
       if (snapshot.excluded.size > PATH_LIMIT) {
         snapshot.complete = false;
         break;
@@ -127,7 +128,7 @@ export class History extends Reviewer {
     for (const path of namesIn(listed, snapshot)) {
       // What is no plain file is only asked about once opening it fails: the safe open refuses it by itself.
       if (policy.namesAllow(path) && !nestedRepository(reader.path, path, nested)) paths.add(path);
-      else snapshot.excluded.add(path.replace(/\/+$/, ''));
+      else snapshot.excluded.add(withoutLast(path, '/'));
       if (paths.size > PATH_LIMIT) {
         snapshot.complete = false;
         break;

@@ -9,9 +9,14 @@ export const BIGGER_WAITING = "Another question is waiting for the person's answ
 export const BIGGER_INPUT = 'Nothing was offered: give a question, the request as asked and the larger version, each in a few words.';
 const AS_ASKED = 'The person chose the request as asked. Do exactly that.';
 const LONGEST = 200;
+const BADGE = '(recommended)';
 
 /** Without a trailing "(Recommended)", which the screen would draw as a badge: neither choice is Faber's to recommend. */
-const unbadged = (text: string): string => text.replace(/(?:\s*\(recommended\))*\s*$/i, '');
+const unbadged = (text: string): string => {
+  let kept = text.trimEnd();
+  while (kept.slice(-BADGE.length).toLowerCase() === BADGE) kept = kept.slice(0, -BADGE.length).trimEnd();
+  return kept;
+};
 
 export interface BiggerCard {
   /** Faber's own mark: the screen may take the first choice for the person without trusting a word of the model. */

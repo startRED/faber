@@ -65,6 +65,7 @@ const release = (waiting: Waiting): void => {
 };
 
 export interface Served {
+  readonly number: number;
   readonly model: LocalModel;
   readonly program: string;
   readonly key: string;
@@ -96,6 +97,9 @@ export const localServer = (s: Services, parts: ServerParts) => {
   let failed: LocalStatus | undefined;
   /** The end of the one before: two models never sit in the memory together. */
   let ending: Promise<unknown> = Promise.resolve();
+  let lastNumber = 0;
+  /** Faber closes: nothing starts any more. */
+  let closed = false;
 
   const tell = (status: LocalStatus): void => s.tell({ type: 'localModel', status });
   /** Its reply ended and a helper it asked for still works: the report comes back to this very agent. */
@@ -196,8 +200,8 @@ export const localServer = (s: Services, parts: ServerParts) => {
     tell(failed);
     // As if each agent had died with it: its helpers stop, its summary ends and its waiting messages go on.
     for (const { id, sid, busy: works } of agents()) {
-      s.sessions.retire(id, works);
-      if (works) s.turns.heard(id, sid, { type: 'error', message: 'error.localModel.stopped', fatal: true });
+      if (works) s.sessions.died(id, sid, 'error.localModel.stopped');
+      else s.sessions.retire(id, false);
     }
   };
 
@@ -274,11 +278,12 @@ export const localServer = (s: Services, parts: ServerParts) => {
   };
   /** Starts the server on `model`, in place of the one that runs. */
   const start = (model: LocalModel, runner: Runner): Served => {
+    if (closed) throw new Fail('error.localModel.stopped');
     stop();
     let settle: Served['settle'] = () => {};
     const ready = new Promise<boolean>((resolve) => void (settle = resolve));
     const served: Served = {
-      model, program: runner.program, port: 0, held: false, asleep: false, loaded: false, waiting: [], claims: new Map(), started: Promise.resolve(), ready, settle,
+      number: ++lastNumber, model, program: runner.program, port: 0, held: false, asleep: false, loaded: false, waiting: [], claims: new Map(), started: Promise.resolve(), ready, settle,
       // Only in the environment of the two programs, never on a command line or in the log.
       key: randomBytes(16).toString('hex'),
       status: { id: model.id, state: 'loading' },
@@ -296,33 +301,43 @@ export const localServer = (s: Services, parts: ServerParts) => {
     forgive: () => void (failed = undefined),
     busy, claim, retireIdle, start, stop,
     over: () => ending,
+    /** Ends it for good, with Faber. */
+    close(): void {
+      closed = true;
+      stop();
+    },
     /**
      * The agent's session, which keeps what it is told until the model is loaded. The CLI would ask a loading server again and
      * again, up to 36 seconds apart, and give up after 6 minutes (measured 2026-12-22).
      */
-    untilLoaded(session: Session): Session {
-      if (!current || current.loaded) return session;
+    untilLoaded(session: Session, run: LocalRun): Session {
+      const served = current;
+      if (served?.number !== run.server) {
+        session.close();
+        throw new Fail('error.localModel.stopped');
+      }
+      if (served.loaded) return session;
       const waiting: Waiting = { told: [], session };
-      current.waiting.push(waiting);
-      return sessionFrom(
-        (command) => {
-          // Stopped before the model is there: the agent hears what it was asked first, so it has a turn to end.
-          if (command.kind === 'interrupt' || command.kind === 'retire') release(waiting);
-          else if (command.kind === 'close') waiting.told = null;
-          else if (waiting.told) return void waiting.told.push(command);
-          // Its own way to end takes back what the agent's tools were allowed too.
-          if (command.kind === 'retire') session.retire();
-          else if (command.kind === 'close') session.close();
-          else session.command(command);
-        },
-        undefined,
-        session.tree,
-      );
+      served.waiting.push(waiting);
+      const held = sessionFrom((command) => {
+        // Stopped before the model is there: the agent hears what it was asked first, so it has a turn to end.
+        if (command.kind === 'interrupt' || command.kind === 'retire') release(waiting);
+        else if (command.kind === 'close') waiting.told = null;
+        else if (waiting.told) return void waiting.told.push(command);
+        // Its own way to end takes back what the agent's tools were allowed too.
+        if (command.kind === 'retire') session.retire();
+        else if (command.kind === 'close') session.close();
+        else session.command(command);
+        // What comes after a stop waits again.
+        if (command.kind === 'interrupt' && !served.loaded) waiting.told = [];
+      });
+      // Its process may still be starting: the tree is read when asked for.
+      return Object.defineProperty(held, 'tree', { enumerable: true, get: () => session.tree });
     },
     /** What an agent whose requests go to the running server gets in its environment. Refused for a run whose server went:
      * started without this, it would send the conversation to the maker with the person's own sign-in. */
-    environment({ port }: LocalRun): Readonly<Record<string, string | null>> {
-      if (!current?.held || current.port !== port) throw new Fail('error.localModel.stopped');
+    environment({ server }: LocalRun): Readonly<Record<string, string | null>> {
+      if (!current?.held || current.number !== server) throw new Fail('error.localModel.stopped');
       return agentEnvironment(current.model, current.port, current.key, parts.env('NO_PROXY') || parts.env('no_proxy'), parts.names());
     },
   };
