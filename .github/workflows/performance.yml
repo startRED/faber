@@ -1,44 +1,33 @@
 name: performance
-
-# Measures how fast the public 2.0.0 and this tree feel, on one Windows that is thrown away (scripts/measure/feel.mjs). It
-# publishes nothing and reads no secret.
 on:
   push:
-    branches: ['check/ts-performance-*']
-
+    branches: ['check/ts-start-*']
 permissions:
   contents: read
-
-concurrency:
-  group: performance-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  measure:
+  speed:
+    name: Beside 2.0.0 (machine ${{ matrix.machine }})
     runs-on: windows-latest
-    timeout-minutes: 240
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [0,1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - run: npm ci
       - run: node node_modules/electron/install.js
       - run: npm ci --prefix installer
-      # A join of lanes can hold an addon older than its sources.
-      - name: The native addon, built again when it is not of these sources
-        shell: bash
+      - shell: bash
         run: node scripts/native-build.mjs --check || node scripts/native-build.mjs
-      # The maps name the source of a slow function; they are kept beside the numbers, not in the app that is measured.
-      - name: The screen, with its maps apart
-        shell: bash
-        run: |
-          npx vite build --sourcemap hidden
-          mkdir -p "$RUNNER_TEMP/measured/maps"
-          find dist -name '*.map' -exec mv {} "$RUNNER_TEMP/measured/maps/" \;
-      - run: node scripts/measure/feel.mjs --build
+      - shell: bash
+        run: bash tl/variants.sh base=bf3fb0e31 new=db9e7f437
       - name: The public 2.0.0
         shell: pwsh
         run: |
@@ -46,19 +35,23 @@ jobs:
           Invoke-WebRequest -Uri 'https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_x64-setup.exe' -OutFile $file
           if ((Get-FileHash $file -Algorithm SHA256).Hash -ne '5E80E47BDEA8E55F14F8CD7F5C8DDEA22D6A195D8970F9F406F0639FA1DC8142') { throw 'not the public 2.0.0' }
           Start-Process -Wait -FilePath $file -ArgumentList "/S /D=$env:RUNNER_TEMP\feel\two"
-          # An elevated account's WebView2 takes its debugging port from the machine's policy alone.
           reg.exe add 'HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' /v faber.exe /d '--remote-debugging-port=9333 --remote-allow-origins=*' /f
-          # Neither app meets a release to download in the middle of a run.
           Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 github.com`r`n127.0.0.1 api.github.com"
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-      - run: node scripts/measure/feel.mjs --out "$env:RUNNER_TEMP/measured" --runs 5
+      - shell: bash
+        run: |
+          rm -rf scripts/measure; cp -r tl/measure scripts/measure
+          bash tl/rounds.sh clicks 6 ${{ matrix.machine }} two base new
       - if: always()
-        run: node scripts/measure/feel.mjs --profile --out "$env:RUNNER_TEMP/measured/profile"
+        shell: bash
+        run: node tl/table.mjs "$RUNNER_TEMP/ab" two base new | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/ab/table.md"
       - if: always()
         shell: pwsh
         run: Set-Content "$env:SystemRoot\System32\drivers\etc\hosts" '127.0.0.1 localhost'
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: performance
-          path: ${{ runner.temp }}/measured
+          name: speed-${{ matrix.machine }}
+          path: |
+            ${{ runner.temp }}/ab
+            ${{ runner.temp }}/*.log
