@@ -487,6 +487,47 @@ test('a start while the notes are being saved waits for the end of it, and has t
   }
 });
 
+test('a new save at every look makes no start fail, and all of them together keep one waiting for the time of one', async () => {
+  const { at, project, has } = await guarded();
+  at.services.sessions.retire('x', true);
+  let [saves, saved] = [0, Promise.withResolvers<void>()];
+  const taking: Promise<void>[] = [];
+  Object.assign(at.services.tools, { own: async () => {}, standing: async () => {
+    if ((saves += 1) <= 8) taking.push(takenBack(at).neverTouch('p', () => saved.promise));
+    return { all: '' };
+  } });
+  const starting = at.start();
+  for (let n = 1; n <= 8; n++) {
+    for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+    assert.equal(taking.length, n);
+    project.paths = ['F:/one', `F:/${n}`];
+    const { resolve } = saved;
+    saved = Promise.withResolvers<void>();
+    resolve();
+  }
+  await starting;
+  assert.deepEqual(has(), ['F:/one', 'F:/8']);
+  await Promise.all(taking);
+
+  // Each begins just before the last one ends.
+  at.services.sessions.retire('x', true);
+  let next = Promise.withResolvers<void>();
+  const more = [takenBack(at).neverTouch('p', () => next.promise)];
+  let ready = false;
+  const late = at.start().then(() => (ready = true));
+  for (const [ms, done] of [[6_000, false], [3_999, false], [1, true]] as const) {
+    at.pass(ms);
+    const { resolve } = next;
+    next = Promise.withResolvers<void>();
+    more.push(takenBack(at).neverTouch('p', () => next.promise));
+    resolve();
+    for (let i = 0; i < 40; i++) await new Promise(setImmediate);
+    assert.equal(ready, done, String(ms));
+  }
+  next.resolve();
+  await Promise.all([late, ...more]);
+});
+
 test('a start waits for the notes of its own project only, and gives way to a Stop', async () => {
   const { at } = await guarded();
   const saved = Promise.withResolvers<void>();
