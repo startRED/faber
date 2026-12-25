@@ -37,6 +37,8 @@ interface Transfer {
   readonly request: string;
   readonly byHand: boolean;
   retried: boolean;
+  /** It runs on another AI than `pick` now. */
+  moving: boolean;
   readonly check: Asked['check'];
   readonly scope: Asked['scope'];
   readonly confidence: number;
@@ -65,6 +67,11 @@ export interface Recover {
   chosen(turn: OfTurn): boolean;
   /** Its account stopped paying in the middle: a turn that may go on elsewhere does. */
   goOn(turn: TurnRef): boolean;
+  /** A turn that moved did not end well on its new AI: its reply is put back as it was and says so. False when it did not move, or
+   * when its limit ended it with "Keep going" on, which moves it again. */
+  moveBroke(turn: OfTurn, limit: boolean): boolean;
+  /** Stop: the last reply neither waits, moves nor may go on any more. True when it had ended for its quota and offered that. */
+  stopWaiting(conversation: string): boolean;
   /** Replies whose hour came while the PC slept. */
   due(): void;
   close(): void;
@@ -80,6 +87,8 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
   /** Replies Faber started again by itself. */
   const alone = new Map<string, string>();
   const timers = new Map<string, () => void>();
+  /** The summaries being written for another AI. */
+  const writing = new Map<string, AbortController>();
   /** Set only while `turns.dispatch` asks whether it may start. */
   let allowing: Vendor | undefined;
   let closing = false;
@@ -129,6 +138,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
       request: requestOf(c, asked),
       byHand: saved?.by_hand ?? chosen({ conversation: id, reply }),
       retried: saved?.retried ?? false,
+      moving: false,
       check: oneOf(CHECKS, saved?.check ?? sized?.check, 'glance'),
       scope: oneOf([...SCOPES, ...BEST_SCOPES], saved?.scope ?? sized?.scope, 'tight'),
       confidence: saved?.confidence ?? confidence(id) ?? 0.95,
@@ -146,12 +156,12 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     const done = last && partialOf(last as Message);
     return !done || isEmpty(done) ? t.request : withFull('', t.request, done);
   };
+  const limited = (m: Readonly<Message> | undefined): boolean => m?.waitUntil !== undefined || QUOTA.has(m?.error ?? '');
   /** The reply waits for quota or ended for it, and nothing of it runs. */
   const pending = (id: string, reply: string): Transfer => {
     const last = lastOf(id);
-    const limited = last?.waitUntil !== undefined || QUOTA.has(last?.error ?? '');
     const running = s.turns.current(id);
-    const t = last?.id === reply && limited && (running === undefined || (running.reply === reply && !s.sessions.live(id))) ? transferOf(id, reply) : undefined;
+    const t = last?.id === reply && limited(last) && (running === undefined || (running.reply === reply && !s.sessions.live(id))) ? transferOf(id, reply) : undefined;
     if (!t) throw new Fail('error.permission.stale');
     return t;
   };
@@ -178,6 +188,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     if (lastOf(id)?.id === reply && !closing) s.turns.fail({ conversation: id, reply }, error);
   };
   const again = async (id: string, t: Transfer, pick: Pick): Promise<void> => {
+    t.moving = false;
     try {
       await start(id, t, pick, continuation(id, t), false);
       t.pick = pick;
@@ -206,6 +217,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
   };
   const goTo = async (id: string, t: Transfer, pick: Pick, text: string, carried: 'full' | 'summary' | 'recent', whole: boolean): Promise<void> => {
     const from = lastOf(id)?.vendor;
+    t.moving = true;
     // An account not confirmed yet is not one that bills: it keeps the words about quota.
     const billed = from !== undefined && accounts.billing(from) === 'usageBilled';
     s.conversations.message(id, t.reply, (m) => {
@@ -238,7 +250,11 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     const writers = ROUTER.filter(([vendor, model]) => mayAsk(vendor, model));
     const [vendor, model, effort] = writers.find(([v]) => v === pick.vendor) ?? writers[0] ?? [];
     if (vendor === undefined || model === undefined || effort === undefined) return goTo(id, t, pick, withFull(recent(history) + files, t.request, done), 'recent', true);
-    const summary = await s.sessions.ask({ vendor, model, effort, instructions: SUMMARISE, text: how.summarise, part: 'recovery', withinMs: SUMMARY_LIMIT, conversation: id });
+    const stop = new AbortController();
+    writing.set(id, stop);
+    const summary = await s.sessions
+      .ask({ vendor, model, effort, instructions: SUMMARISE, text: how.summarise, part: 'recovery', withinMs: SUMMARY_LIMIT, conversation: id, stop: stop.signal })
+      .finally(() => void (writing.get(id) === stop && writing.delete(id)));
     if (!active(id, t.reply)) return;
     if (summary === null || summary.trim() === '') return moveFailed(id, t);
     return goTo(id, t, pick, withSummary(words(summary).slice(0, SUMMARY_WORDS).join(' ') + files, t.request, done), 'summary', true);
@@ -354,10 +370,12 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     const kept: Recovery = { pick: t.pick, text: t.request, by_hand: t.byHand, retried: t.retried, check: t.check, scope: t.scope, confidence: t.confidence };
     s.conversations.message(conversation, reply, (m) => void (m.recovery = kept));
   });
-  s.news.on('gone', ({ conversation }) => {
-    timers.get(conversation)?.();
-    for (const held of [timers, transfers, consents, alone]) held.delete(conversation);
-  });
+  const forget = (id: string): void => {
+    timers.get(id)?.();
+    writing.get(id)?.abort();
+    for (const held of [timers, writing, transfers, consents, alone]) held.delete(id);
+  };
+  s.news.on('gone', ({ conversation }) => forget(conversation));
 
   return {
     recover: (id, reply) => recover(id, reply, false),
@@ -402,6 +420,19 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
       s.sessions.retire(conversation, true);
       inBackground(conversation, reply, false);
       return true;
+    },
+    moveBroke({ conversation, reply }, limit) {
+      const t = transfers.get(conversation);
+      if (t?.reply !== reply || !t.moving || (limit && keepsGoing(conversation))) return false;
+      soft(() => s.helpers.stop(conversation), undefined);
+      moveFailed(conversation, t);
+      return true;
+    },
+    stopWaiting(id) {
+      const last = lastOf(id);
+      const offered = last !== undefined && transfers.get(id)?.reply === last.id && limited(last);
+      forget(id);
+      return offered;
     },
     due() {
       for (const c of s.conversations.loaded()) {

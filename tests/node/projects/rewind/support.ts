@@ -28,7 +28,7 @@ export class Listing {
   ignored: string[] = [];
   calls: Invocation[] = [];
   noRepository = false;
-  fail = false;
+  fail: boolean | Error = false;
   readonly executor = executorOver(async (call) => {
     let args = [...call.args];
     while (args[0] === '-c') args = args.slice(2);
@@ -42,7 +42,7 @@ export class Listing {
     }
     const ignored = args.includes('--ignored');
     assert.deepEqual(args, ['ls-files', ...(ignored || own ? [] : ['--cached']), '--others', ...(ignored ? ['--ignored'] : []), '--exclude-standard', ...(ignored ? ['--directory'] : []), '-z', '--']);
-    if (this.fail) throw new Error('git failed');
+    if (this.fail) throw this.fail === true ? new Error('git failed') : this.fail;
     return { success: !this.noRepository || own, stdout: Buffer.from((ignored ? this.ignored : this.names).map((name) => `${name}\0`).join('')) };
   }, () => assert.fail('the history never asks for maintenance'));
 }
