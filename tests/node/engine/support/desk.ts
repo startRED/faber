@@ -123,7 +123,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   const heard: Heard[] = [];
   const commands: { readonly sid: number; readonly command: SessionCommand }[] = [];
   /** What each answer gets. Undefined leaves it waiting. */
-  const script: { delivery: Delivery | undefined | ((id: string) => Delivery | undefined) } = { delivery: 'delivered' };
+  const script: { delivery: Delivery | undefined | ((id: string) => Delivery | undefined); report: Delivery | undefined } = { delivery: 'delivered', report: 'delivered' };
   const live = new Map<string, LiveSession>();
   let sid = 0;
   const mode: { now?: Permissions } = {};
@@ -132,6 +132,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     const mine = sid;
     const session = sessionFrom((command) => {
       commands.push({ sid: mine, command });
+      if (command.kind === 'helperReply' && script.report) command.ack?.send(script.report);
       if (command.kind !== 'answer') return;
       heard.push({ id: command.requestId, allow: command.allow, ...(command.reply === undefined ? {} : { reply: command.reply }), ack: command.ack });
       const delivery = typeof script.delivery === 'function' ? script.delivery(command.requestId) : script.delivery;
