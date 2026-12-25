@@ -261,6 +261,15 @@ test('the lock of a folder is one file for good, whoever opened it when', { skip
   assert.equal(statSync(path.join(root, LOCK)).ino, ino);
 });
 
+test('a scanner that holds the lock for a moment does not fail the install', { skip: !windows }, async () => {
+  const { root, files, now } = installed();
+  writeFileSync(path.join(root, LOCK), '');
+  const scan = hold(path.join(root, LOCK), 300);
+  await place(files, { root, replace: true });
+  await scan;
+  assert.deepEqual(now(), WHOLE);
+});
+
 test('two installs at once to one folder both end, with one of them whole', { skip: !windows }, async () => {
   const [one, two] = [installed(), installed()];
   for (const { from } of two.files) writeFileSync(from, 'second');

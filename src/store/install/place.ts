@@ -137,11 +137,13 @@ const LOCK = '.faber-install.lock';
 async function alone<T>(root: string, wait: number, work: () => Promise<T>): Promise<{ readonly done: T } | undefined> {
   const file = join(root, LOCK);
   const until = performance.now() + wait;
-  let lock = await lockFile(file);
+  // A scanner may hold the lock's file too, for a moment.
+  const ask = (): ReturnType<typeof lockFile> => retryBusy(() => lockFile(file));
+  let lock = await ask();
   while (!lock) {
     if (performance.now() >= until) return undefined;
     await sleep(100);
-    lock = await lockFile(file);
+    lock = await ask();
   }
   try {
     return { done: await work() };
