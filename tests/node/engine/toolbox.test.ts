@@ -267,7 +267,8 @@ test('an agent that switches a server off, removes or replaces it has every sess
     assert.equal(ok, true, JSON.stringify(input));
     assert.match(text, says);
   }
-  assert.deepEqual(told, Array(3).fill([launchName({ id: 'pages' })]));
+  const name = launchName({ id: 'pages' });
+  assert.deepEqual(told, [[name, undefined, 'replaced'], [name], [name]], 'a repair takes nothing back');
   a.state.refusal = new InstallRefused('held', 'no');
   assert.equal((await a.ask({ set_enabled: { id: 'pages', enabled: false } }))[0], false);
   assert.equal(told.length, 3, 'it was not switched off');

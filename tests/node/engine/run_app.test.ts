@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import { appsOf, buildApps } from '../../../src/engine/apps.ts';
+import { buildApps } from '../../../src/engine/apps.ts';
 import { npmOutside } from '../../../src/engine/run_app.ts';
 import { Line, STARTUP, TAIL } from '../../../src/engine/run_app/run.ts';
 import type { NativeChild, SpawnOptions } from '../../../src/native/types.ts';
@@ -47,6 +47,7 @@ const open = async ({ npm = true } = {}) => {
     },
     budget: () => ((held.budgets += 1), { env: { CARGO_MAKEFLAGS: '-j' }, release: () => void (held.budgets -= 1) }),
   })(d.s);
+  Object.assign(d.s, module.gives);
   await module.start?.();
   const ask = async (name: 'run_app_start' | 'run_app_status' | 'run_app_stop', id: string): Promise<RunAppView> =>
     (await module.handlers?.[name]?.({ id }, { outside: false, checkRevoked: () => {} })) as RunAppView;
@@ -195,18 +196,18 @@ test('an app that will not end is told so, holds its folder, and can be asked ag
   const id = d.conversation();
   const app = await d.runs(id);
   app.stubborn = true;
-  const apps = appsOf(d.s);
-  const refused = keyOf(apps?.end({ conversation: id }) ?? Promise.resolve());
+  const { apps } = d.s;
+  const refused = keyOf(apps.end({ conversation: id }));
   await settled();
   assert.equal(await refused, 'reason.runApp.stopFailed');
   assert.equal((await d.status(id)).phase, 'stopFailed');
-  assert.ok(apps?.active('someone else', d.project) && !app.closed);
+  assert.ok(apps.active('someone else', d.project) && !app.closed);
   assert.equal(d.held.budgets, 1);
   app.stubborn = false;
   await d.stopApp(id);
   await settled();
   assert.deepEqual(await d.status(id), { phase: 'idle' });
-  assert.ok(app.closed && apps?.active(id) === false);
+  assert.ok(app.closed && !apps.active(id));
 });
 
 test('a project\'s removal and the close of Faber wait for the tree, and nothing starts after', async () => {
@@ -214,7 +215,7 @@ test('a project\'s removal and the close of Faber wait for the tree, and nothing
   d.declares('vite');
   const id = d.conversation();
   const one = await d.runs(id);
-  await appsOf(d.s)?.end({ project: 'p' });
+  await d.s.apps.end({ project: 'p' });
   assert.ok(one.closed);
   const two = await d.runs(id);
   assert.notEqual(one, two);

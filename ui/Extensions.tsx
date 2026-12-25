@@ -25,7 +25,8 @@ export function ExtensionsButton(props: { open: boolean; onToggle: () => void })
 }
 
 /** The Extensions panel under the bar: developer mode's switch, "Load folder", and a row per folder the person picked with its
- * name, version (and "reloaded" once a save reloaded it), its switch and Remove. It sits in the column's flow, as the page's
+ * name, version (and "reloaded" once a save reloaded it), its switch and Remove, and under it what it asks for that Faber's
+ * browser has not, so an extension that half works does not look broken. It sits in the column's flow, as the page's
  * errors do: the page is a native view, and nothing may lie over it. */
 export function ExtensionsPanel() {
   const [rows, setRows] = createSignal<SiteExtension[]>([]);
@@ -73,22 +74,27 @@ export function ExtensionsPanel() {
               const name = () => row.name ?? row.folder.split(/[\\/]/).pop() ?? row.folder;
               return (
                 <li>
-                  <span class="site-extension-name" title={row.folder}>{name()}</span>
-                  <span class="site-extension-meta" classList={{ bad: !!row.error }}>
-                    {row.error ? words(row.error) : t(row.reloaded ? 'site.extensions.reloaded' : 'site.extensions.version', { version: row.version ?? '' })}
-                  </span>
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    class="sw2"
-                    aria-label={name()}
-                    checked={row.enabled}
-                    disabled={busy()}
-                    onChange={(e) => void run(() => api.siteExtensionSet(row.folder, e.currentTarget.checked ? 'on' : 'off'))}
-                  />
-                  <button class="iconbtn" aria-label={t('site.extensions.remove', { name: name() })} title={t('site.extensions.remove', { name: name() })} disabled={busy()} onClick={() => void run(() => api.siteExtensionSet(row.folder, 'remove'))}>
-                    <Icon name="close" />
-                  </button>
+                  <div class="site-extension-row">
+                    <span class="site-extension-name" title={row.folder}>{name()}</span>
+                    <span class="site-extension-meta" classList={{ bad: !!row.error }}>
+                      {row.error ? words(row.error) : t(row.reloaded ? 'site.extensions.reloaded' : 'site.extensions.version', { version: row.version ?? '' })}
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      class="sw2"
+                      aria-label={name()}
+                      checked={row.enabled}
+                      disabled={busy()}
+                      onChange={(e) => void run(() => api.siteExtensionSet(row.folder, e.currentTarget.checked ? 'on' : 'off'))}
+                    />
+                    <button class="iconbtn" aria-label={t('site.extensions.remove', { name: name() })} title={t('site.extensions.remove', { name: name() })} disabled={busy()} onClick={() => void run(() => api.siteExtensionSet(row.folder, 'remove'))}>
+                      <Icon name="close" />
+                    </button>
+                  </div>
+                  <Show when={row.missing.length}>
+                    <p class="site-extension-missing">{t('site.extensions.missing', { list: row.missing.join(', ') })}</p>
+                  </Show>
                 </li>
               );
             }}

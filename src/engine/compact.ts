@@ -9,7 +9,7 @@
 // A piece of `sessions`, which passes it what the CLI says; `turns` asks `due` before anything else goes out. Cost: a small
 // object for each conversation that asked, and one timer of 30 s while a compaction runs.
 import type { EngineEvent } from '../contract/driver.ts';
-import type { Services } from '../contract/ports.ts';
+import type { CompactionTurns, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { contextMessages, queueWaits, vendorDriver } from '../core/model.ts';
 import { asked, request } from '../core/proof.ts';
@@ -37,19 +37,6 @@ const MAX_RECALLS = 3;
 export const boundaryDue = ({ used, window }: ContextFill, closedTask: boolean): boolean =>
   used >= (closedTask ? Math.max(FLOOR, Math.floor(window / TASK_END_SHARE)) : Math.floor(window / 5) * 3);
 
-/** What only `turns` can do. contract-request: these on the `Turns` port. */
-export interface CompactHooks {
-  /** A turn runs and no tool of it is open: a note joins it at once. */
-  betweenSteps(conversation: string): boolean;
-  /** Puts Faber's message behind all that waits, whatever holds the conversation. It starts nothing. */
-  queue(conversation: string, text: string, wake: Wake): void;
-  /** Starts the next queued turn. `cut`: the last reply was stopped only so that the compaction could begin, and holds nothing. */
-  drain(conversation: string, cut: boolean): void;
-  /** Sends what the person asked to go out once a stopped conversation is free, if anything. */
-  sendAsked(conversation: string): void;
-  /** Nothing goes on by itself: says `turnEnded` for the last reply, which its own end could not say. */
-  ended(conversation: string): void;
-}
 interface Plan {
   /** All the agent needs to go on, sent back to it word for word. */
   readonly next?: string;
@@ -88,7 +75,7 @@ const no = (text: string): Answer => ({ ok: false, text });
 const wordsOf = (e: unknown): string => (e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? (e.stack ?? e.message) : 'unknown');
 const recalled = (one: { readonly wake?: Wake }): boolean => one.wake?.why === 'wake.recalled';
 
-export const compaction = (s: Services, hooks: CompactHooks) => {
+export const compaction = (s: Services, hooks: CompactionTurns) => {
   const held = new Map<string, Held>();
   const { whyNoRoom } = rooms(s);
   let closing = false;
@@ -466,7 +453,3 @@ export const compaction = (s: Services, hooks: CompactHooks) => {
   };
 };
 export type Compaction = ReturnType<typeof compaction>;
-// contract-request: `Sessions.context` and `Turns.compacting`. Until then the two modules find each other's half here.
-export type WithContext = { readonly context?: Compaction };
-export type WithHooks = { readonly compacting?: CompactHooks };
-export const contextOf = (s: Services): Compaction | undefined => (s.sessions as WithContext).context;

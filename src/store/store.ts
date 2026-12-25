@@ -51,7 +51,7 @@ export interface StoreParts {
 export interface StoreOptions {
   parts: StoreParts;
   /**
-   * Takes the folder for this engine until `close`, and removes what one that was cut left in it. Throws `error.store.write` when
+   * Takes the folder for this engine until `close`, and removes what one that was cut left in it. Throws `error.store.otherFaber` when
    * another engine has it. Every engine passes true; without it the store only borrows the folder, as a test or a script does.
    */
   claim?: boolean;
@@ -136,7 +136,6 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
   list: rows.now,
   keepList: rows.keep,
   exists: rows.has,
-  // contract-request: `ConversationFiles.read` with `newest`.
   async read(id: string, newest?: Newest) {
     const found = await saved.getAsOf(id, newest);
     if (found) return { conversation: found.conversation, version: versionOf(found.version) };

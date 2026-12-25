@@ -10,7 +10,6 @@ import { BAD_BEFORE, BEHIND_MS, checkLinked, ECONOMY_LINE, estimate as estimated
 import { asText, field } from '../../lib/json.ts';
 import { valueText } from '../../shared/codec/json.ts';
 import type { Conversation, Plan, PlanPart } from '../../shared/model.ts';
-import type { ApprovalsPlus } from '../approvals.ts';
 import { type Batch, batchHolds, batchOf, type Ground, groundOf } from './batch.ts';
 import { atWork, doerOf, freeDeadWorkers, memberState, tellPlan } from './members.ts';
 
@@ -134,7 +133,7 @@ export const writePlan = async (s: Services, { conversation: id, reply }: TurnRe
     if (stepsMoved && under.nowAt !== undefined && at - under.nowAt > BEHIND_MS) words.push('Your status line is over 10 minutes old: send status with what you do now.');
   }
   // What waited for the plan is decided again, now that it may cover more.
-  (s.approvals as ApprovalsPlus).again(id);
+  s.approvals.again(id);
   tellPlan(s, id);
   s.news.say('work', { conversation: id });
   return words.join(' ');

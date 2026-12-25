@@ -6,7 +6,7 @@ import { childState, stateOf } from '../../../src/core/conversation_state.ts';
 import { newMessage } from '../../../src/core/model.ts';
 import { plans } from '../../../src/engine/plans.ts';
 import { SETTLE } from '../../../src/engine/report_hold.ts';
-import { siblings, type SiblingsPlus } from '../../../src/engine/siblings.ts';
+import { siblings } from '../../../src/engine/siblings.ts';
 import { runningItem } from '../../../src/engine/turns/running.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
@@ -60,7 +60,7 @@ test('a lead can neither resume nor archive a member that waits for its command'
   const by = resting(desk);
   const member = await waitsForRender(desk, { startedBy: by });
   assert.equal(await words(desk.call('resume_conversation', { by, id: member } as never)), 'the conversation is working');
-  assert.equal(await words((desk.s.siblings as SiblingsPlus).archive(by, member)), 'the conversation is working or has a queued turn');
+  assert.equal(await words(desk.s.siblings.archive(by, member)), 'the conversation is working or has a queued turn');
   assert.equal(desk.s.conversations.get(member)?.archivedAt, undefined);
 });
 
@@ -121,7 +121,7 @@ test('a member at rest whose history cannot be opened at start still counts in i
   }
   const disk = new Locked([['quiet', member('quiet', 'quiet-lead', 'done')], ['cut', member('cut', 'cut-lead', 'streaming')]]);
   const desk = await open(t, { disk });
-  assert.deepEqual([...(desk.s.siblings as SiblingsPlus & { quietTeams(): ReadonlyMap<string, readonly string[]> }).quietTeams()], [['quiet-lead', ['quiet']]]);
+  assert.deepEqual([...desk.s.siblings.quietTeams()], [['quiet-lead', ['quiet']]]);
 });
 
 test('listing and reading a saved reply that was streaming neither opens nor finishes it, and refuses other projects', async (t) => {

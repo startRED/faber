@@ -60,6 +60,8 @@ test('a turn asks for a process with it only where it may be used: in a project,
   const due = (vendor: Vendor, permissions: LiveSession['permissions'], id = w.id) => w.computer.due(id, { vendor, permissions });
   const { id: chat } = w.d.s.conversations.create({ area: 'chat', choice: { vendor: 'claude' } });
   assert.deepEqual([await due('claude', 'dontAsk'), await due('claude', 'ask'), await due('codex', 'dontAsk'), await due('claude', 'dontAsk', chat)], [true, false, false, false]);
+  await w.goods.enable(COMPUTER, false);
+  assert.equal(await due('claude', 'dontAsk'), false, 'switched off in the catalog');
 });
 
 test('a server switched off for the project, or in the catalog, takes the running session with it', async () => {

@@ -1,6 +1,5 @@
 // A reader of TOML 1.1, whole and strict: a manifest with an error anywhere gives nothing, as in the first engine.
-// Dates are checked and kept as their text. contract-request: the lanes that read a CLI's config.toml need the same reader; its
-// place is src/lib/toml.ts.
+// Dates are checked and kept as their text.
 
 export class TomlError extends Error {}
 /** A date or a time, as written. */

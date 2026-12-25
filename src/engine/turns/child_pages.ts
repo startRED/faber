@@ -16,15 +16,10 @@ export interface ChildPages {
   settled(): Promise<void>;
 }
 
-export interface WithChildPages {
-  readonly keepChild: ChildPages['keep'];
-}
-
 const holding = (c: Read | undefined, call: string) => c?.messages.findLast((m) => toolIn(m, call));
 
 export const childPages = (s: Services): ChildPages => {
-  // contract-request: `Store.transcripts`.
-  const pages = (): TranscriptStore => (s.store as unknown as { readonly archive: { readonly transcripts: TranscriptStore } }).archive.transcripts;
+  const pages = (): TranscriptStore => s.store.archive.transcripts;
   /** The pages of one call are written in order, one at a time; those of another call never wait for them. */
   const last = new Map<string, Promise<void>>();
 

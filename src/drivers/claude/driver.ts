@@ -1,6 +1,7 @@
 // One conversation with Claude Code as a state machine: a line, a command or a passing deadline goes in; events for the
 // engine and lines for the CLI come out. It holds no process, no timer and no file (see `../steps.ts`).
 import type { DoneEvent, EngineEvent, EventSink, Reply, SessionCommand, UserTurn } from '../contract.ts';
+import { writerExitDetail } from '../helper.ts';
 import { at, parse, str, text } from '../json.ts';
 import type { ProcessIdentity } from '../process.ts';
 import { dropCommand, type Input, type Machine } from '../runner.ts';
@@ -196,12 +197,9 @@ export class ClaudeDriver implements Machine<Later> {
     }
     this.#finish();
   }
-  /** contract-request: `writerExitDetail` of src/drivers/helper.ts. A fatal error closes a helper before its writer event. */
+  /** A fatal error closes a helper before its writer event. */
   #exitDetail(confirmed: boolean): string {
-    if (this.#parts.launch.helper !== 'is') return '';
-    return confirmed
-      ? "The helper's writer exit was confirmed. The CLI stop cause is unknown. "
-      : "The helper's writer exit is unconfirmed. ";
+    return writerExitDetail(this.#parts.launch.helper, confirmed);
   }
   /** The session cannot go on. A message that waited here for the end of a stop never reached the CLI. */
   #broken(message: string): void {

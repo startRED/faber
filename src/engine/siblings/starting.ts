@@ -13,7 +13,6 @@ import { canStart } from '../../drivers/progress.ts';
 import { type Ai, askedOf, failed, MAX_OPEN, MAX_RUNNING, prompt, type Work } from '../../drivers/sibling.ts';
 import { isBlank } from '../../lib/text.ts';
 import type { Choice, Effort, Vendor } from '../../shared/model.ts';
-import type { ApprovalsPlus } from '../approvals.ts';
 import { narrowDelegatedSkills } from '../kits.ts';
 import { batchHolds, batchOf, type Ground, groundOf } from '../plans/batch.ts';
 import { editWorkerStep, freeDeadWorkers, liveState, tellPlan, waitsForCommand } from '../plans/members.ts';
@@ -34,8 +33,6 @@ export interface NewConversation {
   readonly step: string | null;
   readonly skills: readonly string[];
 }
-// contract-request: `Waits.keepOn(conversation)`: "Keep going" turned on by the agent that starts it, with the chip's own rules.
-type KeepOn = { keepOn?(conversation: string): Promise<void> };
 
 const EFFORTS: readonly Effort[] = ['low', 'medium', 'high'];
 const effortOf = (name: string): Effort => EFFORTS.find((one) => one === name) ?? refuse('effort must be low, medium or high');
@@ -192,8 +189,8 @@ export const starting = (s: Services) => {
     return { now, cancel };
   };
   /**
-   * Sends the brief as its first message. contract-request: `turns` (and routing/paid.ts `byHand`) must not take that message for
-   * the person's own when `startedBy` is set: billing stops it as it stops a helper.
+   * Sends the brief as its first message. With `startedBy` set, nobody takes that message for the person's own (routing/paid.ts
+   * `byHand`): billing stops it as it stops a helper.
    */
   const launch = async ({ id, project, choice }: ReturnType<typeof make>, { title, brief }: NewConversation): Promise<void> => {
     launching.add(id);
@@ -229,7 +226,7 @@ export const starting = (s: Services) => {
       return refuse('the conversation could not start');
     }
     // Turned on while its first turn runs, it acts when that turn ends.
-    if (asked.keepGoing) await (s.waits as KeepOn).keepOn?.(id).catch(() => s.log('Keep going was not turned on for a new conversation'));
+    if (asked.keepGoing) await s.waits.keepOn(id).catch(() => s.log('Keep going was not turned on for a new conversation'));
     return id;
   };
   const freeStep = (lead: string, child: string): boolean =>
@@ -258,7 +255,7 @@ export const starting = (s: Services) => {
       const first = c.projectId !== undefined && s.projects.get(c.projectId)?.limits?.proposeBeforeStart === true;
       if (!first || c.startedBy !== undefined) return start(by, wanted, false);
       const { title, brief } = wanted;
-      return refuse((s.approvals as ApprovalsPlus).proposals.propose(by, { title, brief, start: async () => `Started the approved conversation: ${await start(by, wanted, true)}.` }));
+      return refuse(s.approvals.proposals.propose(by, { title, brief, start: async () => `Started the approved conversation: ${await start(by, wanted, true)}.` }));
     },
   };
 };

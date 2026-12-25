@@ -521,7 +521,8 @@ export type EngineEvent =
   /**
    * A conversation could not be written to disk with no command waiting to say so (a turn, a rename, a pin, an archive).
    * `key` is `error.chat.saveFailed` or `error.chat.saveFull` (a full disk), or `error.store.read` or `error.store.corrupt`
-   * when the record's journal could not be read; the screen shows it in its save-error toast when the first conversation
+   * when the record's journal could not be read, or `error.memory.approvalsDamaged` when the record of the decisions the person
+   * keeps was damaged and is set aside; the screen shows it in its save-error toast when the first conversation
    * fails, and again only after every failed one has been saved.
    */
   | {

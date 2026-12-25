@@ -48,8 +48,9 @@ tools are denied the path, a guarded Codex sandbox keeps it read-only, and an ap
 with a line telling the agent to leave it as it is. In Full access a shell command is not stopped; nothing on screen claims more.
 The paths are read when a session starts (a rule kept mid-conversation holds from the next start), each on its own; a path
 through a link, outside the project or with pattern characters (in it or in the project's folder) protects nothing, at most 32
-count within 2,048 characters, and a decision list that cannot be read keeps the paths last read in this run (none on the first
-start). A helper keeps the paths its lead started with, even if the list lost them since. Only path fields (`source` and `destination` too) and command lines are compared, never a description; a command line
+count within 2,048 characters. A list that is gone or unreadable keeps the paths last read in this run; with none read, a
+missing one protects nothing, an unreadable one stops the start. A damaged record of kept ones is set aside and the
+person told; all they wrote then counts. While a note is saved, old and new paths hold. A helper keeps the paths its lead started with, even if the list lost them since. Only path fields (`source` and `destination` too) and command lines are compared, never a description; a command line
 that only mentions the name, as in a commit message, is refused too.
 
 - R140 (Chat; the person's own project sessions take the same modes, and mission roles never do): the default access is a

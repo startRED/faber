@@ -5,7 +5,6 @@ import type { StartMode } from '../../contract/ports.ts';
 import type { Editable, Read } from '../../contract/state.ts';
 import type { Vendor } from '../../shared/model.ts';
 import { firstInput, guideCompacted, type LiveGuide, liveGuide, resourceDigest, resourcesChanged, resumeResources, sessionCard } from '../kits.ts';
-import type { KitDelivery } from '../mcp_servers.ts';
 
 export interface SessionKit {
   readonly vendor: Vendor;
@@ -27,7 +26,7 @@ export interface SessionKit {
 export interface Asked {
   readonly vendor: Vendor;
   readonly record: Read;
-  readonly delivery: KitDelivery;
+  readonly delivery: ToolDelivery;
   /** The native session this start would go on with. */
   readonly resume: string | null;
   readonly mode: StartMode;

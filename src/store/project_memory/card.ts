@@ -62,8 +62,11 @@ export const tasteForCard = async (path: string, records: LearningRecords): Prom
 // ---- Decisions ----
 
 type Decision = { body: string; author: MemoryEntry['author'] };
-/** The kept decisions still in `.faber/decisions.md`, newest first. With `whole`, only those whose files are all still there. */
-const keptEntries = async (project: Project, kept: readonly KeptDecision[], whole: boolean): Promise<Decision[]> => {
+/**
+ * The kept decisions still in `.faber/decisions.md`, newest first. With `whole`, only those whose files are all still there. With
+ * `lost`, all of them, kept or not.
+ */
+const keptEntries = async (project: Project, kept: readonly KeptDecision[], whole: boolean, lost = false): Promise<Decision[]> => {
   if (project.private('.faber/decisions.md')) throw refused();
   using dir = await orFail(REFUSED, project.dir.under('.faber'));
   // No entry is shorter than a byte, so this limit takes them all.
@@ -80,7 +83,7 @@ const keptEntries = async (project: Project, kept: readonly KeptDecision[], whol
     if (body === undefined) continue;
     const item = keptOf(body);
     const records = kept.filter((record) => keptMatches(record, item));
-    let holds = records.length > 0;
+    let holds = lost || records.length > 0;
     if (whole) for (const record of records) holds &&= await intact(record);
     if (holds) found.push({ body, author });
   }
@@ -128,13 +131,14 @@ const reached = async (root: string, name: string): Promise<boolean> => {
 
 /**
  * The files and folders the person's own kept decisions say never to touch, relative to the project. Only a decision the
- * person both wrote and kept counts, so no agent's note adds or removes one.
+ * person both wrote and kept counts, so no agent's note adds or removes one. `lost`: nobody knows what was kept, so all that says
+ * it is the person's counts. A line an agent wrote as theirs can only protect more then, and is approved nowhere.
  */
-export const keptProtected = async (path: string, kept: readonly KeptDecision[]): Promise<string[]> => {
-  if (!kept.length) return [];
+export const keptProtected = async (path: string, kept: readonly KeptDecision[], lost = false): Promise<string[]> => {
+  if (!kept.length && !lost) return [];
   using project = await Project.open(path);
   // A rule holds while its words are kept, even when one of its paths is gone: each is checked by itself.
-  const found = await keptEntries(project, kept, false);
+  const found = await keptEntries(project, kept, false, lost);
   // The rules carry the whole path: a project folder with a pattern in its name would protect something else.
   const folder = path.replace(/^\\\\\?\\/, '');
   if (PATTERN.test(folder)) return [];

@@ -18,7 +18,7 @@ import { join } from '../store/permissions/path.ts';
 import type { Levels } from './approvals/access.ts';
 import { environment, folderOf, planAllows, planDemand, riskyOnThisPc } from './approvals/boundary.ts';
 import { type Cards, type Known, stale } from './approvals/cards.ts';
-import { askedEveryTime, landingOf, unnamedFiles } from './approvals/every_time.ts';
+import { askedEveryTime, landingOf, stillThere, unnamedFiles } from './approvals/every_time.ts';
 import { publication } from './parked/reading.ts';
 
 /** How long the sessions have, in all, to confirm one answer. */
@@ -186,11 +186,8 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
       card.answering = false;
     }
   };
-  /** The files a request named lead elsewhere by now: what was judged, and what the person read, is not what a yes would allow. */
-  const moved = async ({ tool, input }: Pick<Permission, 'tool' | 'input'>, landing: Landing | undefined, folder: string | null): Promise<boolean> =>
-    landing !== undefined && (await landingOf(tool, input, folder)).at !== landing.at;
-  /** The cards an "Always" answers beside the clicked one. Each is looked at again, in a turn of the loop of its own. `covered`
-   * leaves out those the plan does not cover. */
+  /** The cards an "Always" may answer beside the clicked one, each weighed in a turn of the loop of its own. `covered` leaves
+   * out those the plan does not cover. */
   const alikeOf = async (id: string, { reply, card }: Known, folder: string | null, covered: boolean): Promise<Known[]> => {
     const found: Known[] = [];
     // A message that joins the turn meanwhile gives them another reply.
@@ -198,13 +195,13 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     for (const known of waiting) {
       if (byHandOnly(id, known.card, folder, known.landing?.loaded)) continue;
       await new Promise((done) => setImmediate(done));
-      if ((!covered || planAllows(s, id, card.tool, known.card.input, folder)) && !(await moved(known.card, known.landing, folder))) found.push(known);
+      if (!covered || planAllows(s, id, card.tool, known.card.input, folder)) found.push(known);
     }
     return found;
   };
   /** The tool is allowed from now on, so a question that came in while the answer travelled gets its answer too. */
   const answerLate = async (id: string, clicked: Known, folder: string | null): Promise<void> => {
-    const found = await alikeOf(id, clicked, folder, false);
+    const found = await stillThere(await alikeOf(id, clicked, folder, false), folder);
     const turn = runs(id, clicked.sid);
     if (!turn || !levels.stands(id, clicked.card.tool)) return;
     const late = found.filter((known) => !known.answering && cards.known(id, turn.reply, known.card.requestId) === known).map(({ card }) => card);
@@ -225,14 +222,16 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
       await sayContract(id, clicked);
     }
     const alike = clicked && given.allow && given.always ? await alikeOf(id, clicked, folder, true) : [];
-    // The last look, with nothing to wait for before the yes: the other cards of an "Always" may take a while.
-    if (clicked && given.allow && !clicked.answering && (await moved(clicked.card, clicked.landing, folder))) {
+    // The last look, at all of them together and with nothing to wait for before the yes. Where the files of one lead elsewhere
+    // by now, what was judged, and what the person read, is not what a yes would allow.
+    const there = clicked && given.allow && !clicked.answering ? await stillThere([clicked, ...alike], folder) : [];
+    if (clicked && given.allow && !clicked.answering && !there.includes(clicked)) {
       const turn = sessionOf(id, clicked.reply)?.turn;
       const { requestId, tool, input } = clicked.card;
       if (turn?.sid === clicked.sid && cards.known(id, clicked.reply, request) === clicked && !clicked.answering) askAnew(id, turn, { requestId, tool, input });
       throw stale();
     }
-    const handed = prepare(id, clicked, folder, given, alike);
+    const handed = prepare(id, clicked, folder, given, there.filter((known) => known !== clicked));
     const results = await delivered(handed.answers);
     try {
       const now = settle(id, handed, results);
@@ -419,7 +418,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     // A check that fails refuses, never allows.
     let refused = await forbidden(tool, withoutMarks(tool, request.input), folder, full).catch(() => true);
     // A yes by a rule comes with no look of its own, so this is the last one.
-    if (!refused && (full || (s.conversations.get(id) && levels.stands(id, tool)))) refused = await moved({ tool, input: request.input }, landing, folder);
+    if (!refused && (full || (s.conversations.get(id) && levels.stands(id, tool)))) refused = (await stillThere([{ card: request, landing }], folder)).length === 0;
     const stillAsked = open.get(requestId) === request && open.delete(requestId);
     if (open.size === 0 && deciding.get(id) === open) deciding.delete(id);
     if (!stillAsked) return;

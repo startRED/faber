@@ -4,7 +4,7 @@ import type { Tuning } from '../contract.ts';
 /** The value of an environment variable, or undefined. */
 export type Var = (name: string) => string | undefined;
 
-/** contract-request: src/store/permissions.ts (engine-store/src/permissions.rs), under the same names. */
+/** From src/store/permissions.ts, under the same names. */
 export interface PermissionPaths {
   /** Where the documented variables moved the CLIs' sign-ins: a path with forward slashes, and whether it is a file. */
   relocatedCredentials(env: Var): readonly (readonly [path: string, file: boolean])[];
@@ -17,7 +17,7 @@ export interface PermissionPaths {
   childEnv(root: string): Readonly<Record<string, string>>;
 }
 
-/** contract-request: src/drivers/persona.ts and src/drivers/helper.ts (`HELPERS`), under the same names. */
+/** What src/drivers/persona.ts takes. */
 export interface PersonaInput {
   readonly name?: string;
   readonly tuning: Tuning;
@@ -47,7 +47,6 @@ export interface ClaudeWorld {
   readonly defaultModel: string;
 }
 
-// contract-request: src/projects/project/git.ts.
 /** A path without the verbatim prefix of Windows. */
 export const nativePath = (path: string): string =>
   path.startsWith('\\\\?\\UNC\\') ? `\\\\${path.slice(8)}` : path.startsWith('\\\\?\\') ? path.slice(4) : path;

@@ -3,7 +3,6 @@
 import type { BackgroundUpdate } from '../contract.ts';
 import { at, list, str } from '../json.ts';
 
-// contract-request: src/core/background.ts (engine-core/src/background.rs).
 export const MAX_COMMANDS = 32;
 const SHELLS: readonly unknown[] = ['Bash', 'PowerShell'];
 const TASK_EVENTS: readonly unknown[] = ['task_started', 'task_progress', 'task_notification'];

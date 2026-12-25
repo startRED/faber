@@ -63,7 +63,7 @@ export const extensionRows = (pane: Pane): Promise<SiteExtension[]> =>
       try {
         return { folder, ...(await readManifest(folder)), error: null, enabled, reloaded };
       } catch (error) {
-        return { folder, name: null, version: null, error: error instanceof Fail ? error.key : 'error.extension.folder', enabled, reloaded };
+        return { folder, name: null, version: null, missing: [], error: error instanceof Fail ? error.key : 'error.extension.folder', enabled, reloaded };
       }
     }),
   );

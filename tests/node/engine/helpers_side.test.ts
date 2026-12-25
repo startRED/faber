@@ -9,7 +9,6 @@ import { PROFILES } from '../../../src/core/route.ts';
 import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { carried, recordOf } from '../../../src/engine/aside.ts';
 import { judgesOf } from '../../../src/engine/creative_judges.ts';
-import type { WithAsking } from '../../../src/engine/helpers.ts';
 import { excerpt, instruction, notesText, reviewersFor } from '../../../src/engine/review.ts';
 import type { Aside } from '../../../src/shared/engine.ts';
 import type { Message, Vendor, WrapUp } from '../../../src/shared/model.ts';
@@ -188,7 +187,7 @@ const sideDesk = async (t: Parameters<typeof crewDesk>[0], options: CrewOptions 
 test('a question on the side reads the record, changes nothing and stays out of the conversation', async (t) => {
   const { d, talk, ask, thread } = await sideDesk(t);
   const id = talk('codex');
-  const { asking } = d.s.helpers as unknown as WithAsking;
+  const { asking } = d.s.helpers;
   assert.equal(asking(id), false);
   const asked = ask(id, ' What was wrong? ');
   await Promise.resolve();

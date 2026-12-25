@@ -7,7 +7,6 @@ import { Fail } from '../shared/failure.ts';
 import type { Project, ProjectLimits } from '../shared/model.ts';
 import { stale } from './approvals/cards.ts';
 import { stopTurn } from './approvals/stop.ts';
-import type { WithClose, WithWorkers } from './helpers.ts';
 
 export { publicationMode } from './approvals/access.ts';
 
@@ -95,7 +94,7 @@ export const projectLimits = (s: Services) => {
         if (s.turns.busy(id)) {
           s.turns.interrupt(id, true);
           // At once: one that outlived its lead's reply still has the rights it was opened with.
-          (s.helpers as unknown as WithClose).close(id, PROTECTED);
+          s.helpers.close(id, PROTECTED);
         }
         stopTurn(s, id);
         s.sessions.retire(id, true);
@@ -126,7 +125,7 @@ export const projectLimits = (s: Services) => {
       if (!record) return null;
       const here = inProject(project).filter((c) => c.archivedAt === undefined);
       const works = (c: Read): boolean => s.turns.current(c.id) !== undefined || coming.has(c.id);
-      const helpers = inProject(project).reduce((sum, c) => sum + (s.helpers as unknown as WithWorkers).workers(c.id), 0);
+      const helpers = inProject(project).reduce((sum, c) => sum + s.helpers.workers(c.id), 0);
       const children = here.filter((c) => (c.startedBy !== undefined || c.goalFix !== undefined) && works(c)).length;
       // Finished children nobody opened yet.
       const pending = here.filter((c) => c.startedBy !== undefined && !works(c) && c.ended !== undefined).length;

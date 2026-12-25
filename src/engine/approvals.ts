@@ -16,17 +16,7 @@ import { parking } from './parked.ts';
 import { childProposals } from './project_guard.ts';
 import { settingsChange } from './settings_change.ts';
 
-/** contract-request: these belong in the port once a caller is here: `plans` for the first, `siblings` for the second. */
-export interface ApprovalsPlus extends Approvals {
-  /** The plan covers more now: what waits for it is decided again. */
-  again(conversation: string): void;
-  /** The CLI took the turn: only now a Codex thread is in Plan, or has left it. A start it refused changes nothing. */
-  accepted(conversation: string): void;
-  /** Asks the person before an agent starts another conversation. Answers what the agent hears now. */
-  readonly proposals: ReturnType<typeof childProposals>;
-}
-
-export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { readonly port: ApprovalsPlus } => {
+export const approvals = (s: Services): Built<'approvals'> => {
   const held = installHold(s);
   const levels = levelsOf(s);
   const cards = cardsOf(s);
@@ -74,7 +64,7 @@ export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { rea
   };
 
   const settings = settingsChange(s, levels, cards, own, held);
-  const port: ApprovalsPlus = {
+  const port: Approvals = {
     mode: levels.mode,
     granted: (id, tool) => levels.stands(id, tool) && levels.mode(id) !== 'plan' && tool !== 'permissions' && !tool.endsWith(FORM_TOOL),
     asked: answers.asked,

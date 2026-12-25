@@ -15,17 +15,12 @@ export interface Ground {
   /** The catalog's installed tools, by id. Not known, a piece that names a tool is blocked: it never starts on a guess. */
   readonly tools: readonly string[];
 }
-// contract-request: `Tools.installed`.
-export interface WithInstalled {
-  installed(): Promise<readonly string[]>;
-}
-
 export const groundOf = async (s: Services, id: string): Promise<Ground> => {
   const project = s.conversations.get(id)?.projectId;
   const path = project === undefined ? undefined : s.projects.get(project)?.path;
   const [folder, tools] = await Promise.all([
     path !== undefined && stat(path).then((found) => found.isDirectory(), () => false),
-    (s.tools as Partial<WithInstalled>).installed?.().catch(() => []) ?? [],
+    s.tools.installed?.().catch(() => []) ?? [],
   ]);
   return { folder, tools };
 };

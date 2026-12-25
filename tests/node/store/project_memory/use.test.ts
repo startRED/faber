@@ -195,6 +195,7 @@ test('only the kept "never touch" rules of the person protect paths, and only pa
   assert.deepEqual(await keptProtected(root, kept), ['config/prod.toml', 'legacy']);
   rmSync(join(root, 'config/prod.toml'));
   assert.deepEqual(await keptProtected(root, kept), ['legacy']);
+  assert.deepEqual(await keptProtected(root, [], true), ['docs', 'legacy'], 'nobody knows what was kept: all the person wrote counts, and nothing of an agent');
   const pattern = join(temporaryFolder('pattern'), 'a (b)');
   put(pattern, DECISIONS, '- Never touch `src/`. [by person]\n');
   put(pattern, 'src/a', '');

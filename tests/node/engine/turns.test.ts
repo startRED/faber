@@ -9,9 +9,7 @@ import { contextMessages, newMessage } from '../../../src/core/model.ts';
 import { notPorted } from '../../../src/engine/not_ported.ts';
 import { copiesWith } from '../../../src/engine/copies.ts';
 import { mayRunOf } from '../../../src/engine/routing/may_run.ts';
-import type { WithAgain } from '../../../src/engine/sessions.ts';
 import { overloadOf } from '../../../src/engine/overload.ts';
-import type { WithMoves } from '../../../src/engine/move_chat.ts';
 import { BOUND } from '../../../src/engine/silence.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { unheard } from '../../../src/engine/turns/history.ts';
@@ -20,6 +18,7 @@ import type { Message, Vendor } from '../../../src/shared/model.ts';
 import { repository } from '../projects/repo.ts';
 import { type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
 import { standIns } from './support/modules.ts';
+import { quietChanges, quietCopies, quietGoals } from './support/quiet.ts';
 
 const deskOf = async (t: TestContext, options: Partial<DeskOptions> = {}) => {
   const folder = await mkdtemp(join(process.env['FABER_TEST_TMP'] ?? tmpdir(), 'turns-'));
@@ -119,7 +118,7 @@ test('the brief an agent began a conversation with never counts as the person’
 });
 
 test('a goal with no money left goes on only with a plan the person approved', async (t) => {
-  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => true, spent: () => {} } }) } });
+  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { ...quietGoals, outOfMoney: () => true } }) } });
   const { id } = desk.s.conversations.create({ area: 'project', projectId: 'p', goalFix: 'p', choice: { vendor: 'claude' } });
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Fix it.', { why: 'wake.asked' })), 'reason.goal.cap');
   assert.equal(desk.commands.length, 0);
@@ -129,7 +128,7 @@ test('a goal with no money left goes on only with a plan the person approved', a
 
 /** A conversation that fixes a goal, whose turn runs a step, with a report of another one in its queue. */
 const reported = async (t: TestContext) => {
-  const desk = await deskOf(t, { replaced: { goals: (s) => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => desk.around.capped, spent: () => {}, capped: (id: string) => {
+  const desk = await deskOf(t, { replaced: { goals: (s) => ({ port: { ...quietGoals, outOfMoney: () => desk.around.capped, capped: (id) => {
     s.conversations.message(id, s.conversations.get(id)?.messages.findLast((m) => m.role === 'assistant')?.id ?? '', (m) => void (m.halt = 'reason.goal.cap'));
   } } }) } });
   const { id } = await desk.working('project', { goalFix: 'p' });
@@ -258,7 +257,7 @@ test('a draft whose first message could not be saved takes its title from the on
 });
 
 test('while a turn runs, what may not start is refused and never waits in the queue', async (t) => {
-  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: (id) => desk.s.conversations.get(id)?.messages.length !== 0, spent: () => {} } }) } });
+  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { ...quietGoals, outOfMoney: (id) => desk.s.conversations.get(id)?.messages.length !== 0 } }) } });
   const { id } = await desk.working('project', { goalFix: 'p' });
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Fix more.', { why: 'wake.keepGoing' })), 'reason.goal.cap');
   assert.equal(await keyOf(desk.s.turns.send(asks('/research ', { conversationId: id }))), 'error.research.question');
@@ -474,8 +473,8 @@ test('a project’s own copy is made before anything runs or is looked at there'
   const steps: string[] = [];
   const desk = await deskOf(t, {
     replaced: {
-      copies: (s) => ({ port: { ready: async (id) => (steps.push(`copy ${s.conversations.get(id)?.projectStartPending}`), null), guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {} } }),
-      changes: () => ({ port: { capture: async () => void steps.push('capture'), notice: () => null, blocked: () => false, seal: () => {}, writers: () => [] } as never }),
+      copies: (s) => ({ port: { ...quietCopies, ready: async (id) => (steps.push(`copy ${s.conversations.get(id)?.projectStartPending}`), null) } }),
+      changes: () => ({ port: { ...quietChanges, capture: async () => void steps.push('capture'), notice: () => null, blocked: () => false, seal: () => {}, writers: () => [] } as never }),
     },
   });
   await desk.working('project');
@@ -872,7 +871,7 @@ test('a turn that moved to another AI with the conversation in its text is told 
     await desk.call('send_queued', { id, turnId, cut: false });
     await settled();
     desk.says(id, { type: 'injected', tag: turnId });
-    assert.ok((desk.s.turns as unknown as WithAgain).startAgain(id));
+    assert.ok(desk.s.turns.startAgain(id));
     await settled();
     assert.match(sent(desk).at(-1) ?? '', /It is open\.[^]*And tomorrow\?[^]*And on Friday\?/);
   }
@@ -883,7 +882,7 @@ test('what is sent while a chat moves to a project waits for it, and its file is
   const { id } = await desk.working('chat');
   ends(desk, id);
   await settled();
-  const over = (desk.s.turns as unknown as WithMoves).moving(id);
+  const over = desk.s.turns.moving(id);
   assert.equal(desk.s.turns.busy(id), true);
   const sending = desk.s.turns.send(asks('And this?', { conversationId: id, files: [{ name: 'a.txt', base64: 'YQ==' }] }));
   await settled();

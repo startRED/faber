@@ -159,6 +159,12 @@ test('the first question to Codex names its models and its account, and one that
   await settle();
   d.clock.tick(601_000);
   await settle();
+  d.told.length = 0;
+  d.port.renewModels();
+  await settle();
+  assert.deepEqual(d.told.map((e) => e.type).filter((type) => type === 'usage'), [], 'nothing was said of the account');
+  d.clock.tick(601_000);
+  await settle();
   says.push({ type: 'signals', signals: { billing: 'subscription' } });
   d.told.length = 0;
   d.port.renewModels();
