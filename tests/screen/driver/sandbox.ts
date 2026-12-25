@@ -21,6 +21,8 @@ export type Launch = {
   args?: string[];
   /** A folder added to the app's PATH, for the scenarios that need a real git. */
   gitBin?: string;
+  /** Where setup downloads from; nothing answers there unless a scenario serves it. */
+  setupSource?: string;
 };
 
 export class Sandbox {
@@ -58,7 +60,7 @@ export class Sandbox {
       HOME: this.profile, USERPROFILE: this.profile, APPDATA: path.join(this.profile, 'AppData/Roaming'), LOCALAPPDATA: path.join(this.profile, 'AppData/Local'),
       TEMP: this.tmp, TMP: this.tmp, PATH: this.pathDir, CODEX_HOME: path.join(this.profile, 'fake-home'),
       WEBVIEW2_USER_DATA_FOLDER: this.webview, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--disable-component-update',
-      FABER_HIDDEN: '1', FABER_DATA_DIR: this.data, FABER_FAKE_STATE_DIR: this.state, FABER_SETUP_SOURCE: DEAD_ORIGIN, ...(port === undefined ? {} : { FABER_CDP_PORT: String(port) }),
+      FABER_HIDDEN: '1', FABER_DATA_DIR: this.data, FABER_FAKE_STATE_DIR: this.state, FABER_SETUP_SOURCE: launch.setupSource ?? DEAD_ORIGIN, ...(port === undefined ? {} : { FABER_CDP_PORT: String(port) }),
       HTTP_PROXY: DEAD_ORIGIN, HTTPS_PROXY: DEAD_ORIGIN, ALL_PROXY: DEAD_ORIGIN, NO_PROXY: '127.0.0.1,localhost',
     });
     if (launch.gitBin) env.PATH = [this.pathDir, launch.gitBin].join(path.delimiter);
