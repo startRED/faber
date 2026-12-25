@@ -28,6 +28,7 @@ import * as refusal from './refusal.ts';
 import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed } from './rules.ts';
 import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { hearSessionEnd } from './session-end.ts';
+import { keepSpellingHere } from './spelling.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
 import { createTray, type FaberTray } from './tray.ts';
@@ -87,7 +88,6 @@ registerSchemes();
 // Features Faber does not use stay off: each one costs memory in every page. With the last one Chromium takes the pages that wait
 // out of sight (pane/lot.ts) for covered and draws nothing of them, so the agent would read a page before it drew itself.
 app.commandLine.appendSwitch('disable-features', ['SpareRendererForSitePerProcess', 'MediaRouter', 'Translate', 'CalculateNativeWinOcclusion'].join(','));
-app.commandLine.appendSwitch('disable-spell-checking');
 app.commandLine.appendSwitch('dns-prefetch-disable');
 app.commandLine.appendSwitch('disable-preconnect');
 // The GPU process is ended on purpose whenever the window closes; that must not count as crashes.
@@ -503,6 +503,9 @@ function listenToScreen(): void {
     // The page's own words for it come by another way, and can come a moment after this.
     else if (action === 'stored') setTimeout(() => own.isDestroyed() || own.webContents.session.flushStorageData(), 250);
   });
+  ipcMain.on('faber:correct', (event, word: unknown) => {
+    if (fromScreen(event) && typeof word === 'string') event.sender.replaceMisspelling(word);
+  });
   ipcMain.handle('faber:window-maximized', (event) => fromScreen(event) && window.current()?.isMaximized() === true);
 }
 
@@ -564,6 +567,7 @@ void app.whenReady().then(async () => {
       void giveUp({ why: null, path: null, detail }, true);
     },
   });
+  keepSpellingHere(session.defaultSession);
   installScreen(screenFolder, pages, (token, range) =>
     engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });

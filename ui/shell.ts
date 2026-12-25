@@ -12,12 +12,17 @@ interface ElectronShell {
   listen(event: string, listener: (payload: unknown) => void): Unlisten;
   /** The page's own storage changed: it goes to the disk soon. */
   stored(): void;
+  spelling: {
+    onCorrections(listener: (words: string[]) => void): void;
+    correct(word: string): void;
+  };
   window: {
     minimize(): void;
     toggleMaximize(): void;
     close(): void;
     isMaximized(): Promise<boolean>;
     onResized(listener: () => void): Unlisten;
+    onPressed(listener: (x: number, y: number) => void): void;
   };
 }
 
@@ -148,6 +153,12 @@ export interface ShellWindow {
   isMaximized(): Promise<boolean>;
   onResized(listener: () => void): Promise<Unlisten>;
 }
+
+/** Electron only: Tauri's title bar is part of the page, which sees the press itself. */
+export const onPressed = (listener: (x: number, y: number) => void): void => electron?.window.onPressed(listener);
+
+/** Electron only: Windows' speller, told by the main process. */
+export const spelling = electron?.spelling;
 
 export function currentWindow(): ShellWindow {
   if (!electron) throw outside();
