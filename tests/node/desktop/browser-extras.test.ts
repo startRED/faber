@@ -79,7 +79,7 @@ test('what a person allows is one site\'s, one certificate\'s, and goes with the
   trust.pass('a.test', 'sha256/one');
   assert.deepEqual([trust.passes('a.test', 'sha256/one'), trust.passes('a.test', 'sha256/two'), trust.passes('b.test', 'sha256/one')], [true, false, false]);
   trust.decide('https://a.test/map?x=1', 'geolocation', true);
-  assert.deepEqual([trust.answer('https://a.test/', 'geolocation'), trust.answer('https://a.test/', 'notifications')], [true, undefined]);
+  assert.deepEqual([trust.answer('https://a.test/', 'geolocation'), trust.answer('https://a.test/', 'other')], [true, undefined]);
   assert.deepEqual(['http://a.test/', 'https://a.test:8443/', 'https://b.a.test/'].map((address) => trust.answer(address, 'geolocation')), [undefined, undefined, undefined]);
   trust.clear();
   assert.deepEqual([trust.passes('a.test', 'sha256/one'), trust.answer('https://a.test/', 'geolocation')], [false, undefined]);
@@ -92,7 +92,7 @@ test('Enter is always the careful answer, except to a password the person typed'
   assert.equal(main(permissionQuestion(words, 'a.test', 'geolocation')), 'block');
   assert.equal(main(signInQuestion(words, { site: 'a.test', proxy: false, open: true })), 'send');
   assert.match(signInQuestion(words, { site: 'a.test', proxy: false, open: true }).text ?? '', /not protected/);
-  assert.deepEqual(['geolocation', 'notifications', 'media', 'clipboard-read', 'toString'].map(asksPerson), [true, true, false, false, false]);
+  assert.deepEqual(['geolocation', 'notifications', 'media', 'clipboard-read', 'toString'].map(asksPerson), [true, false, false, false, false]);
 });
 
 test('a key counts only as the listener tells it', () => {

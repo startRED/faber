@@ -103,6 +103,8 @@ let refused = false;
 const engineUp = Promise.withResolvers<boolean>();
 /** Somebody asked to see Faber when it could not show itself: still starting, or already closing. */
 let wanted = false;
+/** While the message of a broken engine is up: opens Faber again, as its button does. */
+let startAgain: (() => void) | null = null;
 const pages = createPages();
 const autostart = testmode.sandboxed ? fakeAutostart() : windowsAutostart(process.execPath);
 const holds = new Map<number, () => void>();
@@ -160,6 +162,7 @@ const updates = desktopUpdates({
   },
   shutDown: windDown,
   exit: () => endNow(),
+  wanted: () => wanted,
   relaunch: (inTray) => {
     app.relaunch({ args: [...startArgs(), ...(inTray ? [AUTOSTART_FLAG] : [])] });
     endNow();
@@ -252,7 +255,8 @@ async function pick(mode: 'folder' | 'file' | 'save', filter: PickFilter | null,
 
 /** Another start asks to see Faber. */
 function comeForward(): void {
-  if (opened && quitting === 'no') void window.show();
+  if (startAgain) startAgain();
+  else if (opened && quitting === 'no') void window.show();
   else wanted = true;
 }
 
@@ -317,13 +321,19 @@ async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
   if (testmode.hidden) return app.exit(1);
   const said = words();
   const message = refusal.message(said, why, dataDir);
-  // The one instance goes too: opening Faber again is a new try, not a call to this one. First the engine is gone, so nothing
-  // writes once another Faber may open.
+  const again = new AbortController();
+  // The window stays, with its hold on the words not sent, so a second Faber beside it would open without them and lose its
+  // own: this one stays the only one, and opening Faber does what the button does.
+  if (reopen) startAgain = () => again.abort();
   await engine?.stop(0);
-  place?.close();
-  place = null;
-  app.releaseSingleInstanceLock();
-  if (!reopen) window.current()?.destroy();
+  if (!reopen) {
+    // The one instance goes too: opening Faber again is a new try, not a call to this one. First the engine is gone, so nothing
+    // writes once another Faber may open.
+    place?.close();
+    place = null;
+    app.releaseSingleInstanceLock();
+    window.current()?.destroy();
+  }
   tray?.destroy();
   tray = null;
   // Another Faber is no folder to look at.
@@ -331,8 +341,8 @@ async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
   const buttons = reopen ? [loadedTexts().open, said.close ?? ''] : [...(folder ? [said.open ?? ''] : []), said.close ?? ''];
   const close = buttons.length - 1;
   for (;;) {
-    const { response } = await dialog.showMessageBox({ type: 'error', title: 'Faber', message, buttons, defaultId: 0, cancelId: close, noLink: true });
-    if (response === close) return app.exit(1);
+    const { response } = await dialog.showMessageBox({ type: 'error', title: 'Faber', message, buttons, defaultId: 0, cancelId: close, noLink: true, signal: again.signal });
+    if (response === close && !again.signal.aborted) return app.exit(1);
     if (reopen) {
       session.defaultSession.flushStorageData();
       return relaunch();
@@ -527,7 +537,7 @@ void app.whenReady().then(async () => {
       dataDir,
       icons: path.join(root, 'assets'),
       window: window.current,
-      show: () => void window.show(),
+      show: comeForward,
       showConversation: (id) => void showConversation(id).catch(() => {}),
       settings: () => settings,
     });

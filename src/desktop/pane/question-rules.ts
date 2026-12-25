@@ -78,8 +78,8 @@ export function signInQuestion(words: Words, asked: { site: string; proxy: boole
   };
 }
 
-const PLACES = { geolocation: 'locationTitle', notifications: 'noticesTitle' } as const;
-/** What a page may ask the person for. */
+const PLACES = { geolocation: 'locationTitle' } as const;
+/** What a page may ask the person for. Notifications are not: Windows would show them under Faber's name, with a site's words. */
 export const asksPerson = (permission: string): permission is keyof typeof PLACES => Object.hasOwn(PLACES, permission);
 
 export const permissionQuestion = (words: Words, site: string, permission: keyof typeof PLACES): Question => ({

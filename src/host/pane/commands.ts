@@ -6,8 +6,8 @@ import { named, SIZES, viewportName } from '../../core/screens.ts';
 import { type PaneBrowser, paneBrowser } from './agent.ts';
 import { addExtension, deleteProfile, extensionRows, followMode, setExtension } from './developer.ts';
 import { checkNavigation, close, heard } from './lifecycle.ts';
-import { clearConversation, go, history, park, pick, place, setRound, setSize, showPage, step, stepTabs } from './person.ts';
-import { cookieProfiles, cookieSites, forgetCookies, heldSites, importCookies } from './signins.ts';
+import { clearConversation, forgetCookies, go, history, park, pick, place, setRound, setSize, showPage, step, stepTabs } from './person.ts';
+import { cookieProfiles, cookieSites, heldSites, importCookies } from './signins.ts';
 import { createPane, type Home, type Pane, type TabStep } from './state.ts';
 
 export type PaneHandlers = Pick<

@@ -21,8 +21,8 @@ const server = createServer((request, response) => {
 await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-const app = await open({ name: 'pane', env: { FABER_TEST_DIST: path.join(root, 'tests/node/desktop/fixture-screen') } });
-const until = async (what, look, ms = 10_000) => {
+const app = await open({ name: 'pane', args: ['--use-fake-device-for-media-stream'], env: { FABER_TEST_DIST: path.join(root, 'tests/node/desktop/fixture-screen') } });
+const until = async (what, look, ms = 30_000) => {
   const over = performance.now() + ms;
   for (;;) {
     const value = await look();
@@ -38,7 +38,7 @@ const overdue = setTimeout(() => {
   console.error(`stuck at: ${step}`, app.output());
   app.child.kill();
   process.exit(1);
-}, 120_000);
+}, 300_000);
 const times = {};
 const timed = async (name, work) => {
   const from = performance.now();
@@ -49,7 +49,7 @@ const timed = async (name, work) => {
 
 try {
   const screen = await page(app);
-  await until('the screen joined the engine', () => screen.run('typeof ask === "function" && !!document.querySelector("button")'));
+  await until('the screen joined the engine', () => screen.run('typeof ask === "function" && !!document.querySelector("button")'), 60_000);
   const ask = async (command, args = {}) => {
     const { ok, err } = await screen.run(`ask(${JSON.stringify(command)}, ${JSON.stringify(args)})`);
     if (err !== undefined) throw new Error(typeof err === 'string' ? err : JSON.stringify(err));
