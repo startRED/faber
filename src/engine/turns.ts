@@ -7,10 +7,10 @@ import { join } from 'node:path';
 import { route as routeAct, wake as wakeAct } from '../core/act.ts';
 import { planLimit } from '../core/failure.ts';
 import { of as lookOf } from '../core/look.ts';
-import { contextMessages, holdQueue, newMessage, runsInBackground } from '../core/model.ts';
+import { contextMessages, holdQueue, newMessage, runsInBackground, vendorNamed } from '../core/model.ts';
 import { of as offerOf } from '../core/nudge.ts';
 import { candidates } from '../core/route.ts';
-import { sameModel } from '../core/router.ts';
+import { EFFORT, sameModel } from '../core/router.ts';
 import { apiPriceForPrompt } from '../core/usage.ts';
 import { newEpoch } from '../lib/ids.ts';
 import { isBlank, trim } from '../lib/text.ts';
@@ -1261,8 +1261,16 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   const handlers: HandlersOf<'turns'> = {
     async set_choice({ id, choice }) {
+      if (choice.vendor !== 'auto' && !vendorNamed(choice.vendor)) throw new Fail('error.noSubscription');
       await loaded(id);
-      s.conversations.edit(id, 'turns', (c) => void (c.choice = choice));
+      const { effort, ...rest } = choice;
+      const stored: Choice = choice.vendor === 'auto' ? rest : { ...rest, effort: effort ?? EFFORT };
+      s.conversations.edit(id, 'turns', (c) => {
+        c.choice = stored;
+        // The person's waiting messages follow the chip too; Faber's own read it when they start.
+        if (c.queued) c.queued = c.queued.map((q) => (q.sending || q.wake ? q : { ...q, choice: stored }));
+      });
+      showQueue(id);
     },
     async interrupt({ id, by }) {
       if (by && !(await startedBy(by, id))) throw new Fail('error.session.refused', 'that conversation was not started by you');
