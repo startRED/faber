@@ -126,6 +126,8 @@ export class Normal {
       .replace(/(?:"process-tree:<pid>",\s*)+(?="process-tree:<pid>")/g, '')
       .replace(/local-[0-9a-f]{12}(?![0-9a-f])/g, (id) => this.named('model', id))
       .replace(/"build":"[^"]*"/g, '"build":"<the program>"')
+      // Only the new engine notes that a redo's messages were given back; 2.0 passes over the field. Narrower than explaining the whole record.
+      .replace(/"messages_restored":true,/g, '')
       .replace(/Build commit: (?:[0-9a-f]{7,40}|unknown)/g, 'Build commit: <the program>')
       // A file's time with its nanoseconds.
       .replace(/\[(\d{10}),\d{1,9}\]/g, (all, digits) => (this.near(digits) ? '<time>' : all))
