@@ -191,8 +191,8 @@ check('extensions: the bar shows Extensions only in developer mode, and its pane
   const modes: boolean[] = [];
   let reloaded = () => {};
   let rows = [
-    { folder: 'C:\\dev\\tab-tidy', name: 'Tab Tidy', version: '0.3', error: null, enabled: true, reloaded: false },
-    { folder: 'C:\\dev\\broken', name: null, version: null, error: 'error.extension.badManifest', enabled: false, reloaded: false },
+    { folder: 'C:\\dev\\tab-tidy', name: 'Tab Tidy', version: '0.3', error: null, enabled: true, reloaded: false, missing: ['cookies', 'contextMenus'] },
+    { folder: 'C:\\dev\\broken', name: null, version: null, missing: [], error: 'error.extension.badManifest', enabled: false, reloaded: false },
   ];
   api.siteExtensions = async () => rows;
   api.onSiteExtensions = async (listener) => ((reloaded = listener), () => {});
@@ -229,6 +229,8 @@ check('extensions: the bar shows Extensions only in developer mode, and its pane
       ['Tab Tidy', 'v0.3'],
       ['broken', t('error.extension.badManifest')],
     ], 'each folder by its manifest name and version, or the folder and why it does not load');
+    deepEqual(list().map((row) => row.querySelector('.site-extension-missing')?.textContent), [t('site.extensions.missing', { list: 'cookies, contextMenus' }), undefined],
+      'what it asks for that this browser has not is said under it, and nothing under one that asks for nothing more');
     deepEqual(list().map((row) => row.querySelector<HTMLInputElement>('input[role=switch]')!.checked), [true, false]);
 
     rows = [{ ...rows[0]!, reloaded: true }, rows[1]!];
