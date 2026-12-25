@@ -35,6 +35,7 @@ const withSession = async () => {
     { news: eventBus<EngineNews>(() => {}), clock, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] } } } as never,
     {
       sessions,
+      routing: port({ codexModels: () => [] }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
       tools: port({ tuning: async () => ({}), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
@@ -87,6 +88,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
     { news: eventBus<EngineNews>(() => {}), clock: { now: () => 0, steady: () => 0, after: () => () => {} }, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver, codex: driver, gemini: driver }, store: { settings: { now: () => ({ userHooks: rules.hooks ?? false }) }, groups: { now: () => [] } } } as never,
     {
       sessions,
+      routing: port({ codexModels: () => [] }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: rules.mode ?? (() => 'ask') }),
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
@@ -133,4 +135,11 @@ test('a project paused while a session starts keeps it from opening', async () =
   rules.meanwhile = () => (rules.paused = true);
   const { error, opened, kept } = await starting('claude', rules);
   assert.deepEqual([error, opened.length, kept()], ['reason.project.paused', 0, 0]);
+});
+
+test('forgetting every session leaves nothing a new folder could go on from', () => {
+  const record: object = { sessions: { claude: 'a', codex: 'b' }, tentative: { gemini: 'c' }, costBase: { claude: { session: 'a', usd: 1 } }, title: 't' };
+  const conversations = (() => ({ port: { edit: (_id: string, _owner: string, change: (c: object) => void) => change(record) } })) as unknown as ModuleFactory<'conversations'>;
+  buildModules({ news: eventBus<EngineNews>(() => {}) }, { conversations, sessions }).services.sessions.forgetAll('x');
+  assert.deepEqual(record, { sessions: {}, tentative: {}, costBase: {}, title: 't' });
 });

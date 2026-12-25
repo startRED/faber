@@ -199,6 +199,8 @@ export interface Sessions {
   retire(conversation: string, now: boolean): void;
   /** The saved session of this vendor is gone or may not be used again: the next start opens a new one, with the history. */
   forget(conversation: string, vendor: Vendor): void;
+  /** The same for every vendor, with the cost each counted from: a chat that changes folder before its first message. */
+  forgetAll(conversation: string): void;
   compact(conversation: string): Promise<void>;
   /** Compaction due at this boundary starts and answers true: the caller sends nothing now. */
   compactAtBoundary(conversation: string, reply: string): boolean;
@@ -246,6 +248,8 @@ export interface Waits {
   carryOn(conversation: string): boolean;
   /** Parks the conversation until the others end, a pull request moves or a time comes. */
   wait(conversation: string, on: { readonly conversations?: readonly string[]; readonly pr?: number; readonly until?: number }, note?: string): void;
+  /** Sends a saved return that waits at the head of the queue. Null when there is none. */
+  resumeQueued(conversation: string): Promise<boolean | null>;
   /** Whether the vendor has room for work nobody asked for just now. */
   whyNoRoom(vendor: Vendor, model?: string): string | null;
 }
@@ -255,14 +259,20 @@ export interface Waits {
 export interface Routing {
   /** Picks for a request in Auto. `only` keeps the vendor. Null when nobody can answer. */
   route(request: { readonly conversation: string; readonly text: string; readonly attached: number; readonly fileBytes: number; readonly only?: Vendor; readonly before?: ModelPick }): Promise<ModelPick | null>;
-  /** The pick when nobody has to be asked. Throws the key of why nobody answers. */
-  fallback(choice: Choice, area: Area): ModelPick;
+  /**
+   * The pick when nobody has to be asked. Throws the key of why nobody answers. `project`: where publishing waits for the
+   * person, Auto leaves Antigravity out; without it, work in a project leaves it out when any project asks to publish.
+   */
+  fallback(choice: Choice, area: Area, project?: string): ModelPick;
   /** What a lead already said about the work of a conversation it starts: nothing is asked for it. */
   given(conversation: string, asked: Asked): void;
   /** Best profile for work already sized (helpers, schedules, goals). */
   pickFor(asked: Asked, options: { readonly only?: Vendor; readonly project: boolean }): ModelPick | null;
-  /** Why this vendor may not serve now, or null. `byHand`: the person picked it. */
-  whyNot(vendor: Vendor, model: string | undefined, byHand: boolean, purpose: 'turn' | 'background'): string | null;
+  /**
+   * Why this vendor may not serve now, or null. `byHand`: the person picked it. `reply`: the turn it is asked for, whose paid
+   * credits the person may have approved; without it none are.
+   */
+  whyNot(vendor: Vendor, model: string | undefined, byHand: boolean, purpose: 'turn' | 'background', reply?: { readonly conversation: string; readonly reply: string }): string | null;
   snap(vendor: Vendor): Snap;
   usage(): readonly VendorUsage[];
   /** Vendors that are installed and signed in. */
@@ -313,6 +323,8 @@ export interface Plans {
   /** The permission is a step boundary of the plan: it waits for the person's answer on the plan's card. */
   holds(conversation: string, request: Permission): boolean;
   followUps(conversation: string): readonly FollowUpTask[];
+  /** Asks `change` for the pictures of each part, by the part's id, in one edit. The caller tells the `plan` event itself. */
+  pictures(conversation: string, change: (pictures: readonly string[], part: string) => string[]): void;
   /** Whether the conclusion may stand, with the proof it names. Answers what is missing. */
   whyNotConcluded(conversation: string, box: WrapUp): string | null;
 }
@@ -344,6 +356,10 @@ export interface Projects {
   get(id: string): Project | undefined;
   /** Changes one project's record. Throws `error.project.gone`. */
   edit(id: string, change: (project: Project) => Project): Promise<Project>;
+  /** The project of a folder the person picked: the one already there, or a new one. Throws for a refused or missing folder. */
+  openFolder(path: string): Promise<Project>;
+  /** Sets the folder a chat works in; null gives it back its own. The caller already checked the folder. */
+  workIn(conversation: string, folder: string | null): void;
   /** Its folder, checked now: present, and not a link that leads elsewhere. */
   folder(id: string): Promise<string>;
   whyRefused(project: string, work: WorkerKind): string | null;

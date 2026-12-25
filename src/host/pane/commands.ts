@@ -24,6 +24,8 @@ export interface BrowserPane {
   /** The settings were read at start, or saved. */
   settingsChanged(): void;
   close(): void;
+  /** Tests only: where the view really is, and a look at its page. `quick` answers only where it is. */
+  probe(asked: { capture: boolean; quick: boolean }): Promise<unknown>;
 }
 
 /** What a tab step's name asks for; null for one that names no tab it needs. */
@@ -83,5 +85,15 @@ export function browserPane(home: Home): BrowserPane {
       followMode(pane);
     },
     close: () => close(pane),
+    async probe(asked) {
+      const { made, owner, shown } = pane;
+      if (!pane.open) return { shown: false };
+      try {
+        return { shown, owner, ...(await home.shell('paneCall', { view: pane.view, method: 'Faber.testProbe', params: asked }) as object) };
+      } catch (error) {
+        if (!pane.open || pane.made !== made) throw new Error('the test browser closed', { cause: error });
+        throw error;
+      }
+    },
   };
 }

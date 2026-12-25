@@ -7,10 +7,13 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Delivery } from '../../../src/contract/driver.ts';
+import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { askedEveryTime, outsideSandbox } from '../../../src/engine/approvals/every_time.ts';
+import { Fail } from '../../../src/shared/failure.ts';
 import type { PermissionMode, Settings, Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { covered, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
+import { standIns } from './support/modules.ts';
 
 const STALE = 'error.permission.stale';
 const UNDELIVERED = 'error.permission.undelivered';
@@ -512,6 +515,78 @@ test('the person takes one Always back, and the tool asks again', async () => {
   assert.deepEqual(d.waiting(id), ['1']);
 });
 
+/** The disk takes the next save only when the test says so. */
+const holdWrite = (d: D): { fail(): void } => {
+  const conversations = d.s.store.conversations as { write: typeof d.s.store.conversations.write };
+  const { write } = conversations;
+  let fail = (): void => {};
+  conversations.write = async () => {
+    conversations.write = write;
+    await new Promise<void>((_, no) => (fail = () => no(new Fail('error.chat.saveFailed'))));
+  };
+  return { fail: () => fail() };
+};
+
+test('a grant whose save failed comes back alone: one taken back meanwhile stays away', async () => {
+  const d = await desk();
+  const { id } = await d.working('chat', { allowAlways: ['Write', 'Edit'] });
+  await d.s.conversations.saved(id);
+  const disk = holdWrite(d);
+  const first = keyOf(d.call('forget_grant', { id, tool: 'Write' }));
+  await settled();
+  const second = keyOf(d.call('forget_grant', { id, tool: 'Edit' }));
+  await settled();
+  disk.fail();
+  assert.equal(await first, 'error.settings.saveFailed');
+  assert.equal(await second, 'ok');
+  assert.deepEqual(grants(d, id), ['Write']);
+  assert.equal(d.approvals.granted(id, 'Edit'), false);
+});
+
+test('a level that could not be saved gives back no grant the person took back meanwhile', async () => {
+  const d = await desk();
+  const { id } = await d.working('chat', { allowAlways: ['Write', 'Edit'] });
+  await d.s.conversations.saved(id);
+  const disk = holdWrite(d);
+  const level = keyOf(d.call('set_access', { id, level: 'plan' }));
+  await settled();
+  const taken = keyOf(d.call('forget_grant', { id, tool: 'Edit' }));
+  await settled();
+  disk.fail();
+  assert.equal(await level, 'error.settings.saveFailed');
+  assert.equal(await taken, 'ok');
+  assert.equal(d.approvals.mode(id), 'ask');
+  assert.equal(d.approvals.granted(id, 'Edit'), false);
+});
+
+test('a stricter level reaches every conversation this one started, whatever breaks on the way', async () => {
+  const broken = { port: { running: () => [], stop: () => {}, settle: () => {}, start: () => {}, stopLooser: () => { throw new Fail('error.host.notPorted'); } } } as never;
+  const d = await desk({ settings: {}, replaced: { helpers: () => broken } });
+  const { id } = await d.working();
+  const child = await d.working('chat', { startedBy: id });
+  assert.equal(await keyOf(d.call('set_access', { id, level: 'plan' })), 'ok');
+  assert.equal(d.approvals.mode(child.id), 'plan');
+  assert.equal(d.s.turns.current(child.id), undefined);
+  assert.ok(d.logged.some((line) => line.includes('error.host.notPorted')));
+  // The default reaches those that follow it in the same way.
+  const other = await d.working();
+  await change(d, { permissions: 'ask', grantsEpoch: 'new' });
+  assert.equal(d.s.turns.current(other.id), undefined);
+});
+
+test('two clicks on the plan contract say it once to an AI that hears only the decision', async () => {
+  for (const vendor of ['codex', 'gemini'] as const) {
+    const d = await desk({ vendor, replaced: { plans: (s) => ({ port: { ...(standIns.plans as ModuleFactory<'plans'>)(s).port, holds: () => true } }) } });
+    const { id, turn } = await d.working('project');
+    await d.asks(id, 'x', 'command', { command: 'npm publish' });
+    assert.ok(inputOf(d, id, 'x')['planBoundary'], vendor);
+    const both = await Promise.all([answer(d, id, turn.reply, 'x'), answer(d, id, turn.reply, 'x')]);
+    assert.deepEqual(both.toSorted(), [STALE, 'ok'].toSorted());
+    assert.equal(d.s.conversations.get(id)?.queued?.filter((q) => q.wake?.why === 'wake.planContract').length, 1);
+    assert.deepEqual(d.answers(), ['x:no']);
+  }
+});
+
 // ---- Plans ----
 
 const approve = (d: D, id: string, turnId: string, requestId: string, mode: PermissionMode | null, plan: string | null = null) => keyOf(d.call('approve_plan', { id, turnId, requestId, mode, plan }));
@@ -537,6 +612,17 @@ test('approving a plan names the card that was clicked, and starts the work in t
   const texts = d.s.conversations.get(id)?.messages.map((m) => m.text) ?? [];
   assert.equal(texts[2], 'Go ahead with the plan.');
   assert.equal(d.live.get(id)?.permissions, 'ask', 'the work runs in the approved mode');
+});
+
+test('a plan never starts on an AI that the project’s publishing rule leaves out', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working('project', { choice: { vendor: 'auto' } });
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  await d.s.projects.edit('p', (p) => ({ ...p, limits: { requirePublishApproval: true } }));
+  d.around.vendors = ['gemini'];
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'error.noSubscription');
+  assert.deepEqual([d.answers(), d.waiting(id)], [[], ['plan']], 'the card stays, and planning goes on');
+  assert.equal(d.around.askedFor.at(-1), 'p');
 });
 
 test('a plan card without its revision, or made before another mode was picked, cannot approve but can keep planning', async () => {

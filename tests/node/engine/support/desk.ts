@@ -9,8 +9,9 @@ import { buildModules } from '../../../../src/engine/build.ts';
 import { conversations } from '../../../../src/engine/conversations.ts';
 import { turns } from '../../../../src/engine/turns.ts';
 import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
+import { type BackgroundWork, backgroundWork } from '../../../../src/engine/waits/background.ts';
 import type { Work } from '../../../../src/engine/waits/others.ts';
-import { snap, type Snap } from '../../../../src/core/budget.ts';
+import { gate, snap, type Snap } from '../../../../src/core/budget.ts';
 import type { LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
 import type { TurnRef } from '../../../../src/contract/state.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
@@ -88,6 +89,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     groups: kept([]),
     conversations: {
       list: () => [],
+      startScan: async () => ({ keepGoing: [...disk.values()].filter((c) => c.keepGoing).map((c) => c.id), waitingOn: [...disk.values()].filter((c) => c.waitingOn).map((c) => c.id) }),
       keepList: async () => {},
       exists: (id: string) => disk.has(id),
       read: async (id: string) => (disk.has(id) ? { conversation: structuredClone(disk.get(id)), version: { length: 0, modifiedNs: 0n } } : null),
@@ -143,11 +145,15 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     automatic: new Set<string>(),
     capped: false,
     reports: [] as string[],
+    /** The project each automatic pick was asked for. */
+    askedFor: [] as (string | undefined)[],
   };
+  let background: BackgroundWork | undefined;
   const world = {
     dataDir, chatDir, test: true, version: '0', clock, store,
     newId: (() => {
-      let n = 0;
+      // Never one an earlier run gave.
+      let n = disk.size * 1000;
       return () => `id-${(n += 1)}`;
     })(),
     launcher: { cli: () => ({ command: 'none', prefix: [] }), refresh: async () => {} },
@@ -168,7 +174,12 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     },
     approvals,
     waits,
-    siblings: () => ({ port: { report: (id) => void around.reports.push(id), start: async () => '', stop: async () => {}, working: () => [] } }),
+    // As the real one: it hears each end of a turn, and says nothing while the conversation has more to do.
+    siblings: (s) => {
+      const report = (id: string): void => void (s.conversations.get(id)?.keepGoing || s.turns.current(id) || around.reports.push(id));
+      s.news.on('turnEnded', ({ conversation }) => report(conversation));
+      return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
+    },
     goals: () => ({ port: { outOfMoney: () => around.capped, spent: () => {} } }),
     pulls: () => ({ port: { followed: () => null, look: () => {} } }),
     sessions: (s) => ({
@@ -181,8 +192,9 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         compact: async () => {},
         compactAtBoundary: () => false,
         forget: () => {},
+        forgetAll: () => {},
         ask: async () => null,
-        background: (id) => around.work.get(id) ?? null,
+        background: (id) => around.work.get(id) ?? background?.work(id) ?? null,
         openApart: async () => Promise.reject(new Error('none')),
         room: async () => {},
       },
@@ -191,7 +203,18 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     routing: (s) => {
       const { port } = (standIns.routing as ModuleFactory<'routing'>)(s);
       const free = snap({ billing: 'subscription' });
-      return { port: { ...port, vendors: () => around.vendors, snap: (v) => around.snaps[v] ?? free, fallback: () => ({ vendor, model: null, effort: 'medium', reason: 'reason.chosen', pace: null }) } };
+      const whyNot = (vendor: Vendor): string | null => {
+        const why = vendor === 'local' ? null : gate(around.snaps[vendor] ?? free, null, { userTurn: { byHand: false } }, false, clock.now() / 1000);
+        return why === null ? null : why === 'billing' ? 'error.billedPerUse' : 'error.quotaOut';
+      };
+      return { port: { ...port, vendors: () => around.vendors, snap: (v) => around.snaps[v] ?? free, whyNot, fallback(choice, _area, project) {
+        around.askedFor.push(project);
+        // As the real one: a project that asks before it publishes leaves this AI out of Auto.
+        const guarded = project !== undefined && (s.store.projects.now().find((p) => p.id === project)?.limits?.requirePublishApproval ?? false);
+        const picked = choice.vendor === 'auto' ? around.vendors.find((v) => v !== 'gemini' || !guarded) : vendor;
+        if (!picked) throw new Fail('error.noSubscription');
+        return { vendor: picked, model: null, effort: 'medium', reason: 'reason.chosen', pace: null };
+      } } };
     },
     helpers: () => ({ port: { running: (id) => around.helpers.get(id) ?? [], stop: (id) => void stopped.push(id), settle: () => {}, stopLooser: (web) => void loose.push(web), start: () => {} } }),
     projects: (s) => ({
@@ -202,6 +225,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
           return s.store.projects.now().find((p) => p.id === id) as Project;
         },
         folder: async () => project,
+        openFolder: async () => s.store.projects.now()[0] as Project,
+        workIn: () => {},
         whyRefused: () => null,
         paused: (id) => s.store.projects.now().find((p) => p.id === id)?.paused ?? false,
         asksToPublish: (id) => s.store.projects.now().find((p) => p.id === id)?.limits?.requirePublishApproval ?? false,
@@ -212,6 +237,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     ...replaced,
   });
   const s = engine.services;
+  background = backgroundWork(s);
   await engine.start();
 
   const call = <N extends keyof CommandArgs>(name: N, args: CommandArgs[N]): Promise<unknown> => {
@@ -224,10 +250,14 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     s, engine, around, clock, told, logged, failing, disk, files, heard, commands, script, live, mode, retired, stopped, loose, project, dataDir, call, lastOf,
     approvals: s.approvals as ApprovalsPlus,
     waits: s.waits as WaitsPlus,
+    /** What the live sessions leave running, as `sessions` hears it. */
+    background,
     /** A conversation whose turn runs now. */
     async working(area: Area = 'chat', more: Partial<Conversation> = {}): Promise<{ id: string; turn: TurnRef }> {
       const { id } = s.conversations.create({ area, ...(area === 'project' ? { projectId: 'p' } : {}), choice: { vendor }, ...more });
       await s.turns.sendByItself(id, 'Do the work.', { why: 'wake.asked' });
+      // Auto picks the model after the message is saved.
+      await settled();
       return { id, turn: s.turns.current(id) as TurnRef };
     },
     /** What the session of this conversation says now. */
@@ -236,10 +266,13 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     },
     /** The CLI asks, and it was decided. */
     async asks(id: string, requestId: string, tool: string, input: unknown = {}): Promise<void> {
+      const before = heard.length;
       s.turns.heard(id, live.get(id)?.sid ?? 0, { type: 'permission', requestId, tool, input });
       await settled();
-      // The folder of the conversation is looked at on the real disk.
-      await new Promise((done) => setTimeout(done, 15));
+      // The folder of the conversation is looked at on the real disk: it is over when the request has a new answer or a card.
+      const decided = (): boolean => heard.length > before || (s.conversations.get(id)?.messages.some((m) => m.permissions?.some((p) => p.requestId === requestId)) ?? false);
+      for (let i = 0; i < 400 && !decided(); i += 1) await new Promise((done) => setTimeout(done, 5));
+      await settled();
     },
     done(id: string, ok = true, from = live.get(id)?.sid ?? 0): void {
       s.turns.heard(id, from, { type: 'done', ok, reason: ok ? '' : 'interrupted', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false });

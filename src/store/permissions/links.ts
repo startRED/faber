@@ -76,7 +76,8 @@ export function throughParents(path: string): string | null {
   const upTo = WINDOWS ? reached(drive, names) : names.length;
   if (upTo === null || path.length > MAX_PATH) return null;
   for (let count = upTo; ; count--) {
-    const at = spelled(list.slice(0, start.length + count));
+    // The whole path is asked as it is written: a `\` after a file's name opens nothing.
+    const at = count === names.length ? path : spelled(list.slice(0, start.length + count));
     const found = canonicalize(at);
     if (found.ok) return names.slice(count).reduce(join, found.value);
     // A dangling link must not be mistaken for a missing file.

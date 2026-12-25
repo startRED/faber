@@ -7,7 +7,7 @@ import { strictness, webStrictness } from '../../core/model.ts';
 import { newEpoch } from '../../lib/ids.ts';
 import type { Services } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
-import type { Access, PermissionMode, Settings } from '../../shared/model.ts';
+import type { Access, PermissionMode, Settings, WebSearch } from '../../shared/model.ts';
 import { stopTurn } from './stop.ts';
 
 const defaultOf = (settings: Settings): PermissionMode => settings.permissions ?? 'dontAsk';
@@ -43,7 +43,17 @@ export interface Levels {
   settingsChanged(before: Settings, after: Settings): void;
 }
 
+/** Stops the helpers looser than their conversation. A failure of it never keeps a stricter level from reaching everybody else. */
+export const stopLooserHelpers = (s: Services, web: WebSearch): void => {
+  try {
+    s.helpers.stopLooser(web);
+  } catch (e) {
+    s.log(`the helpers of a looser level were not stopped: ${e instanceof Fail ? e.key : 'unknown'}`);
+  }
+};
 export const levels = (s: Services): Levels => {
+  /** The last request to take back each grant: an earlier one that failed does not give it again. */
+  const takingBack = new Map<string, symbol>();
   const record = (id: string) => {
     const c = s.conversations.get(id);
     if (!c) throw new Fail('error.conversationGone');
@@ -65,11 +75,15 @@ export const levels = (s: Services): Levels => {
     const c = s.conversations.get(id);
     if (c) s.tell({ type: 'access', conversationId: id, level: level(id), own: c.access !== undefined, always: (c.allowAlways ?? []).filter((tool) => stands(id, tool)) });
   };
-  const restore = (id: string, { access, allowAlways, allowAlwaysEpochs }: ReturnType<typeof record>, changed: Access | undefined): void => {
-    if (s.conversations.get(id)?.access !== changed) return;
+  const restore = (id: string, { access, allowAlways, allowAlwaysEpochs }: ReturnType<typeof record>, changed: Access | undefined, stricter: boolean): void => {
+    const now = s.conversations.get(id);
+    if (now?.access !== changed) return;
+    // The change took the grants away. Whatever was granted or taken back since then stands instead of them.
+    const untouched = now?.allowAlways === undefined && now?.allowAlwaysEpochs === undefined;
     s.conversations.edit(id, 'approvals', (c) => {
       if (access) c.access = access;
       else delete c.access;
+      if (!stricter || !untouched) return;
       if (allowAlways) c.allowAlways = allowAlways;
       else delete c.allowAlways;
       if (allowAlwaysEpochs) c.allowAlwaysEpochs = allowAlwaysEpochs;
@@ -95,18 +109,24 @@ export const levels = (s: Services): Levels => {
       delete r.allowAlways;
       delete r.allowAlwaysEpochs;
     });
-    return { level: next, stricter, undo: () => restore(id, before, access) };
+    return { level: next, stricter, undo: () => restore(id, before, access, stricter) };
+  };
+  /** One conversation that cannot be stopped never keeps the others at work. */
+  const stopSafely = (id: string): void => {
+    try {
+      stopTurn(s, id);
+    } catch (e) {
+      s.log(`a turn could not be stopped for a stricter level: ${e instanceof Fail ? e.key : 'unknown'}`);
+    }
   };
   const applied: Levels['applied'] = async (id, { level: now, stricter }, keepTurn = false) => {
-    if (stricter) {
-      if (!keepTurn) stopTurn(s, id);
-      s.helpers.stopLooser(s.store.settings.now().webSearch ?? 'live');
-    }
     tell(id);
     if (!stricter) return;
+    if (!keepTurn) stopSafely(id);
     // What it started is never looser than it. Only a loaded one can run, and an agent never drives a looser one.
     const looser = [...s.conversations.loaded()].filter((c) => c.startedBy === id && c.id !== id && strictness(level(c.id)) < strictness(now)).map((c) => c.id);
     await Promise.all(looser.map((child) => set(child, now).catch(() => s.log('a conversation started by another kept a looser level: it could not be saved'))));
+    stopLooserHelpers(s, s.store.settings.now().webSearch ?? 'live');
   };
   const set: Levels['set'] = async (id, own) => {
     await s.conversations.open(id);
@@ -145,7 +165,10 @@ export const levels = (s: Services): Levels => {
       tell(id);
     },
     async forget(id, tool) {
-      const before = { ...(await s.conversations.open(id)) };
+      const { access, allowAlways, allowAlwaysEpochs } = await s.conversations.open(id);
+      const [had, made] = [allowAlways?.includes(tool) ?? false, allowAlwaysEpochs && Object.hasOwn(allowAlwaysEpochs, tool) ? allowAlwaysEpochs[tool] : undefined];
+      const [key, mine] = [JSON.stringify([id, tool]), Symbol('taking back')];
+      takingBack.set(key, mine);
       s.conversations.edit(id, 'approvals', (c) => {
         const left = (c.allowAlways ?? []).filter((t) => t !== tool);
         if (left.length) c.allowAlways = left;
@@ -156,9 +179,18 @@ export const levels = (s: Services): Levels => {
       try {
         await s.conversations.saved(id);
       } catch {
-        restore(id, before, before.access);
+        // Only what this call removed comes back, and only while nothing else was said about it.
+        const now = s.conversations.get(id);
+        if (had && takingBack.get(key) === mine && now?.access === access && !now?.allowAlways?.includes(tool)) {
+          s.conversations.edit(id, 'approvals', (c) => {
+            c.allowAlways = [...(c.allowAlways ?? []), tool];
+            if (made !== undefined) c.allowAlwaysEpochs = { ...c.allowAlwaysEpochs, [tool]: made };
+          });
+        }
         tell(id);
         throw new Fail('error.settings.saveFailed');
+      } finally {
+        if (takingBack.get(key) === mine) takingBack.delete(key);
       }
       tell(id);
     },
@@ -188,9 +220,9 @@ export const levels = (s: Services): Levels => {
             delete r.allowAlwaysEpochs;
           });
         }
-        if (lessWeb || follows) stopTurn(s, c.id);
+        if (lessWeb || follows) stopSafely(c.id);
       }
-      s.helpers.stopLooser(web);
+      stopLooserHelpers(s, web);
     },
   };
 };

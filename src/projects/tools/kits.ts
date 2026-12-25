@@ -21,10 +21,11 @@ import { itemCapability, projectStacks } from './kits/selection.ts';
 import { InvalidItem, type Snapshot, snapshot, sourceDigest, sweep, uuidOf, type Wanted } from './kits/snapshot.ts';
 import { isComputer, launchName, ownerOf, serves, type ToolStore } from './kits/store.ts';
 
-export { agentOverrides, checkedDescription, instructions, resources, skillIndex } from './kits/choose.ts';
+export { agentOverrides, checkedDescription, instructions, isClaude, resources, skillIndex } from './kits/choose.ts';
 export { jobAllowsSkill } from './kits/selection.ts';
 export { COMPUTER, isComputer, launchName, serves } from './kits/store.ts';
 export type { AgentPart, PluginParts, Runtimes, ToolStore } from './kits/store.ts';
+export { type Downloaded, type Installer, InstallRefused, type Refused } from './kits/installer.ts';
 
 const MAX_ALWAYS = 3;
 const RETRY_FIRST = 1_000;
@@ -48,6 +49,14 @@ const parsed = (bytes: Buffer): KitSelection | undefined => {
     return undefined;
   }
 };
+/** Changes the switches; the caller holds the store. Throws when the saved ones cannot be read. */
+export async function editSelection(store: ToolStore, change: (selection: KitSelection) => KitSelection): Promise<void> {
+  const saved = await readSelection(store);
+  if (!saved) throw new Error('Could not read catalog switches');
+  const next = change(saved);
+  await mkdir(store.root, { recursive: true });
+  await replaceFile(realDisk, join(store.root, SELECTION), encode(kitSelection, next));
+}
 /** The server set of a session, for a thread that keeps the servers it began with. */
 const serverKey = (items: readonly ToolItem[]): string => {
   const servers = items.filter(serves).sort((a, b) => byCodePoint(a.id, b.id));
@@ -83,7 +92,7 @@ export interface Kits {
   statuses(): Promise<Map<string, string>>;
   statusOf(id: string): string | undefined;
   selection(): Promise<KitSelection>;
-  /** Changes the switches; the caller holds the store. Throws when the saved ones cannot be read. */
+  /** `editSelection` on this store. */
   edit(change: (selection: KitSelection) => KitSelection): Promise<void>;
   setAlways(id: string, always: boolean): Promise<void>;
   /** Installed items and plugin parts. */
@@ -354,13 +363,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     },
     statusOf,
     selection: async () => (await readSelection(store)) ?? { disabled: [], always: [] },
-    async edit(change) {
-      const saved = await readSelection(store);
-      if (!saved) throw new Error('Could not read catalog switches');
-      const next = change(saved);
-      await mkdir(store.root, { recursive: true });
-      await replaceFile(realDisk, join(store.root, SELECTION), encode(kitSelection, next));
-    },
+    edit: (change) => editSelection(store, change),
     async setAlways(id, always) {
       if (!store.items.some((item) => item.id === id)) throw new Fail('error.tools.unknown');
       await store.locked(() => self.edit((saved) => {

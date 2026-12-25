@@ -269,7 +269,8 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
   const after = (id: string, reply: string): void => {
     if (haltForQuestion(id, reply)) return;
     const c = get(id);
-    if (!c?.keepGoing || c.waitingOn) return;
+    // The end of a compaction comes back here.
+    if (!c?.keepGoing || c.waitingOn || c.compacting) return;
     const last = c.messages.at(-1);
     if (s.turns.current(id) || last?.status === 'streaming' || last?.checks?.state === 'running' || planCard(last)) return;
     if (!queueWaits(c.queued)) return sendNext(id, reply);

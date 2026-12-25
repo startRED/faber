@@ -26,6 +26,8 @@ const SAVE_AFTER = 100;
 const RECENT = 15 * 60_000;
 const LET_GO_EVERY = 5 * 60_000;
 const CLOSING = 3_000;
+/** A save that failed is tried again by itself: until it goes through, only memory has the change. */
+const RETRY_AFTER = 5_000;
 
 interface Entry {
   readonly record: LiveConversation;
@@ -43,21 +45,35 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const reading = new Map<string, Promise<Read>>();
   /** The ones whose last save failed: the screen hears of the first, and of another only once all of them were saved. */
   const failing = new Set<string>();
+  const retries = new Map<string, () => void>();
+  /** Deleted in this run. One that was being opened meanwhile must not come back without a file. */
+  const removed = new Set<string>();
   const cleaning = new Set<Promise<void>>();
   let onScreen: string | undefined;
   let cancelLetGo = (): void => {};
 
   const write = async (id: string): Promise<void> => {
     const entry = memory.get(id);
-    if (!entry?.kept) return;
+    if (!entry?.kept) return void failing.delete(id);
     await s.store.conversations.write(entry.record);
     failing.delete(id);
+    stopRetry(id);
   };
   const saveFailed = (id: string, error: unknown): void => {
     const key = saveKey(error);
     if (failing.size === 0) s.tell({ type: 'saveFailed', key });
+    if (!failing.has(id)) s.log(`a conversation could not be saved: ${key}`);
     failing.add(id);
-    s.log(`a conversation could not be saved: ${key}`);
+    if (retries.has(id)) return;
+    const again = (): void => {
+      retries.delete(id);
+      if (memory.has(id)) saves.mark(id);
+    };
+    retries.set(id, s.clock.after(RETRY_AFTER, again));
+  };
+  const stopRetry = (id: string): void => {
+    retries.get(id)?.();
+    retries.delete(id);
   };
   const saves = coalesced(s.clock, SAVE_AFTER, write, saveFailed);
   const touch = (entry: Entry): void => {
@@ -90,6 +106,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
 
   const read = async (id: string): Promise<Read> => {
     const found = validId(id) ? await s.store.conversations.read(id) : null;
+    if (removed.has(id)) throw gone();
     // Made or read by someone else while the disk answered: there is only ever one record.
     const made = memory.get(id);
     if (made) return made.record;
@@ -144,17 +161,26 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
   };
 
-  const forget = (id: string, removed: boolean): void => {
+  const forget = (id: string, deleted: boolean): void => {
     memory.delete(id);
     failing.delete(id);
+    stopRetry(id);
+    if (deleted) removed.add(id);
     if (onScreen === id) onScreen = undefined;
-    s.news.say('gone', { conversation: id, removed });
+    s.news.say('gone', { conversation: id, removed: deleted });
   };
+  /** Answers how to take it back, which leaves alone what else happened to the groups meanwhile. */
   const leaveGroups = async (id: string): Promise<() => Promise<void>> => {
-    const before = s.store.groups.now();
-    if (!before.some((g) => g.conversationIds.includes(id))) return async () => {};
+    const places = new Map(s.store.groups.now().map((g) => [g.id, g.conversationIds.indexOf(id)] as const).filter(([, at]) => at >= 0));
+    if (!places.size) return async () => {};
     await s.store.groups.change((all) => all.map((g) => (g.conversationIds.includes(id) ? { ...g, conversationIds: g.conversationIds.filter((c) => c !== id) } : g)));
-    return async () => void (await s.store.groups.change(() => before));
+    return async () => {
+      await s.store.groups.change((all) =>
+        all.some((g) => g.conversationIds.includes(id))
+          ? all
+          : all.map((g) => (places.has(g.id) ? { ...g, conversationIds: g.conversationIds.toSpliced(places.get(g.id)!, 0, id) } : g)),
+      );
+    };
   };
   /** The steps that can fail come first, so a deletion that stops leaves the conversation whole. */
   const remove = async (id: string): Promise<void> => {
@@ -171,6 +197,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     } catch (e) {
       if (e instanceof Fail && e.key === 'error.host.notPorted') throw e;
       await putBack().catch(() => {});
+      // What was not saved yet when its mark was dropped still has to be.
+      const entry = memory.get(id);
+      if (entry) touch(entry);
       listed(id);
       throw new Fail('error.chat.deleteFailed');
     }
@@ -189,19 +218,20 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     for (const { record } of others) await remove(record.id).catch((e: unknown) => s.tell({ type: 'saveFailed', key: e instanceof Fail ? e.key : 'error.chat.deleteFailed' }));
   };
 
-  const unused = ({ record, holds, kept }: Entry, running: ReadonlySet<string>): boolean => {
+  /** `needed`: at work, or the one that started a conversation still in memory, which reports to it. */
+  const unused = ({ record, holds, kept }: Entry, needed: ReadonlySet<string>): boolean => {
     const { id, messages, queued, keepGoing, compacting } = record;
-    if (holds > 0 || id === onScreen || running.has(id) || queued?.length || keepGoing || compacting || record.temporary) return false;
+    if (holds > 0 || id === onScreen || needed.has(id) || queued?.length || keepGoing || compacting || record.temporary) return false;
     const asked = messages.findLast((m) => m.role === 'user' && !m.wake);
     return !kept || !asked || s.clock.now() - asked.at >= RECENT;
   };
   /** A conversation holds every step it ever took, so one nobody uses goes back to its file. */
   const letGo = async (): Promise<void> => {
-    const idle = () => new Set(s.turns.running().items.map((item) => item.conversationId));
-    for (const entry of [...memory.values()].filter((e) => unused(e, idle()))) {
+    const needed = () => new Set([...s.turns.running().items.map((item) => item.conversationId), ...[...memory.values()].flatMap(({ record }) => record.startedBy ?? [])]);
+    for (const entry of [...memory.values()].filter((e) => unused(e, needed()))) {
       const { id } = entry.record;
       if (!(await saves.flush(id).then(() => true, () => false))) continue;
-      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, idle())) forget(id, false);
+      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, needed())) forget(id, false);
     }
   };
   const letGoLater = (): void => {
@@ -403,6 +433,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     },
     async stop() {
       cancelLetGo();
+      for (const id of retries.keys()) stopRetry(id);
       await closeOtherTemporary();
       await saveAll();
       await Promise.all(cleaning);

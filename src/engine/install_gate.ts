@@ -1,7 +1,8 @@
 // The engine's side of installing an update: while the install is decided nothing new starts. An unattended install cuts
 // nothing that runs; the person's own restart does, and the work goes on after it.
 //
-// Used by the module that installs (`app`). Everybody else hears `held` in the news.
+// Each running engine has one (src/host/run.ts), and the updater reaches it over the desktop's link (src/host/install.ts).
+// Everybody else hears `held` in the news.
 import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
@@ -27,6 +28,15 @@ export interface InstallGate {
   /** At start: what the restart cut goes on after a short wait. The list is read once, so a crash never repeats it. */
   resumeAfterUpdate(): Promise<void>;
 }
+/**
+ * Whether an install or an update holds new work now. For whoever starts work: ask it right before, and refuse with
+ * `error.update.activeOperations`.
+ */
+export const installHold = (s: Pick<Services, 'news'>): (() => boolean) => {
+  let held = false;
+  s.news.on('held', ({ on }) => void (held = on));
+  return () => held;
+};
 /** `resumeWait` sends a saved return that waits at the head of the queue: null when there is none. */
 export const installGate = (s: Services, resumeWait: (id: string) => Promise<boolean | null>): InstallGate => {
   let held = false;

@@ -95,7 +95,7 @@ export const room = (s: Services) => {
         pick = { vendor: last.vendor, model: live?.vendor === last.vendor ? live.model : last.model };
       } else {
         try {
-          pick = s.routing.fallback(c.choice ?? { vendor: 'auto' }, c.area);
+          pick = s.routing.fallback(c.choice ?? { vendor: 'auto' }, c.area, c.projectId);
         } catch {
           return 'error.noSubscription';
         }

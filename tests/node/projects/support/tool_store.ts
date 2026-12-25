@@ -39,7 +39,16 @@ export interface Shop {
 }
 
 export type Files = Record<string, string>;
-export async function shop(specs: readonly (readonly [ToolItem, Files])[], { vram = null, dir = realpathSync(temporaryFolder('kits')) }: { vram?: number | null; dir?: string } = {}): Promise<Shop> {
+export async function shop(specs: readonly (readonly [ToolItem, Files])[], { vram = null, dir: given }: { vram?: number | null; dir?: string } = {}): Promise<Shop> {
+  // Before the folder's own end, which would find a copy still being made in it.
+  const made: Kits[] = [];
+  after(async () => {
+    for (const one of made) {
+      one.close();
+      await one.prepare();
+    }
+  });
+  const dir = given ?? realpathSync(temporaryFolder('kits'));
   const root = join(dir, 'tools');
   const items: ToolItem[] = [];
   for (const [one, files] of specs) {
@@ -52,7 +61,7 @@ export async function shop(specs: readonly (readonly [ToolItem, Files])[], { vra
     items.push({ ...one, digest: await folderDigest(folder) });
   }
   writeFileSync(join(root, 'installed.json'), JSON.stringify(Object.fromEntries(items.map(({ id, commit }) => [id, commit]))));
-  return opened(dir, items, vram);
+  return opened(dir, items, vram, made);
 }
 /** Skills whose text is so many letters. */
 export const skills = (...specs: readonly (readonly [string, string, number])[]): Promise<Shop> => shop(specs.map(([id, job, length]) => [item(id, job), { 'SKILL.md': 'x'.repeat(length) }]));
@@ -60,7 +69,7 @@ export const skills = (...specs: readonly (readonly [string, string, number])[])
 const placeOf = (root: string, { id, server: own, runtime }: ToolItem): string =>
   runtime ? join(root, 'runtimes', id, 'instructions') : own ? join(root, 'servers', id) : join(root, 'plugin', 'skills', id);
 
-function opened(dir: string, items: ToolItem[], vram: number | null): Shop {
+function opened(dir: string, items: ToolItem[], vram: number | null, all: Kits[]): Shop {
   const root = join(dir, 'tools');
   const lock = keyedMutex();
   const clock = heldClock();
@@ -106,10 +115,7 @@ function opened(dir: string, items: ToolItem[], vram: number | null): Shop {
     },
   };
   const made = kits(store, { clock, node: () => NODE, vram: async () => vram, onChange: () => told++ });
-  after(async () => {
-    made.close();
-    await made.prepare();
-  });
+  all.push(made);
   return {
     dir, root, items, store, kits: made, clock,
     told: () => told,
@@ -124,7 +130,7 @@ function opened(dir: string, items: ToolItem[], vram: number | null): Shop {
       rmSync(placeOf(root, items.find((one) => one.id === id)!), { recursive: true });
       await made.changed();
     },
-    again: () => opened(dir, items, vram),
+    again: () => opened(dir, items, vram, all),
     ask: (request, over) => made.kit({ vendor: 'codex', area: 'project', permissions: 'ask', request, disabled: [], folder: undefined, stacks: [], wait: true, ...over }),
     whileCopying: (id, work) => void hooks.set(id, { asked: 0, work }),
   };

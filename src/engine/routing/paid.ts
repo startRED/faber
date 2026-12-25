@@ -1,0 +1,56 @@
+// Credits and pay per use are the person's money: a turn that began to spend them without the person's word ends at once.
+import type { Services } from '../../contract/ports.ts';
+import type { TurnRef } from '../../contract/state.ts';
+import { exhausted } from '../../core/budget.ts';
+import type { Vendor } from '../../shared/model.ts';
+import type { Accounts } from './books.ts';
+
+/** The person chose this model for this request themselves. Faber's own requests, and a pick of Auto's, never count. */
+export const byHand = (s: Services, { conversation, reply }: Pick<TurnRef, 'conversation' | 'reply'>): boolean => {
+  const all = s.conversations.get(conversation)?.messages ?? [];
+  const at = all.findIndex((m) => m.id === reply);
+  const question = all[at - 1];
+  return all[at]?.reason === 'reason.chosen' && question?.role === 'user' && (question.wake === undefined || question.wake.why === 'wake.approvedPlan');
+};
+
+export interface PaidStop {
+  /** `spent`: the CLI said that credit went away. */
+  (vendor: Vendor, spent: boolean): void;
+}
+export interface Consent {
+  /** The person said yes to paid credits for this turn. */
+  approved(turn: TurnRef, vendor: Vendor): boolean;
+  /** They picked its model themselves. */
+  chosen(turn: TurnRef): boolean;
+  /** It goes on elsewhere, or later: nothing is left to end here. */
+  goOn(turn: TurnRef): boolean;
+}
+export const paidStop = (s: Services, accounts: Accounts, { approved, chosen, goOn }: Consent): PaidStop => (vendor, spent) => {
+  const { saved, live } = accounts.account(vendor);
+  const paid = spent || live.overageActive || ((saved.paid_fallback ?? true) && exhausted(accounts.snap(vendor), accounts.now()));
+  const billing = accounts.billing(vendor);
+  const [unknown, billed] = [billing === 'unknown', billing === 'usageBilled'];
+  if (!paid && !unknown && !billed) return;
+  const turns = [...s.conversations.loaded()].flatMap(({ id }) => {
+    const turn = s.turns.current(id);
+    if (!turn || s.sessions.live(id)?.vendor !== vendor) return [];
+    const mine = chosen(turn);
+    const stops = (!mine && (unknown || billed)) || (paid && !approved(turn, vendor) && !(mine && billed));
+    return stops ? [turn] : [];
+  });
+  if (paid && turns.length > 0) live.reach = { out: null };
+  const why = unknown ? 'error.billingUnknown' : billed ? 'error.billedPerUse' : 'error.quotaOut';
+  for (const turn of turns) {
+    const { conversation, reply, sid } = turn;
+    try {
+      s.helpers.stop(conversation);
+    } catch (e) {
+      s.log(`helpers were not stopped with their turn: ${e instanceof Error ? e.message : 'unknown'}`);
+    }
+    if (why === 'error.quotaOut' && goOn(turn)) continue;
+    s.turns.heard(conversation, sid, { type: 'reason', key: why });
+    s.turns.heard(conversation, sid, { type: 'done', ok: false, reason: 'interrupted', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: true });
+    s.sessions.retire(conversation, true);
+    s.log(`a turn stopped before it spent money nobody approved (${vendor}, ${reply})`);
+  }
+};
