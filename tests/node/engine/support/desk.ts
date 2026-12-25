@@ -26,7 +26,7 @@ import { Fail } from '../../../../src/shared/failure.ts';
 import type { Area, Conversation, Message, Permission, Project, Settings, Vendor, WaitPr } from '../../../../src/shared/model.ts';
 import type { AppEvent } from '../../../../src/shared/screen.ts';
 import { connectStoreRoots } from '../../../../src/store/permissions.ts';
-import { summary } from '../../../../src/store/row.ts';
+import { childOnStartOf, summary } from '../../../../src/store/row.ts';
 import { standIns } from './modules.ts';
 import { stopBeforeRemoval } from '../../temp.ts';
 
@@ -92,6 +92,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     };
   };
   const projects: Project[] = [{ id: 'p', name: 'Project', path: project, separateCopies: true }];
+  /** The saved conversations read whole, by id. */
+  const wasRead: string[] = [];
   const store = {
     dataDir,
     settings: kept<Settings>(settings, () => failing.settings),
@@ -102,8 +104,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       startScan: async () => ({ keepGoing: [...disk.values()].filter((c) => c.keepGoing).map((c) => c.id), waitingOn: [...disk.values()].filter((c) => c.waitingOn).map((c) => c.id) }),
       keepList: async () => {},
       exists: (id: string) => disk.has(id),
-      read: async (id: string) => (disk.has(id) ? { conversation: structuredClone(disk.get(id)), version: { length: 0, modifiedNs: 0n } } : null),
-      head: async (id: string) => structuredClone(disk.get(id)) ?? null,
+      read: async (id: string) => (wasRead.push(id), disk.has(id) ? { conversation: structuredClone(disk.get(id)), version: { length: 0, modifiedNs: 0n } } : null),
+      head: async (id: string) => (wasRead.push(id), structuredClone(disk.get(id)) ?? null),
       async page(id: string, start: number, limit: number) {
         const all = disk.get(id)?.messages;
         if (!all) return null;
@@ -121,6 +123,14 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       remove: async (id: string) => void disk.delete(id),
       temporaryIds: async () => [],
       branches: () => [...disk.values()].flatMap((c): [string, string][] => (c.branchOf ? [[c.id, c.branchOf.conversationId]] : [])),
+    },
+    archive: {
+      // Its index says it, without reading the conversation.
+      async childOnStart(id: string) {
+        const c = disk.get(id);
+        const state = c && childOnStartOf(c);
+        return c?.startedBy !== undefined && state ? [c.startedBy, state] : undefined;
+      },
     },
     readJson: async (name: string) => structuredClone(files.get(name)),
     writeJson: async (name: string, value: unknown) => void files.set(name, structuredClone(value)),
@@ -279,6 +289,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     s, engine, around, clock, told, logged, failing, disk, files, heard, commands, script, live, mode, retired, stopped, loose, project, dataDir, call, lastOf,
     approvals: s.approvals as ApprovalsPlus,
     waits: s.waits as WaitsPlus,
+    wasRead,
     /** What the live sessions leave running, as `sessions` hears it. */
     background,
     /** A conversation whose turn runs now. */
