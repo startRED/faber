@@ -34,9 +34,9 @@ const PLAN = 'ExitPlanMode';
 const isQuestion = (tool: string): boolean => tool === QUESTION || tool === PLAN;
 /** Names only Faber draws a card under: a CLI's request that uses one is never shown. */
 const isFabers = (tool: string): boolean => tool.startsWith('faber.');
-/** Marks only Faber puts on a question or a plan. Any other tool's card shows its request whole: it runs whole. */
-/** The landing of a request that edits no file. */
+/** The landing of a request that names no file. */
 const NOWHERE: Landing = { loaded: false, at: '' };
+/** Marks only Faber puts on a question or a plan. Any other tool's card shows its request whole: it runs whole. */
 const MARKS = new Set(['bigger', 'planBoundary', 'shown']);
 const withoutMarks = (tool: string, input: unknown): unknown => (isQuestion(tool) && isRecord(input) ? Object.fromEntries(Object.entries(input).filter(([name]) => !MARKS.has(name))) : input);
 /** The most text one request may carry. No model writes that much in one call, and reading it would hold the whole engine for seconds. */
@@ -185,8 +185,9 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
       card.answering = false;
     }
   };
-  /** The files the card named lead elsewhere by now: what the person read is not what a yes would allow. */
-  const moved = async ({ card: { tool, input }, landing }: Known, folder: string | null): Promise<boolean> => landing !== undefined && (await landingOf(tool, input, folder)).at !== landing.at;
+  /** The files a request named lead elsewhere by now: what was judged, and what the person read, is not what a yes would allow. */
+  const moved = async ({ tool, input }: Pick<Permission, 'tool' | 'input'>, landing: Landing | undefined, folder: string | null): Promise<boolean> =>
+    landing !== undefined && (await landingOf(tool, input, folder)).at !== landing.at;
   /** The cards an "Always" answers beside the clicked one. Each is looked at again, in a turn of the loop of its own. `covered`
    * leaves out those the plan does not cover. */
   const alikeOf = async (id: string, { reply, card }: Known, folder: string | null, covered: boolean): Promise<Known[]> => {
@@ -195,7 +196,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
       const known = tool === card.tool && requestId !== card.requestId ? cards.known(id, reply, requestId) : undefined;
       if (!known || byHandOnly(id, known.card, folder, known.landing?.loaded)) continue;
       await new Promise((done) => setImmediate(done));
-      if ((!covered || planAllows(s, id, tool, known.card.input, folder)) && !(await moved(known, folder))) found.push(known);
+      if ((!covered || planAllows(s, id, tool, known.card.input, folder)) && !(await moved(known.card, known.landing, folder))) found.push(known);
     }
     return found;
   };
@@ -217,7 +218,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
   const answer: Answering['answer'] = async (id, reply, request, given) => {
     const clicked = cards.known(id, reply, request);
     const folder = await folderOf(s, id);
-    if (clicked && given.allow && !clicked.answering && (await moved(clicked, folder))) {
+    if (clicked && given.allow && !clicked.answering && (await moved(clicked.card, clicked.landing, folder))) {
       const turn = sessionOf(id, clicked.reply)?.turn;
       const { requestId, tool, input } = clicked.card;
       if (turn?.sid === clicked.sid && cards.known(id, clicked.reply, request) === clicked && !clicked.answering) askAnew(id, turn, { requestId, tool, input });
@@ -408,10 +409,14 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     if (isQuestion(tool)) return decide(turn, live, request, null, false, NOWHERE);
     deciding.set(id, open.set(requestId, request));
     const folder = await folderOf(s, id);
+    // Before the check, which may take a while: a link that changes meanwhile must not pass for the place it judged. The card
+    // keeps it, to know at the person's yes whether one changed since.
+    const landing = await landingOf(tool, request.input, folder);
+    const full = live.permissions === 'dontAsk';
     // A check that fails refuses, never allows.
-    const refused = await forbidden(tool, withoutMarks(tool, request.input), folder, live.permissions === 'dontAsk').catch(() => true);
-    // The last look before a yes by a rule. The card keeps it, to know at the person's yes whether a link changed since.
-    const landing = refused ? NOWHERE : await landingOf(tool, request.input, folder);
+    let refused = await forbidden(tool, withoutMarks(tool, request.input), folder, full).catch(() => true);
+    // A yes by a rule comes with no look of its own, so this is the last one.
+    if (!refused && (full || (s.conversations.get(id) && levels.stands(id, tool)))) refused = await moved({ tool, input: request.input }, landing, folder);
     const stillAsked = open.get(requestId) === request && open.delete(requestId);
     if (open.size === 0 && deciding.get(id) === open) deciding.delete(id);
     if (!stillAsked) return;

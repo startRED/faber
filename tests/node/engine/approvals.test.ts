@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, rmdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import type { Delivery } from '../../../src/contract/driver.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { realDisk } from '../../../src/lib/files.ts';
@@ -530,6 +531,32 @@ test('a yes is only for where the files led when the card was drawn: a folder th
     assert.equal(await answer(d, id, turn.reply, 'plain', true, true), 'ok');
     assert.equal(d.waiting(id).includes('two'), to !== undefined);
     if (then === 'card') assert.ok(d.answers().includes('one:yes'), 'the new card is answered as any other');
+  }
+});
+
+test('a folder that becomes a link while the request is still being judged gets no yes, of the person or of a rule', { skip: process.platform !== 'win32' }, async (t) => {
+  for (const [rule, mode] of [['none', 'ask'], ['always', 'ask'], ['full', 'dontAsk']] as const) {
+    const d = await desk({ settings: { permissions: mode } });
+    const { id, turn } = await d.working('chat', rule === 'always' ? { allowAlways: ['fileChange'] } : {});
+    const place = await d.s.conversations.folder(id);
+    for (const name of ['conf', '.ssh']) mkdirSync(join(place, name), { recursive: true });
+    // More files than are judged at once, so that each look is a job: the folder is swapped once the check of the
+    // credentials is over, right before anything else is looked up.
+    let checked = false;
+    const { postMessage } = Worker.prototype;
+    const posts = t.mock.method(Worker.prototype, 'postMessage', function (this: Worker, job: { name: string }) {
+      if (checked && job.name === 'landing') {
+        rmdirSync(join(place, 'conf'));
+        symlinkSync(join(place, '.ssh'), join(place, 'conf'), 'junction');
+        checked = false;
+      } else checked ||= job.name === 'judgeRequest';
+      postMessage.call(this, job);
+    });
+    await d.asks(id, 'many', 'fileChange', { changes: Array.from({ length: 10 }, (_, i) => ({ path: `conf/f${i}`, kind: { type: 'update' }, diff: '+a' })) });
+    if (rule === 'none') assert.equal(await answer(d, id, turn.reply, 'many'), STALE);
+    await until(() => d.answers().length === 1);
+    posts.mock.restore();
+    assert.deepEqual([d.answers(), d.waiting(id)], [['many:no'], []], rule);
   }
 });
 
