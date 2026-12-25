@@ -28,6 +28,8 @@ jobs:
       - run: node node_modules/electron/install.js
       - run: node --test tests/node/edition.test.ts
       - run: node scripts/dev-edition.mjs package
+      # The one a person had before: an older version by number, of the same files.
+      - run: node scripts/dist.mjs --product FaberTest --edition --set-version 0.3.1 --define FAST --out dist-older
       - name: The public 2.0.0
         shell: bash
         run: |

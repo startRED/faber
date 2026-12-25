@@ -1,9 +1,9 @@
 // Proves the test edition (docs/dev/dev-edition.md) beside a real Faber 2.0: installed next to it, both open at once, the copy
-// of its conversations by the button, the refusal to open its data, and the uninstall. After each step 2.0's data, program,
+// of its conversations by the button, a newer edition over an older one, the refusal to open its data, and the uninstall. After each step 2.0's data, program,
 // registry and shortcuts are compared with what they were, byte by byte.
 //
-//   node scripts/prove-edition.mjs   only on a fresh GitHub-hosted Windows, after `node scripts/dev-edition.mjs package`,
-//                                    with the public Faber_2.0.0_x64-setup.exe in %RUNNER_TEMP%\faber-proof
+//   node scripts/prove-edition.mjs   only on a fresh GitHub-hosted Windows, after `node scripts/dev-edition.mjs package`
+//                                    and an older edition in dist-older (.github/workflows/edition-proof.yml), with the public Faber_2.0.0_x64-setup.exe in %RUNNER_TEMP%\faber-proof
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -127,10 +127,12 @@ said('the public 2.0.0 is installed and open, and answered a message');
 
 // ==== the edition is installed beside it
 const before = installed();
-const setup3 = readdirSync(path.join(root, 'dist-installer')).find((name) => name.startsWith(`${NAME}_`) && name.endsWith('-setup.exe'));
-assert.ok(setup3);
+const setupIn = (folder) => path.join(root, folder, readdirSync(path.join(root, folder)).find((name) => name.startsWith(`${NAME}_`) && name.endsWith('-setup.exe')));
+const [older3, newer3] = [setupIn('dist-older'), setupIn('dist-installer')];
+const versionOf = (setup) => path.basename(setup).split('_')[1];
+assert.notEqual(versionOf(older3), versionOf(newer3));
 // Even told to go where 2.0 is, it goes to its own folder.
-assert.equal(run(path.join(root, 'dist-installer', setup3), [`/S /D=${place2}`], { windowsVerbatimArguments: true }).status, 0);
+assert.equal(run(older3, [`/S /D=${place2}`], { windowsVerbatimArguments: true }).status, 0);
 assert.ok(existsSync(three.exe) && existsSync(path.join(place3, 'bin', 'fabertest.exe')) && linksOf(NAME).every((link) => existsSync(link)));
 assert.ok(lives(pid2), '2.0 stays open');
 const after = installed();
@@ -161,7 +163,7 @@ await three.ready(300_000);
 same(original, everything(), "2.0's data after the copy");
 for (const id of [...Object.keys(SEEDED), talk]) assert.deepEqual(three.read(id), two.read(id), id);
 assert.deepEqual(readFileSync(path.join(data3, 'attachments/chat-one/photo.png')), readFileSync(path.join(data2, 'attachments/chat-one/photo.png')));
-assert.equal(three.ask('status').version, JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version);
+assert.equal(three.ask('status').version, versionOf(older3));
 await eventually('The window did not say it is the test edition', () => { const text = textOf(pid); return text.includes(NAME) && text.includes('Edição de teste'); }, 120_000)
   .catch((error) => { picture('3-no-tag'); throw new Error(`${error.message}; it says: ${textOf(pid).slice(0, 2000)}`); });
 picture('3-edition');
@@ -181,6 +183,42 @@ assert.equal(await Promise.race([second.ended, pause(60_000, 'open')]), 0, 'a se
 assert.ok(lives(pid) && main(three).length === 1 && main(two).length === 1);
 two.ask('status');
 said('both open at once: each answered, neither sees what the other was told, and a second start of the edition found the first');
+
+// ==== a newer edition over it while both are open, then the same one again while the edition is closed
+const mine = [...Object.keys(SEEDED), talk, here];
+const kept = () => ({ talks: mine.map((id) => three.read(id)), names: readdirSync(path.join(data3, 'conversations')).filter((name) => name.endsWith('.json')).sort(),
+  photo: createHash('sha256').update(readFileSync(path.join(data3, 'attachments/chat-one/photo.png'))).digest('hex'), language: JSON.parse(readFileSync(path.join(data3, 'settings.json'), 'utf8')).language });
+const mineBefore = kept();
+assert.equal(mineBefore.language, 'pt-BR');
+const [{ pid: open2 }] = main(two);
+const entry = () => /DisplayVersion\s+REG_SZ\s+(\S+)/.exec(run('reg.exe', ['query', `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`, '/v', 'DisplayVersion']).stdout)?.[1];
+const twoBefore = installed();
+for (const [what, wasOpen] of [['newer', true], ['same', false]]) {
+  if (!wasOpen) await stopThree();
+  const [was] = main(three);
+  assert.equal(was !== undefined, wasOpen);
+  assert.equal(run(newer3, ['/S']).status, 0, what);
+  assert.equal(entry(), versionOf(newer3));
+  if (was) await eventually('The older edition is still open', () => !lives(was.pid), 60_000);
+  assert.ok(lives(open2), '2.0 stays open');
+  assert.deepEqual(kept(), mineBefore, `the edition's conversations after the ${what} one is installed`);
+  // Its files were moved in one go: the first start after it asks nothing and opens them.
+  if (main(three).length === 0) three.open();
+  await three.ready(300_000);
+  ({ pid } = main(three)[0]);
+  assert.equal(three.ask('status').version, versionOf(newer3));
+  await says(pid, 'Edição de teste', 120_000);
+  assert.ok(!textOf(pid).includes(words.copy), 'the first question is not asked again');
+  assert.deepEqual(kept(), mineBefore, `the edition's conversations once the ${what} one opened them`);
+}
+picture('5-newer');
+await three.say('Said in the newer edition', talk);
+assert.equal(three.read(talk).length, 6);
+assert.equal(two.read(talk).length, 2);
+const twoAfter = installed();
+same(twoBefore.files, twoAfter.files, "2.0's program after the newer edition");
+assert.deepEqual([twoAfter.registry, twoAfter.links], [twoBefore.registry, twoBefore.links]);
+said('a newer edition over the open older one, and the same one again over a closed one: every conversation, attachment and setting stayed, nothing was asked again, an old conversation goes on, and 2.0 stayed open as it was', { from: versionOf(older3), to: versionOf(newer3) });
 
 // ==== it refuses 2.0's data
 await stopThree();
