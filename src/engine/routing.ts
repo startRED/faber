@@ -1,38 +1,35 @@
 // Auto, the quota windows, the ledger and moving work to another vendor.
-import type { Area, Choice, Pick as ModelPick, Vendor } from '../shared/model.ts';
+import type { Vendor } from '../shared/model.ts';
 import type { Built, Routing, Services } from '../contract/ports.ts';
+import type { HandlersOf } from '../contract/handlers.ts';
 import type { ModelInfo } from '../shared/engine.ts';
 import { claudeAccount } from '../drivers/account.ts';
 import { pick as pickOf, type Asked } from '../core/route.ts';
 import type { EngineEvent } from '../contract/driver.ts';
-import { Fail } from '../shared/failure.ts';
 import { autoOf } from './auto.ts';
 import { guesses as guessesOf } from './auto/guess.ts';
 import { busyOf } from './auto/held.ts';
 import { routerOf } from './auto/turn.ts';
+import { recoveryOf } from './recovery.ts';
 import { type AccountParts, accountsOf } from './routing/books.ts';
+import { mayRunOf } from './routing/may_run.ts';
 import { paidStop } from './routing/paid.ts';
 import { unbounded } from './unbounded.ts';
 import { usageOf } from './usage_view.ts';
 
 const CHECK_LIMIT = 20_000;
 
-/** The one reply a question about money is for. */
-export interface OfReply {
-  readonly conversation: string;
-  readonly reply: string;
-}
 /** contract-request: these belong in the port. Until then a caller narrows `services.routing` to this. */
 export interface RoutingPlus extends Routing {
-  /** `project`: where publishing waits for the person, Auto leaves Antigravity out. */
-  fallback(choice: Choice, area: Area, project?: string): ModelPick;
-  /** `reply`: the credits the person approved count for that one reply. */
-  whyNot(vendor: Vendor, model: string | undefined, byHand: boolean, purpose: 'turn' | 'background', reply?: OfReply): string | null;
   /** Reads the accounts again (after a sign-in). */
   checkPlans(): Promise<void>;
+  /** The reply of a plan limit waits in its place until the quota is back. */
+  waitForReset(conversation: string, reply: string): Promise<void>;
 }
 
-export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & { readonly port: RoutingPlus } => {
+type Handlers = Pick<HandlersOf<'routing'>, 'approve_credits' | 'move_turn'>;
+
+export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & { readonly port: RoutingPlus; readonly handlers: Handlers } => {
   const accounts = accountsOf(s, parts);
   const auto = autoOf(s, accounts);
   let models: readonly ModelInfo[] = [];
@@ -55,7 +52,8 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
 
   const guesses = guessesOf(s, auto, mayAsk);
   const router = routerOf(s, auto, guesses, busyOf(s), () => {});
-  const stopPaid = paidStop(s, accounts, () => false, () => false);
+  const recovery = recoveryOf(s, { accounts, auto, mayRun: mayRunOf(s, auto.guarded), mayAsk, confidence: (id) => router.lastRead(id)?.asked.confidence });
+  const stopPaid = paidStop(s, accounts, recovery);
 
   const spent: Routing['spent'] = (work) => {
     if (work.part === 'main') flight.settled(work.vendor, work.startedAt);
@@ -115,8 +113,9 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       const routed = auto.table(asked, { only, project });
       return routed && pickOf(routed);
     },
-    whyNot(vendor, model, byHand, purpose) {
-      const why = accounts.whyNot(vendor, model ?? null, purpose === 'background' ? 'summary' : { userTurn: { byHand } });
+    whyNot(vendor, model, byHand, purpose, reply) {
+      const turn = purpose === 'turn';
+      const why = accounts.whyNot(vendor, model ?? null, turn ? { userTurn: { byHand } } : 'summary', turn && recovery.allowed(vendor, reply?.reply));
       if (why !== null) return why;
       // What the person picked is asked of the CLI as it is. Until the list was read only a background question waits for it.
       const unlisted = vendor === 'codex' && model !== undefined && !listed(model) && (purpose === 'background' || (!byHand && models.length > 0));
@@ -132,18 +131,27 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       accounts.limited(vendor, words);
       changed(vendor);
     },
-    // Until a turn can move, a limit is said and never waited for in silence.
-    recover: async () => {
-      throw new Fail('error.quotaOut');
-    },
+    recover: recovery.recover,
+    waitForReset: recovery.waitForReset,
     spent,
     checkPlans: () => check(['claude', 'codex']),
   };
 
   s.news.on('gone', ({ conversation }) => router.forget(conversation));
   s.news.on('clis', ({ vendors }) => void check(vendors));
+  const handlers: Handlers = {
+    async approve_credits({ id, turnId, vendor }) {
+      await s.conversations.open(id);
+      await recovery.approve(id, turnId, vendor);
+    },
+    async move_turn({ id, turnId }) {
+      await s.conversations.open(id);
+      recovery.move(id, turnId);
+    },
+  };
   return {
     port,
+    handlers,
     async start() {
       await accounts.open();
       // Nobody waits for the CLIs: until an account answered, Auto does not spend on it.
@@ -152,6 +160,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     async stop() {
       closing = true;
       guesses.close();
+      recovery.close();
       await accounts.close();
     },
   };
