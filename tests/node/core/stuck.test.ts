@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { Child, edits, FAILS, key, MAIN_REPEATS, QUIET, QUIET_COMMAND, REPEATS, root } from '../../../src/core/stuck.ts';
-import { inputHash } from '../../../src/core/pending_a.ts';
+import { inputHash } from '../../../src/core/model.ts';
 import type { ToolUse } from '../../../src/shared/model.ts';
 
 const step = (id: string, name: string, input: unknown, parent: string | null = 'call'): ToolUse => ({ id, name, input, ...(parent !== null && { parent }) });

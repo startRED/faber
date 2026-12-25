@@ -1,0 +1,164 @@
+// One scenario's world: its sandbox, the apps it launched, and the audit when it ends (testkit/src/app.rs).
+//
+// Which app it drives is the run's choice: an Electron main file (`src/desktop/main.ts`, or the stand-in of
+// tests/runner/host.ts) or a program (the Rust test build, the reference while both exist).
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { Cdp } from './cdp.ts';
+import { Page } from './page.ts';
+import { type Proc, processes, same, tree } from './processes.ts';
+import { type Launch, Sandbox } from './sandbox.ts';
+
+export const root = path.resolve(import.meta.dirname, '..', '..', '..');
+export const fixtures = path.join(root, 'tests', 'fixtures');
+/** How long the hidden app gets to open its window. */
+const STARTUP = 90_000;
+
+export type Target = { kind: 'electron'; main: string } | { kind: 'program'; file: string };
+export type Opened = { page: Page; pid: number; output: () => string };
+type Live = { child: ChildProcess; seen: Proc[]; output: string; page?: Page };
+
+const freePort = () => new Promise<number>((resolve, reject) => {
+  const server = createServer().on('error', reject).listen(0, '127.0.0.1', () => {
+    const { port } = server.address() as { port: number };
+    server.close(() => resolve(port));
+  });
+});
+
+/** The part of the tree that the app's own runtime ends in its own time (WebView2 or Chromium's helpers). */
+const runtime = (p: Proc) => /^(msedgewebview2|electron|crashpad)/i.test(p.name);
+
+export class Ctx {
+  readonly sandbox = new Sandbox();
+  readonly notes: string[] = [];
+  readonly #live: Live[] = [];
+  readonly target: Target;
+  readonly shots: string;
+
+  constructor(target: Target, shots: string) {
+    this.target = target;
+    this.shots = shots;
+  }
+
+  /** `settings.json` in the data folder, unless the scenario already put one there. */
+  writeSettings(settings: object): void {
+    const file = path.join(this.sandbox.data, 'settings.json');
+    if (!existsSync(file)) writeFileSync(file, JSON.stringify(settings));
+  }
+
+  async launch(launch: Launch = {}): Promise<Opened> {
+    const port = await freePort();
+    const env = this.sandbox.env(launch, port);
+    let program: string;
+    let args = launch.args ?? [];
+    if (this.target.kind === 'program') program = this.target.file;
+    else {
+      program = createRequire(import.meta.url)('electron') as string;
+      args = [path.resolve(root, this.target.main), ...args];
+      env.FABER_TEST_DIST = path.join(root, 'dist-test');
+    }
+    const child = spawn(program, args, { cwd: this.sandbox.dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const live: Live = { child, seen: [], output: '' };
+    this.#live.push(live);
+    const keep = (data: Buffer) => { live.output = (live.output + data).slice(-8000); };
+    child.stdout?.on('data', keep);
+    child.stderr?.on('data', keep);
+    child.on('error', (error) => keep(Buffer.from(error.message)));
+    const deadline = Date.now() + STARTUP;
+    for (;;) {
+      if (child.exitCode !== null || child.pid === undefined) throw new Error(`the app exited before its window opened (${child.exitCode}). ${live.output}`);
+      try {
+        live.page = new Page(await Cdp.connect(port));
+        break;
+      } catch (error) {
+        if (Date.now() >= deadline) throw new Error(`${(error as Error).message}. ${live.output}`);
+        await sleep(100);
+      }
+    }
+    await live.page.cdp.loaded(deadline);
+    await live.page.waitReady(deadline);
+    await this.#record(live);
+    return { page: live.page, pid: child.pid, output: () => live.output };
+  }
+
+  async #record(live: Live): Promise<Proc[]> {
+    if (live.child.exitCode !== null || live.child.pid === undefined) return [];
+    const now = tree(await processes(), live.child.pid);
+    live.seen.push(...now.filter((p) => !live.seen.some((old) => same(old, p))));
+    return now;
+  }
+
+  #of(app: Opened): Live {
+    const live = this.#live.find((one) => one.child.pid === app.pid);
+    if (!live) throw new Error('that app is not one of this scenario');
+    return live;
+  }
+
+  /** The private working set of the app and its whole tree, in MiB, as Task Manager counts it. */
+  async memoryMb(app: Opened): Promise<number> {
+    return (await this.#record(this.#of(app))).reduce((sum, p) => sum + p.privateMb, 0);
+  }
+
+  /** The processor time the app and its tree have used so far; two readings give the cost of what ran between them. */
+  async cpuMs(app: Opened): Promise<number> {
+    return (await this.#record(this.#of(app))).reduce((sum, p) => sum + p.cpuMs, 0);
+  }
+
+  async shot(app: Opened, name: string): Promise<void> {
+    await app.page.cdp.screenshot(path.join(this.shots, `${name}.png`));
+  }
+
+  async failureShot(name: string): Promise<void> {
+    for (const live of this.#live) {
+      if (await live.page?.cdp.screenshot(path.join(this.shots, `${name}.png`)).then(() => true, () => false)) return;
+    }
+  }
+
+  /** Ends the app as a crash would, leaving what it started to follow by itself; `finish` audits that. */
+  async close(app: Opened): Promise<void> {
+    const live = this.#of(app);
+    await this.#record(live);
+    await this.#stop(live);
+  }
+
+  async #stop(live: Live): Promise<void> {
+    live.page?.cdp.close();
+    if (live.child.exitCode !== null || live.child.signalCode !== null) return;
+    const gone = new Promise((done) => live.child.once('exit', done));
+    live.child.kill();
+    await Promise.race([gone, sleep(10_000)]);
+  }
+
+  /** Ends every app, waits for what it started to go, audits, and removes everything. Returns what was wrong. */
+  async finish(): Promise<string[]> {
+    const problems: string[] = [];
+    for (const live of this.#live) {
+      await this.#record(live).catch((error: Error) => problems.push(error.message));
+      await this.#stop(live);
+    }
+    const seen = this.#live.flatMap((live) => live.seen);
+    let left: Proc[] = [];
+    for (const deadline = Date.now() + 15_000; seen.length;) {
+      const now = await processes();
+      left = now.filter((p) => seen.some((old) => same(old, p)));
+      // Whatever a survivor started after the last reading is a survivor too.
+      for (const p of left.slice()) left.push(...tree(now, p.pid).filter((q) => !left.some((old) => same(old, q))));
+      if (!left.some((p) => !runtime(p)) || Date.now() >= deadline) break;
+      await sleep(200);
+    }
+    const leaked = left.filter((p) => !runtime(p));
+    if (leaked.length) problems.push(`a process of the app or of a CLI is still running: ${leaked.map((p) => `${p.name}#${p.pid}`).join(', ')}`);
+    for (const p of left) await new Promise((done) => execFile('taskkill', ['/pid', String(p.pid), '/T', '/F'], done));
+    problems.push(...this.sandbox.audit());
+    try {
+      this.sandbox.dispose();
+    } catch (error) {
+      problems.push(`the sandbox could not be removed: ${(error as Error).message}`);
+    }
+    return problems;
+  }
+}

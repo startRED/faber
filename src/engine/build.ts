@@ -22,15 +22,17 @@ import { browser } from './browser.ts';
 import { local } from './local.ts';
 import { app } from './app.ts';
 import { apps } from './apps.ts';
+import { commits } from './commits.ts';
 import { dictation } from './dictation.ts';
-import { lessons } from './lessons.ts';
+import { library } from './library.ts';
+import { memory } from './memory.ts';
 import { shell } from './shell.ts';
 import { storage } from './storage.ts';
 import { terminals } from './terminals.ts';
 import { testing } from './testing.ts';
 
 const PORTS: { readonly [N in PortName]: ModuleFactory<N> } = { conversations, turns, sessions, approvals, waits, routing, helpers, siblings, plans, checks, changes, projects, copies, goals, pulls, tools, browser, local };
-const LEAVES = { app, apps, dictation, lessons, shell, storage, terminals, testing };
+const LEAVES = { app, apps, commits, dictation, library, memory, shell, storage, terminals, testing };
 
 /** What the host gives the engine: `Services` without the engine's own modules. */
 export type World = Omit<Services, PortName>;

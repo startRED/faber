@@ -1,7 +1,7 @@
 // Which model answers a turn, and why.
 import { PROFILES } from './route/profiles.ts';
 import type { Choice, Effort, Pick, Vendor } from '../shared/model.ts';
-import { vendorNamed } from './pending_a.ts';
+import { vendorNamed } from './model.ts';
 
 export type { Choice, Effort, Pick };
 

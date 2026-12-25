@@ -10,7 +10,9 @@ import type {
   UsageWindow as Window,
   Vendor,
 } from '../shared/model.ts';
-import { apiPrice, byCodePoint, cacheShare, USAGE_PARTS, VENDOR_ORDER } from './pending_a.ts';
+import { VENDOR_ORDER } from './model.ts';
+import { byCodePoint } from './text.ts';
+import { apiPrice, cacheShare, USAGE_PARTS } from './usage.ts';
 
 export type { PartRow, Report, Totals, UsageRow, Window };
 
