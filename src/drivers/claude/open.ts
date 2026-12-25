@@ -27,7 +27,11 @@ export interface ClaudeParts {
 
 const HELP_MS = 10_000;
 const env = (name: string): string | undefined => process.env[name];
-const paths: PermissionPaths = { relocatedCredentials, relocatedSignIns, claudeRulePath, storeEditRules, childEnv };
+const orNull = (read: Var) => (name: string): string | null => read(name) ?? null;
+const paths: PermissionPaths = { relocatedCredentials: (read) => relocatedCredentials(orNull(read)), relocatedSignIns: (read) => relocatedSignIns(orNull(read)), claudeRulePath, storeEditRules, childEnv };
+type Var = Parameters<PermissionPaths['relocatedSignIns']>[0];
+const own = (cli: { readonly command: string; readonly prefix: readonly string[] } | null | undefined): { command: string; prefix: string[] } | null => (cli ? { command: cli.command, prefix: [...cli.prefix] } : null);
+const resolve = (name: string): ReturnType<typeof own> => own(findCli(name));
 
 /** The rules of src/store/permissions.ts, asked the way the driver asks: null there and undefined here both refuse. */
 const checks: PermissionChecks = {
@@ -35,9 +39,9 @@ const checks: PermissionChecks = {
   namesRecord,
   deniesDataWrite,
   editsOwnCopy,
-  checkedInput: async (root, tool, input, sandbox) => (await checkedInput({ root, tool, input, sandbox: sandbox ?? null, resolve: findCli })) ?? undefined,
-  guardedInput: async (root, mode, tool, input, sandbox) => (await guardedInput({ root, mode, tool, input, sandbox: sandbox ?? null, resolve: findCli })) ?? undefined,
-  guardedCopyInput: async (root, mode, tool, input, sandbox, copy) => (await guardedCopyInput({ root, mode, tool, input, sandbox: sandbox ?? null, resolve: findCli }, copy)) ?? undefined,
+  checkedInput: async (root, tool, input, sandbox) => (await checkedInput({ root, tool, input, sandbox: own(sandbox), resolve })) ?? undefined,
+  guardedInput: async (root, mode, tool, input, sandbox) => (await guardedInput({ root, mode, tool, input, sandbox: own(sandbox), resolve })) ?? undefined,
+  guardedCopyInput: async (root, mode, tool, input, sandbox, copy) => (await guardedCopyInput({ root, mode, tool, input, sandbox: own(sandbox), resolve }, copy)) ?? undefined,
 };
 
 export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts: ClaudeParts): Driver => {

@@ -30,7 +30,7 @@ export const turnScreen = (s: Services, resumesPlan: (conversation: string) => b
       if (c.messages.at(-1)?.role !== 'assistant') continue;
       const command = c.waitingOn || c.messages.at(-1)?.status === 'streaming' ? null : soft('waitingCommand', () => s.waits.waitingCommand(c.id), null);
       const background = command?.running || c.keepGoing?.waiting?.why === 'command' ? soft('background', () => s.sessions.background(c.id), null) : null;
-      const item = runningItem(c, { resumesPlan: resumesPlan(c.id), command: command ? { why: 'command', until: 0, timerId: 0 } : null, background });
+      const item = runningItem(c, { resumesPlan: resumesPlan(c.id), command: command ? { why: 'command', until: 0 } : null, background });
       if (item) found.push(item);
     }
     return found.length < 2 ? found : inOrder(found, s.store.projects.now().map((p) => p.id));

@@ -566,7 +566,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
         turn.openTools.delete(event.id);
         return handOver(turn);
       case 'cursor': {
-        const { type: _, ...cursor } = event;
+        const cursor = { entry: event.entry ?? null, turn: event.turn ?? null };
         const session = s.conversations.get(conversation)?.sessions[live?.vendor ?? 'claude'];
         if (session !== undefined) change(turn, (m) => void (m.nativePoint = { session, cursor }));
         return;
