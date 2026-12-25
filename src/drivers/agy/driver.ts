@@ -3,12 +3,13 @@
 import { called, type Tools } from '../claude/faber_server.ts';
 import type { EngineEvent, EventSink, SessionCommand, UserTurn } from '../contract.ts';
 import { at, isObject, type Json, list, parse, str, text, uint } from '../json.ts';
+import { STDERR_KEPT } from '../process.ts';
 import { dropCommand, type Input, type Machine } from '../runner.ts';
 import { type Steps, Wire } from '../steps.ts';
 import { type Clock, TurnWatch } from '../turn_watch.ts';
 import type { Relay, RelayInput } from './bridge.ts';
 import type { Calls, RelayReply } from './calls.ts';
-import { cancel, elicitationAnswer, initialize, prompt, setConfigOption, setMode, setModel, successor } from './messages.ts';
+import { cancel, elicitationAnswer, initialize, permissionAnswer, prompt, setConfigOption, setMode, setModel, successor } from './messages.ts';
 import { AcpReader, exhausted, seenAntigravity, unknownRequest } from './reader.ts';
 
 /** The turn that lost its tool server ends well; the next one starts a new process, with a new server and secret. */
@@ -41,11 +42,16 @@ export interface AgyParts {
   readonly target: (path: string) => Promise<string | undefined>;
   /** What must never reach the log or the screen: the secret of the relay, and the conversation's token. */
   readonly secrets: readonly string[];
+  /** What the person's own servers were given (their keys): never in the log. The screen may say it, as it says a file's text. */
+  readonly unlogged: readonly string[];
   /** A process is owned, so an end that was not confirmed can be tried again. */
   readonly owned: boolean;
   readonly clock: Clock;
   readonly emit: EventSink;
 }
+const without = (words: string, secrets: readonly string[]): string => secrets.reduce((said, secret) => said.replaceAll(secret, '[redacted]'), words);
+/** Only the end of stderr is kept, so its first line may start in the middle of a key, which nobody would know again. */
+const wholeLines = (stderr: string): string => (stderr.length < STDERR_KEPT ? stderr : stderr.slice(stderr.indexOf('\n') + 1 || stderr.length));
 type Permission = Extract<EngineEvent, { type: 'permission' }>;
 
 export class AgyDriver implements Machine<RelayInput> {
@@ -123,7 +129,7 @@ export class AgyDriver implements Machine<RelayInput> {
 
   *#exited(): Steps {
     const { code, stderr } = (yield { do: 'ended' }) as { code: string; stderr: string };
-    console.error(`faber: Antigravity exited (code ${code}): ${this.#clean(stderr)}`);
+    console.error(`faber: Antigravity exited (code ${code}): ${this.#loggable(wholeLines(stderr))}`);
     yield* this.#end(this.#why);
   }
   /** The process ends; `why` is told when the engine did not ask for it. */
@@ -155,7 +161,10 @@ export class AgyDriver implements Machine<RelayInput> {
     return false;
   }
   #clean(words: string): string {
-    return this.#parts.secrets.reduce((said, secret) => said.replaceAll(secret, '[redacted]'), words);
+    return without(words, this.#parts.secrets);
+  }
+  #loggable(words: string): string {
+    return without(this.#clean(words), this.#parts.unlogged);
   }
 
   // --------------------------------------------------------------------------------------------------------- what goes next
@@ -202,7 +211,8 @@ export class AgyDriver implements Machine<RelayInput> {
 
   *#line(line: string): Steps {
     const parsed = parse(this.#clean(line));
-    if (!parsed) return void this.#reader.read(this.#clean(line));
+    // The reader logs it.
+    if (!parsed) return void this.#reader.read(this.#loggable(line));
     const msg = parsed.value;
     const answers = str(at(msg, 'method')) === undefined && this.#waiting !== undefined && uint(at(msg, 'id')) === this.#waiting;
     const events = this.#reader.readValue(msg);
@@ -279,7 +289,11 @@ export class AgyDriver implements Machine<RelayInput> {
   *#refuseUnknown(msg: unknown, events: readonly EngineEvent[]): Steps {
     const refused = unknownRequest(msg);
     if (refused && !(yield* this.#write(refused))) return;
-    if (at(msg, 'method') === 'elicitation/create' && events.length === 0) yield* this.#write(elicitationAnswer(at(msg, 'id')));
+    if (events.length > 0) return;
+    const [method, id] = [at(msg, 'method'), at(msg, 'id')];
+    if (method === 'elicitation/create') yield* this.#write(elicitationAnswer(id));
+    // It names no call: there is nothing to show the person, and nothing runs.
+    if (method === 'session/request_permission') yield* this.#write(permissionAnswer(id));
   }
 
   // ------------------------------------------------------------------------------------------------------ events for the engine

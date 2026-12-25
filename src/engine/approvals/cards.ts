@@ -34,6 +34,8 @@ export interface Cards {
   take(id: string, reply: string, request: string): void;
   /** The turn ended: nothing of it waits any more, but for what outlives it. */
   over(id: string): void;
+  /** A message joined the turn, whose answer is a new reply: what a helper at work still asks waits there. */
+  follow(turn: TurnRef): void;
   /** Another turn starts: what outlived an earlier one goes too. */
   clearOlder(id: string, reply: string): void;
   /** Forgets one the CLI took back, wherever it is. */
@@ -94,6 +96,14 @@ export const cards = (s: Services): Cards => {
         if (!stays) forget(id, request);
         // The end of a turn clears its reply's cards; this one waits on.
         else if (!waiting(id, known.reply).some((p) => p.requestId === request)) add(id, known.reply, structuredClone(known.card));
+      }
+    },
+    follow({ conversation: id, reply, sid }) {
+      for (const [request, known] of desks.get(id) ?? []) {
+        if (known.reply === reply || known.sid !== sid || known.own || known.answering || known.card.tool === 'ExitPlanMode') continue;
+        if (!clear(id, known.reply, [request])) continue;
+        desks.get(id)?.set(request, { ...known, reply });
+        add(id, reply, structuredClone(known.card));
       }
     },
     clearOlder(id, reply) {

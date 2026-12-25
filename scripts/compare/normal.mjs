@@ -238,7 +238,7 @@ export function folded(said) {
       const message = whole(held?.message, rest.message);
       if (held) {
         held.message = message;
-        if (held.states.at(-1) !== message.status) held.states.push(message.status);
+        if (held.states.at(-1) !== (message.status ?? null)) held.states.push(message.status ?? null);
       } else {
         const entry = { kind: 'message', states: [message.status ?? null], message };
         messages.set(key, entry);
