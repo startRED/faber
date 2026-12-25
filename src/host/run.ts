@@ -31,7 +31,7 @@ import type { AppEvent } from '../shared/screen.ts';
 import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { type AskBook, askBook } from './asks.ts';
-import { openChoice } from './storage_choice.ts';
+import { type Choice, openChoice } from './storage_choice.ts';
 import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
 import { codexParts } from './codex.ts';
@@ -83,14 +83,15 @@ export const installedOf = (test: boolean, folder: string | null): string | null
 
 export const startHost = async ({ dataDir, test, version, installedDataDir }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
+  // Looked at before anything is written: only an empty folder is a new person, who is asked where storage goes.
+  const choice = await openChoice(dataDir, test);
   await mkdir(dataDir, { recursive: true });
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
   const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
   // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
   const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;
-  const moving = await openChoice(dataDir, test)
-    .then((choice) => atStart(dataDir, choice, outside.storage?.shell ?? desktop, outside.storage?.hold ?? storageHold))
+  const moving = await atStart(dataDir, choice, outside.storage?.shell ?? desktop, outside.storage?.hold ?? storageHold)
     .catch((e: unknown) => {
       log(`the storage move was left for the next start: ${e instanceof Fail ? e.key : e instanceof Error ? e.message : 'unknown'}`);
       return undefined;
@@ -118,8 +119,9 @@ export const startHost = async ({ dataDir, test, version, installedDataDir }: Ho
   const newId = (): string => randomUUID();
   // The `app` module shows and answers the same requests the dispatcher records.
   const asks = askBook(() => systemClock.steady(), () => newId().slice(0, 8));
-  const world: World & { readonly asks: AskBook } = {
+  const world: World & { readonly asks: AskBook; readonly storageChoice: Choice } = {
     asks,
+    storageChoice: choice,
     dataDir,
     chatDir,
     test,
