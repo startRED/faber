@@ -1,6 +1,7 @@
 // What Codex asks of Faber: a tool call, an approval, a question, a form. Every request gets an answer, and a refusal is
 // always safe: with no live conversation to ask, nothing is allowed.
 import { approvalAction, approvalDetails, withFolder } from './approvals.ts';
+import { FILE_CHANGE, withChanges } from './changes.ts';
 import { guarded } from '../contract.ts';
 import { at, str, text } from '../json.ts';
 import { idText } from './fields.ts';
@@ -19,7 +20,7 @@ import { dynamicResult } from './words.ts';
 
 const CALL = 'item/tool/call';
 const QUESTION = 'item/tool/requestUserInput';
-const FILES_AND_COMMANDS = ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'];
+const FILES_AND_COMMANDS = ['item/commandExecution/requestApproval', FILE_CHANGE];
 
 const accepts = (t: Thread | undefined): Thread | undefined =>
   t && !shut(t) && !stopping(t.turn) && t.turn.notice !== 'suppressed' ? t : undefined;
@@ -29,7 +30,7 @@ export const serverRequest = async (svc: Service, method: string, id: unknown, p
   const key = svc.byId.get(named);
   if (method === CALL) return toolCall(svc, accepts(svc.threads.get(key ?? -1)), id, params);
   const t = key === undefined ? subagentOwner(svc, named) : accepts(svc.threads.get(key));
-  if (method.endsWith('requestApproval')) return approval(svc, t, method, id, params);
+  if (method.endsWith('requestApproval')) return approval(svc, t, method, id, withChanges(svc.changes, method, params));
   // An internal question has nobody to ask.
   const asks = t?.params.instructions === undefined ? t : undefined;
   if (method === QUESTION) return question(svc, asks, id, params);

@@ -2,6 +2,7 @@
 import { answered } from './answers.ts';
 import { at, has, isObject, parse, str, text } from '../json.ts';
 import { take, trim } from '../text.ts';
+import { noteChange } from './changes.ts';
 import { idText } from './fields.ts';
 import { configAnswer } from './opening.ts';
 import { settleRelease } from './release.ts';
@@ -50,6 +51,7 @@ const readMessage = async (svc: Service, message: unknown): Promise<void> => {
   const method = str(at(message, 'method'));
   const params = at(message, 'params');
   if (method === undefined) return readAnswer(svc, message);
+  noteChange(svc.changes, method, params);
   if (method === 'thread/closed') {
     const key = svc.byId.get(text(at(params, 'threadId')));
     if (key !== undefined) settleRelease(svc, key, { kind: 'unloaded' });

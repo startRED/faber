@@ -492,6 +492,21 @@ test('a stricter level ends the turn, forgets the grants and reaches what the co
   assert.equal(await answer(d, id, turn.reply, 'q'), STALE);
 });
 
+test('a patch that names no file waits for the person in Full access and past an Always, and one that does goes on', async () => {
+  const named = { changes: [{ path: 'src/a.rs', kind: { type: 'update', move_path: null }, diff: '-a\n+b' }] };
+  const unnamed = [{}, { changes: [] }, { changes: null }, { changes: [{ kind: { type: 'add' } }] }, { reason: 'fix', grantRoot: 'src' }];
+  for (const input of unnamed) assert.ok(askedEveryTime('fileChange', input), JSON.stringify(input));
+  assert.ok(!askedEveryTime('fileChange', { changes: { 'a.rs': { type: 'add' } } }));
+  for (const [settings, always] of [[{ permissions: 'dontAsk' }, []], [{ permissions: 'ask' }, ['fileChange']]] as const) {
+    const d = await desk({ settings });
+    const { id } = await d.working('chat', { allowAlways: [...always] });
+    await d.asks(id, 'named', 'fileChange', named);
+    assert.deepEqual(d.waiting(id), [], settings.permissions);
+    for (const [at, input] of unnamed.entries()) await d.asks(id, String(at), 'fileChange', input);
+    assert.deepEqual(d.waiting(id), unnamed.map((_, at) => String(at)), settings.permissions);
+  }
+});
+
 test('a level that cannot be saved is the old one again', async () => {
   const d = await desk();
   const { id } = await d.working('chat', { allowAlways: ['Write'] });

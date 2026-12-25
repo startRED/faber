@@ -5,8 +5,14 @@ import { PERMISSIONS } from './replies.ts';
 const picked = (params: unknown, names: readonly string[]): Record<string, unknown> =>
   Object.fromEntries(names.map((name) => [name, at(params, name)]).filter(([, value]) => value !== null));
 
-/** What the credential and data-folder guards read: the command or the changes alone, never the explanation beside them. */
-export const approvalAction = (params: unknown): unknown => at(params, 'command') ?? at(params, 'changes') ?? params;
+/**
+ * What the credential and data-folder guards read: the command, or the changes and the folder they ask for, never the
+ * explanation beside them.
+ */
+export const approvalAction = (params: unknown): unknown => {
+  const [changes, grantRoot] = [at(params, 'changes'), at(params, 'grantRoot')];
+  return at(params, 'command') ?? (changes !== null && grantRoot !== null ? { changes, grantRoot } : changes) ?? params;
+};
 
 /**
  * Whether Codex asks to run again, without its sandbox, a command the sandbox stopped (0.179.0 on). The retry keeps the

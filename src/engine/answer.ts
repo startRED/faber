@@ -17,7 +17,7 @@ import { join } from '../store/permissions/path.ts';
 import type { Levels } from './approvals/access.ts';
 import { environment, folderOf, planAllows, planDemand, riskyOnThisPc } from './approvals/boundary.ts';
 import { type Cards, type Known, stale } from './approvals/cards.ts';
-import { askedEveryTime } from './approvals/every_time.ts';
+import { askedEveryTime, unnamedFiles } from './approvals/every_time.ts';
 import { publication } from './parked/reading.ts';
 
 /** How long the sessions have, in all, to confirm one answer. */
@@ -340,8 +340,8 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     // A server's own yes or no is a question to the person; only Codex's approval of a tool call is not.
     const form = tool.endsWith(FORM_TOOL) && (field(input, TOOL_CALL) ?? null) === null;
     const card: Permission = { requestId, tool, input };
-    // Full access is full: what the CLI still holds back is answered yes at once.
-    if (!question && !form && full && !publishes) return allowNow(turn, [card], folder);
+    // Full access is full: what the CLI still holds back is answered yes at once, unless nobody can say what it writes.
+    if (!question && !form && full && !publishes && !unnamedFiles(tool, input)) return allowNow(turn, [card], folder);
     // Plan never takes a remembered grant: nothing may change under it without a card.
     if (live.permissions !== 'plan' && levels.stands(id, tool) && !byHandOnly(id, card, folder)) return allowNow(turn, [card], folder);
     cards.put(turn, { ...card, askedAt: s.clock.now() }, levels.epoch(id));

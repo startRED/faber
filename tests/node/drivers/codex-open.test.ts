@@ -221,6 +221,37 @@ test('a permission check that breaks refuses the request, and the shared server 
   assert.deepEqual([heard.of('permission'), heard.fatal], [[], []]);
 });
 
+test('a request to apply a patch is judged and shown by the files its item started with', async () => {
+  const { wire, open: openThread } = serverBench({ rules });
+  await greet(wire);
+  const { heard } = openThread(threadOf('ask', {}, { protected: ['never/touch'] }));
+  await openAs(wire, 'thread');
+  wire.emit(turnStarted('thread', 'turn'));
+  // As codex-cli 0.180.0 sends them: the request names its item, and no file.
+  const news = (method: string, id: string, changes: unknown) =>
+    wire.emit({ method, params: { threadId: 'thread', turnId: 'turn', item: { type: 'fileChange', id, changes, status: 'inProgress' } } });
+  const asks = async (id: string, more: object = {}): Promise<unknown> => {
+    heard.clear();
+    wire.emit({ id, method: 'item/fileChange/requestApproval', params: { threadId: 'thread', turnId: 'turn', itemId: id, startedAtMs: 1, reason: null, grantRoot: null, ...more } });
+    const answers = (await wire.unread()).filter((message) => message.id === id).map(({ result }) => result);
+    return answers[0] ?? heard.of('permission').map(({ input }) => input);
+  };
+  const change = (path: string) => [{ path, kind: { type: 'update', move_path: null }, diff: '-a\n+b' }];
+  const declined = { decision: 'decline' };
+  for (const path of ['data-folder/projects.json', 'never/touch/a.txt', '.codex/auth.json']) {
+    news('item/started', path, change(path));
+    assert.deepEqual(await asks(path), declined, path);
+  }
+  news('item/started', 'plain', change('a.txt'));
+  assert.deepEqual(await asks('plain'), [{ changes: change('a.txt') }], 'the card says what is written');
+  wire.emit({ method: 'item/fileChange/patchUpdated', params: { threadId: 'thread', turnId: 'turn', itemId: 'plain', changes: change('data-folder/x') } });
+  assert.deepEqual(await asks('plain'), declined, 'the last list counts');
+  news('item/started', 'plain', change('a.txt'));
+  assert.deepEqual(await asks('plain', { grantRoot: 'data-folder' }), declined, 'the folder it asks for still counts');
+  news('item/completed', 'plain', change('a.txt'));
+  assert.deepEqual(await asks('plain'), [{}], 'a patch nobody told of goes to the engine without a file');
+});
+
 test('the account and the models are read from a server of their own, which then ends', async () => {
   const { driver, wires } = bench();
   const models = driver.models?.();
