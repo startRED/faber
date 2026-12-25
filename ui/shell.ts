@@ -1,16 +1,12 @@
-import { invoke as tauriInvoke } from '@tauri-apps/api/core';
-import { listen as tauriListen } from '@tauri-apps/api/event';
-import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-
-// The one place the screen reaches the shell that draws it. In Electron the engine answers over a port of its own, handed to
-// this page once; only the window's own commands go to the main process (`src/desktop/preload.cjs` puts `faberShell` on the
-// window). With it absent, the screen runs in Tauri.
+// The one place the screen reaches the shell that draws it. The engine answers over a port of its own, handed to this page
+// once; only the window's own commands go to the main process (`src/desktop/preload.cjs` puts `faberShell` on the window).
 
 type Unlisten = () => void;
 
-/** What Electron's preload exposes. */
+/** What the preload exposes. */
 interface ElectronShell {
+  /** The name of the test edition; undefined in the real Faber. */
+  edition?: string;
   connect(): void;
   invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
   listen(event: string, listener: (payload: unknown) => void): Unlisten;
@@ -26,6 +22,9 @@ interface ElectronShell {
 }
 
 const electron = (globalThis as { faberShell?: ElectronShell }).faberShell;
+
+/** The name this Faber was packed under when it is the test edition (docs/dev/dev-edition.md). */
+export const testEdition = electron?.edition;
 
 /** The commands the window answers itself (`src/desktop/main.ts`); every other one is the engine's. */
 const WINDOW_COMMANDS = new Set([
@@ -84,6 +83,7 @@ function engineOver(shell: ElectronShell) {
 }
 
 const engine = electron && engineOver(electron);
+const outside = () => new Error('The screen runs inside Faber');
 
 /** Chromium writes localStorage to the disk 5 seconds after a change, and later still after many: a Faber that is killed would
  * lose the place the person was in and the words they typed. So the shell hears of a change, at most once in this time. */
@@ -110,7 +110,7 @@ if (electron) {
 }
 
 export function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  if (!electron || !engine) return tauriInvoke<T>(command, args);
+  if (!electron || !engine) return Promise.reject(outside());
   if (WINDOW_COMMANDS.has(command)) return electron.invoke(command, args) as Promise<T>;
   const answer = engine.invoke(command, args);
   // The engine grants a token; the address the page asks belongs to the shell.
@@ -128,18 +128,16 @@ function heardInTest(event: string, message: unknown): void {
   if (payload?.type === 'settings') observed.settings++;
 }
 
-/** Tauri's shape, `{ payload }`, so every listener in `api.ts` stays as it is. */
+/** Each message comes as `{ payload }`, the shape every listener in `api.ts` reads. */
 export function listen<T>(event: string, listener: (event: { payload: T }) => void): Promise<Unlisten> {
   const heard = (message: { payload: T }) => {
     if (import.meta.env.MODE === 'test') heardInTest(event, message.payload);
     listener(message);
   };
-  if (electron && engine) {
-    const give = (payload: unknown) => heard({ payload: payload as T });
-    const ends = [electron.listen(event, give), engine.listen(event, give)];
-    return Promise.resolve(() => ends.forEach((end) => end()));
-  }
-  return tauriListen<T>(event, heard, { target: { kind: 'Webview', label: getCurrentWebview().label } });
+  if (!electron || !engine) return Promise.reject(outside());
+  const give = (payload: unknown) => heard({ payload: payload as T });
+  const ends = [electron.listen(event, give), engine.listen(event, give)];
+  return Promise.resolve(() => ends.forEach((end) => end()));
 }
 
 /** The window's buttons: minimize, maximize or restore, close, and whether it is maximized. */
@@ -152,7 +150,7 @@ export interface ShellWindow {
 }
 
 export function currentWindow(): ShellWindow {
-  if (!electron) return getCurrentWindow();
+  if (!electron) throw outside();
   const { window: own } = electron;
   return {
     minimize: async () => own.minimize(),
