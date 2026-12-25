@@ -39,7 +39,7 @@ import { AnotherFaber, atStart, claimData, type Hold, type MoveShell, patience, 
 import { storageHold } from './storage_choice/hold.ts';
 import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
-import { accessOf, accessParts, loadedFirst } from './access.ts';
+import { accessOf, accessParts, loadedFirst, savedFirst } from './access.ts';
 import { agentCommands } from './agent_commands.ts';
 import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
@@ -197,7 +197,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
   const rules = (access = accessOf(engine.services, accessParts(engine.services, handlers)));
-  const dispatch = loadedFirst(engine.services, dispatcher({ handlers, access: rules, asks, announce: tell, testHooks: test, crashed }));
+  const dispatch = savedFirst(engine.services, loadedFirst(engine.services, dispatcher({ handlers, access: rules, asks, announce: tell, testHooks: test, crashed })));
   // Whoever asks: the screen, the command line and the AIs' tools share one loop.
   const run: Dispatch = (caller, command, args, sending) => named(`command ${command}`, () => dispatch(caller, command, args, sending));
   let serving: Promise<{ close(): void } | undefined> | undefined;
