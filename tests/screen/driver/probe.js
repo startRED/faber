@@ -118,7 +118,8 @@
         current.stopTasks?.();
         run = null;
         // What still held the wait when it gave up, so a trace that never settled names its cause.
-        const holding = settled ? [] : live.filter((a) => touches(a.effect?.target, els)).map(running);
+        const clock = (a) => `${a.playState}${a.pending ? ' pending' : ''}, at ${Math.round(a.currentTime)} of a start ${Math.round(a.startTime)} on a timeline at ${Math.round(a.timeline?.currentTime)}, rate ${a.playbackRate}`;
+        const holding = settled ? [] : live.filter((a) => touches(a.effect?.target, els)).map((a) => `${running(a)} [${clock(a)}]`);
         resolve({ samples: current.samples, animations: current.animations, longTasks: current.longTasks, longTasksSupported: current.longTasksSupported, elapsed: now, settled, quietFor, elsewhere: [...elsewhere], holding });
       } else setTimeout(poll, 50);
     };

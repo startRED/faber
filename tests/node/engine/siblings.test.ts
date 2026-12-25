@@ -333,6 +333,28 @@ test('reports that end close together reach an idle lead as one turn', async (t)
   assert.ok(desk.s.turns.current(last));
 });
 
+test('a conversation whose report waits for the next one stays in memory until it went out', async (t) => {
+  const desk = await open(t);
+  const lead = resting(desk);
+  const { id: last } = await desk.working('project', { startedBy: lead });
+  const kid = resting(desk, { startedBy: lead }, answered('k1', 'One.', { wrapUp: DONE }));
+  // The look at what nobody uses falls inside the hold.
+  desk.clock.tick(5 * 60_000 - 1000);
+  await settled();
+  port(desk).report(kid);
+  await settled();
+  assert.deepEqual(reportsTo(desk, lead), []);
+  desk.clock.tick(1000);
+  await settled();
+  assert.ok(desk.s.conversations.get(kid));
+  desk.clock.tick(SETTLE);
+  await settled();
+  assert.equal(reportsTo(desk, lead).length, 1);
+  assert.equal(desk.s.conversations.get(kid)?.pendingParentReport, undefined);
+  for (let at = 0; at < 4; at += 1) (desk.clock.tick(5 * 60_000), await settled());
+  assert.deepEqual([desk.s.conversations.get(kid), desk.s.conversations.get(last) !== undefined], [undefined, true]);
+});
+
 test('reports that waited while the lead worked go out as one turn, and a message of the person keeps two apart', async (t) => {
   const desk = await open(t);
   const { id: lead } = await desk.working('project');

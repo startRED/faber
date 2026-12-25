@@ -11,7 +11,11 @@ export function reopen(s: Services, id: string): (() => void) | undefined {
   if (!record || archivedAt === undefined || updatedAt === undefined) return undefined;
   const followed = record.messages.findLast((m) => m.follow !== undefined);
   const keep = (kept: boolean | undefined): void => {
-    if (followed) s.conversations.message(id, followed.id, (m: Message) => void (m.follow && (m.follow = { ...m.follow, kept })));
+    if (followed) s.conversations.message(id, followed.id, (m: Message) => {
+      if (!m.follow) return;
+      const { kept: _, ...card } = m.follow;
+      m.follow = kept === undefined ? card : { ...card, kept };
+    });
   };
   const was = followed?.follow?.kept;
   s.conversations.edit(id, 'conversations', (c) => {

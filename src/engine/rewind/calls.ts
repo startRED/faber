@@ -135,9 +135,9 @@ export const historyCalls = (history: History) => {
     pending: (conversation: string) => history.recoveryFor(conversation),
     lostFolder: (conversation: string) => history.lostFolder(conversation),
     setApart: (conversation: string) => history.setApart(conversation),
-    async recover(id: string, handed: Handed): Promise<{ readonly conversation: Back | null; readonly mixed: boolean }> {
+    async recover(id: string, handed: Handed, at: number): Promise<{ readonly conversation: Back | null; readonly mixed: boolean }> {
       const before = handedOver(id, handed);
-      const { conversation, mixed } = await history.recoverConversation(before);
+      const { conversation, mixed } = await history.recoverConversation(before, at);
       return { conversation: conversation && back(before, conversation), mixed };
     },
     broken: () => history.brokenRoots(),
