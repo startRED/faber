@@ -101,6 +101,10 @@ const bytesOf = (data, id) => readFileSync(path.join(data, 'conversations', `${i
 // ---- What is compared ----
 
 const fixture = (name) => JSON.parse(readFileSync(path.join(ROOT, 'tests/fixtures', name), 'utf8'));
+/** Numbers JavaScript would write another way, for the input of a step: the word stands for them until the file is made. */
+const NUMBERS = '"@numbers"';
+const SPELLED = '[5.0,-0.0,1e16,1.5e300,12345678901234567890,-9007199254740993,0.1,1e-7]';
+const fileText = (c) => JSON.stringify(c).replaceAll(NUMBERS, SPELLED);
 const LINE = 'test result: ok. 42 passed; 0 failed; finished in 0.31s\n';
 const text = (chars) => LINE.repeat(Math.ceil(chars / LINE.length)).slice(0, chars);
 /** Replies with many steps and tool outputs, until about `bytes` of them (`big_conversation` of the Rust tests). */
@@ -115,7 +119,7 @@ const long = (id, bytes) => {
     const tools = Array.from({ length: 52 }, (_, i) => {
       record++;
       const writes = record % 50 === 0;
-      const input = writes ? { content: text(20_000), file_path: `src/part${record}.rs` } : { command: `cargo test --filter case${record}`, description: text(200) };
+      const input = writes ? { content: text(20_000), file_path: `src/part${record}.rs` } : { command: `cargo test --filter case${record}`, description: text(200), ...(i < 2 ? { numbers: '@numbers' } : {}) };
       const output = text(((record * 997) % 4000) + 1);
       size += JSON.stringify(input).length + output.length + 200;
       return {
@@ -134,7 +138,8 @@ const interchange = async (world) => {
   mkdirSync(path.join(data, 'conversations'), { recursive: true });
   const seeds = [{ ...fixture('conversation-export.json'), id: 'short' }, { ...fixture('conversation-changes.json').conversation, id: 'project', startedBy: 'short' }, long('long', 11 << 20)];
   const ids = seeds.map((c) => c.id);
-  for (const c of seeds) writeFileSync(path.join(data, 'conversations', `${c.id}.json`), JSON.stringify(c));
+  seeds[1].messages[1].tools[0].input.numbers = '@numbers';
+  for (const c of seeds) writeFileSync(path.join(data, 'conversations', `${c.id}.json`), fileText(c));
 
   // Rust opens each and writes it its own way.
   await withRust(world, async (call) => {
@@ -144,6 +149,8 @@ const interchange = async (world) => {
     }
   });
   assert.ok(existsSync(path.join(data, 'conversations/long.parts')), 'Rust wrote the long one in parts');
+  const spelled = /"numbers":(\[[^\]]*\])/.exec(bytesOf(data, 'project'))[1];
+  assert.notEqual(spelled, JSON.stringify(JSON.parse(SPELLED)), 'Rust keeps what JavaScript would write another way');
   const byRust = Object.fromEntries(ids.map((id) => [id, raw(data, id)]));
 
   // The store reads the same and, with nothing changed, writes the same bytes.
@@ -168,6 +175,11 @@ const interchange = async (world) => {
     await store.saveChecked(c);
     expected[id] = { ...byRust[id], messages: [{ ...byRust[id].messages[0], text: 'edited by the store "çã🌎\\' }, ...byRust[id].messages.slice(1), { id: 'new', role: 'user', text: 'added by the store', at: 1_900_000_000_000 }] };
     assert.deepEqual(raw(data, id), expected[id]);
+  }
+  const files = readdirSync(path.join(data, 'conversations/long.parts')).map((f) => readFileSync(path.join(data, 'conversations/long.parts', f), 'utf8'));
+  for (const text of [bytesOf(data, 'project'), files.join('')]) {
+    const found = [...text.matchAll(/"numbers":(\[[^\]]*\])/g)].map((m) => m[1]);
+    assert.ok(found.length && found.every((n) => n === spelled), 'every number is spelled as Rust spelled it');
   }
   const kept = readdirSync(path.join(data, 'conversations/long.parts')).filter((p) => parts.includes(p)).length;
   assert.equal(kept, parts.length - 1, 'only the part that changed was written again');
