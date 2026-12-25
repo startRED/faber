@@ -1,6 +1,9 @@
 // What the copies need from lanes whose ports do not say it yet. Each has an answer for an engine without that lane.
 // contract-request: these belong in src/contract/ports.ts; until then `copiesWith` receives them.
+import type { Services } from '../../contract/ports.ts';
 import type { WorkCopy } from '../../shared/model.ts';
+import type { GoalsPlus } from '../goals.ts';
+import type { ProjectsPlus } from '../projects.ts';
 import { availableSpaceOf } from './space.ts';
 
 export interface CopyNeeds {
@@ -30,3 +33,9 @@ export const NONE: CopyNeeds = {
   storage: () => ({ fresh: null, roots: [] }), startAt: () => undefined, stepStarted: () => {}, inUse: () => false, quiet: () => true, goalRunning: () => false,
   seed: { begin: () => {}, seeding: () => false, sweepLeftovers: async () => {} }, room: availableSpaceOf,
 };
+/** What the running engine gives. The goals are built after the copies, so their port is read when it is asked. */
+export const given = (s: Services): Partial<CopyNeeds> => ({
+  startAt: (conversation) => (s.goals as GoalsPlus).startAt(conversation),
+  goalRunning: () => (s.goals as GoalsPlus).goalRunning(),
+  seed: (s.projects as ProjectsPlus).seeds,
+});

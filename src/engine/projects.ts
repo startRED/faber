@@ -16,6 +16,7 @@ import { cards } from './projects/card.ts';
 import { folders } from './projects/folders.ts';
 import { changeRecents, remember, rules } from './projects/recents.ts';
 import { changeProject, notFound, projectsFile, readable } from './projects/records.ts';
+import { type Seeds, seedsOf } from './projects/seeds.ts';
 
 const PAUSED = 'reason.project.paused';
 const isFolder = (path: string): Promise<boolean> => stat(path).then((s) => s.isDirectory(), () => false);
@@ -34,6 +35,8 @@ export interface ProjectsPlus extends Projects {
   openFolders(paths: readonly string[]): Promise<Project[]>;
   /** Every project's folder is looked at again: at the start and whenever the window comes to the front. */
   refreshFolders(): Promise<void>;
+  /** The build folders of new copies, for the module copies. Cut when the engine stops. */
+  readonly seeds: Seeds;
 }
 const NONE: ProjectNeeds = { stopApps: async () => {}, endTerminals: () => {} };
 
@@ -141,7 +144,9 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     }
   };
 
+  const seeds = seedsOf(s);
   const port: ProjectsPlus = {
+    seeds,
     openFolders,
     refreshFolders: states.refresh,
     get(id) {
@@ -231,7 +236,7 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     },
     stop: async () => {
       quiet();
-      await settled();
+      await Promise.all([settled(), seeds.close()]);
     },
   };
 };
