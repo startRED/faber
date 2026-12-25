@@ -1,6 +1,6 @@
 // The data folder: what it holds and moving it.
 import { choiceOf, insideAProject } from '../host/storage_choice.ts';
-import { cancelMove, moveStatus, removeOld, requestMove, underDesktop } from '../host/storage_choice/storage_move.ts';
+import { cancelMove, moveStatus, removeOld, requestMove } from '../host/storage_choice/storage_move.ts';
 import type { LeafFactory } from '../contract/ports.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { Fail } from '../shared/failure.ts';
@@ -51,4 +51,5 @@ export const storageWith = (moves: () => boolean): LeafFactory<'storage'> => (s)
   };
 };
 
-export const storage: LeafFactory<'storage'> = storageWith(underDesktop);
+// Not offered until the lock is proven against the first engine: `storage_move` shows nothing to move and a request is refused.
+export const storage: LeafFactory<'storage'> = storageWith(() => false);
