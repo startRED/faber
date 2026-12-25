@@ -42,7 +42,7 @@ export const normal = (path: string): string => {
     .replace(/(?!^)\/{2,}/g, '/')
     .replace(/(?:\/\.)+(?=\/|$)/g, '')
     .replace(/^(?:\/\/\?\/)+/, '')
-    .replace(/\/+$/, '');
+    .replace(/(?<!\/)\/+$/, '');
   return WINDOWS ? text.toLowerCase() : text;
 };
 const within = (path: string, folder: string): boolean => path === folder || (path.startsWith(folder) && path[folder.length] === '/');
@@ -60,11 +60,17 @@ export const isPrivate = (path: string, roots: readonly string[]): boolean => {
 };
 
 const absolute = (path: string): boolean => (WINDOWS ? /^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(path) : path.startsWith('/'));
+/** Without the separators it ends with, and the `.` after each. */
+const withoutHere = (path: string): string => {
+  let end = path.length;
+  for (let step = 1; step > 0; end -= step) step = /[\\/]/.test(path[end - 1] ?? '') ? 1 : path[end - 1] === '.' && /[\\/]/.test(path[end - 2] ?? '') ? 2 : 0;
+  return path.slice(0, end);
+};
 /** The folder with everything above it resolved. Itself it is not: the no-follow walk still has to pass it. */
 const resolvedRoot = async (path: string, roots: readonly string[]): Promise<string> => {
   if (!absolute(path) || isPrivate(path, roots)) throw refused();
   // `folder/.` is the folder itself; only a drive or a final `..` has no name of its own.
-  const bare = path.replace(/(?:[\\/]\.?)+$/, '');
+  const bare = withoutHere(path);
   const name = /[\\/]/.test(bare) ? basename(bare) : '..';
   const root = name === '..' ? await orFail(REFUSED, realpath(path)) : join(await orFail(REFUSED, realpath(dirname(bare))), name);
   if (isPrivate(root, roots)) throw refused();

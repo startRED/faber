@@ -1,6 +1,6 @@
 // How Faber asks git: a fixed list of arguments that switches the repository's own programs off, and who runs it.
 // Nothing here starts a process: src/host/git.ts does.
-import { lines } from '../../lib/text.ts';
+import { lines, withoutLast, withoutLineEnd } from '../../lib/text.ts';
 import { Fail } from '../../shared/failure.ts';
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { WINDOWS, relative } from '../../store/permissions/path.ts';
@@ -22,7 +22,7 @@ export const validOid = (oid: string): boolean => /^(?:[0-9a-f]{40}|[0-9a-f]{64}
 export const nativePath = (path: string): string =>
   path.startsWith('\\\\?\\UNC\\') ? `\\\\${path.slice(8)}` : path.startsWith('\\\\?\\') ? path.slice(4) : path;
 
-const windowsKey = (path: string): string => nativePath(path).replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase();
+const windowsKey = (path: string): string => withoutLast(nativePath(path).replaceAll('/', '\\'), '\\').toLowerCase();
 /** Whether two spellings name one folder. Windows ignores the `\\?\` form, case and which slash separates the parts. */
 export const sameFolder = (a: string, b: string): boolean => (WINDOWS ? windowsKey(a) === windowsKey(b) : relative(a, b) === '');
 /** Whether `path` is `folder` or inside it, by the same identity as `sameFolder`. */
@@ -155,7 +155,7 @@ export function configOverrides(keys: string): string[] {
 export async function ask(git: Executor, cwd: string, args: readonly string[]): Promise<string | null> {
   try {
     const { success, stdout } = await git.execute(invocation(cwd, args));
-    return success ? stdout.toString().replace(/[\r\n]+$/, '') : null;
+    return success ? withoutLineEnd(stdout.toString()) : null;
   } catch (e) {
     if (e instanceof GitError) return null;
     throw e;

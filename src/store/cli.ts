@@ -1,5 +1,6 @@
 // Finding the official CLIs on the user's computer, always as a program that starts without a shell.
 import { readFileSync, statSync } from 'node:fs';
+import { withoutLast } from '../lib/text.ts';
 import type { Cli } from '../shared/store.ts';
 
 export type { Cli };
@@ -25,7 +26,7 @@ function shimTargets(shim: string): string[] {
 
 /** What npm's `.cmd` shim starts: a native program, or `node` with a script. */
 function behindShim(dir: string, shim: string, dirs: readonly string[], { exists, read }: Computer): Cli | null {
-  const at = (folder: string, file: string): string => `${folder.replace(/\\+$/, '')}\\${file}`;
+  const at = (folder: string, file: string): string => `${withoutLast(folder, '\\')}\\${file}`;
   const targets = shimTargets(read(shim)).map((target) => at(dir, target));
   const program = targets.findLast((target) => lower(target).endsWith('.exe') && !lower(target).endsWith('node.exe'));
   if (program !== undefined && exists(program)) return { command: program, prefix: [] };
@@ -40,7 +41,7 @@ export function resolveCli(name: string, pathVar: string, computer: Computer): C
   const { windows, exists } = computer;
   const dirs = pathVar.split(windows ? ';' : ':').filter(Boolean);
   for (const dir of dirs) {
-    const path = `${dir.replace(windows ? /\\+$/ : /\/+$/, '')}${windows ? '\\' : '/'}${name}`;
+    const path = `${withoutLast(dir, windows ? '\\' : '/')}${windows ? '\\' : '/'}${name}`;
     if (!windows) {
       if (exists(path)) return { command: path, prefix: [] };
       continue;

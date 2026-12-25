@@ -238,7 +238,7 @@ const requiredChecks = (vars: Vars): Look['checks'] => {
 };
 /** Whole pixels from a value like `12px`. */
 const px = (value: string | undefined): number => {
-  const n = Number((value ?? '').replace(/(px)+$/, ''));
+  const n = Number((value ?? '').replace(/(?<!px)(px)+$/, ''));
   return Number.isNaN(n) ? 0 : n;
 };
 

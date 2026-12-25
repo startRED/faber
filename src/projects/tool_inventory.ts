@@ -5,7 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { RUNNABLE } from '../core/model.ts';
 import type { Clock } from '../lib/clock.ts';
 import { missing } from '../lib/files.ts';
-import { byteLength } from '../lib/text.ts';
+import { byteLength, withoutLast } from '../lib/text.ts';
 import { byteOrder, list, map, opt, req, str, struct, u64 } from '../shared/codec/codec.ts';
 import { decode } from '../shared/codec/json.ts';
 import type { Vendor } from '../shared/model.ts';
@@ -145,7 +145,7 @@ const pluginManifest = struct<{ version: number; plugins: Partial<Record<string,
 /** The path in a manifest is untrusted, and following a network one could reach a server: only the spelling is compared. */
 async function sameProject(root: string, installed: string): Promise<boolean> {
   const spelling = (path: string): string => {
-    const plainPath = path.replaceAll('\\', '/').replace(/^\/\/\?\//, '').replace(/\/+$/, '');
+    const plainPath = withoutLast(path.replaceAll('\\', '/').replace(/^\/\/\?\//, ''), '/');
     return process.platform === 'win32' ? plainPath.toLowerCase() : plainPath;
   };
   return [root, await realpath(root).catch(() => root)].some((one) => spelling(one) === spelling(installed));

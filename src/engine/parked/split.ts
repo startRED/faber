@@ -20,7 +20,7 @@ export interface Parts {
 }
 
 export const asciiLower = (text: string): string => text.replace(/[A-Z]+/g, (part) => part.toLowerCase());
-export const program = (word: string): string => asciiLower(word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1)).replace(/(\.exe)+$/, '');
+export const program = (word: string): string => asciiLower(word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1)).replace(/(?<!\.exe)(\.exe)+$/, '');
 
 const isSpace = (ch: string): boolean => /\p{White_Space}/u.test(ch);
 const SEPARATORS = ';&|(){}`';

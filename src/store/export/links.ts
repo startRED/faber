@@ -2,7 +2,7 @@
 import type { Paths } from './paths.ts';
 
 /** A browser drops the spaces around an address and the tabs and line ends inside it before it reads the scheme. */
-const inBrowser = (text: string): string => text.replace(/^[\0- ]+|[\0- ]+$/g, '').replace(/[\t\n\r]/g, '');
+const inBrowser = (text: string): string => text.replace(/^[\0- ]+|(?<![\0- ])[\0- ]+$/g, '').replace(/[\t\n\r]/g, '');
 
 /** The path without its percent signs; what is no longer text becomes the replacement character. */
 const decodedPath = (text: string): string =>

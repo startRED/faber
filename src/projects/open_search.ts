@@ -1,7 +1,7 @@
 // Public catalog discovery. Directory records are data and never become trusted catalog items.
 import type { Net } from '../contract/ports.ts';
 import type { Clock } from '../lib/clock.ts';
-import { byteLength, charCount, equalsIgnoringAsciiCase, asciiLower, words } from '../lib/text.ts';
+import { asciiLower, byteLength, charCount, equalsIgnoringAsciiCase, withoutEnds, withoutLast, words } from '../lib/text.ts';
 import { byteOrder, def, list, opt, parseJson, req, str, struct, u64, type Codec } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { OpenHit } from '../shared/host.ts';
@@ -44,7 +44,7 @@ export interface OpenSearchNeeds {
  * Words a person may consider private but that look like plain words cannot be told apart; the tool description asks the AI
  * to send public job words only. */
 export function plainWord(raw: string): string | null {
-  const word = raw.replace(/^[,;:!?"'()[\]“”‘’]+|[,;:!?"'()[\]“”‘’]+$/g, '').replace(/\.+$/, '');
+  const word = withoutLast(withoutEnds(raw, `,;:!?"'()[]“”‘’`), '.');
   const count = (of: RegExp): number => word.match(of)?.length ?? 0;
   const [size, digits, letters, separators] = [charCount(word), count(/\p{N}/gu), count(/\p{Alphabetic}/gu), count(/[-_]/g)];
   const dot = word.lastIndexOf('.');
@@ -79,7 +79,7 @@ const identifier = (raw: string, parts: number): boolean =>
 function githubRepo(url: string): string | null {
   const host = 'https://github.com/';
   if (!url.startsWith(host)) return null;
-  const repo = url.slice(host.length).replace(/\/+$/, '').replace(/\.git$/, '');
+  const repo = withoutLast(url.slice(host.length), '/').replace(/\.git$/, '');
   return identifier(repo, 2) ? repo : null;
 }
 const bareName = (name: string): string => name.replace(/[-_\s]/g, '').toLowerCase();
