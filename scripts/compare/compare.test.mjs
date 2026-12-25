@@ -7,6 +7,7 @@ import { differences, judge, unexplained } from './differ.mjs';
 import { ROOT } from './engine.mjs';
 import { eachLine } from './lines.mjs';
 import { folded, Normal } from './normal.mjs';
+import { table } from './table.mjs';
 
 const world = (run) => path.join(ROOT, `../compare/00000${run}/chats`);
 const ID = ['0b9c1d2e-0000-4000-8000-000000000001', '0b9c1d2e-0000-4000-8000-000000000002', '0b9c1d2e-0000-4000-8000-000000000003'];
@@ -60,7 +61,19 @@ test('each command is told by the worst that became of it', () => {
   const a = { steps: [{ command: 'open', ok: 1 }, { command: 'state', ok: 1 }, { command: 'quota', ok: 1 }, { command: 'open', ok: 1 }, { command: 'asks', ok: 1 }] };
   const b = { steps: [{ command: 'open', ok: 1 }, { command: 'state', ok: 2 }, { command: 'quota', error: 'error.host.unknownCommand' }, { command: 'open', ok: 2 }] };
   judge(tally, a, b, differences(a, b));
-  assert.deepEqual(Object.fromEntries(tally), { open: 'different', state: 'different', quota: 'missing', asks: 'unreached' });
+  assert.deepEqual(Object.fromEntries([...tally].map(([name, { state }]) => [name, state])), { open: 'different', state: 'different', quota: 'missing', asks: 'unreached' });
+  assert.deepEqual(tally.get('open'), { state: 'different', answered: true, why: { case: '', where: '/ok', a: '1', b: '2', after: 'quota' } });
+  const page = table({ commands: ['open', 'state', 'quota', 'asks', 'commit', 'none'].map((name) => ({ name })), uncovered: { commit: 'why not' }, testOnly: ['probe'] }, tally.set('commit', { state: 'equal', answered: false }), { cases: 1, equal: 0, host: 'main.ts' });
+  for (const line of ['| Different | 2 |', '| Not written yet | 1 |', '| Not reached | 1 |', '| Equal, refusals only | 1 |', '| No case yet | 2 |', '| All | 7 |']) assert.ok(page.includes(line), `${line}\n${page}`);
+});
+
+test('a number that moved is forgiven only after a command not written yet', () => {
+  const steps = (first, name) => ({ steps: [first, { command: 'open', error: name }] });
+  const state = (a, b) => { const tally = new Map(); judge(tally, a, b, differences(a, b)); return tally.get('open').state; };
+  const [there, gone] = [{ command: 'quota', ok: 1 }, { command: 'quota', error: { key: 'error.host.notPorted' } }];
+  assert.equal(state(steps(there, '<request 9>'), steps(gone, '<request 8>')), 'equal');
+  assert.equal(state(steps(there, '<request 9>'), steps(there, '<request 8>')), 'different');
+  assert.equal(state(steps(there, '<request 9>'), steps(gone, '<turn 8>')), 'different');
 });
 
 test('an accepted difference covers its place alone', () => {

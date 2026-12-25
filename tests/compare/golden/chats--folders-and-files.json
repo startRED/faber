@@ -1,0 +1,54 @@
+{
+"steps":[
+{"command":"chat_folder","error":"error.chatFolderLocked"},
+{"command":"chat_folder","ok":{"area":"chat","createdAt":"<time>","id":"<id 1>","messages":[],"personaVersion":29,"sessions":{},"title":"","updatedAt":"<time>"}},
+{"command":"chat_folder","ok":{"area":"chat","createdAt":"<time>","id":"<id 2>","messages":[],"personaVersion":29,"sessions":{},"title":"","updatedAt":"<time>","workingFolder":"<world>\\work"}},
+{"command":"chat_folder","error":"error.chatFolder"},
+{"command":"chat_folder","error":"error.chatFolder"},
+{"command":"chat_folder","ok":{"area":"chat","createdAt":"<time>","id":"<id 3>","messages":[],"personaVersion":29,"sessions":{},"title":"","updatedAt":"<time>","workingFolder":"<world>\\home"}},
+{"command":"read_file_at","ok":{"binary":false,"first":1,"line":2,"path":"note.txt","text":"one\ntwo\nthree","tooLarge":false,"total":3}},
+{"command":"read_file_at","ok":{"binary":false,"error":"error.file.outside","first":0,"path":"","text":"","tooLarge":false,"total":0}},
+{"command":"read_file_at","ok":{"binary":false,"error":"error.file.missing","first":1,"path":"none.txt","text":"","tooLarge":false,"total":0}},
+{"command":"read_image","ok":"data:image/png;base64,bm90IGEgcGljdHVyZQ=="},
+{"command":"read_image","ok":null},
+{"command":"show_file","ok":null},
+{"command":"show_file","ok":null},
+{"command":"save_file","ok":false},
+{"command":"save_file","ok":false},
+{"command":"mentions","ok":[{"dir":false,"path":"deep/a.md"}]},
+{"command":"mentions","ok":[{"dir":true,"path":"deep/"},{"dir":false,"path":"pic.png"},{"dir":false,"path":"note.txt"},{"dir":false,"path":"deep/a.md"}]},
+{"command":"mentions","ok":[]},
+{"command":"media_enter","ok":"<a random token>"},
+{"command":"media_grant","error":"error.media.gone"},
+{"command":"media_grant","error":"error.media.gone"},
+{"command":"media_grant_web","error":"error.media.webHttps"},
+{"command":"media_release","ok":null},
+{"command":"media_leave","ok":null},
+{"command":"site_picture","ok":null},
+{"command":"tool_image","ok":null},
+{"command":"recents","ok":{"environments":[],"folders":[{"name":"home","parent":"<world>","path":"<world>\\home","reason":null},{"name":"work","parent":"<world>","path":"<world>\\work","reason":null}]}},
+{"command":"open","ok":{"area":"chat","createdAt":"<time>","id":"<id 2>","messages":[],"personaVersion":29,"sessions":{},"title":"","updatedAt":"<time>","workingFolder":"<world>\\work"}}
+],
+"says":{
+"everywhere":[{"kind":"list"}],
+"orders":[{"kind":"reveal","path":"<world>\\work\\note.txt"},{"filter":null,"kind":"pick","mode":"save","name":"note.txt"}]
+},
+"calls":[
+
+],
+"files":{
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"data/conversation-list.json":{"$text":"648cec5d3b4a579b"},
+"data/conversations/<id 1>.json":"{\"id\":\"<id 1>\",\"title\":\"\",\"area\":\"chat\",\"sessions\":{},\"personaVersion\":29,\"createdAt\":<time>,\"updatedAt\":<time>,\"messages\":[]}",
+"data/conversations/<id 2>.json":"{\"id\":\"<id 2>\",\"title\":\"\",\"area\":\"chat\",\"workingFolder\":\"<world>\\\\work\",\"sessions\":{},\"personaVersion\":29,\"createdAt\":<time>,\"updatedAt\":<time>,\"messages\":[]}",
+"data/conversations/<id 3>.json":"{\"id\":\"<id 3>\",\"title\":\"\",\"area\":\"chat\",\"workingFolder\":\"<world>\\\\home\",\"sessions\":{},\"personaVersion\":29,\"createdAt\":<time>,\"updatedAt\":<time>,\"messages\":[]}",
+"data/conversations/cut.json":"{\"id\":\"cut\",\"title\":\"Cut off\",\"area\":\"chat\",\"sessions\":{},\"createdAt\":1700000300000,\"updatedAt\":1700000300000,\"ended\":{\"at\":<time>,\"kind\":\"interrupted\",\"workMs\":<workMs>,\"line\":\"Once upon\"},\"messages\":[{\"id\":\"x1\",\"role\":\"user\",\"text\":\"Write a long text.\",\"at\":1700000300000},{\"id\":\"x2\",\"role\":\"assistant\",\"text\":\"Once upon\",\"at\":1700000301000,\"took\":<took>,\"vendor\":\"claude\",\"model\":\"claude-haiku-5-5\",\"tools\":[{\"id\":\"run\",\"name\":\"Bash\",\"input\":{\"command\":\"sleep 9\"}}],\"status\":\"stopped\",\"closed\":true}]}",
+"data/conversations/first.json":"{\"id\":\"first\",\"title\":\"Why the sky is blue\",\"area\":\"chat\",\"sessions\":{\"claude\":\"<id 4>\"},\"createdAt\":1700000000000,\"updatedAt\":1700000005000,\"messages\":[{\"id\":\"q1\",\"role\":\"user\",\"text\":\"Why is the sky blue? <b>Really</b>\",\"at\":1700000000000},{\"id\":\"a1\",\"role\":\"assistant\",\"text\":\"Because of **Rayleigh** scattering.\\n\\n```js\\nconst blue = 1;\\n```\",\"at\":1700000001000,\"took\":<took>,\"vendor\":\"claude\",\"model\":\"claude-haiku-5-5\",\"status\":\"done\",\"costUsd\":0.01,\"inputTokens\":10,\"outputTokens\":20},{\"id\":\"q2\",\"role\":\"user\",\"text\":\"And at sunset?\",\"at\":1700000003000,\"attachments\":[\"sunset.png\"]},{\"id\":\"a2\",\"role\":\"assistant\",\"text\":\"The light crosses more air.\",\"at\":1700000004000,\"took\":<took>,\"vendor\":\"claude\",\"model\":\"claude-haiku-5-5\",\"thinking\":\"Longer path.\",\"status\":\"done\",\"wrapUp\":{\"recap\":\"The sky was explained.\",\"done\":true}}]}",
+"data/recents.json":"{\n  \"folders\": [\n    \"<world>\\\\home\",\n    \"<world>\\\\work\"\n  ],\n  \"environments\": []\n}",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n",
+"work/deep/a.md":"# A",
+"work/note.txt":"one\ntwo\nthree\n",
+"work/pic.png":"not a picture"
+}
+}

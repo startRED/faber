@@ -26,6 +26,7 @@ import { unlessMissing } from './not_ported.ts';
 import { around, sentTexts } from './sent.ts';
 import { SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
+import type { ToolsPlus } from './tools.ts';
 import type { RoutingPlus } from './routing.ts';
 import { installHold } from './install_gate.ts';
 import { isCliCommand, sessionWasLost, unheard, withHistory } from './turns/history.ts';
@@ -86,6 +87,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const timedByFaber = new Map<string, string>();
   // contract-request: the calls of `RoutingPlus` belong in the port.
   const router = (): Partial<RoutingPlus> => s.routing as Partial<RoutingPlus>;
+  // contract-request: `app` and `working` belong in the port `Tools` (ts/contract has them).
+  const tools = (): Partial<ToolsPlus> => s.tools as Partial<ToolsPlus>;
   /** The queue changed: what is read of its messages follows it, and then the screen. */
   const showQueue = (id: string): void => {
     const queued = s.conversations.get(id)?.queued ?? [];
@@ -688,6 +691,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return withdrawn(conversation, event.requestId);
       case 'toolResult':
         return stepEnded(conversation, turn, event, live?.folder ?? '');
+      case 'app':
+        // Its step may belong to a reply that ended already.
+        return soft('tools.app', () => tools().app?.(conversation, event), undefined);
       case 'helperDone':
         return helperDone(conversation, event);
       case 'browseCall':
@@ -1027,6 +1033,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (area === 'project') {
       if (projectId === undefined) throw new Fail('error.projectGone');
       await s.projects.folder(projectId);
+      if (s.projects.paused(projectId)) throw new Fail('reason.project.paused');
     }
     checkResearch(s, req.text);
     const pick = s.routing.fallback(req.choice, area, projectId);
@@ -1084,6 +1091,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       taken(id) ||
       soft('checks.running', () => s.checks.running(id), false) ||
       soft('helpers.running', () => s.helpers.running(id).length > 0, false) ||
+      soft('tools.working', () => tools().working?.(id) ?? false, false) ||
       soft('sessions.background', () => s.sessions.background(id) !== null, false),
     interrupt,
     show: screen.show,

@@ -1,0 +1,57 @@
+{
+"steps":[
+{"command":"project_copies","ok":null},
+{"command":"project_copies","ok":null},
+{"command":"project_starts","ok":null},
+{"command":"project_starts","ok":null},
+{"command":"project_pause","ok":{"id":"bakery","name":"Bakery","path":"<world>\\site","paused":true,"separateCopies":false}},
+{"command":"project_pause","ok":{"id":"bakery","name":"Bakery","path":"<world>\\site","separateCopies":false}},
+{"command":"project_limits","ok":{"id":"bakery","limits":{"maxConcurrent":2,"maxPendingReviews":3,"proposeBeforeStart":true,"requirePublishApproval":true},"name":"Bakery","path":"<world>\\site","separateCopies":false}},
+{"command":"project_limits","ok":{"id":"bakery","limits":{"maxConcurrent":1},"name":"Bakery","path":"<world>\\site","separateCopies":false}},
+{"command":"project_limits","ok":{"id":"bakery","limits":{"maxConcurrent":2,"maxPendingReviews":4,"proposeBeforeStart":true,"requirePublishApproval":true},"name":"Bakery","path":"<world>\\site","separateCopies":false}},
+{"command":"project_limits","error":"error.project.rules"},
+{"command":"project_limits","error":"error.host.badArgs"},
+{"command":"project_proof_confirm","ok":{"autoFound":false,"changed":false,"commands":["npm test"],"confirmed":true,"declared":["npm test"],"setup":[],"source":"detected"}},
+{"command":"project_proof","ok":{"autoFound":false,"changed":false,"commands":["npm test"],"confirmed":true,"declared":["npm test"],"setup":[],"source":"detected"}},
+{"command":"project_goals","ok":{"auto":false,"canWatchCrashes":false,"capSeen":false,"capUsd":2,"checks":["npm test"],"goals":[],"spentUsd":0}},
+{"command":"project_goal_add","ok":{"auto":false,"canWatchCrashes":false,"capSeen":false,"capUsd":2,"checks":["npm test"],"goals":[{"check":"npm test","id":"<id 1>","state":"holding","words":"The tests pass"}],"spentUsd":0}},
+{"command":"project_goal_add","error":"error.wire.malformed"},
+{"command":"project_goal_add_crashes","error":"reason.goal.crashes"},
+{"command":"project_goals_auto","ok":{"auto":true,"canWatchCrashes":false,"capSeen":true,"capUsd":2,"checks":["npm test"],"goals":[{"check":"npm test","id":"<id 1>","state":"holding","words":"The tests pass"}],"spentUsd":0}},
+{"command":"project_goals_auto","ok":{"auto":false,"canWatchCrashes":false,"capSeen":true,"capUsd":2,"checks":["npm test"],"goals":[{"check":"npm test","id":"<id 1>","state":"holding","words":"The tests pass"}],"spentUsd":0}},
+{"command":"project_goal_resume","ok":{"auto":false,"canWatchCrashes":false,"capSeen":true,"capUsd":2,"checks":["npm test"],"goals":[{"check":"npm test","id":"<id 1>","state":"holding","words":"The tests pass"}],"spentUsd":0}},
+{"command":"project_goals","ok":{"auto":false,"canWatchCrashes":false,"capSeen":true,"capUsd":2,"checks":["npm test"],"goals":[{"check":"npm test","id":"<id 1>","state":"holding","words":"The tests pass"}],"spentUsd":0}},
+{"command":"project_goals","ok":{"auto":false,"canWatchCrashes":false,"capSeen":true,"capUsd":2,"checks":["npm test"],"goals":[{"check":"npm test","id":"<id 1>","state":"holding","words":"The tests pass"}],"spentUsd":0}},
+{"command":"project_goal_remove","ok":{"auto":false,"canWatchCrashes":false,"capSeen":true,"capUsd":2,"checks":["npm test"],"goals":[],"spentUsd":0}},
+{"command":"project_goal_remove","ok":{"auto":false,"canWatchCrashes":false,"capSeen":true,"capUsd":2,"checks":["npm test"],"goals":[],"spentUsd":0}},
+{"command":"project_proof_confirm","error":"reason.proof.declaredChanged"},
+{"command":"project_proof_confirm","ok":{"autoFound":false,"changed":false,"commands":["node --test test"],"confirmed":true,"declared":["npm test"],"setup":[],"source":"detected"}},
+{"command":"project_proof","ok":{"autoFound":false,"changed":true,"commands":["npm test","npm run lint"],"confirmed":false,"declared":["npm test","npm run lint"],"setup":[],"source":"detected"}},
+{"command":"project_proof_confirm","error":"reason.proof.declaredChanged"},
+{"command":"project_results","ok":{"conversations":[],"total":{"cost":{"byVendor":{},"inputTokens":0,"outputTokens":0,"spanMs":"<spanMs>","turns":0,"unpriced":0,"usd":0,"workMs":"<workMs>"},"delivered":{"answers":0,"artifacts":0,"checksFailed":0,"checksPassed":0,"checksRun":0,"commits":0,"concluded":false,"edits":0,"files":0,"prs":0},"dry":{"byItself":0,"since":null,"turns":0,"usd":0,"workMs":"<workMs>"},"lastDelivery":null}}},
+{"command":"project_rooms","ok":[]},
+{"command":"state","ok":{"background":{"items":[],"revision":"<revision>"},"conversations":[],"groups":[],"look":{"$value":"f45847cb0559ca6b"},"models":[],"profiles":{"$value":"0a87e11293fe9e36"},"projects":[{"goals":{"auto":false,"capSeen":true,"day":{"fixed":0,"n":0,"passed":0,"reviewed":0,"started":0,"usd":0},"items":[]},"id":"bakery","limits":{"maxConcurrent":2,"maxPendingReviews":4,"proposeBeforeStart":true,"requirePublishApproval":true},"name":"Bakery","path":"<world>\\site","proof":{"commands":["node --test test"],"declared":["npm test"],"setup":[]},"repository":true,"separateCopies":false,"state":"present"}],"quotas":[],"running":{"items":[],"revision":"<revision>"},"settings":{"autostart":false,"extensionDevMode":false,"extensionReload":true,"keepAwake":true,"notificationSound":true,"notifications":true,"permissions":"dontAsk","profile":"chat","programsOutOfReach":["1password.exe","bitwarden.exe","keepass.exe","keepassxc.exe","lastpass.exe","nordpass.exe","proton pass.exe","enpass.exe","roboform.exe","keeperpasswordmanager.exe","keeper password manager.exe","authenticator.exe","veracrypt.exe","kleopatra.exe","qw.exe","consent.exe","credentialuibroker.exe"],"resumeInterrupted":true,"seeOtherWindows":false,"strongerWhenStuck":false,"terminalFontSize":13,"terminalScrollback":5000,"terminalShell":"auto","userHooks":false},"storageChoice":{"ask":false,"custom":false,"folder":"<world>\\data","locked":true,"notice":null},"usage":[],"vendors":[],"version":"0.1.0"}}
+],
+"says":{
+"everywhere":[{"kind":"list"}]
+},
+"calls":[
+
+],
+"files":{
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"data/projects.json":"[\n  {\n    \"id\": \"bakery\",\n    \"name\": \"Bakery\",\n    \"path\": \"<world>\\\\site\",\n    \"separateCopies\": false,\n    \"limits\": {\n      \"maxConcurrent\": 2,\n      \"proposeBeforeStart\": true,\n      \"maxPendingReviews\": 4,\n      \"requirePublishApproval\": true\n    },\n    \"goals\": {\n      \"auto\": false,\n      \"capSeen\": true,\n      \"day\": {\n        \"fixed\": 0,\n        \"n\": 0,\n        \"passed\": 0,\n        \"reviewed\": 0,\n        \"started\": 0,\n        \"usd\": 0.0\n      },\n      \"items\": []\n    },\n    \"proof\": {\n      \"commands\": [\n        \"node --test test\"\n      ],\n      \"declared\": [\n        \"npm test\"\n      ],\n      \"setup\": []\n    }\n  }\n]",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n",
+"site/.env":"SECRET=1\n",
+"site/.gitignore":"node_modules/\n.env\n",
+"site/index.html":"<!doctype html>\n<title>Bakery</title>\n<h1>Bread every day</h1>\n",
+"site/package.json":"{\"scripts\":{\"test\":\"node --test\",\"lint\":\"node -e 0\"}}",
+"site/README.md":"# Bakery\n\nA page for a bakery.\n",
+"site/src/price.js":"export const price = (loaves) => loaves * 4;\n",
+"site/test/price.test.js":"import assert from 'node:assert/strict';\nimport test from 'node:test';\nimport { price } from '../src/price.js';\ntest('two loaves', () => assert.equal(price(2), 8));\n"
+},
+"repos":{
+"site":{"branches":["refs/heads/main first"],"commits":["first | Ana | HEAD -> main"],"worktrees":["branch refs/heads/main","worktree <world>/site"],"status":["M package.json"]}
+}
+}
