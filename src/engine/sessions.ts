@@ -16,6 +16,7 @@ import type { Conversation, Image, Pick, Vendor } from '../shared/model.ts';
 import type { ChatGroup } from '../shared/store.ts';
 import { groupFiles } from './groups.ts';
 import { isCliCommand, withAttachments } from './turns/history.ts';
+import { offersHelper, subagentModels, type WithSubagents } from './helpers/subagents.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
 import { BRIDGE_CLOSED } from '../drivers/agy/driver.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
@@ -42,7 +43,7 @@ const IDLE = 120_000;
 const MAX_AGAIN = 5;
 
 type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
-interface Held extends LiveSession {
+interface Held extends LiveSession, WithSubagents {
   /** What was asked for; `model` is what the CLI said it runs. */
   readonly asked: string | null;
   model?: string;
@@ -437,7 +438,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (vendor === 'gemini' && level.permissions !== 'ask' && level.permissions !== 'dontAsk') throw new Fail('error.antigravity.permissions');
     return level;
   };
-  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, userHooks }: Level, folder: string, tuning: Tuning, group: string, from: string | null, mode: StartMode): Promise<Omit<Planned, 'tools'> & { launch: SessionOpen['launch'] }> => {
+  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, userHooks, toPublish }: Level, folder: string, tuning: Tuning, group: string, from: string | null, mode: StartMode): Promise<Omit<Planned, 'tools'> & { launch: SessionOpen['launch'] }> => {
     const { area } = record;
     const research = researchPhase(record.messages, permissions);
     const project = area === 'project';
@@ -445,7 +446,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const local = pick.vendor === 'local';
     // Codex keeps the tools of its first turn for the whole thread: it has these in every mode, and each call asks the mode of now.
     const fullTools = project && (full || pick.vendor === 'codex');
-    const helper = project ? 'offers' : 'off';
+    const helper = offersHelper(s, area, pick.vendor);
+    // Where publishing waits for the person, its subagents stay on the CLI's own choice.
+    const subagents = helper === 'offers' && !local && !toPublish ? subagentModels(s, conversation, pick.vendor, pick.model) : undefined;
     const request = record.messages.findLast((m) => m.role === 'user')?.text ?? '';
     const delivery: KitDelivery = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
     if (delivery.projectSkills?.uncovered && !['claude', 'local'].includes(pick.vendor)) {
@@ -477,6 +480,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       verify: fullTools,
       progress: !local && project,
       faber: !local,
+      ...(subagents ? { subagents } : {}),
     };
     return { kit, resume, launch };
   };
@@ -618,7 +622,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw e;
     }
     process.session = session;
-    const live: Held = { ...wanted, sid, process, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), sink, letGo };
+    const live: Held = { ...wanted, sid, process, asked: pick.model, tuning, session, given, kit, ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), sink, letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });

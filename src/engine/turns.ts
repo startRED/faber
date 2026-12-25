@@ -20,7 +20,7 @@ import type { DoneEvent, EngineEvent } from '../contract/driver.ts';
 import type { Dispatch, LiveSession, ModuleFactory, Turns } from '../contract/ports.ts';
 import type { Read, TurnRef } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, Vendor, Wake } from '../shared/model.ts';
+import type { Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, RunsOn, Vendor, Wake } from '../shared/model.ts';
 import { heldBy } from './auto/held.ts';
 import { commandWakeText } from './command_wait.ts';
 import { validPoint } from './native_fork.ts';
@@ -42,6 +42,7 @@ import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import { retainedFailureTail } from './siblings/masking.ts';
+import { stepRunsOn } from './helpers/subagents.ts';
 import { installHold } from './install_gate.ts';
 import { isCliCommand, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
 import { cleanTmp } from '../store/permissions.ts';
@@ -902,8 +903,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       turn.trailer.begin(replyOf(turn)?.text.length ?? 0);
     } else if (event.type === 'settled' || event.type === 'mainIdle' || event.type === 'done') flush(turn, event.type !== 'done' || event.ok);
   };
-  /** Words and steps: the reply moves, and it is not over after all when the main thread goes on. */
-  const content = (turn: Turn, event: EngineEvent): void => {
+  /** Words and steps: the reply moves, and it is not over after all when the main thread goes on. `runsOn`: the model Faber
+   * set for the subagent this step starts. */
+  const content = (turn: Turn, event: EngineEvent, runsOn?: RunsOn): void => {
     if (event.type === 'tool' && event.name === 'Helper' && (event.input as { to?: unknown } | null)?.to !== undefined) return;
     const now = s.clock.now();
     change(turn, (m) => {
@@ -914,6 +916,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         if (event.type !== 'childWords' && !(event.type === 'tool' && event.parent !== undefined)) delete m.finishedAt;
       }
       take(m, turn, event, now);
+      if (runsOn && event.type === 'tool') changeTool(m, event.id, (tool) => ({ ...tool, runsOn }));
     });
     if (event.type === 'tool') watch.started(turn.conversation, event.id);
     if (event.type === 'settled') handOver(turn);
@@ -996,7 +999,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         pages.keep(conversation, event.parent, 'text', event.text);
         return content(turn, event);
       case 'tool':
-        content(turn, event);
+        content(turn, event, stepRunsOn(live, event));
         inputs.keep(conversation, turn.reply, event.id);
         return event.parent === undefined ? undefined : pages.keep(conversation, event.parent, 'tool', '', event.id);
       case 'thinking':
