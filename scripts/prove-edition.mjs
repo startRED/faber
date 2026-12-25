@@ -63,13 +63,17 @@ const AUTOMATION = (pid) => `Add-Type -AssemblyName UIAutomationClient, UIAutoma
   $all = @($a::RootElement.FindAll('Children', $mine) | ForEach-Object { $_; $_.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) });`;
 const textOf = (pid) => powershell(`${AUTOMATION(pid)} $all | ForEach-Object { $_.Current.Name }`);
 const says = (pid, text, ms = 60_000) => eventually(`It did not say "${text}"`, () => textOf(pid).includes(text), ms).catch((error) => { throw new Error(`${error.message}; it says: ${textOf(pid)}`); });
-/** Presses a button: by what Windows offers assistive programs, else by the click message its window takes. */
-const press = (pid, name) => powershell(`${AUTOMATION(pid)}
-  Add-Type -Namespace Own -Name Click -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr w, uint m, IntPtr a, IntPtr b);';
-  $named = @($all | Where-Object { $_.Current.Name -eq '${name}' });
-  foreach ($one in $named) { $how = $null; if ($one.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$how)) { $how.Invoke(); return } }
-  foreach ($one in $named) { $w = [IntPtr]$one.Current.NativeWindowHandle; if ($w -ne [IntPtr]::Zero) { [void][Own.Click]::SendMessage($w, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero); return } }
-  throw ('No such button among: ' + (($all | ForEach-Object { $_.Current.ControlType.ProgrammaticName + ' [' + $_.Current.Name + ']' }) -join '; '))`);
+const USER32 = `Add-Type -Namespace Own -Name User -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint what, uint x, uint y, uint data, UIntPtr more); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);';`;
+/** Clicks a button with the mouse, as a person does: what Windows then lets come in front depends on it. */
+const press = (pid, name) => powershell(`${AUTOMATION(pid)} ${USER32}
+  $button = $all | Where-Object { $_.Current.Name -eq '${name}' -and -not $_.Current.BoundingRectangle.IsEmpty } | Select-Object -Last 1;
+  if (-not $button) { throw ('No such button among: ' + (($all | ForEach-Object { $_.Current.ControlType.ProgrammaticName + ' [' + $_.Current.Name + ']' }) -join '; ')) }
+  $r = $button.Current.BoundingRectangle; [void][Own.User]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep -Milliseconds 200;
+  [Own.User]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Own.User]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)`);
+/** Whether the window the person has in front is one of process `pid`. */
+const inFront = (pid) => powershell(`${USER32} $by = [uint32]0; [void][Own.User]::GetWindowThreadProcessId([Own.User]::GetForegroundWindow(), [ref]$by); $by`) === String(pid);
 const picture = (name) => powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.SystemInformation]::VirtualScreen;
   $p = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($p); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $p.Save('${path.join(work, `${name}.png`)}')`);
 // A run that fails says what the screen showed.
@@ -144,6 +148,7 @@ picture('1-question');
 press(pid, words.copy);
 await says(pid, 'Your Faber is still open');
 picture('2-still-open');
+assert.ok(inFront(pid), 'the message is in front of 2.0');
 assert.ok(!existsSync(path.join(data3, 'conversations')), 'nothing was copied');
 assert.ok(lives(pid2));
 said('while 2.0 is open the button copies nothing and says what to do');
@@ -160,6 +165,7 @@ assert.equal(three.ask('status').version, JSON.parse(readFileSync(path.join(root
 await eventually('The window did not say it is the test edition', () => { const text = textOf(pid); return text.includes(NAME) && text.includes('Edição de teste'); }, 120_000)
   .catch((error) => { picture('3-no-tag'); throw new Error(`${error.message}; it says: ${textOf(pid).slice(0, 2000)}`); });
 picture('3-edition');
+assert.ok(inFront(pid), 'its window came in front');
 said("after 2.0 was quit the button copied every conversation; not one byte or time of 2.0's data changed", { files: Object.keys(original).length });
 
 // ==== both open
