@@ -47,6 +47,7 @@ test('branch here keeps the messages up to the answer, without what belongs to t
   s.conversations.create({ id: 'c', area: 'chat', title: '↳ ↳ Trip', messages: [said('q', 'user'), answered('a'), said('later', 'user')] });
   mkdirSync(join(w.dataDir, 'chats', 'c'), { recursive: true });
   writeFileSync(join(w.dataDir, 'chats', 'c', 'note.txt'), 'kept');
+  writeFileSync(join(w.dataDir, 'chats', 'c', '.env'), 'a key');
   const group = await w.run('create_chat_group', { name: 'G' });
   await w.run('move_chat_to_group', { conversationId: 'c', groupId: group.id });
   const id = await branchHere(s, 'c', 'a');
@@ -56,6 +57,7 @@ test('branch here keeps the messages up to the answer, without what belongs to t
   assert.ok(made.messages[1]!.follow === undefined && made.messages[1]!.lesson === undefined && made.messages[1]!.closed === undefined);
   assert.deepEqual(made.branchOf, { conversationId: 'c', messageId: 'a' });
   assert.equal(readFileSync(join(w.dataDir, 'chats', id, 'note.txt'), 'utf8'), 'kept');
+  assert.ok(!existsSync(join(w.dataDir, 'chats', id, '.env')), 'what the rules never let be read is not copied');
   assert.ok(w.store.groups.now()[0]!.conversationIds.includes(id));
   await assert.rejects(branch(s, { conversationId: 'c', messageId: 'gone', text: 'x', choice: { vendor: 'auto' } }, false), { key: 'error.messageGone' });
 });
