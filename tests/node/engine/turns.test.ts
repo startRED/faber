@@ -714,6 +714,25 @@ test('a chat whose agent waits for something does not move to a project', async 
   await assert.rejects(async () => move(), { key: 'error.projectGone' });
 });
 
+test('a new session hears why it gets the history: another AI answered, or Faber left the session it had', async (t) => {
+  for (const [more, temporary, intro] of [
+    [{}, false, 'Earlier in this conversation, with another assistant:'],
+    [{ reset: true }, false, "Earlier in this conversation, before this session's project context or catalog tool servers changed:"],
+    [{ reset: true }, true, 'Earlier in this temporary conversation:'],
+  ] as const) {
+    const desk = await deskOf(t);
+    const { id } = await desk.working('chat', temporary ? { temporary } : {});
+    desk.says(id, { type: 'text', text: 'It is open.' });
+    ends(desk, id);
+    await settled();
+    const { start } = desk.s.sessions;
+    Object.assign(desk.s.sessions, { start: async (...asked: Parameters<typeof start>) => ({ ...(await start(...asked)), fresh: true, ...more }) });
+    await desk.s.turns.send(asks('And tomorrow?', { conversationId: id }));
+    const words = sent(desk).at(-1) ?? '';
+    assert.ok(words.startsWith(`${intro}\n\n`) && words.includes('It is open.') && words.endsWith('And tomorrow?'), words);
+  }
+});
+
 test('what is sent while a chat moves to a project waits for it, and its file is saved where a project keeps them', async (t) => {
   const desk = await deskOf(t);
   const { id } = await desk.working('chat');
