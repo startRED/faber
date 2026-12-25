@@ -3,9 +3,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
+import { revision } from '../../../../src/lib/ids.ts';
 import { folderDigest } from '../../../../src/projects/tools/kits/files.ts';
 import { partDigest } from '../../../../src/projects/tools/plugins.ts';
-import type { NpmPackage, PluginDefinition, PluginPart, ToolItem } from '../../../../src/shared/projects.ts';
+import type { RuntimePorts } from '../../../../src/projects/tools/runtime.ts';
+import { instructionsOf } from '../../../../src/projects/tools/runtime/words.ts';
+import type { NpmPackage, PluginDefinition, PluginPart, ToolItem, ToolRuntime } from '../../../../src/shared/projects.ts';
 import type { Reach } from '../../../../src/store/install.ts';
 
 export type Files = readonly (readonly [name: string, body: string | Uint8Array])[];
@@ -169,3 +172,20 @@ export async function plugin(dir: string, files: Files = PLUGIN, metadata = '{}'
     packages: new Map([['server', saved(dir, tarOf(own.map(([name, body]) => [`package/${name}`, body])))]]),
   };
 }
+
+/** A runtime of one file that no bundle names, pinned to `payload`. */
+export function audio(id: string, payload: string, runtime: Partial<ToolRuntime> = {}): ToolItem {
+  const item: ToolItem = {
+    id, job: 'audio', tier: 'recommended', license: 'MIT', repo: 'fixture/audio', commit: 'a'.repeat(40), path: '', digest: '', chatSafe: false,
+    runtime: { kind: 'file', source: 'https://github.com/fixture/audio/releases/download/v1/audio.dat', sha256: revision(payload), size: Buffer.byteLength(payload), weights_license: 'MIT', capability: 'qa', command: 'payload/audio.dat', ...runtime },
+  };
+  const text = instructionsOf(item);
+  return { ...item, digest: revision(`SKILL.md\0${Buffer.byteLength(text)}\0${text}`) };
+}
+/** Ports of an install that starts nothing: uv is never there and the drive has room. */
+export const still: RuntimePorts = {
+  uv: () => undefined,
+  start: () => Promise.reject(new Error('A unit test starts no program')),
+  vram: () => Promise.resolve(null),
+  space: () => Promise.resolve(Number.MAX_SAFE_INTEGER),
+};
