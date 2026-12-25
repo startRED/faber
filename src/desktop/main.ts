@@ -17,6 +17,7 @@ import { frontReads } from './native.ts';
 import { holdPlace, olderGone, sharedWith2 } from './older.ts';
 import { isolatedData } from './pane/app-rules.ts';
 import { createAppView } from './pane/app-view.ts';
+import { guardIdentity } from './pane/identity.ts';
 import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
 import * as refusal from './refusal.ts';
@@ -104,7 +105,8 @@ const awake = keepInStep(awakePolicy(settings.keepAwake !== false), (on) => {
   else if (blocker !== null) powerSaveBlocker.stop(blocker);
 });
 
-const words = () => refusal.words(refusal.language(dataDir, app.getPreferredSystemLanguages()[0] ?? ''));
+const spoken = () => refusal.language(dataDir, app.getPreferredSystemLanguages()[0] ?? '');
+const words = () => refusal.words(spoken());
 const windowFailure = refusal.oneAtATime();
 
 const window = createFaberWindow({
@@ -174,10 +176,14 @@ const views = createViews({
   lot,
   window: () => window.current(),
   dataDir,
+  frame: () => frameColor(settings.appearance),
+  language: spoken,
   news: (news) => engine?.link.note('paneNews', news),
   appControl: (params) => appView.act(params),
   testing: testmode.testing,
 });
+
+guardIdentity(views);
 
 /** Only the screen itself speaks to the shell: its window, its top frame, its own address. */
 function fromScreen(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
