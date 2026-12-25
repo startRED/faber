@@ -118,7 +118,7 @@ test('diagnosis distinguishes children, commands, loops and a project pause', ()
   item.waitingOn = { note: 'the build' };
   assert.deepEqual(kind(c, item), ['waitingOnChildren', 'engine', 'the build']);
   delete item.waitingOn;
-  item.keepWait = { why: 'command', until: 3, timerId: 0 };
+  item.keepWait = { why: 'command', until: 3 };
   assert.deepEqual(kind(c, item), ['backgroundCommand', 'engine', 'run.kg.wait.command']);
   delete item.keepWait;
   item.stall = { kind: 'repeat' };
