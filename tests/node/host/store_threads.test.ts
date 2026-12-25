@@ -23,6 +23,10 @@ test('startup shares two worker threads across the row reads', async (t) => {
     t.after(() => store.close());
     assert.deepEqual(store.conversations.list().map((row) => row.id).sort(), ['a', 'b', 'c']);
     assert.equal(started, 2);
+    await writeFile(join(data, 'conversations', 'd.json'), JSON.stringify({ id: 'd', title: 'd', area: 'chat', createdAt: 1, updatedAt: 2, messages: [] }));
+    await store.refresh();
+    assert.ok(store.conversations.exists('d'));
+    assert.equal(started, 2);
   } finally {
     process.off('worker', count);
   }

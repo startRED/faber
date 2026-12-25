@@ -65,6 +65,11 @@ test('a file another program holds is busy whatever code the native call gives, 
   };
   assert.deepEqual([await tries(retryBusy, 32), await tries(retryBusy, 33), await tries(retryBusy, 5), await tries(retryBusy, 2)], [3, 3, 3, 1]);
   assert.deepEqual([await tries(retryHeld, 32), await tries(retryHeld, 33), await tries(retryHeld, 5)], [3, 3, 1]);
+  let calls = 0;
+  await retryHeld(async () => {
+    if (++calls === 1) throw Object.assign(new Error('held'), { code: 'EBUSY' });
+  }, { windows: true, wait: async () => {} });
+  assert.equal(calls, 2);
 });
 
 test('a missing file is told apart from a damaged one', async () => {

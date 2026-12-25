@@ -18,8 +18,8 @@ import { type Stamp, stampFrom } from './plain.ts';
 import { type Indexed, ROW_VERSION } from './row.ts';
 
 const KEEP_EVERY_MS = 30_000;
-// A large chat can span many parts on a slow disk.
-const ROW_MS = 5 * 60_000;
+// Parsing 200 MB at 30 MB/s takes about seven seconds. Leave room for slow disk reads too.
+const ROW_MS = 20_000;
 const DAY_MS = 86_400_000;
 
 export const stampOf = async (path: string): Promise<Stamp | undefined> => {
@@ -53,7 +53,7 @@ export const buildOf = (file: string): string => {
 
 export interface Rows {
   /** The rows of every conversation, the newest first, after a look at every file: only those that changed are read. */
-  list(): Promise<Summary[]>;
+  list(secondLook?: boolean): Promise<Summary[]>;
   /** The same from memory alone: what the last look and the saves since then know. */
   now(): Summary[];
   /** Whether a file is known under `id`, readable or not. */
@@ -92,7 +92,7 @@ export interface RowsOptions {
 export const rowsOf = ({ directory, file, clock, build = `rows-${ROW_VERSION}`, read }: RowsOptions): Rows => {
   const rows = new Map<string, Row>();
   /** The files whose last reading failed, and whether the person dismissed that exact file for this run. */
-  const unreadable = new Map<string, { stamp?: Stamp; dismissed: boolean; row?: Summary }>();
+  const unreadable = new Map<string, { stamp?: Stamp; dismissed: boolean; timedOut?: boolean; row?: Summary }>();
   const path = (id: string): string => join(directory, `${id}.json`);
   let loaded: Promise<void> | undefined;
   let dirty = false;
@@ -142,7 +142,7 @@ export const rowsOf = ({ directory, file, clock, build = `rows-${ROW_VERSION}`, 
 
   const ids = async (): Promise<string[]> => (await readdir(directory)).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5));
   let missed = false;
-  const unsure = (): boolean => missed || [...unreadable.values()].some((u) => !u.row && !u.dismissed);
+  const unsure = (): boolean => missed || [...unreadable.values()].some((u) => u.timedOut || (!u.row && !u.dismissed));
   const now = (): Summary[] => {
     const seen = [...rows.values()].map(shown);
     for (const [id, u] of unreadable) if (!rows.has(id)) seen.push(u.row);
@@ -176,6 +176,12 @@ export const rowsOf = ({ directory, file, clock, build = `rows-${ROW_VERSION}`, 
       } finally {
         cancel();
       }
+      if (stop.signal.aborted) {
+        if (rows.has(id)) return;
+        const row: Summary = { id, title: id, reason: 'reason.conversation_unreadable', area: 'chat', updatedAt: Number(timeOf(stamp) / 1_000_000n) };
+        unreadable.set(id, { dismissed: false, timedOut: true, ...(plainId(id) && { row }) });
+        return;
+      }
       const after = await stampOf(path(id));
       // A save or an opening during the read wins, even with the same timestamp.
       if (rows.has(id)) return;
@@ -201,7 +207,7 @@ export const rowsOf = ({ directory, file, clock, build = `rows-${ROW_VERSION}`, 
     const days = ended?.kind === 'failed' ? 1 : 7;
     return ended && clock.now() - ended.at < days * DAY_MS ? { ...row, ended } : row;
   };
-  const listed = async (): Promise<Summary[]> => {
+  const listed = async (secondLook: boolean): Promise<Summary[]> => {
     await ready();
     const all = await ids().catch(() => undefined);
     missed = !all;
@@ -212,6 +218,7 @@ export const rowsOf = ({ directory, file, clock, build = `rows-${ROW_VERSION}`, 
     const todo: { id: string; stamp: Stamp }[] = [];
     for (let from = 0; from < all.length; from += 16) {
       await Promise.all(all.slice(from, from + 16).map(async (id) => {
+        if (secondLook && unreadable.get(id)?.timedOut) return;
         const before = rows.get(id);
         const stamp = await stampOf(path(id));
         if (rows.get(id) !== before) return;
@@ -246,9 +253,9 @@ export const rowsOf = ({ directory, file, clock, build = `rows-${ROW_VERSION}`, 
     has: (id) => rows.has(id) || unreadable.has(id),
     unsure,
     forget,
-    list: () =>
+    list: (secondLook = false) =>
       inTurn(async () => {
-        const answer = await listed();
+        const answer = await listed(secondLook);
         if (dirty && !unsure() && build !== '' && clock.steady() - keptAt >= KEEP_EVERY_MS) await write();
         return answer;
       }),

@@ -242,7 +242,7 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
     await refresh();
     if (archive.rows.unsure()) {
       await new Promise((done) => setTimeout(done, SECOND_LOOK_MS));
-      await refresh();
+      await archive.list(true);
       if (archive.rows.unsure()) await archive.keepList(true);
     }
 

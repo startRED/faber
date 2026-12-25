@@ -144,19 +144,22 @@ describe('the list', () => {
     const stopped: boolean[] = [];
     const store = openArchive(root, { clock, jobs: { ...STORE_JOBS, rowOf(dir, id, signal) {
       if (id === 'slow' && !stopped.length) {
-        clock.tick(60_001);
+        clock.tick(19_999);
         stopped.push(signal!.aborted);
-        clock.tick(300_000);
+        clock.tick(1);
         stopped.push(signal!.aborted);
         return Promise.withResolvers<never>().promise;
       }
       return STORE_JOBS.rowOf(dir, id);
     } } });
     for (const id of ['a', 'slow', 'b']) put(root, id, from({ id, title: id }));
-    assert.deepEqual((await titles(store)).sort(), ['a', 'b']);
+    const rows = await store.list();
+    assert.deepEqual(rows.filter((r) => !r.reason).map((r) => r.title).sort(), ['a', 'b']);
+    assert.equal(rows.find((r) => r.id === 'slow')?.reason, 'reason.conversation_unreadable');
     assert.deepEqual(stopped, [false, true]);
     assert.ok(store.rows.unsure());
     assert.deepEqual((await titles(store)).sort(), ['a', 'b', 'slow']);
+    assert.ok(!store.rows.unsure());
     assert.ok(!existsSync(`${fileOf(root, 'slow')}.damaged`));
   });
 
@@ -213,6 +216,7 @@ describe('the list', () => {
     try {
       assert.deepEqual(await store.list(), []);
       assert.deepEqual(await store.list(), []);
+      assert.equal(denied.mock.callCount(), 2);
       assert.ok(store.rows.has('one'));
       assert.ok(store.rows.unsure());
       assert.ok(!existsSync(`${fileOf(root, 'one')}.damaged`));

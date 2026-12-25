@@ -480,11 +480,13 @@ export function Sidebar(props: Props) {
       <div class="damaged-conversation" data-conversation-id={row.c.id} onMouseLeave={() => setConfirmDamaged(undefined)} onKeyDown={(e) => {
         if (e.key === 'Escape') setConfirmDamaged(undefined);
       }}>
-        <span>{t('reason.conversation_damaged')}</span>
-        <div class="damaged-actions">
-          <button class="quiet sm" onClick={() => void api.showDamagedConversation(row.c.id).catch((err) => props.onError?.(err))}>{t('damaged.showFile')}</button>
-          <button class="quiet sm" disabled={removingDamaged()} onClick={() => void removeDamaged()}>{t(confirmDamaged() === undefined ? 'damaged.remove' : 'damaged.confirmRemove')}</button>
-        </div>
+        <Show when={row.c.reason === 'reason.conversation_damaged'} fallback={<span>{t('reason.conversation_unreadable')}</span>}>
+          <span>{t('reason.conversation_damaged')}</span>
+          <div class="damaged-actions">
+            <button class="quiet sm" onClick={() => void api.showDamagedConversation(row.c.id).catch((err) => props.onError?.(err))}>{t('damaged.showFile')}</button>
+            <button class="quiet sm" disabled={removingDamaged()} onClick={() => void removeDamaged()}>{t(confirmDamaged() === undefined ? 'damaged.remove' : 'damaged.confirmRemove')}</button>
+          </div>
+        </Show>
       </div>
     }>
     <div

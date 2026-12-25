@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { type Disk, missing, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
+import { type Disk, missing, replaceFile, retryBusy, retryHeld, writeFault } from '../lib/files.ts';
 import { type Codec, type Writing, keepingUnknown, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, encodeSorted, fromWire } from '../shared/codec/json.ts';
 import { conversation, message, toolUse as step } from '../shared/codec/model.ts';
@@ -471,7 +471,7 @@ export interface Newest {
   hear(conversation: Conversation): void;
 }
 const loadOnce = async (directory: string, id: string, rest: Rest, newest?: Newest): Promise<Loaded> => {
-  const main = await readFile(mainFile(directory, id));
+  const main = await retryHeld(() => readFile(mainFile(directory, id)));
   const apart = await split(main, rest);
   if (!apart) {
     const c = await readWhole(main, rest);
@@ -484,7 +484,7 @@ const loadOnce = async (directory: string, id: string, rest: Rest, newest?: Newe
   else c.messages.forEach(distinctSteps);
   const folder = partsFolder(directory, id);
   const open = (part: RecordPart | undefined): Promise<Buffer> | undefined => {
-    const reading = part && readFile(join(folder, part.file));
+    const reading = part && retryHeld(() => readFile(join(folder, part.file)));
     // Heard when it is this part's turn.
     reading?.catch(() => {});
     return reading;

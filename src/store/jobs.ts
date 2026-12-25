@@ -2,14 +2,13 @@
 // in a worker. Each takes and answers plain values and keeps nothing.
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { retryBusy } from '../lib/files.ts';
 import { byteLength, isBlank } from '../lib/text.ts';
 import { type Codec, bool, def, json, opt, req, str, struct, u64 } from '../shared/codec/codec.ts';
 import { fromWire } from '../shared/codec/json.ts';
 import { area as areaCodec, role as roleCodec } from '../shared/codec/model.ts';
 import type { Area, Role } from '../shared/model.ts';
 import type { MessageHit } from '../shared/store.ts';
-import { fault, isFault } from './fault.ts';
+import { fault } from './fault.ts';
 import { paced } from './pace.ts';
 import { type Opened, type Run, load, withRecord } from './records.ts';
 import { type Indexed, indexOf } from './row.ts';
@@ -169,7 +168,7 @@ const promptsOf: StoreJobs['promptsOf'] = async (directory, id, asked) => {
 };
 
 const rowOf: StoreJobs['rowOf'] = async (directory, id) => {
-  const c = (await retryBusy(() => load(directory, id, paced()), { when: (e) => isFault(e, 'read') }))?.conversation;
+  const c = (await load(directory, id, paced()))?.conversation;
   if (!c) return undefined;
   if (c.id !== id) throw fault('corrupt');
   return indexOf(c);

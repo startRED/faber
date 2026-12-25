@@ -6,6 +6,7 @@ import fs, { open } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { testClock } from '../../../src/lib/clock.ts';
 import { type Disk, realDisk } from '../../../src/lib/files.ts';
 import { keyedMutex } from '../../../src/lib/mutex.ts';
 import { str } from '../../../src/shared/codec/codec.ts';
@@ -54,6 +55,25 @@ const noReplace: Disk = {
 };
 
 describe('the store of the contract', () => {
+  test('startup skips a timed out row even if its file changes', async () => {
+    const dir = root();
+    const clock = testClock();
+    const file = join(dir, 'conversations', 'slow.json');
+    mkdirSync(join(dir, 'conversations'));
+    writeFileSync(file, '{');
+    let reads = 0;
+    const store = await openStore(dir, { parts, clock, jobs: { ...STORE_JOBS, rowOf(folder, id) {
+      if (++reads > 1) return STORE_JOBS.rowOf(folder, id);
+      writeFileSync(file, JSON.stringify(chat({ id })));
+      clock.tick(300_000);
+      return Promise.withResolvers<never>().promise;
+    } } });
+    assert.equal(reads, 1);
+    assert.equal(store.conversations.list()[0]?.reason, 'reason.conversation_unreadable');
+    assert.ok(!existsSync(`${file}.damaged`));
+    await store.close();
+  });
+
   test('startup writes the list only after retrying a passing read failure', async () => {
     const dir = root();
     const file = join(dir, 'conversation-list.json');
