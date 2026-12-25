@@ -8,7 +8,7 @@ import { describe, MAX_PARKED, MAX_PARKED_BYTES, publication, reach } from '../.
 import { classify } from '../../../src/engine/parked/reading.ts';
 import { leavesFolder } from '../../../src/store/permissions.ts';
 import { temporaryFolder } from '../temp.ts';
-import { keyOf, openDesk } from './support/desk.ts';
+import { keyOf, openDesk, settled } from './support/desk.ts';
 
 const root = temporaryFolder('parked');
 let desks = 0;
@@ -206,4 +206,14 @@ test('"Got it" takes it off the list until another request is held back, and nev
     m.parkedMore = 3;
   });
   assert.equal(await seen(turn.reply), 'ok', 'a count alone is enough');
+});
+
+test('a request of a turn that is over is kept nowhere', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  d.done(id);
+  await d.s.turns.sendByItself(id, 'More.', { why: 'wake.asked' });
+  await settled();
+  d.s.approvals.parked(turn, { toolUseId: 'late', tool: 'Bash', input: { command: 'git push' } });
+  assert.deepEqual(d.s.conversations.get(id)?.messages.flatMap((m) => m.parked ?? []), []);
 });
