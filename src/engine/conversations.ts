@@ -66,6 +66,11 @@ export interface WithTemporary {
   /** Closes the temporary chats but this one. One that cannot be deleted stays, and the screen is told. */
   closeOtherTemporary(keep?: string): Promise<void>;
 }
+// contract-request: `Conversations.settled`.
+export interface WithSettled {
+  /** What changed in it is on the disk. When that fails nothing is thrown: the screen is told, and it is tried again by itself. */
+  settled(id: string): Promise<void>;
+}
 
 export const conversations: ModuleFactory<'conversations'> = (s) => {
   const memory = new Map<string, Entry>();
@@ -128,6 +133,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       saveFailed(id, e);
       throw new Fail(saveKey(e));
     }
+  };
+
+  const settled = async (id: string): Promise<void> => {
+    if (saves.pending(id)) await saves.flush(id).catch((e: unknown) => saveFailed(id, e));
   };
 
   for (const name of ['listed', 'turnStarted', 'turnEnded', 'running'] as const) s.news.on(name, changed);
@@ -326,7 +335,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     });
   };
 
-  const port: Conversations & WithTemporary = {
+  const port: Conversations & WithTemporary & WithSettled = {
     closeOtherTemporary,
     get: (id) => memory.get(id)?.record,
     async open(id) {
@@ -410,6 +419,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       }
     },
     saved: saveNow,
+    settled,
     create(first) {
       const now = s.clock.now();
       const userName = cleanName(s.store.settings.now().userName ?? '');

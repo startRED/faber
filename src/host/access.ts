@@ -4,6 +4,7 @@ import { onThisPc, strictness } from '../core/model.ts';
 import type { AllHandlers } from '../contract/handlers.ts';
 import { specOf } from '../contract/info.ts';
 import type { Services } from '../contract/ports.ts';
+import type { WithSettled } from '../engine/conversations.ts';
 import { noteRanUnasked } from '../engine/faber_tool.ts';
 import type { Conversation, PermissionMode } from '../shared/model.ts';
 import type { Access, Dispatch } from './dispatch.ts';
@@ -75,4 +76,22 @@ export const loadedFirst = ({ conversations }: Pick<Services, 'conversations'>, 
     await Promise.allSettled(named.filter((id) => !conversations.get(id)).map((id) => conversations.open(id)));
   }
   return dispatch(caller, command, args, sending);
+};
+
+/** Where a command names the conversation it changes. */
+const NAMED = ['id', 'conversationId'] as const;
+/**
+ * A command that changes a conversation answers once the change is on the disk: what the person was told is done is not lost when
+ * Faber is ended right after. Only a reply that is being written is saved later. `seen` counts as a reading, and changes it too.
+ */
+export const savedFirst = ({ conversations }: Pick<Services, 'conversations'>, dispatch: Dispatch): Dispatch => async (caller, command, args, sending) => {
+  const answer = await dispatch(caller, command, args, sending);
+  const kind = specOf(command)?.kind;
+  if ((kind === 'write' || kind === 'startsTurn' || command === 'seen') && typeof args === 'object' && args !== null) {
+    for (const name of NAMED) {
+      const id = (args as Record<string, unknown>)[name];
+      if (typeof id === 'string') await (conversations as Partial<WithSettled>).settled?.(id);
+    }
+  }
+  return answer;
 };

@@ -7,7 +7,7 @@ import { type TestContext, test } from 'node:test';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
-import { conversations, type WithTemporary } from '../../../src/engine/conversations.ts';
+import { conversations, type WithSettled, type WithTemporary } from '../../../src/engine/conversations.ts';
 import { saveAttachments } from '../../../src/engine/conversations/attachments.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { testClock } from '../../../src/lib/clock.ts';
@@ -199,6 +199,20 @@ test('a save that failed is tried again by itself, and the screen hears of it on
   clock.tick(5_100);
   await until(() => saved(id).messages.length === 2);
   assert.equal(told.filter((e) => e.type === 'saveFailed').length, 1);
+});
+
+test('a change that cannot be saved is no failure of the command: the screen hears of it, and it is tried again', async (t) => {
+  const { files, port, clock, told, saved } = await opened(t);
+  const { id } = port.create({ area: 'chat', title: 'Full' });
+  await port.appendSaved(id, [says('one')]);
+  const { write } = files;
+  files.write = busy;
+  port.edit(id, 'conversations', (c) => void (c.pinnedAt = 1));
+  await (port as Partial<WithSettled>).settled?.(id);
+  assert.equal(told.filter((e) => e.type === 'saveFailed').length, 1);
+  files.write = write;
+  clock.tick(5_100);
+  await until(() => saved(id).pinnedAt === 1);
 });
 
 test('a chat whose file is damaged opens as none, and its file stays for the person to decide', async (t) => {
