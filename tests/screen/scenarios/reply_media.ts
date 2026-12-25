@@ -235,6 +235,7 @@ async function measure(ctx: Ctx, app: App, id: string, media: boolean): Promise<
       equal(await page.eval(RELEASED), true, 'the retained elements stay released after closing');
       await page.eval('delete window.__s5Media');
     }
+    if (media && process.env.PLANT_LEAK) await page.eval('void (window.__leak ||= []).push(new Uint8Array(3 << 20).fill(1))');
     const checkpoint = cycle - WARM_CYCLES;
     const repeated = cycle === 1 || checkpoint === 10 || checkpoint === CYCLES || (!media && checkpoint === 1);
     let dom: Dom | undefined;
