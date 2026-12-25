@@ -1,6 +1,6 @@
 // The page's top bar is the window's title bar. To Windows that strip is a real caption: it drags, snaps, maximizes and has the
 // system menu, and the page gets no mouse there, whatever is drawn over it.
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow, WebContents } from 'electron';
 
 /** What drags the window. The first rule gives the bar's own buttons their clicks. The second does it for whatever opens above
  * the bar: everything in the top layer (a dialog, a popover) and the right-click menu, which is the only one with a layer of its
@@ -23,4 +23,10 @@ export function hearBar(window: BrowserWindow): void {
   window.hookWindowMessage(WM_PARENTNOTIFY, (what, where) => {
     if (PRESSES.has(what.readUInt16LE(0)) && !window.webContents.isDestroyed()) window.webContents.send('faber:pressed', where.readInt16LE(0), where.readInt16LE(2));
   });
+}
+
+/** Keeps a site from passing for the title bar: Electron hears the same style from the page of a view, and a click there would
+ * drag Faber's window. The person's own origin wins over whatever the site says. */
+export function neverBar(contents: WebContents): void {
+  contents.on('dom-ready', () => void contents.insertCSS('*,::backdrop{-webkit-app-region:initial!important}', { cssOrigin: 'user' }).catch(() => {}));
 }
