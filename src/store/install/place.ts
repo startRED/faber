@@ -92,7 +92,10 @@ async function undo(root: string, { id, files }: Swap, waits?: number): Promise<
   const finished = seen.every(({ made }) => made);
   // What this swap never touched has its copy still waiting; what it placed is the copy, which then waits no more.
   const others = seen.some(({ placed, made, had, copied, kept }) => placed && (kept ? !made || copied : !made && !(had && copied)));
-  const settled = finished || others;
+  // Renames begin when every copy is made: one still missing, and nothing put aside, says that none began. What stands there now
+  // is the person's, were it the same version.
+  const copying = seen.every(({ kept }) => !kept) && seen.some(({ made, copied }) => !made && !copied);
+  const settled = finished || others || copying;
   let failed: { readonly error: unknown } | undefined;
   for (const { to, fresh, aside, had, placed, made, copied, kept } of seen.toReversed()) {
     try {

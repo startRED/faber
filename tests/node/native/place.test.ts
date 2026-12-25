@@ -138,6 +138,17 @@ test('one that put only some of the files keeps them, and no place stays empty',
   assert.deepEqual(cut.now(), { 'added.dll': NEW, 'helper.exe': 'theirs', 'tool.exe': 'old' });
 });
 
+test('the same program put there by hand after a cut among the copies stays', { skip: !windows }, async () => {
+  for (const name of Object.keys(WHOLE)) {
+    const cut = installed({});
+    // One copy of three.
+    await killed(-2, cut);
+    writeFileSync(path.join(cut.root, name), NEW);
+    await putBackCut(cut.root);
+    assert.deepEqual(cut.now(), { [name]: NEW });
+  }
+});
+
 test('a look leaves an install that is running alone', { skip: !windows }, async () => {
   const { root, files, now } = installed();
   const looks: Promise<void>[] = [];
@@ -161,21 +172,24 @@ test('a note that cannot be read is waited for, and while it cannot no install s
 });
 
 test('an install whose note is held at the end is done, and the next look only takes the note away', { skip: !windows }, async () => {
-  for (const ms of [300, 3000]) {
+  for (const during of [true, false]) {
     const { root, files, now } = installed();
     const note = path.join(root, '.faber-swap.json');
-    let steps = 0;
+    let [steps, held] = [0, -1];
     let letGo: Promise<void> | undefined;
     // Three copies and five renames: the last one is made.
     const step = (): void => {
       if (++steps !== 8) return;
-      const held = openSync(note, ALONE);
-      letGo = pause(ms).then(() => closeSync(held));
+      if (during) letGo = hold(note, 300);
+      else held = openSync(note, ALONE);
     };
     await place(files, { root, replace: true, step });
     await letGo;
-    if (ms > 2500) assert.deepEqual(now(), { ...WHOLE, '.faber-swap.json': readFileSync(note, 'utf8') });
-    await putBackCut(root);
+    if (!during) {
+      closeSync(held);
+      assert.deepEqual(now(), { ...WHOLE, '.faber-swap.json': readFileSync(note, 'utf8') });
+      await putBackCut(root);
+    }
     assert.deepEqual(now(), WHOLE);
   }
 });
