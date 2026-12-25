@@ -13,10 +13,16 @@ const recorded = (name: string, pick: (msg: Loose) => boolean): Loose => {
   assert.ok(found, name);
   return found.msg;
 };
-const resultWith = (usage: unknown, denials: unknown = []): Loose => ({
-  ...{ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.01 },
-  ...{ usage, permission_denials: denials },
-});
+const resultWith = (usage: unknown, denials: unknown = []): Loose => (({
+	type: 'result',
+	subtype: 'success',
+	is_error: false,
+	total_cost_usd: .01,
+	...{
+		usage,
+		permission_denials: denials
+	}
+}));
 
 test('the start keeps skills and safe built-ins in the advertised order', () => {
   const events = parseClaudeMessage(fixture('claude', 'slash-init')[1]?.msg);
@@ -66,9 +72,14 @@ test('every ending becomes a reason key just before the end, never the raw word'
     assert.ok(key === undefined || events.at(-1)?.type === 'done');
     return key;
   };
-  const result = (subtype: string, terminal: string | null, error: boolean): Loose => ({
-    ...{ type: 'result', subtype, is_error: error, terminal_reason: terminal, total_cost_usd: 0, usage: {} },
-  });
+  const result = (subtype: string, terminal: string | null, error: boolean): Loose => (({
+	type: 'result',
+	subtype,
+	is_error: error,
+	terminal_reason: terminal,
+	total_cost_usd: 0,
+	usage: {}
+}));
   assert.equal(reason(result('success', 'completed', false)), undefined);
   const rows: [string, string | null, string][] = [
     ['error_max_turns', null, 'reason.turnLimit'],
