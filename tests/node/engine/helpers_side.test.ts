@@ -343,6 +343,21 @@ test('a question stops when the person, the account or its process says so', asy
   assert.deepEqual([await thread(id), d.opened[3]?.closed, d.kept.side.get(id)], [[], true, []]);
 });
 
+test('a clear in flight cannot restore a deleted side thread', async (t) => {
+  const { d, talk } = await sideDesk(t);
+  const id = talk('codex');
+  const read = Promise.withResolvers<Aside[]>();
+  const sideChat = t.mock.fn(() => read.promise);
+  Object.assign(d.s.store, { sideChat });
+  const clearing = d.call('clear_asides', { id });
+  await until(() => sideChat.mock.callCount() > 0);
+  d.s.news.say('gone', { conversation: id, removed: true });
+  read.resolve([]);
+  await clearing;
+  assert.equal(d.kept.side.has(id), false);
+  assert.equal(d.told.some((event) => event.type === 'asides'), false);
+});
+
 test('clearing stops a question opened during the first thread read', async (t) => {
   const { d, talk, ask, thread } = await sideDesk(t);
   const id = talk('codex');
