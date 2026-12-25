@@ -502,6 +502,15 @@ test('a goal of a Codex thread that the person stopped does not go on by itself,
   assert.deepEqual(goals().slice(2), ['checkStopped', 'rearm']);
 });
 
+test('an updated Codex takes new processes for its threads, those of the questions of Faber too', async () => {
+  const { left, services } = await starting('codex', {});
+  services.news.say('clis', { vendors: ['claude'] });
+  assert.equal(left.length, 0, 'another CLI changed');
+  services.news.say('clis', { vendors: ['codex'] });
+  assert.equal(new Set(left).size, 24);
+  for (const key of ['chat false ask', 'project true dontAsk', 'chat false isolated']) assert.ok(left.includes(key), key);
+});
+
 test("changed settings take a new process for Codex's threads as well: a loaded one keeps what it was loaded with", async () => {
   const areas = (left: readonly string[]): readonly string[] => [...new Set(left.map((key) => key.split(' ')[0] as string))];
   for (const [before, after, stale] of [
