@@ -73,7 +73,12 @@ export function commands(window: () => BrowserWindow | null): WindowCommands {
   own.set('test_host_size', ({ width, height }) => {
     if (typeof width !== 'number' || typeof height !== 'number') throw new Error('error.host.badArgs');
     if (width < 720 || width > 1920 || height < 600 || height > 1080) throw new Error('test host size is outside 720–1920 by 600–1080');
-    window()?.setContentSize(width, height);
+    const own = window();
+    if (!own) return;
+    own.setContentSize(width, height);
+    // Electron adds the borders of an ordinary window to one that has none, once it is resized: the difference goes back.
+    const [wide = width, high = height] = own.getContentSize();
+    if (wide !== width || high !== height) own.setContentSize(2 * width - wide, 2 * height - high);
   });
   return own;
 }
