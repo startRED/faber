@@ -38,6 +38,8 @@ if (process.isMainFrame) {
         ipcRenderer.on('faber:window-resized', handler);
         return () => void ipcRenderer.removeListener('faber:window-resized', handler);
       },
+      /** A press anywhere in the window, in screen pixels: the title bar gives the page no event of its own (src/desktop/bar.ts). */
+      onPressed: (listener) => void ipcRenderer.on('faber:pressed', (_event, x, y) => listener(x, y)),
     },
   });
 }
