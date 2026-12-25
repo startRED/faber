@@ -284,7 +284,8 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
     const left = stopped ? aside : (await Promise.all(aside.map((kind) => removeFolder(asideOf(id, kind, note), limit, false, before).then(() => [], async (e: unknown) => (e === BACK && (await putBack(id, kind, note)) ? [] : [kind]))))).flat();
     if (!there.length && !left.length) return drop(id);
     const rest = { ...note, there, aside: left, seen };
-    if (JSON.stringify(rest) !== JSON.stringify(note)) await write(id, rest);
+    // The first time also for the disk's own time of the deletion.
+    if (asked || JSON.stringify(rest) !== JSON.stringify(note)) await write(id, rest);
     if (stopped) return;
     log('a folder of a deleted conversation stayed: it goes later');
     const again = (): void => {

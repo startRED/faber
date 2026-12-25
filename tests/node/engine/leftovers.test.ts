@@ -356,6 +356,25 @@ test('what is done in the folder while a try waits for it keeps it', { skip: !wi
   }
 });
 
+test('closing at once keeps the time the disk gave the deletion, so the next start does not take its last file for a new one', { skip: !windows }, async (t) => {
+  const { chatDir, dataDir, run, put, clock, remove, notes } = world(t);
+  put('chats', 'one', 'busy', 'work.txt');
+  const free = workIn(join(chatDir, 'one', 'busy'));
+  try {
+    const first = run();
+    await remove(first, 'one');
+    const [, written] = [await first.stop(), JSON.parse(readFileSync(join(dataDir, 'attachments', '.removing-one'), 'utf8')) as { at: number }];
+    assert.notEqual(written.at, clock.now(), 'the time of the clock');
+  } finally {
+    free();
+  }
+  clock.tick(MINUTE);
+  const second = run();
+  await second.resume();
+  await until(() => !existsSync(join(chatDir, 'one')) && notes().length === 0, 'the next start left it');
+  await second.stop();
+});
+
 test('what is put at the old place while the folder goes is never touched', async (t) => {
   const { chatDir, run, put, remove, notes } = world(t);
   for (let i = 0; i < 3_000; i++) {
