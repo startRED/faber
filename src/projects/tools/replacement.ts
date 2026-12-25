@@ -14,7 +14,7 @@ import { isPin, validId } from './names.ts';
 import { discard, move, mustBePlain } from './plain.ts';
 import { fingerprint, receiptBounds } from './replacement/fingerprint.ts';
 import { stage } from './stage.ts';
-import { disabledCopy, folderOf, itemOf, ownBytes, pluginOf, removedCopy, savedLedger, shelfOf, type Stock, strictText, taken, writeLedger } from './stock.ts';
+import { disabledCopy, folderOf, itemOf, ledger, ownBytes, pluginOf, removedCopy, savedLedger, shelfOf, type Stock, strictText, taken, writeLedger } from './stock.ts';
 import { switches, switchesPath } from './switches.ts';
 
 const placeOf = (stock: Stock, { disabled_location, item }: ReplacementPlan): Promise<string> => (disabled_location ? disabledCopy(stock, item.id) : folderOf(stock, item));
@@ -148,8 +148,9 @@ async function checkUnchanged(depot: Depot, plan: ReplacementPlan, now: ToolItem
   if (shelfOf(depot, now) !== shelfOf({ plugins: plugin ? [plugin] : [] }, item)) throw new Error('The interrupted replacement needs attention in Catalog');
   const saved = await ownBytes(switchesPath(depot));
   if (ownSwitches(saved, item.id) !== ownSwitches(selection, item.id) || (await taken(await removedCopy(depot, item.id)))) throw new Error('The interrupted catalog state changed');
-  const commit = (await savedLedger(depot))[item.id];
-  if (commit !== old_commit && commit !== item.commit) throw new Error('The interrupted catalog ledger changed');
+  // One the list no longer names, lost and written again while nothing stood in its place, is no reason to stop.
+  const commit = (await ledger(depot))[item.id];
+  if (commit !== undefined && commit !== old_commit && commit !== item.commit) throw new Error('The interrupted catalog ledger changed');
 }
 /** Puts the tool's copy back in its place, moved and not copied: a full disk has no room for a third one. Which copy is
  * which is read from the disk alone, never from its bytes, which a tool may change by writing in its own folder: the new copy
@@ -182,7 +183,7 @@ async function recoverOne(depot: Depot, storage: string, folder: string): Promis
   if (!now) return;
   await checkUnchanged(depot, plan, now);
   await bringBack(depot, folder, await placeOf(depot, plan));
-  await writeLedger(depot, { ...(await savedLedger(depot)), [plan.item.id]: plan.old_commit });
+  await writeLedger(depot, { ...(await ledger(depot)), [plan.item.id]: plan.old_commit });
   await writeJournal(folder, { plan, finished: false, rolled_back: true });
 }
 /** Undoes every replacement of one store that was cut short. Answers the tools it could not finish, each with the reason: one
