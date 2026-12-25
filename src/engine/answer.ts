@@ -103,7 +103,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
   const needsPublishYes = (id: string, tool: string, input: unknown): boolean => asksToPublish(id) && publication(tool, input);
   /** What an "Always" may never answer, now or for the cards that wait beside it. */
   const byHandOnly = (id: string, { tool, input }: Permission, folder: string | null): boolean =>
-    isQuestion(tool) || isFabers(tool) || field(input, 'projectPublishApproval') === true || askedEveryTime(tool, input) || needsPublishYes(id, tool, input) || riskyOnThisPc(s, id, tool, input, folder);
+    isQuestion(tool) || isFabers(tool) || field(input, 'projectPublishApproval') === true || askedEveryTime(tool, input, folder) || needsPublishYes(id, tool, input) || riskyOnThisPc(s, id, tool, input, folder);
 
   const delivered = async (answers: Handed['answers']): Promise<Result[]> => {
     let cancel = (): void => {};

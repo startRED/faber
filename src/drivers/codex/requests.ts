@@ -137,7 +137,7 @@ const forbidden = async (svc: Service, t: Thread, method: string, params: unknow
   const cwd = named ?? t.params.cwd;
   try {
     return (
-      (await access.touchesCredentials(action, named, (name) => process.env[name])) ||
+      (await access.touchesCredentials(action, method === FILE_CHANGE ? cwd : named, (name) => process.env[name])) ||
       (await access.namesProtected(method, action, cwd, t.params.tuning.protected ?? [])) ||
       (await access.deniesDataWrite(t.params.permissions, method, action, cwd))
     );

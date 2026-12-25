@@ -64,6 +64,17 @@ test('a credential is known by its name wherever a request holds it', () => {
   assert.ok(credentialPiece('.claude.json.bak') && credentialPiece('.npmrc. ') && !credentialPiece('.claudex'));
 });
 
+test('a file field is a credential by where it leads too: a link, a stream, a file still to come', windows, (t) => {
+  const root = folder(t);
+  link(make(root, 'home/.ssh'), path.join(root, 'keys'));
+  link(make(root, 'home/plain'), path.join(root, 'notes'));
+  const asks = (at: string): readonly unknown[] => [{ file_path: at }, [{ path: at, kind: { type: 'add' } }], [{ path: 'a.txt', kind: { type: 'update', move_path: at } }]];
+  for (const at of ['keys/id_new', 'keys/new/id', path.join(root, 'keys', 'id_new'), '.npmrc::$DATA', '.claude::$INDEX_ALLOCATION/settings.json']) {
+    for (const input of asks(at)) assert.ok(touchesCredentials(input, root, none), JSON.stringify(input));
+  }
+  for (const at of ['notes/a.txt', 'notes/new/a.txt', 'a.txt', 'a.txt::$DATA']) for (const input of asks(at)) assert.ok(!touchesCredentials(input, root, none), JSON.stringify(input));
+});
+
 test('full access keeps one refusal: the sign-in files themselves', () => {
   for (const command of ['cat ~/.codex/auth.json', 'cat x/.credentials.json', 'cat .claude.json.backup', 'cat oauth_creds.json', 'cat "C:/a b/.codex/x/../auth.json"', 'cat .codex./auth.json. ', 'cat auth.json::$DATA ~/.codex']) {
     assert.ok(touchesSignIn({ command }, null, none), command);

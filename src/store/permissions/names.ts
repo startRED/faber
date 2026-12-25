@@ -2,7 +2,7 @@
 // touch" rules. Best effort for a command line: a shell can build a name from pieces that no reading of the text can follow.
 import { trim, trimStart } from '../../lib/text.ts';
 import { canonicalize, realOr } from './disk.ts';
-import { misread, onNetwork, realPlace, throughParents } from './links.ts';
+import { landsAt, misread, onNetwork, realPlace, throughParents } from './links.ts';
 import { leadsInto } from './lookup.ts';
 import { WINDOWS, besideIt } from './path.ts';
 import {
@@ -203,6 +203,12 @@ export function touchesCredentials(input: unknown, cwd: string | null, read: Var
   const here = worked === null ? null : normal(worked);
   if (here !== null && (credential(here) || here.split('/').some(recordPiece))) return true;
   if (namesRecord(input)) return true;
+  // A field that names a file is also read as Windows opens it: without a stream's name, and where its links lead.
+  const opens = (path: string): boolean => {
+    const place = landsAt(path, worked);
+    return normal(path).split('/').some((piece) => credentialPiece(pieceName(piece))) || (place !== null && credential(normal(place)));
+  };
+  if ([...new Set(pathTexts(input, false))].some(opens)) return true;
   const relative = (token: string): boolean => token !== '' && !absolute(token) && !/^[~$%]/.test(token);
   return strings(input).flatMap(readings).some((raw) => {
     const text = normal(raw);

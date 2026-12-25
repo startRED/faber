@@ -4,6 +4,7 @@
 // Left out: the ones on the running list's revision and on commit receipts, conclusions and steering in that file (they are of
 // lane turn), `the_engine_is_not_blocked…` (there is no lock), `r160_explicit_send_…` and `r160_stop_holds…` (the queue's own).
 import assert from 'node:assert/strict';
+import { mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Delivery } from '../../../src/contract/driver.ts';
@@ -368,16 +369,16 @@ test('an Always never covers a retry without the sandbox, more permissions, or t
 });
 
 test('an edit of what a CLI loads by itself is asked every time', () => {
-  for (const path of ['C:\\repo\\.claude\\skills\\x\\SKILL.md', '/repo/.Claude/settings.json', '../.mcp.json', '.claude./agents/a.md']) assert.ok(askedEveryTime('Edit', { file_path: path }), path);
-  for (const path of ['src/a.ts', 'docs/claude/settings.json', 'my.claude/x']) assert.ok(!askedEveryTime('Write', { file_path: path }), path);
-  assert.ok(!askedEveryTime('Read', { file_path: '.claude/settings.json' }));
+  for (const path of ['C:\\repo\\.claude\\skills\\x\\SKILL.md', '/repo/.Claude/settings.json', '../.mcp.json', '.claude./agents/a.md']) assert.ok(askedEveryTime('Edit', { file_path: path }, root), path);
+  for (const path of ['src/a.ts', 'docs/claude/settings.json', 'my.claude/x']) assert.ok(!askedEveryTime('Write', { file_path: path }, root), path);
+  assert.ok(!askedEveryTime('Read', { file_path: '.claude/settings.json' }, root));
   for (const input of [
     { changes: [{ path: 'a.rs' }, { path: 'x/.claude/skills/a/SKILL.md', kind: { type: 'add' } }] },
     { changes: [{ path: 'a.rs', kind: { type: 'update', move_path: '.codex/config.toml' } }] },
     { changes: { 'C:\\p\\.mcp.json': { type: 'add' } } },
     { changes: { 'a.rs': { type: 'update', move_path: '.agents/skills/a.md' } } },
-  ]) assert.ok(askedEveryTime('fileChange', input), JSON.stringify(input));
-  assert.ok(!askedEveryTime('fileChange', { changes: [{ path: 'src/a.rs', kind: { type: 'update' } }] }));
+  ]) assert.ok(askedEveryTime('fileChange', input, root), JSON.stringify(input));
+  assert.ok(!askedEveryTime('fileChange', { changes: [{ path: 'src/a.rs', kind: { type: 'update' } }] }, root));
 });
 
 test('an Always for a model on this PC leaves what deletes, publishes or goes outside', async () => {
@@ -451,6 +452,21 @@ test('a patch is judged by the places it writes, never by the text it writes the
   }
 });
 
+test('a file is known by where its name leads, also past an Always', { skip: process.platform !== 'win32' }, async () => {
+  const place = join(root, 'links');
+  for (const [at, to] of [['conf', '.agents'], ['away', '.claude'], ['src', 'real']] as const) {
+    mkdirSync(join(place, to), { recursive: true });
+    symlinkSync(join(place, to), join(place, at), 'junction');
+  }
+  for (const path of ['.mcp.json::$DATA', '.agents::$INDEX_ALLOCATION/s.md', 'conf/s.md', 'conf/new/s.md', 'away/settings.json', join(place, 'conf', 's.md')]) {
+    assert.ok(askedEveryTime('fileChange', patch(path), place), path);
+    assert.ok(askedEveryTime('Edit', { file_path: path }, place), path);
+    assert.ok(askedEveryTime('fileChange', patch('a.md', { kind: { type: 'update', move_path: path } }), place), path);
+  }
+  for (const path of ['a.md', 'src/a.md', 'src/new/a.md']) assert.ok(!askedEveryTime('fileChange', patch(path), place), path);
+  assert.ok(askedEveryTime('Edit', { file_path: 'a.md' }, null), 'a name with no folder to count from');
+});
+
 test('a CLI cannot draw a card under a name of Faber, nor mark its own', async () => {
   const d = await desk();
   const { id } = await d.working();
@@ -510,8 +526,8 @@ test('a stricter level ends the turn, forgets the grants and reaches what the co
 test('a patch that names no file waits for the person in Full access and past an Always, and one that does goes on', async () => {
   const named = { changes: [{ path: 'src/a.rs', kind: { type: 'update', move_path: null }, diff: '-a\n+b' }] };
   const unnamed = [{}, { changes: [] }, { changes: null }, { changes: [{ kind: { type: 'add' } }] }, { reason: 'fix', grantRoot: 'src' }];
-  for (const input of unnamed) assert.ok(askedEveryTime('fileChange', input), JSON.stringify(input));
-  assert.ok(!askedEveryTime('fileChange', { changes: { 'a.rs': { type: 'add' } } }));
+  for (const input of unnamed) assert.ok(askedEveryTime('fileChange', input, root), JSON.stringify(input));
+  assert.ok(!askedEveryTime('fileChange', { changes: { 'a.rs': { type: 'add' } } }, root));
   for (const [settings, always] of [[{ permissions: 'dontAsk' }, []], [{ permissions: 'ask' }, ['fileChange']]] as const) {
     const d = await desk({ settings });
     const { id } = await d.working('chat', { allowAlways: [...always] });

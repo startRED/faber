@@ -39,8 +39,8 @@ interface Asked {
   touchesSignIn: [input: unknown, tool: string];
 }
 export type Check = keyof Asked;
-/** The characters judged at once, some ten milliseconds of work at worst. Three of the checks ask the disk about the paths. */
-const SHORT: Record<Check, number> = { namesProtected: 1_000, deniesDataWrite: 1_000, touchesCredentials: 4_000, touchesSignIn: 1_000 };
+/** The characters judged at once, some ten milliseconds of work at worst: every check asks the disk about the paths. */
+const SHORT = 1_000;
 export type Question = { [C in Check]: { check: C; asked: Asked[C]; place: Place } }[Check];
 
 function judged({ check, asked, place }: Question): boolean {
@@ -70,7 +70,7 @@ async function ask(input: unknown, question: Question): Promise<boolean> {
   // Only the check of credentials reads what a request writes.
   const long = size(input, LONGEST, question.check === 'touchesCredentials');
   if (long > LONGEST) return true;
-  if (long <= SHORT[question.check]) return judged(question);
+  if (long <= SHORT) return judged(question);
   thread ??= workers();
   return thread.run('judgeRequest', question);
 }
