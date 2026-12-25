@@ -71,6 +71,9 @@ Var Began
   Var DataBox
 !endif
 Var DeleteData
+Var Blocked     ; 1 when the last move did not work. Not NSIS's error flag: `${Errors}` clears it as it asks
+Var Held        ; the file that somebody else would not let go
+Var Holder      ; and that program's name, when Windows can tell
 
 !define MUI_ICON "icon.ico"
 !define MUI_UNICON "icon.ico"
@@ -105,6 +108,9 @@ Var DeleteData
 !insertmacro MUI_LANGUAGE "German"
 !include /CHARSET=UTF8 "words.nsh"
 !include "remove-tree.nsh"
+!include "close-program.nsh"
+!insertmacro CloseProgramFunction ""
+!insertmacro CloseProgramFunction "un."
 
 ; ---------------------------------------------------------------- shared by the installer and the uninstaller
 
@@ -135,41 +141,15 @@ Var DeleteData
   Exch $0
 !macroend
 
-; Ends whatever runs `program`, asking first when there is a window: pushes 1 when nothing runs it any more.
-!macro CloseProgram program ID
-  Push $0
-  Push $1
-  Push $2
-  Push $3
-  Push $4
-  StrCpy $4 1
-  ; Restart Manager finds every process of the file, Electron's helpers too, and asks each to close before ending it.
-  System::Call 'rstrtmgr::RmStartSession(*i .r1, i 0, w .r2) i .r0'
-  ${If} $0 = 0
-    System::Call 'rstrtmgr::RmRegisterResources(i r1, i 1, *w "${program}", i 0, p 0, i 0, p 0) i .r0'
-    System::Call 'rstrtmgr::RmGetList(i r1, *i .r2, *i 0 r3, p 0, *i .s) i .r0'
-    Pop $3
-    ${If} $0 = 234 ; ERROR_MORE_DATA: something runs it
-      ${IfNot} ${Silent}
-        MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(closeFaber)" IDOK close_${ID}
-        StrCpy $4 0
-        Goto closed_${ID}
-      ${EndIf}
-      close_${ID}:
-      System::Call 'rstrtmgr::RmShutdown(i r1, i 1, p 0) i .r0'
-      ${If} $0 <> 0
-        StrCpy $4 0
-      ${EndIf}
+; Says who has a file of Faber open, once nothing is half done.
+!macro TellHeld
+  ${If} $Held != ""
+    ${If} $Holder != ""
+      MessageBox MB_ICONEXCLAMATION "$(heldBy)" /SD IDOK
+    ${Else}
+      MessageBox MB_ICONEXCLAMATION "$(held)" /SD IDOK
     ${EndIf}
-    closed_${ID}:
-    System::Call 'rstrtmgr::RmEndSession(i r1)'
   ${EndIf}
-  StrCpy $0 $4
-  Pop $4
-  Pop $3
-  Pop $2
-  Pop $1
-  Exch $0
 !macroend
 
 ; ---------------------------------------------------------------- installer
@@ -323,8 +303,10 @@ Function WaitForFaber
 FunctionEnd
 
 ; Renames $R3 to $R4. A file can be held for a moment by a window that is closing or by an antivirus: it is tried for some
-; seconds, and half way whatever still runs this Faber is ended. Leaves the error flag set when it could not.
+; seconds, and half way whatever still runs this Faber is ended. Who only has the file open is left alone: most of them let it
+; be renamed. Leaves $Blocked at 1 when it could not, and says who held it.
 Function Move
+  StrCpy $Blocked ""
   StrCpy $1 0
   ${Do}
     ClearErrors
@@ -334,15 +316,15 @@ Function Move
     ${EndIf}
     IntOp $1 $1 + 1
     ${If} $1 = 25
-      System::Call 'rstrtmgr::RmStartSession(*i .r2, i 0, w .r3) i .r0'
-      ${If} $0 = 0
-        System::Call 'rstrtmgr::RmRegisterResources(i r2, i 1, *w "$INSTDIR\faber.exe", i 0, p 0, i 0, p 0) i .r0'
-        System::Call 'rstrtmgr::RmShutdown(i r2, i 1, p 0) i .r0'
-        System::Call 'rstrtmgr::RmEndSession(i r2)'
-      ${EndIf}
+      !insertmacro CloseProgram "" "$INSTDIR\faber.exe" 0
+      Pop $0
     ${EndIf}
     ${If} $1 >= 50
-      SetErrors
+      StrCpy $Held $R3
+      Push $R3
+      Call HolderOf
+      Pop $Holder
+      StrCpy $Blocked 1
       Return
     ${EndIf}
     Sleep 200
@@ -433,16 +415,16 @@ Function SwapIn
   Call FlushNew
   WriteRegStr HKCU "${ONCEKEY}" "${ONCE}" '"$EXEPATH" /S /UPDATE /D=$INSTDIR'
   StrCpy $Swapping 1
-  ClearErrors
+  StrCpy $Blocked ""
   ${If} ${FileExists} "$INSTDIR\${COMMAND}"
     CreateDirectory "$Old\bin"
     StrCpy $R3 "$INSTDIR\${COMMAND}"
     StrCpy $R4 "$Old\${COMMAND}"
     Call Move
   ${EndIf}
-  ${If} ${Errors}
+  ${If} $Blocked = 1
     StrCpy $Reason "blocked"
-    Push "install-failed the command line could not be replaced"
+    Push "install-failed the command line could not be replaced; open in: $Holder"
     Call Note
     Abort
   ${EndIf}
@@ -452,7 +434,6 @@ Function SwapIn
     ${If} $R1 == ""
       ${Break}
     ${EndIf}
-    ClearErrors
     ${If} ${FileExists} "$INSTDIR\$R1"
       StrCpy $R2 $Old
       Call MakeParent
@@ -460,7 +441,7 @@ Function SwapIn
       StrCpy $R4 "$Old\$R1"
       Call Move
     ${EndIf}
-    ${IfNot} ${Errors}
+    ${If} $Blocked <> 1
       StrCpy $R2 $INSTDIR
       Call MakeParent
       StrCpy $R3 "$New\$R1"
@@ -476,10 +457,10 @@ Function SwapIn
         ${EndIf}
       ${EndIf}
     !endif
-    ${If} ${Errors}
+    ${If} $Blocked = 1
       FileClose $R0
       StrCpy $Reason "blocked"
-      Push "install-failed a file could not be replaced"
+      Push "install-failed a file could not be replaced: $Held; open in: $Holder"
       Call Note
       Abort
     ${EndIf}
@@ -519,8 +500,10 @@ Function CommandBack
   ClearErrors
 FunctionEnd
 
-; Puts back what SwapIn replaced and removes what it added.
+; Puts back what SwapIn replaced and removes what it added. When somebody holds one of the new files by now, the files are of two
+; versions: the entry for the next sign-in stays, and this installer then puts all the new ones in place.
 Function SwapBack
+  StrCpy $R5 ""
   ${IfNot} ${FileExists} "$New\${COMMAND}"
     Rename "$INSTDIR\${COMMAND}" "$New\${COMMAND}"
   ${EndIf}
@@ -530,15 +513,34 @@ Function SwapBack
     ${If} $R1 == ""
       ${Break}
     ${EndIf}
+    StrCpy $Blocked ""
     ${If} ${FileExists} "$Old\$R1"
-      Delete "$INSTDIR\$R1"
-      Rename "$Old\$R1" "$INSTDIR\$R1"
+      ${If} ${FileExists} "$INSTDIR\$R1"
+        StrCpy $R3 "$INSTDIR\$R1"
+        StrCpy $R4 "$New\$R1"
+        Call Move
+      ${EndIf}
+      ${If} $Blocked <> 1
+        StrCpy $R3 "$Old\$R1"
+        StrCpy $R4 "$INSTDIR\$R1"
+        Call Move
+      ${EndIf}
+      ${If} $Blocked = 1
+        StrCpy $R5 "stuck"
+      ${EndIf}
     ${ElseIfNot} ${FileExists} "$New\$R1"
       Delete "$INSTDIR\$R1"
     ${EndIf}
   ${Loop}
   FileClose $R0
+  ClearErrors
   StrCpy $Swapping 0
+  ${If} $R5 != ""
+    Push "install-undone not every file came back: $Held; open in: $Holder; the install goes on at the next sign-in"
+    Call Note
+    StrCpy $Held "" ; to say that nothing was changed would not be true
+    Return
+  ${EndIf}
   DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
   Push "install-undone the failed install was undone; the same version opens"
   Call Note
@@ -671,7 +673,7 @@ Section Install
 
   ; Only now, with everything ready, is a Faber the person still has open closed. The one that asked has ended by itself.
   ${If} $After == ""
-    !insertmacro CloseProgram "$INSTDIR\faber.exe" install
+    !insertmacro CloseProgram "" "$INSTDIR\faber.exe" 1
     Pop $0
     ${If} $0 <> 1
       StrCpy $Reason "open"
@@ -733,6 +735,7 @@ Function .onInstFailed
   ${EndIf}
   RMDir $INSTDIR
   Call NoteFailed
+  !insertmacro TellHeld
   Call OpenAgain
 FunctionEnd
 
@@ -784,15 +787,37 @@ FunctionEnd
 !macroend
 
 Section Uninstall
-  !insertmacro CloseProgram "$INSTDIR\faber.exe" app
+  !insertmacro CloseProgram "un." "$INSTDIR\faber.exe" 1
   Pop $0
-  !insertmacro CloseProgram "$INSTDIR\bin\faber.exe" cli
+  !insertmacro CloseProgram "un." "$INSTDIR\bin\faber.exe" 1
   Pop $1
   ${If} $0 <> 1
   ${OrIf} $1 <> 1
     SetErrorLevel ${EXIT_RUNNING}
     Abort
   ${EndIf}
+  ; Before anything goes: a program that somebody else holds fast would stay behind alone.
+  ${For} $1 1 50
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\faber.exe", i 0x10000, i 7, p 0, i 3, i 0, p 0) p .r0 ? e'
+    Pop $2
+    ${If} $0 P<> -1
+      System::Call 'kernel32::CloseHandle(p r0)'
+    ${EndIf}
+    ${If} $0 P<> -1
+    ${OrIf} $2 <> 32 ; ERROR_SHARING_VIOLATION
+      ${Break}
+    ${EndIf}
+    ${If} $1 = 50
+      StrCpy $Held "$INSTDIR\faber.exe"
+      Push $Held
+      Call un.HolderOf
+      Pop $Holder
+      !insertmacro TellHeld
+      SetErrorLevel ${EXIT_RUNNING}
+      Abort
+    ${EndIf}
+    Sleep 200
+  ${Next}
   SetOutPath $TEMP
   !ifdef EDITION
     StrCpy $DeleteData 1

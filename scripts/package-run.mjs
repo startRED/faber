@@ -112,6 +112,27 @@ export function powershell(source) {
   return result.stdout.trim();
 }
 
+/** Who has `file` open, to read it or to run it, as Windows' Restart Manager tells an installer that asks. With `until`, first
+ * waits that many milliseconds for nobody to have had it open for a second. */
+export const holdersOf = (file, until = 0) => JSON.parse(powershell(`Add-Type -TypeDefinition '
+  using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+  public static class Rm {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)] struct Info { public int Pid; public long Start;
+      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string App; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string Service;
+      public int Type; public uint Status; public uint Session; public int Restartable; }
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint h, int f, StringBuilder key);
+    [DllImport("rstrtmgr.dll")] static extern int RmEndSession(uint h);
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmRegisterResources(uint h, uint n, string[] files, uint a, IntPtr apps, uint s, IntPtr services);
+    [DllImport("rstrtmgr.dll")] static extern int RmGetList(uint h, out uint needed, ref uint n, [In, Out] Info[] list, out uint reasons);
+    public static string[] Of(string file) { uint h, needed, n = 256, why; var all = new List<string>(); var list = new Info[256];
+      if (RmStartSession(out h, 0, new StringBuilder(64)) != 0) throw new Exception("no Restart Manager");
+      try { RmRegisterResources(h, 1, new[] { file }, 0, IntPtr.Zero, 0, IntPtr.Zero); int code = RmGetList(h, out needed, ref n, list, out why);
+        if (code != 0) throw new Exception("Restart Manager said " + code); for (int i = 0; i < n; i++) all.Add(list[i].Pid + " " + list[i].App); }
+      finally { RmEndSession(h); } return all.ToArray(); } }'
+  $free = 0; $end = [Environment]::TickCount + ${until}
+  do { $who = @([Rm]::Of('${file}')); if ($who.Count) { $free = 0 } else { $free++ }; if (${until} -gt 0) { Start-Sleep -Milliseconds 50 } } while ($free -lt 20 -and [Environment]::TickCount -lt $end)
+  ConvertTo-Json -Compress -InputObject $who`));
+
 /** The processes of the program at `exe`, and of nothing else that has its name. */
 export const processesOf = (exe) => JSON.parse(powershell(`ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "Name='${path.basename(exe)}'" |
   Where-Object { $_.ExecutablePath -eq '${exe}' } | ForEach-Object { @{ pid = $_.ProcessId; parent = $_.ParentProcessId; line = $_.CommandLine; memory = $_.WorkingSetSize } })`));

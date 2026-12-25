@@ -18,7 +18,7 @@ import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { folderHeld, programsNamed } from '../src/native/index.ts';
 import { dist } from './dist.mjs';
-import { calling, closeWindow, consoles, eventually, faber, onScreen, powershell, processesOf, standIn } from './package-run.mjs';
+import { calling, closeWindow, consoles, eventually, faber, holdersOf, onScreen, powershell, processesOf, standIn } from './package-run.mjs';
 
 assert.equal(process.platform, 'win32');
 const root = path.resolve(import.meta.dirname, '..');
@@ -98,6 +98,9 @@ async function prove() {
     await eventually('Faber did not end', () => processes().length === 0, 30_000);
   };
   const install = (file, line) => {
+    // 2.0's own installer ends every program that has the faber.exe it replaces open, also one that only reads it. This machine's
+    // agent reads what was just run, and without it the machine is lost.
+    if (path.basename(file) === asset(TWO.version)) for (const old of [exe, path.join(LOCALAPPDATA, 'Faber/faber.exe')]) if (existsSync(old)) holdersOf(old, 60_000);
     const began = performance.now();
     const result = run(file, [line], { windowsVerbatimArguments: true });
     return { code: result.status, ms: Math.round(performance.now() - began) };
@@ -284,6 +287,57 @@ async function prove() {
 
     const two = path.join(work, asset(TWO.version));
     assert.equal(digest(two), TWO.sha256);
+
+    // ==== somebody else has Faber's program open: they are never ended, and what cannot be replaced stays whole
+    keep({ now: 'another program has faber.exe open' });
+    {
+      const program = path.join(standard, 'faber.exe');
+      const good = path.join(made, asset(GOOD));
+      const reading = () => spawn(process.execPath, ['-e', 'require("fs").openSync(process.argv[1], "r"); setInterval(() => {}, 1000)', program], { stdio: 'ignore' });
+      const holding = () => spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${program}', 'Open', 'Read', 'Read'); Start-Sleep 600`], { stdio: 'ignore', windowsHide: true });
+      const lives = (child) => child.exitCode === null && child.signalCode === null;
+      const named = (child) => eventually('Windows does not name who has it open', () => holdersOf(program).some((who) => who.startsWith(`${child.pid} `)), 30_000);
+      assert.equal(install(good, '/S').code, 0);
+      const others = new Set();
+      for (let round = 0; round < 6; round += 1) {
+        const reader = reading();
+        await named(reader);
+        const running = round % 2 === 1 && clean.open();
+        if (running) await answers(GOOD, clean);
+        for (const who of holdersOf(program)) if (!who.startsWith(`${reader.pid} `)) others.add(who.replace(/^\d+ /, ''));
+        assert.equal(install(good, '/S').code, 0, `round ${round}`);
+        assert.ok(lives(reader), `round ${round}: the reader was ended`);
+        if (running) await eventually('Faber was not closed', () => processesOf(program).length === 0, 30_000);
+        reader.kill();
+      }
+      const held = holding();
+      await named(held);
+      const old = digest(program);
+      const files = walk(standard);
+      const refused = install(path.join(made, asset(NEXT)), `/S /UPDATE /STATE=${work}`);
+      assert.notEqual(refused.code, 0);
+      assert.ok(lives(held));
+      assert.deepEqual([digest(program), walk(standard)], [old, files], 'the Faber before is whole');
+      registered(GOOD, standard);
+      const why = readFileSync(path.join(work, 'update.log'), 'utf8');
+      assert.match(why, /install-failed a file could not be replaced: .*faber\.exe; open in: \S/);
+      assert.match(why, /install-undone the failed install was undone/);
+      assert.equal(install(path.join(standard, 'uninstall.exe'), `/S _?=${standard}`).code, 82);
+      assert.ok(lives(held));
+      assert.deepEqual(walk(standard), files, 'the refused uninstall took nothing');
+      held.kill();
+      await eventually('It is still held', () => holdersOf(program).length === 0, 30_000);
+      // Only told, once: 2.0 is as it is.
+      const reader = reading();
+      await named(reader);
+      assert.equal(run(two, ['/S']).status, 0);
+      await pause(500);
+      const endedBy2 = !lives(reader);
+      reader.kill();
+      await uninstall(standard);
+      for (const folder of [data, `${data}-chat-work`, profile]) rmSync(folder, { recursive: true, force: true });
+      said('installed and uninstalled while another program had faber.exe open: it went on, and a held file left the old Faber whole', { refusedMs: refused.ms, endedBy2, others: [...others] });
+    }
 
     // ==== uninstalled with "Delete the application data" ticked: a link to another folder goes, what it leads to stays
     keep({ now: 'uninstalled with the data, and a link to another folder in it' });
