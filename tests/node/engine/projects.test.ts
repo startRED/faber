@@ -212,6 +212,7 @@ test('notes that disappear lift no rule, and the empty list never becomes the la
     for (const time of [1, 2]) assert.deepEqual([await p.rulesOf(p.path), await p.rulesOf(copy)], [['secret'], ['legacy', 'secret']], `${gone}, ${time}`);
     await p.change();
     assert.deepEqual([await p.rulesOf(p.path), await p.rulesOf(copy)], [['secret'], ['legacy', 'secret']], `${gone}, after a save of something else`);
+    assert.deepEqual(await p.rulesOf(p.b.folder('bare')), ['secret'], `${gone}, a copy that never had notes follows the project`);
   }
 });
 
@@ -250,6 +251,7 @@ test('notes that are there and cannot be read keep the list of their own folder,
   await p.change();
   assert.equal(await p.rulesOf(p.path), 'error.memory.rulesRead', 'the save may have added one');
   assert.equal(await p.rulesOf(copy), 'error.memory.rulesRead');
+  assert.equal(await p.rulesOf(p.b.folder('bare')), 'error.memory.rulesRead', 'nor for a copy that follows them');
 });
 
 test('while the notes are being saved a rule holds that stood before or stands now', async () => {
@@ -337,6 +339,16 @@ test('a damaged record of what the person keeps is set aside and said, and every
     assert.deepEqual(await p.rulesOf(other, id), ['secret']);
     assert.deepEqual([readFileSync(aside(), 'utf8'), readFileSync(aside('-2'), 'utf8')], [damaged, '['], 'the first one is not written over');
   }
+});
+
+test('that nothing was kept is no answer once the record was lost', async () => {
+  const p = await protecting([]);
+  p.write(p.path, ['secret']);
+  assert.deepEqual(await p.rulesOf(p.path), [], 'they never kept it');
+  writeFileSync(join(p.b.data, RECORD), '[');
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+  unread(p.b);
+  assert.equal(await p.rulesOf(p.copy(['legacy'])), 'error.memory.approvalsRead');
 });
 
 test('a damaged record that is whole a moment later is not set aside', async () => {
