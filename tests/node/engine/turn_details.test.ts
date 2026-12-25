@@ -138,6 +138,8 @@ for (const where of ['its files are looked through', 'its CLI starts'] as const)
     gate.resolve();
     // `send` answers before the turn begins.
     for (const until = Date.now() + 10_000; Date.now() < until && !words().some((text) => text.endsWith('Say pong')); ) await settled();
+    // The next one may have gone out already while the stopped start was held: that one goes on now.
+    await settled();
     assert.equal(starts, where === 'its CLI starts' ? 2 : 1, 'no process is opened for a reply stopped before it');
     // What was stopped goes along with the next one as history only.
     assert.deepEqual([words().filter((text) => text.endsWith('Write an essay')).length, words().filter((text) => text.endsWith('Say pong')).length], [0, 1]);
