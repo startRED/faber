@@ -4,7 +4,9 @@
 // answer says so first.
 import { charCount, takeChars, trim, trimEnd, trimStart, words } from '../lib/text.ts';
 import type { MemoryEntry, MemoryFile, MemoryList } from '../shared/store.ts';
-import { STALE, learningAt } from '../store/project_memory.ts';
+import type { KeptDecision } from '../shared/kept.ts';
+import { type LearningRecords, STALE, learningAt } from '../store/project_memory.ts';
+import { faberNotes } from '../store/project_memory/jobs.ts';
 import { type Hit, type Results, matches } from '../store/search.ts';
 
 /** Conversations and notes one answer lists; the rest are counted. */
@@ -74,12 +76,24 @@ function noteLine({ path }: MemoryFile, entry: MemoryEntry, asked: string): stri
   return `${flat(path)}:${entry.line}${old}${stale} · ${learningAt(path) ? learned : author(entry)} · ${cut(text, NOTE_CHARS)}`;
 }
 
+/** The first lines found, and how many there are in all. */
+export interface FoundNotes {
+  lines: string[];
+  total: number;
+  incomplete: boolean;
+}
+
 /**
  * The lines of the notes in `.faber` that hold all the words, in file order. `CLAUDE.md` and `AGENTS.md` are left out: the
  * CLI already loads them.
  */
-const notesOf = (list: MemoryList, asked: string): string[] =>
-  list.files.filter((file) => file.source === 'faber').flatMap((file) => file.entries.flatMap((entry) => noteLine(file, entry, asked) ?? []));
+export const notesWith = (list: MemoryList, asked: string): FoundNotes => {
+  const lines = list.files.filter((file) => file.source === 'faber').flatMap((file) => file.entries.flatMap((entry) => noteLine(file, entry, asked) ?? []));
+  return { lines: lines.slice(0, SHOWN), total: lines.length, incomplete: list.incomplete };
+};
+/** The same, read from the project's folder. A job of the worker: every line of every note is looked at. */
+export const searchNotes = async (path: string, kept: readonly KeptDecision[], learned: LearningRecords, asked: string): Promise<FoundNotes> =>
+  notesWith(await faberNotes(path, kept, learned), asked);
 
 function conversationLine(hit: Hit, now: number): string {
   const archived = hit.archived ? ' · archived' : '';
@@ -92,22 +106,22 @@ const moreLine = (left: number): string[] => (left > 0 ? [`(${left} more: add wo
 const sizeOf = (lines: string[]): number => lines.reduce((sum, line) => sum + charCount(line) + 1, 0);
 
 /** The notes that fit: whole lines only, and always room for the closing count. */
-function fitting(notes: string[], used: number): string[] {
+function fitting({ lines, total }: FoundNotes, used: number): string[] {
   let size = used;
   const shown: string[] = [];
-  for (const line of notes.slice(0, SHOWN)) {
+  for (const line of lines) {
     size += charCount(line) + 1;
     if (size + MORE_CHARS > ANSWER_CHARS) break;
     shown.push(line);
   }
-  return [...shown, ...moreLine(notes.length - shown.length)];
+  return [...shown, ...moreLine(total - shown.length)];
 }
 
 /**
  * The answer: this project's other conversations that hold the words (newest first), then its notes that do. A half that
  * could not be read is `undefined`: the answer says so, and the other half is still answered.
  */
-export function answer(asked: string, found: Results | undefined, list: MemoryList | undefined, now: number): string {
+export function answer(asked: string, found: Results | undefined, notes: FoundNotes | undefined, now: number): string {
   const lines: string[] = [];
   if (!found) lines.push('Past conversations could not be read.');
   else if (!found.ready) lines.push(NOT_READY);
@@ -119,12 +133,11 @@ export function answer(asked: string, found: Results | undefined, list: MemoryLi
       ...moreLine(hits.length - SHOWN),
     );
   }
-  if (!list) lines.push('Notes could not be read.');
-  else if (list.incomplete) lines.push(NOTES_INCOMPLETE);
-  const notes = list ? notesOf(list, asked) : [];
-  if (notes.length > 0) {
+  if (!notes) lines.push('Notes could not be read.');
+  else if (notes.incomplete) lines.push(NOTES_INCOMPLETE);
+  if (notes?.total) {
     lines.push('Notes of this project (.faber):');
     lines.push(...fitting(notes, sizeOf([HEADER, ...lines])));
   }
-  return hits.length > 0 || notes.length > 0 ? [HEADER, ...lines].join('\n') : [...lines, NOTHING].join('\n');
+  return hits.length > 0 || notes?.total ? [HEADER, ...lines].join('\n') : [...lines, NOTHING].join('\n');
 }

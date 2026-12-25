@@ -24,7 +24,8 @@ const real = (s: Services): Verifier =>
 
 /** `make`: another verifier for a test, or none. */
 export const buildChecks = (make: (s: Services) => Verifier | null = real): ModuleFactory<'checks'> => (s) => {
-  const v = verifying(s, make(s));
+  const one = make(s);
+  const v = verifying(s, one);
   const gate = doneGate(s, v);
   const pictures = answerPictures(s);
   const look = lookingAround(s);
@@ -43,6 +44,7 @@ export const buildChecks = (make: (s: Services) => Verifier | null = real): Modu
       stop: v.stop,
       holdsEnd: gate.holdsEnd,
       picture: pictures.ended,
+      verifier: one,
     },
     calls: { verifyCall: v.verifyCall, mapCall: v.mapCall },
     async start() {

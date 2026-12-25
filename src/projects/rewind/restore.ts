@@ -129,6 +129,19 @@ export class Restorer extends Store {
     }
     return newest;
   }
+  /** The folder a message's files came from. */
+  pointRoot(conversation: string, message: string): string | undefined {
+    return this.pointOf(conversation, message)?.root;
+  }
+  /** The folder a restore moved files in; undefined when it moved none. */
+  redoRoot(id: string): string | undefined {
+    const journal = this.journals.get(id);
+    return journal && journal.operations.length > 0 ? journal.root : undefined;
+  }
+  /** The conversations with a restore that a cut left unfinished. */
+  recoveryConversations(): string[] {
+    return [...new Set([...this.journals.values()].filter((journal) => !journal.conversation_done).map((journal) => journal.conversation))].sort(byteOrder);
+  }
   protected coverageFrom(first: Point): RewindCoverage {
     const coverage = { ...first.info.coverage };
     for (const point of this.points.values()) {

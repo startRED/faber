@@ -1,6 +1,6 @@
 // Making room: a stopped copy's build folders go, and only those git both ignores and does not track.
 import { lstatSync, mkdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { lstat, readdir, rmdir, unlink } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import type { WorkCopy } from '../../../shared/model.ts';
 import { equalsIgnoringAsciiCase } from '../../../lib/text.ts';
 import { canonicalize, canonicalizeLater } from '../../../store/permissions/disk.ts';
@@ -8,16 +8,11 @@ import { ancestors, fileName, join, parent, parts, relative, samePath } from '..
 import { ask, sameFolder, type Executor } from '../git.ts';
 import { leadsAway } from '../lease.ts';
 import { home, ownBranch, validConversation } from './names.ts';
-import { inBatches, ownFolder } from './tree.ts';
+import { removeTree } from './tree.ts';
 import { BUILD_FOLDERS, CLEANED } from './unsaved.ts';
 
 /** How long a stopped copy keeps its build folders while nothing presses for room. */
 export const BUILD_KEEP: number = 7 * 24 * 60 * 60 * 1000;
-export interface Freed {
-  bytes: number;
-  /** Entries looked at. */
-  inspected: number;
-}
 
 /** Whether a cleanup could find anything: a build folder's name at the copy's top or one or two folders down. A few folder
  * reads and no git, so a copy already cleaned costs a sweep nothing more. */
@@ -102,27 +97,6 @@ function moveAway(candidate: string, trash: string, aside: string, root: string)
   }
 }
 
-/** Deletes what is in `dir` and `dir` itself. Links and what cannot be read stay. */
-async function empty(dir: string, freed: Freed): Promise<void> {
-  freed.inspected++;
-  if (!(await ownFolder(dir).catch(() => false))) return;
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  await inBatches(entries.filter((entry) => !entry.isDirectory()), async (entry) => {
-    freed.inspected++;
-    const path = join(dir, entry.name);
-    try {
-      const own = await lstat(path);
-      if (!own.isFile()) return;
-      await unlink(path);
-      freed.bytes += own.size;
-    } catch {
-      // It stays, ignored.
-    }
-  });
-  for (const entry of entries) if (entry.isDirectory()) await empty(join(dir, entry.name), freed);
-  await rmdir(dir).catch(() => {});
-}
-
 export interface Cleaning {
   readonly data: string;
   readonly id: string;
@@ -135,9 +109,9 @@ export interface Cleaning {
   readonly whileIdle: (act: () => void) => void;
 }
 
-/** Frees the ignored, untracked build folders of a copy stopped for long enough. */
-export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUILD_KEEP, running, whileIdle }: Cleaning): Promise<Freed> {
-  const freed: Freed = { bytes: 0, inspected: 0 };
+/** Frees the ignored, untracked build folders of a copy stopped for long enough. Answers the ones that went. */
+export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUILD_KEEP, running, whileIdle }: Cleaning): Promise<string[]> {
+  const freed: string[] = [];
   if (running || idle < wait) return freed;
   const path = join(home(data), id);
   if (!validConversation(id) || !sameFolder(copy.path, path) || !ownBranch(copy.branch) || !plainPath(path)) return freed;
@@ -161,12 +135,13 @@ export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUIL
       let moved = false;
       whileIdle(() => { moved = moveAway(candidate, trash, aside, root); });
       if (!moved) continue;
-      await empty(aside, freed);
-      // Skipped links and unreadable files stay ignored: a partly cleaned build folder is never put back.
-      if (lstatSync(aside, { throwIfNoEntry: false })) console.error(`faber: copy ${id} cleanup retained ${inside}`);
-      else dropScratch(trash, root);
+      // What would not go stays ignored: a partly cleaned build folder is never put back.
+      if (await removeTree(aside).then(() => true, () => false)) {
+        dropScratch(trash, root);
+        freed.push(inside);
+      } else console.error(`faber: copy ${id} cleanup retained ${inside}`);
     }
   }
-  console.error(`faber: copy ${id} cleanup freed ${freed.bytes} logical bytes, inspected ${freed.inspected} entries`);
+  if (freed.length > 0) console.error(`faber: copy ${id} cleanup freed ${freed.join(', ')}`);
   return freed;
 }

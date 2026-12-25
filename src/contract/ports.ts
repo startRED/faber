@@ -13,6 +13,7 @@ import type { Workers } from '../lib/workers.ts';
 import type { DriverProcess } from '../drivers/process.ts';
 import type { NativeApi, ProcessTree } from '../native/types.ts';
 import type { Executor } from '../projects/project/git.ts';
+import type { Verifier } from '../projects/verify.ts';
 import type { ModelInfo, SendRequest } from '../shared/engine.ts';
 import type { Area, BackgroundWait, Choice, Conversation, Effort, FollowUpTask, Message, Permission, PermissionMode, Pick as ModelPick, Plan, Project, RunState, RunningList, Summary, ToolUse, Vendor, VendorUsage, Wake, WebSearch, WorkCopy, WrapUp, WaitPr } from '../shared/model.ts';
 import type { AppEvent } from '../shared/screen.ts';
@@ -367,6 +368,8 @@ export interface Checks {
   holdsEnd(turn: TurnRef): boolean;
   /** Shows what the turn changed on the screen's side: pictures of the pages it touched. */
   picture(conversation: string, reply: string): void;
+  /** The one verifier, so two checks never build at the same time; null in an engine that runs none. */
+  readonly verifier: Verifier | null;
 }
 export interface Changes {
   /** Before the turn's first write: the files as they are. The turn does not start until this answers. */
@@ -470,6 +473,11 @@ export interface Local {
   whyMissing(model: string | undefined): string | null;
   /** Its own session waits here until the model has loaded. */
   untilLoaded(session: Session): Session;
+  /**
+   * What sends an agent to the server of that run: its address and key, and nothing of the person's sign-in. Refused when that
+   * server is not the one that runs now: without it the agent would talk to the maker.
+   */
+  environment(run: LocalRun): Readonly<Record<string, string | null>>;
   stop(): Promise<void>;
 }
 export interface Switches {
@@ -487,6 +495,13 @@ export interface Services {
   readonly dataDir: string;
   readonly chatDir: string;
   readonly test: boolean;
+  /**
+   * The installed Faber's data folder: the person's real data, which may not be this run's own. READ ONLY, and only one file of
+   * it, `crashes.jsonl`, by a standing goal of Faber's own repository (`faberRepo`). Nothing else there is opened or listed,
+   * nothing is ever written, and the path goes to no agent, log or screen. Null in every test, where nobody may look at it: a
+   * test that needs one gives a throwaway folder.
+   */
+  readonly installedDataDir: string | null;
   /** Faber's own version. */
   readonly version: string;
   readonly clock: Clock;

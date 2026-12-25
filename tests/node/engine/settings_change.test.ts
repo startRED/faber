@@ -219,6 +219,7 @@ test('a save on the screen says what the person picked, also when the value stay
   news.on('settings', ({ picked }) => void picks.push(picked));
   const { handlers } = app({
     dataDir: root,
+    installedDataDir: null,
     clock: { now: () => 0 },
     news,
     log: () => {},
@@ -228,4 +229,20 @@ test('a save on the screen says what the person picked, also when the value stay
   } as unknown as Services);
   await handlers?.save_settings?.({ patch: { webSearch: 'live' } }, {} as never);
   assert.deepEqual(picks, [['webSearch']]);
+});
+
+test('an update that holds new work, another mode or a Stop while the decision is written down saves nothing', async () => {
+  const cases: Record<string, (d: D, id: string) => void> = {
+    update: (d) => d.s.news.say('held', { on: true }),
+    mode: (d, id) => void d.live.set(id, { ...d.live.get(id)!, permissions: 'plan' }),
+    stop: (d, id) => d.s.conversations.edit(id, 'turns', (c) => void (c.stopped = true)),
+  };
+  for (const [name, happens] of Object.entries(cases)) {
+    const d = await desk({ permissions: 'ask', faberTrust: true });
+    const { id } = await working(d);
+    const replies = calls(d, id, 'web', { web_search: 'off' });
+    happens(d, id);
+    await until(() => replies.length === 1);
+    assert.deepEqual([replies[0]?.[0], web(d)], [false, undefined], name);
+  }
 });

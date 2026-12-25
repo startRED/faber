@@ -65,3 +65,19 @@ test('only the person\'s own first words in a project are read for it', async ()
     assert.equal(d.port.noted('c', reply, 'x'), 'x');
   }
 });
+
+test('a judge that says nothing in its time, or a setting turned off, leaves the request as it was', async () => {
+  const late = await both();
+  late.off.add('router');
+  const reply = late.sent('c', 'deixe o site mais bonito');
+  await late.route('c', 'deixe o site mais bonito');
+  assert.deepEqual([late.asked.length, late.port.noted('c', reply, 'x')], [1, 'x']);
+
+  const off = await both();
+  off.off.add('router');
+  Object.assign(off.s.switches, { automatic: (name: string) => name !== 'askFirst' });
+  off.answers.ask = async () => '{"verdict":"directions"}';
+  const second = off.sent('c', 'deixe o site mais bonito');
+  await off.route('c', 'deixe o site mais bonito');
+  assert.deepEqual([off.asked.length, off.port.noted('c', second, 'x')], [0, 'x']);
+});

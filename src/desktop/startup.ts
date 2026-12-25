@@ -2,7 +2,7 @@
 // explained afterwards. Only the first window of a run is written down.
 import { logTo } from './update/notes.ts';
 
-const STARTUP_LOG = 'startup.log';
+export const STARTUP_LOG = 'startup.log';
 
 let built = 0;
 let written = false;

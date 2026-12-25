@@ -1,9 +1,11 @@
 // The memory's commands, the tool a project's agent searches it with, and what the end of a turn leads to.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { MemoryEdit, MemoryFile } from '../../../src/shared/store.ts';
+import { openMemoryDirectory } from '../../../src/native/index.ts';
+import { claudeTool } from '../../../src/projects/toolbox.ts';
 import { appendApproved } from '../../../src/store/project_memory.ts';
 import { PROJECT, type World, memoryWorld } from './memory/world.ts';
 
@@ -34,7 +36,11 @@ const until = async (what: string, ready: () => boolean): Promise<void> => {
   }
 };
 const search = (w: World, conversation: string, query: unknown): Promise<{ ok: boolean; text: string }> =>
-  new Promise((done) => w.tools.memory_search?.({ conversation, reply: 'answer', sid: 1 } as never, { id: 'call', input: { query } } as never, (ok, found) => done({ ok, text: found })));
+  new Promise((done) => {
+    // The name the driver of each CLI makes of the tool's own.
+    const call = { type: 'toolboxCall', id: 'call', tool: claudeTool('mcp__faber__memory_search'), input: { query } } as never;
+    w.services.answer({ conversation, reply: 'answer', sid: 1 } as never, call, (ok, found) => done({ ok, text: found as string }));
+  });
 
 test('a review is stored outside the project and follows the words', windows, async () => {
   const w = await memoryWorld();
@@ -184,4 +190,112 @@ test("an agent searches its project's other conversations and Faber's notes, and
     const refused = await search(w, outside, 'zebra');
     assert.ok(!refused.ok && refused.text.includes("only for a project's own agent") && !refused.text.includes('stripes'), refused.text);
   }
+});
+
+/** Runs `before` or `after` around one job of the worker, only in this test. */
+const around = (t: TestContext, w: World, job: string, { before, after }: { before?: () => Promise<unknown>; after?: () => Promise<unknown> }): void => {
+  const run = w.services.workers.run.bind(w.services.workers) as (...asked: unknown[]) => Promise<unknown>;
+  t.mock.method(w.services.workers, 'run', async (...asked: unknown[]) => {
+    if (asked[0] === job) await before?.();
+    const answer = await run(...asked);
+    if (asked[0] === job) await after?.();
+    return answer;
+  });
+};
+const conclude = (w: World): void => {
+  w.services.news.say('turnEnded', { conversation: w.finished('Fix the parser', []), reply: 'answer', sid: 1, ok: true, stopped: false, end: 'done' });
+};
+
+test('an edit that cannot be saved gives the review back, and a review that cannot be taken back stops the edit', windows, async (t) => {
+  const w = await memoryWorld();
+  const written = '- Use SQLite. [by AI]\n- Use tabs. [by AI]\n';
+  put(w, DECISIONS, written);
+  await editEntry(w, DECISIONS, 0, { keep: true });
+  await w.store.keepLearning(PROJECT, 'taste', await appendApproved(w.folder, 'taste', 'Keep it short.', false));
+  using faber = await openMemoryDirectory(join(realpathSync(w.folder), '.faber'));
+  for (const path of [DECISIONS, '.faber/taste.md']) {
+    // Another program reads it for longer than Faber tries.
+    using _held = await faber.file(path.slice('.faber/'.length), false);
+    await assert.rejects(editEntry(w, path, 0, { text: null }), { key: 'error.memory.write' });
+    assert.equal((await reviewed(w, path))[0], true, path);
+  }
+  t.mock.method(w.store, 'migrateKeptDecisions', async () => false);
+  await assert.rejects(editEntry(w, DECISIONS, 0, { text: null }), { key: 'error.memory.write' });
+  assert.equal(text(w, DECISIONS), written);
+});
+
+test('a decision kept while a conclusion marks the notes loses no other approval', windows, async (t) => {
+  const w = await memoryWorld();
+  put(w, DECISIONS, '- The lexer lives in `src/lexer.ts`. [by AI]\n- Use tabs. [by AI]\n');
+  await editEntry(w, DECISIONS, 0, { keep: true });
+  around(t, w, 'staleNotes', { after: () => editEntry(w, DECISIONS, 1, { keep: true }) });
+  conclude(w);
+  await until('the note was not marked', () => text(w, DECISIONS).includes('(stale?)'));
+  await w.closed();
+  assert.deepEqual(await reviewed(w), [true, true]);
+});
+
+test('a damaged record of approvals leaves the notes as they are after a conclusion', windows, async () => {
+  const w = await memoryWorld();
+  const written = '- The lexer lives in `src/lexer.ts`. [by person]\n';
+  put(w, DECISIONS, written);
+  await editEntry(w, DECISIONS, 0, { keep: true });
+  writeFileSync(join(w.dataDir, 'decisions-kept.json'), '{damaged');
+  conclude(w);
+  await until('nothing was logged', () => w.logged.length > 0);
+  assert.equal(text(w, DECISIONS), written);
+});
+
+test('closing Faber waits for the note being marked, and not for the look at the files', windows, async (t) => {
+  const w = await memoryWorld();
+  put(w, DECISIONS, '- The lexer lives in `src/lexer.ts`. [by AI]\n');
+  let [marking, free] = [false, (): void => {}];
+  around(t, w, 'markNote', { before: () => new Promise<void>((done) => ([marking, free] = [true, done])) });
+  conclude(w);
+  await until('no note is being marked', () => marking);
+  let closed = false;
+  const closing = w.closed().then(() => (closed = true));
+  await new Promise((next) => setTimeout(next, 30));
+  assert.equal(closed, false);
+  free();
+  await closing;
+  assert.match(text(w, DECISIONS), /stale/);
+
+  const other = await memoryWorld();
+  let looking = false;
+  around(t, other, 'staleNotes', { before: () => new Promise(() => (looking = true)) });
+  conclude(other);
+  await until('nobody looks at the files', () => looking);
+  await other.closed();
+});
+
+test("a project's notes are read and changed off the engine's loop", windows, async (t) => {
+  const w = await memoryWorld();
+  put(w, DECISIONS, '- One [by AI]\n- Two [by AI]\n');
+  put(w, '.faber/taste.md', '- First.\n');
+  const jobs = new Set<string>();
+  const run = w.services.workers.run.bind(w.services.workers) as (...asked: unknown[]) => Promise<unknown>;
+  t.mock.method(w.services.workers, 'run', (...asked: unknown[]) => {
+    jobs.add(String(asked[0]));
+    return run(...asked);
+  });
+  await editEntry(w, '.faber/taste.md', 0, { text: '- Changed.' });
+  const caller = w.finished('the caller', []);
+  await search(w, caller, 'one');
+  assert.deepEqual([...jobs].filter((job) => /note|edit|review/i.test(job)).toSorted(), ['applyEdit', 'projectNotes', 'removedReview', 'searchNotes']);
+  assert.equal(text(w, '.faber/taste.md'), '- Changed.\n');
+});
+
+test('an edit in the worker and a line approved meanwhile take turns', windows, async (t) => {
+  const w = await memoryWorld();
+  put(w, '.faber/taste.md', '- First.\n');
+  let approved: Promise<unknown> | undefined;
+  const before = async (): Promise<void> => {
+    approved = appendApproved(w.folder, 'taste', 'Second.', false);
+    await new Promise((next) => setTimeout(next, 60));
+  };
+  around(t, w, 'applyEdit', { before });
+  await editEntry(w, '.faber/taste.md', 0, { text: '- Changed.' });
+  await approved;
+  assert.equal(text(w, '.faber/taste.md'), '- Changed.\n\n- Second.\n');
 });
