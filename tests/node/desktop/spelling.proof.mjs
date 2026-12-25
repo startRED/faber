@@ -118,7 +118,7 @@ const kept = globSync('**/*.bdic', { cwd: foreign.ctx.sandbox.dir });
 await done(foreign);
 assert.ok(existsSync(net), 'the browser wrote what it asked of the network');
 const asked = [...new Set([...readFileSync(net, 'utf8').matchAll(/"(?:https?|wss?):\/\/[^"]+/g)].map(([url]) => url.slice(1)))];
-const away = asked.filter((url) => !/^(?:https?|wss?):\/\/(?:127\.0\.0\.1|localhost)[:/]/.test(url));
+const away = asked.filter((url) => !/^(?:https?|wss?):\/\/(?:127\.0\.0\.1|localhost)(?:[:/ ]|$)/.test(url));
 console.log('asked of the network', asked);
 assert.deepEqual([kept, away], [[], []], 'no dictionary came from anywhere, and nothing was asked for');
 console.log('a language Windows cannot spell asks nobody: ok');

@@ -28,6 +28,8 @@ for (const button of ['left', 'right']) {
   let error;
   try {
     await overTheBar(ctx, async (mouse, x, y) => {
+      // Two presses in the same place within half a second are a double click to Windows.
+      await wait(600);
       await mouse.do(button, x, y);
       if (button === 'left') return;
       // The right button still opens Windows' own menu of the window.
