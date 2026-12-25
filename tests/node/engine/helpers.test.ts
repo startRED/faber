@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { reasonKey, type WorkerKind } from '../../../src/core/project_guard.ts';
 import type { BackgroundUpdate, EngineEvent } from '../../../src/contract/driver.ts';
 import type { LiveSession } from '../../../src/contract/ports.ts';
 import { PROFILES } from '../../../src/core/route.ts';
@@ -9,7 +10,7 @@ import type { WithReleased } from '../../../src/engine/helpers.ts';
 import type { WithCommands } from '../../../src/engine/sessions.ts';
 import { toldNote } from '../../../src/drivers/helper.ts';
 import { projectLimits } from '../../../src/engine/project_guard.ts';
-import { newMessage } from '../../../src/core/model.ts';
+import { newMessage, ownAccess } from '../../../src/core/model.ts';
 import { snap } from '../../../src/core/budget.ts';
 import type { Settings, Vendor } from '../../../src/shared/model.ts';
 import { transcriptStore } from '../../../src/store/transcript.ts';
@@ -404,6 +405,27 @@ test('a stricter access ends the helpers that run looser, and a looser one chang
   assert.match(d.replies()[0]?.[2] ?? '', /the person reduced the helper's permissions or web access/);
 });
 
+test('a helper that outlived the reply ends before a slow disk took the stricter level of the conversations its lead started', async (t) => {
+  const d = await crewDesk(t);
+  const { id, team: [h0] } = await d.crew(1, { access: ownAccess('acceptEdits') });
+  const child = d.s.conversations.create({ area: 'project', projectId: 'p', startedBy: id, access: ownAccess('acceptEdits') }).id;
+  d.done(id);
+  await settled();
+  const { saved } = d.s.conversations;
+  let release = (): void => {};
+  const held = new Promise<void>((go) => (release = go));
+  t.mock.method(d.s.conversations, 'saved', async (one: string) => {
+    if (one === child) await held;
+    return saved(one);
+  });
+  const lowered = d.call('set_access', { id, level: 'plan' } as never);
+  await settled();
+  assert.equal(h0?.closed, true);
+  release();
+  await lowered;
+  assert.equal(d.s.approvals.mode(child), 'plan');
+});
+
 test('less web access ends a helper that has more', async (t) => {
   const d = await crewDesk(t);
   const { id } = await d.crew(1);
@@ -561,6 +583,24 @@ test('three helpers at a time', async (t) => {
   assert.match(d.replies()[0]?.[2] ?? '', /three helpers are already working/);
   assert.equal(d.opened.length, 3);
   assert.equal(d.tool(id, 'h3')?.ok, false);
+});
+
+test("a refused call takes nobody's place, in the project's limit as in the three of a conversation", async (t) => {
+  for (const [limit, calls, opens] of [[1, 2, 1], [2, 3, 2], [undefined, 5, 3]] as const) {
+    const d = await crewDesk(t);
+    const { id } = await d.crew(0);
+    const guard = projectLimits(d.s);
+    await guard.setLimits('p', limit === undefined ? {} : { maxConcurrent: limit });
+    Object.assign(d.s.projects, { whyRefused(project: string, kind: WorkerKind) {
+      const refusal = guard.admit(project, kind);
+      return refusal && reasonKey(refusal);
+    } });
+    // Memory answers at once: a refused call has not left yet when the first one is asked about again.
+    Object.assign(d.s.sessions, { room: async () => {} });
+    for (let n = 0; n < calls; n += 1) d.asks(id, `h${n}`, d.piece(n));
+    await until(() => d.opened.length + d.replies().length === calls);
+    assert.equal(d.opened.length, opens, `${calls} calls, limit ${limit}`);
+  }
 });
 
 test('a call without a brief, or outside a project, starts nobody', async (t) => {
