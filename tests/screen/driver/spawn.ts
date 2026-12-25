@@ -37,7 +37,7 @@ export async function stop({ child }: Spawned): Promise<void> {
   await exited;
 }
 
-const freePort = () => new Promise<number>((resolve, reject) => {
+export const freePort = () => new Promise<number>((resolve, reject) => {
   const server = createServer().on('error', reject).listen(0, '127.0.0.1', () => {
     const { port } = server.address() as { port: number };
     server.close(() => resolve(port));
