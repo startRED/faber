@@ -1,7 +1,7 @@
 name: release trial
 
-# TEMPORARY, only on check/ts-release-8: the update repeated as in run 51759452117, with a recorder that sends out what the
-# machine does every half minute, because 2 of 8 machines went silent there without a log.
+# TEMPORARY, only on check/ts-release-9: the update repeated as in run 51759452117, with a recorder that sends out what the
+# machine does every few seconds, because 2 of 8 machines went silent there without a log.
 on:
   push:
     branches: ['check/ts-release-*']

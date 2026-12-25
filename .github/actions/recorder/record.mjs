@@ -1,39 +1,57 @@
-import { spawn, execFile } from 'node:child_process';
-import { appendFileSync, copyFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { freemem, uptime } from 'node:os';
 import path from 'node:path';
-import { processes } from '../../../src/native/index.ts';
-const { RUNNER_TEMP, GITHUB_WORKSPACE, MACHINE } = process.env;
+const kept = process.argv[2];
+if (kept) Object.assign(process.env, JSON.parse(readFileSync(kept, 'utf8')));
+const { RUNNER_TEMP, GITHUB_WORKSPACE, MACHINE, APPDATA } = process.env;
 const folder = path.join(RUNNER_TEMP, 'record');
 mkdirSync(folder, { recursive: true });
 const file = path.join(folder, 'record.log');
 const note = (text) => appendFileSync(file, `${new Date().toISOString()} ${text}\n`);
 const action = path.resolve(GITHUB_WORKSPACE, '../../_actions/actions/upload-artifact');
 const upload = path.join(action, readdirSync(action).find((name) => !name.endsWith('.completed')), 'dist/upload/index.js');
+let sent = 0;
+const read = (name) => { try { return readFileSync(name, 'utf8'); } catch { return ''; } };
+const send = (what) => new Promise((done) => {
+  sent += 1;
+  const out = path.join(folder, `${what}.log`);
+  // The end of each: what came last is what counts.
+  writeFileSync(out, `${read(file).slice(-60_000)}\n=== tries\n${read(path.join(RUNNER_TEMP, 'tries.log')).slice(-3000)}\n=== update.log\n${read(path.join(APPDATA, 'Faber/update.log'))}\n=== startup.log\n${read(path.join(APPDATA, 'Faber/startup.log'))}`);
+  execFile(process.execPath, [upload], { windowsHide: true, timeout: 40_000, env: { ...process.env, INPUT_NAME: `m${MACHINE}-${what}-${String(sent).padStart(3, '0')}`, INPUT_PATH: out, 'INPUT_IF-NO-FILES-FOUND': 'warn', INPUT_OVERWRITE: 'false', 'INPUT_COMPRESSION-LEVEL': '6', 'INPUT_RETENTION-DAYS': '1', 'INPUT_INCLUDE-HIDDEN-FILES': 'false', INPUT_ARCHIVE: 'true' } },
+    (error, stdout) => { note(`sent ${sent}: ${error ? `FAILED ${error.message.slice(0, 200)} ${stdout.slice(-300)}` : 'ok'}`); done(!error); });
+});
+if (kept) {
+  note(`THE MACHINE WAS STARTED AGAIN; up ${Math.round(uptime())} s`);
+  const ps = (source) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', source], { encoding: 'utf8', timeout: 60_000 }).stdout;
+  note(ps("Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddMinutes(-15)} | Select-Object -First 80 | ForEach-Object { \"$($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName) $($_.Id): $($_.Message)\" }"));
+  note(ps("Get-ChildItem C:\\Windows\\Minidump, C:\\Windows\\MEMORY.DMP -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.FullName) $($_.Length) $($_.LastWriteTime)\" }"));
+  for (let i = 0; i < 20 && !(await send('again')); i += 1) await new Promise((done) => setTimeout(done, 5000));
+  process.exit();
+}
+const { processes } = await import('../../../src/native/index.ts');
 let before = new Map();
-let [sent, last] = [0, Date.now()];
-const OURS = /^(faber|msedgewebview2|node|powershell|cmd|conhost|reg|taskkill|ipconfig|bash|sleep|rm|seq|Faber_.*|two|WmiPrvSE|git|tasklist|.*installer.*)(\.exe)?$/i;
-note(`recording; upload by ${upload} ${existsSync(upload)}`);
+let last = Date.now();
+let sending = false;
 for (let i = 0; ; i += 1) {
   const began = performance.now();
   try {
     const now = new Map((await processes()).map((p) => [`${p.pid} ${p.name}`, p]));
-    const gone = [...before.keys()].filter((key) => !now.has(key) && !OURS.test(key.slice(key.indexOf(' ') + 1)));
-    const come = i === 0 ? [] : [...now.keys()].filter((key) => !before.has(key) && !OURS.test(key.slice(key.indexOf(' ') + 1)));
-    const count = (name) => [...now.keys()].filter((key) => key.toLowerCase().endsWith(` ${name}`)).length;
-    const highest = Math.max(...[...now.values()].map((p) => p.pid));
-    if (gone.length || come.length) note(`gone: ${gone.join(', ')} | come: ${come.join(', ')}`);
-    if (i % 5 === 0) note(`free=${Math.round(freemem() / 1e6)}MB all=${now.size} faber=${count('faber.exe')} webview=${count('msedgewebview2.exe')} node=${count('node.exe')} highestPid=${highest} up=${Math.round(uptime())} runner=${[...now.keys()].filter((key) => /Runner|compute|provjob/i.test(key)).join(',')}`);
-    if (i === 0) note([...now.keys()].join(', '));
+    // The callers' own two programs a call would fill the record.
+    const told = (key, map) => !/ (node|tee|sleep|conhost)(\.exe)?$/i.test(key) && !(/faber\.exe$/i.test(key) && map.get(key).privateBytes < 60e6);
+    const gone = [...before.keys()].filter((key) => !now.has(key) && told(key, before));
+    const come = [...now.keys()].filter((key) => !before.has(key) && !/ (node|tee|sleep|conhost|faber)(\.exe)?$/i.test(key));
+    if (i > 0 && (gone.length || come.length)) note(`gone: ${gone.join(', ')} | come: ${come.join(', ')}`);
+    if (i % 5 === 0) {
+      const mine = [...now.values()].filter((p) => /^faber\.exe$/i.test(p.name));
+      note(`free=${Math.round(freemem() / 1e6)}MB all=${now.size} faber=${mine.length} of ${Math.round(mine.reduce((sum, p) => sum + p.privateBytes, 0) / 1e6)}MB up=${Math.round(uptime())} took=${Math.round(performance.now() - began)}ms`);
+    }
     before = now;
   } catch (error) { note(`look failed: ${error}`); }
-  if (Date.now() - last > 30_000) {
+  if (!sending && Date.now() - last > 3000) {
     last = Date.now();
-    sent += 1;
-    const out = path.join(folder, 'sent.log');
-    try { copyFileSync(file, out); if (existsSync(path.join(RUNNER_TEMP, 'tries.log'))) copyFileSync(path.join(RUNNER_TEMP, 'tries.log'), path.join(folder, 'tries.log')); } catch {}
-    execFile(process.execPath, [upload], { windowsHide: true, timeout: 60_000, env: { ...process.env, INPUT_NAME: `record-${MACHINE}`, INPUT_PATH: `${out}\n${path.join(folder, 'tries.log')}`, 'INPUT_IF-NO-FILES-FOUND': 'warn', INPUT_OVERWRITE: 'true', 'INPUT_COMPRESSION-LEVEL': '6', 'INPUT_RETENTION-DAYS': '3', 'INPUT_INCLUDE-HIDDEN-FILES': 'false', INPUT_ARCHIVE: 'true' } },
-      (error, stdout) => note(`sent ${sent}: ${error ? `failed ${error.message.slice(0, 200)} ${stdout.slice(-300)}` : 'ok'}`));
+    sending = true;
+    void send('live').finally(() => { sending = false; });
   }
-  await new Promise((done) => setTimeout(done, Math.max(50, 1000 - (performance.now() - began))));
+  await new Promise((done) => setTimeout(done, Math.max(20, 250 - (performance.now() - began))));
 }
