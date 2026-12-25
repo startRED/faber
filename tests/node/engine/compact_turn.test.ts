@@ -27,7 +27,7 @@ const world = async (vendor: Vendor = 'claude') => {
     },
   };
   const delivery = async () => ({ servers: [], own: { servers: [] }, disabledServers: [], guide: { kind: 'off' }, projectSkills: { uncovered: false }, release: () => {} });
-  const d = await openDesk({ folder, vendor, replaced: { sessions: (s) => sessions(Object.assign(s, { drivers: { [vendor]: driver, claude: driver } as unknown as Services['drivers'] })), tools: () => ({ port: { busy: () => false, tuning: async () => ({}), delivery, servers: () => {} } as never }) } });
+  const d = await openDesk({ folder, vendor, replaced: { sessions: (s) => sessions(Object.assign(s, { drivers: { [vendor]: driver, claude: driver } as unknown as Services['drivers'] })), tools: () => ({ port: { busy: () => false, tuning: async () => ({}), standing: async () => ({ all: '' }), delivery, servers: () => {} } as never }) } });
   const { id } = d.s.conversations.create({ area: 'project', projectId: 'p', choice: { vendor, model: 'claude-sonnet-5-6' } });
   const say = async (event: EngineEvent): Promise<void> => {
     sink(event);

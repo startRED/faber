@@ -145,6 +145,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       dataDir,
       codex: codexParts(() => tuningOf(store.settings.now()).apps ?? false),
       originalSkills: ORIGINAL_SKILLS,
+      localEnvironment: (run) => engine.services.local.environment(run),
     }), secret),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };

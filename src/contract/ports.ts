@@ -473,6 +473,11 @@ export interface Local {
   whyMissing(model: string | undefined): string | null;
   /** Its own session waits here until the model has loaded. */
   untilLoaded(session: Session): Session;
+  /**
+   * What sends an agent to the server of that run: its address and key, and nothing of the person's sign-in. Refused when that
+   * server is not the one that runs now: without it the agent would talk to the maker.
+   */
+  environment(run: LocalRun): Readonly<Record<string, string | null>>;
   stop(): Promise<void>;
 }
 export interface Switches {
