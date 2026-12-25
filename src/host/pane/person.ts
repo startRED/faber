@@ -214,12 +214,21 @@ export async function freshFor(pane: Pane, conversation: string): Promise<void> 
   close(pane);
 }
 
+/** With extension developer mode on, the agent of `conversation` works alone in the pane behind, on a profile of its own that
+ * the first pane does not close: what it signed in to goes with it. */
+async function closeAlone({ behind }: Pane, conversation: string): Promise<void> {
+  if (!behind?.open || !behind.alone || behind.bound?.conversation !== conversation) return;
+  await clearData(behind);
+  close(behind);
+}
+
 /** Forgets the sign-ins brought over in `conversation`. Its page on view is signed out of everything, not only of the cookies
  * that came over: sites renew their sessions with new cookies and keep more in their storage. Both views close and the page
  * opens again on a profile of its own, since what an old page still sends could sign the old one in again. */
 export const forgetCookies = (pane: Pane, conversation: string): Promise<void> =>
   pane.opening.run(async () => {
     dropHeld(pane, conversation);
+    await closeAlone(pane, conversation);
     if (!pane.open || pane.owner !== conversation) return;
     const { url, tab, shown, placed } = pane;
     const box = pane.boxes.visible();
@@ -240,6 +249,7 @@ export const clearConversation = (pane: Pane, conversation: string): Promise<voi
   // Held until the pane closed, so no page of the conversation loads while its data goes.
   pane.opening.run(async () => {
     dropHeld(pane, conversation);
+    await closeAlone(pane, conversation);
     if (pane.open && pane.owner === conversation) {
       await clearData(pane);
       close(pane);

@@ -19,7 +19,7 @@ import { openMessages, PROMPT } from './messages.ts';
 import {
   asksPerson, certificateQuestion, isDark, permissionQuestion, pickedCertificate, privateQuestion, type Box, signInQuestion, siteName, wordsIn,
 } from './question-rules.ts';
-import { createQuestions } from './questions.ts';
+import { createPatience, createQuestions } from './questions.ts';
 import { BINDING, keyIn, LISTENER, type PageKey, WORLD } from './shortcuts.ts';
 import { mayPass } from './trust.ts';
 
@@ -93,16 +93,7 @@ export function createViews(host: ViewsHost): Views {
     if (page && !page.isDestroyed() && host.window()?.isFocused()) page.focus();
   };
   const questions = createQuestions(draw, pageAgain);
-  /** How often in a row the person closed a question of the page that is up, without answering it. */
-  let asked = { closed: 0 };
-  /** Asks for something a page may go on asking for: closed three times in a row, it is no until the page goes elsewhere. */
-  const askPatiently = async (question: Question) => {
-    const mine = asked;
-    if (mine.closed >= 3) return null;
-    const said = await questions.ask(question);
-    mine.closed = said?.id ? 0 : mine.closed + 1;
-    return said;
-  };
+  const patience = createPatience(questions);
   const words = () => wordsIn(host.language());
 
   const entryOf = (contents: WebContents) => [...views.values()].find((entry) => entry.contents === contents);
@@ -118,7 +109,7 @@ export function createViews(host: ViewsHost): Views {
       if (!asksPerson(permission)) return false;
       const known = entry.held.trust.answer(address, permission);
       if (known !== undefined) return known;
-      const said = await askPatiently(permissionQuestion(words(), siteName(address, words()), permission));
+      const said = await patience.ask(permissionQuestion(words(), siteName(address, words()), permission));
       // Closing the question is a no for now, not for good.
       if (said?.id) entry.held.trust.decide(address, permission, said.id === 'allow');
       return said?.id === 'allow';
@@ -286,7 +277,7 @@ export function createViews(host: ViewsHost): Views {
       entry.stirs += 1;
       if (name === 'main') {
         questions.drop();
-        asked = { closed: 0 };
+        patience.again();
       }
       entry.find?.close();
       if (!allowedUrl(url)) return;
@@ -437,9 +428,10 @@ export function createViews(host: ViewsHost): Views {
     },
     async certificate(from, address, list) {
       const entry = entryOf(from);
-      if (entry?.name !== 'main' || !profiles.mayIdentify(entry.held)) return null;
+      // Said for every view, also one that asks nobody: Chromium keeps its no as well, and the next conversation must be asked.
+      if (!entry || !profiles.mayIdentify(entry.held) || entry.name !== 'main') return null;
       const question = certificateQuestion(words(), host.language(), siteName(address, words()), list);
-      return pickedCertificate(await askPatiently(question), list);
+      return pickedCertificate(await patience.ask(question), list);
     },
     async signIn(from, { url, isRequestForNavigation }, { isProxy, host: name, port }) {
       const entry = entryOf(from);
@@ -449,7 +441,7 @@ export function createViews(host: ViewsHost): Views {
       // A picture or a script of another site never makes the page ask for a password.
       if (!isProxy && !isRequestForNavigation && site !== siteName(from.getURL(), words())) return null;
       const open = protocol === 'http:' && localAppUrl(url) === null;
-      const said = await askPatiently(signInQuestion(words(), { site, proxy: isProxy, open }));
+      const said = await patience.ask(signInQuestion(words(), { site, proxy: isProxy, open }));
       return said?.id === 'send' ? { user: said.values[0] ?? '', password: said.values[1] ?? '' } : null;
     },
     async passes(from, address, error, certificate, mainFrame) {
