@@ -55,11 +55,12 @@ const GAUGE = /("plan":(?:null|\{[^{}]*\}),"context":)(null|\{"used":\d+,"window
 /**
  * The point of a line handed to a turn under way (nobody can say who writes then): Rust copies the conversation before it opens
  * the history, here it is copied after, with the files. A reply that says in between how full the AI is leaves that in the point
- * here and nothing in Rust's. Only that way round.
+ * here and nothing in Rust's. The same for a message right after a Stop: here its turn waits for the stopped AI to end, and so
+ * knows both how full it was and who wrote. Only that way round.
  */
 function gaugeAsRust(a, b) {
-  const steered = [a, b].every((text) => text.startsWith('{"info":') && text.endsWith(',"unknown_author":true}'));
-  return steered && GAUGE.exec(a)?.[2] === 'null' ? b.replace(GAUGE, '$1null') : b;
+  const unsure = [a, b].every((text) => text.startsWith('{"info":')) && a.endsWith(',"unknown_author":true}');
+  return unsure && GAUGE.exec(a)?.[2] === 'null' ? b.replace(GAUGE, '$1null') : b;
 }
 const WRITERS = /"writers":\[([^\]]*)\](?=[^{}]*\}$)/;
 function openText(a, b) {

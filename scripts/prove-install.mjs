@@ -987,6 +987,8 @@ async function prove() {
     assert.equal(install(path.join(made, asset(GOOD)), `/S /UPDATE /D=${place}`).code, 0);
     said('the person pressed "Update ready, restart" with an answer coming: the new version came back with the same conversation open, and the answer went on');
 
+    // The version that goes on by itself is not tried twice in a day; the step before took it already.
+    rmSync(path.join(data, 'update-tried'), { force: true });
     // An AI's tool server: it starts while Faber is open, and stays when Faber closes.
     keep({ now: 'an update with a tool server open' });
     offer = { version: GOOD, file: path.join(made, asset(GOOD)) };

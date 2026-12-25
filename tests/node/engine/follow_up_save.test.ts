@@ -136,7 +136,7 @@ for (const end of ['timeout', 'Stop', 'shutdown']) {
   });
 }
 
-for (const end of ['Stop', 'failure', 'removal', 'shutdown', 'success']) {
+for (const end of ['Stop', 'failure', 'removal', 'removal after a failure', 'shutdown', 'success']) {
   test(`the closing saves of replies a message followed: ${end}`, async () => {
     const d = await openDesk({ folder: temporaryFolder('steered-close'), replaced: { plans } });
     const { id } = await d.working('project');
@@ -159,19 +159,21 @@ for (const end of ['Stop', 'failure', 'removal', 'shutdown', 'success']) {
     assert.deepEqual(statuses(), ['done', 'done', 'streaming']);
     if (end === 'Stop') await d.call('interrupt', { id });
     else if (end === 'failure') d.says(id, { type: 'error', fatal: true, message: 'failed' });
-    else if (end === 'removal') await d.s.conversations.remove(id);
-    else if (end === 'shutdown') await d.engine.stop();
+    else if (end.startsWith('removal')) {
+      if (end !== 'removal') d.says(id, { type: 'error', fatal: true, message: 'failed' });
+      await d.s.conversations.remove(id);
+    } else if (end === 'shutdown') await d.engine.stop();
     else {
       d.done(id);
       assert.ok(d.s.turns.current(id));
     }
-    const over = end === 'removal' || end === 'shutdown';
+    const over = end.startsWith('removal') || end === 'shutdown';
     assert.deepEqual(signals.map((signal) => signal.aborted), [over, over]);
     held.resolve();
     await settled();
     d.clock.tick(30_000);
     if (end === 'success') assert.equal(d.s.turns.current(id), undefined);
-    if (end !== 'removal') assert.deepEqual(statuses()?.slice(0, 2), ['done', 'done']);
+    if (!end.startsWith('removal')) assert.deepEqual(statuses()?.slice(0, 2), ['done', 'done']);
   });
 }
 

@@ -159,7 +159,8 @@ async function playMedia(page: Page): Promise<void> {
       const r = img.getBoundingClientRect();
       return img.complete && img.naturalWidth > 0 && r.width > 0 && r.height > 0 && r.bottom > thread.top && r.top < thread.bottom;
     })) return false;
-    window.__s5Media = images;
+    // A look that was already under way ends after the players are added too.
+    window.__s5Media ??= images;
     return true;
   })()`);
   for (const tag of ['video', 'audio']) {

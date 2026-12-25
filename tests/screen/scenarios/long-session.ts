@@ -59,9 +59,10 @@ export const scenarios: Scenario[] = [
       const cpu = (await ctx.cpuMs(app)) - cpuBefore;
       const walk = Date.now() - started;
       await open(app, 'A small conversation', 99);
-      // The screen frees the big thread when it collects; give it a few seconds before the last reading counts.
+      // The screen frees the big thread when it collects. The engine gives back what it read once V8 finds it idle, about 35 s later:
+      // what is still there after that really stayed.
       let after = Number.MAX_VALUE;
-      for (const deadline = Date.now() + 10_000; Date.now() < deadline; await pause(0.5)) {
+      for (const deadline = Date.now() + 45_000; Date.now() < deadline; await pause(0.5)) {
         await page.cdp.call('HeapProfiler.collectGarbage');
         after = Math.min(after, await ctx.memoryMb(app));
         // Read on until there is room to spare: a reading just under the limit would say nothing of how far it goes down.
