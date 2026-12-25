@@ -377,9 +377,10 @@ export interface Removal extends Closable {
   /**
    * Removes all that will go, past what will not, for `limitMs` at most, on a thread of its own. Rejects with the first refusal (`TimedOut` when there
    * was none), `NotFound` when nothing is there and `NotADirectory` for a file in the folder's place. On other systems it stops
-   * at the first refusal, and finds the folder by its path.
+   * at the first refusal, and finds the folder by its path. `quiet`: that thread is behind everything else for the processor and
+   * the disk, so on a busy computer it may go far past `limitMs`.
    */
-  attempt(limitMs: number): Promise<void>;
+  attempt(limitMs: number, options?: { quiet?: boolean }): Promise<void>;
 }
 
 export interface FileApi {
@@ -401,8 +402,6 @@ export interface FileApi {
    * will not go. It works on a thread of its own, so it keeps no other call waiting. `InvalidInput` for a path Windows would read as another one (relative, `..`, a final dot or space) or a drive.
    */
   removeTree(path: string, options?: { keepRoot?: boolean }): Promise<void>;
-  /** The same on the calling thread: for a worker in background mode, never the main thread. */
-  removeTreeNow(path: string, options?: { keepRoot?: boolean }): void;
   /** `removeTree` in more than one try. `path` as for `removeTree`; the folder itself need not be there, the one above it must. */
   openRemoval(path: string): Promise<Removal>;
   /**

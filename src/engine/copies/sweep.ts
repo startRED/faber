@@ -45,9 +45,8 @@ export function buildWaits(stopped: readonly { readonly root: string; readonly r
   });
 }
 
-/** A copy can be gigabytes of packages: they go with rests, which leave the disk to others half of the time. Not on a thread of
- * `lib/background.ts`: a removal there goes in one piece, and Faber could not close before its end. */
-export const withRests: Erase = (path) => removeFolder(path, 0, 250);
+/** A copy can be gigabytes of packages: they go behind everything else for the processor and the disk. */
+export const quietly: Erase = (path) => removeFolder(path, 0, true);
 
 export interface Sweeping {
   readonly erase: Erase;
