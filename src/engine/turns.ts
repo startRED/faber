@@ -46,6 +46,7 @@ import type { ApprovalsPlus } from './approvals.ts';
 import type { GoalsPlus } from './goals.ts';
 import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
+import type { WithRulesFile } from './projects/card.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import type { WaitsPlus } from './waits.ts';
 import { retainedFailureTail } from './siblings/masking.ts';
@@ -359,6 +360,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // A session that opened for it all the same rests from now on.
     if (!started || !wanted()) return s.news.say('work', { conversation });
     const { live, fresh, reset } = started;
+    // A session that goes on has Faber's rules file made again too. It is whole before the AI has the words: written later, it
+    // would come back after an undo of this turn.
+    if (area === 'project') await (s.projects as Partial<WithRulesFile>).rulesFile?.(conversation);
+    if (!wanted()) return s.news.say('work', { conversation });
     // A turn the CLI began by itself and Faber interrupted ends first: its end is not this reply's.
     while (cuts.has(conversation)) {
       await cuts.get(conversation)?.over;

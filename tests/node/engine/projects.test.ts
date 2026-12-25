@@ -114,8 +114,8 @@ test('a session starts with the facts of the project and what the person kept, a
   assert.deepEqual(card.stacks, ['threejs']);
   assert.match(readFileSync(join(path, '.faber/rules.md'), 'utf8'), /A bakery/);
   rmSync(join(path, '.faber/rules.md'));
-  b.s.news.say('turnStarted', { conversation: inProject(b, id), reply: 'r', sid: 1, vendor: 'claude' });
-  await until(() => existsSync(join(path, '.faber/rules.md')));
+  await (b.projects as ProjectsPlus).rulesFile(inProject(b, id));
+  assert.ok(existsSync(join(path, '.faber/rules.md')), 'also for a session that goes on');
   assert.deepEqual(await b.projects.startCard(b.s.conversations.create({ area: 'chat' }).id), { stacks: [] });
 });
 

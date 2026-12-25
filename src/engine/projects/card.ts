@@ -20,7 +20,12 @@ export interface WithFreshRules {
   /** `changed`: the person may have just changed them, so what was read before is no answer when they cannot be read. */
   neverTouch(project: string, folder: string, changed?: true): Promise<readonly string[]>;
 }
-export interface Cards extends WithFreshRules {
+// contract-request: `turns` asks this in `Projects`.
+export interface WithRulesFile {
+  /** `.faber/rules.md` made again for a turn that is about to begin. Never throws: the rules are an addition, never a condition. */
+  rulesFile(conversation: string): Promise<void>;
+}
+export interface Cards extends WithFreshRules, WithRulesFile {
   card(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
   /** The rules files being written now are whole. */
   settled(): Promise<unknown>;
@@ -37,13 +42,6 @@ export function cards(s: Services): Cards {
    * an addition, never a condition. */
   const refresh = (project: Project): Promise<Facts | undefined> => store.refreshRules(project.id, project.path).catch(() => undefined);
   const writing = new Set<Promise<unknown>>();
-  // A session that goes on starts nothing, and its rules file is still made again at each turn.
-  s.news.on('turnStarted', ({ conversation }) => {
-    const project = projectOf(conversation);
-    if (!project) return;
-    const work = refresh(project).finally(() => writing.delete(work));
-    writing.add(work);
-  });
 
   /** The last rules read of each project, by folder: a separate copy may still have the notes from before a rule. */
   const seen = new Map<string, Map<string, readonly string[]>>();
@@ -69,6 +67,13 @@ export function cards(s: Services): Cards {
   };
   return {
     settled: () => Promise.all(writing),
+    async rulesFile(conversation) {
+      const project = projectOf(conversation);
+      if (!project) return;
+      const work = refresh(project).finally(() => writing.delete(work));
+      writing.add(work);
+      await work;
+    },
     async card(conversation) {
       const project = projectOf(conversation);
       if (!project) return { stacks: [] };
