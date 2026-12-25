@@ -155,11 +155,12 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
 
   return {
     place, about, locate, located, running, checking, revision, observe, bump, deleted,
-    /** Whether every session here answered. One that is closing cannot: what it may still write is `running`'s to say. Those of
-     * `ending`, whose next turn is about to begin, are given the same time to end. */
-    async recheck(folder: string, ending?: string): Promise<boolean> {
-      const pending = [...sessions.values()].filter((session) => session.recheck && !session.closing && inside(session.conversation, folder) !== false);
-      const closing = ending === undefined ? [] : ownSessions(ending).flatMap((session) => session.closing?.promise ?? []);
+    /** Whether every session here answered. One that is closing cannot: what it may still write is `running`'s to say.
+     * `toBegin`: a turn is about to, and would have no certain author beside it, so it is given the same time to end. */
+    async recheck(folder: string, toBegin = false): Promise<boolean> {
+      const here = [...sessions.values()].filter((session) => inside(session.conversation, folder) !== false);
+      const pending = here.filter((session) => session.recheck && !session.closing);
+      const closing = toBegin ? here.flatMap((session) => session.closing?.promise ?? []) : [];
       if (!pending.length && !closing.length) return true;
       const late = Promise.withResolvers<false>();
       // Longer than the look at each process takes at most, so that its own answer is heard.

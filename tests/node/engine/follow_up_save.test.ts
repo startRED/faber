@@ -136,7 +136,7 @@ for (const end of ['timeout', 'Stop', 'shutdown']) {
   });
 }
 
-for (const end of ['Stop', 'failure', 'removal', 'removal after a Stop', 'shutdown', 'success']) {
+for (const end of ['Stop', 'failure', 'removal', 'removal after a failure', 'shutdown', 'success']) {
   test(`the closing saves of replies a message followed: ${end}`, async () => {
     const d = await openDesk({ folder: temporaryFolder('steered-close'), replaced: { plans } });
     const { id } = await d.working('project');
@@ -160,7 +160,7 @@ for (const end of ['Stop', 'failure', 'removal', 'removal after a Stop', 'shutdo
     if (end === 'Stop') await d.call('interrupt', { id });
     else if (end === 'failure') d.says(id, { type: 'error', fatal: true, message: 'failed' });
     else if (end.startsWith('removal')) {
-      if (end !== 'removal') await d.call('interrupt', { id });
+      if (end !== 'removal') d.says(id, { type: 'error', fatal: true, message: 'failed' });
       await d.s.conversations.remove(id);
     } else if (end === 'shutdown') await d.engine.stop();
     else {
