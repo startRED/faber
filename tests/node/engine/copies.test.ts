@@ -179,6 +179,19 @@ test('a branched conversation gets a copy from its source’s branch, and a refu
   assert.ok(existsSync(copy?.path ?? ''));
 });
 
+test('a branch being made is no reason to delete its source without asking, until its conversation is there', async () => {
+  const s = setup();
+  await idle(s, 'source');
+  s.git.related = true;
+  await s.port.branched('source', { id: 'next', title: 'Next' }, async (given) => {
+    await assert.rejects(s.port.release('source', false), failsWith('error.copy.unsaved'), 'it may still be refused, and go');
+    conversation(s, 'next', given ? { copy: given } : {});
+  });
+  const release = await s.port.release('source', false);
+  assert.equal(release.stands(), true, 'now it holds the work');
+  await assert.rejects(s.port.release('next', false), failsWith('error.copy.unsaved'), 'and the source, going, does not');
+});
+
 test('the copy a guarded session may change is the conversation’s own, and only in a guarded mode', { skip: !WINDOWS }, async () => {
   const s = setup();
   const copy = await s.sent('one');
@@ -288,6 +301,25 @@ test('a copy a program still holds is tried again a few times', { skip: !WINDOWS
   assert.ok(!existsSync(copy.path));
 });
 
+test('a copy whose files a rewind point is reading goes when that ends, and a sweep knows it was agreed', async () => {
+  const s = setup();
+  const copy = await idle(s, 'one');
+  s.sealing.add(copy.path);
+  const release = await s.port.release('one', true);
+  release.stands();
+  s.records.delete('one');
+  release.drop();
+  for (let tries = 0; tries < 12; tries++) {
+    await new Promise((done) => setTimeout(done, 10));
+    s.clock.tick(500);
+  }
+  await s.swept();
+  assert.ok(existsSync(copy.path));
+  s.sealing.clear();
+  await s.swept();
+  assert.ok(!existsSync(copy.path), 'its commits were on no other branch, and the person had said yes');
+});
+
 // ---- The sweep ----
 
 test('merged idle copies retire while another conversation works, and come back with the next message', async () => {
@@ -317,11 +349,12 @@ test('a copy with unmerged work stays, and so does everything in it', async () =
 });
 
 test('merged copies stay while something outside the turn uses them', async () => {
-  for (const use of ['live', 'rewinding', 'queued', 'inUse'] as const) {
+  for (const use of ['live', 'rewinding', 'sealing', 'queued', 'inUse'] as const) {
     const s = setup({ inUse: (id, folder) => use === 'inUse' && id === 'one' && folder.endsWith('one') });
     const copy = await idle(s, 'one');
     s.git.merged = true;
     if (use === 'live' || use === 'rewinding') s[use].add('one');
+    if (use === 'sealing') s.sealing.add(copy.path);
     if (use === 'queued') s.records.get('one')!.queued = [{ id: 'q', text: 'x' }] as never;
     await s.swept();
     assert.ok(existsSync(copy.path), use);
@@ -393,6 +426,13 @@ test('the copy of a deleted conversation goes, but never one whose conversation 
   rest(sleeping);
   s.records.clear();
   s.asleep.set('asleep', sleeping);
+  // Its file may have been lost, not deleted: with work found nowhere else it stays.
+  await s.swept();
+  assert.ok(existsSync(join(home(s.data), 'orphan')), 'commits on its own branch alone');
+  Object.assign(s.git, { held: true, dirty: true });
+  await s.swept();
+  assert.ok(existsSync(join(home(s.data), 'orphan')), 'a file not saved');
+  s.git.dirty = false;
   await s.swept();
   assert.deepEqual(ids.filter((id) => existsSync(join(home(s.data), id))), ['asleep', 'unreadable', 'anybodys']);
 });
@@ -447,8 +487,17 @@ test('a copy whose build folders are still being copied in is left alone', async
   assert.ok(existsSync(copy.path));
 });
 
+test('while nobody can tell whether a program runs in a copy, it keeps its build folders', async () => {
+  const s = setup();
+  const { path } = await idle(s, 'old', { updatedAt: 1 });
+  mkdirSync(join(path, 'node_modules'));
+  s.git.ignored = true;
+  await s.swept();
+  assert.ok(existsSync(join(path, 'node_modules')));
+});
+
 test('the build folders of old stopped copies go, those of a recent one or one back at work stay', async () => {
-  const s = setup({ room: async () => 2 ** 50 });
+  const s = setup({ room: async () => 2 ** 50, inUse: () => false });
   const [recent, old, back] = [await idle(s, 'recent'), await idle(s, 'old', { updatedAt: 1 }), await idle(s, 'back', { updatedAt: 2 })];
   for (const { path } of [recent, old, back]) {
     mkdirSync(join(path, 'target'));

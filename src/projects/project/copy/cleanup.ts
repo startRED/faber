@@ -97,6 +97,15 @@ function moveAway(candidate: string, trash: string, aside: string, root: string)
   }
 }
 
+/** Whether the folder, or one right inside it, is a repository or a work tree of its own: a `dist` that is the checkout of the
+ * published pages, a package cloned to be worked on. No build makes that again. */
+async function holdsRepository(folder: string): Promise<boolean> {
+  const inside = await readdir(folder, { withFileTypes: true }).catch(() => null);
+  if (!inside || inside.some(({ name }) => equalsIgnoringAsciiCase(name, '.git'))) return true;
+  const found = await Promise.all(inside.map((entry) => entry.isDirectory() && lstat(join(join(folder, entry.name), '.git')).then(() => true, () => false)));
+  return found.includes(true);
+}
+
 export interface Cleaning {
   readonly data: string;
   readonly id: string;
@@ -129,7 +138,10 @@ export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUIL
       if (!(await lstat(candidate).catch(() => null))) continue;
       const holds = tracked.some((file) => equalsIgnoringAsciiCase(file, inside) || equalsIgnoringAsciiCase(file.slice(0, inside.length + 1), `${inside}/`));
       if (holds || safeKind(candidate, root) !== 'folder') continue;
-      if ((await ask(git, path, ['check-ignore', '--quiet', '--', `${inside}/`])) === null) continue;
+      // `check-ignore` refuses the literal paths every call of Faber asks for. Without them only a colon at the start means
+      // something to it, so the path starts with a dot.
+      if ((await ask(git, path, ['--no-literal-pathspecs', 'check-ignore', '--quiet', '--', `./${inside}/`])) === null) continue;
+      if (await holdsRepository(candidate)) continue;
       const trash = join(parent(candidate) ?? path, `${CLEANED}${name}`);
       const aside = join(trash, name);
       let moved = false;

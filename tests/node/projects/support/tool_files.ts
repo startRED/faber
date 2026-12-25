@@ -68,6 +68,14 @@ function tarred(name: string, body: string | Uint8Array, kind: string): Buffer {
   header.write(`${header.reduce((a, b) => a + b, 0).toString(8).padStart(6, '0')}\0 `, 148);
   return Buffer.concat([header, bytes, Buffer.alloc((512 - (bytes.length % 512)) % 512)]);
 }
+/** The records of a PAX header, as npm writes them: each says its own length first. */
+export const paxOf = (records: Readonly<Record<string, string | number>>): string =>
+  Object.entries(records).map(([key, value]) => {
+    const rest = Buffer.byteLength(` ${key}=${value}\n`);
+    let length = rest + 1;
+    while (`${length}`.length + rest !== length) length = `${length}`.length + rest;
+    return `${length} ${key}=${value}\n`;
+  }).join('');
 /** A `tar.gz`; the third word of a file is its kind, a plain file when absent. */
 export const tarOf = (files: readonly (readonly [name: string, body: string | Uint8Array, kind?: string])[]): Buffer =>
   gzipSync(Buffer.concat([...files.map(([name, body, kind = '0']) => tarred(name, body, kind)), Buffer.alloc(1024)]));

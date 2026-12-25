@@ -5,6 +5,7 @@ import type { Commands } from '../core/commands.ts';
 import { tuningOf } from '../core/model.ts';
 import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
+import { type Computer, computerUse, type WithComputer } from './computer.ts';
 import { type CatalogKit, mcpServers, NO_CATALOG, type WithStanding } from './mcp_servers.ts';
 import { catalogKit, type ComputerUse } from './kits.ts';
 import { mcpApps } from './mcp_apps.ts';
@@ -19,14 +20,17 @@ import { setup, type SetupParts } from './tools/setup.ts';
 import { type OwnShop, ownShop } from './tools/shop.ts';
 import { openSearch } from '../projects/open_search.ts';
 import { resources } from '../projects/tools/catalog.ts';
+import { COMPUTER } from '../projects/tools/kits.ts';
 import { english } from '../projects/toolbox.ts';
 import { patientReader } from '../projects/tool_inventory.ts';
 
 /** What other lanes bring. Without the shop there is no catalog: its commands and the agent's `Catalog` say they are not there. */
 export interface ToolsParts {
   readonly shop?: (s: Services) => Shop | OwnShop;
-  // contract-request: lane waits gives the computer's control.
+  /** For a test: another control of the computer than the shop's own. */
   readonly computer?: ComputerUse;
+  /** The process that owns Faber's windows. Not known, the computer is operated by nobody. */
+  readonly windowsPid?: number | undefined;
   // contract-request: `src/host/agent_commands.ts` of lane channel.
   /** Faber's own commands as an agent may find and run them. */
   readonly commands?: Commands;
@@ -38,10 +42,14 @@ export interface ToolsParts {
   readonly lessons?: LessonSkills;
 }
 
-export function buildTools(s: Services, { shop: opened, computer, commands, setup: guide, catalog: stocked, lessons }: ToolsParts = {}): Built<'tools'> {
+/** The one that turns can tell of, and not only what a test hands to a start. */
+const isWhole = (computer: ComputerUse | undefined): computer is Computer => computer !== undefined && 'turn' in computer;
+
+export function buildTools(s: Services, { shop: opened, computer: given, windowsPid, commands, setup: guide, catalog: stocked, lessons }: ToolsParts = {}): Built<'tools'> {
   const settings = projectSettings(s);
   const skills = projectSkills(s, lessons);
   const shop = opened?.(s);
+  const computer = given ?? (shop && computerUse(s, { on: () => shop.kits.on(COMPUTER), windowsPid }));
   const catalog = shop ? catalogKit(s, shop.kits, computer && { computer }) : (stocked?.(s) ?? NO_CATALOG);
   const servers = mcpServers(s, { settings, skills, catalog });
   const identityOf = (id: string): string | undefined => {
@@ -76,7 +84,8 @@ export function buildTools(s: Services, { shop: opened, computer, commands, setu
     if (projectId === undefined) return { ...own, projectSettings: loads };
     return { ...own, projectSettings: loads, protected: await s.projects.neverTouch(projectId, folder), publishApproval: s.projects.asksToPublish(projectId) };
   };
-  const port: Tools & WithStanding = {
+  const port: Tools & WithStanding & WithComputer = {
+    ...(isWhole(computer) ? { computer } : {}),
     delivery: servers.delivery,
     standing: servers.standing,
     tuning,
@@ -100,4 +109,6 @@ export function buildTools(s: Services, { shop: opened, computer, commands, setu
   };
 }
 
-export const tools: ModuleFactory<'tools'> = (s) => buildTools(s, { shop: ownShop });
+/** The tools of the running app, with all their parts in one place: the store on this computer, and what the host brings. */
+export const appTools = (parts: Pick<ToolsParts, 'windowsPid' | 'commands' | 'setup'> = {}): ModuleFactory<'tools'> => (s) => buildTools(s, { shop: ownShop, ...parts });
+export const tools = appTools();

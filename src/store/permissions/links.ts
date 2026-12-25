@@ -14,7 +14,7 @@ const MAX_DEPTH = 256;
 const MAX_PLACES = 1_024;
 
 /** A path on a drive of this PC, or a relative one; never a stream. */
-function localPath(value: string): boolean {
+export function localPath(value: string): boolean {
   const first = parts(value)[0];
   if (first?.kind === 'root') return false;
   if (first?.kind !== 'prefix') return !value.includes(':');

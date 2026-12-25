@@ -3917,6 +3917,7 @@ export const fr: Messages = {
   'error.storage.moveSpace': "Le disque du dossier choisi est plein. Les autres outils sont restés à leur place.",
   'error.storage.moveTarget': "Le déplacement n’a pas eu lieu : le dossier choisi a changé ou ne peut plus servir.",
   'error.storage.moveInterrupted': "Le dernier déplacement a été interrompu. Les outils qu’il n’avait pas terminés sont revenus à leur place.",
+  'error.storage.moveUnrecovered': "Faber n’a pas pu finir d’annuler un déplacement interrompu. Rien n’a été supprimé ; les outils mis de côté restent dans le dossier storage-move, et il réessaiera au prochain démarrage.",
   'error.storage.moveNothing': "Il ne reste aucun outil à déplacer.",
   'error.storage.move': "Faber n’a pas pu voir quels outils peuvent être déplacés.",
   'error.storage.moveRemove': "Faber n’a pas pu supprimer toutes les anciennes copies. Réessayez.",

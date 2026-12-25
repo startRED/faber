@@ -215,6 +215,22 @@ test("a wait declared after the person's Stop never returns by itself", async (t
   assert.equal(desk.s.conversations.get(by)?.waitingOn?.problem, 'reason.wait.stopped');
 });
 
+test('an agent archives a finished conversation of its project, and no other', async (t) => {
+  const archived: string[] = [];
+  const desk = await open(t);
+  Object.assign(desk.s.conversations, { archive: async (id: string) => void archived.push(id) });
+  const { id: by } = await desk.working('project');
+  const { id: works } = await desk.working('project');
+  const archive = (id: string, me = by) => words(port(desk).archive(me, id));
+  assert.match(await archive(works), /is working/);
+  assert.match(await archive(resting(desk, { projectId: 'other' })), /no conversation with that id is in this project/);
+  assert.match(await archive(resting(desk, { pinnedAt: 1 })), /the person pinned/);
+  assert.match(await archive(resting(desk, { archivedAt: 1 })), /already archived/);
+  const over = resting(desk);
+  await assert.rejects(port(desk).archive('', over), { key: 'error.session.agentOnly' });
+  assert.deepEqual([await archive(over), archived], ['The conversation was archived.', [over]]);
+});
+
 // ---- Reports ----
 
 test('the lead hears once that its worker ended, its wait is over, and the step waits to be joined', async (t) => {

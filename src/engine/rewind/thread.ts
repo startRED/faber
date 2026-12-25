@@ -3,7 +3,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { History } from '../../projects/rewind.ts';
 import { asFail } from '../../projects/rewind/budget.ts';
 import type { Asked } from '../../projects/rewind/names.ts';
-import { historyCalls, type HistoryCalls } from './calls.ts';
+import { historyCalls, movedWith, type HistoryCalls } from './calls.ts';
 
 export interface Opening {
   readonly data: string;
@@ -21,7 +21,7 @@ export type FromHistory =
 
 if (parentPort) {
   const port = parentPort;
-  const say = (message: FromHistory): void => port.postMessage(message);
+  const say = (message: FromHistory, moved: ArrayBuffer[] = []): void => port.postMessage(message, moved);
   const listings = new Map<number, PromiseWithResolvers<Uint8Array>>();
   let lastListing = 0;
   // Git runs where every other program of the engine does.
@@ -53,7 +53,8 @@ if (parentPort) {
       const { id, name, args } = message;
       try {
         const call = (await ready)[name] as (...args: readonly unknown[]) => unknown;
-        say({ type: 'answer', id, ok: await call(...args) });
+        const ok = await call(...args);
+        say({ type: 'answer', id, ok }, movedWith([ok]));
       } catch (error) {
         const { key, detail } = asFail(error);
         say({ type: 'answer', id, key, ...(detail !== undefined && { detail }) });

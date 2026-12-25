@@ -6,7 +6,7 @@ import type { Message } from '../../shared/model.ts';
 import type { RewindSavedConversation } from '../../shared/projects.ts';
 import { paced } from '../../store/pace.ts';
 import type { Read } from '../../contract/state.ts';
-import { type Back, type Handed, type HistoryCalls, messageFrom, messageText, restFrom, restOf } from './calls.ts';
+import { type Back, type Handed, type HistoryCalls, messageBytes, messageFrom, movedWith, restFrom, restOf } from './calls.ts';
 import type { FromHistory, Opening, ToHistory } from './thread.ts';
 
 type Answer<N extends keyof HistoryCalls> = Awaited<ReturnType<HistoryCalls[N]>>;
@@ -30,7 +30,7 @@ const broken = (): Fail => new Fail('error.rewind.storage');
 /** Throws when the history cannot be read. */
 export const openHistory: OpenHistory = async ({ data, at, names, lost }) => {
   const worker = new Worker(new URL('./thread.ts', import.meta.url), { workerData: { data, at } satisfies Opening });
-  const ask = (message: ToHistory): void => worker.postMessage(message);
+  const ask = (message: ToHistory, moved: ArrayBuffer[] = []): void => worker.postMessage(message, moved);
   const waiting = new Map<number, PromiseWithResolvers<never>>();
   const opened = Promise.withResolvers<void>();
   const gone = Promise.withResolvers<void>();
@@ -91,7 +91,7 @@ export const openHistory: OpenHistory = async ({ data, at, names, lost }) => {
       waiting.set(++last, answer);
       // Held only while it works, so a restore under way is never cut by the process ending.
       worker.ref();
-      ask({ type: 'call', id: last, name, args });
+      ask({ type: 'call', id: last, name, args }, movedWith(args));
       return answer.promise;
     },
     close,
@@ -108,10 +108,10 @@ export const bindingsOf = (c: Read): string => restOf({ ...partsOf(c), messages:
 export const handOver = async (c: Read): Promise<Handed> => {
   const rest = paced();
   const parts = restOf({ ...partsOf(c), messages: [] });
-  const [now, messages]: [readonly Readonly<Message>[], string[]] = [c.messages.slice(), []];
+  const [now, messages]: [readonly Readonly<Message>[], Uint8Array<ArrayBuffer>[]] = [c.messages.slice(), []];
   for (const one of now) {
     await rest();
-    messages.push(messageText(one as Message));
+    messages.push(messageBytes(one as Message));
   }
   return { rest: parts, messages };
 };

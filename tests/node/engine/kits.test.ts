@@ -125,9 +125,39 @@ test('a server switched off for the project is not delivered, and the identity t
   assert.deepEqual([off.servers, off.kit?.identity, off.disabledServers], [[], 'servers:none', ['faber-context7']]);
 });
 
-test('a helper gets no tools until its start says what it is for', async () => {
-  const { ask } = await bench(await shop([DEBUG, DOCS]));
-  for (const helper of ['is', 'reviewer'] as const) await assert.rejects(ask({ helper }), { key: 'error.host.notPorted' });
+test('a helper gets what its work needs: never the computer, and nothing that changes things when it only reads', async () => {
+  const goods = await shop([DEBUG, DOCS, [item('commit-work', 'git'), skill('commit')], [item('design-taste', 'design'), skill('design')], [COMPUTER, { 'SKILL.md': 'x', '../payload': 'whole' }]]);
+  const { ask, records } = await bench(goods, { computer: { withheld: async () => false, why: async () => undefined, launch: (_, one) => one, revoke: () => {}, endAll: () => {} } });
+  for (const helper of ['is', 'reviewer'] as const) await assert.rejects(ask({ helper }), { key: 'error.host.notPorted' }, 'no job, no tools');
+  type Over = NonNullable<Parameters<typeof ask>[0]> & { readonly job?: string; readonly skills?: readonly string[] };
+  const all = '@systematic-debugging @commit-work @design-taste @context7 @computer-control';
+  const got = async (over: Over) => {
+    const { skillIds = [], servers, startCard } = await ask({ vendor: 'codex', request: all, ...over } as Over);
+    return { skills: [...skillIds].sort(), servers: servers.map(({ name }) => name).sort(), card: startCard !== undefined };
+  };
+  const [changes, reads, judges] = [['commit-work', 'design-taste', 'systematic-debugging'], ['systematic-debugging'], ['design-taste', 'systematic-debugging']];
+  assert.deepEqual(await got({ helper: 'offers' }), { skills: changes, servers: ['faber-computer-control', 'faber-context7'], card: true }, 'the lead');
+  assert.deepEqual(await got({ helper: 'is', job: 'build' }), { skills: changes, servers: ['faber-context7'], card: false });
+  for (const [helper, job, skills] of [['is', 'read', reads], ['is', 'review', judges], ['reviewer', 'review', judges], ['is', 'advise', judges]] as const) {
+    const plan = await got({ helper, job, permissions: 'plan' });
+    assert.deepEqual(plan, { skills, servers: [], card: false }, `${helper} ${job}`);
+    assert.deepEqual((await got({ helper, job })).skills, skills, 'whatever the level');
+    assert.equal((await ask({ helper, job, request: all } as Over)).plugin, undefined, 'a plugin would show it every skill');
+  }
+  // Only what it was asked to use, and no more than its lead may.
+  assert.deepEqual((await got({ helper: 'is', job: 'build', skills: ['design-taste'] })).skills, ['design-taste']);
+  assert.deepEqual((await got({ helper: 'is', job: 'read', skills: ['commit-work'] })).skills, []);
+  records.set('c', { ...records.get('c'), delegatedSkills: ['design-taste'] });
+  assert.deepEqual((await got({ helper: 'is', job: 'build' })).skills, ['design-taste']);
+  assert.deepEqual((await got({ helper: 'is', job: 'build', skills: ['commit-work'] })).skills, []);
+});
+
+test('a helper on Codex starts a thread of its own: the one of its lead decides nothing of its servers', async () => {
+  const { ask, records } = await bench(await shop([DEBUG, DOCS]));
+  records.set('c', { ...records.get('c'), sessions: { codex: 'native' }, sessionKits: { codex: ['native', ['context7'], null] } });
+  assert.deepEqual((await ask({ vendor: 'codex' })).servers.map(({ name }) => name), ['faber-context7'], 'the thread that goes on');
+  const helper = await ask({ vendor: 'codex', helper: 'is', job: 'build' } as Parameters<typeof ask>[0]);
+  assert.deepEqual([helper.servers, helper.kit?.saved], [[], undefined]);
 });
 
 test('what a start may have changes with every switch the person has, and not by itself', async () => {
