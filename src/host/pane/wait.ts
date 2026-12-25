@@ -73,7 +73,7 @@ export class Watched<T> {
   }
   set value(next: T) {
     this.now = next;
-    for (const look of [...this.waits]) look();
+    for (const look of this.waits) look();
   }
 
   /** Whether `wanted` held within `ms`: at once when it holds already. */
