@@ -17,7 +17,7 @@ const REFERENCE = process.env.FABER_REFERENCE ?? path.resolve(ROOT, '../ts-refbi
 const BASE = process.env.FABER_COMPARE_DIR ?? path.resolve(ROOT, '../ts-tmp/store');
 const option = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
 
-const { openStore } = await import('../src/store/store.ts');
+const { openArchive } = await import('../src/store/archive.ts');
 const { editable } = await import('../src/store/messages.ts');
 
 // ---- The Rust engine, one command per line ----
@@ -154,7 +154,7 @@ const interchange = async (world) => {
   const byRust = Object.fromEntries(ids.map((id) => [id, raw(data, id)]));
 
   // The store reads the same and, with nothing changed, writes the same bytes.
-  let store = openStore(data);
+  let store = openArchive(data);
   for (const id of ids) {
     const before = bytesOf(data, id);
     const c = await store.get(id);
@@ -165,7 +165,7 @@ const interchange = async (world) => {
   }
 
   // The store edits; every other word stays.
-  store = openStore(data);
+  store = openArchive(data);
   const parts = readdirSync(path.join(data, 'conversations/long.parts'));
   const expected = {};
   for (const id of ids) {
@@ -197,12 +197,12 @@ const interchange = async (world) => {
   for (const id of ids) {
     const again = raw(data, id);
     assert.deepEqual({ ...again, title: '', updatedAt: 0 }, { ...expected[id], title: '', updatedAt: 0 }, `Rust kept all of ${id}`);
-    assert.equal((await openStore(data).get(id)).title, `Again ${id}`);
+    assert.equal((await openArchive(data).get(id)).title, `Again ${id}`);
   }
   // The rows Rust kept of these files, against the ones the store makes of them.
   const rowsOnDisk = () => new Map(JSON.parse(readFileSync(path.join(data, 'conversation-list.json'), 'utf8')).rows.map(({ file, ...row }) => [file, row]));
   const theirs = rowsOnDisk();
-  store = openStore(data);
+  store = openArchive(data);
   await store.list();
   await store.keepList(true);
   const ours = rowsOnDisk();
@@ -235,12 +235,12 @@ const memory = () => {
 const CHILD = {
   async write(data, megabytes) {
     const c = long('big', megabytes << 20);
-    const { line } = await timed(() => openStore(data).saveChecked(c));
+    const { line } = await timed(() => openArchive(data).saveChecked(c));
     console.log(`  first save of ${megabytes} MB, ${c.messages.length} messages: ${line}`);
   },
   async read(data) {
     const empty = memory();
-    const store = openStore(data);
+    const store = openArchive(data);
     const list = await timed(() => store.list());
     console.log(`  first list, which reads all of it: ${list.line}`);
     const again = await timed(() => store.list());
@@ -256,7 +256,7 @@ const CHILD = {
     editable(c, 0).text = 'edited';
     console.log(`  save after an edit of the first message: ${(await timed(() => store.saveChecked(c))).line}`);
     await store.keepList(true);
-    const reopened = openStore(data);
+    const reopened = openArchive(data);
     console.log(`  first list of the next start: ${(await timed(() => reopened.list())).line}`);
   },
 };
