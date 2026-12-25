@@ -18,8 +18,6 @@ import { delivered, lastReply, reportIdOf, reportsAgain } from './rules.ts';
 
 // contract-request: `Goals.capped(conversation)`: its latest reply says that the day's money is why nothing goes on.
 type Capped = { capped?(conversation: string): void };
-// contract-request: `later` on `Turns.sendByItself`: it waits in the queue until `drain`.
-type Sends = { sendByItself(...said: [...Required<Parameters<Services['turns']['sendByItself']>>, later: boolean]): Promise<void> };
 type Written = Omit<Report, 'lead'>;
 /** What passes by itself or with the person: the report stays owed. */
 const DISK: readonly string[] = ['error.chat.saveFailed', 'error.chat.saveFull'];
@@ -122,7 +120,7 @@ export const reports = (s: Services) => {
     for (const { id } of fresh) going.add(id + lead);
     try {
       const text = rest.length === 0 ? first.text : finishedMany(first.text, false, rest.map((r) => r.text));
-      await (s.turns as Sends).sendByItself(lead, text, { why: 'wake.childDone', ...(rest.length === 0 ? {} : { ids: rest.map((r) => r.id) }) }, first.id, opening);
+      await s.turns.sendByItself(lead, text, { why: 'wake.childDone', ...(rest.length === 0 ? {} : { ids: rest.map((r) => r.id) }) }, first.id, opening);
     } catch (e) {
       const key = e instanceof Fail ? e.key : '';
       if (LATER.includes(key)) {

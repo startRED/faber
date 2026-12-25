@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STOPPED_REQUEST } from '../../../src/core/handover.ts';
-import { type Compaction, contextOf } from '../../../src/engine/compact.ts';
+import type { Compaction } from '../../../src/engine/compact.ts';
 import { temporaryFolder } from '../temp.ts';
 import { openDesk, settled } from './support/desk.ts';
 import { until } from './support/local_desk.ts';
@@ -87,7 +87,7 @@ test('the server dies while a conversation is summed up: the next step and the w
       await until('the agent is asked', () => w.asked().flat().length === 1);
       const [agent] = w.agents;
       agent?.say({ type: 'system', subtype: 'init', session_id: '0f0f0f0f-1111-4222-8333-444444444444', model: w.model, tools: [] });
-      const context = contextOf(w.d.s) as Compaction;
+      const context = w.d.s.sessions.context as Compaction;
       if (byAgent) assert.ok(context.plan(w.id, 'GO ON WITH THE FOOTER').ok);
       agent?.say({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: '0f0f0f0f-1111-4222-8333-444444444444' });
       await until('the turn ends', () => w.d.s.turns.current(w.id) === undefined);

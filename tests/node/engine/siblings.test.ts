@@ -577,7 +577,6 @@ test('command results are for the conversation that ran them and the one that st
   const { id: lead } = await desk.working('project');
   const { id: peer } = await desk.working('project');
   const child = resting(desk, { startedBy: lead });
-  assert.match((await calls(desk, lead, { action: 'command_results', id: child })).text, /does not keep command results yet/);
   Object.assign(desk.s.sessions, { commands: parkedCommand(child) });
   const list = JSON.parse((await calls(desk, lead, { action: 'command_results', id: child })).text);
   assert.deepEqual([list.items[0].label, list.items[0].output, list.items[0].state], ['[sensitive diagnostic line hidden]\nbuild', undefined, 'failed']);

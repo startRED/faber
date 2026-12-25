@@ -10,7 +10,6 @@ import type { Request } from '../drivers/sibling/request.ts';
 import { isBlank, trim } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
 import { workspaceInspector } from './commits/changes.ts';
-import { contextOf } from './compact.ts';
 import { quietChild } from './quiet_child.ts';
 import type { WithQuietTeams } from './resume_cut.ts';
 import { messaging } from './siblings/messaging.ts';
@@ -90,8 +89,7 @@ export const siblings = ((s: Services): Omit<Built<'siblings'>, 'port'> & { read
     }
   };
   const context = (by: string, asked: Extract<Request, { type: 'context' | 'compact' | 'clear' }>): Answer => {
-    const its = contextOf(s);
-    if (!its) return { ok: false, text: 'Nothing was scheduled: this version of Faber cannot do it yet.' };
+    const its = s.sessions.context;
     if (asked.type === 'context') return its.size(by);
     return asked.type === 'clear' ? its.planClear(by, asked.next) : its.plan(by, asked.next ?? undefined);
   };

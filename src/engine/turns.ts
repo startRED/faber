@@ -60,7 +60,6 @@ import { available } from './turns/pick.ts';
 import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, refusedAlone, reportsJoined, timed } from './turns/queue.ts';
 import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
-import { contextOf, type WithHooks } from './compact.ts';
 import { computerOf } from './computer.ts';
 import { hasOpenPermission, holdReturns } from './wait/rules.ts';
 import { unattended } from './worker_memory.ts';
@@ -251,7 +250,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const again = maybeRead.has(said[at - 1]?.id ?? '') ? `${MAYBE_READ}\n\n${words}` : words;
     const text = news === '' ? again : `${news}\n\n${again}`;
     // A session given the whole history has the person's words already.
-    const whole = work.whole || (fresh && before.length > 0) ? text : (contextOf(s)?.pinned(c.id, text) ?? text);
+    const whole = work.whole || (fresh && before.length > 0) ? text : s.sessions.context.pinned(c.id, text);
     const told = (s.waits as Partial<WaitsPlus>).withLost?.(c.id, whole) ?? whole;
     return inTheirLanguage(told, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
   };
@@ -389,7 +388,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     computerOf(s)?.turn(conversation, reply, false);
     // Before it goes: the driver may say at once that it never left.
     reach.set(reply, true);
-    contextOf(s)?.handed(conversation, work.text);
+    s.sessions.context.handed(conversation, work.text);
     live.session.send({ text: ahead + body, images });
     watch.listen(refOf(turn));
     record(turn, isBlank(ahead) ? live.given : [...live.given, { kind: 'guide', text: trim(ahead) }], body);
@@ -549,7 +548,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     computerOf(s)?.endTurn(conversation);
     watch.over(conversation, reply);
     written.letGo(conversation);
-    contextOf(s)?.drop(conversation);
+    s.sessions.context.drop(conversation);
     s.conversations.message(conversation, reply, (m) => {
       m.status = 'error';
       m.error = error;
@@ -628,7 +627,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     tidyFolder(turn);
     const ok = replyOf(turn)?.status === 'done';
     // Its own request goes with it; a compaction an earlier turn started does not.
-    if (!ok && !s.conversations.get(conversation)?.compacting) contextOf(s)?.drop(conversation);
+    if (!ok && !s.conversations.get(conversation)?.compacting) s.sessions.context.drop(conversation);
     s.conversations.edit(conversation, 'turns', (c) => {
       c.updatedAt = s.clock.now();
       // A note about a compaction that this turn never took in is not worth one of its own.
@@ -1119,7 +1118,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       case 'unsent':
         notRead(turn);
         turn.unsent = event.again === true;
-        contextOf(s)?.returned(conversation);
+        s.sessions.context.returned(conversation);
         return void change(turn, (m) => delete m.sent);
       case 'reason':
         turn.why = event.key;
@@ -1361,7 +1360,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!c || open.get(conversation)?.sid === live.sid) return;
     const { sid, vendor } = live;
     // Codex may go on with its goal right before the compaction it was asked for: that one goes on holding the queue.
-    const compacting = c.compacting === true ? vendor !== 'codex' : (contextOf(s)?.planned(conversation) ?? false);
+    const compacting = c.compacting === true ? vendor !== 'codex' : s.sessions.context.planned(conversation);
     const wake: Wake = { why: vendor === 'codex' ? 'wake.nativeContinuation' : 'wake.commandDone' };
     // A reply whose words are still on their way to this session streams too, and is not this one's.
     // While the chat moves or its files go back its session is about to be left, and with it the end of this turn.
@@ -1471,7 +1470,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** `cut`: the last reply was stopped only so that a compaction could begin, and holds nothing back. */
   const drain = (id: string, cut = false): void => {
     // A compaction the agent asked for comes first; the queue goes out when it ended.
-    if (taken(id) || soft('compaction', () => contextOf(s)?.due(id) ?? false, false)) return;
+    if (taken(id) || soft('compaction', () => s.sessions.context.due(id), false)) return;
     const c = s.conversations.get(id);
     if (!c) return;
     // A turn that failed holds what the person queued behind it; "Keep going" tries again by itself.
@@ -1583,7 +1582,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       show(turn, true);
     }
     showQueue(id);
-    contextOf(s)?.drop(id);
+    s.sessions.context.drop(id);
     if (byPerson) soft('waits.off', () => s.waits.off(id), undefined);
     soft('helpers.stop', () => s.helpers.stop(id, `${byPerson ? 'an explicit stop request' : turn && watch.silenced(id, turn.reply) ? 'the silence watchdog' : 'the engine'} interrupted the calling conversation`), undefined);
     soft('sessions.stopReplaced', () => (s.sessions as Partial<WithReplaced>).stopReplaced?.(id), undefined);
@@ -1697,7 +1696,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
   // contract-request: `keepChild` belongs in the port: a helper of Faber's own says its words through it.
-  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain & WithChildPages & WithInputs & WithMoves = {
+  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithAgain & WithChildPages & WithInputs & WithMoves = {
     shrink: inputs.shrink,
     moving(id) {
       const { promise, resolve } = Promise.withResolvers<void>();

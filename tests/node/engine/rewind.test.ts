@@ -17,6 +17,7 @@ import type { RewindMode, RewindPreview, RewindRedoInfo, RewindResult } from '..
 import { Listing, newFolder } from '../projects/rewind/support.ts';
 import { printed, silent } from '../projects/verify_support.ts';
 import { type Desk, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
+import { quietCopies } from './support/quiet.ts';
 
 /** The real thread, with a step of the test around each call. */
 const around = (step: (name: string, run: () => Promise<unknown>) => Promise<unknown>): OpenHistory => async (options) => {
@@ -480,7 +481,8 @@ test('a restore has its folder to itself', async () => {
 /** Copies in `folder`; `look` says whether what git found still holds when the deletion goes on, or throws why it may not. */
 const copied = (folder: () => string, look: (discard: boolean) => Promise<boolean>, judged: () => void = () => {}): ModuleFactory<'copies'> => () => ({
   port: {
-    ready: async () => null, guarded: () => null, folder, storage: () => null, branched: async (_source, _branch, create) => create(null), sweep: () => {}, sweeping: () => false,
+    ...quietCopies,
+    folder,
     async release(_id, discard) {
       const holds = await look(discard);
       return { stands: () => (judged(), holds), drop: () => {} };

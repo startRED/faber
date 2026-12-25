@@ -18,12 +18,12 @@ import { stamp } from '../store/cli.ts';
 import { groupFiles } from './groups.ts';
 import { isCliCommand, withAttachments } from './turns/history.ts';
 import { offersHelper, subagentModels, type WithSubagents } from './helpers/subagents.ts';
-import { notPorted, unlessMissing } from './not_ported.ts';
+import { unlessMissing } from './not_ported.ts';
 import { computerOf, SERVER } from './computer.ts';
 import { BRIDGE_CLOSED } from '../drivers/agy/driver.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
-import { compaction, type CompactHooks, type WithContext, type WithHooks } from './compact.ts';
+import { compaction } from './compact.ts';
 import type { KitDelivery } from './mcp_servers.ts';
 import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
@@ -439,13 +439,12 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     s.tell({ type: 'context', conversationId: conversation, context: { used, window } });
   };
   /** The compaction of a context, and the person's words that go back after one. `turns` has the other half. */
-  const theirs = (): CompactHooks => (s.turns as WithHooks).compacting as CompactHooks;
   const context = compaction(s, {
-    betweenSteps: (id) => theirs().betweenSteps(id),
-    queue: (...what) => theirs().queue(...what),
-    drain: (id, cut) => theirs().drain(id, cut),
-    sendAsked: (id) => theirs().sendAsked(id),
-    ended: (id) => theirs().ended(id),
+    betweenSteps: (id) => s.turns.compacting.betweenSteps(id),
+    queue: (...what) => s.turns.compacting.queue(...what),
+    drain: (id, cut) => s.turns.compacting.drain(id, cut),
+    sendAsked: (id) => s.turns.compacting.sendAsked(id),
+    ended: (id) => s.turns.compacting.ended(id),
   });
   /** The size before a compaction is no longer true: the meter goes blank until the CLI says the new one. */
   const compacted = (conversation: string, vendor: Vendor, after: number | undefined): void => {
@@ -847,10 +846,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     }
   });
 
-  const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known, memory.owns, IDLE);
   const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
-  const port: Sessions & WithTakenBack & WithContext & WithFirst & WithCommands & WithAdvertised & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
+  const port: Sessions & WithTakenBack & WithFirst & WithCommands & WithAdvertised & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
     ...takenBack,
     takeDraft: warmth.takeDraft,
     dropDraft: warmth.dropDraft,
@@ -935,7 +933,6 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     background: background.work,
     commands: background,
     advertised,
-    openApart: (apart) => waiting.openApart(apart),
     room: memory.room,
     workWaits: memory.waiting,
     owns: memory.owns,
