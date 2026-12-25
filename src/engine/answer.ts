@@ -37,7 +37,7 @@ const isFabers = (tool: string): boolean => tool.startsWith('faber.');
 /** The landing of a request that names no file. */
 const NOWHERE: Landing = { loaded: false, at: '' };
 /** Marks only Faber puts on a question or a plan. Any other tool's card shows its request whole: it runs whole. */
-const MARKS = new Set(['bigger', 'planBoundary', 'shown']);
+const MARKS = new Set(['bigger', 'planBoundary', 'shown', 'retryEdited']);
 const withoutMarks = (tool: string, input: unknown): unknown => (isQuestion(tool) && isRecord(input) ? Object.fromEntries(Object.entries(input).filter(([name]) => !MARKS.has(name))) : input);
 /** The most text one request may carry. No model writes that much in one call, and reading it would hold the whole engine for seconds. */
 const MAX_REQUEST = 4_000_000;
@@ -48,7 +48,17 @@ const tooLarge = (input: unknown): boolean => {
   while (left >= 0 && waiting.length > 0) {
     const value = waiting.pop();
     if (typeof value === 'string') left -= value.length;
-    else if (typeof value === 'object' && value !== null) {
+    else if (Array.isArray(value)) {
+      // JSON arrays are dense. Count one digit and a separator per index, then each extra digit, without building entries.
+      left -= 2 * value.length;
+      for (let from = 10; from < value.length; from *= 10) left -= value.length - from;
+      if (left < 0) return true;
+      for (const inner of value) {
+        if (typeof inner === 'string') left -= inner.length;
+        else if (typeof inner === 'object' && inner !== null) waiting.push(inner);
+        if (left < 0) return true;
+      }
+    } else if (typeof value === 'object' && value !== null) {
       for (const [name, inner] of Object.entries(value)) {
         left -= name.length + 1;
         waiting.push(inner);
@@ -216,16 +226,17 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
   };
   const answer: Answering['answer'] = async (id, reply, request, given) => {
     const clicked = cards.known(id, reply, request);
-    const folder = await folderOf(s, id);
+    const action = clicked && given.allow && (!isQuestion(clicked.card.tool) || isBoundary(clicked.card));
+    const folder = action ? await folderOf(s, id) : null;
     if (clicked && isBoundary(clicked.card) && given.allow) {
       if (!sessionOf(id, clicked.reply) || cards.known(id, clicked.reply, request) !== clicked || s.conversations.get(id)?.stopped) throw stale();
       await sayContract(id, clicked);
     }
-    const alike = clicked && given.allow && given.always ? await alikeOf(id, clicked, folder, true) : [];
+    const alike = action && given.always ? await alikeOf(id, clicked, folder, true) : [];
     // The last look, at all of them together and with nothing to wait for before the yes. Where the files of one lead elsewhere
     // by now, what was judged, and what the person read, is not what a yes would allow.
-    const there = clicked && given.allow && !clicked.answering ? await stillThere([clicked, ...alike], folder) : [];
-    if (clicked && given.allow && !clicked.answering && !there.includes(clicked)) {
+    const there = action && !clicked.answering ? await stillThere([clicked, ...alike], folder) : [];
+    if (action && !clicked.answering && !there.includes(clicked)) {
       const turn = sessionOf(id, clicked.reply)?.turn;
       const { requestId, tool, input } = clicked.card;
       if (turn?.sid === clicked.sid && cards.known(id, clicked.reply, request) === clicked && !clicked.answering) askAnew(id, turn, { requestId, tool, input });

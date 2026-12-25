@@ -4,7 +4,8 @@ import fs, { mkdirSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { landing as landingSoon, namesProtected } from '../../../src/store/permissions.ts';
+import { Worker } from 'node:worker_threads';
+import { landing as landingSoon, landings, namesProtected } from '../../../src/store/permissions.ts';
 import { deniesDataWrite, landing, namesProtected as namesOf, touchesCredentials, touchesSignIn } from '../../../src/store/permissions/names.ts';
 import { folder, held, link, make, put, stores, windows } from './permissions_support.ts';
 
@@ -27,6 +28,15 @@ function repository(at: string, config = ''): void {
   for (const own of ['objects', 'refs']) mkdirSync(path.join(at, own), { recursive: true });
 }
 const asks = (work: string, ...files: string[]): boolean => landing(files, work).loaded;
+
+test('one edit and its final path check run in the worker', async (t) => {
+  const root = place(t);
+  repository(path.join(root, '.git'));
+  const posts = t.mock.method(Worker.prototype, 'postMessage');
+  const first = await landingSoon(['a.ts'], root, true);
+  assert.deepEqual(await landings([['a.ts']], root), [first.at]);
+  assert.equal(posts.mock.callCount(), 2);
+});
 
 test('a worktree inside its bare repository is work, and a folder with a head and objects is no repository', windows, (t) => {
   const root = place(t);

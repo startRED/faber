@@ -13,6 +13,7 @@ import { candidates } from '../core/route.ts';
 import { EFFORT, sameModel } from '../core/router.ts';
 import { apiPriceForPrompt } from '../core/usage.ts';
 import { newEpoch } from '../lib/ids.ts';
+import { field } from '../lib/json.ts';
 import { isBlank, trim } from '../lib/text.ts';
 import { Trailer } from '../drivers/progress.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
@@ -639,6 +640,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   /** A chat's own folder keeps no temporary files of the turn that ended, and its reply shows the files the turn made. */
   const tidyFolder = (turn: Turn): void => {
+    // A cancelled first start made no files. Its cleanup would also replace the previous turn's pending cleanup.
+    if (turn.sid === 0 && !turn.retried && !turn.work?.again) return;
     const { conversation } = turn;
     const c = s.conversations.get(conversation);
     const since = replyOf(turn)?.at;
@@ -752,8 +755,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       m.cacheWriteTokens = (m.cacheWriteTokens ?? 0) + cacheWriteTokens;
       m.cacheWrite1hTokens = (m.cacheWrite1hTokens ?? 0) + cacheWrite1hTokens;
       if (incomplete) m.incomplete = true;
-      // Codex answers a plan after its turn: that card stays, and a list all were answered from is kept empty, as Rust does.
-      if (ok && vendor === 'codex' && m.permissions) m.permissions = m.permissions.filter((p) => p.tool === 'ExitPlanMode');
+      // Codex plans and edited drafts restored after a failed save outlive the process.
+      const retry = ended && m.permissions?.some((p) => p.tool === 'ExitPlanMode' && field(p.input, 'retryEdited') === true);
+      if (ok && (vendor === 'codex' || retry) && m.permissions) m.permissions = m.permissions.filter((p) => p.tool === 'ExitPlanMode');
       else delete m.permissions;
       delete m.openingSession;
       offers(m, c);

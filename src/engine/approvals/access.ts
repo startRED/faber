@@ -57,6 +57,7 @@ export const levels = (s: Services): Levels => {
   /** The last request to take back each grant: an earlier one that failed does not give it again. */
   const takingBack = new Map<string, symbol>();
   const forgets = new Map<string, number>();
+  let consumed: string | null | undefined;
   const record = (id: string) => {
     const c = s.conversations.get(id);
     if (!c) throw new Fail('error.conversationGone');
@@ -206,10 +207,16 @@ export const levels = (s: Services): Levels => {
     takeBeforePlan(id) {
       const { access } = record(id);
       // A conversation with its own level keeps its own history; the others keep the default's.
-      const saved = access ? access.beforePlan : s.store.settings.now().beforePlan;
+      const settings = s.store.settings.now();
+      const saved = access ? access.beforePlan : settings.beforePlan;
       if (saved === undefined) return undefined;
       if (access) s.conversations.edit(id, 'approvals', (c) => void (c.access = without(c.access as Access)));
-      else void s.store.settings.change(without).catch(() => s.log('the mode before Plan could not be cleared'));
+      else {
+        const revision = settings.permissionsRevision;
+        if (consumed === (revision ?? null)) return undefined;
+        consumed = revision ?? null;
+        void s.store.settings.change((now) => now.permissionsRevision === revision ? without(now) : now).catch(() => s.log('the mode before Plan could not be cleared'));
+      }
       return saved === 'plan' ? undefined : saved;
     },
     put,
