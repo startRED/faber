@@ -4,7 +4,7 @@ use crate::shown_texts::{keys, repo};
 
 #[test]
 fn every_shipped_catalog_item_has_one_display_name_in_every_locale() {
-    let catalog: serde_json::Value = serde_json::from_str(include_str!("../../engine-projects/src/tools.json")).unwrap();
+    let catalog: serde_json::Value = serde_json::from_str(include_str!("../../src/projects/tools/tools.json")).unwrap();
     let items: Vec<_> = ["skills", "servers", "plugins"]
         .into_iter()
         .flat_map(|kind| catalog.get(kind).and_then(|list| list.as_array()).into_iter().flatten())

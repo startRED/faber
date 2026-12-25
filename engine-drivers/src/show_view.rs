@@ -13,7 +13,7 @@ pub const GUIDE_NAME: &str = "view_guide";
 pub const TOOL: &str = "ShowView";
 pub const GUIDE_TOOL: &str = "ViewGuide";
 
-pub const GUIDE: &str = include_str!("view_guide.md");
+pub const GUIDE: &str = include_str!("../../src/drivers/view_guide.md");
 /// Bytes of one view's fragment: a drawing, not a page.
 pub const MAX_HTML: usize = 64 * 1024;
 const MAX_ID: usize = 24;

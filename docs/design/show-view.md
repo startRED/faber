@@ -11,7 +11,7 @@ under a reply for the plan, the team or the before and after pictures.
   `source` (`plan`, `team`, `changes`, `checks`, `before_after`) or `remove: true`. The same id updates the view. It
   answers one line, or what to fix: a bad id, nothing or too much to draw, an unknown source or id, a source that does
   not exist here (no plan yet, or a Project fact asked in Chat).
-- `view_guide` returns the drawing guide (`engine-drivers/src/view_guide.md`, under 6 KiB): theme variables, width,
+- `view_guide` returns the drawing guide (`src/drivers/view_guide.md`, under 6 KiB): theme variables, width,
   diagrams, charts, comparisons, explainers, accessibility and what not to do. It enters the context only when read.
 - The persona adds two sentences on when to draw (`persona::VIEWS`). Nothing else about drawing is in every session.
 
