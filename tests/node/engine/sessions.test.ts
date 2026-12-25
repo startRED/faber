@@ -89,7 +89,7 @@ test('a CLI updated in its place ends what only got ready with the old one, and 
     const program = join(temporaryFolder('sessions-old-cli'), 'cli.exe');
     writeFileSync(program, 'one');
     const { start, done, sinks, services } = await withSession(false, {}, vendor, program);
-    if (talked) (services.sessions as WithFirst).first('x', 'Hello', []);
+    if (talked) (services.sessions as unknown as WithFirst).first('x', 'Hello', []);
     await start();
     assert.deepEqual([done, sinks.length], [[], 1], 'the same program keeps it');
     writeFileSync(program, 'another');
