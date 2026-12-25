@@ -51,6 +51,34 @@ export async function eventually(label, check, ms = 120_000) {
   throw new Error(`${label}${last ? ` (${last.message})` : ''}`);
 }
 
+/** Calls the command line `exe` again and again from `many` places, as scripts and other programs do, also while an update
+ * replaces it. `stop` answers how many calls there were and how many found no command line. */
+export function calling(exe, args, env, many = 4) {
+  const seen = { calls: 0, missing: 0 };
+  const open = new Set();
+  let going = true;
+  const loops = Array.from({ length: many }, async () => {
+    while (going) {
+      seen.calls += 1;
+      await new Promise((done) => {
+        const child = spawn(exe, args, { env, windowsHide: true, stdio: 'ignore' });
+        open.add(child);
+        child.once('error', () => { seen.missing += 1; done(); }).once('exit', done).once('close', () => open.delete(child));
+      });
+      await pause(25);
+    }
+  });
+  return {
+    async stop() {
+      going = false;
+      const late = setTimeout(() => open.forEach((child) => child.kill()), 15_000);
+      await Promise.all(loops);
+      clearTimeout(late);
+      return seen;
+    },
+  };
+}
+
 export function powershell(source) {
   const home = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0');
   const encoded = Buffer.from(`$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; ${source}`, 'utf16le').toString('base64');

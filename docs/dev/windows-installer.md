@@ -22,7 +22,10 @@ install. Anything else is noted in `update.log` (2.0 builds after the public 2.0
 `faber.exe` back if it changed, and opens 2.0. With an unsent draft in an open box, 2.0 installs only when the person presses
 "Update ready, restart".
 
-The new files are written beside the old ones and renamed into place, `faber.exe` last. A failure puts every old file back.
+The new files are written beside the old ones and renamed into place. `bin\faber.exe` is moved out first and its new one comes in
+last, right after `faber.exe`: the command line starts the `faber.exe` above it, and a new one beside the 2.0 program opened 2.0
+as an app in the middle of its own update. A call made during those seconds finds no command line. A failure puts every old file
+back.
 Files the installer did not put there are never touched.
 
 ## This Faber's own updates
