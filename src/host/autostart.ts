@@ -24,33 +24,6 @@ export function fakeAutostart(registered = false): AutostartKeeper {
   };
 }
 
-/** How long what was asked ahead stands: the opening of a window, whose screen asks three times. */
-const AHEAD_MS = 10_000;
-
-/** The same keeper with the first question asked before anybody needs the answer: Windows takes a tenth of a second for it, and
- * a new screen shows nothing until it has everything. */
-export function askedAhead(keeper: AutostartKeeper, now: () => number = () => performance.now()): AutostartKeeper & { ahead(): void; ready(): void } {
-  let early: { answer: Promise<boolean>; at: number } | null = null;
-  return {
-    ahead() {
-      early = { answer: keeper.registered(), at: now() };
-      // Whoever asks hears of it.
-      early.answer.catch(() => {});
-    },
-    ready() {
-      early = null;
-    },
-    async registered() {
-      if (early && now() - early.at < AHEAD_MS) return early.answer;
-      return keeper.registered();
-    },
-    set(on) {
-      early = null;
-      return keeper.set(on);
-    },
-  };
-}
-
 /** What the switch shows: whether the system will really start Faber. The registration can go without Faber (a cleanup
  * tool), and the setting alone would then still say on. One that cannot be read leaves the setting as saved. */
 export async function shownAutostart(keeper: AutostartKeeper, saved: boolean): Promise<boolean> {

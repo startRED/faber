@@ -3,7 +3,7 @@
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, powerSaveBlocker, session, shell } from 'electron';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { askedAhead, AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
+import { AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
 import { awakePolicy, keepInStep } from '../host/awake.ts';
 import type { PickFilter, ShellCalls } from '../contract/events.ts';
 import type { Settings } from '../shared/model.ts';
@@ -127,7 +127,7 @@ let wanted = false;
 let startAgain: (() => void) | null = null;
 const pages = createPages();
 // The start with Windows is one value that the installed Faber owns.
-const autostart = askedAhead(testmode.sandboxed || edition ? fakeAutostart() : windowsAutostart(process.execPath));
+const autostart = testmode.sandboxed || edition ? fakeAutostart() : windowsAutostart(process.execPath);
 const holds = new Map<number, () => void>();
 
 let blocker: number | null = null;
@@ -164,8 +164,6 @@ const window = createFaberWindow({
     const said = words();
     await dialog.showMessageBox({ type: 'error', title: NAME, message: said.window ?? '', buttons: [said.close ?? ''], noLink: true });
   }),
-  // Its screen will ask.
-  made: () => autostart.ahead(),
   quitting: () => quitting !== 'no',
   later: () => comeForward(),
 });
@@ -452,7 +450,6 @@ type Given = Record<string, unknown>;
 const windowCommands: testmode.WindowCommands = new Map<string, (given: Given) => unknown>([
   ...testmode.commands(() => window.current()),
   ['screen_ready', () => {
-    autostart.ready();
     window.reveal('paint');
     const id = pendingConversation;
     pendingConversation = null;

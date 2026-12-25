@@ -28,7 +28,6 @@ export type WindowHost = {
   /** Faber is ending: no window comes back, and `later` hears that somebody asked for it. */
   quitting: () => boolean;
   later: () => void;
-  made: (window: BrowserWindow) => void;
 };
 
 export interface FaberWindow {
@@ -106,7 +105,6 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       // The browser's views go first: Chromium waits seconds for a GPU process that ended under a page still drawn.
       if (host.closed()) releaseGpu();
     });
-    host.made(window);
     setBuilt();
     return window;
   }

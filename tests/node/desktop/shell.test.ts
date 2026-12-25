@@ -5,7 +5,7 @@ import test from 'node:test';
 import { regArgs, startsAnother, windowsAutostart } from '../../../src/desktop/autostart.ts';
 import { chimeWav } from '../../../src/desktop/chime.ts';
 import { language, message, oneAtATime, STOPPED, type Words, words } from '../../../src/desktop/refusal.ts';
-import { askedAhead, AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutostart } from '../../../src/host/autostart.ts';
+import { AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutostart } from '../../../src/host/autostart.ts';
 import { awakePolicy, keepInStep } from '../../../src/host/awake.ts';
 import { ENGLISH } from '../../../src/host/tray/decide.ts';
 import { realDisk } from '../../../src/lib/files.ts';
@@ -104,49 +104,29 @@ test('the registration and the settings change together or not at all', async (t
   assert.equal(await saveAutostart(refused, undefined, () => 'other setting'), 'other setting');
 });
 
-test('the screen of a new window is answered with what was asked of Windows ahead, once', async () => {
-  let [asked, now, on] = [0, 0, true];
-  const keeper = askedAhead({ registered: async () => (asked++, on), set: async (to) => void (on = to) }, () => now);
-  keeper.ahead();
-  assert.deepEqual([await keeper.registered(), await keeper.registered(), await keeper.registered(), asked], [true, true, true, 1]);
-  await keeper.set(false);
-  assert.deepEqual([await keeper.registered(), asked], [false, 2], 'a change is read back');
-  keeper.ahead();
-  on = true;
-  now = 60_000;
-  assert.deepEqual([await keeper.registered(), asked], [true, 4], 'later the system is asked again');
-});
-
-test('settings ask Windows again as soon as the screen is ready', async () => {
-  const system = fakeAutostart(true);
-  const keeper = askedAhead(system, () => 0);
-  keeper.ahead();
-  assert.equal(await keeper.registered(), true);
-  keeper.ready();
-  await system.set(false);
-  assert.equal(await shownAutostart(keeper, true), false);
+test('the Run list says whether Windows starts Faber, and no program is started to ask', async () => {
+  const asked: string[] = [];
+  let there = false;
+  const keeper = windowsAutostart('Faber', () => assert.fail('a program started'), async (...of) => (asked.push(of.join(' ')), there));
+  assert.equal(await shownAutostart(keeper, true), false, 'the registration went without Faber');
+  there = true;
+  assert.equal(await shownAutostart(keeper, false), true, 'and is read again each time');
+  assert.deepEqual(asked, Array(2).fill('Software\\Microsoft\\Windows\\CurrentVersion\\Run Faber'));
 });
 
 test('an existing Run value cannot mask a refused write', async () => {
-  const keeper = windowsAutostart('Faber', async (args) => args[0] === 'add' ? 1 : 0);
+  const keeper = windowsAutostart('Faber', async (args) => args[0] === 'add' ? 1 : 0, async () => true);
   await assert.rejects(keeper.set(true));
 });
 
 test('an unreadable Run list cannot confirm removal at sign-in', async (t) => {
   t.mock.method(console, 'error', () => {});
-  const absent = windowsAutostart('Faber', async (args) => args.includes('/v') ? 1 : 0);
-  assert.equal(await absent.registered(), false);
-  const missingKey = windowsAutostart('Faber', async (args) => args.includes('/k') ? 0 : 1);
-  assert.equal(await missingKey.registered(), false);
-  const locked = windowsAutostart('Faber', async (args, heard) => {
-    if (!args.includes('/k')) return 1;
-    heard?.('HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n');
-    return 0;
-  });
-  await assert.rejects(locked.registered());
-  const denied = windowsAutostart('Faber', async () => 1);
+  const denied = windowsAutostart('Faber', async () => 0, async () => { throw new Error('denied'); });
   assert.equal(await shownAutostart(denied, true), true);
+  await assert.rejects(denied.set(false));
   await assert.rejects(saveAutostart(denied, false, () => assert.fail('saved')), { message: 'error.settings.autostartFailed' });
+  const kept = windowsAutostart('Faber', async () => 0, async () => true);
+  await assert.rejects(kept.set(false), 'the value is still there');
 });
 
 test('the Run list value is the one Faber 2.0 writes, of this user alone', () => {

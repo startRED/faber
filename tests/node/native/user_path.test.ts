@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { changeUserPath, lockFile, readUserPath } from '../../../src/native/index.ts';
+import { changeUserPath, hasUserValue, lockFile, readUserPath } from '../../../src/native/index.ts';
 import { type PathValue, registerPath, type UserPath } from '../../../src/store/install/user_path.ts';
 import { temporaryFolder } from '../temp.ts';
 import { windows } from './helpers.ts';
@@ -33,6 +33,16 @@ const kept = (): string => {
 const set = async (value: PathValue): Promise<void> => assert.ok(await changeUserPath(KEY, await readUserPath(KEY), value));
 const text = (value: string): Buffer => Buffer.from(value, 'utf16le');
 const [PLAIN, BINARY, EXPAND, NUMBER, MANY] = [1, 3, 2, 4, 7];
+
+test('a value is there, or it or its key is not, and nothing else is a no', only, async () => {
+  assert.equal(await hasUserValue(KEY, 'Faber'), false, 'no key');
+  reg('add', FULL, '/v', 'FaberTest', '/d', 'x', '/f');
+  assert.equal(await hasUserValue(KEY, 'Faber'), false, 'only a longer name');
+  reg('add', FULL, '/v', 'Faber', '/d', '', '/f');
+  assert.equal(await hasUserValue(KEY, 'faber'), true, 'an empty one counts, in any case');
+  for (const [key, value] of [['', 'Faber'], [KEY, ''], [KEY, 'a\0b']] as const) await assert.rejects(hasUserValue(key, value));
+  reg('delete', FULL, '/f');
+});
 
 test('a PATH is read and written whole, in its own kind', only, async () => {
   assert.equal(await readUserPath(KEY), null, 'no key');

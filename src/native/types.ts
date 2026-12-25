@@ -492,6 +492,8 @@ export interface SystemApi {
   isRemoteDrive(letter: string): boolean;
   /** The signed-in user's language (`pt-BR`). */
   userLanguage(): string | null;
+  /** Whether `key` under `HKEY_CURRENT_USER` has a value named `value`; false only when one of the two is not there. */
+  hasUserValue(key: string, value: string): Promise<boolean>;
   /**
    * The value `Path` of `key` under `HKEY_CURRENT_USER` (`Environment` is the person's own); null only when there is none.
    * Rejects for one that cannot be read, is of another kind or is not valid text (`InvalidData`). A test names a key of its own.

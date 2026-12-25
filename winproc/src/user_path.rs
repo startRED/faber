@@ -1,6 +1,7 @@
 //! The signed-in user's own PATH in the registry: the value `Path` of a key under `HKEY_CURRENT_USER`, read and written with its
 //! kind, by the rules of `default_register_path` in `engine-store/src/install.rs`. Whatever cannot be read whole is an error, so
-//! nobody takes it for an empty PATH and writes over it. As there, nothing is told to other programs after a write.
+//! nobody takes it for an empty PATH and writes over it. As there, nothing is told to other programs after a write. And whether a
+//! value of that registry is there at all.
 
 use std::io;
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, WIN32_ERROR};
@@ -40,6 +41,25 @@ fn wide(key: &str) -> io::Result<Vec<u16>> {
 
 fn invalid(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
+}
+
+/// Whether `key` of this user holds a value named `value`, whatever is in it. Only a key or a value that is not there is a no.
+pub fn has_user_value(key: &str, value: &str) -> io::Result<bool> {
+    let (name, value) = (wide(key)?, wide(value)?);
+    let mut handle: HKEY = std::ptr::null_mut();
+    // SAFETY: the name ends in a zero and outlives the call, which writes the one handle.
+    let opened = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, name.as_ptr(), 0, KEY_QUERY_VALUE, &mut handle) };
+    if opened == ERROR_FILE_NOT_FOUND {
+        return Ok(false);
+    }
+    done(opened)?;
+    let key = Key(handle);
+    let none = std::ptr::null_mut();
+    // SAFETY: the name ends in a zero and outlives the call; with no buffer Windows writes nothing.
+    match unsafe { RegQueryValueExW(key.0, value.as_ptr(), std::ptr::null(), none, none.cast(), none) } {
+        ERROR_FILE_NOT_FOUND => Ok(false),
+        code => done(code).map(|()| true),
+    }
 }
 
 /// The value `Path` of `key`; None only when there is no such value.

@@ -87,7 +87,7 @@ pub use plain_pipe::{StopPipe, UserPipe, node_fd, open_user_pipe, private_pair};
 #[cfg(windows)]
 pub use user_file::write_user_only;
 #[cfg(windows)]
-pub use user_path::{UserPath, change_user_path, read_user_path};
+pub use user_path::{UserPath, change_user_path, has_user_value, read_user_path};
 #[cfg(windows)]
 mod memory;
 #[cfg(windows)]

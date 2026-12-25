@@ -178,6 +178,7 @@ interface Addon {
   threadPriority?(): number;
   isRemoteDrive?(letter: string): boolean;
   userLanguage?(): string | null;
+  hasUserValue?(key: string, value: string): Promise<boolean>;
   readUserPath?(key: string): Promise<{ text: string; expand: boolean } | null>;
   changeUserPath?(key: string, seen: { text: string; expand: boolean } | null, text: string, expand: boolean): Promise<boolean>;
   notificationState?(): number;
@@ -615,6 +616,8 @@ export function availableVramMb(): Promise<number | null> { return later(() => a
 export function cardUse(pid: number, overMs: number): Promise<{ percent: number; memory: number } | null> { return later(() => addon().cardUse(pid, overMs)); }
 /** Off Windows no drive has a letter. */
 export function isRemoteDrive(letter: string): boolean { return addon().isRemoteDrive?.(letter) ?? false; }
+export const hasUserValue = (key: string, value: string): Promise<boolean> => later(() => only('hasUserValue')(key, value));
+
 export async function readUserPath(key: string): Promise<UserPathValue | null> {
   const found = await later(() => only('readUserPath')(key));
   return found && { text: found.text, kind: found.expand ? 'expand' : 'plain' };
