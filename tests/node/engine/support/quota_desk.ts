@@ -25,7 +25,7 @@ const MODELS: Partial<Record<Vendor, string>> = { claude: 'claude-sonnet-5-6', c
 export const quotaDesk = async (folder: string, accounts: readonly Vendor[] = ['claude', 'codex'], more: Partial<DeskOptions> = {}): Promise<QuotaDesk> => {
   const kept = <T>(first: T) => {
     let now = first;
-    return { now: () => now, change: async (change: (now: T) => T) => (now = change(now)) };
+    return { now: () => now, forSpending: async () => now, change: async (change: (now: T) => T) => (now = change(now)) };
   };
   const asked: SideQuestion[] = [];
   const d = await openDesk({

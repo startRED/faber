@@ -6,7 +6,7 @@ import { Fail } from '../../../src/shared/failure.ts';
 import { newLedger, of, newBooks } from '../../../src/store/ledger.ts';
 import { load, startUnbounded } from '../../../src/store/project_budget.ts';
 import { PROFILES, type Profile } from '../../../src/core/route.ts';
-import { DAY, NOW, routingDesk, settle } from './support/routing_desk.ts';
+import { CODEX, DAY, NOW, routingDesk, settle } from './support/routing_desk.ts';
 
 const AUTO = { vendor: 'auto' } as const;
 const verdict = (kind: string, difficulty: string): string => JSON.stringify({ kind, difficulty, check: 'glance', scope: 'tight', confidence: 0.9 });
@@ -119,6 +119,43 @@ test('Auto and background questions never run a Codex model the account does not
   const unread = await routingDesk({ codexModels: [] });
   unread.subscribe('codex');
   assert.equal(unread.port.whyNot('codex', known?.id, false, 'background'), 'error.noSubscription', 'a list nobody read lists nothing');
+});
+
+test('Codex installed and signed in while Faber runs starts three servers of its own, and checking again starts none', async () => {
+  const installed: ('claude' | 'codex')[] = ['claude'];
+  let [servers, signedIn] = [0, false];
+  let answer = (): void => {};
+  const d = await routingDesk({
+    installed,
+    codexAccount: async () => ((servers += 1), []),
+    async codexModels() {
+      servers += 1;
+      const list = signedIn ? CODEX : [];
+      await new Promise<void>((done) => (answer = done));
+      return list;
+    },
+  });
+  const answered = async (): Promise<void> => (answer(), settle());
+  installed.push('codex');
+  d.s.news.say('clis', { vendors: ['codex'] });
+  await settle();
+  assert.equal(servers, 1, 'the server of the models tells the account too');
+  await answered();
+  signedIn = true;
+  await d.port.checkPlans();
+  d.port.renewModels();
+  d.port.renewModels();
+  assert.equal(servers, 3, 'one asking under way answers for the next');
+  await answered();
+  d.clock.tick(600_000);
+  const before = servers;
+  d.port.renewModels();
+  assert.deepEqual([servers - before, d.port.codexModels().length], [0, CODEX.length]);
+  d.clock.tick(1000);
+  const old = servers;
+  d.port.renewModels();
+  assert.equal(servers - old, 1, 'a list read long ago is asked for again');
+  await answered();
 });
 
 test('a reading that cannot be real is neither shown nor learned', async () => {
@@ -417,4 +454,16 @@ test('a reply that was stopped while the router read is left alone', async () =>
   answer.resolve(verdict('code', 'hard'));
   assert.equal(await routing, null);
   assert.equal(d.last('c').acts, undefined);
+});
+
+test('what a reply cut by the close spent is in the ledger, though it is counted after the accounts stopped and its first save fails', async () => {
+  const d = await routingDesk();
+  await d.module.stop?.();
+  d.saves.fails = true;
+  d.port.spent({ part: 'main', conversation: 'c', vendor: 'claude', model: 'claude-sonnet-5-6', startedAt: 2, incomplete: true });
+  await settle();
+  const before = d.saves.ledger;
+  d.saves.fails = false;
+  await d.module.last?.();
+  assert.equal(d.saves.ledger, before + 1);
 });

@@ -23,6 +23,10 @@ export function browserTests(pane: BrowserPane, probe: (asked: { capture: boolea
     /** The agent's own tool, with no agent: it can press what a page or the app shows, so only a run nobody sees has it. */
     async test_app_control({ input, owner }) {
       if (process.env.FABER_HIDDEN !== '1') throw new Fail('error.host.badRequest', 'app control proof requires a hidden test instance');
+      if (input === 'crash') {
+        await pane.crash();
+        return null as never;
+      }
       const checked = checkedRequest(input);
       if (!checked.ok) throw new Fail('error.host.badRequest', checked.why);
       const page = await pane.browser.act(owner ?? 'app-control-proof', '', checked.request).catch((error: unknown) => {

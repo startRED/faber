@@ -8,7 +8,8 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
-import type { WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from '../../../src/engine/sessions.ts';
+import { heldBy } from '../../../src/engine/auto/held.ts';
+import type { WithAdvertised, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from '../../../src/engine/sessions.ts';
 import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
@@ -57,6 +58,7 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
       sessions,
       routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
       plans: port({ economy: () => false }),
+      copies: port({ guarded: () => null }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
       tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
@@ -84,6 +86,43 @@ test('a CLI updated in its place is asked again what it can do, before the next 
   assert.equal(probes(), 2);
 });
 
+test('the next message of Auto asks for the model as before, whatever spelling the CLI answered, and stays in its process', async () => {
+  const at = await withSession(false, { current: () => undefined });
+  const pick = { vendor: 'claude', model: 'claude-sonnet-5-6', effort: 'high', reason: '', pace: null } as const;
+  await at.services.sessions.start('x', pick, 'turn');
+  const opened = at.sinks.length;
+  at.say({ type: 'started', sessionId: 's', model: 'claude-sonnet-5-6[1m]' });
+  const live = at.services.sessions.live('x');
+  assert.equal(live?.model, 'claude-sonnet-5-6[1m]', 'the reply shows what runs');
+  const held = heldBy([{ id: 'a', role: 'assistant', text: 'Hi', at: 1, vendor: 'claude', model: 'claude-sonnet-5-6[1m]', effort: 'high' }], live);
+  assert.deepEqual([held?.model, held?.effort], ['claude-sonnet-5-6', 'high']);
+  await at.services.sessions.start('x', { ...pick, ...held }, 'turn');
+  assert.equal(at.sinks.length, opened);
+});
+
+test('a CLI updated in its place ends what only got ready with the old one, and never what already talked', async () => {
+  for (const vendor of ['claude', 'codex'] as const) for (const talked of [false, true]) {
+    const program = join(temporaryFolder('sessions-old-cli'), 'cli.exe');
+    writeFileSync(program, 'one');
+    const { start, done, sinks, services } = await withSession(false, {}, vendor, program);
+    if (talked) (services.sessions as unknown as WithFirst).first('x', 'Hello', []);
+    await start();
+    assert.deepEqual([done, sinks.length], [[], 1], 'the same program keeps it');
+    writeFileSync(program, 'another');
+    await start();
+    // Codex's threads share a process: they stay on it, as in the first engine.
+    const ends = vendor === 'claude' && !talked;
+    assert.deepEqual([done, sinks.length], ends ? [['close'], 2] : [[], 1], `${vendor}, talked: ${talked}`);
+  }
+});
+
+test('the commands a CLI names are known to every new chat, whatever becomes of the conversation that heard them', async () => {
+  const { say, services, pass } = await withSession();
+  say({ type: 'commands', commands: [{ name: 'review', skill: false }] } as unknown as EngineEvent);
+  pass(120_000);
+  assert.deepEqual([...(services.sessions as unknown as WithAdvertised).advertised], [['claude', [{ name: 'review', skill: false }]]]);
+});
+
 test('an idle process closes after two minutes', async () => {
   const { done, pass, services } = await withSession();
   pass(119_000);
@@ -91,6 +130,17 @@ test('an idle process closes after two minutes', async () => {
   pass(1_000);
   assert.deepEqual(done, ['close']);
   assert.equal(services.sessions.live('x'), undefined);
+});
+
+test('an idle process stays while the conversation is on Keep going', async () => {
+  const { done, pass, record, services } = await withSession();
+  Object.assign(record, { keepGoing: { turns: 1 } });
+  pass(600_000);
+  assert.deepEqual(done, []);
+  Object.assign(record, { keepGoing: undefined });
+  services.news.say('work', { conversation: 'x' });
+  pass(120_000);
+  assert.deepEqual(done, ['close']);
 });
 
 /** An idle Codex session whose thread is saved, two minutes later. */
@@ -135,6 +185,39 @@ test('an idle session that changed settings left behind closes after the same wh
     assert.deepEqual(at.done, [], 'its goal may be about to go on');
     at.pass(120_000);
     assert.deepEqual([at.done, at.services.sessions.live('x')], [['close'], undefined], vendor);
+  }
+});
+
+test('a Codex thread left open with a goal closes once the person changes a setting, or when a chat that shares its process leaves it', async () => {
+  for (const [why, change] of [
+    ['the setting', (at) => at.services.news.say('settings', { before: {}, after: { webSearch: 'off' } } as never)],
+    ['its peer', async (at) => {
+      const start = () => at.services.sessions.start('y', { vendor: 'codex', model: null, effort: null, reason: '' } as never, 'turn');
+      await start();
+      Object.assign(at.record, { messages: [{ id: 'q', role: 'user', text: '/research x', at: 0 }, { id: 'p', role: 'user', text: '', at: 0, wake: { why: 'wake.approvedPlan' } }] });
+      await start();
+    }],
+  ] as [string, (at: Awaited<ReturnType<typeof idleCodex>>) => unknown][]) {
+    const at = await idleCodex();
+    at.releases[0]?.retry();
+    at.pass(10_000);
+    at.releases[1]?.retry();
+    at.pass(600_000);
+    assert.ok(at.open(), 'nobody asks any more');
+    await change(at);
+    assert.ok(at.open(), why);
+    at.pass(120_000);
+    assert.equal(at.open(), false, why);
+  }
+});
+
+test('a Codex thread is let go of on its old process before another takes it up, unless something of it still works there', async () => {
+  for (const [vendor, working, end] of [['codex', false, 'close'], ['codex', true, 'retire'], ['claude', false, 'retire']] as const) {
+    const at = await withSession(false, { current: () => undefined }, vendor);
+    if (working) at.say({ type: 'writers', active: ['native-command:1'], unknown: false });
+    Object.assign(at.services.approvals, { mode: () => 'plan' });
+    await at.start();
+    assert.deepEqual(at.done, [end], vendor);
   }
 });
 
@@ -319,10 +402,10 @@ test('removing a conversation closes what its replaced processes still run; one 
 });
 
 /** One start in a project, with the answers its rules give. What was opened and what was let go stay visible. */
-const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; codexPlan?: boolean; meanwhile?: () => void; own?: string; switches?: string; tuning?: object; delivery?: object; record?: object; first?: 'prepare'; canFork?: boolean; due?: boolean }) => {
+const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; codexPlan?: boolean; meanwhile?: () => void; copy?: () => null; own?: string; switches?: string; tuning?: object; delivery?: object; record?: object; first?: 'prepare'; canFork?: boolean; due?: boolean }) => {
   const opened: SessionOpen['launch'][] = [];
   const starts: SessionOpen[] = [];
-  let [delivered, released] = [0, 0];
+  let [delivered, released, held] = [0, 0, 0];
   const left: string[] = [];
   const driver = { probe: async () => {}, runs: (mode: string) => mode, canFork: () => rules.canFork ?? true, open: (start: SessionOpen) => (opened.push(start.launch), starts.push(start), { close: () => {}, retire: () => {} }), retireServer: (key: ServerKey) => void left.push(`${key.area} ${key.userHooks} ${key.permissions}`), close: async () => {} };
   const record = { id: 'x', area: 'project', projectId: 'p', title: '', messages: [], sessions: {}, codexPlan: rules.codexPlan, ...rules.record } as unknown as Conversation;
@@ -339,7 +422,8 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
       sessions,
       routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
       plans: port({ economy: () => false }),
-      conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: (_: string, __: string, change: (c: Conversation) => void) => change(record) }),
+      copies: port({ guarded: rules.copy ?? (() => null) }),
+      conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => ((held += 1), () => (held -= 1)), edit: (_: string, __: string, change: (c: Conversation) => void) => change(record) }),
       approvals: port({ mode: rules.mode ?? (() => 'ask') }),
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
       tools: port({ tuning: async () => ({ ...rules.tuning }), own: async () => rules.own, standing: async () => ({ own: rules.own, all: `${rules.own} ${rules.switches}` }), delivery, computer: { due: async () => rules.due ?? false } }),
@@ -349,7 +433,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
   );
   const start = (mode: 'turn' | 'prepare' = 'turn'): Promise<string | undefined> => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, mode).then(() => undefined, (e: { key?: string }) => e.key ?? String(e));
   const say = (event: object): void => starts.at(-1)?.sink(event as EngineEvent);
-  return { error: await start(rules.first), opened, starts, left, start, record, say, services, delivered: () => delivered, kept: () => delivered - released };
+  return { error: await start(rules.first), opened, starts, left, start, record, say, services, delivered: () => delivered, kept: () => delivered - released, held: () => held };
 };
 
 test('a session left for its new start card says so once the turn needs it, and the reply tells of the saved messages', async () => {
@@ -382,6 +466,11 @@ test('a start the rules forbid opens nothing and keeps nothing', async () => {
     assert.deepEqual([error, opened.length, kept()], [why, 0, 0], why);
   }
   assert.equal((await starting('claude', { uncovered: true })).error, undefined, 'Claude Code reads no such folder by itself');
+});
+
+test('a start that cannot ask which copy it may change opens nothing and keeps nothing', async () => {
+  const { error, opened, kept, held } = await starting('claude', { copy: () => { throw new Error('no storage'); } });
+  assert.deepEqual([error, opened.length, kept(), held()], ['Error: no storage', 0, 0, 0]);
 });
 
 test("the person's hooks run only while asking, and never where publishing waits for the person", async () => {
@@ -444,6 +533,24 @@ test('a goal of a Codex thread that the person stopped does not go on by itself,
   rearmGoal('x');
   await start();
   assert.deepEqual(goals().slice(2), ['checkStopped', 'rearm']);
+});
+
+test('a Codex thread that began anew holds no goal of the one before, and is not left for it', async () => {
+  const card = (facts: string): string => `\`\`\`faber-start-card\n${facts}\n\`\`\``;
+  const { starts, start, record } = await starting('codex', { delivery: { startCard: card('new') }, record: { sessions: { codex: 'old' }, sessionStartCards: { codex: ['old', card('old')] }, codexGoalIntent: { thread: 'old', hold: true } } });
+  assert.deepEqual([starts[0]?.launch.resume, starts[0]?.nativeGoal], [undefined, undefined]);
+  record.sessions.codex = 'its-own';
+  await start();
+  assert.equal(starts.length, 1);
+});
+
+test('an updated Codex takes new processes for its threads, those of the questions of Faber too', async () => {
+  const { left, services } = await starting('codex', {});
+  services.news.say('clis', { vendors: ['claude'] });
+  assert.equal(left.length, 0, 'another CLI changed');
+  services.news.say('clis', { vendors: ['codex'] });
+  assert.equal(new Set(left).size, 24);
+  for (const key of ['chat false ask', 'project true dontAsk', 'chat false isolated']) assert.ok(left.includes(key), key);
 });
 
 test("changed settings take a new process for Codex's threads as well: a loaded one keeps what it was loaded with", async () => {

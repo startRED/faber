@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { type SessionCommand, sessionFrom, type UserTurn } from '../../../src/contract/driver.ts';
 import { speedOf, stateOf } from '../../../src/engine/local/log.ts';
+import { LOCAL_JOBS } from '../../../src/engine/local/look.ts';
 import { listenersIn } from '../../../src/engine/local/port.ts';
 import { SERVER } from '../../../src/store/local_models/pc.ts';
+import { temporaryFolder } from '../temp.ts';
 import { gguf, keyOf, PID, until, withDesk } from './support/local_desk.ts';
 
 const plain = withDesk.bind(null, {});
@@ -55,7 +57,26 @@ test('a model found here joins the list by itself, and one taken off stays off',
   assert.deepEqual((await desk.call('local_models', {})).found, []);
   assert.equal(await keyOf(Promise.resolve(desk.call('add_local_model', { path: file }))), 'error.localModel.already');
   assert.equal(await keyOf(Promise.resolve(desk.call('add_local_model', { path: desk.write('x.txt') }))), 'error.localModel.file');
+  assert.deepEqual(LOCAL_JOBS.localTwins([path.join(desk.dir, 'data')], 1000), [path.join(path.dirname(file), 'Big-Q4_K_S-00002-of-00002.gguf')], 'only a file of that size may be the same one');
+
+  rmSync(file);
+  assert.equal((await desk.call('local_models', {})).about[added!.model.id], undefined, 'nothing is known of a file that left');
 }));
+
+test('models with the settings LM Studio keeps join the list each under its own name inside Faber', async () => {
+  const home = temporaryFolder('lm-studio');
+  await withDesk({ parts: { home } }, async (desk) => {
+    for (const name of ['One', 'Two']) {
+      const settings = path.join(home, '.lmstudio/.internal/user-concrete-model-default-config/maker', name);
+      mkdirSync(settings, { recursive: true });
+      desk.write(`data/local-models/maker/${name}/${name}.gguf`, gguf({ 'big.context_length': 65_536 }));
+      writeFileSync(path.join(settings, `${name}.gguf.json`), JSON.stringify({ load: { fields: [{ key: 'llm.load.contextLength', value: 20_000 }] } }));
+    }
+    const { models } = await desk.call('local_models', {});
+    assert.deepEqual(models.map((m) => [m.name, m.context]), [['One', 20_000], ['Two', 20_000]]);
+    assert.equal(new Set(models.map((m) => m.id).filter(Boolean)).size, 2);
+  })();
+});
 
 test('the choice is in the picker only while a model is saved and something here can drive it', plain(async (desk) => {
   assert.deepEqual(desk.port.choices(), []);

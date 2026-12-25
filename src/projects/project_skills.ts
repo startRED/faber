@@ -11,6 +11,7 @@ import { byteLength, trim } from '../lib/text.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { ProjectSkillList } from '../shared/projects.ts';
+import { removeFolder } from '../store/removal.ts';
 import { copies } from './project_skills/copies.ts';
 import { digest, type Files, filesWithin, sameFiles, SKILL_LIMITS } from './project_skills/files.ts';
 import { type Found, type Kept, look, oneLine, ROOT, validName } from './project_skills/found.ts';
@@ -129,7 +130,7 @@ export async function remove(folder: string, name: string): Promise<void> {
     throw refused();
   });
   if (dir === null) return;
-  await rm(dir, { recursive: true }).catch(() => {
+  await removeFolder(dir).catch(() => {
     throw unwritten();
   });
 }

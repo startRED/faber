@@ -43,6 +43,8 @@ export interface World {
   sent: Sent[];
   /** How the next send fails: before its message is kept, or after. */
   sending: 'works' | 'refused' | 'broken';
+  /** The ledger can be trusted. */
+  alone: boolean;
   room: string | null;
   why: string | null;
   pick: ModelPick | null;
@@ -70,7 +72,7 @@ const fixed = (port: object) => (() => ({ port })) as unknown as ModuleFactory<n
 
 /** `known`: whether the world knows the installed Faber's folder ('unsaid': it forgot to say). */
 export async function goalsBench({ goal = 'check' as 'check' | 'crash' | 'none', confirmed = true, known = 'yes' as 'yes' | 'no' | 'unsaid' } = {}): Promise<GoalsBench> {
-  const w: World = { fails: null, runs: 0, during: null, full: false, game: false, dirty: false, missing: false, known: [], git: [], sent: [], sending: 'works', room: null, why: null, pick: { vendor: 'claude', model: 'sonnet', effort: 'medium' } as ModelPick };
+  const w: World = { fails: null, runs: 0, during: null, full: false, game: false, dirty: false, missing: false, known: [], git: [], sent: [], sending: 'works', alone: true, room: null, why: null, pick: { vendor: 'claude', model: 'sonnet', effort: 'medium' } as ModelPick };
   const working = new Set<string>();
   let s!: Services;
   let installed = '';
@@ -135,7 +137,7 @@ export async function goalsBench({ goal = 'check' as 'check' | 'crash' | 'none',
         },
       }),
       waits: fixed({ whyNoRoom: () => w.room }),
-      routing: fixed({ vendors: () => ['claude'], whyNot: () => w.why, pickFor: () => w.pick }),
+      routing: fixed({ vendors: () => ['claude'], whyNot: () => w.why, pickFor: () => w.pick, mayWorkAlone: () => w.alone }),
       checks: fixed({ running: () => false, stop: () => {}, holdsEnd: () => false, picture: () => {}, verifier }),
     },
   });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -276,7 +276,7 @@ test('the running app asks the routing of an account, and its plan only while th
   const did: string[] = [];
   let billing = 'unknown';
   let connected: string[] = [];
-  const routing = { account: async (vendor: string) => (did.push(`account ${vendor}`), 'signedIn'), checkPlans: () => (did.push('plans'), new Promise<void>(() => {})), snap: () => ({ billing }), vendors: () => connected, antigravityModels: () => undefined };
+  const routing = { account: async (vendor: string) => (did.push(`account ${vendor}`), 'signedIn'), checkPlans: () => (did.push('plans'), new Promise<void>(() => {})), renewModels: () => void did.push('models'), snap: () => ({ billing }), vendors: () => connected, antigravityModels: () => undefined };
   const checks = { now: () => ({ tools: { claude: { version: '2.1.401', fail: { guide: { version: '2.1.401', saw: 'not listed' } }, pass: {} } } }) };
   let fired: (() => void) | undefined;
   const clock = { after: (ms: number, then: () => void) => (did.push(`${ms} ms`), (fired = then), () => void did.push('timer off')) };
@@ -288,21 +288,33 @@ test('the running app asks the routing of an account, and its plan only while th
     lockFile: async (file: string) => (keys.push(file), { close: () => void keys.push('let go') }),
   };
   const { accounts, breaks, install } = ownSetup({ routing, clock, version: '1', native, store: { toolChecks: checks } } as unknown as Services);
-  const temp = process.env.TEMP;
-  process.env.TEMP = 'C:\\another';
-  await install.register('C:\\new').finally(() => (temp === undefined ? delete process.env.TEMP : (process.env.TEMP = temp)));
-  assert.deepEqual(keys, ['Environment', join(homedir(), 'AppData', 'Local', 'faber-user-path.lock'), 'Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }, 'Environment', 'let go']);
+  const before = { TEMP: process.env.TEMP, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE };
+  const home = temporaryFolder('home');
+  const local = join(home, 'moved', 'Local');
+  try {
+    Object.assign(process.env, { TEMP: 'C:\\another', LOCALAPPDATA: local, USERPROFILE: home });
+    await install.register('C:\\new');
+    assert.deepEqual(keys, ['Environment', join(local, 'faber-user-path.lock'), 'Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }, 'Environment', 'let go']);
+    assert.ok(existsSync(local), 'the folder is made');
+    keys.length = 0;
+    process.env.LOCALAPPDATA = 'relative';
+    await install.register('C:\\newer');
+    assert.equal(keys[1], join(homedir(), 'AppData', 'Local', 'faber-user-path.lock'));
+  } finally {
+    for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  }
   assert.equal(await accounts.check('codex', 1), 'signedIn');
   const waited = accounts.signedIn('codex');
   fired!();
   await waited;
-  assert.deepEqual(did, ['account codex', 'plans', '5000 ms', 'timer off'], 'a plan that never comes does not keep the screen');
+  assert.deepEqual(did, ['account codex', 'plans', '5000 ms', 'timer off', 'models'], 'a plan that never comes does not keep the screen');
   did.length = 0;
   await accounts.signedIn('gemini');
   billing = 'subscription';
   await accounts.signedIn('codex');
   accounts.gone('claude');
-  assert.deepEqual(did, []);
+  assert.deepEqual(did, ['models'], 'a known plan is not read again');
+  did.length = 0;
   accounts.gone('gemini');
   accounts.gone('gemini');
   assert.deepEqual(did, ['account gemini'], 'the screen is not told again of what did not change');

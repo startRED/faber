@@ -1,10 +1,11 @@
 // Stand-ins for the modules that are not ported yet, so a turn can run from end to end. They exist only in tests: the
 // program itself refuses what it cannot decide (`error.host.notPorted`).
-import type { ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
+import type { ModuleFactory, PortName, Routing, Services } from '../../../../src/contract/ports.ts';
 import { shownSettings, VENDOR_ORDER } from '../../../../src/core/model.ts';
 import { pickModel } from '../../../../src/core/router.ts';
 import { PROFILES } from '../../../../src/core/route.ts';
 import type { Engine } from '../../../../src/engine/build.ts';
+import type { WithAlone } from '../../../../src/engine/routing/books.ts';
 import type { AllHandlers } from '../../../../src/contract/handlers.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
 import type { VendorUsage } from '../../../../src/shared/model.ts';
@@ -40,9 +41,10 @@ export const standIns: Replaced = {
       limited: () => {},
       recover: async () => false,
       spent: () => s.tell({ type: 'usage', vendors: usageOf(s) }),
-    },
+      mayWorkAlone: () => true,
+    } as Routing & WithAlone,
   }),
-  helpers: () => ({ port: { running: () => [], stop: () => {}, settle: () => {}, stopLooser: () => {}, start: () => {}, leave: () => {} } }),
+  helpers: () => ({ port: { running: () => [], stop: () => {}, settle: () => {}, stopLooser: () => {}, start: () => {}, leave: () => {}, asking: () => false, workers: () => 0 } }),
   plans: (s) => ({
     port: {
       shown: () => null,

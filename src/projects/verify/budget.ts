@@ -1,8 +1,8 @@
 // The PC's one build budget: a make-style jobserver every Cargo and rustc a check starts takes its tokens from, so several
 // agents building at once share about half the processor instead of each taking all of it. It is one kernel object, held only
-// while a check runs.
+// while a check, an app or an agent's CLI runs.
 import { availableParallelism } from 'node:os';
-import { openBuildBudget } from '../../native/index.ts';
+import { type NativeChild, openBuildBudget, type SpawnOptions } from '../../native/index.ts';
 
 /** The same for Faber's own lanes and the app, so every build on the PC shares one budget. */
 const NAME = 'faber-build-jobs';
@@ -22,7 +22,7 @@ export const wantsBudget = (env: Readonly<Record<string, string | undefined>>): 
 
 let holders = 0;
 let held: { close(): void } | undefined;
-/** Holds the budget for one check: what its environment gets and what lets it go. Nothing on other systems, or where Windows
+/** Holds the budget for one program: what its environment gets and what lets it go. Nothing on other systems, or where Windows
  * refuses it: builds then keep Cargo's own job count. */
 export function holdBudget(): { env: Record<string, string>; release(): void } {
   const none = { env: {}, release: () => {} };
@@ -46,3 +46,17 @@ export function holdBudget(): { env: Record<string, string>; release(): void } {
     },
   };
 }
+
+type Spawn = (options: SpawnOptions) => Promise<NativeChild>;
+/** Starts an agent's program on the budget, held until it ends: every build it runs shares the PC with the others. */
+export const onBudget = (spawn: Spawn, hold = holdBudget): Spawn => async (options) => {
+  const { env, release } = hold();
+  try {
+    const child = await spawn({ ...options, env: { ...env, ...options.env } });
+    void child.exited.then(release, release);
+    return child;
+  } catch (e) {
+    release();
+    throw e;
+  }
+};
