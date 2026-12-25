@@ -277,7 +277,11 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     if (!handler) throw new Error(`nobody answers ${name}`);
     return Promise.resolve().then(() => handler(args, { outside: false, checkRevoked: () => {} }));
   };
-  stopBeforeRemoval(realpathSync(folder), () => engine.stop());
+  stopBeforeRemoval(realpathSync(folder), () => {
+    // After the test nobody advances the clock for a full disk's shutdown retries.
+    failing.saves = false;
+    return engine.stop();
+  });
   const lastOf = (id: string): Readonly<Message> => s.conversations.get(id)?.messages.at(-1) as Message;
   return {
     s, engine, around, clock, told, logged, failing, disk, files, heard, commands, script, live, mode, retired, stopped, loose, project, dataDir, call, lastOf,
