@@ -640,7 +640,8 @@ export class Restorer extends Store {
         if (!sameMessages(current.messages, journal.after.messages)) journal.before = journal.after = taken(current);
         const resume = (root: ProtectedRoot | null): Promise<Restored> => this.#redoFiles(root, journal, []);
         const { conversation, result } = await (journal.operations.length ? this.#inFolder(journal, resume) : resume(null));
-        mixed ||= result.partial;
+        // What the restore itself had kept is not half of anything.
+        mixed ||= result.kept.length > 0 || result.failed.length > 0;
         if (!conversation) throw new Fail('error.rewind.recovery');
         changed = conversation;
         continue;
