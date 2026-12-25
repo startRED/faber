@@ -18,6 +18,8 @@ const hub = () => ({
   [at('maker/Tiny-1B-GGUF', 'Tiny-1B-Q4_K_M.gguf')]: MODEL,
   [at('maker/Tiny-1B-GGUF', 'Tiny-1B-Q8_0.gguf')]: 'not what was announced, by its digest!!!',
 });
+/** An engine the person chose, so none is fetched before a model: which build that would be depends on the graphics card. */
+const chosen = { files: { 'engine/llama-server.exe': 'not run', 'data/local-models.json': { engine: '$world\\engine\\llama-server.exe' } } };
 const releases = (origin) => ({
   '/releases/latest': { tag_name: 'rust-v0.162.1', draft: false, prerelease: false, assets: [{ name: 'codex-x86_64-pc-windows-msvc.exe.zip', size: ZIP.length, browser_download_url: `${origin}/codex.zip`, digest: `sha256:${sum(ZIP)}` }] },
   '/codex.zip': ZIP,
@@ -29,15 +31,19 @@ const tool = (cmd, args = {}, more = {}) => ({ cmd, args: { id: 'stageshow', ...
 
 export default [
   {
-    name: 'local-models', site: hub,
+    name: 'local-models', site: hub, seed: chosen,
     steps: [{ cmd: 'search_local_models', args: { words: 'tiny' } }, { cmd: 'local_model_versions', args: { repo: 'maker/Tiny-1B-GGUF' } }, { cmd: 'local_model_versions', args: { repo: 'maker/Closed-GGUF' }, ...bad }, { cmd: 'local_model_versions', args: { repo: 'maker/None-GGUF' }, ...bad },
-      { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'none' }, ...bad }, { cmd: 'install_local_engine' }, { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'Q4_K_M' } },
+      { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'none' }, ...bad }, { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'Q4_K_M' } },
       { cmd: 'local_models', until: (view) => view.models.length === 1 }, { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'Q4_K_M' }, ...bad }, { restart: true, engine: 'other' }, { cmd: 'local_models' }],
   },
   {
-    name: 'local-model-refused', site: hub,
-    steps: [{ cmd: 'install_local_engine' }, { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'Q8_0' } }, { cmd: 'local_models', until: (view) => view.downloads.length && view.downloads.every((one) => one.error), save: { one: (view) => view.downloads.at(-1).id } },
+    name: 'local-model-refused', site: hub, seed: chosen,
+    steps: [{ cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'Q8_0' } }, { cmd: 'local_models', until: (view) => view.downloads.length && view.downloads.every((one) => one.error), save: { one: (view) => view.downloads.at(-1).id } },
       { cmd: 'local_download', args: { id: '$one', action: 'cancel' } }, { cmd: 'local_models' }],
+  },
+  {
+    name: 'local-engine', site: hub,
+    steps: [{ cmd: 'install_local_engine' }, { cmd: 'local_models', until: (view) => view.downloads.length === 1, skip: 'the build for this PC', save: { one: 'downloads.0.id' } }, { cmd: 'local_download', args: { id: '$one', action: 'pause' } }, { cmd: 'local_download', args: { id: '$one', action: 'cancel' } }, { cmd: 'local_models', until: (view) => !view.downloads.length }],
   },
   {
     name: 'an-ai-program', site: releases,

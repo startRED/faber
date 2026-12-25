@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FirefoxCookie } from './firefox.ts';
-import { isMobile, type Viewport } from './pending.ts';
+import { mobile as isMobile, type Viewport } from '../../core/screens.ts';
 
 /** Unused this long, the agent's pane behind closes: a second page lives only while the agent works out of view. */
 export const BEHIND_IDLE = 60_000;

@@ -4,7 +4,8 @@ import test from 'node:test';
 import { actFunction, bound, Boxes, checked, cookieParam, allowedUrl, fitScale, goesBehind, holdsAnother, keepsNow, LOOK_SIDE, lookScale, MAX_VISITED, metrics, roundSource, wentTo } from '../../../src/host/pane/rules.ts';
 import { errorLine, MAX_ERRORS, PageErrors, worth } from '../../../src/host/pane/page_errors.ts';
 import { pageWords, pickClip, picked, sameDocument } from '../../../src/host/pane/pick.ts';
-import { checkBlockedUrl, isMobile, localAppUrl, mask, named, ReloadClock, SIZES, stepLabel, viewportName } from '../../../src/host/pane/pending.ts';
+import { checkBlockedUrl, localAppUrl } from '../../../src/core/browser.ts';
+import { mobile as isMobile, named, SIZES, viewportName } from '../../../src/core/screens.ts';
 
 test("the agent's call goes behind only when the pane holds another tab of its conversation", () => {
   const holds = (open: boolean, owner: string | null, tab: string | null) => ({ open, owner, tab });
@@ -223,49 +224,4 @@ test('a pick with a key, a secret field or a payment on the page brings its word
     assert.ok(typeof quiet === 'object' && quiet.clip === null);
   }
   assert.deepEqual([picked(true, { waiting: true }), picked(true, { ended: true }), picked(false, {}), picked(true, null), picked(true, {})], ['waiting', 'ended', 'ended', 'ended', 'ended']);
-});
-
-test('cards that add up, tokens and private keys are hidden, and other numbers and hashes stay', () => {
-  const hidden: [string, string][] = [
-    ['pay 4242 4242 4242 4242 now', 'pay [card number hidden] now'], ['4111-1111-1111-1111.', '[card number hidden].'], ['5555555555554444', '[card number hidden]'],
-    ['Card 1 4242 4242 4242 4242', 'Card 1 [card number hidden]'], ['4242 4242 4242 4242 123', '[card number hidden] 123'], ['4242\u00a04242  4242.4242', '[card number hidden]'],
-    ['key sk-live-4eC39HqLyjWDarjtT1zdp7dc ok', 'key [secret hidden] ok'], ['token=ghp_16C7e42F292c6912E7710c838347Ae178B4a.', 'token=[secret hidden].'],
-    ['AKIAIOSFODNN7EXAMPLE', '[secret hidden]'], ['https://x.com/reset/ghp_16C7e42F292c6912E7710c838347Ae178B4a', 'https://x.com/reset/[secret hidden]'],
-    ['key_sk-live-4eC39HqLyjWDarjtT1zdp7dc', 'key_[secret hidden]'], ['ghp_16C7e42F292c\u200b6912E7710c838347Ae178B4a', '[secret hidden]'],
-    ['Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dBjftJeZ4CVPmB92K27uhbUJU1p1r', 'Bearer [secret hidden]'], ['k: Zm9vYmFyQmF6UXV4MTIzNDU2Nzg5MGFiY2RlZkdISUpLTE1O', 'k: [secret hidden]'],
-    ['before\n-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\nabc\n-----END RSA PRIVATE KEY-----\nafter', 'before\n[private key hidden]\nafter'],
-    ['-----BEGIN PRIVATE KEY-----\nMIIE', '[private key hidden]'],
-  ];
-  for (const [text, shown] of hidden) assert.equal(mask(text), shown, text);
-  for (const plain of [
-    '4242 4242 4242 4241', 'order 1234567890', 'id 12345678901234567890123', 'ref a4242424242424242', 'call +55 11 91234 5678', 'the sk-learn package', 'ghp_short',
-    'commit 3f786850e387550fdab836ed7e6dc881de23001b', 'sha256 2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae',
-    'https://docs.example.org/guide/getting-started-with-the-configuration-file', '-----BEGIN PUBLIC KEY-----\nMIIB\n-----END PUBLIC KEY-----',
-  ]) assert.equal(mask(plain), plain, plain);
-  const long = mask(`before: ${'42 '.repeat(170_000)}\nafter`);
-  assert.ok(long.startsWith('before: [card number hidden]') && long.endsWith('\nafter') && long.split('[card number hidden]').length > 10_000);
-});
-
-test('an edited page reloads once after the edits stop, and is not pictured too often', () => {
-  const clock = new ReloadClock();
-  assert.ok(!clock.start(true), 'nothing to reload');
-  clock.edited(0);
-  assert.ok(!clock.start(false), 'live reload is off');
-  assert.ok(clock.start(true) && !clock.start(true), 'one wait at a time');
-  clock.edited(1_000);
-  assert.ok(!clock.takeReady(1_500), 'a newer edit starts the wait again');
-  assert.ok(clock.takeReady(2_500) && !clock.newerEdit());
-  clock.reloaded(2_500);
-  clock.edited(2_600);
-  assert.equal(clock.deadline(), 5_500, 'three seconds between reloads');
-  clock.captured(3_000);
-  assert.equal(clock.captureAt(4_000), 13_000);
-});
-
-test("a flow's log says where it went and what it did, never what was typed", () => {
-  assert.equal(stepLabel({ kind: 'open', url: 'https://a.example/x?token=1' }), 'open a.example');
-  assert.equal(stepLabel({ kind: 'type', target: 'Password', text: 'hunter2', submit: true }), 'type into "Password" and press Enter');
-  assert.equal(stepLabel({ kind: 'click', target: 7 }), 'click [7]');
-  assert.equal(stepLabel({ kind: 'wait', text: 'Saved', seconds: 3 }), 'wait up to 3s for "Saved"');
-  assert.equal(stepLabel({ kind: 'assert', text: 'Error', absent: true }), 'check "Error" is gone');
 });

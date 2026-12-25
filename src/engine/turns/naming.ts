@@ -26,7 +26,7 @@ export const naming = (s: Services): Naming => {
   const ask = async (id: string, title: string): Promise<void> => {
     const c = s.conversations.get(id);
     if (!c || c.title !== title || c.messages[1]?.status !== 'done' || onThisPc(c as Conversation) || !s.switches.automatic('title')) return;
-    const profile = candidates(s.routing.vendors(), [])
+    const profile = candidates(s.routing.vendors(), s.routing.codexModels().map((model) => model.id))
       .filter((p) => s.routing.whyNot(p.vendor, p.model, false, 'background') === null)
       .sort((a, b) => a.cost - b.cost)[0];
     if (!profile) return;

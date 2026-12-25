@@ -311,6 +311,14 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     live: (conversation) => open.get(conversation),
     start: (conversation, pick, mode) => starts.run(conversation, () => begin(conversation, pick, mode)),
     retire,
+    forget(conversation, vendor) {
+      s.conversations.edit(conversation, 'sessions', (c) => {
+        const { [vendor]: _session, ...sessions } = c.sessions;
+        const { [vendor]: _tentative, ...tentative } = c.tentative ?? {};
+        c.sessions = sessions;
+        c.tentative = tentative;
+      });
+    },
     compact: (conversation) => waiting.compact(conversation),
     // A compaction starts only when one was asked for, and nothing can ask for one yet.
     compactAtBoundary: () => false,

@@ -48,6 +48,7 @@ export const standIns: Replaced = {
       snap: () => ({}) as never,
       usage: () => usageOf(s),
       vendors: () => vendorsOf(s),
+      codexModels: () => [],
       quota(vendor, { window, used, resetsAt }) {
         s.tell({ type: 'quota', vendor, window, used, resetsAt });
         s.tell({ type: 'usage', vendors: usageOf(s) });
@@ -87,7 +88,7 @@ export const standInHandlers = ({ services: s }: Engine): AllHandlers => ({
       profiles: PROFILES,
       projects: [],
       quotas: [],
-      running: { items: s.turns.running(), revision: 0 },
+      running: s.turns.running(),
       settings: shownSettings(s.store.settings.now()),
       storageChoice: { ask: false, custom: false, folder: s.dataDir, locked: true, notice: null },
       usage: usageOf(s),

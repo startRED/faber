@@ -3,6 +3,7 @@
 import { byteLength } from '../lib/text.ts';
 import type { Signals } from '../core/signals.ts';
 import type { AdvertisedCommand, Area, BackgroundState, ContextPart, Effort, Image, NativePoint, Part, PermissionMode, ReasoningSummary, ReplyStyle, RunsOn, Vendor, WebSearch } from '../shared/model.ts';
+import type { ModelInfo } from '../shared/engine.ts';
 import { valueText } from '../shared/codec/json.ts';
 import type { ProcessTree } from '../native/types.ts';
 
@@ -188,7 +189,7 @@ export interface Driver {
   /** Account windows read with a local request that spends nothing. */
   readAccount?(): Promise<readonly EngineEvent[]>;
   /** The models the account lists. */
-  models?(): Promise<{ readonly recommended?: string; readonly listed: readonly string[] }>;
+  models?(): Promise<readonly ModelInfo[]>;
   close(): Promise<void>;
 }
 

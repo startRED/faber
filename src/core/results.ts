@@ -14,7 +14,7 @@ import type {
 } from '../shared/model.ts';
 import { command, edited } from './nudge.ts';
 import { checkVerdict } from './proof.ts';
-import { trim } from './text.ts';
+import { trim } from '../lib/text.ts';
 
 const nothing = (): Delivered => ({
   files: 0, edits: 0, checksRun: 0, checksPassed: 0, checksFailed: 0, commits: 0, prs: 0, artifacts: 0, answers: 0, concluded: false,
