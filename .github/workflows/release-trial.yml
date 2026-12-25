@@ -1,6 +1,6 @@
 name: release trial
 
-# TEMPORARY, only on check/ts-release-9: the update repeated as in run 51759452117, with a recorder that sends out what the
+# TEMPORARY, only on check/ts-release-10, the control of run 51769388046: the same machine and recorder, and no Faber at all. With a recorder that sends out what the
 # machine does every few seconds, because 2 of 8 machines went silent there without a log.
 on:
   push:
@@ -12,10 +12,11 @@ jobs:
   again:
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
-        machine: [1, 2, 3, 4, 5, 6, 7, 8]
+        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 11
     env:
       MACHINE: ${{ matrix.machine }}
     steps:
@@ -36,13 +37,7 @@ jobs:
       - uses: ./.github/actions/recorder
       - shell: bash
         run: |
-          set -o pipefail
-          for i in $(seq 1 12); do
-            echo "==== try $i $(date -u +%T)" | tee -a "$RUNNER_TEMP/tries.log"
-            node scripts/prove-release.mjs signed 99.0.1-preview.1 "$RUNNER_TEMP/two.exe" --trial 2>&1 | tee -a "$RUNNER_TEMP/tries.log"
-            sleep 3
-            rm -rf "$APPDATA"/Faber* "$LOCALAPPDATA/io.github.startred.faber"
-          done
+          for i in $(seq 1 24); do echo "==== idle $i $(date -u +%T)" | tee -a "$RUNNER_TEMP/tries.log"; sleep 15; done
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
