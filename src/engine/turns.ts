@@ -1600,6 +1600,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
 
   /** What the person sends closes a temporary chat left open elsewhere. An agent never closes one the person has open. */
   const others = (id: string): Promise<void> => (s.conversations as Partial<WithTemporary>).closeOtherTemporary?.(id) ?? Promise.resolve();
+  /** A first message that was not saved leaves no conversation behind: the words are back with the person, who may try again. */
+  const unbegun = async (id: string): Promise<void> => {
+    if (s.conversations.get(id)?.messages.length !== 0) return;
+    s.conversations.edit(id, 'approvals', (c) => delete c.access);
+    if (!(s.sessions as Partial<WithDraft>).returnDraft?.(id)) await s.conversations.remove(id).catch(() => {});
+  };
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
   const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false, screen: person = false }: { readonly wake?: Wake; readonly outside?: boolean; readonly screen?: boolean } = {}): Promise<string> => {
     nothingHeld();
@@ -1645,7 +1651,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const fileBytes = req.files.reduce((all, { base64 }) => all + Math.floor(base64.length / 4) * 3, 0);
     const asked: Asked = { id: s.newId(), text: req.text, images: req.images, attachments, fileBytes, choice: req.choice, ...(wake ? { wake } : {}) };
     if (outside) computerOf(s)?.unattended(id, asked.id);
-    await (waits() ? enqueue(id, asked) : begin(id, asked, pick));
+    await (waits() ? enqueue(id, asked) : begin(id, asked, pick)).catch(async (e: unknown) => {
+      if (!known) await unbegun(id);
+      throw e;
+    });
     return id;
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.

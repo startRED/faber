@@ -763,6 +763,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
   const port: Sessions & WithContext & WithFirst & WithCommands & WithAdvertised & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
     takeDraft: warmth.takeDraft,
+    returnDraft: warmth.returnDraft,
     dropDraft: warmth.dropDraft,
     live: (conversation) => open.get(conversation),
     first(conversation, text, images) {
