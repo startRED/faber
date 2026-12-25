@@ -7,8 +7,8 @@ import type { Launcher, Programs } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
 import { findCli } from '../../store/cli.ts';
 import { childEnv, claudeRulePath, deniesDataWrite, editsOwnCopy, checkedInput, guardedCopyInput, guardedInput, namesProtected, namesRecord, relocatedCredentials, relocatedSignIns, storeEditRules } from '../../store/permissions.ts';
-import type { Launch } from '../../contract/driver.ts';
-import type { ConversationIdentity, Driver, Session, SessionOpen, Vendor } from '../contract.ts';
+import type { Launch, LocalRun } from '../../contract/driver.ts';
+import type { Driver, Session, SessionOpen, Vendor } from '../contract.ts';
 import { identified } from '../identity.ts';
 import type { PermissionChecks } from './approvals.ts';
 import type { ServerParts } from './faber_server.ts';
@@ -28,6 +28,10 @@ export interface ClaudeParts {
   readonly dataRoots: () => readonly string[];
   readonly dataDir: string;
   readonly originalSkills: readonly string[];
+  /**
+   * What sends an agent to the model on this PC (`Local.environment`). It throws when that server is not the one that runs now.
+   */
+  readonly localEnvironment: (run: LocalRun) => Readonly<Record<string, string | null>>;
 }
 
 const HELP_MS = 10_000;
@@ -53,21 +57,31 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
   const { launcher } = parts;
   let flags = flagsFromHelp('');
   let forks = false;
+  /**
+   * The address and key of the model on this PC. Started without them the same program would send the conversation to its
+   * maker with the person's own sign-in, so a session with no server of its own opens nothing.
+   */
+  const toLocal = ({ tuning }: Launch): Readonly<Record<string, string | null>> => {
+    if (vendor !== 'local' && !tuning.local) return {};
+    if (vendor !== 'local' || !tuning.local) throw new Fail('error.localModel.gone');
+    return parts.localEnvironment(tuning.local);
+  };
   const spawnerOf =
-    (identity: ConversationIdentity | undefined): Spawner =>
+    ({ launch, identity }: SessionOpen): Spawner =>
     async (_bin, args, cwd, changes) => {
       const cli = launcher.cli(vendor);
       if (!cli) throw new Fail('error.notConnected');
-      return (await launcher.open({ cli, args, cwd, env: markedEnv({ changes, ...(identity && { identity }) }) })).process;
+      return (await launcher.open({ cli, args, cwd, env: markedEnv({ changes: { ...changes, ...toLocal(launch) }, ...(identity && { identity }) }) })).process;
     };
-  const optionsOf = ({ launch, identity }: SessionOpen): ClaudeOptions => {
+  const optionsOf = (start: SessionOpen): ClaudeOptions => {
+    const { launch, identity } = start;
     const sandbox = launcher.cli('codex');
     return {
       bin: launcher.cli(vendor)?.command ?? '',
       cwd: launch.cwd,
       // In Auto another model of the maker's judges each action. On this PC the same model would judge itself.
       launch: { ...launch, flags: { ...flags, autoMode: flags.autoMode && vendor !== 'local' } },
-      spawn: spawnerOf(identity),
+      spawn: spawnerOf(start),
       world: {
         env,
         windows: process.platform === 'win32',
@@ -102,6 +116,8 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
     open(start): Session {
       // The rules of a separate copy need its checks at every call, which the copies module still has to bring.
       if (start.copy) throw new Fail('error.host.notPorted', 'a session in a separate copy');
+      // Asked again right before the program starts: the server may go meanwhile.
+      toLocal(start.launch);
       const options = optionsOf(start);
       const sink = counted({ ...start, sink: identified(start.sink, start.identity) });
       return start.fork ? startClaudeFork(options, { point: start.fork, supported: forks, valid: (point) => valid(point, vendor) }, sink) : startClaude(options, sink);

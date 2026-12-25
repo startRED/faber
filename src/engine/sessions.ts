@@ -402,7 +402,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       throw e;
     });
     await known(vendor);
-    const tuning = await s.tools.tuning(conversation, vendor, folder);
+    const settings = await s.tools.tuning(conversation, vendor, folder);
+    // Its server first: another address or another size of context is another session, as any other setting is.
+    const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
     const standing = () => (s.tools as Tools & WithStanding).standing({ conversation, vendor, permissions, folder });
     const before = await standing();
     if (moved()) return begin(conversation, asked, mode);
@@ -441,7 +443,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       if (group?.files.length) files = await groupFiles(s.dataDir, group, folder);
       // What the person took back while the tools were made ready is not handed over: everything is asked again.
       const [tuned, now] = [await s.tools.tuning(conversation, vendor, folder), await standing()];
-      stale = moved() || now.all !== before.all || !isDeepStrictEqual(tuned, tuning);
+      stale = moved() || now.all !== before.all || !isDeepStrictEqual(tuned, settings);
     } catch (e) {
       launch.tools.release();
       throw e;
@@ -467,6 +469,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     let session;
     try {
       session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, sid), identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
+      if (vendor === 'local') session = s.local.untilLoaded(session);
     } catch (e) {
       letGo();
       throw e;
@@ -543,7 +546,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       const record = await s.conversations.open(id).catch(() => undefined);
       if (!record) return;
       try {
-        await port.start(id, s.routing.fallback(choice, record.area, record.projectId), 'prepare');
+        const pick = s.routing.fallback(choice, record.area, record.projectId);
+        // Gigabytes of memory wait for a message, not for a choice in the list.
+        if (pick.vendor !== 'local') await port.start(id, pick, 'prepare');
       } catch (e) {
         s.log(`a session could not be prepared: ${e instanceof Fail ? e.key : 'unknown'}`);
       }

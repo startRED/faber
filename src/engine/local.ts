@@ -17,9 +17,6 @@ import { localUse } from './local/usage.ts';
 
 /** contract-request: these belong on `Local`. */
 export interface LocalPlus extends Local {
-  /** What the driver of a model on this PC adds to its agent's environment, the server's address and key among it. Refused with
-   * no server up: without it the agent would talk to the maker with the person's own sign-in. */
-  environment(): Readonly<Record<string, string | null>>;
   /** What the model does now, or how it ended when it stopped by itself, for `AppState.localStatus`. */
   status(): LocalStatus | undefined;
   /** The models as the picker shows them; none when nothing here can drive one. */
@@ -93,6 +90,7 @@ export const localWith =
           if (served && server.busy(conversation)) throw new Fail('error.localModel.busy');
           served = server.start(model, runner);
         }
+        server.claim(served, conversation);
         await served.started;
         if (server.current() !== served) throw new Fail('error.localModel.stopped');
         return { port: served.port, context: served.model.context, name: served.model.name };
