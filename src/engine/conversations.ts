@@ -25,7 +25,7 @@ import { editable } from '../store/messages.ts';
 import type { Newest } from '../store/records.ts';
 import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
-import { removeOwned } from './conversations/attachments.ts';
+import { ownedFiles } from './conversations/attachments.ts';
 import { LATER } from './conversations/later.ts';
 import { leftoversOf } from './conversations/leftovers.ts';
 import { afterReading, atRest, freezeTools } from './conversations/load.ts';
@@ -260,6 +260,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
   };
 
+  const workingChatFolder = ({ id, workingFolder }: Read): Promise<string> => workingFolder === undefined ? chatFolder(id) : checked(workingFolder);
+
   const forget = (id: string, deleted: boolean): void => {
     memory.delete(id);
     changed();
@@ -325,15 +327,18 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         memory.delete(id);
       }
       await saves.drop(id);
-      if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
-      await s.store.conversations.remove(id, head?.temporary);
+      const c = memory.get(id)?.record ?? head;
+      await s.store.conversations.remove(id, head?.temporary, c?.temporary && c.temporaryAttachments?.length ? async () => {
+        const root = c.area === 'chat' ? await workingChatFolder(c) : s.dataDir;
+        return ownedFiles(root, c);
+      } : undefined);
     } catch (e) {
       if (draft && !memory.has(id)) memory.set(id, draft);
       leaving.delete(id);
       await putBack().catch(() => {});
       // What was not saved yet when its mark was dropped still has to be.
       const entry = memory.get(id);
-      if (entry) touch(entry);
+      if (entry && !(head?.temporary && e instanceof Fail && e.key === 'error.store.corrupt')) touch(entry);
       // Its process may be gone already: the reply it was writing ends as a stopped one.
       if (entry && !s.sessions.live(id) && s.turns.busy(id)) s.turns.interrupt(id, true);
       listed(id);
@@ -348,7 +353,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
-    const saved = validId(id) ? await s.store.conversations.head(id).catch(() => {
+    const saved = validId(id) ? await s.store.conversations.head(id, true).catch(() => {
       throw new Fail('error.chat.deleteFailed');
     }) : undefined;
     const known = memory.get(id)?.record ?? saved;
@@ -499,8 +504,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     archive: (id, on) => setArchived(s, id, on),
     async folder(id) {
       const c = await port.open(id);
-      const { area, workingFolder, copy, projectId } = c;
-      if (area === 'chat') return workingFolder === undefined ? chatFolder(id) : checked(workingFolder);
+      const { area, copy, projectId } = c;
+      if (area === 'chat') return workingChatFolder(c);
       if (projectId === undefined) throw new Fail('error.projectGone');
       if (!copy) return s.projects.folder(projectId);
       const own = folderOf(s, c);

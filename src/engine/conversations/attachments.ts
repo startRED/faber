@@ -4,7 +4,7 @@ import { lstat, mkdir, open, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
-import { missing, retryBusy } from '../../lib/files.ts';
+import { missing } from '../../lib/files.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Attachment } from '../../shared/store.ts';
 import { hostWriteAllowed } from '../../store/permissions.ts';
@@ -17,8 +17,7 @@ interface Place {
   readonly folder: string;
 }
 /** A chat keeps them in its working folder; a project's are in the data folder, never among the person's own files. */
-const placeOf = async (s: Around, { id, area }: Read): Promise<Place> => {
-  const root = area === 'chat' ? await s.conversations.folder(id) : s.dataDir;
+const placeOf = (root: string, { id, area }: Read): Place => {
   return { root, folder: area === 'chat' ? join(root, 'attachments') : join(root, 'attachments', id) };
 };
 
@@ -53,7 +52,7 @@ export const saveAttachments = async (s: Around, id: string, files: readonly Att
   const release = s.conversations.hold(id);
   const saved: string[] = [];
   try {
-    const place = await placeOf(s, c);
+    const place = placeOf(c.area === 'chat' ? await s.conversations.folder(id) : s.dataDir, c);
     if (c.temporary) {
       validateAttachments([], files);
       if (!hostWriteAllowed(place.root, relative(place.root, place.folder))) throw refused();
@@ -74,15 +73,19 @@ export const saveAttachments = async (s: Around, id: string, files: readonly Att
   }
 };
 
-/** Removes the files a temporary chat says are its own. Anything about them that is not as Faber left it stops the deletion. */
-export const removeOwned = async (s: Around, c: Read): Promise<void> => {
+/** Anything about a temporary chat's files that is not as Faber left it stops the deletion. */
+export const ownedFiles = async (root: string, c: Read): Promise<string[]> => {
   const files = c.temporaryAttachments ?? [];
-  if (!files.length) return;
-  const { root, folder } = await placeOf(s, c);
-  const linked = async (path: string): Promise<boolean> => lstat(path).then((found) => found.isSymbolicLink(), () => false);
+  if (!files.length) return [];
+  const { folder } = placeOf(root, c);
   const doubt = (): Fail => new Fail('error.chat.deleteFailed');
+  const linked = async (path: string): Promise<boolean> => lstat(path).then((found) => found.isSymbolicLink(), (e: unknown) => {
+    if (missing(e)) return false;
+    throw doubt();
+  });
   if ((await linked(join(root, 'attachments'))) || (await linked(folder))) throw doubt();
   const expected = await realpath(folder).catch(() => undefined);
+  const owned = new Set<string>();
   for (const path of files) {
     if (!isAbsolute(path) || path.split(/[\\/]/).includes('..')) throw doubt();
     const found = await lstat(path).catch((e: unknown) => {
@@ -93,6 +96,7 @@ export const removeOwned = async (s: Around, c: Read): Promise<void> => {
     const real = await realpath(path);
     if (!found.isFile() || expected === undefined || dirname(real) !== expected || !basename(path).startsWith(`${c.id}-`)) throw doubt();
     if (!hostWriteAllowed(root, join(relative(root, folder), basename(path)))) throw doubt();
-    await retryBusy(() => rm(real, { force: true }));
+    owned.add(real);
   }
+  return [...owned];
 };

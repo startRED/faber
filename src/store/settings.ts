@@ -68,7 +68,7 @@ export const settingsFile = (dataDir: string, disk: Disk, locks: KeyedMutex): Pr
       last ??= { permissions: 'ask' };
       return inForce({ permissions: 'ask' });
     },
-    meanwhile: cautious,
+    meanwhile: (settings) => (settings.permissions ?? 'dontAsk') === 'dontAsk' ? cautious(settings) : undefined,
     // The person's own words: names, blocked sites. A copy for each time the file was damaged, by the time it was written.
     overDamage: async () => setAside(disk, path, `${path}.${Math.floor((await stat(path)).mtimeMs)}.damaged`),
     async write(settings) {

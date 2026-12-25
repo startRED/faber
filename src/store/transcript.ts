@@ -8,6 +8,7 @@ import { type Disk, realDisk, replaceFile, retryBusy, writeFault } from '../lib/
 import { revision } from '../lib/ids.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { byteLength, cutBytes } from '../lib/text.ts';
+import { openMemoryDirectory } from '../native/index.ts';
 import { type Codec, byteOrder, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, valueText } from '../shared/codec/json.ts';
 import { toolUse } from '../shared/codec/model.ts';
@@ -16,6 +17,7 @@ import type { Message, ToolDetail, ToolUse, TranscriptPages } from '../shared/mo
 import type { TranscriptEntry } from '../shared/store.ts';
 import { fault, utf8 } from './fault.ts';
 import { ensureFolder, folderThere, look, readPlain, refuseLink } from './plain.ts';
+import { removeWithin } from './removal.ts';
 
 export const MAX_PAGE_BYTES = 64 * 1024;
 export const MAX_TEXT_CHUNK_BYTES = 8 * 1024;
@@ -134,7 +136,7 @@ export interface TranscriptStore {
   /** The same answer means the same pages; undefined when it cannot be told. */
   recoveryRevision(conversation: string): Promise<string | undefined>;
   copyCalls(source: string, destination: string, calls: readonly [string, number][]): Promise<void>;
-  removeConversation(conversation: string): Promise<void>;
+  removeConversation(conversation: string, record?: 'temporary' | (() => Promise<void>), temporary?: (clear: () => Promise<void>) => Promise<void>): Promise<void>;
 }
 
 let temporaries = 0;
@@ -142,6 +144,17 @@ let temporaries = 0;
 export const transcriptStore = (root: string, disk: Disk = realDisk): TranscriptStore => {
   const locks = keyedMutex();
   const writing = new Map<Promise<unknown>, string>();
+  const removed = new Map<string, 'removing' | 'removed'>();
+  const write = async <T>(conversation: string, work: () => Promise<T>): Promise<T> => {
+    if (removed.has(conversation)) throw fault('write');
+    const saving = work();
+    writing.set(saving, conversation);
+    try {
+      return await saving;
+    } finally {
+      writing.delete(saving);
+    }
+  };
   const checked = (conversation: string, call?: string): void => {
     if (!validConversation(conversation) || (call !== undefined && !validCall(call))) throw fault('corrupt');
   };
@@ -288,20 +301,17 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
   };
 
   return {
-    appendPage: (conversation, call, page, entries) => append(conversation, call, page, entries, false),
+    appendPage: (conversation, call, page, entries) => write(conversation, () => append(conversation, call, page, entries, false)),
     readPage: (conversation, call, page) => read(conversation, call, page, false),
     async keepInput(conversation, call, name, input) {
       const text = valueText(input);
       if (byteLength(text) <= 4096) return undefined;
-      const saving = keepWhole(conversation, call, text).catch(() => undefined);
-      writing.set(saving, conversation);
-      const detail = await saving;
-      writing.delete(saving);
+      const detail = await write(conversation, () => keepWhole(conversation, call, text)).catch(() => undefined);
       if (!detail) return undefined;
       const wholeRoot = name === 'commandExecution' && typeof input === 'string';
       return { input: shorten(parseJson(text), wholeRoot, ['Agent', 'Task', 'Helper'].includes(name)), detail };
     },
-    appendDetail,
+    appendDetail: (conversation, call, input) => write(conversation, () => appendDetail(conversation, call, input)),
     async readDetail(conversation, call, pages, bytes) {
       const texts: string[] = [];
       let length = 0;
@@ -317,7 +327,7 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
       if (length !== bytes) throw fault('corrupt');
       return texts.join('');
     },
-    async copyDetails(source, destination, calls) {
+    copyDetails: (source, destination, calls) => write(destination, async () => {
       const all = calls.flatMap(([call, pages]) => Array.from({ length: pages }, (_, page): [string, number] => [call, page]));
       // Each page waits for the disk three times. One that fails ends the copy only once those beside it are done: the caller
       // then removes the folder, and nothing may be written into it any more.
@@ -333,9 +343,9 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
         }
       });
       if (failed.length) throw failed[0];
-    },
-    appendTool: (conversation, call, page, tool) => appendBeside(conversation, call, `${numbered(page)}.tool.json`, encode(toolUse, tool)),
-    appendCall: (conversation, message, tool) => appendBeside(conversation, tool.id, CALL_FILE, encode(transcriptCallRecord, { message, tool })),
+    }),
+    appendTool: (conversation, call, page, tool) => write(conversation, () => appendBeside(conversation, call, `${numbered(page)}.tool.json`, encode(toolUse, tool))),
+    appendCall: (conversation, message, tool) => write(conversation, () => appendBeside(conversation, tool.id, CALL_FILE, encode(transcriptCallRecord, { message, tool }))),
     async recover(conversation, messages) {
       if (!validConversation(conversation)) return messages;
       // A conversation no helper ever kept a page for has nothing to find.
@@ -390,7 +400,7 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
       }
       return (await folderTime(folder)) === before ? [String(before), ...calls.sort()].join('|') : undefined;
     },
-    async copyCalls(source, destination, calls) {
+    copyCalls: (source, destination, calls) => write(destination, async () => {
       checked(source);
       checked(destination);
       for (const [call, pages] of calls) {
@@ -401,23 +411,61 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
           await append(destination, call, page, entries, false);
         }
       }
-    },
-    async removeConversation(conversation) {
+    }),
+    async removeConversation(conversation, record, temporary) {
       checked(conversation);
+      const removeRecord = typeof record === 'function' ? record : undefined;
+      const already = removed.get(conversation);
+      if (already === 'removing') throw fault('write');
+      removed.set(conversation, 'removing');
       const pending = [...writing].filter(([, id]) => id === conversation).map(([work]) => work);
-      if (pending.length) {
-        let timer: NodeJS.Timeout | undefined;
-        const limit = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(fault('write')), 5_000);
-        });
-        await Promise.race([Promise.all(pending), limit]).finally(() => clearTimeout(timer));
+      let timer: NodeJS.Timeout | undefined;
+      let gone = false;
+      try {
+        if (pending.length) {
+          // Keep the record for the next sweep instead of waiting at shutdown.
+          if (record === 'temporary') throw fault('write');
+          const limit = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(fault('write')), removeRecord ? 250 : 2_000);
+          });
+          await Promise.race([Promise.allSettled(pending), limit]);
+        }
+        if (removeRecord) {
+          await removeRecord();
+          gone = true;
+        }
+        const folder = join(root, conversation);
+        const there = (await folderThere(root)) && (await folderThere(folder));
+        const clear = async (): Promise<void> => {
+          if (!there) return;
+          try {
+            if (record !== 'temporary' || process.platform !== 'win32') return await rm(folder, { recursive: true });
+            // A recursive delete can reach a locked page after deleting its siblings.
+            using base = await openMemoryDirectory(root);
+            const folders = [conversation];
+            for (const parent of folders) {
+              using dir = await base.under(parent);
+              for (const entry of await readdir(join(root, parent), { withFileTypes: true })) {
+                if (entry.isDirectory()) folders.push(join(parent, entry.name));
+                else (await dir.removalFile(entry.name)).close();
+              }
+            }
+            await removeWithin(root, conversation, 0);
+          } catch (e) {
+            throw writeFault(e);
+          }
+        };
+        if (temporary) await temporary(clear);
+        else await clear();
+        gone = true;
+      } catch (e) {
+        // An ordinary record is already gone. A temporary one must stay for another attempt.
+        if (!gone) throw e;
+      } finally {
+        clearTimeout(timer);
+        if (gone || already) removed.set(conversation, 'removed');
+        else removed.delete(conversation);
       }
-      if (!(await folderThere(root))) return;
-      const folder = join(root, conversation);
-      if (!(await folderThere(folder))) return;
-      await rm(folder, { recursive: true }).catch((e: unknown) => {
-        throw writeFault(e);
-      });
     },
   };
 };

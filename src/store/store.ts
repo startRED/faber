@@ -142,25 +142,20 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
     if (plainId(id) && (await saved.exists(id))) throw new Fail('error.conversationDamaged');
     return null;
   },
-  head: async (id) => (await saved.head(id)) ?? null,
+  head: async (id, strict) => (await saved.head(id, strict)) ?? null,
   async projectHistoryRecord(id, project) {
     const read = await saved.projectHistoryRecord(id, project);
     return read ? { history: read.history, version: versionOf(read.version) } : null;
   },
   current: (id, version) => saved.still(id, stampOfVersion(version)),
   write: (c: Conversation, patient?: boolean) => saved.saveChecked(c, patient),
-  async remove(id, temporary) {
+  async remove(id, temporary, owned) {
     // A temporary chat keeps its record until every private file is gone, so a clean-up that fails is tried again.
-    const head = await saved.head(id).catch((e: unknown) => {
+    const head = temporary ? undefined : await saved.head(id).catch((e: unknown) => {
       throw writeFault(e);
     });
-    if (temporary && head && !head.temporary) throw fault('corrupt');
-    if (temporary || head?.temporary) {
-      await transcripts.removeConversation(id);
-      return saved.removeTemporaryChecked(id);
-    }
-    await saved.removeChecked(id);
-    if (plainId(id)) await transcripts.removeConversation(id).catch(() => {});
+    if (temporary || head?.temporary) return saved.removeTemporaryChecked(id, owned);
+    if (plainId(id)) await transcripts.removeConversation(id, () => saved.removeChecked(id));
   },
   async page(id, start, limit) {
     let from = start;
@@ -219,7 +214,10 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
       await removeLeftovers(dataDir, CONVERSATIONS_DIR, clock.now());
     }
     const groups = await groupsFile(dataDir, inside(CONVERSATIONS_DIR), disk, locks);
-    const archive = openArchive(dataDir, { disk, clock, locks, around: { before: groups.settle, removeSideChat: (id) => locks.run(sideFile(id), () => removeSideChat(id)) }, ...(build === undefined ? {} : { build }), ...(jobs ? { jobs } : {}) });
+    const archive = openArchive(dataDir, { disk, clock, locks, around: {
+      before: groups.settle,
+      removeSideChat: (id, together) => locks.run(sideFile(id), () => together ? together(sideFile(id)) : removeSideChat(id)),
+    }, ...(build === undefined ? {} : { build }), ...(jobs ? { jobs } : {}) });
     const stored = list(projectCodec) as Codec<readonly Project[]>;
     const [settings, projects, recents, ownServers, models, ledger, learned, toolChecks] = await Promise.all([
       settingsFile(dataDir, disk, locks),

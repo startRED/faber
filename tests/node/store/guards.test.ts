@@ -46,6 +46,30 @@ const windowsOnly = { skip: process.platform !== 'win32' && 'only Windows refuse
 /** Another program that lets nobody else open the file. */
 const hold = (path: string): Promise<FileHandle> => open(path, constants.O_RDWR | 0x1000_0000);
 
+test('a locked side chat or transcript leaves temporary pages intact for retry', windowsOnly, async (t) => {
+  const dir = root();
+  const store = await opened(dir);
+  t.after(() => store.close());
+  const id = 'locked';
+  put(dir, 'conversations/locked.json', { id, temporary: true, area: 'chat', title: '', createdAt: 1, updatedAt: 1, messages: [] });
+  put(dir, 'side-chats/locked.json', []);
+  const pages = store.archive.transcripts;
+  await pages.appendDetail(id, 'call', 'private');
+  const last = join(dir, 'child-transcripts', id, 'last.json');
+  writeFileSync(last, 'private');
+  for (const path of [join(dir, 'side-chats/locked.json'), last]) {
+    const held = await hold(path);
+    try {
+      await assert.rejects(store.conversations.remove(id, true));
+      assert.equal(await pages.readDetail(id, 'call', 1, 7), 'private');
+    } finally {
+      await held.close();
+    }
+  }
+  await store.conversations.remove(id, true);
+  assert.equal(existsSync(join(dir, 'conversations/locked.json')), false);
+});
+
 describe('a conversation that changes while it is saved', () => {
   /** A disk that stops at the first part until it is told to go on. */
   const stopping = (): { disk: Disk; reached: Promise<void>; goOn(): void } => {
