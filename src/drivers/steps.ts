@@ -5,8 +5,11 @@ import type { Reply } from './contract.ts';
 
 export type WriteOutcome = 'ok' | 'failed' | 'torn';
 export type Step =
-  /** Writes one line. `giveUp`: the one waiting for it left, which ends the write (and leaves the stream torn). */
-  | { readonly do: 'write'; readonly line: unknown; readonly giveUp?: Reply<unknown> }
+  /**
+   * Writes one line. `giveUp`: the one waiting for it left, which ends the write (and leaves the stream torn). `within`: the
+   * most milliseconds it may take, when it is less than any write gets.
+   */
+  | { readonly do: 'write'; readonly line: unknown; readonly giveUp?: Reply<unknown>; readonly within?: number }
   /** Ends the process and all it started; the outcome is whether that was confirmed. */
   | { readonly do: 'stop' }
   /** The code and the last words of a process that ended, waited for at most a second. */
@@ -27,8 +30,8 @@ export class Wire {
     this.#ids++;
     return `faber-${this.#ids}`;
   }
-  *write(line: unknown, giveUp?: Reply<unknown>): Steps<boolean> {
-    const outcome = yield { do: 'write', line, ...(giveUp && { giveUp }) };
+  *write(line: unknown, giveUp?: Reply<unknown>, within?: number): Steps<boolean> {
+    const outcome = yield { do: 'write', line, ...(giveUp && { giveUp }), ...(within !== undefined && { within }) };
     if (outcome === 'torn') yield* this.stop();
     return outcome === 'ok';
   }

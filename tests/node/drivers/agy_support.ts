@@ -1,9 +1,11 @@
 // What the Antigravity tests share: its recordings, a played connection and the parts other lanes own, stubbed.
-import { readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import type { TestContext } from 'node:test';
 import type { AgyWords } from '../../../src/drivers/agy/first_turn.ts';
 import type { ServerParts, Tools } from '../../../src/drivers/claude/faber_server.ts';
 import { definitions } from './claude_support.ts';
-import { fixtureText, type Loose } from './replay.ts';
+import { fixtureText, type Loose, TEMPORARY } from './replay.ts';
 
 export interface Recorded {
   readonly dir: 'in' | 'stdout' | 'exit' | (string & {});
@@ -19,6 +21,14 @@ export const recordings = (): string[] =>
     .filter((name) => name.startsWith('acp-'))
     .map((name) => name.slice('acp-'.length, -'.jsonl'.length))
     .sort();
+
+/** An empty folder, removed after the test. */
+export const folder = (t: TestContext): string => {
+  mkdirSync(TEMPORARY, { recursive: true });
+  const dir = mkdtempSync(join(TEMPORARY, 'agy-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  return dir;
+};
 
 export const NO_TOOLS: Tools = {
   helper: false,
