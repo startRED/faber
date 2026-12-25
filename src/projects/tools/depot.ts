@@ -7,6 +7,7 @@ import type { ToolItem } from '../../shared/projects.ts';
 import type { Reach } from '../../store/install.ts';
 import { type Downloaded, download } from './download.ts';
 import { fileRoots } from './location.ts';
+import type { FindNode } from './node.ts';
 import { anyMisplaced } from './plain.ts';
 import { downloadRuntime, type RuntimePorts } from './runtime.ts';
 import { pluginOf, standsOn, type Stock } from './stock.ts';
@@ -27,7 +28,7 @@ export interface Depot extends Stock {
   readonly source?: string | undefined;
   readonly runtimes: RuntimePorts;
   /** Node, by its whole path. */
-  node(): string | undefined;
+  readonly node: FindNode;
   hooks?: Hooks;
   fault?(step: Step): void | Promise<void>;
 }
@@ -46,7 +47,7 @@ export const fetchItem = (depot: Depot, item: ToolItem): Promise<Downloaded> =>
 export const enabled = async (depot: Stock, id: string): Promise<boolean> => (await standsOn(depot, id)) && !(await readSwitches(depot))?.disabled.includes(id);
 /** Whether Node starts the item, or a server inside it. */
 export const requiresNode = (depot: Stock, item: ToolItem): boolean => item.server !== undefined || (pluginOf(depot, item.id)?.parts.some(({ server }) => server) ?? false);
-export const lacksNode = (depot: Depot, item: ToolItem): boolean => requiresNode(depot, item) && depot.node() === undefined;
+export const lacksNode = async (depot: Depot, item: ToolItem): Promise<boolean> => requiresNode(depot, item) && (await depot.node()) === undefined;
 
 const SHELVES = ['', 'plugin', 'plugin/skills', 'servers', 'plugins', 'disabled', 'removed'];
 /** Throws when a link or a file stands where one of the store's own folders goes. */

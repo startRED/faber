@@ -19,6 +19,7 @@ import { keep, smallFile } from './kits/files.ts';
 import { profileForItem, type UsageProfile } from './kits/profile.ts';
 import { itemCapability, projectStacks } from './kits/selection.ts';
 import { InvalidItem, type Snapshot, snapshot, sourceDigest, sweep, uuidOf, type Wanted } from './kits/snapshot.ts';
+import type { FindNode } from './node.ts';
 import { isComputer, launchName, ownerOf, serves, type ToolStore } from './kits/store.ts';
 
 export { agentOverrides, checkedDescription, instructions, isClaude, resources, skillIndex } from './kits/choose.ts';
@@ -108,7 +109,7 @@ export interface Kits {
 }
 export interface KitsParts {
   readonly clock: Clock;
-  readonly node: () => string | undefined;
+  readonly node: FindNode;
   /** Free memory of the graphics card, for the runtimes that need it. */
   readonly vram: () => Promise<number | null>;
   /** The rows of Catalog say something else now. */

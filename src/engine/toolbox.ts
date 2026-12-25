@@ -9,6 +9,7 @@ import { home } from '../projects/project_settings.ts';
 import { nativeInventory, type patientReader } from '../projects/tool_inventory.ts';
 import * as box from '../projects/toolbox.ts';
 import { type Installer, InstallRefused, isComputer, type Kits, type Refused } from '../projects/tools/kits.ts';
+import type { FindNode } from '../projects/tools/node.ts';
 import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
 import type { ToolItem } from '../shared/projects.ts';
@@ -25,7 +26,7 @@ export interface Shop {
   readonly kits: Kits;
   readonly installer: Installer;
   /** Where Node is, when it is installed. */
-  readonly node: () => string | undefined;
+  readonly node: FindNode;
   /** Free memory of the graphics card, in megabytes. */
   readonly vram: () => Promise<number | null>;
 }

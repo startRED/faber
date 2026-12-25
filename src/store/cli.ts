@@ -1,5 +1,6 @@
 // Finding the official CLIs on the user's computer, always as a program that starts without a shell.
 import { readFileSync, statSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import type { Cli } from '../shared/store.ts';
 
 export type { Cli };
@@ -83,8 +84,29 @@ const thisComputer: Computer = {
     }
   },
 };
+const findOn = (name: string, computer: Computer): Cli | null => findIn(name, process.env.PATH ?? '', (variable) => process.env[variable], computer);
 /** Looks the CLI up on this computer. */
-export const findCli = (name: string): Cli | null => findIn(name, process.env.PATH ?? '', (variable) => process.env[variable], thisComputer);
+export const findCli = (name: string): Cli | null => findOn(name, thisComputer);
+
+const isFile = (path: string): Promise<boolean> => stat(path).then((own) => own.isFile(), () => false);
+/** The same without holding the main loop: PATH is often long, and every place on it is asked of the disk at once. */
+export async function findCliSoon(name: string): Promise<Cli | null> {
+  const places = new Set<string>();
+  findOn(name, { ...thisComputer, exists: (path) => (places.add(path), false) });
+  const found = new Map(await Promise.all([...places].map(async (path) => [path, await isFile(path)] as const)));
+  return findOn(name, { ...thisComputer, exists: (path) => found.get(path) ?? thisComputer.exists(path) });
+}
+/** Where a program is, remembered while it stays there. One that is missing is looked for each time: the person may just have
+ * installed it. */
+export function remembered(find: () => Promise<string | undefined>): () => Promise<string | undefined> {
+  let known: string | undefined;
+  let looking: Promise<string | undefined> | undefined;
+  return async () => {
+    if (known !== undefined && (await isFile(known))) return known;
+    looking ??= find().finally(() => (looking = undefined));
+    return (known = await looking);
+  };
+}
 
 /** A cheap stand-in for the installed version: the size and modified time of the program and of each script given to it. It
  * changes when the CLI is updated or downgraded, and costs a few file reads of metadata, never a process. */

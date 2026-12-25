@@ -10,6 +10,7 @@ import { kitSnapshotState } from '../../../shared/codec/projects.ts';
 import type { PluginDefinition, ToolItem } from '../../../shared/projects.ts';
 import { byCodePoint } from '../../../lib/text.ts';
 import { plain, plainFile, plainFolder } from '../../tool_inventory.ts';
+import type { FindNode } from '../node.ts';
 import { copyChecked, folderDigest, holdsExactly, inUse, keep, MARKER, plainWay, type Room, smallFile, sweepCopies, temporaryCopy } from './files.ts';
 import { type AgentPart, hasNativeParts, isComputer, launchName, ownerOf, type ToolStore } from './store.ts';
 
@@ -135,7 +136,7 @@ async function fill(store: ToolStore, folder: string, held: readonly ToolItem[],
 
 export interface Making {
   /** Node for the servers; none leaves them out. */
-  readonly node: () => string | undefined;
+  readonly node: FindNode;
   /** Whether the catalog is still the one this copy was asked for. */
   readonly current: () => Promise<boolean>;
 }
@@ -176,7 +177,7 @@ export async function snapshot(store: ToolStore, wanted: Wanted, { node, current
     }
   }
   try {
-    const command = held.some((item) => item.server !== undefined) ? node() : undefined;
+    const command = held.some((item) => item.server !== undefined) ? await node() : undefined;
     const servers = held.flatMap((item): ServerLaunch[] =>
       item.server === undefined || command === undefined
         ? []
