@@ -12,6 +12,8 @@ export interface Repo extends Scripted {
   dirty: boolean;
   /** Besides the copy's own branch: a ref of the person's that holds its commits (saved), or none (unsaved). */
   held: boolean;
+  /** Every copy's branch holds the others' commits: they branched one from the other. */
+  related: boolean;
   /** The person's branch has the copy's work. */
   merged: boolean;
   /** The agent left its branch: the copy's HEAD is a commit no branch has. */
@@ -76,7 +78,7 @@ export const repository = (root: string): Repo => {
       if (await once('onStatus')) return '';
       return `${repo.dirty ? ' M src/lib.rs\0' : ''}${args.includes('--untracked-files=all') ? repo.hidden : ''}${args.includes('--ignored=matching') ? repo.left : ''}`;
     }
-    if (line.startsWith('for-each-ref --contains')) return args[2] === LOOSE ? '' : `${[...branches].map((b) => `refs/heads/${b}\n`).join('').split('\n', 1)[0]}\n${repo.held ? 'refs/heads/main\n' : ''}`;
+    if (line.startsWith('for-each-ref --contains')) return args[2] === LOOSE ? '' : `${[...branches].slice(0, repo.related ? undefined : 1).map((b) => `refs/heads/${b}\n`).join('')}${repo.held ? 'refs/heads/main\n' : ''}`;
     if (line.startsWith('for-each-ref --format=%(upstream)')) return '\n';
     if (line.startsWith('merge-base --is-ancestor')) return repo.merged && '';
     if (args[0] === 'merge-base' || args[0] === 'diff') return false;
@@ -95,7 +97,7 @@ export const repository = (root: string): Repo => {
     throw new Error(`unexpected git command: ${line}`);
   };
   const repo: Repo = {
-    ...scripted(answer), root, dirty: false, held: false, merged: false, detached: false, tracked: '', ignored: false, hidden: '', left: '', unreadable: false, busy: false,
+    ...scripted(answer), root, dirty: false, held: false, related: false, merged: false, detached: false, tracked: '', ignored: false, hidden: '', left: '', unreadable: false, busy: false,
     said: () => repo.calls.map(({ args }) => args.join(' ')),
   };
   return repo;

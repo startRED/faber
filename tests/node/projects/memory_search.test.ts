@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ANSWER_CHARS, HEADER, NOTES_INCOMPLETE, NOTHING, NOT_READY, ago, answer, query } from '../../../src/projects/memory_search.ts';
+import { ANSWER_CHARS, HEADER, NOTES_INCOMPLETE, NOTHING, NOT_READY, ago, answer as answerWith, notesWith, query } from '../../../src/projects/memory_search.ts';
 import type { MemoryEntry, MemoryFile, MemoryList } from '../../../src/shared/store.ts';
 import { listFaber } from '../../../src/store/project_memory.ts';
 import type { Hit, Results } from '../../../src/store/search.ts';
@@ -19,6 +19,7 @@ const decision = (line: number, body: string, author: 'ai' | 'person', reviewed 
 const file = (path: string, source: MemoryFile['source'], entries: MemoryEntry[]): MemoryFile => ({ path, source, revision: '', tooLarge: false, entries });
 const notes = (...files: MemoryFile[]): MemoryList => ({ incomplete: false, files });
 const none: Results = { ready: true, hits: [] };
+const answer = (asked: string, results: Results | undefined, list: MemoryList | undefined, now: number): string => answerWith(asked, results, list && notesWith(list, asked), now);
 const found = (...hits: Hit[]): Results => ({ ready: true, hits });
 
 test('old decisions and the notes of an older Faber are searched', { skip: process.platform !== 'win32' }, async () => {

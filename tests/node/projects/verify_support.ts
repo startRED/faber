@@ -77,13 +77,23 @@ export const verify = (verifier: Verifier, asked: Request, owner = ''): Promise<
 export const verdicts = (outcome: VerifyOutcome): string[] => outcome.checks.map((c) => `${c.command}: ${c.verdict}`);
 export const checkOf = (outcome: VerifyOutcome, command: string) => outcome.checks.find((c) => c.command === command) ?? assert.fail(`${command} is missing`);
 
+/** Waits until nothing goes on by itself any more: no file is read or written, for a few turns in a row. The clock of a test
+ * moves only then, so a slow disk never sees time go by that its work had no part in. */
+const quiet = async (): Promise<void> => {
+  const end = Date.now() + 30_000;
+  for (let still = 0; still < 20; ) {
+    await turn();
+    still = process.getActiveResourcesInfo().some((name) => /^(FS|FILEHANDLE|CLOSE)/i.test(name)) ? 0 : still + 1;
+    assert.ok(Date.now() < end, 'the disk never came to rest');
+  }
+};
 /** Lets `ms` go by, a second at a time, with the disk's own work done between. */
 export const pass = async (clock: TestClock, ms: number, step = 1000): Promise<void> => {
   for (let at = 0; at < ms; at += step) {
-    for (let i = 0; i < 20; i++) await turn();
+    await quiet();
     clock.tick(step);
   }
-  for (let i = 0; i < 20; i++) await turn();
+  await quiet();
 };
 /** Lets time go by until `work` ends, at most an hour. */
 export const ended = async <T>(clock: TestClock, work: Promise<T>): Promise<T> => {
@@ -95,6 +105,6 @@ export const ended = async <T>(clock: TestClock, work: Promise<T>): Promise<T> =
 };
 /** Waits for `what` without letting the clock move. */
 export const until = async (what: () => boolean): Promise<void> => {
-  for (let i = 0; i < 20_000 && !what(); i++) await turn();
+  for (const end = Date.now() + 30_000; !what() && Date.now() < end; ) await turn();
   assert.ok(what(), 'it never came');
 };

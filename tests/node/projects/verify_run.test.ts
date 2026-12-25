@@ -86,14 +86,20 @@ test('only the head and the tail of a long output stay in memory', () => {
   assert.equal(short.text(), 'café', 'a character cut between two chunks is whole');
 });
 
-test('the rest of a private key whose header was left out never shows', () => {
+test('a long output in tiny pieces costs no list of them', () => {
   const capture = new Capture();
-  capture.push(Buffer.alloc(256 * 1024, 'x'));
-  capture.push(Buffer.from('-----BEGIN PRIVATE KEY-----\n'));
-  capture.push(Buffer.from(`${'k'.repeat(63)}\n`.repeat(12_288)));
-  capture.push(Buffer.from('-----END PRIVATE KEY-----\nafter\n'));
-  const text = capture.text();
-  assert.ok(!text.includes('kkk') && text.endsWith('they look like a secret]\nafter\n'));
+  const text = Array.from({ length: 40_000 }, (_, n) => `line ${n} of a long output, in pieces\n`).join('');
+  const bytes = Buffer.from(text);
+  for (let at = 0; at < bytes.length; at += 3) capture.push(bytes.subarray(at, at + 3));
+  const [head, tail] = [256 * 1024, 768 * 1024];
+  assert.equal(capture.text(), `${bytes.subarray(0, head).toString()}\n... (${bytes.length - head - tail} bytes left out here; the log has them)\n${bytes.subarray(-tail).toString()}`);
+  const one = new Capture();
+  one.push(bytes);
+  assert.equal(one.text(), capture.text(), 'and one large piece reads the same');
+  // A list of a million pieces, copied at each new one, would take minutes.
+  const start = performance.now();
+  for (let n = 0; n < 2_000_000; n++) capture.push(bytes.subarray(n % 1000, (n % 1000) + 1));
+  assert.ok(performance.now() - start < 10_000);
 });
 
 test('a program is found by name on the PATH, and a shell or a script of one never runs', () => {

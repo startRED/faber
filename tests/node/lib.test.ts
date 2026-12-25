@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { eventBus } from '../../src/lib/bus.ts';
 import { systemClock, testClock } from '../../src/lib/clock.ts';
 import { coalesced } from '../../src/lib/coalesce.ts';
-import { appendBounded, type Disk, readJson, realDisk, replaceFile, replaceForeign, retryBusy } from '../../src/lib/files.ts';
+import { appendBounded, type Disk, readJson, realDisk, replaceFile, replaceForeign, retryBusy, retryHeld } from '../../src/lib/files.ts';
 import { newEpoch, newId, revision, validId } from '../../src/lib/ids.ts';
 import { lineCutter, parseLine } from '../../src/lib/jsonl.ts';
 import { keyedMutex } from '../../src/lib/mutex.ts';
@@ -49,6 +49,21 @@ test('a busy file is tried again on Windows alone, and at most nine times', asyn
   await assert.rejects(retryBusy(async () => { tries++; throw broken('ENOENT'); }, { windows: true, wait }));
   await assert.rejects(retryBusy(async () => { tries++; throw broken('EPERM'); }, { windows: false, wait }));
   assert.equal(tries, 2);
+});
+
+test('a file another program holds is busy whatever code the native call gives, and only that is waited for when asked', async () => {
+  // Counted: 32 is a file open elsewhere, 33 a part of it locked, 5 one that may never be read.
+  const tries = async (work: typeof retryBusy | typeof retryHeld, osCode: number): Promise<number> => {
+    let n = 0;
+    const once = async (): Promise<string> => {
+      if (++n < 3) throw Object.assign(new Error('held'), { code: osCode === 5 ? 'PermissionDenied' : 'Uncategorized', osCode });
+      return 'ok';
+    };
+    await work(once, { windows: true, wait: async () => {} }).catch(() => {});
+    return n;
+  };
+  assert.deepEqual([await tries(retryBusy, 32), await tries(retryBusy, 33), await tries(retryBusy, 5), await tries(retryBusy, 2)], [3, 3, 3, 1]);
+  assert.deepEqual([await tries(retryHeld, 32), await tries(retryHeld, 33), await tries(retryHeld, 5)], [3, 3, 1]);
 });
 
 test('a missing file is told apart from a damaged one', async () => {

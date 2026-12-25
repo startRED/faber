@@ -14,6 +14,7 @@ import { LISTING_LIMIT, type Names } from './rewind/names.ts';
 import { CapturePolicy, nestedRepository, silentlyExcluded } from './rewind/policy.ts';
 import { type Image, type Point, type Snapshot, bytesOf, coverageOf, emptySnapshot } from './rewind/records.ts';
 import { Restorer } from './rewind/restore.ts';
+import { Reviewer } from './rewind/review.ts';
 import { codeOf, notFound } from './rewind/store.ts';
 
 export type { Conversing, Restored } from './rewind/restore.ts';
@@ -44,9 +45,7 @@ export interface Sealing {
   readonly after: Snapshot;
 }
 
-export class History extends Restorer {
-  /** Sealed points whose record is not on the disk yet. */
-  readonly #publishing = new Set<string>();
+export class History extends Reviewer {
   readonly #names: Names;
 
   private constructor(names: Names, data: string, root: ProtectedRoot) {
@@ -250,26 +249,23 @@ export class History extends Restorer {
     for (const point of updates) {
       this.points.set(point.info.id, { ...point, info: { ...point.info, sealed: false } });
       this.active.delete(point.info.id);
-      this.#publishing.add(point.info.id);
+      this.publishing.add(point.info.id);
     }
     for (const [index, point] of updates.entries()) {
       try {
         await this.savePoint(point);
       } catch (error) {
         for (const { info } of updates.slice(index)) {
-          this.#publishing.delete(info.id);
+          this.publishing.delete(info.id);
           const kept = this.points.get(info.id);
           if (kept) kept.info = { ...info, sealed: false, coverage: { ...info.coverage, unavailable: true, incomplete: true } };
         }
         throw error;
       }
       this.points.set(point.info.id, point);
-      this.#publishing.delete(point.info.id);
+      this.publishing.delete(point.info.id);
     }
     await this.cleanupKnown(at);
-  }
-  protected publishing(id: string): boolean {
-    return this.#publishing.has(id);
   }
 }
 
