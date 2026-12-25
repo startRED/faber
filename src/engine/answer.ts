@@ -256,11 +256,11 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
    */
   const returnContract = async ({ conversation: id, reply, sid }: TurnRef, request: string, retry: boolean): Promise<void> => {
     const tryAgain = (): void => {
-      if (!retry || sessionOf(id, reply)?.live.sid !== sid) return;
+      if (!retry || !runs(id, sid)) return;
       const cancel = s.clock.after(RETURN_AGAIN, () => {
-        const running = sessionOf(id, reply);
-        const known = cards.known(id, reply, request);
-        if (running?.live.sid === sid && running.live.permissions === 'dontAsk' && known && isBoundary(known.card)) void returnContract(running.turn, request, false);
+        const turn = runs(id, sid);
+        const known = turn && cards.known(id, turn.reply, request);
+        if (known && s.sessions.live(id)?.permissions === 'dontAsk' && isBoundary(known.card)) void returnContract(turn, request, false);
       });
       returned.set(id, { reply, cancel });
     };

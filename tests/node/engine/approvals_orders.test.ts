@@ -432,6 +432,22 @@ test('a click counts when a message joins the turn while the folder is read, and
   assert.equal(d.s.conversations.get(id)?.allowAlways, undefined);
 });
 
+test('in Full access a contract whose write failed goes back again after a message joined the turn', async () => {
+  const { d } = await planned({ settings: {} });
+  const { id } = await d.working('project');
+  d.script.delivery = 'writeFailed';
+  await d.asks(id, 'one', 'Bash', rm);
+  await until(() => d.heard.length === 1);
+  await settled();
+  const now = await joins(d, id);
+  assert.deepEqual(d.waiting(id, now), ['one']);
+  d.script.delivery = 'delivered';
+  d.clock.tick(600_000);
+  await until(() => d.heard.length === 2);
+  await settled();
+  assert.deepEqual([d.answers(), d.waiting(id, now)], [['one:no', 'one:no'], []]);
+});
+
 test('a card of Faber’s own, or of a process that was replaced, does not follow a message into the new reply', async () => {
   const d = await desk();
   const { id, turn } = await d.working('project', covered);
