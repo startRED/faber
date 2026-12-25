@@ -1,11 +1,11 @@
 // Small typed visual answers. Invalid source remains an ordinary Markdown code block.
 import { createHash } from 'node:crypto';
-import { Marked, type Token } from 'marked';
 import { decode } from '../shared/codec/json.ts';
 import { pieceData } from '../shared/codec/model.ts';
 import type { Conversation, Message, PieceData, SavedValue, VisualPiece } from '../shared/model.ts';
 import type { PieceValue } from '../shared/pieces.ts';
-import { charCount as count, trim, trimEnd } from '../lib/text.ts';
+import { fences } from '../lib/markdown.ts';
+import { charCount as count, trim } from '../lib/text.ts';
 
 const ITEMS = 12;
 const SOURCE_BYTES = 8192;
@@ -108,59 +108,42 @@ export function accepts(data: PieceData, value: unknown): boolean {
 /** A detected piece with the digest of its source, which only this file and `saveValue` use. */
 type Detected = VisualPiece & { source: string };
 
-const markdown = new Marked({ gfm: false });
-const isPiece = (token: Token): boolean => token.type === 'code' && token['lang'] === 'faber-piece';
-
-/** The text between the fences as the Markdown reader hands it over, or null when the block was never closed. */
-function fenced(raw: string): string | null {
-  const [opening = '', ...rest] = trimEnd(raw).split('\n');
-  const [, indent = '', fence = ''] = /^( {0,3})(`{3,}|~{3,})/.exec(opening) ?? [];
-  const closing = rest.pop();
-  const marker = fence[0];
-  if (marker === undefined || closing === undefined) return null;
-  const tail = trim(closing);
-  if (tail.length < fence.length || [...tail].some((c) => c !== marker)) return null;
-  const strip = new RegExp(`^ {0,${indent.length}}`);
-  return rest.map((line) => `${line.replace(strip, '')}\n`).join('');
+/** The text between the fences as a Markdown reader hands it over: `\n` alone, without the indent of the opening line. */
+function inside(raw: string, indent: number): string {
+  const strip = new RegExp(`^ {0,${indent}}`);
+  return raw.replace(/\r\n?/g, '\n').split('\n').slice(1, -1).map((line) => `${line.replace(strip, '')}\n`).join('');
 }
 
 function detected(message: Message, saved: readonly SavedValue[]): Detected[] {
-  if (message.role !== 'assistant') return [];
-  // The reader sees `\n` only; the offsets are those of the message as it is.
-  const dropped: number[] = [];
-  const text = message.text.replace(/\r\n?/g, (ending, at: number) => {
-    if (ending === '\r\n') dropped.push(at - dropped.length);
-    return '\n';
-  });
-  let shift = 0;
-  const original = (at: number): number => {
-    while (shift < dropped.length && (dropped[shift] as number) < at) shift++;
-    return at + shift;
-  };
+  // Most answers hold none, and the reading of a long one is not free.
+  if (message.role !== 'assistant' || !message.text.includes('piece')) return [];
+  const bytes = Buffer.from(message.text);
   const result: Detected[] = [];
   let block = 0;
-  let cursor = 0;
-  for (const top of markdown.lexer(text)) {
-    const at = text.indexOf(top.raw, cursor);
-    if (at >= 0) cursor = at + top.raw.length;
-    const ordinal = block;
-    markdown.walkTokens([top], (token: Token) => {
-      if (isPiece(token)) block++;
-    });
-    if (at < 0 || !isPiece(top)) continue;
-    const source = fenced(top.raw);
-    const data = source === null ? null : parsePiece(source);
-    if (source === null || data === null) continue;
+  let [read, units] = [0, 0];
+  /** The place in the message of a byte of it, asked in order. */
+  const unitAt = (at: number): number => {
+    units += bytes.toString('utf8', read, at).length;
+    read = at;
+    return units;
+  };
+  for (const { start, end, top, closed, info } of fences(bytes)) {
+    if (info.replace(/\\(?=[!-/:-@[-`{-~])/g, '') !== 'faber-piece') continue;
+    const ordinal = block++;
+    if (!top || !closed) continue;
+    const indent = start - 1 - bytes.lastIndexOf(0x0a, start - 1);
+    const source = end - start > SOURCE_BYTES * 2 ? '' : inside(bytes.toString('utf8', start, end), start === 0 ? 0 : indent);
+    const data = parsePiece(source);
+    if (data === null) continue;
     const digest = createHash('sha256').update(source).digest('hex');
     const kept = saved.find(
       (e) => e.messageId === message.id && e.block === ordinal && e.source === digest && accepts(data, e.value),
     );
-    const from = at + top.raw.length - top.raw.replace(/^ +/, '').length;
     result.push({
       messageId: message.id,
       block: ordinal,
-      start: original(from),
-      end: original(at + top.raw.replace(/(?<!\n)\n+$/, '').length),
+      start: unitAt(start),
+      end: unitAt(end),
       data,
       value: kept ? (kept.value as PieceValue) : defaultValue(data),
       source: digest,

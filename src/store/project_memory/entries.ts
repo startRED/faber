@@ -1,8 +1,8 @@
 // The notes Faber shows as a list: which files they are, how big each should stay, and the entries of one.
 import type { MemoryEntry, MemoryFile } from '../../shared/store.ts';
-import { asciiLower, isBlank, trim, trimEnd } from '../../lib/text.ts';
+import { asciiLower, isBlank, trim, trimEnd, withoutLineEnd } from '../../lib/text.ts';
 import { credentialPiece } from '../permissions/places.ts';
-import { topSpans } from './markdown.ts';
+import { topSpans } from '../../lib/markdown.ts';
 
 export const MAX_ENTRIES = 4096;
 /** What Faber adds to a note that names a file which is gone. */
@@ -82,7 +82,7 @@ export const entries = (bytes: Uint8Array, limit: number): MemoryEntry[] => {
         at = next;
       }
       for (; counted < start; counted++) if (all[counted] === LF) line++;
-      return { start, end, line, text: all.toString('utf8', start, end).replace(/[\r\n]+$/, '') };
+      return { start, end, line, text: withoutLineEnd(all.toString('utf8', start, end)) };
     });
 };
 
