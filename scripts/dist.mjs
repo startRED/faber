@@ -106,7 +106,10 @@ export const EDITION_REMOVE = 'src/edition_remove.js';
 /** Windows' name for a Faber packed under another name, in its shortcuts and its windows. */
 const bundleOf = (product) => `io.github.startred.faber.${product.toLowerCase()}`;
 /** The packages the engine uses, and what of them runs. */
-const PACKAGES = { marked: ['package.json', 'LICENSE', 'lib/marked.esm.js'] };
+const PACKAGES = {
+  entities: ['package.json', 'LICENSE', ...['index', 'decode', 'decode-codepoint', 'encode', 'escape', 'generated/decode-data-html', 'generated/decode-data-xml', 'generated/encode-html'].map((file) => `dist/esm/${file}.js`)],
+  marked: ['package.json', 'LICENSE', 'lib/marked.esm.js'],
+};
 
 /** The files `entries` need, or an error that names what the package lacks. */
 export const packedFor = (entries, staged) => followed(entries, staged).needed;

@@ -126,9 +126,12 @@ export class ClaudeDriver implements Machine<Later> {
     // A tree that was not confirmed gone keeps its session, so a stop can try the same one again.
     return this.#ended && (this.#wire.gone || !this.#parts.descendants);
   }
+  get stopDeadline(): number | undefined {
+    return this.#ended ? undefined : (this.#closeDeadline ?? this.#watch.deadline ?? this.#beginBy);
+  }
   get deadline(): number | undefined {
     if (this.#ended) return undefined;
-    const all = [this.#output.deadline, this.#treeCheck, this.#closeDeadline ?? this.#watch.deadline ?? this.#beginBy].filter((d) => d !== undefined);
+    const all = [this.#output.deadline, this.#treeCheck, this.stopDeadline].filter((d) => d !== undefined);
     return all.length > 0 ? Math.min(...all) : undefined;
   }
 

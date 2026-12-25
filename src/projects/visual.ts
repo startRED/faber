@@ -1,6 +1,7 @@
 // Visual answers (pages, drawings and diagrams) are derived from reply text and from the files a turn wrote; the conversation
 // already keeps their history. Which addresses a drawn page may reach is src/desktop/address.ts, its only reader.
 import { isUtf8 } from 'node:buffer';
+import { decodeHTML } from 'entities';
 import { Marked, type Token, type Tokens } from 'marked';
 import { edited } from '../core/nudge.ts';
 import { asciiLower, byteLength, trim, trimEnd, words } from '../lib/text.ts';
@@ -179,20 +180,6 @@ function blocks(original: string): Block[] {
 
 // ----- A page's title -----
 
-const LATIN = 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml';
-// ponytail: the names people write in a title; any other stays as written.
-const ENTITIES = new Map<string, string>([
-  ...LATIN.split(' ').map((name, i): [string, string] => [name, String.fromCharCode(160 + i)]),
-  ...Object.entries({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', hellip: '…', bull: '•', trade: '™', euro: '€', larr: '←', uarr: '↑', rarr: '→', darr: '↓', le: '≤', ge: '≥', ne: '≠', infin: '∞' }),
-]);
-function decoded(text: string): string {
-  return text.replace(/&(?:#x([0-9a-f]+)|#([0-9]+)|([A-Za-z][A-Za-z0-9]*));?/gi, (whole: string, hex?: string, decimal?: string, name = '') => {
-    if (hex === undefined && decimal === undefined) return (whole.endsWith(';') && ENTITIES.get(name)) || whole;
-    const code = hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
-    return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : '\ufffd';
-  });
-}
-
 const RAW = ['script', 'style', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes'];
 /** Where the end tag of a raw element starts, or the end of the source. */
 const endOf = (source: string, name: string, from: number): number => {
@@ -210,7 +197,7 @@ function title(source: string): string | undefined {
     const tag = asciiLower(name);
     if (closing !== '' || !(tag === 'title' || RAW.includes(tag))) continue;
     const end = endOf(source, tag, mark.lastIndex);
-    if (tag === 'title') return words(decoded(source.slice(mark.lastIndex, end))).join(' ') || undefined;
+    if (tag === 'title') return words(decodeHTML(source.slice(mark.lastIndex, end))).join(' ') || undefined;
     mark.lastIndex = end;
   }
   return undefined;

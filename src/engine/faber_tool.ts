@@ -4,6 +4,7 @@ import type { CallAnswerer, Services } from '../contract/ports.ts';
 import { ranUnasked } from '../core/act.ts';
 import type { Commands } from '../core/commands.ts';
 import { request } from '../drivers/faber_tool.ts';
+import { charCount, nthAt } from '../lib/text.ts';
 import { Fail, failureOnWire } from '../shared/failure.ts';
 import { mayChange } from './toolbox.ts';
 
@@ -13,13 +14,21 @@ const PATIENCE = 120_000;
 const MAX_ANSWER = 20_000;
 
 /** Whole up to `MAX_ANSWER`, else valid JSON with its start, cut before a data address it would split: half a picture misleads. */
-export function bounded(text: string): string {
-  const letters = text.length > MAX_ANSWER ? [...text] : [];
-  if (letters.length <= MAX_ANSWER) return text;
-  const start = letters.slice(0, MAX_ANSWER).join('');
+export async function bounded(text: string): Promise<string> {
+  const at = text.length > MAX_ANSWER ? nthAt(text, MAX_ANSWER) : null;
+  if (at === null) return text;
+  const start = text.slice(0, at);
+  let characters = MAX_ANSWER;
+  for (let from = at; from < text.length;) {
+    let end = Math.min(from + 128 * 1024, text.length);
+    if (text.codePointAt(end - 1)! > 0xffff) end--;
+    characters += charCount(text.slice(from, end));
+    from = end;
+    if (from < text.length) await new Promise<void>((done) => setImmediate(done));
+  }
   const data = start.lastIndexOf('data:');
   const kept = data >= 0 && !start.includes('"', data) ? start.slice(0, data) : start;
-  return JSON.stringify({ truncated: true, characters: letters.length, text: kept, note: 'The answer was too long; narrow the arguments (a smaller limit or range) to read the rest.' });
+  return JSON.stringify({ truncated: true, characters, text: kept, note: 'The answer was too long; narrow the arguments (a smaller limit or range) to read the rest.' });
 }
 /** The refusal as the command line reads it: its key alone, or with what it is about, such as the request a person must answer. */
 const refusal = (e: unknown): string => JSON.stringify(e instanceof Fail ? failureOnWire(e) : 'error.host.badReply');
@@ -32,13 +41,13 @@ export const faberCall = (s: Services, commands: Commands): CallAnswerer => asyn
   const scope = { readOnly: !mayChange(live.permissions), project: s.conversations.get(conversation)?.area === 'project' };
   if ('find' in asked) {
     const found = commands.find(asked.find, scope);
-    return reply(true, found.length === 0 ? 'No Faber command matches these words here; try others.' : bounded(JSON.stringify(found)));
+    return reply(true, found.length === 0 ? 'No Faber command matches these words here; try others.' : await bounded(JSON.stringify(found)));
   }
   const waited = Promise.withResolvers<readonly [boolean, string]>();
   const cancel = s.clock.after(PATIENCE, () => waited.resolve([false, `The command took longer than ${PATIENCE / 1000} seconds; it may still finish.`]));
   const ran = commands.run(conversation, asked.run, asked.args, scope).then((value) => [true, JSON.stringify(value ?? null)] as const, (e: unknown) => [false, refusal(e)] as const);
   const [ok, text] = await Promise.race([ran, waited.promise]).finally(cancel);
-  reply(ok, bounded(text));
+  reply(ok, await bounded(text));
 };
 
 /** The line that says Faber ran one of the agent's commands without asking, on the reply under way, else on the last one.

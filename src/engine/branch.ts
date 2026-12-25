@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { appKey, ownAccess } from '../core/model.ts';
 import { allows } from '../store/permissions.ts';
 import type { Services } from '../contract/ports.ts';
+import { cloned } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { BranchRequest } from '../shared/engine.ts';
 import type { Conversation, Message, WorkCopy } from '../shared/model.ts';
@@ -46,7 +47,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   const at = source.messages.findIndex((m) => m.id === req.messageId);
   if (at < 0) throw new Fail('error.messageGone');
   const id = s.newId();
-  const messages = structuredClone(source.messages.slice(0, here ? at + 1 : at)) as Message[];
+  const messages = cloned(source.messages.slice(0, here ? at + 1 : at)) as Message[];
   const tools = messages.flatMap((m) => m.tools ?? []);
   const { transcripts } = s.store.archive;
   const calls = tools.flatMap((t): [string, number][] => (t.transcript ? [[t.id, t.transcript.pages]] : []));
@@ -110,7 +111,6 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
       all.some((g) => g.conversationIds.includes(source.id)) ? all.map((g) => (g.conversationIds.includes(source.id) ? { ...g, conversationIds: [...g.conversationIds, id] } : g)) : all,
     );
   }
-  const from = folderOf(s, { ...source, workingFolder: source.workingFolder }) as string;
   const to = join(s.chatDir, id);
   // A moved project's earlier file cards still belong to its Chat workspace.
   if (source.workingFolder === undefined && (await isFolder(join(s.chatDir, source.id)))) await copyFolder(nativePath(join(s.chatDir, source.id)), nativePath(to));
@@ -130,7 +130,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   // The resend carries what the selected message carried: its images and attached files. A chat workspace copy already holds
   // the files, so they are taken out of it and saved again under the same names by the send.
   const picked = source.messages[at]!;
-  const kept = source.area === 'chat' ? join(from, 'attachments') : join(s.dataDir, 'attachments', source.id);
+  const kept = source.area === 'chat' ? join(folderOf(s, source) as string, 'attachments') : join(s.dataDir, 'attachments', source.id);
   const files: Attachment[] = [];
   for (const name of picked.attachments ?? []) {
     const bytes = await readFile(join(kept, name)).catch(() => undefined);

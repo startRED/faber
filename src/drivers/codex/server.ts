@@ -7,7 +7,7 @@ import { sessionFrom } from '../contract.ts';
 import type { ProcessTree } from '../../native/types.ts';
 import type { Area, NativePoint, Permissions, EventSink, Session } from '../contract.ts';
 import { drain, wireEnded } from './ending.ts';
-import { systemTimers } from '../runner.ts';
+import { MOST_BEFORE_TIMER, systemTimers } from '../runner.ts';
 import { Inbox } from './inbox.ts';
 import type { InboxEvent } from './inbox.ts';
 import { notStarted } from '../process.ts';
@@ -56,8 +56,6 @@ const handle = (svc: Service, event: InboxEvent): Promise<void> => {
   }
 };
 
-/** What already arrived is read before anything is called late, but a flood of it cannot hold a deadline back for ever. */
-const MOST_BEFORE_TIMER = 500;
 const serve = async (svc: Service, inbox: Inbox): Promise<void> => {
   await request(svc, 'initialize', initializeParams(svc.options.tools.drawsApps), { for: 'initialize' });
   let read = 0;
@@ -109,7 +107,9 @@ export class CodexServer {
       return;
     }
     const process = this.process;
-    process.onLine((line) => inbox.hear({ kind: 'line', line, release: process.holdLine?.(line) }));
+    process.onLine((line) => {
+      if (!inbox.closed) inbox.hear({ kind: 'line', line, release: process.holdLine?.(line) });
+    });
     process.onExit(() => inbox.hear({ kind: 'exit' }));
     // Faber closed while it started.
     if (life.stopping) void this.end().catch(() => {});

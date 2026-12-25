@@ -44,7 +44,7 @@ export const dropCommand = (command: ServerCommand): void => {
 };
 
 export class Inbox {
-  private wire = new Line<{ readonly at: number; readonly event: WireEvent }>();
+  private readonly wire = new Line<{ readonly at: number; readonly event: WireEvent }>();
   private readonly commands = new Line<{ readonly at: number; readonly command: ServerCommand }>();
   private count = 0;
   private wake: () => void = () => {};
@@ -96,7 +96,7 @@ export class Inbox {
   /** Nothing is read from now on. Conversations still in the queue hear `message`. */
   close(message: string): void {
     this.closed = true;
-    this.wire = new Line();
+    while (this.wire.size) this.take(true);
     for (let one = this.commands.shift(); one; one = this.commands.shift()) {
       if (one.command.kind === 'open') refuseOpen(one.command.open, message);
       else dropCommand(one.command);

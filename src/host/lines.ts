@@ -24,7 +24,7 @@ const shellOf = (dataDir: string, order: (order: Order) => void): Shell => {
     order({ kind: 'pick', mode, filter, name });
     return { path: null };
   };
-  const calls: { [N in keyof ShellCalls]?: (args: ShellCalls[N]['args']) => ShellCalls[N]['answer'] } = {
+  const calls: { [N in keyof ShellCalls]?: (args: ShellCalls[N]['args']) => ShellCalls[N]['answer'] | Promise<ShellCalls[N]['answer']> } = {
     running({ revision, items }) {
       awake.syncRuns(items.map((item) => item.turnId));
       const update = watch.take(revision, items.map(brief), false);
@@ -49,10 +49,10 @@ const shellOf = (dataDir: string, order: (order: Order) => void): Shell => {
     showConversation: ({ id }) => order({ kind: 'showConversation', id }),
     reveal: ({ path }) => order({ kind: 'reveal', path }),
     openLink: ({ url }) => order({ kind: 'openLink', url }),
-    setTexts({ texts: sent }) {
+    async setTexts({ texts: sent }) {
       const known = shellTexts(sent);
       if (known === null) throw new Fail('error.host.badArgs');
-      saveTexts(dataDir, known);
+      await saveTexts(dataDir, known);
       texts = known;
     },
     relaunch: () => order({ kind: 'relaunch' }),

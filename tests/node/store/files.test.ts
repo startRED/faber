@@ -619,6 +619,21 @@ describe('groups of chats', () => {
     assert.deepEqual(again.conversations.list().map((r) => r.area).sort(), ['chat', 'project', 'project']);
   });
 
+  test('a cut move survives a damaged chat until its file returns', async () => {
+    const dir = root();
+    const { store, c } = await grouped(dir);
+    const groups = store.groups.now();
+    const file = join(dir, 'conversations', `${c.id}.json`);
+    const original = readFileSync(file);
+    await store.close();
+    writeFileSync(join(dir, 'chat-group-move.json'), JSON.stringify({ conversationId: c.id, groups }));
+    writeFileSync(join(dir, 'chat-groups.json'), JSON.stringify(groups.map((g) => ({ ...g, conversationIds: ['other'] }))));
+    writeFileSync(file, '{');
+    await (await opened(dir)).close();
+    writeFileSync(file, original);
+    assert.equal(await place(dir, c.id), 'chat');
+  });
+
   test('a cut move is settled before its conversation is saved in another area', async () => {
     const dir = root();
     const { store, c } = await grouped(dir);

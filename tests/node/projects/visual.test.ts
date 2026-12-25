@@ -73,6 +73,11 @@ test('a visual waits for its matching fence, and its source and place are exact'
   assert.equal(found('    ```html\n    <p>indented code</p>\n    ```').length, 0);
 });
 
+test('equivalent HTML titles share a version history', () => {
+  const pages = detect([reply('a', '```html\n<title>&alpha;</title>\n```'), reply('b', '```html\n<title>α</title>\n```')]);
+  assert.deepEqual(pages.map((page) => [page.name, page.versions.length]), [['α', 2]]);
+});
+
 test("a page's title is the one a browser reads", () => {
   const name = (page: string) => detect([reply('m', `\`\`\`html\n${page}\n\`\`\``)])[0]?.name;
   assert.equal(name('<!-- <title>No</title> --><style>/* <title>No</title> */</style><p title="<title>No</title>">x</p><TITLE lang="pt">Or&ccedil;amento &#x2014; caf&#233;\n2026</TITLE><title>Later</title>'), 'Orçamento — café 2026');

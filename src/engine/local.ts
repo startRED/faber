@@ -157,12 +157,13 @@ export const localWith =
     return {
       port,
       handlers,
-      async start() {
-        // What it finds joins the list by itself; nothing else waits for it.
-        void list.find(true).catch((e: unknown) => s.log(`the models on this PC could not be looked for: ${e instanceof Fail ? e.key : 'unknown'}`));
-      },
+      start: () => list.find(true).catch((e: unknown) => s.log(`the models on this PC could not be looked for: ${e instanceof Fail ? e.key : 'unknown'}`)),
       stop: () => port.stop(),
     };
   };
 
-export const local = localWith(ownParts);
+export const local = (s: Services): Built<'local'> => {
+  const module = localWith(ownParts)(s);
+  // A large model library must not hold up the other modules at startup.
+  return { ...module, async start() { void module.start?.(); } };
+};

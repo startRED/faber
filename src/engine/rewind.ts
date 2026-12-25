@@ -74,24 +74,31 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   const cursors = new Map<string, ScanAsked['cursors'][number]>();
   const steers = steering(s, (id, message, turn) => baseline(id, message, turn, true), (id) => writers.observe(id));
   const writers = writersOf(s, (id) => capturing.has(id) || steers.preparing(id));
-  /** A baseline or a closing has the history: the next baseline never waits behind another one. */
-  let busy = false;
-  /** The closing under way. The next message often comes as the last turn ends, so its baseline waits for this. */
-  let sealed: Promise<void> | undefined;
+  /** A baseline (of the conversation `by`) or a closing (`by` is null) has the history. A baseline never waits behind that of
+   * another conversation. It does wait for a closing, since the next message often comes as the last turn ends, and for its own
+   * conversation's: after a Stop, the files of the stopped turn may still be read when the next message is there. */
+  let busy: { readonly by: string | null; readonly over: PromiseWithResolvers<void> } | undefined;
   let closing = false;
   let thread: Promise<HistoryThread | null> | undefined;
   let leaving: Promise<void> = Promise.resolve();
   let letGo: (() => void) | undefined;
   const state = { recovering: pendingRecovery(s.dataDir) };
+  /** Where a restore may be half done, by a record nobody here can read, and the conversations it names. */
   let brokenRoots: readonly string[] = [];
-  const broken = (folder: string | null): boolean => folder !== null && brokenRoots.some((root) => overlap(root, folder));
+  let brokenFor: readonly string[] = [];
+  const unreadable = (): boolean => brokenRoots.length > 0 || brokenFor.length > 0;
+  const askBroken = async (now: HistoryThread, how: 'broken' | 'readAgain' | 'putDamagedApart'): Promise<void> => {
+    brokenRoots = await now.call(how);
+    brokenFor = await now.call('brokenFor');
+  };
+  const broken = (id: string, folder: string | null): boolean => brokenFor.includes(id) || (folder !== null && brokenRoots.some((root) => overlap(root, folder)));
   const held = new Map<string, Held>();
   /** Conversations that may go although a restore of theirs is not finished: its folder is gone for good. */
   const apart = new Set<string>();
   const waitsFor = (id: string, folder: string | null): Fail | null => {
     if (state.recovering) return new Fail('error.rewind.recovery');
     const over = held.get(id) ?? [...held.values()].find(({ roots }) => folder !== null && roots.some((root) => overlap(root, folder)));
-    return over?.why ?? (broken(folder) ? new Fail('error.rewind.recovery') : null);
+    return over?.why ?? (broken(id, folder) ? new Fail('error.rewind.recovery') : null);
   };
   /** One that is not loaded may work there: nobody can tell yet. */
   const stuck = (id: string): boolean => ((brokenRoots.length > 0 || held.size > 0) && !s.conversations.get(id)) || waitsFor(id, writers.about(id)) !== null;
@@ -132,17 +139,18 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       });
     };
     const now = await open({ data: s.dataDir, at: s.clock.now(), names, lost });
-    brokenRoots = await now.call('broken');
+    await askBroken(now, 'broken');
     await withoutDamaged(now);
-    if (brokenRoots.length > 0) s.log(`a restore's record cannot be read, so its folder waits: ${brokenRoots.length}`);
+    if (unreadable()) s.log(`a restore's record cannot be read, so its folder waits: ${Math.max(brokenRoots.length, brokenFor.length)}`);
     return now;
   };
-  /** A damaged record of a restore holds its folder only until the conversations there have a note of it on the disk. */
+  /** A damaged record of a restore, or a finished one of a later Faber, holds its folder only until the conversations there have a
+   * note of it on the disk. */
   const withoutDamaged = async (now: HistoryThread): Promise<void> => {
     if (brokenRoots.length === 0) return;
     try {
       const told = await now.call('damagedFor');
-      for (const id of told) {
+      for (const [id, later] of told) {
         const c = await s.conversations.open(id).catch((error: unknown) => {
           if (error instanceof Fail && error.key === 'error.conversationGone') return null;
           throw error;
@@ -150,17 +158,17 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
         if (!c) continue;
         const letGoOf = s.conversations.hold(id);
         try {
-          s.conversations.edit(id, 'changes', (record) => void (record.rewindNotice = 'note.rewind.damaged'));
+          s.conversations.edit(id, 'changes', (record) => void (record.rewindNotice = later ? 'note.rewind.later' : 'note.rewind.damaged'));
           await s.conversations.saved(id);
         } finally {
           letGoOf();
         }
       }
       if (told.length === 0) return;
-      brokenRoots = await now.call('putDamagedApart');
-      s.log('the damaged record of a restore was put apart, and its folder goes on');
+      await askBroken(now, 'putDamagedApart');
+      s.log('the record of a restore says nothing here, so its folder goes on without it');
     } catch (error) {
-      s.log(`the damaged record of a restore still holds its folder: ${wordsOf(error)}`);
+      s.log(`the record of a restore that says nothing here still holds its folder: ${wordsOf(error)}`);
     }
   };
   /** Null: it cannot be read. It is not tried again by itself. */
@@ -175,8 +183,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   };
   const reopened = async (): Promise<HistoryThread> => {
     const now = await history();
-    if (now && brokenRoots.length > 0) {
-      brokenRoots = await now.call('readAgain');
+    if (now && unreadable()) {
+      await askBroken(now, 'readAgain');
       await withoutDamaged(now);
     }
     if (now) return now;
@@ -243,16 +251,23 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       const root = await writers.locate(id);
       const late = Promise.withResolvers<void>();
       const cancel = s.clock.after(SEAL_WAIT, late.resolve);
+      const inTheWay = (): Promise<void> | undefined => (busy?.by === null || busy?.by === id ? busy.over.promise : undefined);
+      let now: HistoryThread | null;
+      let others: ReturnType<Writers['running']> | null;
       let waits = true;
-      while (sealed && waits) waits = await Promise.race([sealed.then(() => true), late.promise.then(() => false)]);
+      do {
+        for (let other = inTheWay(); other && waits; other = inTheWay()) waits = await Promise.race([other.then(() => true), late.promise.then(() => false)]);
+        // Asked for first: opening it may take a while, and everything after must be one step.
+        now = !busy && gitOf(s) ? await history() : null;
+        others = await writers.located(() => {
+          if (busy || !now) return null;
+          busy = { by: id, over: Promise.withResolvers() };
+          mine = true;
+          return writers.running(root, id);
+        });
+        // Something may have taken the history while it was opened.
+      } while (!others && waits && inTheWay());
       cancel();
-      // Asked for first: opening it may take a while, and everything after must be one step.
-      const now = !busy && gitOf(s) ? await history() : null;
-      const others = await writers.located(() => {
-        if (busy || !now) return null;
-        busy = mine = true;
-        return writers.running(root, id);
-      });
       const saved = s.conversations.get(id);
       if (!now || !others || !saved) return { point: null, over };
       unsealed.add(root);
@@ -264,13 +279,13 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     }
   };
   /** Only this turn waits for its own baseline. A failed one never keeps the turn from running: it says that nothing can be undone. */
-  const take = async (turn: TurnRef): Promise<void> => {
+  const take = async (turn: TurnRef, taken: () => void): Promise<void> => {
     const { conversation: id, reply } = turn;
     const messages = s.conversations.get(id)?.messages ?? [];
     const message = messages.slice(0, Math.max(0, messages.findLastIndex((m) => m.id === reply))).findLast((m) => m.role === 'user');
-    const { point, over } = message ? await baseline(id, message.id, reply, false) : { point: null, over: () => {} };
+    const { point, over } = await (message ? baseline(id, message.id, reply, false) : { point: null, over: () => {} });
     mark(turn, point);
-    capturing.delete(id);
+    taken();
     writers.observe(id);
     over();
   };
@@ -280,7 +295,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     if (!c || c.temporary || c.messages.some((m) => m.rewind?.turnId === reply)) return;
     if (asked.get(id) === reply) return capturing.get(id);
     asked.set(id, reply);
-    const work = take(turn);
+    // After a Stop the next turn may be waiting already: the conversation is free only once the last one has its files.
+    const work: Promise<void> = take(turn, () => void (capturing.get(id) === work && capturing.delete(id)));
     capturing.set(id, work);
     writers.observe(id);
     return work;
@@ -289,12 +305,14 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   // ---- Once nothing writes ----
 
   const release = (): void => {
-    busy = false;
+    const was = busy;
+    busy = undefined;
     for (const id of writers.deleted.keys()) settle(id);
     const again = [...deferred];
     deferred.clear();
     for (const id of again) seal(id);
     rest();
+    was?.over.resolve();
   };
   /** The writers of a deleted conversation ended: the others of its folder can go on. */
   const settle = (id: string): void => {
@@ -317,16 +335,14 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     const root = await writers.locate(id).catch(() => null);
     if (root === null || !unsealed.has(root)) return;
     const blocked = (): boolean => [...admission].some((folder) => overlap(folder, root)) || writers.running(root).length > 0;
-    const over = Promise.withResolvers<void>();
     const before = await writers.located(() => {
       if (blocked() || sealing.has(root) || !gitOf(s)) return null;
       if (busy) {
         deferred.add(id);
         return null;
       }
-      busy = true;
+      busy = { by: null, over: Promise.withResolvers() };
       sealing.add(root);
-      sealed = over.promise;
       return writers.revision(root);
     });
     // Nobody says when checks of another conversation or of a goal are over.
@@ -354,9 +370,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       s.log(`a rewind point was not closed: ${wordsOf(error)}`);
     } finally {
       sealing.delete(root);
-      sealed = undefined;
       release();
-      over.resolve();
     }
   };
   const seal = (id: string): void => {
@@ -393,7 +407,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       do {
         while (under()) await (capturing.get(id) ?? left.promise);
         const now = historyThere(s.dataDir) ? await history() : null;
-        const unread = now ? broken(brokenRoots.length > 0 ? await writers.locate(id).catch(() => writers.about(id)) : null) : state.recovering;
+        const unread = now ? broken(id, brokenRoots.length > 0 ? await writers.locate(id).catch(() => writers.about(id)) : null) : state.recovering;
         const unfinished = !unread && now !== null && (await now.call('pending', id));
         lost = unfinished && (await now.call('lostFolder', id));
         why = unread || (unfinished && !lost) ? new Fail('error.rewind.deleteRecovery') : null;

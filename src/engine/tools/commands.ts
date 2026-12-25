@@ -14,6 +14,7 @@ import type { InstallOrigin, OpenHit, ToolRow } from '../../shared/host.ts';
 import type { PluginDefinition, ToolInventoryRow, ToolItem } from '../../shared/projects.ts';
 import type { decisionLog } from '../approvals/decision_log.ts';
 import { type ComputerUse, serverLost, serverReplaced } from '../kits.ts';
+import { projectOf } from '../project_settings.ts';
 import type { Shop } from '../toolbox.ts';
 import { whileInstalling } from './install_hold.ts';
 import { saysPlugins } from './plugins.ts';
@@ -82,8 +83,7 @@ export function toolLists(s: Services, shop: Shop | undefined, reader: ReturnTyp
   return {
     /** Only known skill folders and the record of plugins are read; no CLI is started. */
     async tools_inventory({ projectId }) {
-      const project = projectId ? s.projects.get(projectId)?.path : undefined;
-      if (projectId && project === undefined) throw new Fail('error.project.gone');
+      const project = projectId == null ? undefined : projectOf(s, projectId).path;
       return reader(project !== undefined, async () => inventory(shop ? await catalogRows(shop) : [], home(), project));
     },
     /** The public directories, only when the person submits a search and live web search is on. Nothing here installs a hit. */

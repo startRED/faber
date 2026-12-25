@@ -46,23 +46,10 @@ export const library: LeafFactory<'library'> = (s) => {
 
   const savePieceValue = async (id: string, messageId: string, block: number, value: unknown): Promise<void> => {
     const record = await s.conversations.open(id);
-    const previous = record.pieceValues;
     const draft = { ...record } as unknown as Conversation;
     const why = saveValue(draft, messageId, block, value);
     if (why) throw new Fail(why);
-    const put = (values: Conversation['pieceValues']): void => {
-      s.conversations.edit(id, 'library', (c) => {
-        if (values === undefined) delete c.pieceValues;
-        else c.pieceValues = values;
-      });
-    };
-    put(draft.pieceValues);
-    try {
-      await s.conversations.saved(id);
-    } catch (e) {
-      put(previous);
-      throw e;
-    }
+    await s.conversations.saved(id, draft.pieceValues);
   };
 
   return {

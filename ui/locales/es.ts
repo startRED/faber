@@ -1747,6 +1747,7 @@ export const es: Messages = {
   'error.rewind.tooLarge': 'Este archivo es demasiado grande para guardar una copia.',
   'error.rewind.unavailable': 'La copia de los archivos de este mensaje no está disponible.',
   'note.rewind.damaged': 'El registro de una restauración anterior en esta carpeta está dañado, así que Faber no puede terminarla ni deshacerla. Comprueba que tus archivos estén como quieres. Puede haber una versión anterior junto a alguno, con un nombre que empieza por .faber-rewind.',
+  'note.rewind.later': 'El registro de una restauración anterior en esta carpeta parece ser de un Faber más nuevo, así que este no puede terminarla ni deshacerla. Ha dejado el registro donde está, para el Faber más nuevo, durante un máximo de 30 días. Comprueba que tus archivos estén como quieres. Puede haber una versión anterior junto a alguno, con un nombre que empieza por .faber-rewind.',
   'note.rewind.half': 'La restauración se interrumpió: algunos archivos volvieron atrás y otros no. Elige Rehacer para dejar los archivos como estaban antes.',
   'note.rewind.oldHandle': 'Otra aplicación que ya tenga un archivo abierto podría cambiarlo después de restaurarlo.',
   'note.rewind.recovery': 'La restauración se interrumpió',

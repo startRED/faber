@@ -46,7 +46,7 @@ export function windowsAutostart(program: string, run = reg): AutostartKeeper {
     // reg returns 1 for both absence and denial, with localized error text.
     let listed = '';
     const code = await run(['query', RUN], (text) => { listed = text; });
-    if (code === 0 && !/^\s*Faber\s+REG_/im.test(listed)) return false;
+    if (code === 0 && !/^[ \t]*Faber[ \t]+REG_/im.test(listed)) return false;
     if (code === 1) {
       const parent = RUN.slice(0, RUN.lastIndexOf('\\'));
       const keys = await run(['query', parent, '/f', '*', '/k'], (text) => { listed = text; });

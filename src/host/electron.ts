@@ -41,6 +41,20 @@ export const refusedStart = (e: unknown): ShellCalls['refused']['args'] => {
   return { why, path, detail: e instanceof Error ? e.message : 'unknown' };
 };
 
+/** Saves, stops and ends this process, whatever fails on the way: every module had its try, and the window waits for the end. */
+export const endEngine = async (host: Promise<Host> | undefined, exit: (code: number) => void): Promise<void> => {
+  let code = 0;
+  try {
+    // One that never opened has nothing to save.
+    await (await host?.catch(() => undefined))?.stop();
+  } catch (e) {
+    code = 1;
+    console.error('faber: the engine did not stop well:', e instanceof Error ? e.stack : 'unknown');
+  } finally {
+    setImmediate(() => exit(code));
+  }
+};
+
 export const serveDesktop = (parent: Port, parts: HostParts): void => {
   let host: Promise<Host> | undefined;
   const engine = async (): Promise<Host> => {
@@ -51,11 +65,9 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
     engine().then(({ dispatch }) => dispatch({ kind: 'screen' }, command, args)).then((ok) => ({ ok: ok ?? null }), (e: unknown) => ({ err: failureOf(e) })),
   );
   const quit = new AbortController();
-  const shutDown = async (): Promise<void> => {
+  const shutDown = (): Promise<void> => {
     quit.abort();
-    // One that never opened has nothing to save.
-    await (await host?.catch(() => undefined))?.stop();
-    setImmediate(() => process.exit(0));
+    return endEngine(host, (code) => process.exit(code));
   };
   const calls: { readonly [N in keyof EngineCalls]: (args: EngineCalls[N]['args']) => unknown } = {
     shutDown,

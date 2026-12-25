@@ -8,6 +8,7 @@ import type { Codec } from '../shared/codec/codec.ts';
 import type { LedgerFile } from '../store/budget.ts';
 import type { Conversations as SavedConversations } from '../store/conversations.ts';
 import type { Exported } from '../store/export.ts';
+import type { ProjectHistory } from '../store/history.ts';
 import type { KeptFile } from '../store/kept.ts';
 import type { Newest } from '../store/records.ts';
 import type { Search } from '../store/search.ts';
@@ -65,6 +66,7 @@ export interface ConversationFiles {
   read(id: string, newest?: Newest): Promise<{ readonly conversation: Conversation; readonly version: Version } | null>;
   /** Only the record, with no messages: cheap for a big conversation. */
   head(id: string): Promise<Conversation | null>;
+  projectHistoryRecord(id: string, project: string): Promise<{ history: ProjectHistory; version: Version } | null>;
   current(id: string, version: Version): Promise<boolean>;
   /**
    * Writes it as it is at this call; later changes are not in it. Two writes of one conversation land in the order asked,

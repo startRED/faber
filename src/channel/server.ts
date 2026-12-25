@@ -134,7 +134,7 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
   const cutOff = (): void => void stream.destroy();
   const cancelHello = clock.after(PATIENCE, cutOff);
 
-  const refuse = (id: number, key: string, detail?: string): Promise<void> => send(replyLine(id, { error: { key, ...(detail === undefined ? {} : { detail }) } }));
+  const refuse = (id: Request['id'], key: string, detail?: string): Promise<void> => send(replyLine(id, { error: { key, ...(detail === undefined ? {} : { detail }) } }));
 
   /** Why a caller that says this gets nothing, not even the name of a command. */
   const whyUnknown = ({ secret: said, token }: Hello): string | undefined => {
@@ -142,7 +142,7 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
     if (token === undefined || secret.sessionOf(token)) return undefined;
     return secret.made(token) ? 'error.channel.revoked' : 'error.channel.token';
   };
-  const greet = async (id: number, args: unknown): Promise<boolean> => {
+  const greet = async (id: Request['id'], args: unknown): Promise<boolean> => {
     const said = readHello(args);
     const why = whyUnknown(said);
     if (why !== undefined) {
@@ -234,7 +234,8 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
     try {
       while (waiting.length > 0 && !stream.destroyed) {
         const answered = await mine.take('', leaving);
-        const ended = answered && (await room.commands.take(name, leaving));
+        const places = name === PERSON && waiting[0]?.request.cmd === 'interrupt' ? room.interrupts : room.commands;
+        const ended = answered && (await places.take(name, leaving));
         if (!ended) return;
         await room.round();
         const next = stream.destroyed ? undefined : waiting.shift();

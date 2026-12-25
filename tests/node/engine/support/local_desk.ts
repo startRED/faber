@@ -198,8 +198,9 @@ export const localDesk = async (options: DeskOptions = {}) => {
     },
     /** The module starts as the engine starts it, and what that began is over. */
     async start(): Promise<void> {
-      await start?.();
-      await sleep(100);
+      const late = Promise.withResolvers<never>();
+      const timer = setTimeout(() => late.reject(new Error('local model scan timed out')), 5_000);
+      await Promise.race([start?.(), late.promise]).finally(() => clearTimeout(timer));
     },
     states: () => told.flatMap((e) => (e.type === 'localModel' ? [e.status.state] : [])),
     async over(): Promise<void> {

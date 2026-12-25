@@ -292,6 +292,14 @@ test('a Codex thread that only got ready, or whose conversation has work, is not
   assert.deepEqual([late.releases[0]?.accept(), late.open()], [false, true], 'it came while Codex was asked');
 });
 
+test('reply style and language close idle sessions immediately', async () => {
+  for (const after of [{ replyStyle: 'explained' }, { replyStyleText: 'Brief' }, { language: 'pt' }]) {
+    const at = await withSession(false, { current: () => undefined });
+    at.services.news.say('settings', { before: {}, after } as never);
+    assert.deepEqual(at.done, ['close']);
+  }
+});
+
 test('a session that changed settings left behind has two minutes from the first change, whatever else changes', async () => {
   for (const vendor of ['claude', 'codex'] as const) {
     const at = await withSession(false, { current: () => undefined }, vendor);
@@ -762,7 +770,7 @@ test('removing a conversation closes what its replaced processes still run; one 
 });
 
 /** One start in a project, with the answers its rules give. What was opened and what was let go stay visible. */
-const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; codexPlan?: boolean; meanwhile?: () => void; copy?: () => null; own?: string; switches?: string; tuning?: object; delivery?: object; record?: object; first?: 'prepare'; canFork?: boolean; due?: boolean }) => {
+const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; codexPlan?: boolean; meanwhile?: () => void; copy?: () => null; own?: string; switches?: string; tuning?: object; delivery?: object; record?: object; first?: 'prepare' | 'compact'; canFork?: boolean; due?: boolean }) => {
   const opened: SessionOpen['launch'][] = [];
   const starts: SessionOpen[] = [];
   let [delivered, released, held] = [0, 0, 0];
@@ -791,7 +799,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
       changes: port({ ...quietChanges, writers: () => {}, blocked: () => rules.blocked ?? false }),
     },
   );
-  const start = (mode: 'turn' | 'prepare' = 'turn'): Promise<string | undefined> => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, mode).then(() => undefined, (e: { key?: string }) => e.key ?? String(e));
+  const start = (mode: 'turn' | 'prepare' | 'compact' = 'turn'): Promise<string | undefined> => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, mode).then(() => undefined, (e: { key?: string }) => e.key ?? String(e));
   const say = (event: object): void => starts.at(-1)?.sink(event as EngineEvent);
   return { error: await start(rules.first), opened, starts, left, start, record, say, services, delivered: () => delivered, kept: () => delivered - released, held: () => held };
 };
@@ -1020,6 +1028,20 @@ const first = (services: Pick<Services, 'sessions'>, text: string): string => {
   const { ahead, body } = services.sessions.first('x', text, []);
   return ahead + body;
 };
+
+test('only the launched turn reports its kit once after compaction', async () => {
+  const reports: string[] = [];
+  const delivery = { report: async () => void reports.push('compact') };
+  const at = await starting('claude', { first: 'compact', delivery });
+  const started = () => at.services.news.say('turnStarted', { conversation: 'x', sid: at.services.sessions.live('x')!.sid, reply: 'r', vendor: 'claude' });
+  started();
+  assert.deepEqual<string[]>(reports, []);
+  delivery.report = async () => void reports.push('turn');
+  await at.start();
+  started();
+  started();
+  assert.deepEqual(reports, ['turn']);
+});
 
 test('a session is told of the guide and the catalog once, and saves that only after it read the message', async () => {
   const { services, say, record } = await starting('claude', { delivery: told });

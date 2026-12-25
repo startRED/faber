@@ -132,10 +132,9 @@ export const narrowDelegatedSkills = (parent: readonly string[], requested: read
 const onlySkills = ({ delegatedSkills = [] }: Read, vendor: Vendor): readonly string[] | undefined => (vendor === 'local' || delegatedSkills.length > 0 ? delegatedSkills : undefined);
 /** The tools the thread this start goes on with already had. */
 function previousIds(record: Read, vendor: Vendor): readonly string[] {
-  const native = resumable(record as Conversation, vendor);
-  if (native === null) return [];
+  const native = resumable(record as Conversation, vendor) ?? (record.nativeFork?.vendor === vendor ? record.nativeFork.point.session : null);
   const saved = record.sessionKits?.[vendor];
-  if (saved?.[0] === native) return saved[1];
+  if (saved) return saved[0] === native ? saved[1] : [];
   return record.messages.findLast((m) => m.vendor === vendor && m.toolKit != null)?.toolKit?.ids ?? [];
 }
 
@@ -159,8 +158,6 @@ export interface CatalogParts {
 
 export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts = {}): Required<CatalogKit> {
   const computerName = launchName({ id: COMPUTER });
-  /** What the next reply of a conversation says of its tools. */
-  const waiting = new Map<string, KitReport>();
   const say = async (conversation: string, reply: string, report: KitReport): Promise<void> => {
     const before = s.conversations.get(conversation)?.messages.findLast((m) => m.id !== reply && (m.toolKit?.ids.length ?? 0) > 0)?.toolKit;
     const { suggested, ...rest } = report;
@@ -174,17 +171,6 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
     });
     if (written) s.turns.show(conversation, reply);
   };
-  const report = async (conversation: string, kit: KitReport): Promise<void> => {
-    const turn = s.turns.current(conversation);
-    if (turn) await say(conversation, turn.reply, kit);
-    else waiting.set(conversation, kit);
-  };
-  s.news.on('turnStarted', ({ conversation, reply }) => {
-    const kit = waiting.get(conversation);
-    waiting.delete(conversation);
-    if (kit) void say(conversation, reply, kit).catch(() => s.log('the tools of a reply could not be written down'));
-  });
-  s.news.on('gone', ({ conversation }) => waiting.delete(conversation));
 
   const savedServers = (record: Read, { vendor, area, permissions, disabled }: KitAsked, previous: readonly string[]): SavedServers => ({
     now: kits.serverIdentity(previous, { area, permissions, disabled }),
@@ -199,7 +185,8 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
       const helps = asked.job !== undefined;
       const skills = helps ? asked.skills : record && onlySkills(record, vendor);
       // A helper's session is always new: the thread of its lead says nothing of it.
-      const previous = !helps && vendor === 'codex' && record ? previousIds(record, vendor).filter((id) => skills?.includes(id) ?? true) : [];
+      const saved = !helps && record ? previousIds(record, vendor) : [];
+      const previous = vendor === 'codex' && record && resumable(record as Conversation, vendor) !== null ? saved.filter((id) => skills?.includes(id) ?? true) : [];
       // A Chat takes bounded instructions as text; it never discovers files through a plugin.
       const reader = isClaude(vendor) && !project ? 'codex' : vendor;
       const got = await kits.kit({ ...asked, vendor: reader, folder: project ? folder : undefined, ...(skills ? { skills } : {}), wait: project, previous });
@@ -209,7 +196,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
         const launches = choice.servers.flatMap((server) => (server.name === computerName ? (computer?.launch(conversation, server, asked.vendor) ?? []) : [server]));
         const plugin = choice.plugin && (project || !isClaude(vendor)) ? choice.ready?.snapshot?.root : undefined;
         const words = resources(choice);
-        const error = (await computer?.why(asked)) ?? got.report.error;
+        const error = (await computer?.why(asked)) ?? got.report.error ?? saved.map(kits.statusOf).find((why) => why !== undefined);
         return {
           catalogReady: choice.catalogReady,
           root: kits.store.root,
@@ -220,7 +207,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
           ...(words === undefined ? {} : { skillInstructions: words }),
           agentOverrides: agentOverrides(choice),
           kit: { servers: got.servers, identity: got.identity, plugin: plugin !== undefined, launches, ids: got.report.ids, ...(!helps && vendor === 'codex' && record ? { saved: savedServers(record, asked, previous) } : {}) },
-          report: () => report(conversation, { ...got.report, ...(error == null ? {} : { error }) }),
+          report: (reply) => say(conversation, reply, { ...got.report, ...(error == null ? {} : { error }) }),
           release: got.release,
         };
       } catch (e) {

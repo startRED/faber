@@ -10,6 +10,12 @@ import { clean, withLine } from '../../../src/desktop/update/notes.ts';
 import { granted } from '../../../src/desktop/microphone.ts';
 import { answerTo, builtOrTold, commitOf, dataFolder, frameColor, keptArgs, loaderHashes, navigationAllowed, openingSize, profileFolder, remakes, revealed, screenPath, screenPolicy, startupFailed } from '../../../src/desktop/rules.ts';
 
+test('a later startup error leaves the refusal dialog in charge', async () => {
+  const steps: string[] = [];
+  await startupFailed(new Error('tray'), async () => { steps.push('stop'); }, async () => { steps.push('refuse'); }, true);
+  assert.deepEqual(steps, []);
+});
+
 test('a tray startup failure stops the engine before refusal', async () => {
   const steps: string[] = [];
   await startupFailed(new Error('tray'), async () => { await Promise.resolve(); steps.push('stopped'); }, async (detail) => { steps.push(detail); });
@@ -37,6 +43,13 @@ test('a file that is gone is said, instead of a file manager that shows nothing'
   await revealed(import.meta.filename, show);
   await assert.rejects(revealed(path.join(import.meta.dirname, 'not-there.txt'), show), { message: 'error.file.show' });
   assert.deepEqual(shown, [import.meta.filename]);
+});
+
+test('a file manager refusal is reported for an existing item', async () => {
+  const folder = temporaryFolder('reveal');
+  await revealed(folder, async () => 1);
+  await assert.rejects(revealed(folder, async () => 5), { message: 'error.file.show' });
+  await assert.rejects(revealed(folder, async () => { throw new Error('refused'); }), { message: 'error.file.show' });
 });
 
 test('the first window fits the work area of common laptops', () => {

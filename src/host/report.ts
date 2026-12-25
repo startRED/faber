@@ -1,12 +1,10 @@
 // The only information put into a problem report; the person sees it before opening the browser.
-import { open } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
+import { CRASHES, since } from '../projects/crash.ts';
 import type { ProblemReport } from '../shared/host.ts';
 
 const BASE = 'https://github.com/startRED/faber/issues/new';
-const CRASHES = 'crashes.jsonl';
-const READ_MAX = 256 * 1024;
 
 export interface Details {
   version: string;
@@ -39,31 +37,6 @@ export const buildReport = (d: Details): ProblemReport => {
   return { version, environment, url };
 };
 
-/** The newest one, with only the two fields the report uses. */
-async function lastCrash(dataDir: string): Promise<Details['crash']> {
-  try {
-    const file = await open(join(dataDir, CRASHES), 'r');
-    try {
-      const { size } = await file.stat();
-      const buffer = Buffer.alloc(Math.min(size, READ_MAX));
-      await file.read(buffer, 0, buffer.length, size - buffer.length);
-      for (const line of buffer.toString('utf8').split('\n').reverse()) {
-        try {
-          const found = JSON.parse(line) as { kind?: unknown; location?: unknown };
-          if (typeof found.kind === 'string') return { kind: found.kind, location: typeof found.location === 'string' ? found.location : '' };
-        } catch {
-          // A torn or empty line.
-        }
-      }
-    } finally {
-      await file.close();
-    }
-  } catch {
-    // No record is no crash to tell of.
-  }
-  return undefined;
-}
-
 const SYSTEMS: Readonly<Record<string, string>> = { win32: 'windows', darwin: 'macos', linux: 'linux' };
 /** The digits of what the first engine's library answered: on Windows the major (10 or 11) followed by the build. */
 const osVersion = (): string => {
@@ -83,5 +56,5 @@ export const prepareReport = async (dataDir: string, version: string, commit: st
     arch: ARCHES.includes(os.machine()) ? os.machine() : 'unknown',
     shell: process.versions['electron'] ? 'Electron' : 'unknown',
     language: ['en', 'pt-BR', 'es', 'fr', 'de'].includes(language) ? language : 'unknown',
-    crash: includeCrash ? await lastCrash(dataDir) : undefined,
+    crash: includeCrash ? (await since(join(dataDir, CRASHES), 0, Date.now()).catch(() => [])).at(-1) : undefined,
   });

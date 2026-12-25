@@ -452,6 +452,15 @@ test('an AI stops what came from it, and neither itself nor the one that started
 });
 
 const PAPER = { name: 'paper.txt', base64: Buffer.from('twelve bytes').toString('base64') };
+test('Auto counts a text attachment without charging for an image', async (t) => {
+  const counts: number[][] = [];
+  const route: Routing['route'] = async ({ attached, images, fileBytes }) => (counts.push([attached, images ?? -1, fileBytes]), PICK);
+  const desk = await deskOf(t, { replaced: { routing: routed({ route, fallback: () => PICK }) } });
+  await desk.s.turns.send(asks('Read this', { files: [PAPER], choice: { vendor: 'auto' } }));
+  await settled();
+  assert.deepEqual(counts, [[1, 0, 12]]);
+});
+
 test('files go with their message, at once or from the queue, and one that cannot be saved sends nothing', async (t) => {
   const routed: number[] = [];
   const routing: ModuleFactory<'routing'> = (s) => {

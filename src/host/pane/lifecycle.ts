@@ -8,7 +8,7 @@ import { startExtensions } from './developer.ts';
 import { PROFILE_DIR } from './extensions.ts';
 import { listAt, numberAt, textAt } from './fields.ts';
 import { ERROR_DOMAINS, errorLine } from './page_errors.ts';
-import { showSize } from './person.ts';
+import { forgetCookies, showSize } from './person.ts';
 import { allowedUrl, CALL, checked, KEEP_EVERY, keepsNow, LOOK_CALL, MAX_SEEN, MAX_SEEN_LINE, MOVED, wentTo } from './rules.ts';
 import { setCookies } from './signins.ts';
 import { isDeveloper, newProfile, type Pane } from './state.ts';
@@ -224,7 +224,12 @@ export function heard(main: Pane, { view, opening, what }: PaneNews): void {
       return;
     case 'finished':
       return finished(pane, what.url);
+    case 'reopen':
+      if (front && pane.owner) void forgetCookies(pane, pane.owner, { opening, url: what.url }).catch(() => home.log('the page could not reopen'));
+      return;
+    case 'failed':
     case 'stayed': {
+      if (what.kind === 'failed') pane.loads.value = { ...pane.loads.value, failed: pane.loads.value.failed + 1 };
       const { owner, newHistory, tab, made } = pane;
       const previousTab = newHistory?.previousTab;
       if (newHistory) pane.tab = newHistory.previousTab;
@@ -279,7 +284,7 @@ export function heard(main: Pane, { view, opening, what }: PaneNews): void {
 
 function finished(pane: Pane, url: string): void {
   const { made, home } = pane;
-  pane.loads.value = { started: pane.loads.value.started, finished: pane.loads.value.started };
+  pane.loads.value = { ...pane.loads.value, finished: pane.loads.value.started };
   pane.keepWaits = false;
   if (pane.newHistory) void lookCall(pane, made, 'Page.resetNavigationHistory', {}).catch(() => {});
   pane.newHistory = null;

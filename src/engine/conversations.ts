@@ -13,6 +13,7 @@ import { validId } from '../lib/ids.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
 import { installHold } from './install_gate.ts';
+import { folderOf } from './library/folder.ts';
 import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
 import type { Conversations, ModuleFactory } from '../contract/ports.ts';
@@ -115,9 +116,23 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     saves.mark(entry.record.id, wait);
     changedBy.getStore()?.add(entry.record.id);
   };
-  const saveNow = async (id: string): Promise<void> => {
+  const saveNow: Conversations['saved'] = async (id, pieces) => {
     const entry = memory.get(id);
     if (!entry) return;
+    if (pieces) {
+      const previous = entry.record.pieceValues;
+      entry.record.pieceValues = pieces;
+      try {
+        await s.store.conversations.write(entry.record, true);
+      } catch (e) {
+        if (entry.record.pieceValues === pieces) {
+          if (previous) entry.record.pieceValues = previous;
+          else delete entry.record.pieceValues;
+        }
+        throw e;
+      }
+      return;
+    }
     // Everything changed so far is on the disk already. Written again it would lose what a later Faber put in the file.
     if (entry.kept && !saves.pending(id)) return;
     entry.kept = true;
@@ -131,10 +146,17 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
   };
 
-  const savedBy: Conversations['savedBy'] = async (work) => {
+  const savedBy: Conversations['savedBy'] = async (work, atMost, draft) => {
     const mine = new Set<string>();
     const answer = await changedBy.run(mine, work);
-    await Promise.all([...mine].map((id) => saves.flush(id).catch((e: unknown) => saveFailed(id, e))));
+    const saved = Promise.all([...mine].map((id) => (draft ? saveNow(id) : saves.flush(id).catch((e: unknown) => saveFailed(id, e)))));
+    if (atMost === undefined) await saved;
+    else {
+      const late = Promise.withResolvers<void>();
+      const cancel = s.clock.after(atMost, late.resolve);
+      await Promise.race([saved, late.promise]);
+      cancel();
+    }
     return answer;
   };
 
@@ -226,8 +248,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   /** The Chat's own folder, made when it is first needed. One that a link put there leads somewhere else is refused. */
   const chatFolder = async (id: string): Promise<string> => {
     const folder = join(s.chatDir, id);
+    await mkdir(folder, { recursive: true }).catch(() => {
+      throw new Fail('error.projectSandbox');
+    });
     try {
-      await mkdir(folder, { recursive: true });
       const [root, real] = await Promise.all([realpath(s.chatDir), realpath(folder)]);
       if (relative(root, real) !== id || relative(root, real).includes(sep)) throw gone();
       return await checked(real);
@@ -474,12 +498,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     remove: (id) => remove(id),
     archive: (id, on) => setArchived(s, id, on),
     async folder(id) {
-      const { area, workingFolder, copy, projectId } = await port.open(id);
+      const c = await port.open(id);
+      const { area, workingFolder, copy, projectId } = c;
       if (area === 'chat') return workingFolder === undefined ? chatFolder(id) : checked(workingFolder);
       if (projectId === undefined) throw new Fail('error.projectGone');
-      const project = await s.projects.folder(projectId);
-      if (!copy) return project;
-      const own = s.copies.folder(id);
+      if (!copy) return s.projects.folder(projectId);
+      const own = folderOf(s, c);
+      if (own === undefined) throw new Fail('error.projectGone');
       if (own === null) throw new Fail('error.copy.failed');
       return checked(own);
     },

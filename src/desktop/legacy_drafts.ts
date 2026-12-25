@@ -243,7 +243,6 @@ const writeFiles = (key: string, files: string | null): string => `(async (key, 
   });
   db.close();
 })(${JSON.stringify(key)}, JSON.parse(${JSON.stringify(files ?? 'null')}))`;
-// A late transaction cannot change the words: the main process checks the deadline before sending this second script.
 const writeDraft = (key: string, { text, files }: Draft): string => `((key, text, attached) => {
   const mark = ${JSON.stringify(ATTACHED)} + key;
   if (text === null) localStorage.removeItem(${JSON.stringify(KEPT)} + key); else localStorage.setItem(${JSON.stringify(KEPT)} + key, text);
@@ -353,8 +352,11 @@ const carry = (move: Move, source: Source, folder: string, drafts: Record<string
     const bring = async (key: string, draft: Draft, last?: string) => {
       const met = meet(draft, await draftIn(write, ours, key), last);
       if (!met) return;
+      // A timeout between writes must never leave a marker pointing at a deleted record.
+      const removing = met.files === null && ours.get(ATTACHED + key) === '1';
+      if (removing) await write(writeDraft(key, met));
       await write(writeFiles(key, met.files));
-      await write(writeDraft(key, met));
+      if (!removing) await write(writeDraft(key, met));
       if (met.text !== null) moved.local += 1;
       if (met.files !== null) moved.attachments += 1;
     };
@@ -370,6 +372,7 @@ const carry = (move: Move, source: Source, folder: string, drafts: Record<string
         over.throwIfAborted();
         // Its words at least, and only once. The next start tries the files again.
         moved.failed += 1;
+        if (ours.get(ATTACHED + key) === '1') continue;
         const words = { text: theirs.get(KEPT + key) ?? null, files: null };
         await bring(key, words, drafts[key]).then(() => { drafts[key] = digestOf(words); }, () => {});
       }

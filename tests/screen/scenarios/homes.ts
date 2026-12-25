@@ -2,14 +2,16 @@
 // how they look, what moves while the person does nothing, and that nothing moves with reduced motion or while hidden.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { processes } from '../../../src/native/index.ts';
 import type { Ctx, Opened } from '../driver/app.ts';
 import { resize } from '../driver/elements.ts';
 import { gitProject } from '../driver/git.ts';
 import { claudeChat, ensure, equal, focus, invoke, pause, type Scenario, setSize, systemMotion } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';
+import { type Proc, same, tree } from '../driver/processes.ts';
 
 /** The owner's own first screens: a name, two projects and some conversations to pick up. */
-async function start(ctx: Ctx): Promise<Opened> {
+async function start(ctx: Ctx, idleProbe = false): Promise<Opened> {
   ctx.writeSettings({ language: 'pt-BR', setup: 'done', appearance: { base: 'sala' }, tutorialDone: true, userName: 'Erick' });
   const git = gitProject(ctx);
   const projects = path.join(ctx.sandbox.data, 'projects.json');
@@ -35,7 +37,7 @@ async function start(ctx: Ctx): Promise<Opened> {
       ...(i === 1 ? { startedBy: 'c0' } : {}),
     }));
   });
-  return ctx.launch({ ...claudeChat(), ...git.launch });
+  return ctx.launch({ ...claudeChat(), ...git.launch, idleProbe });
 }
 
 /** What is alive on the screen now: the idle composer, how many animations run, the motion level and whether it is hidden.
@@ -48,12 +50,14 @@ const LIFE = `(() => ({
   timers: document.querySelectorAll('.dust[data-live=on], canvas.amb-hole[data-live=on]').length,
   level: document.documentElement.dataset.motion,
   hidden: document.hidden,
+  visibility: document.visibilityState,
+  focused: document.hasFocus(),
   paused: document.documentElement.classList.contains('hidden-win'),
   projectLight: !!document.querySelector('.ambient.project'),
   chatLight: !!document.querySelector('.ambient:not(.project):not(:has(.amb-hole))'),
 }))()`;
 
-type Life = { ghost: boolean; hints: number; carets: number; running: number; timers: number; hidden: boolean; paused: boolean; projectLight: boolean; chatLight: boolean };
+type Life = { ghost: boolean; hints: number; carets: number; running: number; timers: number; hidden: boolean; visibility: string; focused: boolean; paused: boolean; projectLight: boolean; chatLight: boolean };
 const life = (page: Page) => page.eval<Life>(LIFE);
 const said = (state: Life) => JSON.stringify(state);
 const moves = (s: Life) => s.running + s.timers > 0;
@@ -76,11 +80,48 @@ async function lively(page: Page): Promise<void> {
   await pause(1.5);
 }
 
+type CpuSample = { at: number; rows: Proc[] };
+
 /** The cost of standing still, in percent of one processor core, over `seconds` with nobody touching the window. */
-async function cpu(ctx: Ctx, app: Opened, seconds: number): Promise<number> {
-  const before = await ctx.cpuMs(app);
-  await pause(seconds);
-  return (await ctx.cpuMs(app) - before) / 1000 / seconds * 100;
+async function cpu(ctx: Ctx, app: Opened, seconds: number, samples?: CpuSample[]): Promise<number> {
+  const before = await ctx.processTree(app);
+  const start = performance.now();
+  samples?.push({ at: Date.now(), rows: before });
+  // Keep the original two Windows readings for the budget. The native snapshot skips PowerShell and command lines.
+  if (samples) {
+    for (let i = 1; i < seconds; i++) {
+      const remaining = i - (performance.now() - start) / 1000;
+      if (remaining <= 0) continue;
+      await pause(remaining);
+      const list = await Promise.race([processes(), pause(1)]);
+      if (!list) continue;
+      const rows = tree(list.map((p) => ({
+        // CIM's creation time has microsecond precision, the native clock has 100 ns ticks.
+        pid: p.pid, parent: p.parent, born: Number(p.created - p.created % 10n), name: p.name, cpuMs: p.cpu / 10_000,
+        privateMb: p.privateBytes / 1048576, renderer: false, role: p.name,
+      })), app.pid);
+      samples.push({ at: Date.now(), rows });
+    }
+  }
+  await pause(Math.max(0, seconds - (performance.now() - start) / 1000));
+  const after = await ctx.processTree(app);
+  samples?.push({ at: Date.now(), rows: after });
+  const total = (rows: Proc[]) => rows.reduce((sum, p) => sum + p.cpuMs, 0);
+  return (total(after) - total(before)) / 1000 / seconds * 100;
+}
+
+export function deltas(samples: CpuSample[]) {
+  const known = [...samples[0]!.rows, ...samples.at(-1)!.rows];
+  return samples.slice(1).map(({ at, rows }, i) => {
+    const previous = samples[i]!.rows;
+    const cpuMs = rows.map((p) => {
+      const old = previous.find((q) => same(p, q));
+      const role = known.find((q) => same(p, q))?.role ?? p.name;
+      return `${role}#${p.pid}:${old ? (p.cpuMs - old.cpuMs).toFixed(1) : 'new'}`;
+    });
+    for (const p of previous) if (!rows.some((q) => same(p, q))) cpuMs.push(`${p.name}#${p.pid}:exit`);
+    return { elapsedMs: at - samples[0]!.at, cpuMs };
+  });
 }
 
 /** What the safety rows look like at the owner's common window size. */
@@ -157,7 +198,8 @@ export const scenarios: Scenario[] = [
   {
     name: 'homes: idle life costs the processor little, and nothing while the window is hidden',
     async run(ctx) {
-      const app = await start(ctx);
+      const app = await start(ctx, true);
+      const began = Date.now();
       const { page } = app;
       await resize(page, 1920, 1080);
       await systemMotion(page, false);
@@ -171,21 +213,40 @@ export const scenarios: Scenario[] = [
       await pause(3);
       const project = await cpu(ctx, app, 8);
       // The window goes to the tray or is minimized: the page learns it through `visibilitychange`.
-      await page.eval("Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); 1");
+      await focus(page, false);
+      await page.eval(`Object.defineProperties(document, {
+        hidden: { configurable: true, value: true },
+        visibilityState: { configurable: true, value: 'hidden' }
+      }); document.dispatchEvent(new Event('visibilitychange')); 1`);
       await pause(2);
       const state = await life(page);
+      ensure(state.hidden && state.visibility === 'hidden' && !state.focused, `minimized window reports visibility or focus: ${said(state)}`);
       ensure(state.paused && still(state), `a hidden window still moves: ${said(state)}`);
-      const hidden = await cpu(ctx, app, 8);
-      await page.eval("Reflect.deleteProperty(document, 'hidden'); document.dispatchEvent(new Event('visibilitychange')); 1");
+      const hiddenSamples: CpuSample[] = [];
+      const hidden = await cpu(ctx, app, 8, hiddenSamples);
+      await page.eval("Reflect.deleteProperty(document, 'hidden'); Reflect.deleteProperty(document, 'visibilityState'); document.dispatchEvent(new Event('visibilitychange')); 1");
+      await focus(page, true);
       await pause(1);
       const back = await life(page);
+      ensure(!back.hidden && back.visibility === 'visible' && back.focused, `window visibility or focus did not return: ${said(back)}`);
       ensure(!back.paused && moves(back), `a shown window stays still: ${said(back)}`);
       await systemMotion(page, true);
       await pause(2);
-      const reduced = await cpu(ctx, app, 8);
+      const reducedSamples: CpuSample[] = [];
+      const reduced = await cpu(ctx, app, 8, reducedSamples);
+      const root = hiddenSamples[0]!.rows.find((p) => p.pid === app.pid);
+      ensure(root, 'the hidden CPU sample includes the app');
+      const [tick] = deltas([{ at: 100, rows: [root] }, { at: 1100, rows: [{ ...root, cpuMs: root.cpuMs + 250 }] }]);
+      ensure(tick?.elapsedMs === 1000 && tick.cpuMs[0] === `${root.role}#${root.pid}:250.0`, 'idle CPU reports a one-second burst by role and PID');
       ctx.notes.push(`idle CPU, percent of one core: Chat home ${chat.toFixed(1)}, Projects home ${project.toFixed(1)}, hidden ${hidden.toFixed(1)}, reduced motion ${reduced.toFixed(1)}`);
       // A hidden window must not cost more than a still one, give or take the noise of the measurement.
-      ensure(hidden <= reduced + 3, `hidden ${hidden.toFixed(1)}% against still ${reduced.toFixed(1)}%`);
+      if (!(hidden <= reduced + 3)) {
+        const events = app.output().split(/\r?\n/).filter((line) => line.startsWith('idle '));
+        throw new Error(`hidden ${hidden.toFixed(1)}% against still ${reduced.toFixed(1)}% ${JSON.stringify({
+          elapsedMs: Date.now() - began, hiddenAt: hiddenSamples[0]!.at, state, hidden: deltas(hiddenSamples),
+          reducedAt: reducedSamples[0]!.at, back, reduced: deltas(reducedSamples), events,
+        })}`);
+      }
     },
   },
   {

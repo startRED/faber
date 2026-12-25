@@ -14,9 +14,9 @@ import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { type Disk, missing, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
-import { type Codec, type Writing, parseJson } from '../shared/codec/codec.ts';
+import { type Codec, type Writing, keepingUnknown, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, encodeSorted, fromWire } from '../shared/codec/json.ts';
-import { conversation as conversationCodec, message as messageCodec, toolUse } from '../shared/codec/model.ts';
+import { conversation, message, toolUse as step } from '../shared/codec/model.ts';
 import { recordEarlier } from '../shared/codec/store.ts';
 import type { Conversation, Message, ToolUse } from '../shared/model.ts';
 import type { RecordPart } from '../shared/store.ts';
@@ -37,6 +37,10 @@ const MARK = '{"earlierMessages":';
 const NEWEST = '"newestMessages":[';
 
 type Json = Record<string, unknown>;
+/** A later Faber may have written the record: what this one does not know goes back as it came. */
+const conversationCodec = keepingUnknown(conversation);
+const messageCodec = keepingUnknown(message);
+const toolUse = keepingUnknown(step);
 
 /** Where a message lies: message number `index` of the part `file`. */
 interface Home {
@@ -75,11 +79,14 @@ const made = <T>(codec: Codec<T>, value: T, sorted = false): Ready => {
   return { value: codec.write(value, to), ordered: to.ordered };
 };
 
+/** The fields of a value made ready: a `Map` when one is named like an index, as a later Faber may name it. */
+const fieldsOf = (value: unknown): [string, unknown][] => (value instanceof Map ? [...(value as Map<string, unknown>)] : Object.entries(value as Json));
+
 /** The object's text around the list under `key`, which is left for the caller to fill: what comes before it and after. */
 const around = ({ value, ordered }: Ready, key: string): [string, string] => {
-  const fields = Object.entries(value as Json);
+  const fields = fieldsOf(value);
   const at = fields.findIndex(([name]) => name === key);
-  const text = (some: [string, unknown][]): string => encode(ready, { value: Object.fromEntries(some), ordered });
+  const text = (some: [string, unknown][]): string => encode(ready, { value: ordered ? new Map(some) : Object.fromEntries(some), ordered });
   const before = text(fields.slice(0, at)).slice(0, -1);
   const after = text(fields.slice(at + 1));
   const name = `${JSON.stringify(key)}:[`;
@@ -308,8 +315,8 @@ const mainText = (frozen: Frozen, parts: RecordPart[], newest: Pieces): Pieces =
     const [before, after] = around(frozen.head, 'messages');
     return [Buffer.from(before), ...newest, Buffer.from(after)];
   }
-  const { messages: _, ...fields } = frozen.sortedHead.value as Json;
-  const head = encodeSorted(ready, { value: fields, ordered: false });
+  const fields = fieldsOf(frozen.sortedHead.value).filter(([name]) => name !== 'messages');
+  const head = encodeSorted(ready, { value: new Map(fields), ordered: false });
   const before = `${MARK}${encode(recordEarlier, { newest: lengthOf(newest), parts })},${head.slice(1, -1)},${NEWEST}`;
   return [Buffer.from(before), ...newest, Buffer.from(']}')];
 };
@@ -366,8 +373,12 @@ const split = async (main: Buffer, rest = paced()): Promise<Split | undefined> =
   if (!main.subarray(0, MARK.length).equals(Buffer.from(MARK))) return undefined;
   const cut = main.length > WHOLE ? await cutList(main, 'newestMessages', rest) : undefined;
   const fields = parseJson(cut?.rest ?? utf8(main)) as Json;
+  const { earlierMessages } = fields;
   fields.messages = fields.newestMessages;
-  return { fields, parts: namedParts(main, fields.earlierMessages), ...(cut && { items: cut.items }) };
+  // Names of the file, not of the conversation: they would stay as fields it does not know.
+  delete fields.newestMessages;
+  delete fields.earlierMessages;
+  return { fields, parts: namedParts(main, earlierMessages), ...(cut && { items: cut.items }) };
 };
 const namedParts = (main: Buffer, earlierMessages: unknown): RecordPart[] => {
   const { newest, parts } = fromWire(recordEarlier, earlierMessages);

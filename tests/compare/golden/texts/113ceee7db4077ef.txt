@@ -1,0 +1,177 @@
+{
+  "bakery": [
+    {
+      "id": "lesson-0",
+      "topic": "topic 0",
+      "when": "when 0",
+      "how": [
+        "how 0",
+        "how 1",
+        "how 2"
+      ],
+      "say": "say 0",
+      "example": "example 0",
+      "state": "asked",
+      "checked": {
+        "kind": "command",
+        "value": "value 0"
+      },
+      "why": "taste",
+      "conversation": "conversation 0",
+      "at": 1700000000000,
+      "uses": 3,
+      "passes": 3,
+      "failures": 3,
+      "failed": true,
+      "wrote": [
+        "wrote 0",
+        "wrote 1",
+        "wrote 2"
+      ]
+    },
+    {
+      "id": "lesson-1",
+      "topic": "topic 1",
+      "when": "when 1",
+      "how": [
+        "how 1",
+        "how 2",
+        "how 3"
+      ],
+      "say": "say 1",
+      "example": "example 1",
+      "state": "kept",
+      "checked": {
+        "kind": "fix",
+        "value": "value 1"
+      },
+      "why": "changes",
+      "conversation": "conversation 1",
+      "at": 1700000060000,
+      "uses": 4,
+      "passes": 4,
+      "failures": 4,
+      "failed": true,
+      "wrote": [
+        "wrote 1",
+        "wrote 2",
+        "wrote 3"
+      ]
+    },
+    {
+      "id": "lesson-2",
+      "topic": "topic 2",
+      "when": "when 2",
+      "how": [
+        "how 2",
+        "how 3",
+        "how 4"
+      ],
+      "say": "say 2",
+      "example": "example 2",
+      "state": "off",
+      "checked": {
+        "kind": "path",
+        "value": "value 2"
+      },
+      "why": "everywhere",
+      "conversation": "conversation 2",
+      "at": 1700000120000,
+      "uses": 5,
+      "passes": 5,
+      "failures": 5,
+      "failed": true,
+      "wrote": [
+        "wrote 2",
+        "wrote 3",
+        "wrote 4"
+      ]
+    },
+    {
+      "id": "lesson-3",
+      "topic": "topic 3",
+      "when": "when 3",
+      "how": [
+        "how 3",
+        "how 4",
+        "how 5"
+      ],
+      "say": "say 3",
+      "example": "example 3",
+      "state": "gone",
+      "checked": {
+        "kind": "person"
+      },
+      "why": "earlier",
+      "conversation": "conversation 3",
+      "at": 1700000180000,
+      "uses": 6,
+      "passes": 6,
+      "failures": 6,
+      "failed": true,
+      "wrote": [
+        "wrote 3",
+        "wrote 4",
+        "wrote 5"
+      ]
+    },
+    {
+      "id": "lesson-4",
+      "topic": "topic 4",
+      "when": "when 4",
+      "how": [
+        "how 4",
+        "how 5",
+        "how 6"
+      ],
+      "say": "say 4",
+      "example": "example 4",
+      "state": "asked",
+      "checked": {
+        "kind": "command",
+        "value": "value 4"
+      },
+      "why": "said",
+      "conversation": "conversation 4",
+      "at": 1700000240000,
+      "uses": 7,
+      "passes": 7,
+      "failures": 7,
+      "failed": true,
+      "wrote": [
+        "wrote 4",
+        "wrote 5",
+        "wrote 6"
+      ]
+    },
+    {
+      "id": "lesson-5",
+      "topic": "topic 5",
+      "when": "when 5",
+      "how": [
+        "how 5",
+        "how 6",
+        "how 7"
+      ],
+      "say": "say 5",
+      "example": "example 5",
+      "state": "kept",
+      "checked": {
+        "kind": "fix",
+        "value": "value 5"
+      },
+      "why": "unchecked",
+      "conversation": "conversation 5",
+      "at": 1700000300000,
+      "uses": 8,
+      "passes": 8,
+      "failures": 8,
+      "failed": true,
+      "wrote": [
+        "wrote 5",
+        "wrote 6",
+        "wrote 7"
+      ]
+    }
+  ]
+}

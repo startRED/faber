@@ -9,6 +9,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { conversations } from '../../../src/engine/conversations.ts';
+import { copiesWith } from '../../../src/engine/copies.ts';
 import { saveAttachments } from '../../../src/engine/conversations/attachments.ts';
 import { savedFirst } from '../../../src/host/access.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
@@ -70,6 +71,21 @@ test('a blank chat leaves before disk cleanup and returns if it fails', async (t
   await assert.rejects(port.remove(draft.id), { key: 'error.chat.deleteFailed' });
   assert.ok(absent);
   assert.equal(port.get(draft.id), draft);
+});
+test('a surviving copy works without the original checkout', async (t) => {
+  const { port, store, dataDir } = await opened(t, undefined, {
+    copies: copiesWith(() => ({})),
+    projects: fixed({ folder: async () => { throw new Fail('error.project.missing'); } }),
+  });
+  const original = join(dataDir, 'offline');
+  await store.projects.change(() => [{ id: 'p', name: 'Project', path: original }]);
+  const path = join(dataDir, 'copies', 'work');
+  const folder = join(path, 'apps', 'web');
+  mkdirSync(folder, { recursive: true });
+  port.create({ id: 'work', area: 'project', projectId: 'p', copy: { path, root: original, branch: 'b', sub: 'apps/web' } });
+  assert.equal(await port.folder('work'), folder);
+  await store.projects.change(() => []);
+  await assert.rejects(port.folder('work'), { key: 'error.projectGone' });
 });
 
 test('a deletion that is refused still saves what was not saved yet', async (t) => {
@@ -334,8 +350,19 @@ test('a change that cannot be saved is no failure of the command: the screen hea
   await until(() => saved(id).pinnedAt === 1);
 });
 
-test('a command waits for what it changed itself, named or not, and for nothing else', async (t) => {
+test('a queued edit reports a full disk so the editor keeps its draft', async (t) => {
   const { files, port } = await opened(t);
+  const { id } = port.create({ area: 'chat', title: 'Full' });
+  await port.appendSaved(id, [says('one')]);
+  const { write } = files;
+  files.write = async () => { throw new Fail('error.store.full'); };
+  const run = savedFirst({ conversations: port }, async () => port.edit(id, 'turns', (c) => void (c.updatedAt = 42)));
+  await assert.rejects(run({ kind: 'screen' }, 'edit_queued', { id }), { key: 'error.chat.saveFull' });
+  files.write = write;
+});
+
+test('a command waits for what it changed itself, named or not, and for nothing else', async (t) => {
+  const { files, port, clock, saved } = await opened(t);
   const [writing, lead] = ['Writing', 'Lead'].map((title) => port.create({ area: 'chat', title }).id) as [string, string];
   for (const id of [writing, lead]) await port.appendSaved(id, [says('one')]);
   const { write } = files;
@@ -344,7 +371,7 @@ test('a command waits for what it changed itself, named or not, and for nothing 
   const run = savedFirst({ conversations: port }, async (_caller, command) => {
     await new Promise(setImmediate);
     if (command === 'rename') port.edit(lead, 'conversations', (c) => void (c.title = 'Changed'));
-    if (command === 'interrupt') port.edit(writing, 'turns', (c) => void (c.stopped = true));
+    if (command === 'interrupt') port.edit(writing, 'waits', (c) => void delete c.keepGoing);
     if (command === 'archive') throw new Fail('error.projectGone');
     return command;
   });
@@ -353,15 +380,27 @@ test('a command waits for what it changed itself, named or not, and for nothing 
   // A reply is being written, and the disk is slow.
   port.append(writing, [says('two')]);
   assert.equal(await early(command('terminal_write')), 'terminal_write', 'a key changes no conversation');
-  assert.equal(await early(command('interrupt')), 'interrupt', 'Stop acts at once');
   await assert.rejects(command('archive'), { key: 'error.projectGone' });
   assert.equal(disk.length, 0);
+  const stop = command('interrupt');
+  assert.equal(await early(stop), 'waits', 'Stop is lost with Faber until it is on the disk');
+  clock.tick(249);
+  assert.equal(await early(stop), 'waits');
+  clock.tick(1);
+  assert.equal(await early(stop), 'interrupt', 'a slow disk holds it no longer');
+  disk.shift()?.();
+  await until(() => saved(writing).messages.length === 2);
   const rename = command('rename');
   assert.equal(await early(rename), 'waits', 'it changed a conversation that no argument names');
   assert.equal(disk.length, 1);
   disk[0]?.();
   assert.equal(await rename, 'rename');
   files.write = write;
+  port.edit(writing, 'waits', (c) => void (c.keepGoing = { turns: 1, failed: 0 } as never));
+  await port.saved(writing);
+  assert.ok(saved(writing).keepGoing);
+  assert.equal(await command('interrupt'), 'interrupt');
+  assert.equal(saved(writing).keepGoing, undefined, 'a disk that answers has it before the person does');
 });
 
 test('a file that already failed is not waited for at each change, and is again once it was saved', async (t) => {
@@ -447,6 +486,13 @@ test('a refused deletion puts the chat back in its group and keeps what changed 
 });
 
 const NOTE = { name: 'private.txt', base64: Buffer.from('private').toString('base64') };
+
+test('attachments report a chat folder creation failure', async (t) => {
+  const { engine, port } = await opened(t);
+  const { id } = port.create({ area: 'chat' });
+  writeFileSync(engine.services.chatDir, 'blocked');
+  await assert.rejects(saveAttachments(engine.services, id, [NOTE]), { key: 'error.projectSandbox' });
+});
 const temporaryChat = async ({ port }: Awaited<ReturnType<typeof opened>>, more: Partial<Conversation> = {}) => {
   const { id } = port.create({ area: 'chat', temporary: true, ...more });
   await port.saved(id);
