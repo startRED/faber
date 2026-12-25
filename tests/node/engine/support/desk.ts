@@ -33,7 +33,7 @@ export const settled = async (): Promise<void> => {
 };
 /** Waits for something that touches the real disk. */
 export const until = async (what: () => unknown): Promise<void> => {
-  for (let i = 0; i < 400 && !what(); i += 1) await new Promise((done) => setTimeout(done, 5));
+  for (const limit = performance.now() + 10_000; !what() && performance.now() < limit; ) await new Promise((done) => setTimeout(done, 5));
   if (!what()) throw new Error('it never came');
 };
 export const keyOf = (work: Promise<unknown>): Promise<string> => work.then(() => 'ok', (e: unknown) => (e instanceof Fail ? e.key : String(e)));

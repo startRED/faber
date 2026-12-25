@@ -88,9 +88,17 @@ export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { rea
 
   s.news.on('gone', ({ conversation }) => answers.gone(conversation));
   s.news.on('settings', ({ before, after }) => levels.settingsChanged(before, after));
-  s.news.on('turnStarted', ({ conversation: id, reply, vendor }) => {
+  const clearOlder = (id: string, reply: string): void => {
     cards.clearOlder(id, reply);
     plans.clearOlder(id, reply);
+  };
+  // A message was taken in: what an earlier reply asked waits no more, though no AI may be able to answer the message.
+  s.news.on('listed', ({ conversation: id }) => {
+    const reply = id === undefined ? undefined : s.turns.current(id)?.reply;
+    if (id !== undefined && reply !== undefined) clearOlder(id, reply);
+  });
+  s.news.on('turnStarted', ({ conversation: id, reply, vendor }) => {
+    clearOlder(id, reply);
     if (vendor !== 'codex') return;
     // Its thread stays in Plan until a turn is told to leave it.
     const planning = s.sessions.live(id)?.permissions === 'plan';

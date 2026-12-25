@@ -40,13 +40,6 @@ export interface DispatchOptions {
   crashed(command: string, error: unknown): void;
 }
 
-/**
- * contract-request: `agent` on `Call` (src/contract/handlers.ts). The command came from an AI, also from one that gives no
- * token and so has no `by`.
- */
-export interface FromAgent extends Call {
-  readonly agent?: boolean;
-}
 export interface Sending {
   /** Aborted once the caller's access was taken away. */
   revoked?: AbortSignal;
@@ -115,7 +108,7 @@ export const dispatcher = ({ handlers, access, asks, announce, testHooks, firstU
     return undefined;
   };
 
-  const run = async (spec: CommandSpec, command: string, args: unknown, by: string | undefined, call: FromAgent): Promise<unknown> => {
+  const run = async (spec: CommandSpec, command: string, args: unknown, by: string | undefined, call: Call): Promise<unknown> => {
     if (firstUser && FIRST_USER_BLOCKED.has(command)) {
       firstUser.blocked(command);
       throw new Fail('error.host.firstUserBlocked');
@@ -174,7 +167,7 @@ export const dispatcher = ({ handlers, access, asks, announce, testHooks, firstU
 };
 
 /** The background commands of an agent's own family: another family's commands and output stay theirs. */
-const ownFamily = (list: BackgroundList, agent: string | undefined, access: Access): BackgroundList => {
+export const ownFamily = <L extends Pick<BackgroundList, 'items'>>(list: L, agent: string | undefined, access: Pick<Access, 'familyOf'>): L => {
   const owner = agent === undefined ? undefined : access.familyOf(agent);
   return { ...list, items: owner === undefined ? [] : list.items.filter((item) => access.familyOf(item.conversationId) === owner) };
 };
