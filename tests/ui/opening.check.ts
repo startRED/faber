@@ -1,7 +1,8 @@
 import type { Conversation, HeardMessage, Message, ToolUse } from '../../ui/api.ts';
 import { combine, createOpening, upsert, whole } from '../../ui/opening.ts';
 import { createFrameFeed } from '../../ui/frame.ts';
-import { check, deepEqual, equal, ok } from './check.ts';
+import { appWith } from './app-with.ts';
+import { check, deepEqual, equal, frames, ok } from './check.ts';
 
 const message = (id: string, text: string, status: Message['status']): Message => ({ id, role: 'assistant', text, at: 1, status });
 const conversation = (id: string, messages: Message[]): Conversation => ({
@@ -180,4 +181,26 @@ check('opening: a key held down does not hold a reply', async () => {
     await new Promise((done) => setTimeout(done, 5));
   }
   deepEqual(heard, [1], 'it goes on within its limit');
+});
+
+check('opening: a click on a chat is drawn before the chat is, however fast the engine answers', async () => {
+  const chat = (id: string) => conversation(id, [message(`${id}-q`, `words of ${id}`, 'done')]);
+  const app = await appWith(['claude'], chat('a'), {}, [], [chat('b')]);
+  try {
+    const row = () => app.host.querySelector<HTMLElement>('.crow[data-conversation-id="b"] button.item');
+    const words = () => app.host.querySelector('.thread')?.textContent ?? '';
+    ok(row(), 'the other chat has a row');
+    ok(words().includes('words of a'), 'the chat of the start is open');
+    // What each frame has when it is drawn. The engine here answers in the same task as the click.
+    const seen: string[] = [];
+    row()!.click();
+    for (let i = 0; i < 40 && !seen.includes('row and chat'); i += 1) {
+      await frames(1);
+      seen.push([row()?.getAttribute('aria-current') === 'true' && 'row', words().includes('words of b') && 'chat'].filter(Boolean).join(' and '));
+    }
+    equal(seen[0], 'row', 'the first frame answers the click');
+    ok(seen.includes('row and chat'), `the chat comes after it: ${seen.join(', ')}`);
+  } finally {
+    app.close();
+  }
 });
