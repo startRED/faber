@@ -34,6 +34,8 @@ import { partsOf } from './parts.ts';
 import { ownCli } from './pick_up.ts';
 import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
+import type { SiblingsPlus } from './siblings.ts';
+import { retainedFailureTail } from './siblings/masking.ts';
 import { installHold } from './install_gate.ts';
 import { isCliCommand, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
 import { cleanTmp, hasTmp } from '../store/permissions.ts';
@@ -142,9 +144,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (only === undefined) return 'none';
       return others.length === 0 && /^turn:./.test(only) ? 'turn' : 'unsure';
     },
-    // contract-request: `Siblings.stalled(turn)` and `Siblings.looked(turn)` (quiet_child.rs): a lead hears that its child is stuck.
-    stalled: () => {},
-    looked: () => {},
+    // A lead hears that its child is stuck.
+    stalled: (turn) => soft('siblings.stalled', () => (s.siblings as SiblingsPlus).stalled(turn), undefined),
+    looked: (turn) => soft('siblings.looked', () => (s.siblings as SiblingsPlus).looked(turn), undefined),
   });
 
   const refOf = ({ conversation, reply, sid }: Turn): TurnRef => ({ conversation, reply, sid });
@@ -673,7 +675,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // A helper in the background answers its call as soon as it starts; its end comes as `helperDone`.
     if (owner && tool && (event.declined || !runsInBackground(tool))) {
       const parts = event.parts.length ? partsOf(s).keep(conversation, event.id, event.parts) : [];
-      s.conversations.message(conversation, owner.id, (m) => endStep(m, event, parts, folder, s.clock.now()));
+      const c = s.conversations.get(conversation);
+      // The end of a long failure is what a lead and a check read.
+      const failureTail = !event.ok && !event.declined && c?.area === 'project' && !c.temporary && !tool.interrupted ? retainedFailureTail(event.text) : undefined;
+      s.conversations.message(conversation, owner.id, (m) => endStep(m, event, parts, folder, s.clock.now(), failureTail));
       screen.show(conversation, owner.id);
       s.news.say('toolEnded', { conversation, reply: owner.id, call: event.id, ok: event.ok, output: event.text });
       watch.ended(conversation, event.id);
@@ -1129,7 +1134,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
   const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false }: { readonly wake?: Wake; readonly outside?: boolean } = {}): Promise<string> => {
     nothingHeld();
-    const known = asking.conversationId ? await s.conversations.open(asking.conversationId) : undefined;
+    // What the person typed to a conversation that is gone starts a new one, so the words are never lost.
+    const known = asking.conversationId
+      ? await s.conversations.open(asking.conversationId).catch((e: unknown) => {
+          if (e instanceof Fail && e.key === 'error.conversationGone') return undefined;
+          throw e;
+        })
+      : undefined;
     // A session picked up from a terminal is asked again with its own CLI.
     const req = ownCli(s, asking);
     const area = known?.area ?? req.area;
@@ -1265,7 +1276,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       s.conversations.edit(id, 'turns', (c) => void (c.choice = choice));
     },
     async interrupt({ id, by }) {
-      if (by && !(await startedBy(by, id))) throw new Fail('error.session.refused', 'that conversation was not started by you');
+      if (by != null && !(await startedBy(by, id))) throw new Fail('error.session.refused', 'that conversation was not started by you');
       if (await loaded(id).catch(() => undefined)) interrupt(id, true);
     },
     send: ({ req, access }, { outside }) => send(req, access ?? undefined, { outside }),

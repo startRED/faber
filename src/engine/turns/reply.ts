@@ -87,11 +87,11 @@ const beginStep = (m: Message, on: Stream, event: Extract<EngineEvent, { type: '
 
 const modified = (file: string): number | null => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null;
 /** The result on the step it belongs to, which may be one of an earlier reply. */
-export const endStep = (m: Message, event: ToolResultEvent, parts: readonly Part[], folder: string, now: number): void => {
+export const endStep = (m: Message, event: ToolResultEvent, parts: readonly Part[], folder: string, now: number, failureTail?: string): void => {
   const { id, ok, declined, exitCode, text } = event;
   changeTool(m, id, (tool) => {
-    const { made: _made, exitCode: before, parts: _parts, declined: _declined, ...rest } = tool;
-    const ended: ToolUse = { ...rest, ok, ended: now, output: takeChars(text, TOOL_OUTPUT_CHARS), ...(declined ? { declined } : {}), ...(parts.length ? { parts: [...parts] } : {}) };
+    const { made: _made, exitCode: before, parts: _parts, declined: _declined, failure_tail: _tail, ...rest } = tool;
+    const ended: ToolUse = { ...rest, ok, ended: now, output: takeChars(text, TOOL_OUTPUT_CHARS), ...(declined ? { declined } : {}), ...(parts.length ? { parts: [...parts] } : {}), ...(failureTail === undefined ? {} : { failure_tail: failureTail }) };
     if (declined) return ended;
     const code = exitCode ?? before;
     if (code !== undefined) ended.exitCode = code;
