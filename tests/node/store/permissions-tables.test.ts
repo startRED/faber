@@ -5,9 +5,9 @@ import { linkSync, mkdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-  type Permissions, allows, checkedFolder, checkedInput, commandArgv, deniesDataWrite, forbiddenFolder, guardedCommandArgv, planBoundary, relocatedCredentials, touchesCredentials,
-  touchesSignIn, type Var,
+  type Permissions, allows, checkedFolder, checkedInput, commandArgv, forbiddenFolder, guardedCommandArgv, planBoundary, relocatedCredentials, type Var,
 } from '../../../src/store/permissions.ts';
+import { deniesDataWrite, touchesCredentials, touchesSignIn } from '../../../src/store/permissions/names.ts';
 import type { PlanSize } from '../../../src/shared/model.ts';
 import { folder, link, make, plain, put, stores, windows } from './permissions_support.ts';
 

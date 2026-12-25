@@ -3,6 +3,7 @@
 // One small object for each turn under way, in `open`. Whoever comes back from an `await` asks `stands` first: a turn that
 // was stopped or replaced meanwhile gets nothing more. The rules themselves are in turns/: the queue (queue.ts), the reply's
 // content (reply.ts), the running list (running.ts) and what goes to the screen (screen.ts).
+import { join } from 'node:path';
 import { route as routeAct, wake as wakeAct } from '../core/act.ts';
 import { planLimit } from '../core/failure.ts';
 import { of as lookOf } from '../core/look.ts';
@@ -456,8 +457,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const cleanScratch = (id: string): void => {
     const c = s.conversations.get(id);
     if (c?.area !== 'chat' || c.workingFolder !== undefined) return;
-    const folder = s.sessions.live(id)?.folder;
-    if (folder !== undefined && !soft('the scratch folder', () => hasTmp(folder), false)) return;
+    if (!soft('the scratch folder', () => hasTmp(join(s.chatDir, id)), false)) return;
     const cleaning = s.conversations.folder(id).then(cleanTmp).catch(() => {}).finally(() => void (scratch.get(id) === cleaning && scratch.delete(id)));
     scratch.set(id, cleaning);
   };

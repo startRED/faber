@@ -188,7 +188,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
       const got = await kits.kit({ ...asked, vendor: reader, folder: project ? folder : undefined, ...(skills ? { skills } : {}), wait: project, previous });
       try {
         const { choice } = got;
-        const launches = choice.servers.flatMap((server) => (server.name === computerName ? (computer?.launch(conversation, server, vendor) ?? []) : [server]));
+        const launches = choice.servers.flatMap((server) => (server.name === computerName ? (computer?.launch(conversation, server, asked.vendor) ?? []) : [server]));
         const plugin = choice.plugin && (project || !isClaude(vendor)) ? choice.ready?.snapshot?.root : undefined;
         const words = resources(choice);
         const error = (await computer?.why(asked)) ?? got.report.error;
