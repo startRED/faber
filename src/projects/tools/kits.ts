@@ -92,6 +92,8 @@ export interface Kits {
   statuses(): Promise<Map<string, string>>;
   statusOf(id: string): string | undefined;
   selection(): Promise<KitSelection>;
+  /** Installed and switched on now. Switches that cannot be read count as off. */
+  on(id: string): Promise<boolean>;
   /** `editSelection` on this store. */
   edit(change: (selection: KitSelection) => KitSelection): Promise<void>;
   setAlways(id: string, always: boolean): Promise<void>;
@@ -363,6 +365,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     },
     statusOf,
     selection: async () => (await readSelection(store)) ?? { disabled: [], always: [] },
+    on: async (id) => (await installedNow()).has(id) && !(await switches()).disabled.includes(id),
     edit: (change) => editSelection(store, change),
     async setAlways(id, always) {
       if (!store.items.some((item) => item.id === id)) throw new Fail('error.tools.unknown');

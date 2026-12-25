@@ -13,8 +13,9 @@ const TOKENS = [['ASIA', 20], ['github_pat_', 40], ['gho_', 36], ['ghs_', 36], [
   ([prefix, length]) => new RegExp(`${prefix}[A-Za-z0-9_-]{${Number(length) - String(prefix).length}}`),
 );
 
-/** A password written in an address: `postgres://user:password@host`. A path holds a `/` before its `@`. */
-const ADDRESS = /[a-z][a-z0-9+.-]*:\/\/[^\s/:@"']*:[^\s/@"']+@/i;
+/** A password written in an address: `postgres://user:password@host`. A path holds a `/` before its `@`. Only the
+ * end of the scheme is looked at: from its start, a long line without one would be read again from every letter. */
+const ADDRESS = /(?<=[a-z0-9+.-]):\/\/[^\s/:@"']*:[^\s/@"']+@/i;
 /** What a request signs in with. A word after `Bearer` that is only letters is a sentence. */
 const SIGN_IN = /\bbearer\s+(?=[^\s]*[\d.])[\w.~+/-]{8,}|\bauthorization["']?\s*[:=]\s*["']?(?:basic|token)\s+\S{8,}/i;
 

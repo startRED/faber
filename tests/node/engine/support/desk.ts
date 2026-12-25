@@ -7,6 +7,7 @@ import type { ApprovalsPlus } from '../../../../src/engine/approvals.ts';
 import { approvals } from '../../../../src/engine/approvals.ts';
 import { buildModules } from '../../../../src/engine/build.ts';
 import { conversations } from '../../../../src/engine/conversations.ts';
+import type { GoalsPlus } from '../../../../src/engine/goals.ts';
 import { turns } from '../../../../src/engine/turns.ts';
 import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
 import { type BackgroundWork, backgroundWork } from '../../../../src/engine/waits/background.ts';
@@ -95,6 +96,12 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       exists: (id: string) => disk.has(id),
       read: async (id: string) => (disk.has(id) ? { conversation: structuredClone(disk.get(id)), version: { length: 0, modifiedNs: 0n } } : null),
       head: async (id: string) => structuredClone(disk.get(id)) ?? null,
+      async page(id: string, start: number, limit: number) {
+        const all = disk.get(id)?.messages;
+        if (!all) return null;
+        const from = start < 0 ? Math.max(0, all.length + start) : Math.min(start, all.length);
+        return { messages: structuredClone(all.slice(from, from + limit)), start: from, total: all.length, version: { length: 0, modifiedNs: 0n } };
+      },
       current: async () => true,
       async write(c: Conversation) {
         const copy = JSON.parse(JSON.stringify(c)) as Conversation;
@@ -146,6 +153,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     helpers: new Map<string, string[]>(),
     automatic: new Set<string>(),
     capped: false,
+    checkingGoal: false,
     /** What the conversation's pull request showed when last read, and what its watcher was told of the waits. */
     pr: undefined as WaitPr | undefined,
     prWaits: [] as string[],
@@ -185,8 +193,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       s.news.on('turnEnded', ({ conversation }) => report(conversation));
       return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
-    copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), sweep: () => {} } }),
-    goals: () => ({ port: { outOfMoney: () => around.capped, spent: () => {} } }),
+    copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {} } }),
+    goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => around.capped, spent: () => {}, goalRunning: () => around.checkingGoal } as Pick<GoalsPlus, 'watched' | 'reviewed' | 'outOfMoney' | 'spent' | 'goalRunning'> }),
     pulls: () => ({ port: { followed: () => null, look: () => {}, waitPr: () => around.pr, waitStarted: (id) => void around.prWaits.push(`started ${id}`), waitRestored: (id) => void around.prWaits.push(`restored ${id}`) } }),
     sessions: (s) => ({
       port: {
@@ -228,6 +236,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         get: (id) => s.store.projects.now().find((p) => p.id === id),
         async edit(id, change) {
           await s.store.projects.change((all) => all.map((p) => (p.id === id ? change(p) : p)));
+          s.news.say('projects', { project: id });
           return s.store.projects.now().find((p) => p.id === id) as Project;
         },
         folder: async () => project,

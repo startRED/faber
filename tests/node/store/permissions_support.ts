@@ -43,6 +43,8 @@ export const put = (at: string, text = ''): string => {
   return at;
 };
 export const link = (to: string, at: string): void => symlinkSync(to, at, 'junction');
+/** A name with half a character in it, which Windows keeps and Node reads as another: only its bytes reach it. */
+export const halfName = (dir: string): Buffer => Buffer.concat([Buffer.from(`${dir}\\x`), Buffer.from([0xed, 0xa0, 0x80])]);
 
 /** Tells the checks that these Stores are open, until the test ends. */
 export function stores(t: TestContext, { profiles = [], external = [] }: { profiles?: string[]; external?: string[] } = {}): void {

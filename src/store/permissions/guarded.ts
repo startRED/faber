@@ -3,7 +3,7 @@
 import { takeChars, trimStart } from '../../lib/text.ts';
 import type { Cli } from '../../shared/store.ts';
 import { readdir } from 'node:fs/promises';
-import { canonicalizeLater, exists, linkStat, realOf } from './disk.ts';
+import { canonicalizeLater, exists, isFile, linkStat, linkTarget, realOf } from './disk.ts';
 import { launched, workingRoot } from './folders.ts';
 import { WINDOWS, ancestors, isAbsolute, join, parts, relative } from './path.ts';
 import { environment, inside, insideAny, normal, relocatedCredentials, secret, unified } from './places.ts';
@@ -125,9 +125,12 @@ export async function programFolders(path: string, homes: readonly string[], kee
 export async function shellPath(shell: string, powershell: boolean): Promise<string | null> {
   const found = await canonicalizeLater(shell);
   if (found.ok) return launched(found.value);
-  // Node calls the alias a link, which Rust did not. Unlike a link that leads nowhere, its end is not missing: it is closed.
   const own = powershell && found.why === 'failed' ? linkStat(shell) : null;
-  return own?.ok && (own.value.isFile() || own.value.isSymbolicLink()) ? shell : null;
+  if (!own?.ok) return null;
+  if (!own.value.isSymbolicLink()) return own.value.isFile() ? shell : null;
+  // Node calls the alias a link, which Rust did not. It names a program that is there; a link in a circle names none.
+  const program = linkTarget(shell);
+  return program.ok && program.value !== null && isAbsolute(program.value) && isFile(program.value) ? shell : null;
 }
 
 /** The sandbox options for a command in a copy that lies in a Store. */

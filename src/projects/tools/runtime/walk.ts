@@ -4,6 +4,7 @@ import type { BigIntStats } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { lstat, open, readdir, readFile, readlink, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
+import { setImmediate as breathe } from 'node:timers/promises';
 import { revision } from '../../../lib/ids.ts';
 import { codeOf, missing } from '../../../lib/files.ts';
 import { byteOrder } from '../../../shared/codec/codec.ts';
@@ -24,6 +25,32 @@ export async function each<T, R>(all: readonly T[], work: (one: T) => Promise<R>
   return done;
 }
 
+const RUN = 500;
+/** Sorts by name in the order of its bytes, as the digests are pinned, and lets the engine answer others meanwhile: a runtime
+ * has 30,000 files, and one sort of them takes a quarter of a second. */
+export async function inByteOrder<T>(all: readonly T[], nameOf: (one: T) => string): Promise<T[]> {
+  const before = (a: T, b: T): number => byteOrder(nameOf(a), nameOf(b));
+  let runs: T[][] = [];
+  for (let from = 0; from < all.length; from += RUN) {
+    runs.push(all.slice(from, from + RUN).sort(before));
+    await breathe();
+  }
+  while (runs.length > 1) {
+    const longer: T[][] = [];
+    for (let i = 0; i < runs.length; i += 2) {
+      const [left, right = []] = [runs[i]!, runs[i + 1]];
+      const merged: T[] = [];
+      for (let [l, r] = [0, 0]; l < left.length || r < right.length;) {
+        merged.push(r === right.length || (l < left.length && before(left[l]!, right[r]!) <= 0) ? left[l++]! : right[r++]!);
+        if (merged.length % (4 * RUN) === 0) await breathe();
+      }
+      longer.push(merged);
+    }
+    runs = longer;
+  }
+  return runs[0] ?? [];
+}
+
 export interface Found {
   /** Under the folder, with `/` between the parts; empty for the folder itself. */
   readonly rel: string;
@@ -38,7 +65,7 @@ async function uvLink(root: string, rel: string, path: string): Promise<boolean>
   if (inside === undefined) return false;
   return /^bin\/python(?:3(?:\.12)?)?$/.test(inside) || (inside === 'lib64' && (await readlink(path)) === 'lib');
 }
-/** Every path of a runtime, the folder itself first. Throws for a link, a bytecode file or too much of anything. */
+/** Every path of a runtime, the folder itself first and always in the same order. Throws for a link, a bytecode file or too much of anything. */
 export async function pathsOf(root: string): Promise<Found[]> {
   if (!(await lstat(root)).isDirectory()) throw new Damaged('Invalid runtime path');
   const found: Found[] = [{ rel: '', path: root, kind: 'folder' }];
@@ -46,7 +73,7 @@ export async function pathsOf(root: string): Promise<Found[]> {
   for (let depth = 1; level.length > 0; depth++) {
     const next: string[] = [];
     for (const folder of level) {
-      for (const entry of await readdir(join(root, folder), { withFileTypes: true })) {
+      for (const entry of (await readdir(join(root, folder), { withFileTypes: true })).sort((a, b) => byteOrder(a.name, b.name))) {
         const rel = folder === '' ? entry.name : `${folder}/${entry.name}`;
         const path = join(root, rel);
         if (depth > DEPTH || found.length > PATHS) throw new Damaged('Runtime has too many paths');
@@ -59,7 +86,7 @@ export async function pathsOf(root: string): Promise<Found[]> {
     }
     level = next;
   }
-  return found.sort((a, b) => byteOrder(a.rel, b.rel));
+  return found;
 }
 
 const identity = ({ dev, ino, size, mtimeNs, ctimeNs }: BigIntStats): string => `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
@@ -72,7 +99,12 @@ export async function stampOf(root: string): Promise<string> {
     const there = await stat(path, { bigint: true }).then(identity, () => '');
     return `${rel}\0${identity(own)}\0${there}\0${await readlink(path)}`;
   }, 64);
-  return revision(parts.join('\n'));
+  const hash = createHash('sha256');
+  for (let from = 0; from < parts.length; from += RUN) {
+    hash.update(`${parts.slice(from, from + RUN).join('\n')}\n`);
+    await breathe();
+  }
+  return hash.digest('hex');
 }
 
 const SMALL = 1024 * 1024;
@@ -118,7 +150,7 @@ async function* read(path: string): AsyncGenerator<Buffer> {
 }
 /** The digest of a tree of plain files. */
 export async function treeDigest(root: string): Promise<string> {
-  const files = (await pathsOf(root)).filter(({ kind }) => kind !== 'folder');
+  const files = await inByteOrder((await pathsOf(root)).filter(({ kind }) => kind !== 'folder'), ({ rel }) => rel);
   if (files.some(({ kind }) => kind === 'link')) throw new Damaged('Linked environment file');
   if (files.length > FILES) throw new Damaged('Environment has too many files');
   const hash = createHash('sha256');

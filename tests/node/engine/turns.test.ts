@@ -83,7 +83,7 @@ test('nothing starts while an update holds new work or a rewind has the folder',
   assert.deepEqual([sent(desk).length, desk.s.conversations.get(id)?.queued ?? []], [before, []], 'whoever sent it tries again');
 });
 
-test('the brief an agent began a conversation with never counts as the person’s own choice', async (t) => {
+test('the brief an agent began a conversation with never counts as the personâ€™s own choice', async (t) => {
   const asked: boolean[] = [];
   const routing: ModuleFactory<'routing'> = (s) => {
     const { port } = (standIns.routing as ModuleFactory<'routing'>)(s);
@@ -102,7 +102,7 @@ test('the brief an agent began a conversation with never counts as the person’s 
 });
 
 test('a goal with no money left goes on only with a plan the person approved', async (t) => {
-  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { outOfMoney: () => true, spent: () => {} } }) } });
+  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => true, spent: () => {} } }) } });
   const { id } = desk.s.conversations.create({ area: 'project', projectId: 'p', goalFix: 'p', choice: { vendor: 'claude' } });
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Fix it.', { why: 'wake.asked' })), 'reason.goal.cap');
   assert.equal(desk.commands.length, 0);
@@ -167,7 +167,7 @@ test('a draft whose first message could not be saved takes its title from the on
 });
 
 test('while a turn runs, what may not start is refused and never waits in the queue', async (t) => {
-  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { outOfMoney: (id) => desk.s.conversations.get(id)?.messages.length !== 0, spent: () => {} } }) } });
+  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: (id) => desk.s.conversations.get(id)?.messages.length !== 0, spent: () => {} } }) } });
   const { id } = await desk.working('project', { goalFix: 'p' });
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Fix more.', { why: 'wake.keepGoing' })), 'reason.goal.cap');
   assert.equal(await keyOf(desk.s.turns.send(asks('/research ', { conversationId: id }))), 'error.research.question');
@@ -385,7 +385,7 @@ test('a projectâ€™s own copy is made before anything runs or is looked at there'
   const steps: string[] = [];
   const desk = await deskOf(t, {
     replaced: {
-      copies: (s) => ({ port: { ready: async (id) => (steps.push(`copy ${s.conversations.get(id)?.projectStartPending}`), null), guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), sweep: () => {} } }),
+      copies: (s) => ({ port: { ready: async (id) => (steps.push(`copy ${s.conversations.get(id)?.projectStartPending}`), null), guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {} } }),
       changes: () => ({ port: { capture: async () => void steps.push('capture'), notice: () => null, blocked: () => false, seal: () => {}, writers: () => [] } as never }),
     },
   });

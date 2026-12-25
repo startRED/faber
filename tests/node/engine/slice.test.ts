@@ -303,7 +303,7 @@ test('a message sent in a project works in its folder, with its start card', asy
   assert.equal((await inside('gone')).error, 'error.project.missing');
 });
 
-test('a reply stopped in a project is undone, in the project’s folder and in a copy of its own', async (t) => {
+test('a reply stopped in a project is undone, in the projectâ€™s folder and in a copy of its own', async (t) => {
   const world = worldOf('undone');
   const git = (cwd: string, ...args: string[]): void => void execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' });
   const projects = [false, true].map((separateCopies) => {

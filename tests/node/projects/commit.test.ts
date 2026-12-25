@@ -28,17 +28,24 @@ interface Answers {
   /** The files of the newest commit; null when git cannot say. */
   shown: string | null;
   staged: string;
+  /** What HEAD names; empty when it is on no branch. */
+  branch: string;
+  /** The filter each file asks for, and the settings of the repository by name; null when git cannot say. */
+  filters: Readonly<Record<string, string>>;
+  settings: string | null;
 }
 type Fake = Scripted & { ran(word: string): (readonly string[])[] };
 const refusal = (text: string) => ({ success: false, stdout: Buffer.from(text) });
 
 const fake = (answers: Partial<Answers> = {}): Fake => {
-  const set: Answers = { status: STATUS, identity: true, commit: '', add: null, resetWorks: true, lock: '', makeLock: false, heads: ['h0'], shown: '', staged: '', ...answers };
+  const set: Answers = { status: STATUS, identity: true, commit: '', add: null, resetWorks: true, lock: '', makeLock: false, heads: ['h0'], shown: '', staged: '', branch: 'refs/heads/faber/x', filters: {}, settings: '', ...answers };
   let reads = 0;
   const git = scripted((args) => {
     switch (args[0]) {
       case 'status': return set.status;
-      case 'config': return set.identity && 'someone\n';
+      case 'config': return args.includes('--list') ? set.settings : set.identity && 'someone\n';
+      case 'symbolic-ref': return set.branch !== '' && set.branch;
+      case 'check-attr': return args.slice(4).map((path) => `${path}\0filter\0${set.filters[path] ?? 'unspecified'}\0`).join('');
       case 'add':
         if (set.add) throw set.add;
         return '';
@@ -76,7 +83,7 @@ const refused = async (git: Fake, paths: readonly string[], message = 'feat: x')
   return assert.fail('it was saved');
 };
 const limitOf = (git: Fake, word: string): number => git.calls.find(({ args }) => args[0] === word)?.whole.deadline ?? assert.fail(`no limit for ${word}`);
-const RESET = [['reset', '--quiet', '--', 'src/a.ts']];
+const RESET = [['reset', '--quiet', '--', ':(top,literal)src/a.ts']];
 
 test('the choice is only what git listed, never a conflict or a protected file', async () => {
   assert.deepEqual(await pending(fake(), COPY), ['-odd name.txt', 'gone.ts', 'src/a.ts', 'src/new.ts']);
@@ -109,7 +116,7 @@ test('a message that is empty, too long or has a NUL never reaches git', async (
 test('exactly the chosen files are staged and saved, with the hooks of the repository on', async () => {
   const git = fake();
   assert.deepEqual(await save(git, COPY, ['src/new.ts', 'src/a.ts', 'src/a.ts', '-odd name.txt'], ' feat(x): do it\n\nWhy.\n'), { commit: 'abc1234', files: 3 });
-  const order = ['-odd name.txt', 'src/a.ts', 'src/new.ts'];
+  const order = ['-odd name.txt', 'src/a.ts', 'src/new.ts'].map((path) => `:(top,literal)${path}`);
   assert.deepEqual(git.ran('add'), [['add', '--', ...order]]);
   assert.deepEqual(git.ran('commit'), [['commit', '--quiet', '--only', '-m', 'feat(x): do it\n\nWhy.', '--', ...order]]);
   for (const { args, whole } of git.calls) {
@@ -127,7 +134,10 @@ test('calls for the person keep hooks and signing, and every other call turns th
     assert.ok(reads.some((arg) => arg.startsWith(key)));
     assert.ok(!person.some((arg) => arg.startsWith(key)));
   }
-  for (const fixed of ['core.fsmonitor=false', 'credential.helper=', 'protocol.allow=never', 'core.pager=']) assert.ok(person.includes(fixed), fixed);
+  for (const fixed of ['core.fsmonitor=false', 'core.pager=']) assert.ok(person.includes(fixed), fixed);
+  // The hooks of a commit inherit its settings, and may fetch; no other call of the person's needs the network.
+  const adds = personInvocation('x', ['add']).args;
+  for (const network of ['credential.helper=', 'protocol.allow=never', 'protocol.file.allow=never']) assert.deepEqual([adds.includes(network), person.includes(network)], [true, false], network);
 });
 
 test('without a git identity nothing is staged', async () => {
@@ -174,7 +184,7 @@ test('an add that failed puts back what it staged, and nothing is saved', async 
 test('what the person had staged before stays staged when the save fails', async () => {
   const git = fake({ commit: 'fatal: no', staged: 'src/a.ts\0' });
   await refused(git, ['src/a.ts', 'src/new.ts']);
-  assert.deepEqual(git.ran('reset'), [['reset', '--quiet', '--', 'src/new.ts']]);
+  assert.deepEqual(git.ran('reset'), [['reset', '--quiet', '--', ':(top,literal)src/new.ts']]);
 });
 
 test('when the staging cannot be put back the person is told', async () => {
@@ -190,12 +200,35 @@ test('a file staged in part is refused before anything is staged', async () => {
   for (const path of ['src/a.ts', 'src/s.ts']) assert.equal((await save(fake({ status }), COPY, [path], 'feat: x')).files, 1);
 });
 
+test('a file taken out of git and left on the disk is staged in part', async () => {
+  const git = fake({ status: 'D  kept.txt\0?? kept.txt\0' });
+  assert.deepEqual(await refused(git, ['kept.txt']), ['error.commit.partial', 'kept.txt']);
+});
+
+test('nothing is saved on no branch', async () => {
+  const git = fake({ branch: '' });
+  assert.equal((await refused(git, ['src/a.ts']))[0], 'error.commit.branch');
+  assert.deepEqual([...git.ran('add'), ...git.ran('commit')], []);
+});
+
+test('a file a filter of the repository should change first is refused, by name', async () => {
+  const path = temporaryFolder('commit-filter');
+  for (const name of ['key.txt', 'big.bin', 'plain.txt']) writeFileSync(join(path, name), 'x');
+  const at = { ...COPY, path };
+  const of = (more: Partial<Answers>): Fake => fake({ status: '?? key.txt\0?? big.bin\0?? plain.txt\0 D gone.txt\0', filters: { 'key.txt': 'my crypt', 'big.bin': 'lfs', 'gone.txt': 'my crypt' }, settings: 'user.name\0filter.my crypt.clean\0', ...more });
+  const git = of({});
+  await assert.rejects(save(git, at, ['key.txt', 'plain.txt'], 'feat: x'), { key: 'error.commit.filter', detail: 'key.txt' });
+  assert.deepEqual([...git.ran('add'), ...git.ran('commit')], []);
+  assert.equal((await save(of({}), at, ['big.bin', 'gone.txt', 'plain.txt'], 'feat: x')).files, 3, 'a filter of the person’s own runs, and a deleted file has no content');
+  await assert.rejects(save(of({ settings: null }), at, ['key.txt'], 'feat: x'), { key: 'error.commit.read' });
+});
+
 test('a lock file is named and never removed, before the save and after git was stopped', async () => {
   const lock = join(temporaryFolder('commit'), 'index.lock');
   writeFileSync(lock, '');
   const first = fake({ lock });
   assert.deepEqual(await refused(first, ['src/a.ts']), ['error.commit.lock', lock]);
-  assert.deepEqual([...first.ran('config'), ...first.ran('add')], [], 'nothing runs under a lock');
+  assert.deepEqual([...first.ran('config').filter((args) => args.some((arg) => arg.startsWith('user.'))), ...first.ran('add')], [], 'nothing runs under a lock');
   assert.ok(existsSync(lock));
   rmSync(lock);
   const later = fake({ lock, makeLock: true, commit: new GitError('timeout') });

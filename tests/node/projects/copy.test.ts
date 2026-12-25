@@ -156,14 +156,24 @@ test('a copy is a work tree of its own branch from the head the person has, and 
 
 test('a folder that git does not keep works in place, and an unsafe place is refused', async () => {
   const data = fresh();
-  const asks = (answers: Readonly<Record<string, string>>) => make(
-    scripted((args) => answers[args.join(' ')] ?? false), { folder: join(base, 'repo', 'app'), data, id: ID, branch: 'faber/a' },
-  );
+  // Under no repository: this checkout is one, and so is every folder in it.
+  const asks = (answers: Readonly<Record<string, string>>, folder = '/no-such-folder/app') => make(scripted((args) => answers[args.join(' ')] ?? false), { folder, data, id: ID, branch: 'faber/a' });
   const top = 'rev-parse --show-toplevel --show-prefix';
   const head = 'rev-parse --verify --quiet HEAD^{commit}';
   assert.equal(await asks({}), null, 'no repository');
-  assert.equal(await asks({ [top]: '/r\napp/\n' }), null, 'no commit');
-  assert.equal(await asks({ [top]: '/r\napp/\n', [head]: HEAD }), null, 'the repository does not hold this folder');
+  const [on, born, kept] = ['symbolic-ref --quiet HEAD', 'for-each-ref --format=%(refname) refs/heads/main', 'ls-tree --full-tree --name-only HEAD -- app'];
+  const main = { [on]: 'refs/heads/main' };
+  assert.equal(await asks({ [top]: '/r\napp/\n', ...main, [born]: '' }), null, 'no commit');
+  assert.equal(await asks({ [top]: '/r\napp/\n', [head]: HEAD, [kept]: '' }), null, 'the repository does not hold this folder');
+  // Silence is not a no: the agent would work on the person's own files.
+  for (const [why, answers] of Object.entries<Record<string, string>>({
+    'the branch is there and its commit was not read': { [top]: '/r\napp/\n', ...main, [born]: 'refs/heads/main' },
+    'nothing was read after the folder': { [top]: '/r\napp/\n' },
+    'the folder was not read': { [top]: '/r\napp/\n', [head]: HEAD },
+  })) await assert.rejects(asks(answers), failsWith('error.copy.failed'), why);
+  const project = fresh();
+  put(join(project, '.git'), 'gitdir: elsewhere');
+  await assert.rejects(asks({}, join(project, 'app')), failsWith('error.copy.failed'), 'git refuses a repository that is there');
   await assert.rejects(asks({ [top]: '/r\n../x/\n', [head]: HEAD }), failsWith('error.copy.failed'));
   await assert.rejects(asks({ [top]: '/r\n.git/x/\n', [head]: HEAD }), failsWith('error.copy.failed'));
   await assert.rejects(asks({ [top]: '/r\n\n', [head]: HEAD }), failsWith('error.copy.failed'), 'git could not make it');
@@ -449,7 +459,7 @@ test('idle ignored build folders are removed, and the copy stays openable', asyn
   assert.equal(existsSync(join(copy.path, 'target')), false);
   assert.equal(existsSync(join(copy.path, '.faber-clean-target')), false);
   assert.equal(readFileSync(join(copy.path, 'source.rs'), 'utf8'), 'source');
-  assert.ok(git.said().includes('check-ignore --quiet -- target/'));
+  assert.ok(git.said().includes('--no-literal-pathspecs check-ignore --quiet -- ./target/'));
   const asked = git.calls.length;
   assert.deepEqual(await clean(), []);
   assert.equal(git.calls.length, asked, 'a copy already clean is never asked to git');
@@ -476,6 +486,15 @@ test('a tracked folder and one git does not ignore are kept', async () => {
   git.ignored = false;
   assert.deepEqual(await clean(), []);
   assert.ok(existsSync(join(copy.path, 'dist/app.js')));
+});
+
+test('a build folder with a repository in it is somebody’s work, and stays', async () => {
+  const { copy, clean } = stopped();
+  put(join(copy.path, 'dist/.git'), 'gitdir: the published pages');
+  put(join(copy.path, 'node_modules/cloned/.git/HEAD'));
+  put(join(copy.path, 'target/debug/cache'));
+  assert.deepEqual(await clean(), ['target']);
+  assert.ok(existsSync(join(copy.path, 'dist/.git')) && existsSync(join(copy.path, 'node_modules/cloned/.git/HEAD')));
 });
 
 test('a cleanup never leaves the copy, nor works in the project itself', async () => {

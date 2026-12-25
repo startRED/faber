@@ -156,12 +156,14 @@ test('with no AI free the reply waits for the first reset and then goes on by it
   d.clock.tick(HOUR * 1000 - 1);
   await settle();
   assert.equal(d.dispatched.length, 0);
+  assert.deepEqual(d.unattended, []);
   d.port.signals('codex', { reach: 'clear' });
   d.clock.tick(1);
   await settle();
   last = d.last('c');
   assert.equal(d.dispatched[0]?.pick.vendor, 'codex');
   assert.equal(last.waitUntil, undefined);
+  assert.deepEqual(d.unattended, ['c'], 'the person may have left: it does not operate their computer');
 });
 
 test('a reset too far away, or not known, ends the reply and says so', async () => {

@@ -417,7 +417,7 @@ describe('what the job costs', () => {
 
   test("a goal's fix with no known price counts as the whole day", async () => {
     const spent: number[] = [];
-    const d = await desk({ replaced: { goals: () => ({ port: { outOfMoney: () => false, spent: (_project, usd) => void spent.push(usd) } }) } });
+    const d = await desk({ replaced: { goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => false, spent: (_project, usd) => void spent.push(usd) } }) } });
     const { id } = await d.working('project', { goalFix: 'p' });
     d.port.spend(id, 0.5);
     d.port.spend(id, null);

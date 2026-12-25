@@ -128,8 +128,7 @@ function previousIds(record: Read, vendor: Vendor): readonly string[] {
   return record.messages.findLast((m) => m.vendor === vendor && m.toolKit != null)?.toolKit?.ids ?? [];
 }
 
-// contract-request: src/engine/computer.ts of lane waits (engine/src/engine/computer.rs), with these names.
-/** Computer use. Until it is here its server is never delivered: without the file that says whose turn it is, nothing would
+/** Computer use (src/engine/computer.ts). Without it its server is never delivered: without the file that says whose turn it is, nothing would
  * hold it. */
 export interface ComputerUse {
   /** The settings or this CLI leave it out, whatever Catalog says. */
@@ -182,8 +181,10 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
       const { vendor, area, folder, conversation } = asked;
       const record = s.conversations.get(conversation);
       const project = area === 'project';
-      const skills = record && onlySkills(record, vendor);
-      const previous = vendor === 'codex' && record ? previousIds(record, vendor).filter((id) => skills?.includes(id) ?? true) : [];
+      const helps = asked.job !== undefined;
+      const skills = helps ? asked.skills : record && onlySkills(record, vendor);
+      // A helper's session is always new: the thread of its lead says nothing of it.
+      const previous = !helps && vendor === 'codex' && record ? previousIds(record, vendor).filter((id) => skills?.includes(id) ?? true) : [];
       // A Chat takes bounded instructions as text; it never discovers files through a plugin.
       const reader = isClaude(vendor) && !project ? 'codex' : vendor;
       const got = await kits.kit({ ...asked, vendor: reader, folder: project ? folder : undefined, ...(skills ? { skills } : {}), wait: project, previous });
@@ -202,7 +203,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
           servers: launches,
           ...(words === undefined ? {} : { skillInstructions: words }),
           agentOverrides: agentOverrides(choice),
-          kit: { servers: got.servers, identity: got.identity, plugin: plugin !== undefined, launches, ids: got.report.ids, ...(vendor === 'codex' && record ? { saved: savedServers(record, asked, previous) } : {}) },
+          kit: { servers: got.servers, identity: got.identity, plugin: plugin !== undefined, launches, ids: got.report.ids, ...(!helps && vendor === 'codex' && record ? { saved: savedServers(record, asked, previous) } : {}) },
           report: () => report(conversation, { ...got.report, ...(error == null ? {} : { error }) }),
           release: got.release,
         };
