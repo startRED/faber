@@ -52,13 +52,18 @@ no variable or switch takes away.
 - **It refuses the installed Faber's data.** The window, the engine and the command line each stop before they make
   anything when their data folder is, holds, lies in or links to `%APPDATA%\Faber`, `Faber-chat-work`, the storage folders
   chosen on other drives or the installed window's profile. Those are also closed to its AIs.
+- **It uses only a folder it made.** The first start marks its data folder (`test-edition.json`) before anything else is
+  written there. A folder with files and no mark is refused as it is, also one that `FABER_DATA_DIR` names, and the copy, the
+  engine and the uninstaller each look for the mark before they change or remove anything.
 - **A copy, by the person's click.** The first start offers a copy of the installed Faber's conversations, only while that
   one is closed: Faber saves by renaming a new file over the old one, and Windows refuses that while somebody reads the old
   one, so copying beside an open Faber could cost it a save. During the copy the edition holds the place Faber 2.0 looks for
   before it opens its data, so none can start. The original is only read; the copy is whole or not there at all.
 - **Nothing goes on twice.** In the copy the AIs' native sessions, queues, goals, permissions given and work copies are gone,
-  and every project starts paused. Unsent drafts, tools, local models and budget limits do not come along.
-- **Removing it** (Windows' list of apps) takes its program and its data. A project's repository that got a work copy from
+  and every project starts paused. The "never touch" rules the person kept come along. Its branches are `faber/fabertest-…`,
+  since both have the same conversations and git keeps a branch in one copy only. Taste, memory, schedules, goals, unsent drafts, tools, local models and budget limits do not come along.
+- **Removing it** (Windows' list of apps) takes its program and its data, with project changes not brought over yet; it says so
+  first. A project's repository that got a work copy from
   the edition keeps the branch, and `git worktree prune` clears the entry.
 
 Its program is still called `faber.exe`, so an installer that closes Faber by that name may close the edition too.

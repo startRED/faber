@@ -5,7 +5,7 @@
 //   node scripts/prove-edition.mjs   only on a fresh GitHub-hosted Windows, after `node scripts/dev-edition.mjs package`
 //                                    and an older edition in dist-older (.github/workflows/edition-proof.yml), with the public Faber_2.0.0_x64-setup.exe in %RUNNER_TEMP%\faber-proof
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -238,7 +238,20 @@ for (const folder of [data2, path.join(data2, 'conversations'), `${data2}-chat-w
   assert.match(flag.stderr, /never opens/);
 }
 same(untouched, everything(), "2.0's data after the refusals");
-said("told to use 2.0's data by any of three names, the app and its command line stop, and nothing there changed");
+// Somebody's data in another folder: 2.0 hears the same variable.
+const elsewhere = path.join(RUNNER_TEMP, 'elsewhere', 'data');
+for (const name of ['conversations/one.json', 'attachments/one/photo.png', 'projects.json', 'settings.json', 'chat-groups.json']) {
+  mkdirSync(path.dirname(path.join(elsewhere, name)), { recursive: true });
+  writeFileSync(path.join(elsewhere, name), `mine: ${name}`);
+}
+const theirs = contents(path.dirname(elsewhere));
+const refused = faber({ folder: place3, env: { ...process.env, FABER_DATA_DIR: elsewhere }, data: elsewhere }).open();
+await says(refused.pid, 'cannot keep its data in this folder');
+picture('6-foreign');
+press(refused.pid, 'OK');
+assert.equal(await Promise.race([refused.ended, pause(60_000, 'open')]), 1);
+same(theirs, contents(path.dirname(elsewhere)), 'a folder with files the edition did not make');
+said("told to use 2.0's data by any of three names, the app and its command line stop, and nothing there changed; nor in a folder that has somebody else's files");
 
 // ==== removed, with 2.0 open and a link in its data that leads to the person's files
 two.open();
@@ -250,9 +263,18 @@ const stays = installed();
 const things = () => ({ ...contents(path.join(data2, 'conversations'), path.join(data2, 'attachments'), `${data2}-chat-work`), projects: readFileSync(path.join(data2, 'projects.json'), 'utf8') });
 await pause(3000);
 const talks = things();
-assert.equal(run(path.join(place3, 'uninstall.exe'), ['/S']).status, 0);
+// As a person does it: the program goes on from a copy of itself, so its window is the copy's.
+const uninstaller = spawn(path.join(place3, 'uninstall.exe'), [], { stdio: 'ignore' });
+const asks = Number(await eventually('The uninstaller did not open', () => powershell(`Get-CimInstance Win32_Process -Filter 'ParentProcessId=${uninstaller.pid}' | Where-Object { $_.Name -like '*.exe' -and $_.Name -ne 'conhost.exe' } | Select-Object -First 1 -ExpandProperty ProcessId`), 60_000));
+await says(asks, `This removes ${NAME} with its own conversations`);
+press(asks, 'Uninstall');
+await says(asks, 'not brought over yet are deleted too');
+picture('7-uninstall');
+assert.ok(existsSync(three.exe) && existsSync(path.join(data3, 'conversations')), 'nothing goes before the answer');
+press(asks, 'OK');
 await eventually('The uninstall did not end', () => !existsSync(place3) && !reg(`Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`), 120_000);
 await pause(1500);
+if (lives(asks)) press(asks, 'Close');
 assert.ok(!existsSync(path.join(APPDATA, NAME)), 'its data is gone');
 assert.ok(linksOf(NAME).every((link) => !existsSync(link)) && !reg(`Software\\${NAME.toLowerCase()}`), 'its shortcuts and registry are gone');
 assert.deepEqual(powershell(`Get-ChildItem '${APPDATA}', '${LOCALAPPDATA}' -Filter '*fabertest*' | ForEach-Object FullName`), '');
@@ -264,5 +286,5 @@ assert.deepEqual([left.registry, left.links], [stays.registry, stays.links]);
 same(talks, things(), "2.0's conversations after the edition is gone");
 assert.equal(two.ask('status').version, '2.0.0');
 await two.say('Said after the edition is gone', there);
-said("removed: its program, data, registry and shortcuts are gone; 2.0 stayed open with everything it had, and answers");
+said("the uninstaller warned about project changes first; removed: its program, data, registry and shortcuts are gone; 2.0 stayed open with everything it had, and answers");
 process.exit(0);
