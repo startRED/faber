@@ -22,6 +22,8 @@ export interface WaitsPlus extends Waits {
   wait(...on: Parameters<Waits['wait']>): Promise<{ readonly until: number; readonly stopped: boolean }>;
   /** Its background commands or helper agents began or ended. `told`: its CLI tells the agent itself. */
   commandsMoved(conversation: string, told: boolean): void;
+  /** The process of session `sid` went with commands it ran. Say it before `commandsMoved`. */
+  commandsLost(conversation: string, sid: number): void;
   /** Its reply waited to the ceiling and said so: work that still runs no longer keeps the session from closing. */
   ceiled(conversation: string): boolean;
   /** Another process may not take its turns: the agent would never hear the end of what it started. */
@@ -116,6 +118,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
     whyNoRoom: room.whyNoRoom,
     goBack: saved.goBack,
     commandsMoved,
+    commandsLost: keep.commandsLost,
     ceiled: commands.ceiled,
     workToLose: commands.workToLose,
     spendBlocker: room.spendBlocker,
@@ -143,6 +146,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
     if (!ok) keep.failed(conversation, reply);
   });
   s.news.on('work', ({ conversation }) => commandsMoved(conversation, tells(conversation)));
+  s.news.on('sessionEnded', ({ conversation, sid }) => keep.sessionOver(conversation, sid));
   const accounts = (): void => {
     if (t.closing()) return;
     keep.recheck();

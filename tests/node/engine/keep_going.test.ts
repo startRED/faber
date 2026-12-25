@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { sessionFrom } from '../../../src/contract/driver.ts';
 import { snap } from '../../../src/core/budget.ts';
 import { CONTINUE, CONTINUE_ON_THIS_PC } from '../../../src/engine/keep_going.ts';
 import { awayOf, backoff, failure, MAX_FAILED, MAX_TURNS, next, rest } from '../../../src/engine/waits/next.ts';
@@ -297,6 +298,68 @@ test('a turn that left its command running waits for it, and goes on soon after 
   assert.equal(messages(d, id).length, 2);
   await passes(d, 2);
   assert.equal(wakes(d, id).at(-1), 'wake.keepGoing');
+});
+
+/** Keep going rests for a render that `turn` left running, started in the session of that turn. */
+const rendering = async (vendor: 'claude' | 'codex'): Promise<{ d: Desk; id: string; sid: number; until: () => number | undefined; over: (sid: number) => void }> => {
+  const d = await desk({ vendor });
+  const id = await started(d);
+  const sid = d.live.get(id)?.sid as number;
+  d.background.heard(id, sid, vendor, sessionFrom(() => {}), { kind: 'start', id: 'render', command: 'hyperframes render .', stoppable: true, turnEnded: false });
+  await answers(d, id, 'Rendering.', { secs: 5 });
+  assert.equal(keep(d, id)?.waiting?.why, 'command');
+  /** As `sessions` lets go of one. */
+  const over = (which: number): void => {
+    if (d.live.get(id)?.sid === which) d.live.delete(id);
+    d.s.news.say('sessionEnded', { conversation: id, sid: which, vendor });
+    d.s.news.say('work', { conversation: id });
+  };
+  return { d, id, sid, until: () => keep(d, id)?.waiting?.until, over };
+};
+
+test('the last command going with its process cuts the rest short, once its session is over', async () => {
+  // Its failure is told first, and another session still runs a command.
+  const first = await rendering('claude');
+  const { d, id, sid } = first;
+  d.background.heard(id, 90, 'claude', sessionFrom(() => {}), { kind: 'start', id: 'other', command: 'render audio', stoppable: false, turnEnded: true });
+  const whole = first.until() as number;
+  first.over(sid);
+  assert.equal(first.until(), whole, 'the failure alone does not prove that the command ended');
+  d.background.exited(id, sid);
+  assert.equal(first.until(), whole, 'the command of another session still runs');
+  d.background.exited(id, 90);
+  const short = first.until() as number;
+  assert.ok(short < whole && short <= d.clock.now() / 1000 + 2);
+  await passes(d, 1);
+  d.background.exited(id, 90);
+  assert.equal(first.until(), short, 'said twice, it does not begin again');
+  // Its exit is told first.
+  const codex = await rendering('codex');
+  const before = codex.until() as number;
+  codex.d.background.exited(codex.id, codex.sid);
+  codex.d.s.news.say('work', { conversation: codex.id });
+  assert.equal(codex.until(), before, 'the next turn would still go to that session');
+  codex.over(codex.sid);
+  const after = codex.until() as number;
+  assert.ok(after < before && after <= codex.d.clock.now() / 1000 + 2);
+  await passes(codex.d, 1);
+  codex.d.background.exited(codex.id, codex.sid);
+  assert.equal(codex.until(), after);
+  await passes(codex.d, 1);
+  assert.equal(wakes(codex.d, codex.id).at(-1), 'wake.keepGoing');
+});
+
+test('a process that goes never cuts short the rest of the session that took its place', async () => {
+  const { d, id, sid, until, over } = await rendering('codex');
+  const whole = until();
+  d.live.set(id, { ...(d.live.get(id) as NonNullable<ReturnType<typeof d.live.get>>), sid: 91 });
+  d.background.exited(id, sid);
+  over(sid);
+  assert.equal(until(), whole);
+  // The replacement's own command does, when it ends.
+  d.background.heard(id, 91, 'codex', sessionFrom(() => {}), { kind: 'start', id: 'next', command: 'cargo test', stoppable: true, turnEnded: true });
+  d.background.heard(id, 91, 'codex', sessionFrom(() => {}), { kind: 'end', id: 'next', state: 'done' });
+  assert.ok((until() as number) < (whole as number));
 });
 
 test('a CLI that tells its agent itself gets two minutes before Faber sends its own turn', async () => {
