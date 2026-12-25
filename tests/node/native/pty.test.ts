@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { PtyOptions } from '../../../src/native/types.ts';
 import { openPty } from '../../../src/native/index.ts';
 import { alive, atEnd, eventually, folder, terminal, until } from './helpers.ts';
 
@@ -53,4 +54,12 @@ test('a terminal closed before anyone read it ends all the same', async (t) => {
 test('a shell that does not exist is an error', async (t) => {
   await assert.rejects(openPty({ file: 'cmd.exe', cwd: folder(t), cols: 80, rows: 24 }), { code: 'InvalidInput' });
   await assert.rejects(openPty({ file: `${process.execPath}.missing`, cwd: folder(t), cols: 80, rows: 24 }));
+});
+
+test('a zero byte or an odd name cannot slip another variable or argument into a terminal', async (t) => {
+  const base = { file: process.execPath, cwd: folder(t), cols: 80, rows: 24 };
+  const odd: Partial<PtyOptions>[] = [{ env: { A: 'x\0PATH=evil' } }, { env: { 'A=B': 'x' } }, { env: { '': 'x' } }, { args: ['-e\0', '1'] }];
+  for (const more of odd) {
+    await assert.rejects(openPty({ ...base, ...more }), { code: 'InvalidInput' }, JSON.stringify(more));
+  }
 });
