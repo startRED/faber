@@ -9,7 +9,7 @@ import { ancestors, fileName, join, parent, parts, relative, samePath } from '..
 import { ask, sameFolder, type Executor } from '../git.ts';
 import { leadsAway } from '../lease.ts';
 import { home, ownBranch, validConversation } from './names.ts';
-import { removeTree } from './tree.ts';
+import { type Erase, removeTree } from './tree.ts';
 import { BUILD_FOLDERS, CLEANED } from './unsaved.ts';
 
 /** How long a stopped copy keeps its build folders while nothing presses for room. */
@@ -129,10 +129,11 @@ export interface Cleaning {
   readonly running: boolean;
   /** Runs the act now when the copy is still idle, else not at all. */
   readonly whileIdle: (act: () => void) => void;
+  readonly erase?: Erase;
 }
 
 /** Frees the ignored, untracked build folders of a copy stopped for long enough. Answers the ones that went. */
-export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUILD_KEEP, running, whileIdle }: Cleaning): Promise<string[]> {
+export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUILD_KEEP, running, whileIdle, erase = removeTree }: Cleaning): Promise<string[]> {
   const freed: string[] = [];
   if (running || idle < wait) return freed;
   const path = join(home(data), id);
@@ -159,7 +160,7 @@ export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUIL
       const trash = join(parent(candidate) ?? path, `${CLEANED}${name}`);
       const aside = join(trash, name);
       const empties = async (): Promise<boolean> => {
-        const gone = await removeTree(aside).then(() => true, () => false);
+        const gone = await erase(aside).then(() => true, () => false);
         if (gone) dropScratch(trash, root);
         return gone;
       };

@@ -3,6 +3,8 @@
 // was changed for a link in between.
 import { removeFolder } from '../../../store/removal.ts';
 
+/** What deletes a folder for the caller: at once (`removeTree`), or with rests for the sweep, which nobody waits for. */
+export type Erase = (path: string) => Promise<void>;
 /** Removes a folder and all in it; one that is gone already is fine. Throws what the disk says about what would not go: who
  * asks tries again, or a later sweep does. */
-export const removeTree = (path: string): Promise<void> => removeFolder(path, 0);
+export const removeTree: Erase = (path) => removeFolder(path, 0);

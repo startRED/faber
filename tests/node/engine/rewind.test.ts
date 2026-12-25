@@ -472,11 +472,102 @@ test('a restore has its folder to itself', async () => {
   await until(() => !desk.port.blocked(chat));
   assert.deepEqual([desk.port.blocked(id), desk.port.blocked(other)], [true, true]);
   assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.busy');
-  assert.equal(await keyOf(desk.s.conversations.remove(id)), 'error.rewind.busy');
-  assert.equal(await keyOf(desk.port.mayRemove(id)), 'error.rewind.busy');
   gate.resolve();
   assert.equal((await restoring).recovery, false);
   assert.deepEqual([desk.port.blocked(id), desk.port.blocked(other)], [false, false]);
+});
+
+/** Copies in `folder`; `look` says whether what git found still holds when the deletion goes on, or throws why it may not. */
+const copied = (folder: () => string, look: (discard: boolean) => Promise<boolean>, judged: () => void = () => {}): ModuleFactory<'copies'> => () => ({
+  port: {
+    ready: async () => null, guarded: () => null, folder, storage: () => null, branched: async (_source, _branch, create) => create(null), sweep: () => {}, sweeping: () => false,
+    async release(_id, discard) {
+      const holds = await look(discard);
+      return { stands: () => (judged(), holds), drop: () => {} };
+    },
+  },
+});
+
+test('a deletion waits for the files being saved before a turn and for a restore, and only then asks about unsaved work', async () => {
+  for (const [during, discard] of [['capture', false], ['capture', true], ['restore', false], ['restore', true]] as const) {
+    const gate = Promise.withResolvers<void>();
+    let held = false;
+    let holds = during === 'capture';
+    const looked: boolean[] = [];
+    const desk: Bench = await bench({
+      open: around(async (name, run) => {
+        if (name === during && holds) {
+          held = true;
+          await gate.promise;
+        }
+        return run();
+      }),
+      replaced: {
+        copies: copied(() => desk.project, async (all) => {
+          looked.push(all);
+          if (!all) throw new Fail('error.copy.unsaved');
+          return true;
+        }),
+      },
+    });
+    const { id } = desk.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' }, copy: { path: desk.project, root: desk.project, branch: 'faber/held', sub: '' } });
+    let work: Promise<unknown> = Promise.resolve();
+    if (during === 'capture') void desk.s.turns.sendByItself(id, 'Do the work.', { why: 'wake.asked' });
+    else {
+      const message = await desk.turn(id, 'after');
+      holds = true;
+      work = desk.restore(id, message);
+    }
+    await until(() => held);
+    let over = false;
+    const removed = keyOf(desk.call('remove', { id, discard })).finally(() => (over = true));
+    await new Promise((done) => setTimeout(done, 50));
+    assert.deepEqual([over, looked, desk.s.conversations.get(id) !== undefined], [false, [], true], `${during}: waiting changes nothing`);
+    gate.resolve();
+    await work;
+    assert.equal(await removed, discard ? 'ok' : 'error.copy.unsaved', during);
+    assert.deepEqual([looked, desk.s.conversations.get(id) !== undefined], [[discard], !discard], during);
+    await new Promise((done) => setTimeout(done, 50));
+    assert.equal(desk.disk.has(id), !discard, 'what was late did not bring it back');
+  }
+});
+
+test('a restore that begins while a deletion looks at the copy is waited for too', async () => {
+  const gate = Promise.withResolvers<void>();
+  const look = Promise.withResolvers<void>();
+  let held = false;
+  let looking = false;
+  const steps: string[] = [];
+  const desk: Bench = await bench({
+    open: around(async (name, run) => {
+      if (name === 'restore') {
+        held = true;
+        await gate.promise;
+        steps.push('restored');
+      }
+      return run();
+    }),
+    replaced: {
+      copies: copied(() => desk.project, async () => {
+        looking = true;
+        await look.promise;
+        return false;
+      }, () => steps.push('judged')),
+    },
+  });
+  const { id, message } = await worked(desk);
+  desk.s.conversations.edit(id, 'projects', (c) => void (c.copy = { path: desk.project, root: desk.project, branch: 'faber/held', sub: '' }));
+  const removed = keyOf(desk.s.conversations.remove(id));
+  await until(() => looking);
+  const restoring = desk.restore(id, message);
+  await until(() => held);
+  look.resolve();
+  await new Promise((done) => setTimeout(done, 50));
+  gate.resolve();
+  await restoring;
+  assert.equal(await removed, 'error.copy.unsaved', 'the look at the copy no longer holds');
+  assert.deepEqual(steps, ['restored', 'judged']);
+  assert.ok(desk.s.conversations.get(id));
 });
 
 test('a restore whose end was not saved holds its folder until it is finished', async () => {

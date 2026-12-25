@@ -20,7 +20,8 @@ export const mayRunOf = (s: Services, guarded: (project: string | undefined) => 
   const listed = c.area === 'project' && project !== undefined;
   if (vendor === 'codex' && !listed) return true;
   try {
-    const folder = await s.conversations.folder(id);
+    // A copy that is only named holds what the project has.
+    const folder = await (c.copy && !c.copy.root && project !== undefined ? s.projects.folder(project) : s.conversations.folder(id));
     if (vendor === 'gemini') {
       const files = await foundBy(vendor, folder, home());
       if (files.size > 0 && (project === undefined || !loads(files, await settingsTrust(s.dataDir).settingsTrustReader(project)(), vendor))) return false;

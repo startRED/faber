@@ -31,9 +31,9 @@ const parts = keyedMutex();
  * Removes a folder and all in it; one that is gone already is fine. A link in it, or in its place, goes itself, and what it
  * leads to stays, also when a program puts it there meanwhile. What is in use is tried again until `limit`, one time for the
  * whole folder; then it throws the first refusal. Time in which nothing refuses to go does not count: a large folder only takes
- * longer, and throws `TimedOut` when it takes too long.
+ * longer, and throws `TimedOut` when it takes too long. `rest`: how long it leaves the disk to others after each part.
  */
-export const removeFolder = (path: string, limit = LIMIT): Promise<void> => removed(() => openRemoval(path), limit);
+export const removeFolder = (path: string, limit = LIMIT, rest = 0): Promise<void> => removed(() => openRemoval(path), limit, rest);
 
 /**
  * `removeFolder` for `inside` (with `/`) of a folder that others may write in: a link anywhere below `root`, also one put there
@@ -50,22 +50,22 @@ export const removeWithin = (root: string, inside: string, limit = LIMIT): Promi
     return await openRemoval(path);
   }, limit);
 
-const removed = async (open: () => Promise<Removal>, limit: number): Promise<void> => {
+const removed = async (open: () => Promise<Removal>, limit: number, rest = 0): Promise<void> => {
   const began = performance.now();
   let until = began + limit;
   const end = (): number => Math.min(began + WHOLE, closing === undefined ? Infinity : Math.max(closing, began) + ENDING);
   const tried = async <T>(work: () => Promise<T>, again: (error: unknown) => boolean): Promise<T> => {
-    for (;;) {
+    for (let wait = AGAIN; ; ) {
       try {
         return await work();
       } catch (error) {
         if (missing(error) || !again(error)) throw error;
         const [now, goes] = [performance.now(), codeOf(error) === 'TimedOut'];
         if (goes) until = now + limit;
-        if (now + (goes ? 0 : AGAIN) >= (goes ? end() : Math.min(until, end()))) throw error;
-        if (goes) continue;
+        wait = goes ? rest : AGAIN;
+        if (now + wait >= (goes ? end() : Math.min(until, end()))) throw error;
       }
-      await new Promise((resolve) => setTimeout(resolve, AGAIN));
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
     }
   };
   let part = PART;
