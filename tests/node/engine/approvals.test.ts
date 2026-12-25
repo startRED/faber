@@ -676,6 +676,16 @@ test('a plan the person rewrote refuses the one of the AI and carries theirs', a
   assert.match(d.s.conversations.get(id)?.queued?.[0]?.text ?? '', /their version[^]*\n\nMine\.$/);
 });
 
+test('the screen hears the level of an approved plan before the message that goes out under it', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  const before = d.told.length;
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'acceptEdits'), 'ok');
+  const kinds = d.told.slice(before).map((e) => e.type).filter((type) => type === 'access' || type === 'queue');
+  assert.deepEqual(kinds.slice(0, 2), ['access', 'queue']);
+});
+
 test('a plan is not approved while the queue is full or an update holds new work, and the card stays', async () => {
   const d = await desk({ settings: { permissions: 'plan' } });
   const { id, turn } = await d.working();
@@ -701,6 +711,7 @@ test('an approval that cannot be saved leaves the conversation in Plan, says so 
     assert.deepEqual([d.approvals.mode(id), c?.access, c?.queued ?? [], c?.messages.length], ['plan', undefined, [], 2]);
     assert.deepEqual([d.waiting(id, turn.reply), c?.messages.at(-1)?.error], [[], 'error.settings.saveFailed']);
     assert.equal(d.commands.filter(({ command }) => command.kind === 'send').length, 1, 'no work began');
+    assert.equal((d.told.findLast((e) => e.type === 'access') as { level?: string } | undefined)?.level, 'plan', 'and the screen is back at Plan');
     d.failing.saves = false;
     assert.equal(await approve(d, id, turn.reply, 'plan', null), STALE);
   }
