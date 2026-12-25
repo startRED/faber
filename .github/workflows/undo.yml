@@ -7,15 +7,18 @@ permissions:
   contents: read
 jobs:
   undo:
-    name: ${{ matrix.tree.name }} ${{ matrix.load }}
+    name: ${{ matrix.tree.name }} ${{ matrix.load }} ${{ matrix.part }}
     runs-on: windows-latest
     timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
         load: [idle, busy]
+        part: [1]
+        include:
+          - { load: busy, part: 2, tree: { name: joined, sha: fe6f124b614aabdebc359f62ee55493c6dd8d4e9 } }
         tree:
-          - { name: fixed, sha: bf3fb0e31fddec339a5f7e1c911fd547b4bdba5a }
+          - { name: joined, sha: fe6f124b614aabdebc359f62ee55493c6dd8d4e9 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
