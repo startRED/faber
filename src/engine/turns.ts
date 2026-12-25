@@ -788,8 +788,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     const stopped = s.conversations.get(conversation)?.stopped ?? false;
     const vendor = work?.pick.vendor ?? reply?.vendor;
+    // A start that was refused speaks of this request alone: not of the account, nor of the session.
+    const rejected = vendor === 'codex' && event.message.startsWith(TURN_START_FAILURE);
     // Killed for not answering the person's own Stop, or because that is how its CLI stops: it stopped, as asked.
-    if (stopped && (event.message === 'error.cli.interruptTimeout' || (vendor !== undefined && interrupted(vendor, event.message)))) {
+    if (stopped && (rejected || event.message === 'error.cli.interruptTimeout' || (vendor !== undefined && interrupted(vendor, event.message)))) {
       change(turn, (m) => {
         m.status = 'stopped';
         delete m.error;
@@ -800,7 +802,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     // The driver could not take the old thread up again and sent it nothing: what Faber saved may open a new one.
     const unopened = vendor === 'codex' && event.message === IDLE_RESUME_UNCONFIRMED;
-    const lost = turn.resumed && vendor !== undefined && sessionLost(event.message);
+    const lost = !rejected && turn.resumed && vendor !== undefined && sessionLost(event.message);
     if (unopened && turn.resumed && work && !turn.retried && !stopped && nothingSaid(reply) && s.conversations.get(conversation)?.tentative?.codex === undefined) {
       s.sessions.forget(conversation, 'codex');
       return startAgain(turn, work);
@@ -822,8 +824,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       delete m.openingSession;
       delete m.finishedAt;
     });
-    // A start that was refused says nothing about the account, whatever its words are.
-    const limit = !lost && !event.message.startsWith(TURN_START_FAILURE) && planLimit(words);
+    const limit = !lost && !rejected && planLimit(words);
     if (!stopped && moveBroke(turn, limit)) return;
     if (!limit) return finish(turn);
     // What it was handed and never took in died with its process: it waits in the queue again.
