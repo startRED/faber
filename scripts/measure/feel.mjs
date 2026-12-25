@@ -19,7 +19,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { HUGE, LONG, PROJECT, recording, seed, SHORT, STREAM, TEXT, USED, WORK, ALL } from './feel-seed.mjs';
+import { HUGE, LONG, recording, seed, SHORT, STREAM, TEXT, USED, WORK, ALL } from './feel-seed.mjs';
 import { environment, openPage, ROOT, sleep } from './lib.mjs';
 
 const { values: options } = parseArgs({
