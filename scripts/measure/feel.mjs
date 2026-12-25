@@ -6,6 +6,8 @@
 //   node scripts/measure/feel.mjs --profile --out <folder>                    where the new one's time goes, no numbers
 //   node scripts/measure/feel.mjs --try <checkout> --out <folder>             one short run of a checkout in folders of its
 //                         own, hidden, to see that this script works; its numbers mean nothing
+//   ... --try <checkout> --out <folder> --full            the same with every count of a real run: on a hosted Windows, two
+//                         checkouts one after the other, again and again, say what a change did
 //
 // Only a thrown-away hosted Windows gives numbers: both Fabers use the person's own folders there. `--build` changes two
 // things in that machine's copy of the sources, never in a release: the packed app takes a debugging port, and its two Node
@@ -22,7 +24,7 @@ import { environment, openPage, ROOT, sleep } from './lib.mjs';
 
 const { values: options } = parseArgs({
   options: {
-    build: { type: 'boolean' }, profile: { type: 'boolean' }, try: { type: 'string' }, out: { type: 'string' },
+    build: { type: 'boolean' }, profile: { type: 'boolean' }, try: { type: 'string' }, full: { type: 'boolean' }, out: { type: 'string' },
     runs: { type: 'string', default: '5' }, rounds: { type: 'string', default: '40' }, only: { type: 'string' },
   },
 });
@@ -31,6 +33,8 @@ const INSPECT = { window: 9334, engine: 9335 };
 const hosted = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted';
 if (!options.try && !hosted) throw new Error('Only a fresh GitHub-hosted Windows measures; use --try to see the script work');
 const quick = !!options.try;
+/** Few of each, only to see that it works. */
+const short = quick && !options.full;
 
 // ---- the app under measure -----------------------------------------------------------------------------------------------
 
@@ -202,7 +206,7 @@ async function measure(which, note, { rounds, trace }) {
   say('long');
 
   let app;
-  const starts = quick ? 2 : 4;
+  const starts = short ? 2 : 4;
   for (let i = 0; i < starts; i += 1) {
     app = await start(which);
     const kind = i ? 'start' : 'first start on this data';
@@ -219,7 +223,7 @@ async function measure(which, note, { rounds, trace }) {
   };
   await page.run(readFileSync(path.join(import.meta.dirname, 'feel-page.js'), 'utf8'));
   const loops = which === 'after' ? { window: await inspector(INSPECT.window), engine: await inspector(INSPECT.engine) } : {};
-  const settle = (ms = 500) => sleep(quick ? Math.min(ms, 300) : ms);
+  const settle = (ms = 500) => sleep(short ? Math.min(ms, 300) : ms);
   /** Runs `act` and keeps what the browser and the engine's loop say of that time. */
   const during = async (name, act) => {
     if (trace) await trace.begin(page, loops);
@@ -246,7 +250,7 @@ async function measure(which, note, { rounds, trace }) {
   add('memory at rest (MB)', (await memory(app)).total);
   if (which === 'before' || !trace) parts.push({ which, at: 'rest', ...(await memory(app)) });
 
-  await during('at rest', () => sleep(quick ? 2000 : 10_000));
+  await during('at rest', () => sleep(short ? 2000 : 10_000));
 
   const clicks = async (name, targets) => {
     for (const [target, done, button, after] of targets) {
@@ -257,7 +261,7 @@ async function measure(which, note, { rounds, trace }) {
       if (after) { await after(); await settle(300); }
     }
   };
-  const some = quick ? 2 : 8;
+  const some = short ? 2 : 8;
   const opens = (list) => list.map((one) => [ROW(one.title), SHOWS(one.marker)]);
   const area = (name) => (name === 'projects' ? `document.querySelector('.area[data-tour=projects]')` : `document.querySelector('.area:not([data-tour])')`);
   const PRESSED = (name) => `${area(name)}.getAttribute('aria-pressed') === 'true'`;
@@ -265,7 +269,7 @@ async function measure(which, note, { rounds, trace }) {
   const gone = (selector) => page.run(`new Promise((done) => { const look = () => document.querySelector(${JSON.stringify(selector)}) ? setTimeout(look, 20) : done(true); look(); })`);
   await during('clicking', async () => {
     await clicks('open a chat', opens(SHORT.slice(0, some)));
-    await clicks('open a chat of 1,000 messages', opens(LONG.slice(0, quick ? 1 : 4)));
+    await clicks('open a chat of 1,000 messages', opens(LONG.slice(0, short ? 1 : 4)));
     await clicks('open the 28 MB chat', opens([HUGE]));
     await clicks('switch between chats seen before', opens(Array.from({ length: some }, (_, i) => [SHORT[0], LONG[0], SHORT[1], HUGE][i % 4])));
     const row = ROW(SHORT[0].title);
@@ -288,7 +292,7 @@ async function measure(which, note, { rounds, trace }) {
     await settle(1500);
     const at = await place(`document.querySelector('.thread .col')?.parentElement`);
     await during(name, async () => {
-      const wheels = quick ? 40 : 160;
+      const wheels = short ? 40 : 160;
       for (let i = 0; i < wheels; i += 1) {
         void page.call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...at, deltaX: 0, deltaY: i < wheels * 0.7 ? -240 : 240 }).catch(() => {});
         await sleep(33);
@@ -313,7 +317,7 @@ async function measure(which, note, { rounds, trace }) {
     await key('Backspace', 8);
     await sleep(100);
   };
-  const letters = quick ? 10 : 60;
+  const letters = short ? 10 : 60;
   await during('typing', () => type('type a letter (ms)', letters));
 
   const send = async (words, first) => {
@@ -333,7 +337,7 @@ async function measure(which, note, { rounds, trace }) {
   const pings = await page.run(`window.__feel.pings().then((end) => { window.__feelPings = end; return true; })`);
   if (!pings) throw new Error('the engine was not asked');
   await sleep(500);
-  await during('while a reply streams', () => sleep(quick ? 3000 : 15_000));
+  await during('while a reply streams', () => sleep(short ? 3000 : 15_000));
   await shot('streaming');
   await during('typing while a reply streams', () => type('type a letter while a reply streams (ms)', letters));
   await during('clicking while a reply streams', async () => {
@@ -352,7 +356,7 @@ async function measure(which, note, { rounds, trace }) {
   await click(ROW(TEXT.title), SHOWS(TEXT.marker));
   await settle(3000);
   await send('Please write it all in one go', 'export function step0');
-  await during('while one long text streams', () => sleep(quick ? 3000 : 15_000));
+  await during('while one long text streams', () => sleep(short ? 3000 : 15_000));
   await during('typing while one long text streams', () => type('type a letter while one long text streams (ms)', letters));
   if (await page.run(SHOWS('END-TEXT-END'))) throw new Error('the long text ended before the measure did');
   await click(`document.querySelector('.composer .send.stop')`);
@@ -480,7 +484,7 @@ if (options.build) {
       const metrics = {};
       const began = Date.now();
       try {
-        await measure(which, (name, value) => (metrics[name] ??= []).push(value), { rounds: quick ? 2 : Number(options.rounds), trace: options.profile && tracer(path.join(options.out, 'profiles')) });
+        await measure(which, (name, value) => (metrics[name] ??= []).push(value), { rounds: short ? 2 : Number(options.rounds), trace: options.profile && tracer(path.join(options.out, 'profiles')) });
       } catch (error) {
         failed.push({ which, run, why: error.message });
         console.error(error, running?.words());
