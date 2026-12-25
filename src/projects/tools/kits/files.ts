@@ -1,12 +1,12 @@
 // Folders of catalog tools as Faber checks and copies them: the digest that pins a tool, copies within a budget, and the names
 // of copies that are being made or used, which nobody sweeps.
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, type Hash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, link, lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, link, lstat, mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { missing } from '../../../lib/files.ts';
-import { byteOrder } from '../../../shared/codec/codec.ts';
 import { plain, plainFile, plainFolder } from '../../tool_inventory.ts';
+import { inByteOrder } from '../runtime/walk.ts';
 
 /** No tool is larger. A file planted to be huge stops a check before it is read. */
 const TOOL_LIMIT = 64 * 1024 * 1024;
@@ -48,7 +48,25 @@ async function filesOf(root: string): Promise<string[]> {
       else throw new Error(`Not a plain file: ${join(root, rel)}`);
     }
   }
-  return files.sort(byteOrder);
+  return inByteOrder(files, (rel) => rel);
+}
+const PIECE = 1024 * 1024;
+/** Hashes `length NUL bytes`, a large file in pieces so that the engine answers others meanwhile. */
+async function hashFile(hash: Hash, path: string): Promise<void> {
+  const file = await open(path, 'r');
+  try {
+    const { size } = await file.stat();
+    hash.update(`${size}\0`);
+    const piece = Buffer.allocUnsafe(Math.min(size, PIECE) + 1);
+    let done = 0;
+    for (let read = -1; read !== 0 && done <= size; done += read) {
+      read = (await file.read(piece, 0, piece.length, done)).bytesRead;
+      hash.update(piece.subarray(0, read));
+    }
+    if (done !== size) throw new Error(`Changed while it was read: ${path}`);
+  } finally {
+    await file.close();
+  }
 }
 /**
  * The digest that pins a tool: SHA-256 over every file, sorted by its path with forward slashes, each as
@@ -60,8 +78,8 @@ export async function folderDigest(folder: string): Promise<string> {
   for (const rel of files) if ((total += (await stat(join(folder, rel))).size) > TOOL_LIMIT) throw new Error('Larger than any tool may be');
   const hash = createHash('sha256');
   for (const rel of files) {
-    const bytes = await readFile(join(folder, rel));
-    hash.update(`${rel}\0${bytes.length}\0`).update(bytes);
+    hash.update(`${rel}\0`);
+    await hashFile(hash, join(folder, rel));
   }
   return hash.digest('hex');
 }
