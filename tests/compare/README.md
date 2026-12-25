@@ -19,8 +19,10 @@ The Rust program is `../ts-refbin/reference.exe`, or the path in `FABER_REFERENC
 ## A case
 
 `<name>.case.mjs` exports a list of `{ name, clis, seed, steps }`. `clis` are the AIs that exist (`claude`, `codex`,
-`gemini`), played by `scripts/compare/fake-cli.mjs` from `tests/fixtures`. `seed` is `{ files, copy, repos }`: files by path,
-folders copied from the checkout, and folders that become git repositories with one commit.
+`gemini`), played by `scripts/compare/fake-cli.mjs` from `tests/fixtures`. `seed` is `{ files, copy, repos }`: files by path
+(text, JSON or `{ $base64 }`),
+folders copied from the checkout, and folders that become git repositories with one commit. `site(origin)` answers pages by
+path, on a loopback address given to both engines as `FABER_SETUP_SOURCE`: every download of theirs has to come from there.
 
 | Step | What it does |
 | --- | --- |

@@ -355,7 +355,7 @@ const again = async <T>(read: () => Promise<T>): Promise<T> => {
   }
 };
 
-const exists = (path: string): Promise<boolean> => stat(path).then(() => true, (e: unknown) => !missing(e));
+export const exists = (path: string): Promise<boolean> => stat(path).then(() => true, (e: unknown) => !missing(e));
 
 export interface Loaded {
   conversation: Conversation;
@@ -427,6 +427,8 @@ export interface Run {
   readonly count: number;
   /** Their length in the files. */
   readonly bytes: number;
+  /** They lie in a file of their own, still to be opened. */
+  readonly apart: boolean;
   /** The messages as the file says them, checked by nobody yet. */
   read(): Promise<unknown[]>;
 }
@@ -454,6 +456,7 @@ export const withRecord = async <T>(directory: string, id: string, rest: Rest, u
   const part = ({ file, count, bytes }: RecordPart): Run => ({
     count,
     bytes,
+    apart: true,
     async read() {
       if (!(await folderThere(folder))) throw fault('corrupt');
       const found = parseJson(utf8((await open(join(folder, file))).bytes)) as unknown;
@@ -480,7 +483,7 @@ export const withRecord = async <T>(directory: string, id: string, rest: Rest, u
         }
         return messages;
       };
-      runs.push({ count: items.length, bytes: items.reduce((sum, item) => sum + item.length + 1, 0), read });
+      runs.push({ count: items.length, bytes: items.reduce((sum, item) => sum + item.length + 1, 0), apart: false, read });
     }
     return use({ stamp, fields, runs });
   };

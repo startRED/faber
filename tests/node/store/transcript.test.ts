@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync 
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { isFault } from '../../../src/store/fault.ts';
-import { openStore } from '../../../src/store/store.ts';
+import { openArchive } from '../../../src/store/archive.ts';
 import { MAX_PAGE_BYTES, MAX_TEXT_CHUNK_BYTES, inputHash, pagePositions, splitText, transcriptStore } from '../../../src/store/transcript.ts';
 import { byteLength } from '../../../src/lib/text.ts';
 import { revision } from '../../../src/lib/ids.ts';
@@ -23,7 +23,7 @@ describe('what a record missed when Faber was cut off', () => {
     const c = recorded({ id: 'c1' });
     const [edit, second] = c.messages[1]!.tools!;
     edit!.transcript = { pages: 0, failed: false };
-    return { store: openStore(root), c, edit: edit!, second: second! };
+    return { store: openArchive(root), c, edit: edit!, second: second! };
   };
 
   test('the pages after the count it saved are counted', async () => {
@@ -56,7 +56,7 @@ describe('what a record missed when Faber was cut off', () => {
     await pages.appendPage('c1', 'agent1', 1, [tool(0, 'step1')]);
     await pages.appendCall('c1', 'no-such-message', { ...call, id: 'lost' });
     await pages.appendPage('c1', 'lost', 0, [text(0, 'nowhere')]);
-    const opened = (await openStore(root).get('c1'))!;
+    const opened = (await openArchive(root).get('c1'))!;
     const tools = opened.messages[1]!.tools!;
     assert.equal(tools.length, c.messages[1]!.tools!.length + 2);
     assert.deepEqual(tools.find((t) => t.id === 'agent1')!.transcript, { pages: 2, failed: false });
@@ -64,7 +64,7 @@ describe('what a record missed when Faber was cut off', () => {
     assert.ok(!tools.some((t) => t.id === 'lost'));
     // Saved with them and read again: nothing is added twice.
     await store.saveChecked(opened);
-    assert.deepEqual((await openStore(root).get('c1'))!.messages[1]!.tools, tools);
+    assert.deepEqual((await openArchive(root).get('c1'))!.messages[1]!.tools, tools);
   });
 });
 
