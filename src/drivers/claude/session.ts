@@ -65,14 +65,30 @@ const partsOf = (opts: ClaudeOptions, args: readonly string[], process: DriverPr
   };
 };
 
-const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[], copy?: GuardedCopy): Session => {
+/** The names its folder has, while the session works in the conversation's own copy; none when that folder is another by now. */
+const namesOf = async (copy: GuardedCopy, cwd: string): Promise<readonly string[] | undefined> => {
+  if ((await copy.folder(cwd)) === undefined) return undefined;
+  const real = await realpath(copy.path).catch(() => undefined);
+  return [...(real === undefined ? [] : [real]), copy.path];
+};
+/** Only a guarded session of a project on Windows has the rules of its copy. */
+const scoped = ({ launch, world }: ClaudeOptions): boolean =>
+  world.windows && guarded(launch.permissions) && !launch.temporary && launch.area === 'project' && launch.instructions === undefined;
+
+/** `given`: the separate copy the conversation works in. */
+const start = (opts: ClaudeOptions, onEvent: EventSink, fork?: Fork, given?: GuardedCopy): Session => {
   const { launch, world, timers = systemTimers } = opts;
+  const copy = given && scoped(opts) ? given : undefined;
+  const plain = argsOf(opts, fork);
   const late = lateSession(opts.identity);
   const fail = (message: string, confirmed: boolean): void => {
     onEvent({ type: 'error', message, fatal: true });
     onEvent({ type: 'writerExit', confirmed });
   };
   const begin = async (): Promise<void> => {
+    // A folder that could not be looked at keeps every rule on Faber's data.
+    const ownCopy = copy && (await namesOf(copy, opts.cwd).catch(() => undefined));
+    const args = ownCopy ? argsOf({ ...opts, launch: { ...launch, tuning: { ...launch.tuning, ownCopy } } }, fork) : plain;
     const config = await privateConfig(args, launch.tools.own);
     let process: DriverProcess;
     try {
@@ -99,21 +115,8 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[],
   return late.session;
 };
 
-export const startClaude = (opts: ClaudeOptions, onEvent: EventSink): Session => start(opts, onEvent, argsOf(opts, undefined));
+export const startClaude = (opts: ClaudeOptions, onEvent: EventSink): Session => start(opts, onEvent);
 /** Throws `error.sessionLost` when the session cannot go on from that point. */
-export const startClaudeFork = (opts: ClaudeOptions, fork: Fork, onEvent: EventSink): Session => start(opts, onEvent, argsOf(opts, fork));
-
+export const startClaudeFork = (opts: ClaudeOptions, fork: Fork, onEvent: EventSink): Session => start(opts, onEvent, fork);
 /** A session in the conversation's separate copy: a guarded one on Windows works there with the copy's own rules. */
-export const startClaudeInCopy = async (opts: ClaudeOptions, onEvent: EventSink, copy: GuardedCopy, fork?: Fork): Promise<Session> => {
-  const { launch, world, cwd } = opts;
-  const { permissions, temporary, area, instructions, tuning } = launch;
-  const scoped = world.windows && guarded(permissions) && !temporary && area === 'project' && instructions === undefined;
-  if (!scoped) return start(opts, onEvent, argsOf(opts, fork));
-  let own = tuning.ownCopy;
-  if ((await copy.folder(cwd)) !== undefined) {
-    const real = await realpath(copy.path).catch(() => undefined);
-    own = [...(real === undefined ? [] : [real]), copy.path];
-  }
-  const inCopy = { ...opts, launch: { ...launch, tuning: { ...tuning, ...(own && { ownCopy: own }) } } };
-  return start(inCopy, onEvent, argsOf(inCopy, fork), copy);
-};
+export const startClaudeInCopy = (opts: ClaudeOptions, onEvent: EventSink, copy: GuardedCopy, fork?: Fork): Session => start(opts, onEvent, fork, copy);

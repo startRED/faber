@@ -507,7 +507,7 @@ test("a guarded session in its copy has the copy's own rules, and a stop discard
     return process;
   };
   const opts = options(process, clock, launch('project', { progress: true }), { spawn, checks, cwd: copyPath, world: { ...world, dataRoots: [folder] } });
-  const session = await startClaudeInCopy(opts, heard.sink, copy);
+  const session = startClaudeInCopy(opts, heard.sink, copy);
   assert.equal((await process.read()).request.subtype, 'initialize');
   assert.ok(denyRules(args).some((rule) => rule.endsWith('/copies/????*)')), "the copy's own rules, not the whole folder closed");
   session.send({ text: 'work' });

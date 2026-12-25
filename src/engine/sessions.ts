@@ -4,7 +4,7 @@
 // A session's events come here first. Those of a session that was replaced are dropped, except the ones about processes it
 // still owns; what is about the turn goes on to `turns.heard`.
 import { isDeepStrictEqual } from 'node:util';
-import { contextMessages, resumable } from '../core/model.ts';
+import { contextMessages, resumable, vendorDriver } from '../core/model.ts';
 import { settle as settleCost } from '../core/usage.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
@@ -508,6 +508,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     }
     if (open.has(conversation)) retire(conversation, false);
     const fork = forks && resume === forked.point.session ? forked.point : undefined;
+    const copy = vendorDriver(vendor) === 'claude' ? s.copies.guarded(conversation, permissions) : null;
     const sid = ++lastSid;
     const hold = s.conversations.hold(conversation);
     let disown = (): void => {};
@@ -520,7 +521,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const sink = sinkOf(conversation, process);
     let session;
     try {
-      session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
+      session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}), ...(copy ? { copy } : {}) });
       disown = memory.owns(session);
       if (vendor === 'local') session = s.local.untilLoaded(session, tuning.local!);
     } catch (e) {

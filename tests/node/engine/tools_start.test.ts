@@ -69,6 +69,7 @@ const starting = async (windowsPid?: number): Promise<Starting> => {
     routing: port({ codexModels: () => [] }),
     approvals: port({ mode: () => 'dontAsk' }),
     changes: port({ writers: () => {}, blocked: () => false }),
+    copies: port({ guarded: () => null }),
     turns: port({ busy: () => true, current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),
   });
   made.records.set('c', { ...made.records.get('c'), title: '', messages: [], sessions: {} });

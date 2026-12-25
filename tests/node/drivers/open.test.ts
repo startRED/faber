@@ -1,6 +1,8 @@
 // Claude Code and Antigravity behind the engine's one driver shape: what a launch becomes, and the conversation's token, which
 // goes to its own process alone and never shows.
 import assert from 'node:assert/strict';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { antigravityDriver, type AntigravityParts, toolsOf } from '../../../src/drivers/agy/open.ts';
 import { claudeDriver } from '../../../src/drivers/claude/open.ts';
@@ -8,9 +10,11 @@ import type { Launch, SessionOpen } from '../../../src/drivers/contract.ts';
 import { drivers, type DriverParts } from '../../../src/drivers/index.ts';
 import { WORDS } from '../../../src/drivers/persona.ts';
 import type { EnvChanges } from '../../../src/native/types.ts';
+import { home } from '../../../src/projects/project/copy.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { agentEnvironment, modelOf } from '../../../src/store/local_models.ts';
 import { connectStoreRoots } from '../../../src/store/permissions.ts';
+import { temporaryFolder } from '../temp.ts';
 import { folder, recording, server } from './agy_support.ts';
 import { identityOf, launcherOf, launchOf, NOTHING, type PlayedLauncher, TOKEN, toolServer } from './open_support.ts';
 import { FakeProcess, Heard, heldClock, type Loose, settle } from './replay.ts';
@@ -123,6 +127,36 @@ const claudeParts = (process: FakeProcess): DriverParts & { readonly launcher: R
   dataDir: 'data',
   originalSkills: [],
   localEnvironment: () => assert.fail('no model of this PC was asked for'),
+});
+
+test("a guarded session writes in its conversation's own copy, asked each time, and nowhere else in Faber's data", { skip: process.platform !== 'win32' }, async (t) => {
+  const dataDir = temporaryFolder('driver-copy');
+  connectStoreRoots({ dataRoots: () => [dataDir], profileDataRoots: () => [dataDir], externalDataRoots: () => [] });
+  t.after(() => connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] }));
+  const [own, other] = ['one', 'two'].map((id) => join(home(dataDir), id)) as [string, string];
+  for (const path of [own, other]) mkdirSync(path, { recursive: true });
+  const [agent, heard] = [new FakeProcess(), new Heard()];
+  const driver = claudeDriver('claude', { ...claudeParts(agent), dataRoots: () => [dataDir] });
+  const copy = { dataDir, conversation: 'one', copy: { path: own, branch: 'faber/one', root: join(dataDir, 'source') } };
+  const session = driver.open({ launch: launchOf({ cwd: own, permissions: 'ask' }), sink: heard.sink, copy });
+  session.send({ text: 'Hi' });
+  for (let i = 0; i < 2; i += 1) await agent.read();
+  const write = (id: string, file: string): void => agent.say({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: file, content: 'x' } } });
+  const answer = async (): Promise<string> => (await agent.read()).response.response.behavior;
+  write('other', join(other, 'a.txt'));
+  assert.equal(await answer(), 'deny');
+  write('own', join(own, 'a.txt'));
+  await heard.until('permission');
+  const allowed = session.answer('own', true);
+  assert.equal(await answer(), 'allow');
+  assert.equal(await allowed.value, 'delivered');
+  write('gone', join(own, 'a.txt'));
+  await heard.until('permission', (e) => e.requestId === 'gone');
+  rmSync(own, { recursive: true });
+  session.answer('gone', true);
+  assert.equal(await answer(), 'deny', 'the copy left while its card waited');
+  session.close();
+  agent.exit();
 });
 
 test('Claude Code gets the same token, hidden and ended the same way', async () => {

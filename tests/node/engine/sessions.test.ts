@@ -47,6 +47,7 @@ const withSession = async (ceiled = false) => {
     {
       sessions,
       routing: port({ codexModels: () => [] }),
+      copies: port({ guarded: () => null }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
       tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
@@ -156,6 +157,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
     {
       sessions,
       routing: port({ codexModels: () => [] }),
+      copies: port({ guarded: () => null }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: (_: string, __: string, change: (c: Conversation) => void) => change(record) }),
       approvals: port({ mode: rules.mode ?? (() => 'ask') }),
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
