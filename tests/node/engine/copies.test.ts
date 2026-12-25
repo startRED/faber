@@ -608,6 +608,14 @@ test('two stopped copies of a project keep their builds for a week, the rest and
   if (WINDOWS) assert.equal(buildWaits([room('C:\\P\\App'), room('c:/p/app'), room('C:/p/APP')])[2], PRESSED_WAIT);
 });
 
+test('a game starting during repository discovery stops maintenance', { timeout: 5000 }, async () => {
+  const s: Setup = setup({ playing: async () => s.git.said().some((line) => line.includes('--git-common-dir')) });
+  mkdirSync(join(s.root, '.git/objects'), { recursive: true });
+  await s.swept();
+  assert.ok(s.git.said().some((line) => line.includes('--git-common-dir')));
+  assert.ok(!s.git.said().some((line) => line.includes('maintenance run')));
+});
+
 test('a project without conversations is tidied, at most once an hour, and not while a goal or a turn runs', async () => {
   let goal = false;
   const s = setup({ goalRunning: () => goal });

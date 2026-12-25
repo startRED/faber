@@ -69,7 +69,7 @@ test('a branch moved to a project never forks the old folder’s session, and th
   const store = await openStore(dataDir, { parts: { sanitizeLedger } });
   const engine = buildModules(
     { dataDir, chatDir: `${dataDir}-chat`, installedDataDir: null, test: true, version: '1', clock: testClock(1_000_000), newId, native, store, news: eventBus<EngineNews>(() => {}), tell: () => {}, log: () => {} },
-    { conversations, turns: port({ shrink: () => {}, busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false, current: () => undefined, moving: () => () => {} }), sessions: port({ ...quietSessions, retire: () => {}, live: () => undefined }), helpers: port({ leave: () => {} }), changes: port({ ...quietChanges, mayRemove: async () => {}, blocked: () => false, writing: () => false }) },
+    { conversations, turns: port({ shrink: () => {}, busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false, current: () => undefined, moving: () => () => {} }), sessions: port({ ...quietSessions, retire: () => {}, live: () => undefined }), helpers: port({ leave: () => {}, asking: () => false }), changes: port({ ...quietChanges, mayRemove: async () => {}, blocked: () => false, writing: () => false }) },
   );
   t.after(async () => {
     await engine.stop().catch(() => {});

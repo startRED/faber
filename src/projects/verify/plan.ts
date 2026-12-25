@@ -2,8 +2,9 @@
 // the content, the tools and the variables it passed with.
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { asciiLower, equalsIgnoringAsciiCase } from '../../lib/text.ts';
-import { field, isRecord } from '../../lib/json.ts';
+import { isRecord } from '../../lib/json.ts';
 import { revision } from '../../lib/ids.ts';
+import { byteOrder } from '../../shared/codec/codec.ts';
 import type { VerifyCheck } from '../../shared/projects.ts';
 import { touchesCredentials } from '../../store/permissions.ts';
 import { environment } from '../../store/permissions/places.ts';
@@ -32,14 +33,13 @@ export async function readLocal(project: string): Promise<Local> {
   try {
     if ((await stat(path)).size >= 64 * 1024) return NO_LOCAL;
     const said: unknown = JSON.parse(await readFile(path, 'utf8'));
-    const env = field(said, 'env') ?? {};
-    const first = field(said, 'path') ?? [];
-    const known = isRecord(said) && Object.keys(said).every((key) => key === 'env' || key === 'path');
-    if (!known || !isRecord(env) || !Array.isArray(first) || !first.every((p) => typeof p === 'string')) return NO_LOCAL;
+    if (!isRecord(said) || Object.keys(said).some((key) => key !== 'env' && key !== 'path')) return NO_LOCAL;
+    const { env = {}, path: first = [] } = said;
+    if (!isRecord(env) || !Array.isArray(first) || !first.every((p) => typeof p === 'string')) return NO_LOCAL;
     const pairs = Object.entries(env);
     if (!pairs.every((pair): pair is [string, string] => typeof pair[1] === 'string')) return NO_LOCAL;
     return {
-      env: pairs.filter(([k, v]) => k !== '' && !/[=\0]/.test(k) && !v.includes('\0') && !equalsIgnoringAsciiCase(k, 'PATH')).sort(([a], [b]) => (a < b ? -1 : 1)),
+      env: pairs.filter(([k, v]) => k !== '' && !/[=\0]/.test(k) && !v.includes('\0') && !equalsIgnoringAsciiCase(k, 'PATH')).sort(([a], [b]) => byteOrder(a, b)),
       path: first.filter((p) => p !== '' && !/[\0;]/.test(p)),
     };
   } catch {
@@ -102,7 +102,10 @@ export const onNode = ({ tokens }: Planned): boolean => !ELSEWHERE.includes(prog
  * what git ignores and still counts.
  * Undefined when a file it reads has no hash, so nothing cuts off on a guess. */
 export function inputKey(check: Planned, local: Local, changed: Changed): string | undefined {
-  let text = `${changed.base}\n${check.command}\n${JSON.stringify([local.env, local.path])}\n`;
+  // The 2.0 journal and pass ledger hash Rust's Debug spelling of Local and SystemTime.
+  const env = local.env.map(([name, value]) => `${JSON.stringify(name)}: ${JSON.stringify(value)}`).join(', ');
+  const paths = local.path.map((path) => JSON.stringify(path)).join(', ');
+  let text = `${changed.base}\n${check.command}\nLocal { env: {${env}}, path: [${paths}] }\n`;
   for (const [path, hash] of changed.files) {
     if (!reads(check.watch, path)) continue;
     if (hash === null) return undefined;
@@ -123,7 +126,13 @@ export function resultVariable(variable: string): boolean {
 
 const stamp = async (path: string): Promise<string | undefined> => {
   const own = await stat(path, { bigint: true }).catch(() => undefined);
-  return own && `${path}:${own.size}:${own.mtimeNs}`;
+  if (!own) return undefined;
+  const ns = own.mtimeNs;
+  // Windows counts 100 ns intervals since 1601, Unix counts from 1970.
+  const time = WINDOWS
+    ? `intervals: ${ns / 100n + 116_444_736_000_000_000n}`
+    : `tv_sec: ${ns / 1_000_000_000n}, tv_nsec: ${ns % 1_000_000_000n}`;
+  return `${path}:${own.size}:Some(SystemTime { ${time} })`;
 };
 
 /** What names the tools a check runs: the program it finds on the PATH with its size and time, and for a Rust tool the times

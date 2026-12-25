@@ -130,14 +130,15 @@ export function readGrader(name, text) {
   return grader;
 }
 
-/** Every guide that has cases, with them, read from disk. A case that cannot be read keeps the reason in `error`. */
+/** In group order, including guides whose cases are missing. */
+const ORDER = ['frontend-craft', 'frontend-proof', 'media-craft', 'media-proof', 'workflow-proof', 'roblox-game-dev', 'project-notes'];
 export function loadGuides() {
   const guides = [];
-  for (const name of readdirSync(EVALS).sort()) {
+  for (const name of ORDER) {
     const dir = join(GUIDES, name);
     const evals = join(EVALS, name);
     const skill = readFileSync(join(dir, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
-    const cases = readdirSync(evals).sort().filter((id) => statSync(join(evals, id)).isDirectory() && id !== 'results' && id !== 'mocks').map((id) => loadCase(join(evals, id), id));
+    const cases = (existsSync(evals) ? readdirSync(evals) : []).sort().filter((id) => statSync(join(evals, id)).isDirectory() && id !== 'results' && id !== 'mocks').map((id) => loadCase(join(evals, id), id));
     guides.push({ name, dir, evals, skill, description: frontMatter(skill).data.description ?? '', cases });
   }
   return guides;
