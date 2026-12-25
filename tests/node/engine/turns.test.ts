@@ -39,7 +39,7 @@ test('the first save of a conversation already has its title, and a save that fa
   const desk = await deskOf(t);
   desk.failing.saves = true;
   assert.equal(await keyOf(desk.s.turns.send(asks('Plan the garden'))), 'error.chat.saveFailed');
-  assert.deepEqual(desk.s.conversations.listed(), []);
+  assert.deepEqual([desk.s.conversations.listed(), [...desk.s.conversations.loaded()]], [[], []]);
   desk.failing.saves = false;
   const id = await desk.s.turns.send(asks('Plan the garden'));
   // The clock stands still, so nothing but the first save has reached the disk.
@@ -835,8 +835,25 @@ test('a new session hears why it gets the history: another AI answered, or Faber
   }
 });
 
+test('a message whose files are saved while something is taken back waits for a turn of its own', async (t) => {
+  for (const narrowed of [false, true]) {
+    const desk = await deskOf(t);
+    const { id } = await desk.working('chat');
+    const saving = Promise.withResolvers<void>();
+    Object.assign(desk.s.changes, { steer: () => saving.promise });
+    await desk.s.turns.send(asks('And tomorrow?', { conversationId: id }));
+    const queued = () => desk.s.conversations.get(id)?.queued ?? [];
+    await desk.call('send_queued', { id, turnId: queued()[0]?.id as string, cut: false });
+    Object.assign(desk.live.get(id) as object, { narrowed });
+    saving.resolve();
+    await settled();
+    assert.deepEqual([desk.commands.some(({ command }) => command.kind === 'steer'), queued().map((q) => q.sending)], [!narrowed, [narrowed ? undefined : true]]);
+  }
+});
+
 test('a turn that moved to another AI with the conversation in its text is told it once', async (t) => {
-  for (const whole of [false, true]) {
+  for (const [whole, begins] of [[false, true], [true, true], [true, false]] as const) {
+    let fresh: boolean = begins;
     const desk = await deskOf(t);
     const { id } = await desk.working('chat');
     desk.says(id, { type: 'text', text: 'It is open.' });
@@ -844,11 +861,12 @@ test('a turn that moved to another AI with the conversation in its text is told 
     await settled();
     await desk.s.turns.send(asks('And tomorrow?', { conversationId: id }));
     const { start } = desk.s.sessions;
-    Object.assign(desk.s.sessions, { start: async (...asked: Parameters<typeof start>) => ({ ...(await start(...asked)), fresh: true }) });
+    Object.assign(desk.s.sessions, { context: { pinned: (_id: string, text: string) => `Earlier words. ${text}`, handed: () => {}, returned: () => {}, planned: () => false }, start: async (...asked: Parameters<typeof start>) => ({ ...(await start(...asked)), fresh }) });
     await desk.s.turns.dispatch({ conversation: id, reply: desk.lastOf(id).id, pick: { vendor: 'claude', model: null, effort: 'medium', reason: 'reason.moved.full', pace: null }, text: 'Summary: It is open. Now: And tomorrow?', images: [], byHand: false, ...(whole ? { whole } : {}) });
     const words = sent(desk).at(-1) ?? '';
     assert.deepEqual([words.split('It is open.').length - 1, words.startsWith('Summary:')], whole ? [1, true] : [2, false], words);
     // A message joins it and the process goes before a word: the next one has heard nothing yet.
+    fresh = true;
     await desk.s.turns.send(asks('And on Friday?', { conversationId: id }));
     const turnId = desk.s.conversations.get(id)?.queued?.[0]?.id as string;
     await desk.call('send_queued', { id, turnId, cut: false });

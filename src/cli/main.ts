@@ -1,13 +1,29 @@
 // `faber`, the local command line: the installed Electron started as plain Node on this file (installer/cli/faber.c), or
 // `node src/cli/main.ts` in the repository. It imports only what a command needs: most of its time is the start.
 import { createWriteStream } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
 import type { Writable } from 'node:stream';
+import { dataOf, editionAt, namedData } from '../edition.ts';
 import { REFUSED, STOPPED } from './out.ts';
 import { run } from './run.ts';
 import { FLAG, stdioMode } from '../drivers/agy/stdio.ts';
 
 // Said to this process alone: a Faber started from here with it would open no window.
 delete process.env.ELECTRON_RUN_AS_NODE;
+
+// The test edition's command line speaks to the test edition alone, and starts no Faber over the installed one's data.
+const edition = editionAt(path.resolve(import.meta.dirname, '..', '..'));
+if (edition) {
+  try {
+    const config = process.env.APPDATA || path.join(homedir(), 'AppData', 'Roaming');
+    process.env.FABER_DATA_DIR = dataOf(edition, process.env, config);
+    for (const told of namedData(process.argv)) dataOf(edition, { ...process.env, FABER_DATA_DIR: path.resolve(told) }, config);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(REFUSED);
+  }
+}
 
 /**
  * The output of the tool server. On Windows Node's own `process.stdout` stops the whole program while nobody reads the pipe:

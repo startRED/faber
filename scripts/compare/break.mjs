@@ -426,10 +426,15 @@ for (const [what, folder] of Object.entries({ 'its record': 'data', 'the project
       w.note();
       await w.nobody('after the end by force');
       await w.start();
-      // It is put right as Faber starts, before anything else may be done in the conversation.
-      await w.open(id);
+      // Looked at as Faber starts, before anything else may be done in the conversation. A rewind that was half done stays so
+      // and is told: each file is the whole old one or the whole one of the AI, and all can go back or be undone.
+      const { rewindNotice } = await w.open(id);
       const after = files(w);
-      w.ok(same(after, SITE) || same(after, LEFT), `the project is neither before nor after the rewind: ${JSON.stringify(after)}; when Faber ended: ${JSON.stringify(now)}`);
+      const whole = Object.keys({ ...SITE, ...LEFT }).every((name) => [SITE[name], LEFT[name]].includes(after[name]));
+      w.ok(whole && Object.keys(after).every((name) => name in SITE || name in LEFT), `a file is neither of before nor of after: ${JSON.stringify(after)}; when Faber ended: ${JSON.stringify(now)}`);
+      const half = !same(after, SITE) && !same(after, LEFT);
+      w.ok(!half || rewindNotice === 'note.rewind.half', `half of the files went back, and nobody says so: ${rewindNotice}`);
+      if (half) w.told = 'half done, and said';
       if (!same(after, SITE)) {
         const again = await rewound(w, id);
         w.ok(again.error === undefined && same(files(w), SITE), `it cannot be asked again: ${JSON.stringify(again).slice(0, 400)}, ${JSON.stringify(files(w))}`);

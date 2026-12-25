@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { appendFileSync, cpSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, createReadStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { freemem } from 'node:os';
 import path from 'node:path';
@@ -282,10 +282,42 @@ async function prove() {
     rmSync(profile, { recursive: true, force: true });
     said('installed from nothing, opened, answered a message, uninstalled with nothing left', { installMs: zero.ms, ...size });
 
-    // ==== a real 2.0 with a person's things in it
-    keep({ now: "a real 2.0 with a person's things in it" });
     const two = path.join(work, asset(TWO.version));
     assert.equal(digest(two), TWO.sha256);
+
+    // ==== uninstalled with "Delete the application data" ticked: a link to another folder goes, what it leads to stays
+    keep({ now: 'uninstalled with the data, and a link to another folder in it' });
+    const elsewhere = path.join(work, 'elsewhere');
+    const outside = ['deep/own.txt', 'own.txt'];
+    const linked = async (setup, where) => {
+      for (const folder of [profile, elsewhere]) rmSync(folder, { recursive: true, force: true });
+      mkdirSync(path.join(elsewhere, 'deep'), { recursive: true });
+      for (const name of outside) writeFileSync(path.join(elsewhere, name), 'theirs');
+      assert.equal(install(setup, '/S').code, 0);
+      if (where === 'inside it') {
+        mkdirSync(path.join(profile, 'window', 'deep'), { recursive: true });
+        writeFileSync(path.join(profile, 'window', 'own.txt'), 'of Faber');
+        symlinkSync(elsewhere, path.join(profile, 'window', 'deep', 'link'), 'junction');
+      } else symlinkSync(elsewhere, profile, 'junction');
+      const ticked = run(path.join(SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-File', path.join(root, 'scripts/uninstall-ticked.ps1'), '-Uninstaller', path.join(standard, 'uninstall.exe')]);
+      assert.equal(ticked.status, 0, ticked.stderr);
+      await eventually('The uninstall did not end', () => !existsSync(standard) && reg(UNINSTALL, 'DisplayName') === undefined, 60_000);
+      await pause(1500);
+      return walk(elsewhere).sort();
+    };
+    for (const where of ['inside it', 'in its place']) {
+      assert.deepEqual(await linked(path.join(made, asset(GOOD)), where), outside, `a link ${where}`);
+      assert.equal(lstatSync(profile, { throwIfNoEntry: false }), undefined, `the window's folder is gone, with a link ${where}`);
+    }
+    // Only told: 2.0 is as it is.
+    const byTwo = {};
+    for (const where of ['inside it', 'in its place']) byTwo[where] = (await linked(two, where)).length;
+    for (const folder of [profile, elsewhere]) rmSync(folder, { recursive: true, force: true });
+    said('uninstalled with the data ticked: a link to another folder goes and what it leads to stays', { of: outside.length, leftBy2: byTwo });
+
+    // ==== a real 2.0 with a person's things in it
+    keep({ now: "a real 2.0 with a person's things in it" });
     assert.equal(install(two, `/S /D=${place}`).code, 0);
     registered(TWO.version, place);
     const twoMB = Math.round(walk(place).reduce((sum, file) => sum + statSync(path.join(place, file)).size, 0) / 1e6);
@@ -878,9 +910,10 @@ async function prove() {
       assert.equal(run('reg.exe', ['add', 'HKCU\\Console\\%%Startup', '/v', name, '/d', '{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}', '/f']).status, 0);
     }
     let look = await consoles();
-    run('cmd.exe', ['/d', '/c', 'start "" cmd.exe /d /c ping -n 3 127.0.0.1']);
+    run('cmd.exe', ['/d', '/s', '/c', '"start "" cmd.exe /d /c ping -n 4 127.0.0.1"'], { windowsVerbatimArguments: true });
+    await look.one();
+    await look.seen();
     await pause(5000);
-    assert.notEqual((await look.seen()).length, 0, 'the look sees a console window');
     here.open();
     await answers(NEXT);
     look = await consoles();

@@ -42,7 +42,7 @@ export default [
     name: 'moves-and-waits', clis: both, seed: known,
     // The cut reply goes on by itself first: a conversation at work is not moved.
     steps: [...paid, any, { idle: true }, { cmd: 'move_to_project', args: { id: 'cut', projectId: 'shop' } }, { idle: true }, { cmd: 'open', args: { id: 'cut' } }, { cmd: 'move_to_project', args: { id: 'first', projectId: 'shop' }, ...bad },
-      { cmd: 'continue_project_summary', args: { sourceId: 'work', sourceMessage: 'w2', projectId: 'shop', summary: 'The price was wrong and is now right.', choice: { vendor: 'claude' } }, ...either }, { idle: true },
+      { cmd: 'continue_project_summary', args: { sourceId: 'work', sourceMessage: 'w2', projectId: 'shop', summary: 'The price was wrong and is now right.', choice: { vendor: 'claude' } }, save: { c: '' } }, { titled: '$c' },
       { cmd: 'pick_up', args: { projectId: 'shop', session: { vendor: 'claude', id: 'c5b9834c-dfc7-4086-beed-2212be93b723', title: 'From a terminal', updatedAt: 1700000000000 } }, ...either }, { idle: true },
       work('follow_up', { file: 'src/price.js', dismiss: true }, either), work('wake_wait', { since: 1, until: 2 }, either), work('approve_credits', { turnId: 'w2', vendor: 'claude' }, either), work('parked_seen', { turnId: 'w2' }, either),
       { cmd: 'archive', by: 'work', args: { id: 'child', on: true }, ...either }, { cmd: 'pin', by: 'work', args: { id: 'child', on: true }, ...either }, { cmd: 'message_conversation', by: 'work', args: { id: 'child', message: 'Look again.' }, ...either }, { idle: true }, { cmd: 'open', args: { id: 'child' } }, { cmd: 'state' }],
@@ -78,12 +78,12 @@ export default [
     steps: [...paid, { use: { claude: 'claude/helper-call.jsonl', codex: { file: 'codex/helper-told.jsonl', any: true, hold: what === 'stop' } } }, { cmd: 'send', args: { req: { area: 'project', projectId: 'bakery', text: HELP, choice: { vendor: 'claude' } } }, save: { c: '' } },
       { cmd: 'open', args: { id: '$c' }, until: helped, save: { call: helped }, skip: 'read while the helper works' }, { cmd: 'child_words', args: { id: '$c', callId: '$call' }, skip: 'read while the helper works' }, { cmd: 'tell_helper', args: { id: '$c', callId: '$call', text: '' }, ...bad },
       ...(what === 'stop' ? [{ held: true }, { cmd: 'stop_helper', args: { id: '$c', callId: '$call' } }, { release: true }] : [{ cmd: 'tell_helper', args: { id: '$c', callId: '$call', text: 'Also say whether retries above 5 would be risky.' }, ...either }]),
-      { idle: true }, { cmd: 'open', args: { id: '$c' } }, { cmd: 'child_transcript', args: { id: '$c', callId: '$call', page: 0 }, ...either }, { cmd: 'stop_helper', args: { id: '$c', callId: '$call' }, ...bad }, work('stop_helper', { callId: 't1' }, bad)],
+      { titled: '$c' }, { cmd: 'open', args: { id: '$c' } }, { cmd: 'child_transcript', args: { id: '$c', callId: '$call', page: 0 }, ...either }, { cmd: 'stop_helper', args: { id: '$c', callId: '$call' }, ...bad }, work('stop_helper', { callId: 't1' }, bad)],
   })),
   {
     name: 'background', clis: both, seed: calm,
     steps: [{ use: { claude: 'claude/background-command-own-turn.jsonl' } }, { cmd: 'send', args: { req: { area: 'project', projectId: 'bakery', text: 'Use the Bash tool with run_in_background true to run exactly: sleep 8 && echo finished. Then answer only "started" and end your turn. Do not wait for it.', choice: { vendor: 'claude' } } }, save: { c: '' } }, { held: true },
-      { cmd: 'background_commands', until: (list) => list.items.length, save: { job: 'items.0.id' } }, { cmd: 'conversation_command_results', by: '$c', args: { runningOnly: true }, ...either }, { cmd: 'stop_background', args: { id: '$job' }, ...either }, { release: true }, { idle: true }, { cmd: 'background_commands' }, { cmd: 'open', args: { id: '$c' } }],
+      { cmd: 'background_commands', until: (list) => list.items.length, save: { job: 'items.0.id' } }, { cmd: 'conversation_command_results', by: '$c', args: { runningOnly: true }, ...either }, { cmd: 'stop_background', args: { id: '$job' }, ...either }, { release: true }, { titled: '$c' }, { cmd: 'background_commands' }, { cmd: 'open', args: { id: '$c' } }],
   },
   {
     name: 'quota-out', clis: both, seed: { files: { ...calm.files, 'fake/use.json': { claude: { file: 'claude/chat.jsonl', any: true, credits: true }, codex: any.use.codex }, ...Object.fromEntries(['wait', 'move', 'pay'].map((id) => [`data/conversations/${id}.json`, OUT(id)])) }, repos: ['site', 'shop'] },

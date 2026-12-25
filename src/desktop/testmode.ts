@@ -10,12 +10,15 @@
 import { app, type BrowserWindow, type WebContents } from 'electron';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { editionAt } from '../edition.ts';
 
 const env = (name: string): string | undefined => (app.isPackaged ? undefined : process.env[name] || undefined);
 
 export const hidden = process.env.FABER_HIDDEN === '1';
+/** The test edition, which has a data folder of its own and is no test run: a person uses it. */
+export const edition = editionAt(path.resolve(import.meta.dirname, '..', '..'));
 /** A hidden run, or one with its own data folder: nothing asked of the system, no crash record, no other instance. */
-export const sandboxed = hidden || !!process.env.FABER_DATA_DIR;
+export const sandboxed = hidden || (!!process.env.FABER_DATA_DIR && !edition);
 /** The commands and pages only a test may use are there. */
 export const testing = !app.isPackaged && hidden;
 export const checksOut = env('FABER_CHECKS_OUT');
@@ -25,22 +28,15 @@ export const checksOut = env('FABER_CHECKS_OUT');
  * `bin` before the PATH, as 2.0 does. */
 const TEST_PROGRAMS = /^FABER_(?:SETUP_SOURCE$|CLI_)/i;
 
-/** Called before the app is ready, while Chromium still takes switches, and before the engine starts. */
+/** Called before the app is ready, while Chromium still takes switches, and before the engine starts. No switch here may change
+ * what a page does: a test would then prove what an installed Faber does not do. */
 export function prepare(): void {
   if (app.isPackaged) for (const name of Object.keys(process.env)) if (TEST_PROGRAMS.test(name)) delete process.env[name];
   const port = env('FABER_CDP_PORT');
   if (port) app.commandLine.appendSwitch('remote-debugging-port', port);
   if (!testing) return;
   if (env('FABER_SOFTWARE_RENDERING') === '1') app.disableHardwareAcceleration();
-  // A window on a place no monitor shows may be counted as hidden, and Chromium then slows or stops animation frames. The
-  // sentinel's clock check proves these held.
-  for (const flag of ['disable-renderer-backgrounding', 'disable-backgrounding-occluded-windows', 'disable-background-timer-throttling']) {
-    app.commandLine.appendSwitch(flag);
-  }
 }
-
-/** Chromium features off in a test run, beside the shell's own list. */
-export const disabledFeatures: readonly string[] = testing ? ['CalculateNativeWinOcclusion'] : [];
 
 export const screenFolder = (production: string): string => env('FABER_TEST_DIST') ?? production;
 export const engineEntry = (production: string): string => env('FABER_ENGINE_ENTRY') ?? production;

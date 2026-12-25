@@ -19,7 +19,7 @@ export const fixtures = path.join(root, 'tests', 'fixtures');
 const STARTUP = 90_000;
 
 export type Target = { kind: 'electron'; main: string } | { kind: 'program'; file: string };
-export type Opened = { page: Page; pid: number; output: () => string };
+export type Opened = { page: Page; pid: number; port: number; output: () => string };
 type Live = { child: ChildProcess; seen: Proc[]; output: string; page?: Page };
 
 const parts = (now: Proc[]): string => now.map((p) => `${p.role === 'main' ? p.name : p.role} ${p.privateMb.toFixed(1)}${p.role === 'stand-in' ? ' (not counted)' : ''}`).join(', ');
@@ -86,7 +86,7 @@ export class Ctx {
     await live.page.cdp.loaded(deadline);
     await live.page.waitReady(deadline);
     await this.#record(live);
-    return { page: live.page, pid: child.pid, output: () => live.output };
+    return { page: live.page, pid: child.pid, port, output: () => live.output };
   }
 
   async #record(live: Live): Promise<Proc[]> {
@@ -170,7 +170,7 @@ export class Ctx {
     ].filter(Boolean).join('\n');
   }
 
-  async shot(app: Opened, name: string): Promise<void> {
+  async shot(app: Omit<Opened, 'port'>, name: string): Promise<void> {
     await app.page.cdp.screenshot(path.join(this.shots, `${name}.png`));
   }
 

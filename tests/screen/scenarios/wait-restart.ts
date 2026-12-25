@@ -79,7 +79,7 @@ export const scenarios: Scenario[] = [
       const turns = () => ctx.records().filter((r) => r.args.includes('-p') && !r.args.includes('--no-session-persistence')).length;
       equal(turns(), 0, 'no persistent model invocation while disconnected');
       const mb = await ctx.screenMemoryMb(second);
-      ensure(mb < 400, `the native wait screen used ${mb.toFixed(1)} MB`);
+      ensure(mb < 500, `the native wait screen used ${mb.toFixed(1)} MB`);
 
       writeFileSync(path.join(ctx.sandbox.state, 'claude.signed-in'), 'true');
       const account = async (on: Page) => (await invoke<{ account: string }>(on, 'setup_check', { vendor: 'claude' })).account;

@@ -544,14 +544,16 @@ test('a stop during such an answer also stops the message that waits behind it, 
   session.send({ text: 'What is the weather?' });
   await settle();
   assert.equal(process.unread, 0, 'it waits: the agent goes on with the message before');
-  process.say(echo('And the tests?'), begins, word('They'), asks('late', 'Bash', { command: 'npm test' }));
+  process.say(echo('And the tests?'), begins, word('They'), asks('late', 'Bash', { command: 'npm test' }), { type: 'control_request', request_id: 'tool', request: { subtype: 'mcp_message', server_name: 'faber', message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'helper', arguments: {} } } } });
   assert.equal((await process.read()).request.subtype, 'interrupt');
   assert.equal((await process.read()).response.response.behavior, 'deny');
-  process.say(result({ subtype: 'interrupted', is_error: true }));
+  assert.equal((await process.read()).response.response.mcp_response.error.message, 'No such server', 'nor does it use a tool of Faber');
+  process.say(result({ subtype: 'interrupted', is_error: true, usage: { output_tokens: 5 } }));
   assert.equal((await process.read()).message.content, 'What is the weather?');
-  process.say(echo('What is the weather?'), begins, word(' It rains.'), result());
+  process.say(echo('What is the weather?'), begins, word(' It rains.'), result({ usage: { output_tokens: 7 } }));
   await settle();
   assert.deepEqual([heard.text, heard.of('done').map((e) => e.ok), heard.of('permission')], ['The build passed. It rains.', [false, true], []]);
+  assert.equal(heard.of('done')[1]?.outputTokens, 12, 'what the stopped one used is not lost');
   await clock.advance(6_000);
   assert.ok(!process.killed);
 });
@@ -574,6 +576,9 @@ const stopped = result({ subtype: 'interrupted', is_error: true });
 
 test('a stopped message the CLI is slow to begin with has its five seconds from then, and the next one goes after it', async () => {
   const { process, session, heard, clock } = await crossedAndStopped();
+  session.interrupt();
+  await settle();
+  assert.equal(process.unread, 0, 'a second Stop would come before there is anything to stop');
   session.send({ text: 'What is the weather?' });
   await clock.advance(14_000);
   assert.deepEqual([process.killed, process.unread], [false, 0]);

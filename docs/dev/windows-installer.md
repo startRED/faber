@@ -85,6 +85,10 @@ that is not: the data is safe, but the click may bring nothing forward. macOS an
 
 ## Proof
 
+`dist.mjs` joins the app's scripts into a few files (`scripts/join-scripts.mjs`): read one by one, the engine's 700 modules were
+most of the wait for the message box. An entry keeps its path, a script that is started by path too, and the command line's
+files stay as they are.
+
 `dist.mjs` reads the packed scripts and fails when a file they import or open is not in the package
 (`scripts/package-files.mjs`). `node scripts/prove-package.mjs --work <empty folder>` opens the unpacked app in folders of its
 own and holds a conversation in it.

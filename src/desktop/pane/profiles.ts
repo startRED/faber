@@ -102,6 +102,11 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
     return made;
   }
 
+  /** Electron keeps the profile, and runs what was loaded in it, until Faber ends: every opening loads what is on now. */
+  function dropExtensions({ extensions }: Session): void {
+    for (const { id } of extensions.getAllExtensions()) extensions.removeExtension(id);
+  }
+
   function privateSession(): Session {
     const free = spare.pop();
     if (free) return free;
@@ -120,11 +125,18 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
     return wipe(made);
   }
 
-  /** For the next conversation: cleared again, with what came since the first time, and deaf to answers still on their way. */
-  async function renew(made: Session): Promise<void> {
-    await clean(made);
+  /** No answer to a request sent until now is let in. */
+  function deafen(made: Session): void {
     const mine = of(made);
     mine.old = mine.last;
+  }
+
+  /** For the next conversation: cleared again, with what came since the first time, and deaf to answers still on their way. Deaf
+   * before the clearing too: it takes a while, and an answer that came meanwhile would leave its cookie behind it. */
+  async function renew(made: Session): Promise<void> {
+    deafen(made);
+    await clean(made);
+    deafen(made);
   }
 
   return {
@@ -135,7 +147,7 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
         const developer = profile.kind === 'developer';
         const made = developer ? developerSession(profile.folder) : privateSession();
         guardRequests(made, developer, capture);
-        kept = { key, session: made, developer, trust: of(made).trust, users: 0, ready: (developer ? leaving : Promise.resolve()).then(() => renew(made)) };
+        kept = { key, session: made, developer, trust: of(made).trust, users: 0, ready: (developer ? leaving.then(() => dropExtensions(made)) : Promise.resolve()).then(() => renew(made)) };
         held.set(key, kept);
       }
       kept.users += 1;
@@ -158,6 +170,8 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
       // one that cannot be cleared is never given out again.
       void gone.then(async () => {
         if (kept.developer && held.has(kept.key)) return;
+        if (kept.developer) dropExtensions(kept.session);
+        deafen(kept.session);
         await clean(kept.session);
         if (!kept.developer && !of(kept.session).spent) spare.push(kept.session);
       }).catch(() => {});
@@ -169,7 +183,7 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
     },
     async forgetDeveloper(folder) {
       const made = developerSession(folder);
-      for (const { id } of made.extensions.getAllExtensions()) made.extensions.removeExtension(id);
+      dropExtensions(made);
       await clean(made);
     },
   };

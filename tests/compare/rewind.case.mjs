@@ -16,7 +16,7 @@ const first = { ...mine('open'), save: { u: (view) => view.messages.find((messag
 /** The first turn changes the price and makes a file. */
 const turn = [
   { use: { claude: 'claude/chat-held.jsonl' } }, work(SKY), { held: true }, { wait: { event: { type: 'commands' } }, fromStart: true },
-  { write: { 'site/src/price.js': 'export const price = () => 1;\n', 'site/made.txt': 'made' } }, { release: true }, idle, ...closed,
+  { write: { 'site/src/price.js': 'export const price = () => 1;\n', 'site/made.txt': 'made' } }, { release: true }, { titled: '$c' }, ...closed,
 ];
 const another = [{ use: { claude: { file: 'claude/chat.jsonl', any: true } } }, work(PONG, { conversationId: '$c' }), idle, ...closed];
 
@@ -32,4 +32,13 @@ export default [
   },
   // The Rust engine answers no conflict for the person's own page, and would take it back without a word.
   { name: 'edited-between-turns', clis: ['claude', 'codex'], seed, steps: [...turn, { write: { 'site/index.html': 'the change of the person' } }, ...another, first, asked('rewind_preview', { messageId: '$u', mode: 'files' })] },
+  // The person edits a file after the undo and gives it back all the same: only here can their version be had again.
+  {
+    name: 'redo-over-an-edit', clis: ['claude', 'codex'], seed,
+    steps: [
+      ...turn, first, asked('rewind_restore', { messageId: '$u', mode: 'files' }), { ...mine('rewind_redos'), save: { r: '0.id' } },
+      { write: { 'site/src/price.js': 'the change of the person' } }, asked('rewind_redo', { id: '$r', savedVersions: ['src/price.js'] }),
+      { read: 'site/src/price.js' }, mine('rewind_redos'),
+    ],
+  },
 ];

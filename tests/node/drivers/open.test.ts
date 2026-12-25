@@ -8,6 +8,7 @@ import { antigravityDriver, type AntigravityParts, toolsOf } from '../../../src/
 import { claudeDriver } from '../../../src/drivers/claude/open.ts';
 import type { Launch, SessionOpen } from '../../../src/drivers/contract.ts';
 import { drivers, type DriverParts } from '../../../src/drivers/index.ts';
+import { lateSession } from '../../../src/drivers/late_session.ts';
 import { WORDS } from '../../../src/drivers/persona.ts';
 import type { EnvChanges } from '../../../src/native/types.ts';
 import { home } from '../../../src/projects/project/copy.ts';
@@ -20,6 +21,18 @@ import { identityOf, launcherOf, launchOf, NOTHING, type PlayedLauncher, TOKEN, 
 import { FakeProcess, Heard, heldClock, type Loose, settle } from './replay.ts';
 
 connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] });
+
+test('a Stop before the process runs drops the messages that waited for it, and nothing else', async () => {
+  let stops = 0;
+  const late = lateSession(undefined, () => void (stops += 1));
+  late.session.compact();
+  late.session.steer({ text: 'In Lisbon' }, 'joins');
+  late.session.interrupt();
+  await settle();
+  const sent: string[] = [];
+  late.attach(({ kind }) => void sent.push(kind), undefined);
+  assert.deepEqual([stops, sent], [1, ['compact']]);
+});
 
 const envOf = ({ starts }: PlayedLauncher): EnvChanges => starts[0]?.env ?? assert.fail('nothing started');
 

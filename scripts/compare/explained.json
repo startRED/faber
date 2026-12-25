@@ -1,5 +1,6 @@
 [
   {"case":"^rewind/edited-between-turns$","where":"^/steps/5/ok/(conflicts|files/1/conflict)$","reason":"Rust takes back a file the person changed between two turns without saying so; here it is a conflict"},
+  {"case":"^rewind/redo-over-an-edit$","where":"^/steps/7/ok/0$|^/files/data/rewind/<digest 3>/journals/<id 8>\\.json$","reason":"a file the person edited and still gave back in a Redo: Rust saves their version where nothing offers it; here it is one more Redo, of files, with its own record on disk"},
   {"case":"^(projects/tools|refusals/(names-nothing|from-an-ai))$","where":"^/steps/\\d+/ok/12[678]/runtimeFits$","reason":"the three tools that need a graphics card fit by the memory free on it at that moment. By the machine: a run on a PC without one never needs this entry"},
   {"case":"^downloads/local-models$","where":"^/steps/\\d+/ok/\\d+/(fit|best)$","reason":"which version fits, and so which one is the best, is by the memory and the graphics card of the PC. By the machine: needed only against answers stored on another PC"},
   {"case":"^turns/claude-plan$","where":"^/says/<id 1>/(8|9|11|12)/","reason":"the level an approved plan brings, and the message that leaves the queue, are told once the save that holds them is on the disk; Rust tells them before it. The same four events with the same words, two pairs in another order"},

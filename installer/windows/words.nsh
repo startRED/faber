@@ -43,3 +43,16 @@
   "Auf diesem Datenträger ist nicht genug Platz, um Faber zu installieren." \
   "Eine Verknüpfung auf dem Desktop erstellen" \
   "Die Anwendungsdaten löschen"
+
+!ifdef EDITION
+  LangString editionGoes ${LANG_ENGLISH} "This removes ${PRODUCT} with its own conversations and settings. The other Faber on this computer is not touched."
+  LangString editionStayed ${LANG_ENGLISH} "Some files are in use and stayed in this folder:"
+  LangString editionGoes ${LANG_PORTUGUESEBR} "Isto remove o ${PRODUCT} com as conversas e configurações dele. O outro Faber deste computador não é tocado."
+  LangString editionStayed ${LANG_PORTUGUESEBR} "Alguns arquivos estão em uso e ficaram nesta pasta:"
+  LangString editionGoes ${LANG_SPANISH} "Esto quita ${PRODUCT} con sus propias conversaciones y ajustes. El otro Faber de este equipo no se toca."
+  LangString editionStayed ${LANG_SPANISH} "Algunos archivos están en uso y se quedaron en esta carpeta:"
+  LangString editionGoes ${LANG_FRENCH} "Ceci supprime ${PRODUCT} avec ses propres conversations et réglages. L'autre Faber de cet ordinateur n'est pas touché."
+  LangString editionStayed ${LANG_FRENCH} "Des fichiers en cours d'utilisation sont restés dans ce dossier :"
+  LangString editionGoes ${LANG_GERMAN} "Dies entfernt ${PRODUCT} mit seinen eigenen Unterhaltungen und Einstellungen. Das andere Faber auf diesem Computer bleibt unberührt."
+  LangString editionStayed ${LANG_GERMAN} "Einige Dateien werden noch benutzt und sind in diesem Ordner geblieben:"
+!endif
