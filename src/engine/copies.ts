@@ -19,6 +19,8 @@ import { type CopyState, sweepAll } from './copies/sweep.ts';
 const TRIES = 10;
 const TRY_AFTER = 500;
 const CLOSING = 3_000;
+/** A copy being made when Faber closes gets longer: cut short, it has to be made again. */
+const CLOSING_MADE = 10_000;
 
 // contract-request: these two belong to `Copies` once something calls them: `branch` (lane chats) `branched`, and a warm-up
 // in `sessions` that also serves projects `due`.
@@ -179,6 +181,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       const under = making.get(id);
       if (under) return under;
       const plan = planOf(id, reply);
+      if (plan && closing) throw new Fail('error.copy.failed');
       const before = s.conversations.get(id)?.copy;
       if (!plan) return before ?? null;
       // Named before anything can go wrong: whatever happens meanwhile, a restart included, the next message makes this copy
@@ -262,9 +265,12 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     async stop() {
       closing = true;
       silence();
-      const late = Promise.withResolvers<void>();
-      const cancel = s.clock.after(CLOSING, late.resolve);
-      await Promise.race([sweeping, late.promise]).finally(cancel);
+      const within = async (ms: number, work: Promise<unknown>): Promise<void> => {
+        const late = Promise.withResolvers<void>();
+        const cancel = s.clock.after(ms, late.resolve);
+        await Promise.race([work, late.promise]).finally(cancel);
+      };
+      await Promise.all([within(CLOSING, sweeping), within(CLOSING_MADE, Promise.allSettled(making.values()))]);
     },
   };
 };

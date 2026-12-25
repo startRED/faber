@@ -7,7 +7,7 @@
 // inside it, and the name says whose it is without reading any record. It goes when its conversation is deleted, or when an
 // idle sweep confirms its work landed and nothing is left that only the copy has.
 import { existsSync, renameSync } from 'node:fs';
-import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
 import { workCopy } from '../../shared/codec/model.ts';
@@ -28,7 +28,7 @@ export type { WorkCopy };
 export { deletionsBegun, leaving } from './copy/leaving.ts';
 export { branchFor, copyFolder, home } from './copy/names.ts';
 export { hasAny, hasWork, merged, namesOf, unsaved, type Unsaved } from './copy/unsaved.ts';
-export { BUILD_KEEP, cleanup, type Cleaning, type Freed } from './copy/cleanup.ts';
+export { BUILD_KEEP, cleanup, type Cleaning } from './copy/cleanup.ts';
 
 const failed = (): Fail => new Fail('error.copy.failed');
 const busy = (): Fail => new Fail('error.copy.busy');
@@ -100,6 +100,32 @@ async function checkoutOf(git: Executor, folder: string): Promise<{ root: string
   return { root, sub, head, base: branch?.startsWith('refs/heads/') ? branch : null };
 }
 
+/** A copy git was stopped in the middle of (Faber closed, the PC went off) looks like one whose files were all deleted, and
+ * saving there would commit that. Git writes the index last, so without one the files never all arrived. `make` meets such a
+ * folder only when no turn ever ran in it. */
+async function cutShort(path: string): Promise<boolean> {
+  const link = await readFile(join(path, '.git'), 'utf8').catch(() => null);
+  if (link === null) return (await readdir(path).catch(() => ['?'])).length === 0;
+  const own = /^gitdir: (.*[\\/]worktrees[\\/][^\\/\r\n]+)\r?\n?$/.exec(link)?.[1];
+  return own !== undefined && (await isFolder(own)) && !exists(join(own, 'index'));
+}
+
+/**
+ * Makes git forget this copy, whose folder is gone, and any older place of its branch that is gone too (the data folder may
+ * have moved). Never `worktree prune`: that forgets every folder missing now, also the person's own on a drive that is away.
+ * Force twice: a copy cut short, or one on a chosen drive, is locked.
+ */
+async function letGo(git: Executor, root: string, path: string, branch: string): Promise<void> {
+  const list = await ask(git, root, ['worktree', 'list', '--porcelain', '-z']);
+  // The first is the repository's own folder.
+  for (const entry of (list ?? '').split('\0\0').slice(1)) {
+    const lines = entry.split('\0');
+    const at = lines.find((line) => line.startsWith('worktree '))?.slice('worktree '.length);
+    if (at === undefined || exists(at) || !(sameFolder(at, path) || lines.includes(`branch refs/heads/${branch}`))) continue;
+    await ask(git, root, ['worktree', 'remove', '--force', '--force', '--', at]);
+  }
+}
+
 export interface Making {
   /** The project's folder. */
   readonly folder: string;
@@ -126,19 +152,23 @@ export async function make(git: Executor, { folder, data, id, branch, from, at }
   const copy: WorkCopy = { path, branch, root, ...(sub && { sub }), ...(base !== null && { base }) };
   // No folder on the way may be a link: the copy is made, and later deleted, only inside Faber's own folder.
   await plain(path);
+  if (exists(path) && (await cutShort(path))) {
+    // Out of the way in one go, under a name a sweep clears: a removal cut short in its turn leaves nothing half here.
+    const away = aside(data, id);
+    await plain(away);
+    await removeTree(away).then(() => rename(path, away)).catch(() => { throw failed(); });
+    await removeTree(away).catch(() => {});
+  }
   if (exists(path)) {
     // The same conversation's copy, already made: git must see it as a work tree of its own on this branch.
     if ((await ask(git, path, ['symbolic-ref', '--quiet', 'HEAD'])) !== `refs/heads/${branch}`) throw failed();
     return copy;
   }
   await mkdir(home(data), { recursive: true }).catch(() => { throw failed(); });
-  // A copy on a chosen drive is locked: while that drive is away, making or removing another copy of the project must not
-  // make git forget it. One interrupted while it was going is still locked under this path, so it is let go first.
-  const chosen = externalRootName(data);
-  if (chosen) await ask(git, root, ['worktree', 'unlock', '--', path]);
-  await ask(git, root, ['worktree', 'prune']);
+  await letGo(git, root, path, branch);
   const has = async (name: string): Promise<boolean> => (await ask(git, root, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`])) !== null;
-  const add = ['worktree', 'add', ...(chosen ? ['--lock'] : [])];
+  // Locked on a chosen drive: while that drive is away, no housekeeping of git's makes it forget the copy.
+  const add = ['worktree', 'add', ...(externalRootName(data) ? ['--lock'] : [])];
   let made: string | null;
   if (await has(branch)) made = await ask(git, root, [...add, '--', path, branch]);
   else {
@@ -158,17 +188,17 @@ const GONE = '.gone-';
 const removing = (data: string, id: string): string => join(home(data), `${REMOVING}${id}`);
 const aside = (data: string, id: string): string => join(home(data), `${GONE}${id}`);
 
-/** Whatever git says: the folder goes first, and git forgets it at its next prune anyway. */
-const forget = async (git: Executor, root: string, branch: string): Promise<void> => {
-  await ask(git, root, ['worktree', 'prune']);
+/** Whatever git says: the folder went first. */
+const forget = async (git: Executor, root: string, path: string, branch: string): Promise<void> => {
+  await letGo(git, root, path, branch);
   await ask(git, root, ['branch', '-D', branch]);
 };
 
 /**
  * Removes conversation `id`'s copy and its branch. Only the folder `copies/<id>` of Faber's own data folder is ever deleted,
  * whatever the record says; links on the way stop it. Callers decide first that nothing unsaved is lost. That decision is
- * written beside the copy until the removal ends: git lets go of a folder before deleting it, so one a program still uses
- * would be left with nothing that says whose it was (`accepted`). Throws `error.copy.failed` or `error.copy.busy`.
+ * written beside the copy until the removal ends: a program may still use a part of it, and what is left would say nothing
+ * of whose it was (`accepted`). Throws `error.copy.failed` or `error.copy.busy`.
  */
 export async function remove(git: Executor, data: string, id: string, copy: WorkCopy): Promise<void> {
   const path = join(home(data), id);
@@ -177,13 +207,10 @@ export async function remove(git: Executor, data: string, id: string, copy: Work
   await plain(path);
   const note = removing(data, id);
   await writeFile(note, encode(workCopy, copy)).catch(() => {});
+  // As files, never by git: git would follow a folder that something changes for a link meanwhile.
+  await removeTree(path).catch(() => { throw busy(); });
   const root = copy.root ?? '';
-  const readable = await isFolder(root);
-  if (externalRootName(data) && readable) await ask(git, root, ['worktree', 'unlock', '--', copy.path]);
-  if (exists(path) && readable) await ask(git, root, ['worktree', 'remove', '--force', '--', copy.path]);
-  // The repository is gone or git refused: the folder is Faber's own, and goes as files.
-  if (exists(path)) await removeTree(path).catch(() => { throw busy(); });
-  if (readable) await forget(git, root, copy.branch);
+  if (await isFolder(root)) await forget(git, root, path, copy.branch);
   await unlink(note).catch(() => {});
 }
 
@@ -228,14 +255,11 @@ export function setAside(data: string, id: string, copy: WorkCopy): Retirement |
   const { promise, resolve } = Promise.withResolvers<void>();
   retiring.set(from, promise);
   leaving(copy.branch);
-  const locked = externalRootName(data);
   const work = async (git: Executor): Promise<void> => {
     await plain(to);
-    if (exists(to)) await removeTree(to).catch(() => { throw busy(); });
+    await removeTree(to).catch(() => { throw busy(); });
     const root = copy.root ?? '';
-    if (!(await isFolder(root))) return;
-    if (locked) await ask(git, root, ['worktree', 'unlock', '--', from]);
-    await forget(git, root, copy.branch);
+    if (await isFolder(root)) await forget(git, root, from, copy.branch);
   };
   return {
     finish: (git) => work(git).finally(() => {
