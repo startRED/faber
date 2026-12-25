@@ -5,6 +5,7 @@ import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { replyStateFrom } from '../../core/conversation_state.ts';
 import { inputHash } from '../../core/model.ts';
+import { parseJson } from '../../shared/codec/codec.ts';
 import { Refused } from '../../drivers/progress/common.ts';
 import { request } from '../../drivers/sibling/request.ts';
 import { isBlank } from '../../lib/text.ts';
@@ -137,7 +138,7 @@ export const conversationReads = (s: Services) => {
       const text = await files.transcripts.readDetail(id, callId, detail.pages, detail.bytes);
       let whole: unknown;
       try {
-        whole = JSON.parse(text);
+        whole = parseJson(text);
       } catch {
         throw new Fail('error.store.corrupt');
       }

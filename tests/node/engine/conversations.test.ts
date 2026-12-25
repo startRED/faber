@@ -304,6 +304,20 @@ test('a conversation deleted while it opens does not come back', async (t) => {
   assert.deepEqual(port.listed(), []);
 });
 
+test('opening retries a replaced record', async (t) => {
+  const { files, port } = await opened(t);
+  const id = newId();
+  await files.write({ id, area: 'chat', title: 'Old', sessions: {}, createdAt: 1, updatedAt: 1, messages: [] });
+  const { read } = files;
+  files.read = async (asked) => {
+    const found = await read(asked);
+    files.read = read;
+    await files.write({ ...found!.conversation, messages: [says('restored')] });
+    return found;
+  };
+  assert.equal((await port.open(id)).messages[0]?.id, 'restored');
+});
+
 test('a save that failed is tried again by itself, and the screen hears of it once', async (t) => {
   const { files, port, clock, told, saved } = await opened(t);
   const { id } = port.create({ area: 'chat', title: 'Late' });
@@ -546,6 +560,15 @@ test('what a crash left of a temporary chat goes at the next start, transcripts 
   const again = await opened(t, dataDir);
   await again.engine.start();
   assert.deepEqual([own, join(dataDir, 'conversations', `${id}.json`), join(dataDir, 'child-transcripts', id)].map(existsSync), [false, false, false]);
+});
+
+test('a known temporary chat keeps an unreadable record', async (t) => {
+  const w = await opened(t);
+  const id = await temporaryChat(w);
+  const file = join(w.dataDir, 'conversations', `${id}.json`);
+  writeFileSync(file, '{');
+  await assert.rejects(w.port.remove(id), { key: 'error.chat.deleteFailed' });
+  assert.ok(existsSync(file));
 });
 
 test('closing a temporary chat never deletes a record another program put in its place, and the screen hears why it stayed', async (t) => {

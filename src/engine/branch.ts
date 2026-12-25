@@ -46,8 +46,8 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   const at = source.messages.findIndex((m) => m.id === req.messageId);
   if (at < 0) throw new Fail('error.messageGone');
   const id = s.newId();
-  const retained = source.messages.slice(0, here ? at + 1 : at);
-  const tools = retained.flatMap((m) => m.tools ?? []);
+  const messages = structuredClone(source.messages.slice(0, here ? at + 1 : at)) as Message[];
+  const tools = messages.flatMap((m) => m.tools ?? []);
   const { transcripts } = s.store.archive;
   const calls = tools.flatMap((t): [string, number][] => (t.transcript ? [[t.id, t.transcript.pages]] : []));
   const details = tools.flatMap((t): [string, number][] => (t.detail ? [[t.id, t.detail.pages]] : []));
@@ -60,15 +60,14 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   try {
     await transcripts.copyCalls(source.id, id, calls);
     await transcripts.copyDetails(source.id, id, details);
-    await partsOf(s).copy(source.id, id, retained);
-    await sentTexts(s.dataDir).copy(source.id, id, retained);
-    if (source.area === 'project') await copyProjectAttachments(s, source, id, source.messages.slice(0, at));
+    await partsOf(s).copy(source.id, id, messages);
+    await sentTexts(s.dataDir).copy(source.id, id, messages);
+    if (source.area === 'project') await copyProjectAttachments(s, source, id, messages.slice(0, at));
   } catch (e) {
     await undo();
     throw e;
   }
 
-  const messages = structuredClone(retained) as Message[];
   const now = s.clock.now();
   for (const m of messages) {
     settle(m, now, s.newId);

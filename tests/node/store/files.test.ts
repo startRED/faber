@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import fs, { open } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -245,6 +247,25 @@ describe('settings', () => {
 });
 
 describe('projects and the other small files', () => {
+  test('project order refreshes without a synchronous stat', async (t) => {
+    const dir = root();
+    const store = await opened(dir);
+    const file = join(dir, 'projects.json');
+    writeFileSync(file, '[{"id":"a","name":"A","path":"a"}]');
+    const stat = t.mock.method(fs, 'statSync');
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual(store.projects.now(), []);
+      assert.ok(!stat.mock.calls.some((call) => call.arguments[0] === file));
+      await store.settled();
+      assert.equal(store.projects.now()[0]?.id, 'a');
+    } finally {
+      stat.mock.restore();
+      syncBuiltinESMExports();
+      await store.close();
+    }
+  });
+
   test('a damaged project list shows none and takes no change', async () => {
     const dir = root();
     writeFileSync(join(dir, 'projects.json'), '[{');
@@ -277,6 +298,22 @@ describe('projects and the other small files', () => {
     await store.toolChecks.change((c) => ({ ...c }));
     await store.recents.change((r) => ({ ...r, folders: ['F:/a'] }));
     assert.deepEqual((await opened(dir)).recents.now(), { folders: ['F:/a'], environments: [] });
+  });
+
+  test('a failed side read blocks writes until reload', async () => {
+    const dir = root();
+    const store = await opened(dir);
+    const file = join(dir, 'side-chats', 'c.json');
+    await store.saveSideChat('c', str, ['old']);
+    renameSync(file, file + '.saved');
+    mkdirSync(file);
+    await rejects(store.sideChat('c', str), 'error.store.read');
+    rmSync(file, { recursive: true });
+    renameSync(file + '.saved', file);
+    await rejects(store.saveSideChat('c', str, ['new']), 'error.store.read');
+    assert.deepEqual(await store.sideChat('c', str), ['old']);
+    await store.saveSideChat('c', str, ['old', 'new']);
+    await store.close();
   });
 
   test('a side chat is kept beside its conversation, goes when empty and with it', async () => {

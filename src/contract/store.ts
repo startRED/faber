@@ -72,7 +72,7 @@ export interface ConversationFiles {
    * another program holds.
    */
   write(conversation: Conversation, patient?: boolean): Promise<void>;
-  remove(id: string): Promise<void>;
+  remove(id: string, temporary?: boolean): Promise<void>;
   /** Reads the messages without keeping the conversation in memory. A negative `start` counts from the end. */
   page(id: string, start: number, limit: number): Promise<HistoryPage | null>;
   headers(id: string, start: number, limit: number): Promise<ConversationHeaders | null>;

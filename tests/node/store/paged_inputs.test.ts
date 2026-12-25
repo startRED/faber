@@ -32,6 +32,15 @@ test('when the record cannot be replaced after its inputs were paged, the old re
   assert.deepEqual(await openArchive(dir).get('paged'), withInput());
 });
 
+test('removal drains a live input save', async () => {
+  const root = temporaryFolder('drain');
+  const pages = transcriptStore(root);
+  const writing = pages.keepInput('paged', 'call', 'Write', long('a'));
+  await pages.removeConversation('paged');
+  await writing;
+  assert.equal(existsSync(join(root, 'paged')), false);
+});
+
 test('two different inputs paged at once under one call never share a page', async () => {
   for (let round = 0; round < 10; round += 1) {
     const pages = transcriptStore(temporaryFolder('twice'));

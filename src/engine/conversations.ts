@@ -151,7 +151,11 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   });
 
   const read = async (id: string, newest?: Newest): Promise<Read> => {
-    const found = validId(id) ? await s.store.conversations.read(id, newest) : null;
+    let found = validId(id) ? await s.store.conversations.read(id, newest) : null;
+    if (found && !(await s.store.conversations.current(id, found.version))) {
+      found = await s.store.conversations.read(id);
+      if (found && !(await s.store.conversations.current(id, found.version))) throw new Fail('error.store.read');
+    }
     if (removed.has(id)) throw gone();
     // Made or read by someone else while the disk answered: there is only ever one record.
     const made = memory.get(id);
@@ -258,9 +262,11 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
   /** The steps that can fail come first, so a deletion that stops leaves the conversation whole. */
   const leaving = new Set<string>();
-  const remove = async (id: string, discard = false): Promise<void> => {
+  const remove = async (id: string, discard = false, known?: Conversation): Promise<void> => {
     if (!validId(id)) return;
-    const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
+    const head = memory.get(id)?.record ?? known ?? (await s.store.conversations.head(id).catch(() => {
+      throw new Fail('error.chat.deleteFailed');
+    }));
     // A restore of it that was cut has to be finished first: only its record says how.
     const mayRemove = async (): Promise<void> => unlessMissing(() => s.changes.mayRemove(id), undefined);
     await mayRemove();
@@ -292,7 +298,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       // Written down before the record goes: from then on nothing else names its folders, and Faber may end at any moment.
       // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
       if (!head?.temporary) folders = await leftovers.leaving(id, head?.workingFolder);
-      await s.store.conversations.remove(id);
+      await s.store.conversations.remove(id, head?.temporary);
     } catch (e) {
       if (draft && !memory.has(id)) memory.set(id, draft);
       leaving.delete(id);
@@ -314,12 +320,14 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
-    const saved = validId(id) ? await s.store.conversations.head(id).catch(() => undefined) : undefined;
+    const saved = validId(id) ? await s.store.conversations.head(id).catch(() => {
+      throw new Fail('error.chat.deleteFailed');
+    }) : undefined;
     const known = memory.get(id)?.record ?? saved;
     if (!known?.temporary) return;
     // A record another program put there is not the one the person closed: what is in memory says nothing of it.
     if (saved && !saved.temporary) throw new Fail('error.chat.deleteFailed');
-    await remove(id);
+    await remove(id, false, known);
   };
   const closeOtherTemporary: Conversations['closeOtherTemporary'] = async (keep?: string): Promise<void> => {
     const others = [...memory.values()].filter((e) => e.record.temporary && e.record.id !== keep);

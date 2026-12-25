@@ -9,7 +9,7 @@ import { encode, encodePretty } from '../../../src/shared/codec/json.ts';
 import { conversation as codec } from '../../../src/shared/codec/model.ts';
 import { messagesBefore, snapshotOf, windowOf } from '../../../src/store/conversations.ts';
 import { editable, share } from '../../../src/store/messages.ts';
-import { freezeRecord, guard, nothingKnown, prepare, SPLIT } from '../../../src/store/records.ts';
+import { freezeRecord, guard, loadMain, nothingKnown, prepare, SPLIT } from '../../../src/store/records.ts';
 import { openArchive } from '../../../src/store/archive.ts';
 import { realDisk } from '../../../src/lib/files.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -22,6 +22,18 @@ const mainOf = (dir: string, id = 'long'): string => join(dir, 'conversations', 
 const rejects = (work: Promise<unknown>, key: string): Promise<void> => assert.rejects(work, (e) => e instanceof Fail && e.key === key);
 
 describe('a conversation on the disk', () => {
+  test('a split head paces the newest tool list', async () => {
+    const dir = root();
+    const tools = Array.from({ length: 5 }, (_, n) => step(String(n), { output: 'x'.repeat(1 << 20) }));
+    const messages = [said('a', 'first'), said('b', 'next'), said('c', '', 2, { role: 'assistant', tools })];
+    await openArchive(dir).saveChecked(recorded({ id: 'long', messages }));
+    assert.ok(partFiles(dir).length);
+    let checks = 0;
+    const head = await loadMain(join(dir, 'conversations'), 'long', () => void checks++);
+    assert.ok(checks >= tools.length);
+    assert.deepEqual(head?.messages.at(-1)?.tools, tools);
+  });
+
   test('is created, listed, opened again and written compact', async () => {
     const dir = root();
     const c = recorded({ id: 'c1' });

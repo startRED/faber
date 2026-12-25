@@ -7,6 +7,7 @@ import type { Read } from '../../contract/state.ts';
 import type { Message, ToolUse } from '../../shared/model.ts';
 import type { TranscriptStore } from '../../store/transcript.ts';
 import { messageLater } from '../conversations/later.ts';
+import type { WithLeaving } from '../conversations.ts';
 import { changeTool, toolIn } from './reply.ts';
 
 /** Below this many characters no input passes the 4,096 bytes a record keeps whole: most steps are not looked at further. */
@@ -31,6 +32,7 @@ export const longInputs = (s: Services): LongInputs => {
   let closing = false;
 
   const page = async (conversation: string, message: string, { id, name, input }: ToolUse): Promise<void> => {
+    if ((s.conversations as Partial<WithLeaving>).leaving?.(conversation)) return;
     const kept = await pages().keepInput(conversation, id, name, input);
     // Held in memory until here, so it is gone only when it was deleted: a page written meanwhile goes too.
     if (!s.conversations.get(conversation)) return kept && pages().removeConversation(conversation);
