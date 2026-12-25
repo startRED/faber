@@ -33,6 +33,9 @@ const RELOCATED: readonly (readonly [name: string, file: boolean, below: string]
   ['AWS_CONFIG_FILE', true, ''],
 ];
 
+/** Every variable the checks of a sign-in read. */
+export const SIGN_IN_VARIABLES: readonly string[] = [...RELOCATED.map(([name]) => name), 'USERPROFILE', 'HOME'];
+
 export const absolute = (path: string): boolean => path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path);
 
 /** `\\?\` or `\\.\` taken off a path with forward slashes; `//?/UNC/host/share` is `//host/share`. */

@@ -15,6 +15,9 @@ export const CUT_PIECES = new RegExp(`[${SPACE}"'\`;|&<>()=,/]`);
 /** The same with `:`, for a name with a stream after it. */
 export const CUT_NAMES = new RegExp(`[${SPACE}"'\`;|&<>()=,/:]`);
 export const QUOTES = /["']/;
+/** Finds one of `names` as a whole piece between two of `cuts`, with the dots Windows drops from its end. */
+export const pieceIn = (cuts: RegExp, names: readonly string[]): RegExp =>
+  new RegExp(`(?<=^|${cuts.source})(?:${names.map((name) => name.replace(/[.\\-]/g, '\\$&')).join('|')})\\.*(?=$|${cuts.source})`);
 
 /** `str::trim_end_matches` for single characters. */
 export function trimEndOf(text: string, chars: string): string {
