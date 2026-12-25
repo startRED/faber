@@ -208,7 +208,7 @@ export async function claimData(data: string, quit?: AbortSignal, claim: (data: 
  * so it is in the middle of a move. Nothing opens beside it. */
 export class AnotherFaber extends Fail {
   constructor() {
-    super('error.store.write');
+    super('error.store.otherFaber');
   }
 }
 

@@ -8,9 +8,9 @@ import { addExtension, followMode, setExtension } from '../../../src/host/pane/d
 import { close, heard } from '../../../src/host/pane/lifecycle.ts';
 import type { Request, Step } from '../../../src/core/browser.ts';
 import { named, viewportName } from '../../../src/core/screens.ts';
-import { clearConversation, go, history, park, pick, place, setRound, setSize, showPage, step, stepTabs } from '../../../src/host/pane/person.ts';
+import { clearConversation, forgetCookies, go, history, park, pick, place, setRound, setSize, showPage, step, stepTabs } from '../../../src/host/pane/person.ts';
 import { IDLE } from '../../../src/host/pane/rules.ts';
-import { cookieProfiles, cookieSites, forgetCookies, heldSites, importCookies } from '../../../src/host/pane/signins.ts';
+import { cookieProfiles, cookieSites, heldSites, importCookies } from '../../../src/host/pane/signins.ts';
 import { temporaryFolder } from '../temp.ts';
 import { A, B, makeWorld, settled, type World } from './pane-world.ts';
 
@@ -349,11 +349,33 @@ test('sign-ins come over to one conversation only, and go when forgotten', async
   assert.equal(set().length, 1, "another conversation's page never gets them");
   await world.wait(showPage(pane, 'c', A));
   assert.equal(set().length, 2, "its own conversation's next pane does");
+});
+
+const profilesOf = (world: World, view: string) => world.log.filter((line) => line.startsWith(`open ${view} `)).map((line) => line.split(' ')[2]);
+test('forgetting sign-ins closes both views and opens the page again on a new profile, where it was', async () => {
+  const world = makeWorld();
+  const { pane } = world;
+  await world.wait(showPage(pane, 'c', A));
+  await take(world);
+  await world.open('c', 't2', B);
   await world.wait(forgetCookies(pane, 'c'));
-  assert.deepEqual([world.log.at(-1), pane.open, heldSites(pane, 'c')], ['clear main', true, []]);
-  world.page.failClear = true;
-  await world.wait(forgetCookies(pane, 'c'));
-  assert.equal(pane.open, false, 'never a page still signed in after the person said to forget');
+  const [before, after, ...more] = profilesOf(world, 'main');
+  assert.ok(before && after && before !== after && more.length === 0, 'what the old page still sends reaches no page of the new one');
+  assert.equal(world.log.filter((line) => line === 'close behind').length, 1);
+  assert.deepEqual([pane.open, pane.shown, pane.url, pane.behind?.open], [true, true, A, false]);
+  assert.equal(world.log.filter((line) => line.startsWith('place main')).at(-1), 'place main 0 0 400 300');
+});
+
+test('a page opened again after forgetting never comes over a column that closed meanwhile', async () => {
+  const world = makeWorld();
+  const { pane } = world;
+  await world.wait(showPage(pane, 'c', A));
+  await take(world);
+  const forgetting = forgetCookies(pane, 'c');
+  while (!world.log.includes('close main')) await Promise.resolve();
+  park(pane, 7, 1);
+  await world.wait(forgetting);
+  assert.deepEqual([pane.open, pane.shown], [true, false]);
 });
 
 test('clearing a conversation closes its page and empties its tabs', async () => {

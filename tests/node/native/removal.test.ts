@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { after, test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
@@ -11,7 +12,7 @@ import { antigravityDriver } from '../../../src/drivers/agy/open.ts';
 import { agyFolder } from '../../../src/drivers/agy/folders.ts';
 import type { Session } from '../../../src/drivers/contract.ts';
 import { connectStoreRoots } from '../../../src/store/permissions.ts';
-import { openMemoryDirectory, removeTree, spawn } from '../../../src/native/index.ts';
+import { openMemoryDirectory, openRemoval, removeTree, spawn } from '../../../src/native/index.ts';
 import { removeFolder, removeWithin } from '../../../src/store/removal.ts';
 import { folder, server } from '../drivers/agy_support.ts';
 import { identityOf, launcherOf, launchOf } from '../drivers/open_support.ts';
@@ -258,6 +259,24 @@ test('while a folder and the way to it are held, none of them can become a link'
   }
   renameSync(way[2]!, join(outer, 'aside'));
   assert.equal(await set(way[1]!), 'said 0', 'it can once nothing is held');
+});
+
+test('long removals keep no other work with files waiting', { skip: !windows, timeout: 60_000 }, async (t) => {
+  const outer = folder(t);
+  for (const how of ['removeTree', 'attempt'] as const) {
+    // More than the four threads all of Node's own work with files shares.
+    const trees = Array.from({ length: 6 }, (_, i) => join(outer, `${how}${i}`));
+    for (const tree of trees) for (let i = 0; i < 400; i++) file(tree, `${i}`);
+    const removals = how === 'attempt' ? await Promise.all(trees.map((tree) => openRemoval(tree))) : [];
+    let ended = 0;
+    const all = Promise.all(trees.map((tree, i) => (removals[i]?.attempt(30_000) ?? removeTree(tree)).then(() => { ended++; })));
+    await stat(outer);
+    // The seventh call on four threads begins when three have ended.
+    assert.ok(ended < 3, `${how}: a look at a folder waited for ${ended} removals`);
+    await all;
+    for (const removal of removals) removal.close();
+    assert.deepEqual(trees.filter((tree) => existsSync(tree)), []);
+  }
 });
 
 test('names that no path of Windows can say go too while something else is in use', { skip: !windows }, async (t) => {

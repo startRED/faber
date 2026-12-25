@@ -96,6 +96,7 @@ Var DeleteData
 !insertmacro MUI_LANGUAGE "French"
 !insertmacro MUI_LANGUAGE "German"
 !include /CHARSET=UTF8 "words.nsh"
+!include "remove-tree.nsh"
 
 ; ---------------------------------------------------------------- shared by the installer and the uninstaller
 
@@ -782,7 +783,8 @@ Section Uninstall
   !include "${UNFILES}"
   FindFirst $0 $1 "$INSTDIR\.faber-*"
   ${DoWhile} $1 != ""
-    RMDir /r "$INSTDIR\$1"
+    Push "$INSTDIR\$1"
+    Call un.RemoveTree
     FindNext $0 $1
   ${Loop}
   FindClose $0
@@ -798,7 +800,9 @@ Section Uninstall
   ${AndIf} $Update <> 1
     DeleteRegKey HKCU "${PLACEKEY}"
     DeleteRegKey /ifempty HKCU "Software\${MANUFACTURER}"
-    RMDir /r "$APPDATA\${BUNDLEID}"
-    RMDir /r "$LOCALAPPDATA\${BUNDLEID}"
+    Push "$APPDATA\${BUNDLEID}"
+    Call un.RemoveTree
+    Push "$LOCALAPPDATA\${BUNDLEID}"
+    Call un.RemoveTree
   ${EndIf}
 SectionEnd

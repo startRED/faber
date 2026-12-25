@@ -52,7 +52,8 @@ after going back to 2.0 comes along at the next update. A draft 2.0 did not touc
 here does not come back. When both sides changed the same draft, both texts stay in the box, and this Faber's attachments win.
 `node tests/node/desktop/drafts.proof.mjs` walks these steps with a real Electron. The new profile must not be `<data folder>\webview`: a 2.0 that comes back
 takes that name for an older Faber's and opens an empty profile. `%LOCALAPPDATA%\io.github.startred.faber\window` is the
-place the README and the uninstaller already cover.
+place the README and the uninstaller already cover. The uninstaller removes a link in
+there but not what it leads to (`remove-tree.nsh`): NSIS's `RMDir /r` goes through junctions.
 
 Drafts written in the new Faber do not go back to 2.0.
 
@@ -89,7 +90,7 @@ that is not: the data is safe, but the click may bring nothing forward. macOS an
 own and holds a conversation in it.
 
 Never run a Faber installer on a PC with a real Faber: both share the keys above. `--product <Name>` builds one with keys of
-its own for a sandbox folder. The real proof runs on a hosted Windows when a branch `check/ts-installer-<n>` is pushed
+its own for a sandbox folder. The real proof runs on a hosted Windows when a branch `check/installer-<n>` is pushed
 (`.github/workflows/installer-proof.yml`, `scripts/prove-install.mjs`), with the real app and stand-ins for two AI CLIs. It
 signs with a key made in the run and changes the public key inside its installed copy of the public 2.0.0 and inside the new
 packages, so it does not prove the owner's signature on a real release. The report and the machine's health are uploaded every
