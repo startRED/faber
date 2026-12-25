@@ -58,7 +58,7 @@ export class PathCheck {
 }
 export const allowed = (root: string, path: string, read: Var = environment): boolean => new PathCheck(read).allowed(root, path);
 
-// contract-request: these belong in `secret` (`store/permissions/places.ts`), so that the permission rules know them too.
+// Only the history leaves these out: in the shared `secret` they would also change what an AI may read.
 const KEY_FILES: ReadonlySet<string> = new Set(['.netrc', '_netrc', '.pgpass', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519']);
 /** Other names that sign-ins and keys go by. Only a new copy is refused: what older points hold can still go back. */
 const keyFile = (path: string): boolean => {
