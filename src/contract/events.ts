@@ -111,6 +111,8 @@ export type ShellCalls = {
   releaseInstall: { args: { hold: number }; answer: void };
   draftDirty: { args: { dirty: boolean }; answer: void };
   gameInFront: { args: null; answer: boolean };
+  /** The proxy the system uses for this address, written as `HTTPS_PROXY` would be; null for none. Asked before each request. */
+  proxyFor: { args: { url: string }; answer: string | null };
   relaunch: { args: null; answer: void };
 } & PaneCalls;
 
