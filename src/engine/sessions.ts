@@ -636,7 +636,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (same && !again && has) return reused(held);
     if (!('all' in before)) return begin(conversation, asked, mode, stands, rounds, true);
     if (held && (!again || vendor === 'codex')) {
-      retire(conversation, false);
+      // A saved thread of Codex works in one process at a time: only closing lets go of it on the old one.
+      retire(conversation, held.vendor === 'codex' && !leftAtWork(conversation, held));
       if (held.vendor === 'codex' && held.research !== wanted.research) leaveShared(held, record.area);
     }
     if (!cli) throw new Fail('error.notConnected');

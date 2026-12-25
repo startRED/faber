@@ -161,6 +161,16 @@ test('a Codex thread left open with a goal closes once the person changes a sett
   }
 });
 
+test('a Codex thread is let go of on its old process before another takes it up, unless something of it still works there', async () => {
+  for (const [vendor, working, end] of [['codex', false, 'close'], ['codex', true, 'retire'], ['claude', false, 'retire']] as const) {
+    const at = await withSession(false, { current: () => undefined }, vendor);
+    if (working) at.say({ type: 'writers', active: ['native-command:1'], unknown: false });
+    Object.assign(at.services.approvals, { mode: () => 'plan' });
+    await at.start();
+    assert.deepEqual(at.done, [end], vendor);
+  }
+});
+
 test('a Codex thread used again before the answer stays, whatever the answer is', async () => {
   const at = await idleCodex();
   at.turn(true);
