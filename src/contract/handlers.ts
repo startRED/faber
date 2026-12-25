@@ -5,6 +5,8 @@ import type { CommandArgs, CommandResult, CommandsOf, ModuleName } from './comma
 export interface Call {
   /** The command came from the command line or an agent, not from the screen. */
   readonly outside: boolean;
+  /** The command came from an AI, also from one that gives no token and so has no `by`. */
+  readonly agent?: boolean;
   /** Throws `error.channel.revoked` once the caller's access was taken away: call it before a change that comes late. */
   checkRevoked(): void;
 }

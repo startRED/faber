@@ -37,7 +37,7 @@ import { storageHold } from './storage_choice/hold.ts';
 import { codexParts } from './codex.ts';
 import { accessOf, accessParts, loadedFirst } from './access.ts';
 import { agentCommands } from './agent_commands.ts';
-import { type Dispatch, dispatcher } from './dispatch.ts';
+import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
 import { type InstallCalls, installCalls } from './install.ts';
 import { gitService } from './git.ts';
@@ -116,7 +116,8 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   // Before the engine: a conversation that goes on by itself already gives its AI a token.
   const secret = freshSecret();
   let privateChat = (_id: string): boolean => false;
-  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), feed: feed() });
+  let access: Access | undefined;
+  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), familyOf: (id) => access?.familyOf(id), feed: feed() });
   const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
   const tell = (event: AppEvent): void => {
     if (event.type === 'running') toShell('running', event);
@@ -171,7 +172,8 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   privateChat = (id) => engine.services.conversations.get(id)?.temporary === true;
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
-  const run = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));
+  const rules = (access = accessOf(engine.services, accessParts(engine.services, handlers)));
+  const run = loadedFirst(engine.services, dispatcher({ handlers, access: rules, asks, announce: tell, testHooks: test, crashed }));
   let serving: Promise<{ close(): void } | undefined> | undefined;
   const close = async (): Promise<void> => {
     // Before anything that takes time: the end of a Windows session gives a few seconds, and it is no crash.
