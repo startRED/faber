@@ -110,12 +110,15 @@ const escaped = (chars: Reader, line: Line, syntax: Syntax): { readonly before: 
 
 /** PowerShell's `@'` that ends its line opens text up to a line starting with `'@`. */
 const hereString = (chars: Reader, quote: string, found: Parts): void => {
-  const rest = chars.chars.slice(chars.at).join('');
-  const end = rest.indexOf(`\n${quote}@`);
-  const text = end < 0 ? rest : rest.slice(0, end + 3);
-  const inner = quote === '"' ? text.indexOf('$(') : -1;
+  const { chars: all, at } = chars;
+  // Only as far as its own end is read: a line can hold thousands of them.
+  let end = all.indexOf('\n', at);
+  while (end >= 0 && !(all[end + 1] === quote && all[end + 2] === '@')) end = all.indexOf('\n', end + 1);
+  chars.at = end < 0 ? all.length : end + 3;
+  if (quote !== '"') return;
+  const text = all.slice(at, chars.at).join('');
+  const inner = text.indexOf('$(');
   if (inner >= 0) found.nested.push(text.slice(inner + 2));
-  chars.at += Array.from(text).length;
 };
 
 /** The texts of the heredocs a line opened, which follow it. */
@@ -177,7 +180,11 @@ const split = (chars: Reader, syntax: Syntax, inside: number, found: Parts): voi
   const plain = (ch: string, last: string): void => {
     // A shell that ends `${a:-{}` sooner than this count reads a comment here.
     if (ch === '#' && line.word === '' && isSpace(last)) found.unread = true;
-    if ((ch === '<' || ch === '>') && !/^[<>]*$/.test(line.word)) endWord(line);
+    if ((ch === '<' || ch === '>') && !/^[<>]{0,15}$/.test(line.word)) {
+      // No shell takes so many in a row. Read again whole for each one, a long run would hold everything else up.
+      if (/^[<>]{16}/.test(line.word)) found.unread = true;
+      endWord(line);
+    }
     if (ch === '<' && chars.peek() === '<' && line.word === '') {
       const ahead = chars.chars.slice(chars.at + 1, chars.at + 257);
       const cut = ahead.indexOf('\n');

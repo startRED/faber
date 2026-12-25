@@ -121,6 +121,22 @@ type D = Awaited<ReturnType<typeof desk>>;
 const denied = (d: D, id: string, toolUseId: string, tool: string, input: unknown): void => d.says(id, { type: 'parked', toolUseId, tool, input });
 const itemOf = (d: D, id: string) => d.s.turns.running().items.find((item) => item.conversationId === id);
 
+test('a command made to be slow is read in one pass', () => {
+  const at = performance.now();
+  for (const piece of [" @'\n'@", ' @"\n"@', " @'\n", '<', '<<', ' <<a', ' <<a\na\n', ' "$(a)"', '"$(']) {
+    const command = `echo ${piece.repeat(Math.ceil(100_000 / piece.length))}`;
+    for (const tool of ['Bash', 'PowerShell']) reach(tool, { command });
+  }
+  // About a second here. Read again from each piece to the end, any one of the first three takes more than ten.
+  assert.ok(performance.now() - at < 8_000, `${Math.round(performance.now() - at)} ms`);
+  const publishes = (command: string): boolean => publication('PowerShell', { command });
+  assert.ok(publishes("$a = @'\ngit push\n'@ ; git push"), 'what follows the text is still read');
+  assert.ok(!publishes("$a = @'\ngit push '@ x\n'x\n'@ ; ls"), 'its end is at the start of a line');
+  assert.ok(publishes('$a = @"\nx $(git push)\n"@'));
+  assert.ok(reach('Bash', { command: `ls ${'<'.repeat(40)} a` }).reaches, 'more angles than any shell takes were not read');
+  assert.ok(!reach('Bash', { command: 'cat a_long_name_of_a_file > b' }).reaches);
+});
+
 test('a denied request is kept once, survives the end of the turn and needs the person; nothing answers the CLI', async () => {
   const d = await desk();
   const { id } = await d.working();
