@@ -5,7 +5,6 @@
 // still owns; what is about the turn goes on to `turns.heard`.
 import { isDeepStrictEqual } from 'node:util';
 import { contextMessages, resumable } from '../core/model.ts';
-import { resolved } from '../core/router.ts';
 import { settle as settleCost } from '../core/usage.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
@@ -14,10 +13,11 @@ import type { LiveSession, ModuleFactory, Sessions, StartMode } from '../contrac
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Pick, Vendor } from '../shared/model.ts';
-import { notPorted } from './not_ported.ts';
+import { notPorted, unlessMissing } from './not_ported.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { serverPart } from './sent.ts';
 import { asker } from './sessions/ask.ts';
+import { available } from './turns/pick.ts';
 
 /** How many idle processes stay warm, and how long one waits for the next message. */
 const MAX_WARM = 3;
@@ -75,7 +75,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   };
   /** Nothing of the conversation needs its process now. Closing it earlier would cut a background command. */
   const atRest = (id: string, held: Held): boolean =>
-    !s.turns.busy(id) && !held.writing && !s.checks.running(id) && s.helpers.running(id).length === 0 && s.waits.waitingCommand(id) === null;
+    !s.turns.busy(id) && !held.writing && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
   /** An idle process closes after a while, and at once when it was only waiting to be replaced. */
   const rest = (conversation: string): void => {
     const held = open.get(conversation);
@@ -175,9 +175,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   };
   const hear = (conversation: string, sid: number, event: EngineEvent): void => {
     if (event.type === 'writers') {
-      s.changes.writers(conversation, sid, event.active, event.unknown);
+      unlessMissing(() => s.changes.writers(conversation, sid, event.active, event.unknown), undefined);
       const live = open.get(conversation);
       if (live?.sid !== sid) return;
+      s.turns.heard(conversation, sid, event);
       const writing = event.unknown || event.active.length > 0;
       if (writing === live.writing) return;
       live.writing = writing;
@@ -190,7 +191,8 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const held = open.get(conversation);
     if (held?.sid !== sid) return;
     saveSession(conversation, held, event);
-    if (own(conversation, held, event)) return;
+    // The turn hears those too, as a sign of life. What is said of the account is no word from this answer.
+    if (own(conversation, held, event) && (event.type === 'quota' || event.type === 'signals')) return;
     // A session that cannot serve another turn is gone before the turn hears why, so what the turn starts next is a new one.
     if (event.type === 'error' && event.fatal) retire(conversation, true);
     s.turns.heard(conversation, sid, event.type === 'done' ? ownCost(conversation, held, event) : event);
@@ -226,7 +228,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (closing || !record) throw new Fail('error.conversationGone');
     const { projectId } = record;
     if (projectId !== undefined && s.projects.paused(projectId)) throw new Fail('reason.project.paused');
-    if (s.changes.blocked(conversation)) throw new Fail('error.rewind.busy');
+    if (unlessMissing(() => s.changes.blocked(conversation), false)) throw new Fail('error.rewind.busy');
     const toPublish = projectId !== undefined && s.projects.asksToPublish(projectId);
     const permissions = s.approvals.mode(conversation);
     // Its default mode does not promise a request for every command.
@@ -295,7 +297,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     return fresh;
   };
   const begin = async (conversation: string, asked: Pick, mode: StartMode): Promise<{ live: LiveSession; fresh: boolean }> => {
-    const pick = resolved(asked, null, []);
+    const pick = available(s, asked);
     const { vendor } = pick;
     const cli = s.launcher.cli(vendor);
     const level = allowed(conversation, vendor);
@@ -412,7 +414,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       const record = await s.conversations.open(id).catch(() => undefined);
       if (!record) return;
       try {
-        await port.start(id, s.routing.fallback(choice, record.area), 'prepare');
+        await port.start(id, s.routing.fallback(choice, record.area, record.projectId), 'prepare');
       } catch (e) {
         s.log(`a session could not be prepared: ${e instanceof Fail ? e.key : 'unknown'}`);
       }

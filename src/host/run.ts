@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { automatic } from '../core/automations.ts';
+import { tuningOf } from '../core/model.ts';
 import type { AllHandlers } from '../contract/handlers.ts';
 import type { EngineNews } from '../contract/news.ts';
 import type { ModuleFactory, PortName, Services, Shell } from '../contract/ports.ts';
@@ -22,6 +23,7 @@ import type { AppEvent } from '../shared/screen.ts';
 import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { askBook } from './asks.ts';
+import { codexParts } from './codex.ts';
 import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
 import { type InstallCalls, installCalls } from './install.ts';
@@ -119,6 +121,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       // Every open data folder and what was moved to another drive, not only this one.
       dataRoots: () => storeRoots().dataRoots(),
       dataDir,
+      codex: codexParts(() => tuningOf(store.settings.now()).apps ?? false),
       originalSkills: ORIGINAL_SKILLS,
     }),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
