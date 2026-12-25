@@ -136,7 +136,8 @@ interface RawMemoryDirectory extends RawClosable {
   discard(file: RawFile): Promise<void>;
   relocateDirectory(source: string, destination: RawMemoryDirectory, target: string, expectedIdentity: string): Promise<void>;
 }
-interface RawChange { name: string; value: string | null }
+/** Without a value the variable is removed. */
+interface RawChange { name: string; value?: string }
 
 interface Addon {
   spawn(options: { file: string; args: string[]; cwd?: string; env: RawChange[]; belowNormal: boolean; memoryCap?: number; desktop?: string }): Promise<RawChild>;
@@ -221,7 +222,7 @@ function socket(end: RawEnd, use: { readable: boolean; writable: boolean }): Soc
 
 /** In the order given: of two spellings of one name the last counts, and only the system knows which spellings are one name. */
 function changes(env: EnvChanges = {}): RawChange[] {
-  return Object.entries(env).map(([name, value]) => ({ name, value }));
+  return Object.entries(env).map(([name, value]) => (value === null ? { name } : { name, value }));
 }
 
 /** Runs `setUp`; if it fails, the program that already runs is ended first: nobody would know of it. */

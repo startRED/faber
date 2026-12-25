@@ -84,7 +84,7 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
 
 /** A live session that answers what its servers are. */
 export const liveCodex = (sid: number, folder: string, servers: readonly { name: string; status?: string }[]): LiveSession => ({
-  sid,
+  sid, given: [],
   vendor: 'codex',
   permissions: 'dontAsk',
   runs: 'dontAsk',
