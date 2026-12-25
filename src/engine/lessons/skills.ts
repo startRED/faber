@@ -107,10 +107,9 @@ export function lessonSkills(s: Services, files: ProjectSkillFiles): LessonSkill
       // This record's own text, of now or earlier, wherever it came back from: it goes, if it is still that text now.
       if (!wroteThis(topic, (await listed(place)).get(name)?.revision)) return;
       await files.remove(place.path, name);
-    } else if (!topic.skill || !(await freed(join(rootOf(place.path), name), now !== undefined))) {
-      return;
     }
-    if (topic.skill) await writeSkill(place, topic.skill);
+    // Only where nothing is: what someone put there meanwhile is theirs.
+    if (topic.skill && (await freed(join(rootOf(place.path), name), !ours && now !== undefined))) await writeSkill(place, topic.skill);
   };
 
   /** Nothing says which topics the record had, or what it wrote: every lessons' skill in use is one of them. */
