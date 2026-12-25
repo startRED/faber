@@ -168,3 +168,15 @@ test('a plan limit after a message joined the turn stops the new reply and leave
   assert.notEqual(second!.status, 'done');
   assert.equal(second!.text, 'Second');
 });
+
+test('a dropped connection is not retried while a message of the person waits unread: the message goes instead', async (t) => {
+  for (const waits of [false, true]) {
+    const w = await running(t);
+    const asked: unknown[] = [];
+    Object.assign(w.desk.s.routing, { overloaded: (...what: unknown[]) => (asked.push(what), true) });
+    w.says(step('slow'), { type: 'reason', key: 'reason.fail.connection' });
+    if (waits) await w.sayNow('Do this instead');
+    await w.done(false, 'connection lost');
+    assert.equal(asked.length, waits ? 0 : 1);
+  }
+});
