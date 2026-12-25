@@ -38,26 +38,31 @@ jobs:
             (cd "$RUNNER_TEMP/d$v" && node reducer.mjs . $v && git diff -- src | cat && node scripts/measure/feel.mjs --build)
             test -e "$RUNNER_TEMP/d$v/dist-installer/work/app/faber.exe"
           done
-      - shell: pwsh
+      - name: The public 2.0.0
+        shell: pwsh
         run: |
-          # The measure starts from the folder where 2.0.0 would be, and neither app meets a release to download.
-          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\feel" | Out-Null
+          $file = "$env:RUNNER_TEMP\Faber_2.0.0_x64-setup.exe"
+          Invoke-WebRequest -Uri 'https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_x64-setup.exe' -OutFile $file
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne '5E80E47BDEA8E55F14F8CD7F5C8DDEA22D6A195D8970F9F406F0639FA1DC8142') { throw 'not the public 2.0.0' }
+          Start-Process -Wait -FilePath $file -ArgumentList "/S /D=$env:RUNNER_TEMP\feel\two"
+          reg.exe add 'HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' /v faber.exe /d '--remote-debugging-port=9333 --remote-allow-origins=*' /f
           Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 github.com`r`n127.0.0.1 api.github.com"
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - shell: bash
         run: |
-          all=(d0 d10000 d5000); bad=0
+          cp -r "$PWD" "$RUNNER_TEMP/two" && (cd "$RUNNER_TEMP/two" && node reducer.mjs . 0)
+          all=(two d0 d10000 d5000); bad=0
           for i in 0 1 2 3; do
-            for n in 0 1 2; do
-              v=${all[$(((n * (i % 2 ? 2 : 1) + i + ${{ matrix.machine }}) % 3))]}
-              (cd "$RUNNER_TEMP/$v" && node scripts/measure/feel.mjs --only after --runs 1 --stages clicks,type,stream --out "$RUNNER_TEMP/ab/$v-$i") > "$RUNNER_TEMP/$v-$i.log" 2>&1 || { echo "$v-$i failed"; tail -12 "$RUNNER_TEMP/$v-$i.log"; bad=1; }
+            for n in 0 1 2 3; do
+              v=${all[$(((n * (i % 2 ? 3 : 1) + i + ${{ matrix.machine }}) % 4))]}; which=after; [ $v = two ] && which=before
+              (cd "$RUNNER_TEMP/$v" && node scripts/measure/feel.mjs --only $which --runs 1 --stages clicks,type,stream --out "$RUNNER_TEMP/ab/$v-$i") > "$RUNNER_TEMP/$v-$i.log" 2>&1 || { echo "$v-$i failed"; tail -12 "$RUNNER_TEMP/$v-$i.log"; bad=1; }
               date -u +"%H:%M $v-$i"
             done
           done
           [ $bad = 0 ]
       - if: always()
         shell: bash
-        run: node table.mjs "$RUNNER_TEMP/ab" d0 d10000 d5000 | tee -a "$GITHUB_STEP_SUMMARY"
+        run: node table.mjs "$RUNNER_TEMP/ab" two d0 d10000 d5000 | tee -a "$GITHUB_STEP_SUMMARY"
       - if: always()
         shell: pwsh
         run: Set-Content "$env:SystemRoot\System32\drivers\etc\hosts" '127.0.0.1 localhost'
