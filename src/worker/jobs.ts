@@ -2,7 +2,8 @@
 // and answers less than it reads: a value that crosses back is copied, which costs about as much as parsing it did.
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { savedUsage } from '../store/store/usage_history.ts';
+import { STORE_JOBS } from '../store/jobs.ts';
+import { savedUsage } from '../store/usage_history.ts';
 
 export const JOBS = {
   /** SHA-256 of a file, in hexadecimal. */
@@ -12,6 +13,8 @@ export const JOBS = {
   stringify: (value: unknown): string => JSON.stringify(value) ?? 'null',
   /** The usage counters of one saved conversation. */
   savedUsage,
+  /** The words, matches and prompts of one saved conversation. */
+  ...STORE_JOBS,
 };
 export type Jobs = typeof JOBS;
 export type JobName = keyof Jobs;

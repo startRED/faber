@@ -5,7 +5,7 @@ import { after, test } from 'node:test';
 import { Meter } from '../../../src/core/usage_history.ts';
 import { workers } from '../../../src/lib/workers.ts';
 import { openArchive } from '../../../src/store/archive.ts';
-import { collect, savedUsage, usageInput } from '../../../src/store/store/usage_history.ts';
+import { collect, savedUsage, usageInput } from '../../../src/store/usage_history.ts';
 import { temporaryFolder } from '../temp.ts';
 import { exported, long, partFiles, said } from './support.ts';
 

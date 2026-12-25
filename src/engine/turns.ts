@@ -9,7 +9,7 @@ import { of as lookOf } from '../core/look.ts';
 import { contextMessages, holdQueue, newMessage, runsInBackground } from '../core/model.ts';
 import { of as offerOf } from '../core/nudge.ts';
 import { candidates } from '../core/route.ts';
-import { sameModel } from '../core/router.ts';
+import { resolved, sameModel } from '../core/router.ts';
 import { apiPriceForPrompt } from '../core/usage.ts';
 import { isBlank } from '../lib/text.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
@@ -138,9 +138,11 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     s.news.say('work', { conversation });
     show(turn, true);
   };
-  const named = (m: Message, pick: ModelPick, model: string): void => {
+  /** The model that answers, and the one it was started with when that is another. */
+  const named = (m: Message, pick: ModelPick | undefined, model: string): void => {
     m.model = model;
-    if (pick.model !== null && !sameModel(pick.model, model)) m.askedModel = pick.model;
+    const asked = pick === undefined ? null : resolved(pick, null, []).model;
+    if (asked !== null && !sameModel(asked, model)) m.askedModel = asked;
     delete m.openingSession;
   };
 
@@ -550,7 +552,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     if (!turn) return;
     switch (event.type) {
       case 'started':
-        change(turn, (m) => named(m, { model: turn.work?.pick.model ?? null } as ModelPick, event.model));
+        change(turn, (m) => named(m, turn.work?.pick, event.model));
         return show(turn, true);
       case 'text':
       case 'thinking':
@@ -566,7 +568,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
         turn.openTools.delete(event.id);
         return handOver(turn);
       case 'cursor': {
-        const { type: _, ...cursor } = event;
+        const cursor = { entry: event.entry ?? null, turn: event.turn ?? null };
         const session = s.conversations.get(conversation)?.sessions[live?.vendor ?? 'claude'];
         if (session !== undefined) change(turn, (m) => void (m.nativePoint = { session, cursor: { entry: cursor.entry ?? null, turn: cursor.turn ?? null } }));
         return;
@@ -603,15 +605,17 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     const c = s.conversations.get(id);
     const before = { queued: c?.queued ?? [], after: c?.sendAfterStop };
     inQueue(id, make);
+    const tried = s.conversations.get(id)?.queued ?? [];
     s.conversations.edit(id, 'turns', also);
     try {
       await s.conversations.saved(id);
     } catch (e) {
-      const added = new Set(before.queued.map((q) => q.id));
+      const earlier = new Set(before.queued.map((q) => q.id));
+      const added = new Set(tried.filter((q) => !earlier.has(q.id)).map((q) => q.id));
       s.conversations.edit(id, 'turns', (r) => {
-        // What others did meanwhile stays: only the new one goes, and the order comes back.
+        // Only what this call added goes. What others did meanwhile stays, and the order comes back.
         const now = new Map((r.queued ?? []).map((q) => [q.id, q]));
-        r.queued = before.queued.filter((q) => now.has(q.id)).concat([...now.values()].filter((q) => !added.has(q.id) && !q.id.startsWith('unsaved')));
+        r.queued = before.queued.filter((q) => now.has(q.id)).concat([...now.values()].filter((q) => !earlier.has(q.id) && !added.has(q.id)));
         if (before.after === undefined) delete r.sendAfterStop;
         else r.sendAfterStop = before.after;
       });
