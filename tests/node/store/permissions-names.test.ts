@@ -198,6 +198,41 @@ test('an edit of the copy stays in the copy', windows, (t) => {
   rmSync(path.join(copy, '.git'));
 });
 
+/** Other names Windows has for the same disk, which nobody can compare: of a volume, of a device and of the system itself. */
+const deviceNames = (at: string): string[] => {
+  const below = at.slice(3);
+  const volume = '\\\\?\\Volume{db4c4d36-0000-0000-0000-100000000000}\\';
+  const names = [volume, volume.replace('?', '.'), '\\\\?\\GLOBALROOT\\Device\\HarddiskVolume3\\', '\\\\?\\Global\\C:\\'].map((name) => name + below);
+  return [...names, ...names.map((name) => name.replaceAll('\\', '/')), ...names.map((name) => ` ${name}`), `\\??\\${at}`];
+};
+test('a device name of a disk is no new file of the copy', windows, (t) => {
+  const dir = folder(t);
+  const copy = make(dir, 'copies/one');
+  for (const at of [path.join(dir, 'copies', 'two', 'x.txt'), path.join(copy, 'x.txt')]) {
+    for (const file of deviceNames(at)) {
+      for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']) assert.ok(!editsOwnCopy(copy, copy, tool, { file_path: file, notebook_path: file }), `${tool} ${file}`);
+    }
+  }
+});
+
+test("a grant or a change keyed by its path is refused in Faber's data, by a device name too", windows, (t) => {
+  const root = folder(t);
+  const [data, work] = [make(root, 'data'), make(root, 'work')];
+  stores(t, { profiles: [data] });
+  const change = 'item/fileChange/requestApproval';
+  const asks = (at: string): [string, unknown][] => [
+    ['Write', { file_path: at }],
+    [change, { grantRoot: at }],
+    [change, { [at]: { type: 'add', content: 'x' } }],
+    ['item/permissions/requestApproval', { permissions: { fileSystem: { write: [at] } } }],
+  ];
+  const file = path.join(data, 'settings.json');
+  for (const at of [file, ...deviceNames(file)]) {
+    for (const [tool, input] of asks(at)) assert.ok(deniesDataWrite('ask', tool, input, work), `${tool} ${JSON.stringify(input)}`);
+  }
+  for (const [tool, input] of asks(path.join(work, 'src/a.txt'))) assert.ok(!deniesDataWrite('ask', tool, input, work), JSON.stringify(input));
+});
+
 test('a word that names a place outside the folder is told apart', () => {
   const roots = process.platform === 'win32' ? ['C:\\Work\\app', '\\\\?\\C:\\Work\\app'] : [];
   const outside = [
