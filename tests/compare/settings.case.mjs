@@ -58,6 +58,14 @@ export default [
     ],
   },
   {
+    name: 'ended-badly',
+    seed: { files: { 'data/running.marker': '{"at":1767322800000,"version":"2.0.0","commit":"8cfa0a8f2765"}' } },
+    steps: [
+      { cmd: 'state' }, { cmd: 'problem_report', args: { language: 'en', crash: true } }, { cmd: 'dismiss_unclean_exit' }, { cmd: 'state' },
+      { restart: true, engine: 'other' }, { cmd: 'state' },
+    ],
+  },
+  {
     name: 'preferences-kept',
     steps: [
       { cmd: 'global_memory_list' },
