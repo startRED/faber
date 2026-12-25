@@ -4,6 +4,7 @@ import { chmod, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { CLAUDE_SESSION_VARS } from '../core/signals.ts';
+import { withoutLast } from '../lib/text.ts';
 import { spawn, spawnDetached, type NativeChild } from '../native/index.ts';
 import type { DetachedOptions, EnvChanges } from '../native/types.ts';
 
@@ -25,14 +26,13 @@ export const ownSessionEnv = (names: readonly string[]): EnvChanges =>
 export const shellWord = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
 /**
- * What `cmd` is given to open the CLI in a console of its own. The launcher quotes only a word with a space, and `start` takes
- * its first quoted word for the window's title: the space keeps it one. A word without a space that `cmd` would split is
- * refused, never quoted by hand. contract-request: verbatim command lines in the addon would take such a path too.
+ * What `cmd` is given to open the CLI in a console of its own; `start` takes its first quoted word for the window's title. Every
+ * word is in quotes: without them `cmd` splits a path with parentheses. None holds a quote or a character that acts inside them
+ * (`isSafe`), and a `\` at the end is doubled, or the program would read the quote after it as part of the word.
  */
-export const windowsArgs = (cmd: TerminalCommand): string[] => {
-  const words = [cmd.command, ...cmd.args];
-  if (words.some((word) => !/[ \t]/.test(word) && /[,;=()]/.test(word))) throw new Error('cmd would split this word');
-  return ['/c', 'start', 'Faber ', ...words];
+export const windowsLine = (cmd: TerminalCommand): string => {
+  if (!isSafe(cmd)) throw new Error('refusing to open a terminal with shell characters');
+  return `/c start "Faber" ${[cmd.command, ...cmd.args].map((word) => `"${word}${word.slice(withoutLast(word, '\\').length)}"`).join(' ')}`;
 };
 
 const hidden = new Set<NativeChild>();
@@ -55,7 +55,7 @@ const onPath = async (name: string): Promise<string> => {
 async function windowOf(cmd: TerminalCommand, env: EnvChanges): Promise<DetachedOptions> {
   if (process.platform === 'win32') {
     // By its full path: the project's folder is the current one, and a `cmd.exe` in it must never run.
-    return { file: join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'cmd.exe'), args: windowsArgs(cmd), cwd: cmd.cwd, env };
+    return { file: join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'cmd.exe'), verbatim: windowsLine(cmd), cwd: cmd.cwd, env };
   }
   if (process.platform === 'darwin') {
     const script = join(tmpdir(), `faber-${process.pid}.command`);

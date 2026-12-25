@@ -3,7 +3,7 @@
 import { realpath } from 'node:fs/promises';
 import { type ConversationIdentity, type EventSink, guarded, type NativePoint, type Session } from '../contract.ts';
 import { lateSession } from '../late_session.ts';
-import type { DriverProcess } from '../process.ts';
+import { type DriverProcess, notStarted } from '../process.ts';
 import { run, systemTimers, type Timers } from '../runner.ts';
 import type { GuardedCopy, PermissionChecks, SandboxCli } from './approvals.ts';
 import { claudeArgs, claudeForkArgs, leanEnv, type PointCheck, startAsked } from './args.ts';
@@ -67,13 +67,21 @@ const partsOf = (opts: ClaudeOptions, args: readonly string[], process: DriverPr
 
 const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[], copy?: GuardedCopy): Session => {
   const { launch, world, timers = systemTimers } = opts;
-  const late = lateSession(opts.identity);
   const fail = (message: string, confirmed: boolean): void => {
     onEvent({ type: 'error', message, fatal: true });
     onEvent({ type: 'writerExit', confirmed });
   };
+  const late = lateSession(opts.identity, () => {
+    onEvent({ type: 'unsent' });
+    onEvent({ type: 'error', message: 'error.cli.interruptTimeout', fatal: true });
+  });
   const begin = async (): Promise<void> => {
     const config = await privateConfig(args, launch.tools.own);
+    if (late.closed()) {
+      await config.remove();
+      late.giveUp();
+      return onEvent({ type: 'writerExit', confirmed: true });
+    }
     let process: DriverProcess;
     try {
       process = await opts.spawn(opts.bin, config.args, opts.cwd, leanEnv(launch, (name) => world.env(name) !== undefined));
@@ -81,7 +89,7 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[],
       await config.remove();
       late.giveUp();
       onEvent({ type: 'unsent' });
-      return fail(`Claude Code could not start: ${error instanceof Error ? error.message : String(error)}`, true);
+      return fail(notStarted('Claude Code', error), true);
     }
     const emit: EventSink = (event) => {
       if (event.type === 'writerExit') void config.remove();

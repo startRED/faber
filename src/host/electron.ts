@@ -4,6 +4,7 @@ import type { EngineCalls, EngineScreen, EngineStart, EngineWatch, ScreenMessage
 import type { Services, Shell } from '../contract/ports.ts';
 import { createLink } from '../desktop/link.ts';
 import { mediaOf } from '../engine/media.ts';
+import { askSystem } from '../lib/public_request.ts';
 import { NativeError } from '../native/index.ts';
 import { askedLanguages } from '../projects/guide.ts';
 import { network } from '../projects/visual.ts';
@@ -16,6 +17,14 @@ import { type Port, screens } from './screens.ts';
 export const parentPort = (process as unknown as { parentPort?: Port }).parentPort;
 
 const failureOf = (e: unknown): unknown => (e instanceof Fail ? failureOnWire(e) : 'error.host.badReply');
+
+/** What the desktop refused, as the engine's own refusals are: over the link a key comes as a plain error's message. */
+export const shellOver = (call: (name: never, args: never) => Promise<unknown>): Shell =>
+  ((name: never, args: never) =>
+    call(name, args).catch((e: unknown) => {
+      const { key, detail, data } = (typeof e === 'object' && e !== null && 'key' in e ? e : { key: e instanceof Error ? e.message : undefined }) as { key: unknown; detail?: string; data?: unknown };
+      throw typeof key === 'string' && /^(error|reason)\.[\w.]+$/.test(key) ? new Fail(key, detail, data) : e;
+    })) as never;
 
 type Answers<N extends keyof EngineCalls> = { readonly [K in N]: (args: EngineCalls[K]['args']) => Promise<EngineCalls[K]['answer']> };
 /** What a reply shows besides its words: the pieces of its pictures, sound and video, and whether a drawn page may use the network. */
@@ -63,10 +72,11 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
     },
   };
   const link = createLink<ShellCalls>((frame) => parent.postMessage(frame), calls);
-  const shell: Shell = (name, args) => link.call(name, args) as never;
+  const shell = shellOver(link.call);
 
   const begin = (start: EngineStart): void => {
     askedLanguages(start.languages ?? []);
+    askSystem((url) => shell('proxyFor', { url }));
     host = startHost({ dataDir: start.dataDir, test: start.test, version: start.version, commit: start.commit, installedDataDir: start.installedDataDir, windowsPid: start.windowsPid }, parts, {
       shell,
       quit: quit.signal,

@@ -10,7 +10,7 @@ import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
 import type { Fail } from '../../../src/shared/failure.ts';
 import { resolveCli } from '../../../src/store/cli.ts';
 import {
-  AGY_SETUP_LIMIT, type DownloadError, type InstallPorts, type InstallProgress, type InstallRequest, METADATA_LIMIT, type Reach, type UserPath, type Writer,
+  AGY_SETUP_LIMIT, type DownloadError, type InstallPorts, type InstallProgress, type InstallRequest, METADATA_LIMIT, type PathValue, type Reach, type UserPath, type Writer,
   allowedUrl, continueDownload, defaultDownload, defaultFetch, digestOf, downloadWith, extractTarGz, extractZip, fetchHead, installWindows, isWriteFailure,
   loopbackOrigin, pathWith, registerPath, sanitizeArchivePath, userAgent, validVersion, validateUrl, writeFailure,
 } from '../../../src/store/install.ts';
@@ -301,6 +301,20 @@ test('the release\'s own program is chosen among the helpers beside it, with the
   assert.deepEqual([r.requests, tree(r.destination)], [[RELEASE, ARCHIVE], ['codex.exe', 'resources/config.json']]);
 });
 
+test('a Codex that cannot be replaced whole stays as it was', async (t) => {
+  const r = rig(t, 'codex');
+  const old = { 'codex.exe': 'old', 'helper.exe': 'old helper' };
+  for (const [name, text] of Object.entries(old)) writeFileSync(path.join(r.destination, name), text);
+  mkdirSync(path.join(r.destination, 'z.dll'));
+  r.publish(zipOf([['codex.exe', 'new'], ['helper.exe', 'new helper'], ['more/a.txt', 'a'], ['z.dll', 'its place is a folder']]));
+  assert.equal((await r.failing()).key, 'error.setup.install');
+  assert.deepEqual(tree(r.destination), Object.keys(old));
+  for (const [name, text] of Object.entries(old)) assert.equal(readFileSync(path.join(r.destination, name), 'utf8'), text);
+  rmSync(path.join(r.destination, 'z.dll'), { recursive: true });
+  await r.run();
+  assert.deepEqual([tree(r.destination), readFileSync(path.join(r.destination, 'codex.exe'), 'utf8')], [['codex.exe', 'helper.exe', 'more/a.txt', 'z.dll'], 'new']);
+});
+
 test('a program in the release\'s bin folder is found, named and put on the PATH there', windows, async (t) => {
   for (const name of ['bin/codex.exe', 'bin/codex-x86_64-pc-windows-msvc.exe']) {
     const r = rig(t, 'codex');
@@ -388,6 +402,24 @@ test('an agy.exe already in place is left alone', async (t) => {
   assert.deepEqual([readFileSync(path.join(r.destination, 'agy.exe'), 'utf8'), r.requests, r.calls], ['running', [], []]);
 });
 
+test('a copy cut half way never has the program\'s name, and the next install takes it away', async (t) => {
+  const r = rig(t, 'gemini');
+  const program = path.join(r.destination, 'agy.exe');
+  const cut = `${program}.0123456789ab.faber-new`;
+  const mine = [`${program}.notes.txt`, `${program}.0123456789ab.faber-newer`];
+  for (const file of [cut, ...mine]) writeFileSync(file, 'half');
+  const long = Buffer.alloc(96 * 1024 * 1024, 7);
+  long[long.length - 1] = 8;
+  r.responses[AGY_BINARY] = long;
+  r.responses[AGY_MANIFEST] = json({ version: '1.5.14', url: AGY_BINARY, sha512: createHash('sha512').update(long).digest('hex') });
+  let over = false;
+  const installing = r.run({ run: async () => ({ code: 0, stdout: '', stderr: '' }) }).finally(() => (over = true));
+  while (!existsSync(program) && !over) await new Promise((wake) => setImmediate(wake));
+  assert.ok(readFileSync(program).equals(long), 'the first sight of it is the whole program');
+  await installing;
+  assert.deepEqual(tree(r.destination), [program, ...mine].map((file) => path.basename(file)).sort());
+});
+
 test('an Antigravity setup that fails or never ends does not fail the install', async (t) => {
   const r = rig(t, 'gemini');
   await r.run({ run: () => Promise.reject(new Error('refused')) });
@@ -448,16 +480,52 @@ test('a version that could leave the staging folder is refused', () => {
 
 test('the PATH gains the folder once and keeps every other entry and its kind', async () => {
   const current = '%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Tools;';
-  assert.equal(pathWith(current, 'C:\\Users\\a\\.local\\bin'), '%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Tools;C:\\Users\\a\\.local\\bin');
-  assert.equal(pathWith(current, 'c:\\tools\\'), null);
-  assert.equal(pathWith('', 'C:\\x'), 'C:\\x');
+  const add = (text: string, dir: string, kind: 'plain' | 'expand' = 'expand') => pathWith({ text, kind }, dir, (name) => (name === 'USERPROFILE' ? 'C:\\Users\\a' : undefined));
+  assert.equal(add(current, 'C:\\Users\\a\\.local\\bin'), '%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;C:\\Tools;C:\\Users\\a\\.local\\bin');
+  assert.equal(add(current, 'c:\\tools\\'), null);
+  assert.equal(add('', 'C:\\x'), 'C:\\x');
+  const named = '%NONE%\\x;%USERPROFILE%\\.local\\bin\\';
+  assert.equal(add(named, 'C:\\Users\\a\\.local\\bin'), null, 'the same folder through a variable');
+  assert.equal(add(named, 'C:\\Users\\a\\.local\\bin', 'plain'), `${named};C:\\Users\\a\\.local\\bin`, 'Windows reads no variable in this kind');
   const wrote: unknown[] = [];
-  const holding = (read: UserPath['read']): UserPath => ({ read, write: async (value) => void wrote.push(value) });
+  let locked = 0;
+  const holding = (read: UserPath['read']): UserPath => {
+    let now: PathValue | undefined;
+    return { read: async () => now ?? read(), write: async (value) => void wrote.push((now = value)), lock: async () => (locked++, { close: () => void locked-- }) };
+  };
   await registerPath('C:\\x', holding(async () => ({ text: 'C:\\y', kind: 'plain' })));
   await registerPath('C:\\x', holding(async () => null));
   await registerPath('C:\\Y\\', holding(async () => ({ text: 'C:\\y', kind: 'plain' })));
   await assert.rejects(registerPath('C:\\x', holding(() => Promise.reject(new Error('unreadable')))));
   assert.deepEqual(wrote, [{ text: 'C:\\y;C:\\x', kind: 'plain' }, { text: 'C:\\x', kind: 'expand' }], 'what cannot be read is never written over');
+  for (const bad of ['C:\\a;b', 'bin', '.', 'C:\\\ud800']) await assert.rejects(registerPath(bad, holding(async () => null)), /folder name/, bad);
+  assert.deepEqual([wrote.length, locked], [2, 0], 'and nobody is left waiting');
+});
+
+test('what another program writes to the PATH meanwhile stays, and a folder it wrote over is added again', async () => {
+  /** A PATH that others change just before the reads and just after the writes given. */
+  const shared = (others: Record<string, (now: string) => string>) => {
+    const state = { now: 'C:\\a', reads: 0, writes: 0 };
+    const other = (when: string): void => void (state.now = others[when]?.(state.now) ?? state.now);
+    const path: UserPath = {
+      read: async () => (other(`read ${++state.reads}`), { text: state.now, kind: 'plain' }),
+      write: async ({ text }) => {
+        state.now = text;
+        other(`write ${++state.writes}`);
+      },
+      lock: async () => ({ close: () => {} }),
+    };
+    return { state, path };
+  };
+  const between = shared({ 'read 2': (now) => `${now};C:\\other` });
+  await registerPath('C:\\x', between.path);
+  assert.deepEqual([between.state.now, between.state.writes], ['C:\\a;C:\\other;C:\\x', 1]);
+  const over = shared({ 'write 1': () => 'C:\\a;C:\\other' });
+  await registerPath('C:\\x', over.path);
+  assert.deepEqual([over.state.now, over.state.writes], ['C:\\a;C:\\other;C:\\x', 2]);
+  let turn = 0;
+  const never: UserPath = { read: async () => ({ text: `C:\\${++turn}`, kind: 'plain' }), write: () => assert.fail('it changed since it was read'), lock: async () => ({ close: () => {} }) };
+  await assert.rejects(registerPath('C:\\x', never), /keeps changing/);
 });
 
 // ---- Archives ----

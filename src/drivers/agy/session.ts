@@ -1,7 +1,7 @@
 // Starts Antigravity for one conversation and connects its process to the driver: its own profile and temp folder, the list
 // of skills to skip, the relay of Faber's tools, and for a read-only session an empty folder to work in.
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EnvChanges } from '../../native/types.ts';
 import { Fail } from '../../shared/failure.ts';
@@ -15,6 +15,7 @@ import { type Bridge, bindBridge } from './bridge.ts';
 import { Calls } from './calls.ts';
 import { AgyDriver, type AgyParts, type Builtin } from './driver.ts';
 import { type AgyWords, firstTurnText } from './first_turn.ts';
+import { agyFolder, ownFolder } from './folders.ts';
 import { sessionNew, sessionResume } from './messages.ts';
 import { inside, keptOut, openFolder, readOnlyAllows, realPath } from './paths.ts';
 import { skip } from './skips.ts';
@@ -35,6 +36,8 @@ export interface AgyOptions {
   readonly model?: string;
   readonly effort: string;
   readonly resume?: string;
+  /** A temporary chat: the CLI keeps it in a profile of its own, removed when the process ends. */
+  readonly temporary?: boolean;
   readonly permissions: Permissions;
   /** How Faber's own program is started as a tool server (its last arguments are `stdio.ts`'s), and the tools it offers. */
   readonly builtin?: { readonly command: string; readonly args?: readonly string[]; readonly env?: Readonly<Record<string, string>>; readonly tools: Tools };
@@ -58,6 +61,8 @@ export interface AgyOptions {
   /** The person's home folder, whose sign-in folders a read-only session never reads. */
   readonly home?: string;
   readonly spawn: Spawner;
+  /** What must be done before the first start: the folders of the run before are gone. */
+  readonly before?: Promise<void>;
   readonly identity?: ConversationIdentity;
   readonly timers?: Timers;
 }
@@ -101,8 +106,12 @@ class Undo {
   add(step: () => unknown): void {
     this.#steps.push(step);
   }
-  async run(): Promise<void> {
-    for (const step of this.#steps.splice(0).reverse()) await step();
+  #ran: Promise<void> | undefined;
+  /** Once: whoever asks again waits for the same end. */
+  run(): Promise<void> {
+    return (this.#ran ??= (async () => {
+      for (const step of this.#steps.splice(0).reverse()) await step();
+    })());
   }
 }
 
@@ -163,24 +172,40 @@ interface Started {
   readonly process: DriverProcess;
   readonly parts: Omit<AgyParts, 'emit' | 'clock' | 'owned'>;
 }
+/**
+ * What tool servers were given, the longest first (one may hold another), also as JSON writes it. A key may be in the
+ * arguments too. A value of one to three characters (`1`, `on`) is no key, and would blot out half of the log.
+ */
+const givenTo = (servers: readonly ServerLaunch[]): string[] => {
+  const values = servers.flatMap(({ args, env }) => [...args, ...Object.values(env)]).filter((value) => value.trim().length > 3);
+  return [...new Set(values.flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]))].sort((a, b) => b.length - a.length);
+};
 const begin = async (opts: AgyOptions, servers: readonly ServerLaunch[], undo: Undo, timers: Timers): Promise<Started> => {
   const refused = await refusal(opts);
   if (refused !== undefined) throw new Fail(refused);
-  const folder = await openFolder(opts.data, 'antigravity');
-  const profile = await openFolder(folder, 'profile');
+  await opts.before;
+  const folder = await agyFolder(opts.data);
+  // The CLI has no way to not keep a conversation, and an empty profile stays signed in (docs/dev/antigravity-cli.md). A
+  // temporary chat is never resumed, so its profile is needed only as long as its process.
+  let profile: string;
+  if (opts.temporary) {
+    const own = await ownFolder(folder, 'temporary');
+    undo.add(own.remove);
+    profile = own.path;
+  } else profile = await openFolder(folder, 'profile');
   const skips = await skip(profile, opts.permissions === 'plan' ? [] : opts.skillsOff);
   undo.add(() => skips.release());
   // One temp folder per process, new each time and removed with it: the CLI reads and writes its temp folder unasked, so
   // nothing one conversation left there may wait for the next.
-  const tmp = join(await openFolder(folder, 'tmp'), `${process.pid}-${randomUUID()}`);
-  await mkdir(tmp);
-  // shortcut: a temp folder whose process never confirmed its end, or outlived Faber, stays; sweep them once seen.
-  undo.add(() => rm(tmp, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}));
+  const own = await ownFolder(folder, 'tmp');
+  undo.add(own.remove);
+  const tmp = own.path;
   const { work, readOnly } = await placeOf(opts, tmp);
   const relay = await relayOf(opts, timers);
   if (relay) undo.add(() => relay.bridge.close());
   // A tool server runs outside any guard, so only Full access gets one (R195), as with the other drivers.
-  const given = [...(opts.permissions === 'dontAsk' ? servers : []), ...(relay ? [relay.launch] : [])];
+  const theirs = opts.permissions === 'dontAsk' ? servers : [];
+  const given = [...theirs, ...(relay ? [relay.launch] : [])];
   const { model, effort, resume, persona, leads, words } = opts;
   const first = {
     leads,
@@ -201,6 +226,7 @@ const begin = async (opts: AgyOptions, servers: readonly ServerLaunch[], undo: U
       ...(resume !== undefined && { resume }),
       ...(relay && { builtin: relay.builtin }),
       secrets: [relay?.bridge.secret, opts.identity?.token].filter((secret) => secret !== undefined),
+      unlogged: givenTo(theirs),
       ...(readOnly && { readOnly }),
     },
   };
@@ -209,11 +235,15 @@ const begin = async (opts: AgyOptions, servers: readonly ServerLaunch[], undo: U
 /**
  * Answers at once; the CLI starts behind it, and whatever fails comes through `onEvent`. Only the modes Ask, Full access and
  * Plan run here. Plan is the read-only session of a helper or a reviewer: agy has no mode that stops a write inside its
- * working folder, so it works in an empty folder of its own and Faber answers every access to the project itself.
+ * working folder, so it works in an empty folder of its own and Faber answers every access to the project itself. `onClean`
+ * is told once the process and all that was only for it are gone.
  */
-export const startAntigravity = (opts: AgyOptions, servers: readonly ServerLaunch[], onEvent: EventSink): Session => {
+export const startAntigravity = (opts: AgyOptions, servers: readonly ServerLaunch[], onEvent: EventSink, onClean: () => void = () => {}): Session => {
   const { timers = systemTimers } = opts;
-  const late = lateSession(opts.identity);
+  const late = lateSession(opts.identity, () => {
+    onEvent({ type: 'unsent' });
+    onEvent({ type: 'error', message: 'error.cli.interruptTimeout', fatal: true });
+  });
   const undo = new Undo();
   const fail = (message: string, confirmed: boolean): void => {
     onEvent({ type: 'error', message, fatal: true });
@@ -226,6 +256,7 @@ export const startAntigravity = (opts: AgyOptions, servers: readonly ServerLaunc
     } catch (error) {
       if (!(error instanceof Fail)) console.error('faber: Antigravity could not start:', error);
       await undo.run();
+      onClean();
       late.giveUp();
       onEvent({ type: 'unsent' });
       return fail(error instanceof Fail ? error.key : STOPPED, true);
@@ -234,7 +265,7 @@ export const startAntigravity = (opts: AgyOptions, servers: readonly ServerLaunc
     const sink = parts.secrets.reduce(redactSink, onEvent);
     const emit: EventSink = (event) => {
       // What the process could still read stays until it is known to be gone.
-      if (event.type === 'writerExit' && event.confirmed) void undo.run();
+      if (event.type === 'writerExit' && event.confirmed) void undo.run().then(onClean);
       sink(event);
     };
     const driver = new AgyDriver({ ...parts, emit, clock: timers, owned: child.tree !== undefined });

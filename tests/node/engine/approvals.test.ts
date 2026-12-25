@@ -4,8 +4,9 @@
 // Left out: the ones on the running list's revision and on commit receipts, conclusions and steering in that file (they are of
 // lane turn), `the_engine_is_not_blocked…` (there is no lock), `r160_explicit_send_…` and `r160_stop_holds…` (the queue's own).
 import assert from 'node:assert/strict';
+import { realDisk } from '../../../src/lib/files.ts';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import type { Delivery } from '../../../src/contract/driver.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { askedEveryTime, outsideSandbox } from '../../../src/engine/approvals/every_time.ts';
@@ -43,6 +44,18 @@ test('a delivered answer takes the card off, and remembers nothing that was not 
   assert.deepEqual(d.answers(), ['0:yes']);
   assert.deepEqual(d.waiting(id), []);
   assert.equal(grants(d, id), undefined);
+});
+
+test('a reply of Codex keeps the empty list of what was answered, as Rust writes it, and one of Claude Code none', async () => {
+  for (const vendor of ['codex', 'claude'] as const) {
+    const d = await desk({ vendor });
+    const { id, turn } = await d.working();
+    await d.asks(id, 'r1', 'Bash', { command: 'npm test' });
+    assert.equal(await answer(d, id, turn.reply, 'r1'), 'ok');
+    d.done(id);
+    await settled();
+    assert.deepEqual([d.lastOf(id).status, d.lastOf(id).permissions], ['done', vendor === 'codex' ? [] : undefined]);
+  }
 });
 
 test('a second answer is stale, before, while and after the first one travels', async () => {
@@ -676,6 +689,16 @@ test('a plan the person rewrote refuses the one of the AI and carries theirs', a
   assert.match(d.s.conversations.get(id)?.queued?.[0]?.text ?? '', /their version[^]*\n\nMine\.$/);
 });
 
+test('the screen hears the level of an approved plan before the message that goes out under it', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  const before = d.told.length;
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'acceptEdits'), 'ok');
+  const kinds = d.told.slice(before).map((e) => e.type).filter((type) => type === 'access' || type === 'queue');
+  assert.deepEqual(kinds.slice(0, 2), ['access', 'queue']);
+});
+
 test('a plan is not approved while the queue is full or an update holds new work, and the card stays', async () => {
   const d = await desk({ settings: { permissions: 'plan' } });
   const { id, turn } = await d.working();
@@ -701,6 +724,7 @@ test('an approval that cannot be saved leaves the conversation in Plan, says so 
     assert.deepEqual([d.approvals.mode(id), c?.access, c?.queued ?? [], c?.messages.length], ['plan', undefined, [], 2]);
     assert.deepEqual([d.waiting(id, turn.reply), c?.messages.at(-1)?.error], [[], 'error.settings.saveFailed']);
     assert.equal(d.commands.filter(({ command }) => command.kind === 'send').length, 1, 'no work began');
+    assert.equal((d.told.findLast((e) => e.type === 'access') as { level?: string } | undefined)?.level, 'plan', 'and the screen is back at Plan');
     d.failing.saves = false;
     assert.equal(await approve(d, id, turn.reply, 'plan', null), STALE);
   }
@@ -834,4 +858,41 @@ test("a card of Faber's own that nobody waits for any more goes without an answe
   assert.equal(await answer(d, id, turn.reply, 'big'), STALE);
   assert.deepEqual(d.waiting(id), []);
   assert.deepEqual(d.commands.filter(({ command }) => command.kind === 'answer'), []);
+});
+
+/** The texts that went with a message reach the disk only once this is called. */
+const lateTexts = (t: TestContext): (() => void) => {
+  const disk = Promise.withResolvers<void>();
+  const { rename } = realDisk;
+  t.mock.method(realDisk, 'rename', async (from: string, to: string) => {
+    if (/[\\/]sent[\\/]/.test(to)) await disk.promise;
+    await rename(from, to);
+  });
+  return disk.resolve;
+};
+test('a plan with no words of its own was read all the same: what it was given is kept however late the disk is', async (t) => {
+  const write = lateTexts(t);
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working('project');
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Check the parser.' });
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'ok');
+  d.done(id);
+  await until(() => d.live.get(id)?.permissions === 'ask' && d.lastOf(id).id !== turn.reply);
+  const reply = () => d.s.conversations.get(id)?.messages.find((m) => m.id === turn.reply);
+  assert.deepEqual([reply()?.text, reply()?.status, reply()?.sent], ['', 'done', undefined]);
+  write();
+  await until(() => reply()?.sent);
+});
+
+test('so was a request whose CLI died while it waited for an answer, without a word', async (t) => {
+  const write = lateTexts(t);
+  const d = await desk();
+  const { id } = await d.working();
+  await d.asks(id, 'write', 'Write', { file_path: 'a.txt', content: 'one' });
+  const { sid } = d.live.get(id) ?? { sid: 0 };
+  d.live.delete(id);
+  d.says(id, { type: 'error', message: 'It went.', fatal: true }, sid);
+  assert.deepEqual([d.lastOf(id).text, d.lastOf(id).status, d.lastOf(id).sent], ['', 'error', undefined]);
+  write();
+  await until(() => d.lastOf(id).sent);
 });

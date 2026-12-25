@@ -251,6 +251,7 @@ export const localModel: Codec<LocalModel> = struct<LocalModel>({
   minP: nullable(f32),
   repeatPenalty: nullable(f32),
   extra: def(str, () => ''),
+  briefOnly: some(bool),
   measured: opt(localMeasured),
 }, { extra: true });
 

@@ -35,7 +35,7 @@ test('it rests longer each time, asks only to go on, and gives up after the last
 
 test('the answer that goes on counts as in flight in the ledger again', async () => {
   const d = await desk();
-  d.port.spent({ part: 'main', vendor: 'claude', model: 'm', startedAt: 2, costUsd: 0.1, incomplete: false });
+  d.port.spent({ part: 'main', conversation: d.turn.conversation, vendor: 'claude', model: 'm', startedAt: 2, costUsd: 0.1, incomplete: false });
   const inFlight = () => load(d.disk.ledger).unbounded.claude ?? 0;
   await settle();
   const before = inFlight();

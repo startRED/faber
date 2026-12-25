@@ -34,7 +34,7 @@ const searching = (rows: () => { skills: Rows; servers: Rows }) => {
       fetch: async (address, options) => {
         const url = new URL(address);
         asked.push(url);
-        assert.deepEqual([options?.hosts, options?.limit], [[url.host], 512 * 1024]);
+        assert.deepEqual([options?.hosts, options?.limit], [[url.host], 128 * 1024]);
         const said = url.host === 'skills.sh' ? rows().skills : rows().servers;
         if (said === null) throw new Error('down');
         return said === 'never' ? new Promise(() => {}) : Buffer.from(said);
@@ -59,6 +59,7 @@ test('at most eight plain words leave the PC, and none when none is plain', asyn
   const secrets = 'C:\\work D:secret a/b folder\\file me@example.com https://example.org example.org ref123456 １２３４５６';
   await search(`${secrets} debugging e2e web-design mcp_server a b c d ninth`);
   assert.equal(asked[0]?.searchParams.get('q'), 'debugging e2e web-design mcp_server a b c d');
+  assert.deepEqual(await search(`${'a/b '.repeat(2000)}debugging`), [], 'what comes after the first four thousand characters is not looked at');
   assert.deepEqual(await search(secrets), []);
   assert.equal(asked.length, 2);
 });

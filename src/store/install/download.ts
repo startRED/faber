@@ -3,6 +3,7 @@
 import { createHash, type Hash } from 'node:crypto';
 import { type FileHandle, open, rm, stat } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { type PublicAsk, publicFetch } from '../../lib/public_request.ts';
 import { allowedUrl } from './hosts.ts';
 
 /** The most a metadata document may hold. A server that sends more is refused, so it cannot fill memory. */
@@ -41,9 +42,11 @@ export interface Reach {
   readonly loopback?: string | null;
   readonly idle?: number;
   readonly signal?: AbortSignal;
-  /** The program's own way to the network (one that knows the system's proxy); Node's own when absent. */
-  readonly request?: typeof fetch;
+  /** For tests. */
+  readonly request?: (url: string, ask: PublicAsk) => Promise<Response>;
 }
+/** How a host is asked: through the person's proxy, but for the server of a test, which is this computer. */
+export const requestOf = ({ request, loopback }: Reach): NonNullable<Reach['request']> => request ?? (loopback ? fetch : publicFetch);
 
 /** The answer to a GET, whose body is read through `next`: it fails after `idle` of silence. */
 interface Answer {
@@ -80,7 +83,7 @@ async function get(url: string, reach: Reach, range?: string): Promise<Answer> {
     } catch (error) {
       throw refused(wordsOf(error));
     }
-    const response = await heard((reach.request ?? fetch)(at, { headers, redirect: 'manual', signal }));
+    const response = await heard(requestOf(reach)(at, { headers, redirect: 'manual', signal }));
     const next = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
     if (next === null) return answered(response, heard, stop);
     await response.body?.cancel().catch(() => {});

@@ -139,6 +139,8 @@ async function readJournal(folder: string): Promise<ReplacementJournal> {
   if (!validId(plan.item.id) || basename(folder) !== plan.item.id || (finished && rolled_back) || plan.old_commit === '' || !isPin(plan.old_digest)) throw new Error('Invalid replacement journal');
   return journal;
 }
+/** Whether the replacement kept in `folder` ended, done or undone. One that cannot be read has not. */
+export const settledReceipt = (folder: string): Promise<boolean> => readJournal(folder).then(({ finished, rolled_back }) => finished || rolled_back, () => false);
 /** Throws unless the tool still has its place in the catalog, and its switches and commit are what the interrupted replacement
  * started from. A Faber with another pin undoes it as well: only the kept bytes and where they go matter for that. */
 async function checkUnchanged(depot: Depot, plan: ReplacementPlan, now: ToolItem): Promise<void> {
@@ -153,9 +155,11 @@ async function checkUnchanged(depot: Depot, plan: ReplacementPlan, now: ToolItem
 async function bringBack(depot: Depot, { old_digest }: ReplacementPlan, folder: string, dest: string): Promise<void> {
   const old = join(folder, 'old');
   const isOld = (path: string): Promise<boolean> => fingerprint(path).then((now) => now === old_digest);
-  if (!(await isOld(old))) throw new Error('The retained copy changed');
+  // With nothing in its place the kept copy goes back as it is, changed or not: it is the only one, and a tool may write in
+  // its own folder while it is read. The check of its bytes is there to stop the new copy.
   if (await taken(dest)) {
     if (await isOld(dest).catch(() => false)) return;
+    if (!(await isOld(old))) throw new Error('The retained copy changed');
     await mustBePlain(dest, 'folder');
     if (await taken(join(folder, 'rejected'))) throw new Error('Interrupted catalog recovery needs attention');
     await move(dest, join(folder, 'rejected'));

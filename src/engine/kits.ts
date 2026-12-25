@@ -5,6 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ServerLaunch } from '../contract/driver.ts';
 import type { Services, StartMode } from '../contract/ports.ts';
+import { kit as kitAct } from '../core/act.ts';
 import { resumable } from '../core/model.ts';
 import { byteLength } from '../lib/text.ts';
 import { joined } from '../projects/own_launch.ts';
@@ -157,7 +158,11 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
     // The hint is shown once in the life of this data, whatever conversation it came in.
     if (suggested != null && (await writeFile(join(s.dataDir, 'catalog-hint-seen'), '', { flag: 'wx' }).then(() => true, () => false))) kit.suggested = suggested;
     if (kit.ids.length === 0 && kit.suggested == null && kit.error == null) return;
-    if (s.conversations.message(conversation, reply, (m) => void (m.toolKit = kit))) s.turns.show(conversation, reply);
+    const written = s.conversations.message(conversation, reply, (m) => {
+      m.toolKit = kit;
+      if (kit.ids.length > 0) m.acts = [...(m.acts ?? []), kitAct(kit)];
+    });
+    if (written) s.turns.show(conversation, reply);
   };
   const report = async (conversation: string, kit: KitReport): Promise<void> => {
     const turn = s.turns.current(conversation);

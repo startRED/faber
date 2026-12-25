@@ -36,7 +36,7 @@ export const refusalOf = (why: string): NoHelper =>
 export const subscribed = (s: Services, vendor: Vendor): boolean => s.routing.vendors().includes(vendor) && (vendor === 'gemini' || s.routing.snap(vendor).billing === 'subscription');
 
 /** contract-request: `Routing.factor` (`RoutingPlus`): the hours of the week and the weights each account learned are inside `routing`. */
-const factorOf = (s: Services): FactorOf => {
+export const factorOf = (s: Services): FactorOf => {
   const { factor } = s.routing as { readonly factor?: FactorOf };
   if (factor) return factor;
   const now = s.clock.now();
@@ -69,7 +69,7 @@ export const askedHere = (s: Services, conversation: string): string => {
   if (isBlank(said)) throw new NoHelper('there are no words from the person to send with it, so this piece stays with you');
   return said;
 };
-const strongestOf = (rows: readonly Profile[]): Profile | null =>
+export const strongestOf = (rows: readonly Profile[]): Profile | null =>
   rows.reduce<Profile | null>((best, p) => (best && (best.iq > p.iq || (best.iq === p.iq && best.agent > p.agent)) ? best : p), null);
 
 export const choose = (s: Services, { conversation, live, input, piece, review }: Work, permissions: PermissionMode, asked: string | undefined): Chosen => {

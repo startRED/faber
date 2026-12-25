@@ -23,6 +23,18 @@ const OUT = (id) => ({ id, title: 'Out of quota', area: 'chat', createdAt: 17000
 const LEFT = '# Say the price in the page\n\nDepends: none\n\nThe page shows the price.\n';
 const left = (title, file, text = LEFT) => ({ title, file: `.faber/tasks/${file}`, revision: createHash('sha256').update(text).digest('hex') });
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const HEAD = 'c'.repeat(40);
+const check = (name, conclusion) => ({ __typename: 'CheckRun', name, status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion: conclusion ?? '', startedAt: '2026-01-02T03:04:05Z', completedAt: conclusion ? '2026-01-02T03:05:35Z' : '0001-01-01T00:00:00Z', detailsUrl: 'https://github.com/ana/bakery/actions/runs/1' });
+/** A pull request as GitHub's command line gives it. */
+const pull = (more = {}) => ({
+  number: 7, url: 'https://github.com/ana/bakery/pull/7', isDraft: false, state: 'OPEN', headRefName: 'faber/price', headRefOid: HEAD, baseRefName: 'main', isCrossRepository: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN',
+  title: 'Say  the\tprice', body: 'The page **shows** it.\r\n\u0007\nMore.', commits: [{ oid: HEAD }], changedFiles: 2, additions: 5, deletions: 1,
+  statusCheckRollup: [check('build', 'SUCCESS'), { __typename: 'StatusContext', context: 'lint', state: 'SUCCESS', targetUrl: 'http://not.safe/1' }],
+  comments: [{ author: { login: 'bia' }, body: 'Looks good.', createdAt: '2026-01-02T04:00:00Z' }, { author: null, body: '  ', createdAt: '2026-01-02T04:01:00Z' }], reviews: [{ author: { login: 'caio' }, body: 'One doubt.', submittedAt: '2026-01-02T03:30:00Z', state: 'COMMENTED' }], ...more,
+});
+const REPOSITORY = { mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: true };
+const view = (fresh, more) => work('pr_view', { fresh }, more);
+const merge = (head, method, more) => work('pr_merge', { head, method }, more);
 const SERVER = "require('node:http').createServer((_, answer) => answer.end('ok')).listen(0, '127.0.0.1', function () { console.log('http://127.0.0.1:' + this.address().port); });\n";
 
 export default [
@@ -34,6 +46,24 @@ export default [
       { cmd: 'pick_up', args: { projectId: 'shop', session: { vendor: 'claude', id: 'c5b9834c-dfc7-4086-beed-2212be93b723', title: 'From a terminal', updatedAt: 1700000000000 } }, ...either }, { idle: true },
       work('follow_up', { file: 'src/price.js', dismiss: true }, either), work('wake_wait', { since: 1, until: 2 }, either), work('approve_credits', { turnId: 'w2', vendor: 'claude' }, either), work('parked_seen', { turnId: 'w2' }, either),
       { cmd: 'archive', by: 'work', args: { id: 'child', on: true }, ...either }, { cmd: 'pin', by: 'work', args: { id: 'child', on: true }, ...either }, { cmd: 'message_conversation', by: 'work', args: { id: 'child', message: 'Look again.' }, ...either }, { idle: true }, { cmd: 'open', args: { id: 'child' } }, { cmd: 'state' }],
+  },
+  {
+    name: 'pull-request',
+    seed: {
+      files: {
+        ...calm.files, 'github/pull.json': pull(), 'github/repository.json': REPOSITORY,
+        // Only a chat of the past week goes on being followed at the start.
+        'data/conversations/work.json': { ...OLD_DATA['data/conversations/work.json'], updatedAt: 4102444800000, messages: OLD_DATA['data/conversations/work.json'].messages.map((message) => (message.id === 'w2' ? { ...message, follow: { repo: 'ana/bakery', number: 7, url: 'https://github.com/ana/bakery/pull/7', state: 'pending', since: 1700000101000 } } : message)) },
+      },
+      programs: { 'fake/bin/gh.exe': 'tests/compare/programs/gh.mjs' }, repos: ['site', 'shop'],
+    },
+    // Read, refused for each reason it may be, refused by GitHub, then merged: the line in the chat ends and the chat is put away.
+    steps: [view(false), { cmd: 'pr_view', args: { id: 'child', fresh: true }, ...bad },
+      ...[{ statusCheckRollup: [check('build', 'FAILURE'), check('lint')] }, { statusCheckRollup: [check('lint')] }, { statusCheckRollup: [] }, { isDraft: true }, { mergeable: 'CONFLICTING' }, { mergeable: 'UNKNOWN' }, { mergeStateStatus: 'BEHIND' }, { mergeStateStatus: 'BLOCKED' }, { state: 'CLOSED' }].flatMap((more) => [{ write: { 'github/pull.json': pull(more) } }, view(true)]),
+      merge(HEAD, 'squash', bad), { write: { 'github/pull.json': pull({ number: 8 }) } }, view(true, bad), { write: { 'github/pull.json': 'not what it says' } }, view(true, bad),
+      { write: { 'github/pull.json': pull(), 'github/repository.json': {} } }, view(true), { write: { 'github/repository.json': 'no' } }, view(true), { write: { 'github/repository.json': REPOSITORY } }, view(true),
+      merge('d'.repeat(40), 'squash', bad), merge(HEAD, 'merge', bad), { write: { 'github/refusal.txt': 'GraphQL: Base branch\nwas modified.\n' } }, merge(HEAD, 'squash', bad), { remove: 'github/refusal.txt' }, merge(HEAD, 'squash'),
+      work('open', {}, { until: (view) => view.messages.some((message) => message.follow?.state === 'merged') }), view(false), view(true), { cmd: 'conversations', args: { archived: true } }],
   },
   {
     name: 'app-command', seed: { ...calm, files: { ...calm.files, 'site/serve.cjs': SERVER, 'site/package.json': '{"name":"bakery","scripts":{"dev":"node serve.cjs"}}\n' } },

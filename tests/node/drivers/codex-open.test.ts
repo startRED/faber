@@ -123,20 +123,20 @@ test('a changed apps setting takes a new server, for a project in Full access al
   assert.equal(await drawn(2), true);
 });
 
+const told = {
+  ...NOTHING,
+  ownConfig: false,
+  servers: [toolServer('faber-docs')],
+  own: { servers: [toolServer('own-notes')], folder: '' },
+  startCard: 'START CARD',
+  skillInstructions: 'SKILL WORDS',
+  guideNote: 'GUIDE NOTE',
+  codexInstructions: 'AGENTS TEXT',
+  projectSkills: { inUse: [], off: ['skip/SKILL.md'], offNames: ['skip'], descriptions: 'SKILL LIST', uncovered: false },
+};
 test('a launch opens its thread with its own tools, its token and no config of the project', async () => {
   const { driver, wires } = bench();
-  const tools = {
-    ...NOTHING,
-    ownConfig: false,
-    servers: [toolServer('faber-docs')],
-    own: { servers: [toolServer('own-notes')], folder: '' },
-    disabledServers: ['faber-docs'],
-    startCard: 'START CARD',
-    skillInstructions: 'SKILL WORDS',
-    guideNote: 'GUIDE NOTE',
-    codexInstructions: 'AGENTS TEXT',
-    projectSkills: { inUse: [], off: ['skip/SKILL.md'], offNames: ['skip'], descriptions: 'SKILL LIST', uncovered: false },
-  };
+  const tools = { ...told, disabledServers: ['faber-docs'] };
   const identity = identityOf();
   const { heard, session } = open(driver, { tools, title: 'A title', model: 'gpt-x' }, { identity });
   await flush();
@@ -152,6 +152,22 @@ test('a launch opens its thread with its own tools, its token and no config of t
   assert.ok(!JSON.stringify(heard.events).includes(TOKEN));
   session.close();
   assert.equal(identity.revoked, 1);
+});
+
+test('what the reply lists as given is what the thread was opened with, piece by piece', async () => {
+  const { driver, wires } = bench();
+  const launch = { tools: told, groupInstructions: 'GROUP WORDS' };
+  open(driver, launch);
+  await flush();
+  await greet(at(wires, 0));
+  const { params }: Message = await openAs(at(wires, 0), 'thread');
+  const given = (await driver.given?.(launchOf(launch))) ?? [];
+  assert.deepEqual(given.map(({ kind, text }) => (kind === 'instructions' ? kind : [kind, text])), ['instructions', ['group', 'GROUP WORDS'], ['card', 'START CARD'], ['skills', 'SKILL LIST\n\nSKILL WORDS'], ['guide', 'GUIDE NOTE'], ['projectFile', 'AGENTS TEXT']]);
+  const [words, , ...added] = given.map(({ text }) => text);
+  assert.equal(params.developerInstructions.replace('\nGROUP WORDS', '').trim(), [words, ...added].join('\n\n'), 'nothing it was told is left out');
+  const kinds = async (more: Partial<Launch>) => ((await driver.given?.(launchOf({ ...launch, ...more }))) ?? []).map(({ kind }) => kind);
+  assert.deepEqual(await kinds({ resume: 'saved' }), ['instructions', 'group', 'card', 'skills', 'projectFile'], 'a resumed thread hears the guide in a message');
+  assert.deepEqual(await kinds({ area: 'chat', tools: { ...told, ownConfig: true } }), ['instructions', 'group', 'skills', 'guide'], 'its own config brings its own file');
 });
 
 test('an isolated thread is held by the real rules, and one whose rules fail opens nothing', async () => {
@@ -228,6 +244,19 @@ test('the account and the models are read from a server of their own, which then
   const { heard } = open(none);
   await flush();
   assert.equal(heard.fatal.length, 1, 'an open says that Codex is missing');
+});
+
+test('one server gives the models and, to who asks, the account too', async () => {
+  const { driver, wires } = bench();
+  const heard: string[] = [];
+  const models = driver.models?.((events) => void heard.push(...events.map(({ type }) => type)));
+  await flush();
+  const wire = at(wires, 0);
+  await greet(wire);
+  wire.refuse(await wire.expect('account/rateLimits/read'), 'no');
+  wire.reply(await wire.expect('account/read'), { account: { type: 'chatgpt', planType: 'plus' } });
+  wire.reply(await wire.expect('model/list'), { data: [{ id: 'a' }] });
+  assert.deepEqual([(await models)?.map(({ id }) => id), heard, wires.length], [['a'], ['signals'], 1]);
 });
 
 test('closing the driver ends every server, with what is open on it', async () => {

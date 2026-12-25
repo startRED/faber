@@ -93,6 +93,8 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
   s.sessions.forgetAll(chat);
   s.news.say('listed', { conversation: chat });
   if (folder !== undefined) await remember(s, (now) => rules.used(now, folder));
+  // Kept from now on, also before its first message.
+  await s.conversations.saved(chat);
   const { sessionStartCards: _cards, codexGoalIntent: _intent, ...shown } = s.conversations.get(chat) ?? (await s.conversations.open(chat));
   return { ...shown, messages: [] };
 }

@@ -54,6 +54,7 @@ test('Stop while the folder of a queued message is looked at keeps the message i
   await d.call('send_queued', { id, turnId: queued(d, id)[0]?.id ?? '', cut: false });
   await settled();
   assert.deepEqual([given(d).length, queued(d, id).length, d.s.conversations.get(id)?.messages.filter((m) => m.text === 'waits').length], [2, 0, 1]);
+  assert.equal(d.s.conversations.get(id)?.messages.findLast((m) => m.text === 'waits')?.attachments, undefined, 'Rust writes no empty list on one that waited');
 });
 
 test('a queued message removed or rewritten while its folder is looked at is not sent, or goes out as it is now', async (t) => {

@@ -195,6 +195,25 @@ test('a process the AI left behind holds the files back; an AI that only waits f
   assert.equal(desk.read('a.txt'), 'before');
 });
 
+test("a turn that begins beside a process the AI left behind says that the files may be somebody else's", async () => {
+  const suspected: boolean[] = [];
+  const desk = await bench({
+    open: async (options) => {
+      const thread = await openHistory(options);
+      const call = (name: string, ...args: never[]): Promise<unknown> => {
+        if (name === 'capture') suspected.push((args as unknown as [{ unknownAuthor: boolean }])[0].unknownAuthor);
+        return (thread.call as (...all: unknown[]) => Promise<unknown>)(name, ...args);
+      };
+      return { ...thread, call: call as HistoryThread['call'] };
+    },
+  });
+  const { id } = await worked(desk);
+  desk.port.writers(id, sidOf(desk, id), ['process-tree:99'], true);
+  await desk.s.turns.sendByItself(id, 'More work.', { why: 'wake.asked' });
+  await until(() => suspected.length === 2);
+  assert.deepEqual(suspected, [false, true]);
+});
+
 test('checks that may still write hold the files back, whoever started them and until their end is known', async () => {
   const ends: PromiseWithResolvers<boolean>[] = [];
   let one: Verifier | undefined;
@@ -548,6 +567,97 @@ test('a restore that cannot be finished holds its own project and no other, and 
     await next.call('rewind_recover', { id });
     assert.deepEqual([next.port.blocked(id), next.read('a.txt'), disk.get(id)?.messages], [false, 'before', []], instead);
     await next.engine.stop();
+  }
+});
+
+test('a conversation whose cut restore lost its folder for good can be deleted, and its record waits for nobody', async () => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  let fails = true;
+  const desk = await bench({
+    folder, disk,
+    open: around(async (name, run) => {
+      if (name === 'acknowledge' && fails) throw new Fail('error.rewind.storage');
+      return run();
+    }),
+  });
+  const { id, message } = await worked(desk);
+  const { id: journal } = await desk.restore(id, message);
+  assert.equal(await keyOf(desk.port.mayRemove(id)), 'error.rewind.deleteRecovery', 'the folder is there, so it can be finished');
+  const [name = ''] = readdirSync(join(desk.dataDir, 'rewind')).filter((entry) => entry.length === 64);
+  const path = join(desk.dataDir, 'rewind', name, 'journals', `${journal}.json`);
+  const record = () => JSON.parse(readFileSync(path, 'utf8')) as { files_done: boolean; conversation_done: boolean; operations: { path: string }[] };
+  // As if it had been cut while the file was being replaced.
+  await desk.engine.stop();
+  const cut = record();
+  writeFileSync(path, JSON.stringify({ ...cut, files_done: false }));
+  const away = `${desk.project}-moved`;
+  renameSync(desk.project, away);
+  fails = false;
+  const next = await bench({ folder, disk });
+  await next.port.mayRemove(id);
+  await next.s.conversations.remove(id);
+  assert.equal(next.s.conversations.get(id), undefined);
+  await until(() => record().conversation_done);
+  assert.deepEqual([record().files_done, record().operations.length], [false, cut.operations.length], 'what it saved is still named');
+  const { id: other } = next.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
+  assert.equal(next.port.blocked(other), false, 'the new folder of that name waits for nothing');
+  await next.engine.stop();
+  // The folder comes back: its files are put right, and nobody waits.
+  rmSync(next.project, { recursive: true });
+  renameSync(away, next.project);
+  const last = await bench({ folder, disk });
+  assert.equal(last.port.blocked(id), false);
+  await until(() => record().files_done);
+  assert.equal(last.read('a.txt'), 'before');
+});
+
+test('a cut restore of a conversation that is gone holds nothing', async () => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  const cut = await bench({
+    folder, disk,
+    open: around(async (name, run) => {
+      if (name === 'acknowledge') throw new Fail('error.rewind.storage');
+      return run();
+    }),
+  });
+  const { id, message } = await worked(cut);
+  await cut.restore(id, message);
+  await cut.engine.stop();
+  disk.delete(id);
+  const next = await bench({ folder, disk });
+  const { id: other } = next.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
+  assert.deepEqual([next.port.blocked(other), next.read('a.txt')], [false, 'before']);
+});
+
+test('a restore that was cut half way says so, and can still be undone', async () => {
+  for (const half of [true, false]) {
+    const folder = newFolder('desk');
+    const disk = new Map<string, Conversation>();
+    const cut = await bench({
+      folder, disk,
+      open: around(async (name, run) => {
+        if (name === 'acknowledge') throw new Fail('error.rewind.storage');
+        return run();
+      }),
+    });
+    const { id, message } = await worked(cut);
+    const whole = structuredClone(disk.get(id)) as Conversation;
+    const { id: journal } = await cut.restore(id, message);
+    await cut.engine.stop();
+    const [name = ''] = readdirSync(join(cut.dataDir, 'rewind')).filter((entry) => entry.length === 64);
+    const path = join(cut.dataDir, 'rewind', name, 'journals', `${journal}.json`);
+    // Cut after its first file, or before it: nobody knows how many were still to come.
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), files_done: false }));
+    if (!half) writeFileSync(join(cut.project, 'a.txt'), 'after');
+    disk.set(id, whole);
+    const next = await bench({ folder, disk });
+    const now = disk.get(id);
+    assert.deepEqual([now?.messages.length, now?.rewindNotice], [2, half ? 'note.rewind.half' : undefined]);
+    const [redo] = (await next.call('rewind_redos', { id })) as RewindRedoInfo[];
+    await next.call('rewind_redo', { request: { conversationId: id, id: redo?.id ?? '', savedVersions: ['a.txt'] } });
+    assert.deepEqual([next.read('a.txt'), next.s.conversations.get(id)?.rewindNotice], ['after', 'note.rewind.savedMessages']);
   }
 });
 
