@@ -34,6 +34,7 @@ const answer = (at: string): string => {
 interface Table {
   plain: [name: string, full: string | null, real: string][];
   verbatim: [name: string, real: string][];
+  devices: [path: string, real: string][];
 }
 
 // The answers are Windows' own (GetFullPathNameW, CreateFileW and GetFinalPathNameByHandleW), frozen: Rust passes them on,
@@ -46,6 +47,15 @@ test('a path reads as Windows itself reads it, down to why it opens nothing', wi
     assert.equal(answer(`${dir}\\${name}`), real, JSON.stringify(name));
   }
   for (const [name, real] of table.verbatim) assert.equal(answer(`\\\\?\\${dir}\\${name}`), real, `verbatim ${JSON.stringify(name)}`);
+});
+
+test('a path that names the drive as a device reads as Windows reads it', { skip: !process.env.SystemRoot?.startsWith('C:') }, () => {
+  const { devices } = JSON.parse(readFileSync(new URL('./fixtures/windows-names.json', import.meta.url), 'utf8')) as Table;
+  assert.ok(devices.length > 300);
+  for (const [name, real] of devices) {
+    const got = canonicalize(name);
+    assert.equal((got.ok ? got.value : got.why).toLowerCase(), real.toLowerCase(), JSON.stringify(name));
+  }
 });
 
 test('a link says where it leads, and a plain folder says it is none', windows, () => {

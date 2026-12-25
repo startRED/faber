@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { open } from 'node:fs/promises';
+import { Blake2b512 } from './blake2b.ts';
 import { checkRelease, decodeSignature, type PublicKey } from './minisign.ts';
 import { parseVersion } from './version.ts';
 
@@ -71,7 +72,7 @@ export async function download(
   if (!response.ok || !response.body) throw new Error(`the update download answered ${response.status}`);
   const length = Number(response.headers.get('content-length'));
   const total = Number.isSafeInteger(length) && length > 0 ? length : null;
-  const [signed, plain] = [createHash('blake2b512'), createHash('sha256')];
+  const [signed, plain] = [new Blake2b512(), createHash('sha256')];
   const file = await open(to, 'wx');
   let size = 0;
   try {

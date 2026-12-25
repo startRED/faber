@@ -64,13 +64,11 @@ export function parts(path: string): Part[] {
 
 /** The path these components spell. */
 export function spelled(list: readonly Part[]): string {
-  let text = '';
-  for (const part of list) {
-    if (part.kind === 'prefix') text = part.text;
-    else if (part.kind === 'root') text += ROOT;
-    else text += (text === '' || slash(text.at(-1)) || (list[0]?.kind === 'prefix' && text === list[0].text && list[0].prefix.kind === 'disk') ? '' : ROOT) + part.text;
-  }
-  return text;
+  const first = list[0]?.kind === 'prefix' ? list[0] : null;
+  const rooted = list[first ? 1 : 0]?.kind === 'root';
+  const start = (first?.text ?? '') + (rooted ? ROOT : '');
+  const names = list.slice((first ? 1 : 0) + (rooted ? 1 : 0)).map((part) => part.text).join(ROOT);
+  return start === '' || names === '' || slash(start.at(-1)) || first?.prefix.kind === 'disk' ? start + names : `${start}${ROOT}${names}`;
 }
 
 export function isAbsolute(path: string): boolean {
