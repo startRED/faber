@@ -26,7 +26,8 @@ export async function savedSettings(dataDir: string): Promise<Partial<Settings> 
   }
 }
 
-export async function startupFailed(error: unknown, stop: () => Promise<void>, refuse: (detail: string) => Promise<void>): Promise<void> {
+export async function startupFailed(error: unknown, stop: () => Promise<void>, refuse: (detail: string) => Promise<void>, refused = false): Promise<void> {
+  if (refused) return;
   try {
     await stop();
   } finally {

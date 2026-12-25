@@ -15,8 +15,9 @@ function profile(t: { after: (end: () => void) => void }) {
   return { at, put };
 }
 
-function pages(t: TestContext, hang?: 'reader' | 'writer', mark = ['faber.unsent-attachments.a', '1']) {
+function pages(t: TestContext, hang?: 'reader' | 'writer', mark = ['faber.unsent-attachments.a', '1'], attached = false) {
   const { at, put } = profile(t);
+  if (attached) put(at, `new/${MARKER}`, JSON.stringify({ storage: null, failed: 0, drafts: { a: digestOf({ text: 'hello', files: '{}' }) } }));
   put(at, 'webview/Local Storage/leveldb/CURRENT', 'draft');
   const closed: string[] = [];
   const written: string[] = [];
@@ -37,8 +38,9 @@ function pages(t: TestContext, hang?: 'reader' | 'writer', mark = ['faber.unsent
           return pending.promise;
         }
         if (script.includes('Object.keys(localStorage)')) return {
-          local: this.side === 'reader' ? [['faber.unsent.a', 'hello'], mark] : [],
+          local: this.side === 'reader' ? [['faber.unsent.a', 'hello'], mark] : attached ? [['faber.unsent.a', 'hello'], ['faber.unsent-attachments.a', '1']] : [],
         };
+        if (attached && this.side === 'writer' && script.includes('.get(key)')) return '{}';
         return script.includes('let written') ? 0 : undefined;
       },
     };
@@ -62,6 +64,21 @@ test('missing marked attachments leave a retry', async (t) => {
   assert.deepEqual(await moveFrom2(move), { local: 1, attachments: 0, failed: 1 });
   const seen = seenOf(readFileSync(path.join(move.profile, MARKER), 'utf8'))!;
   assert.ok(due(seen, seen.storage));
+});
+
+test('missing source files preserve imported attachments', async (t) => {
+  const { move, written } = pages(t, undefined, undefined, true);
+  assert.deepEqual(await moveFrom2(move), { local: 0, attachments: 0, failed: 1 });
+  assert.ok(!written.some((script) => script.includes('readwrite')));
+  const seen = seenOf(readFileSync(path.join(move.profile, MARKER), 'utf8'))!;
+  assert.equal(seen.drafts['a'], digestOf({ text: 'hello', files: '{}' }));
+});
+
+test('attachment removal clears the marker before deletion', async (t) => {
+  const { move, written } = pages(t, undefined, ['faber.unsent-attachments.a', '0'], true);
+  assert.deepEqual(await moveFrom2(move), { local: 1, attachments: 0, failed: 0 });
+  const clear = written.findIndex((script) => script.includes('localStorage.removeItem(mark)'));
+  assert.ok(clear >= 0 && clear < written.findIndex((script) => script.includes('readwrite')));
 });
 
 test('timeout destroys the pending draft writer before returning', async (t) => {

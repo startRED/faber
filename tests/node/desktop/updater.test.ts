@@ -2,7 +2,7 @@
 // leaves. No installer ever runs: `spawn` is stood in for.
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
-import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import crypto, { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -124,6 +124,16 @@ test('a missing installer is downloaded again before stopping work', windows, as
   assert.equal(updater.status().phase, 'ready');
 });
 
+test('startup announces a saved failure even with updates disabled', async (t) => {
+  const w = world(t, { packaged: false, announce: (shown) => w.did.push(shown.failed?.reason ?? '') });
+  notes.noteFailed(w.data, '2.0.1', 'space');
+  const updater = createUpdater(w.host);
+  await reached(() => w.did.length > 0);
+  assert.deepEqual(w.did, ['space']);
+  assert.deepEqual(updater.status().failed, { version: '2.0.1', reason: 'space' });
+  assert.deepEqual(w.asked, []);
+});
+
 test('progress uses the failure saved at the last check', windows, async (t) => {
   const w = world(t);
   notes.noteFailed(w.data, '2.0.1', 'space');
@@ -155,6 +165,20 @@ test('a background check downloads a new release and installs nothing', windows,
   const updater = createUpdater(w.host);
   assert.deepEqual(await updater.checkNow(), { phase: 'ready' });
   assert.deepEqual([w.asked, w.did], [['feed', 'download'], []]);
+});
+
+test('a draft or busy engine skips the installer rehash', windows, async (t) => {
+  const hash = t.mock.method(crypto, 'createHash');
+  const w = world(t, { closeAdmission: async () => null });
+  starting(t, w.did);
+  for (const dirty of [true, false]) {
+    w.host.draftDirty = () => dirty;
+    w.asked.length = 0;
+    hash.mock.resetCalls();
+    await looping(w, () => w.asked.includes('download'));
+    assert.deepEqual(w.asked, ['feed', 'download']);
+    assert.equal(hash.mock.calls.filter(({ arguments: args }) => args[0] === 'sha256').length, 1, 'only the download');
+  }
 });
 
 test('a ready update installs when idle with the window hidden: shut down, then the installer', windows, async (t) => {
