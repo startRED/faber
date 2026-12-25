@@ -15,6 +15,7 @@ const real = (s: Services): Verifier =>
   verifier({
     runner: realRunner(s.clock),
     clock: s.clock,
+    jobs: s.workers,
     // Without a window there is nobody at the PC to disturb.
     guard: async () => !s.test && (await s.shell('gameInFront', null).catch(() => false)),
     failed: (e) => s.log(`a run of checks broke: ${e instanceof Error ? (e.stack ?? e.message) : 'unknown'}`),

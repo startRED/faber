@@ -13,6 +13,7 @@ import { type Verifier, verifier } from '../../../src/projects/verify.ts';
 import type { Conversation, Message, PlanPart, ToolUse, WrapUp } from '../../../src/shared/model.ts';
 import type { VerifyOutcome, VerifyVerdict } from '../../../src/shared/projects.ts';
 import { fake, type Says, silent } from '../projects/verify_support.ts';
+import { JOBS } from '../../../src/worker/jobs.ts';
 import { temporaryFolder } from '../temp.ts';
 import { openDesk, settled, until } from './support/desk.ts';
 import { standIns } from './support/modules.ts';
@@ -38,7 +39,7 @@ const open = async (script: Record<string, Says>, { rules = RULES, automatic = [
     folder,
     replaced: {
       // No git here: every check runs.
-      checks: (s) => buildChecks(() => made?.(s) ?? verifier({ runner, clock: s.clock }))(Object.create(s, { git: { value: { missing: () => true } }, switches: { value: { ...s.switches, off: () => off } } }) as Services),
+      checks: (s) => buildChecks(() => made?.(s) ?? verifier({ runner, clock: s.clock }))(Object.create(s, { git: { value: { missing: () => true } }, switches: { value: { ...s.switches, off: () => off } }, workers: { value: { run: async (name: 'projectMap', ...args: Parameters<(typeof JOBS)['projectMap']>) => JOBS[name](...args) } } }) as Services),
       plans: (s) => {
         const { port } = (standIns.plans as NonNullable<typeof standIns.plans>)(s);
         const more: Partial<PlansPlus> = {

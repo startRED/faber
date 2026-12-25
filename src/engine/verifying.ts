@@ -3,7 +3,6 @@
 //
 // The checks run code the agent may have written, so only a conversation in full access, where the agent already runs commands
 // without asking, may start them.
-import { answer as mapAnswer, scan } from '../core/map.ts';
 import { TOOL } from '../core/nudge.ts';
 import type { CallAnswerer, Plans, Services } from '../contract/ports.ts';
 import type { Permissions } from '../contract/driver.ts';
@@ -202,8 +201,7 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
     if (!offers(c.area, live.permissions)) return answer(false, "Faber's project map is offered only in full access.");
     const folder = await s.conversations.folder(c.id).catch(() => null);
     if (folder === null) return answer(false, "The conversation's folder cannot be read.");
-    // contract-request: a `map` job in src/worker/jobs.ts, so reading a big project never holds the engine.
-    const said = await scan(folder).then((items) => mapAnswer(items, call.input), (): [boolean, string] => [false, 'Faber could not read the folder.']);
+    const said = await s.workers.run('projectMap', folder, call.input).catch((): [boolean, string] => [false, 'Faber could not read the folder.']);
     if (asking(turn)) answer(...said);
   };
 
