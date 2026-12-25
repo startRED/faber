@@ -132,6 +132,20 @@ test('full access keeps one refusal: the sign-in files themselves', () => {
   assert.ok(touchesSignIn({ changes: { '/home/me/.codex/auth.json': { diff: '' } } }, null, none), 'a key names a file too');
 });
 
+test('full access gives no leave to write in a folder that holds a sign-in', windows, (t) => {
+  const root = folder(t);
+  const [me, work, moved] = [make(root, 'me'), make(root, 'work'), make(root, 'moved')];
+  for (const name of ['.codex', '.claude', '.gemini', 'docs']) make(me, name);
+  make(me, '.codex', 'skills');
+  link(path.join(me, '.codex'), path.join(work, 'way'));
+  link(path.join(me, 'docs'), path.join(work, 'docs'));
+  const read = (name: string): string | null => ({ USERPROFILE: me, CLAUDE_CONFIG_DIR: moved })[name] ?? null;
+  const asks = (grantRoot: unknown): boolean => touchesSignIn({ changes: [{ path: path.join(work, 'a.txt') }], grantRoot }, work, read, 'fileChange');
+  const codex = path.join(me, '.codex');
+  for (const at of [codex, `${codex}\\`, codex.toUpperCase(), `${codex}.`, `\\??\\${codex}`, ` ${codex}`, path.join(codex, 'skills', '..'), '~/.codex', '.codex', 'way', path.join(me, '.claude'), path.join(me, '.gemini'), moved, me, root, path.parse(root).root, '/', 3]) assert.ok(asks(at), String(at));
+  for (const at of [undefined, null, work, 'src', 'docs', path.join(me, 'docs'), path.join(codex, 'skills'), `${codex}x`, '//nas/share']) assert.ok(!asks(at), String(at));
+});
+
 test('Faber\'s records are refused by name in every mode', () => {
   const input = { file_path: 'C:/Users/example/AppData/Roaming/Faber-storage.json' };
   assert.ok(deniesDataWrite('dontAsk', 'Write', input, null));

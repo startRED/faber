@@ -305,11 +305,29 @@ export function landing(asked: readonly string[], cwd: string | null, edits: boo
 /** The paths one request may name in its fields; a request that names more is not looked through. */
 const MOST_PATHS = 256;
 const SIGN_IN_HOMES: readonly string[] = ['.claude', '.codex', '.gemini'];
+/** The folders the CLIs keep their sign-ins in. */
+const signInHomes = (moved: readonly string[], read: Var): string[] => {
+  const own = home(read);
+  return [...moved, ...(own === null ? [] : SIGN_IN_HOMES.map((name) => normal(`${unified(own)}/${name}`)))];
+};
+/** Whether leave to write in a whole folder reaches a sign-in: one of those folders, a link to it or a folder around it, any
+ * `.codex` (as with `auth.json`), or a place nobody can tell. */
+function holdsSignIn(folder: unknown, here: string | null, moved: readonly string[], read: Var): boolean {
+  if (folder === null || folder === undefined) return false;
+  const path = typeof folder === 'string' ? unspaced(folder) : '';
+  if (path === '' || isDevice(path)) return true;
+  const homes = signInHomes(moved, read).flatMap((dir) => [dir, normal(realPlace(dir) ?? dir)]);
+  return placesOf(path, here, read).map((at) => full(normal(at))).some((at) => {
+    // The top of a drive, or of the one in use.
+    const place = at === '' || at.endsWith(':') ? `${at}/` : at;
+    const real = realPlace(place);
+    return real === null || [place, full(normal(real))].some((way) => pieceName(way.split('/').at(-1) ?? '') === '.codex' || homes.some((dir) => inside(dir, way)));
+  });
+}
 /** What the paths of a request really are, or null when nobody can tell, or when it searches the texts of a sign-in folder: that
  * reads the sign-in without naming it. Any other use of those folders is the person's to allow (R564). */
 function plainPlaces(tool: string, input: unknown, here: string | null, moved: readonly string[], read: Var): string[] | null {
-  const own = home(read);
-  const homes = [...moved, ...(own === null ? [] : SIGN_IN_HOMES.map((name) => normal(`${unified(own)}/${name}`)))];
+  const homes = signInHomes(moved, read);
   const searched = (path: string): boolean => tool === 'Grep' && homes.includes(path);
   const paths = [...new Set(pathTexts(input, false).map(unspaced).filter(Boolean))];
   if (paths.length > MOST_PATHS) return null;
@@ -348,7 +366,7 @@ export function touchesSignIn(input: unknown, cwd: string | null, read: Var, too
   const here = worked === null ? null : full(normal(worked));
   const moved = relocatedSignIns(read).map(normal).filter(Boolean);
   const places = plainPlaces(tool, input, here, moved, read);
-  if (places === null) return true;
+  if (places === null || holdsSignIn(field(input, 'grantRoot'), here, moved, read)) return true;
   const texts = [...actedOn(input).flatMap(readings), ...places];
   if (here?.split('/').some(recordPiece) || texts.some(namesRecord)) return true;
   // A moved sign-in folder named in a text, ending where a path piece ends: `cred` is not `credits`, and Windows drops a

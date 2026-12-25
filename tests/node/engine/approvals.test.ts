@@ -484,8 +484,9 @@ test('Full access takes a patch of many files, and still finds the sign-in among
   await d.asks(id, 'one', 'fileChange', { changes: [...many, { path: '.codex/auth.json', kind: { type: 'add' }, diff: 'x' }] });
   await d.asks(id, 'folder', 'fileChange', { changes: many, grantRoot: join(root, 'src') });
   await d.asks(id, 'closed', 'fileChange', { changes: many, grantRoot: join(root, '.codex', 'auth.json') });
-  await until(() => d.answers().length === 4);
-  assert.deepEqual(d.answers(), ['many:yes', 'one:no', 'folder:yes', 'closed:no']);
+  for (const [name, changes] of [['itself', many], ['few', many.slice(0, 2)]] as const) await d.asks(id, name, 'fileChange', { changes, grantRoot: join(root, '.codex') });
+  await until(() => d.answers().length === 6);
+  assert.deepEqual(d.answers(), ['many:yes', 'one:no', 'folder:yes', 'closed:no', 'itself:no', 'few:no']);
 });
 
 test('a patch that asks for a folder is the person\'s every time', async () => {
