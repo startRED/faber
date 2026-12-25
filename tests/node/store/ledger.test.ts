@@ -5,10 +5,13 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { gate } from '../../../src/core/budget.ts';
 import { partRows } from '../../../src/core/usage_history.ts';
-import { ledgerFile } from '../../../src/store/ledger_file.ts';
+import { realDisk } from '../../../src/lib/files.ts';
+import { keyedMutex } from '../../../src/lib/mutex.ts';
+import { ledgerFile } from '../../../src/store/budget.ts';
+import { load, recoverUnbounded, startUnbounded } from '../../../src/store/project_budget.ts';
 import {
-  type Account, PLAN_FRESH, RELEARN, askForPlan, canonicalReset, counting, learnWeights, newAccount, newBooks, newLedger, of, outside, partTotals, planDetected,
-  planFailed, planMissing, planOk, primary, record, relearning, sanitize, sanitizeVendor, settleLatePart, shape, snap, span, spendDays, spendPart, uncounted, worked,
+  type Account, PLAN_FRESH, RELEARN, askForPlan, canonicalReset, counting, learnWeights, ledgerRules, newAccount, newBooks, newLedger, of, outside, partTotals, planDetected,
+  planFailed, planMissing, planOk, primary, record, relearning, sanitize, sanitizeVendor, settleLatePart, shape, snap, span, spendDays, spendPart, spendSaved, uncounted, worked,
 } from '../../../src/store/ledger.ts';
 import { decode, encode } from '../../../src/shared/codec/json.ts';
 import { ledger as ledgerCodec, vendorLedger } from '../../../src/shared/codec/store.ts';
@@ -330,18 +333,20 @@ test('expired readings leave the live window and are removed by the next one', (
   assert.equal(l.saved.readings.five_hour, undefined);
 });
 
-// ---- The file ----
+// ---- The file, through the rules this module gives it ----
+
+const opened = (dir: string, disk = realDisk) => ledgerFile(dir, disk, keyedMutex(), ledgerRules);
 
 test('a damaged ledger blocks what spends and stays set aside after Chat rewrites it', async () => {
   for (const damaged of ['{"claude": {"readings": ', '{"claude":{"own_spend":{"5":-1.0}}}', '{"claude":{"own_spend":{"soon":1.0}}}', '{"missionBudget":{}}', '{"codex":{"unmetered":{"1":4294967296}}}']) {
     const dir = await folder();
     await writeFile(path.join(dir, 'budget.json'), damaged);
-    const store = ledgerFile(dir);
-    await assert.rejects(store.ledgerChecked(), { key: 'error.store.corrupt' }, damaged);
-    const chat = await store.ledger();
+    const store = await opened(dir);
+    await assert.rejects(store.forSpending(), { key: 'error.store.corrupt' }, damaged);
+    const chat = store.now();
     assert.deepEqual(chat, newLedger());
-    await store.saveLedger(chat);
-    await assert.rejects(store.ledgerChecked(), { key: 'error.store.corrupt' }, 'a rewrite does not turn damaged safety data into an empty budget');
+    await store.change(() => ({ ...chat }));
+    await assert.rejects(store.forSpending(), { key: 'error.store.corrupt' }, 'a rewrite does not turn damaged safety data into an empty budget');
     assert.equal(await readFile(path.join(dir, 'budget.json.quarantine'), 'utf8'), damaged);
   }
 });
@@ -350,40 +355,47 @@ test('the first damaged copy is the one kept', async () => {
   const dir = await folder();
   for (const text of ['first', 'second']) {
     await writeFile(path.join(dir, 'budget.json'), text);
-    await ledgerFile(dir).ledger();
+    await opened(dir);
   }
   assert.equal(await readFile(path.join(dir, 'budget.json.quarantine'), 'utf8'), 'first');
 });
 
 test('a missing ledger is an empty one and a good one reads back', async () => {
   const dir = await folder();
-  const store = ledgerFile(dir);
-  assert.deepEqual(await store.ledgerChecked(), newLedger());
+  const store = await opened(dir);
+  assert.deepEqual(await store.forSpending(), newLedger());
   const books = newBooks();
   record(of(books, 'claude'), 'five_hour', 0.3, RESET, BASE, 0);
-  await store.saveLedger(books.ledger);
-  assert.equal((await store.ledgerChecked()).claude.readings.five_hour?.used, 0.3);
+  await store.change(() => books.ledger);
+  assert.equal((await store.forSpending()).claude.readings.five_hour?.used, 0.3);
 });
 
 test('a ledger that cannot be saved says why and keeps the old file', async () => {
   const dir = await folder();
   const books = newBooks();
   record(of(books, 'codex'), 'five_hour', 0.1, RESET, BASE, 0);
-  await ledgerFile(dir).saveLedger(books.ledger);
+  await opened(dir).then((store) => store.change(() => books.ledger));
   record(of(books, 'codex'), 'five_hour', 0.9, RESET, BASE + HOUR, 0);
-  const full = ledgerFile(dir, failingDisk(1));
-  await assert.rejects(full.saveLedger(books.ledger), { key: 'error.store.full' });
-  assert.equal((await full.ledgerChecked()).codex.readings.five_hour?.used, 0.1);
+  const full = await opened(dir, failingDisk(1));
+  await assert.rejects(full.change(() => ({ ...books.ledger })), { key: 'error.store.full' });
+  assert.equal((await full.forSpending()).codex.readings.five_hour?.used, 0.1);
   assert.deepEqual(await readdir(dir), ['budget.json']);
 });
 
 test('fields a newer Faber wrote survive in the ledger', async () => {
   const dir = await folder();
   await writeFile(path.join(dir, 'budget.json'), '{"daily": {"day": 3, "spent": 1.0}, "claude": {"since": 1.0, "grants": [{"id": "g1"}]}}');
-  const store = ledgerFile(dir);
-  await store.saveLedger(await store.ledgerChecked());
+  const store = await opened(dir);
+  await store.change((now) => ({ ...now }));
   const text = await readFile(path.join(dir, 'budget.json'), 'utf8');
   const back = JSON.parse(text) as { daily: unknown; claude: { grants: unknown; since: number } };
   assert.deepEqual([back.daily, back.claude.grants, back.claude.since], [{ day: 3, spent: 1 }, [{ id: 'g1' }], 1]);
-  assert.match(text, /"spent": 1\.0/, 'even the way its number was written');
+  assert.match(text, /"spent":1\.0/, 'even the way its number was written');
+});
+
+test('a request a dead engine left counted becomes spending of unknown size', () => {
+  const ledger = newLedger();
+  startUnbounded(ledger, 'codex', BASE);
+  assert.equal(recoverUnbounded(ledger, spendSaved), true);
+  assert.deepEqual([ledger.codex.unmetered, load(ledger).unbounded.codex], [{ [Math.floor(BASE / 86_400)]: 1 }, 0]);
 });

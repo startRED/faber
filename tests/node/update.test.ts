@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { Blake2b512 } from '../../src/desktop/update/blake2b.ts';
 import { checkRelease, decodePublicKey, decodeSignature, SignatureError, signedVersion } from '../../src/desktop/update/minisign.ts';
 import * as notes from '../../src/desktop/update/notes.ts';
 import { download, feedOf, PREVIEW_FEED, readFeed, RELEASE_KEY, releaseOf, STABLE_FEED, unchanged, type Fetch } from '../../src/desktop/update/release.ts';
@@ -37,6 +38,20 @@ test('a stable install takes stables, and a preview with previews off waits for 
   assert.ok(isUpgrade('2.0.1-preview.4', '2.0.1', true));
   assert.ok(isUpgrade('2.0.1-preview.4', '2.0.2', false));
   assert.ok(!isUpgrade('2.0.0', 'nonsense', true));
+});
+
+// ---- the hash Electron's crypto lacks, against Node's own
+
+test('BLAKE2b-512 answers what Node answers, at every block edge and however the bytes arrive', () => {
+  const bytes = randomBytes(1000);
+  for (const length of [0, 1, 127, 128, 129, 255, 256, 257, 1000]) {
+    const part = bytes.subarray(0, length);
+    const wanted = createHash('blake2b512').update(part).digest('hex');
+    assert.equal(new Blake2b512().update(part).digest().toString('hex'), wanted, `${length} bytes`);
+    const pieces = new Blake2b512();
+    for (let i = 0; i < length; i += 37) pieces.update(part.subarray(i, i + 37));
+    assert.equal(pieces.digest().toString('hex'), wanted, `${length} bytes in pieces`);
+  }
 });
 
 // ---- signature: a key made for this test, in the format Tauri writes

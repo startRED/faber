@@ -1,95 +1,61 @@
-// `settings.json`, which says what an AI may do without asking. A missing file is the defaults (full access). One that cannot
-// be read or understood (a hand edit, a number out of range, values a newer build wrote) is never read as that: Faber then asks
-// before every change, and no earlier grant counts.
-import { readFile } from 'node:fs/promises';
+// The person's settings, in `settings.json`.
 import { join } from 'node:path';
-import { type Disk, missing, realDisk, replaceFile } from '../lib/files.ts';
-import { newEpoch } from '../lib/ids.ts';
-import { keyedMutex } from '../lib/mutex.ts';
 import { cleanPrograms, cleanReplyStyleText } from '../core/model.ts';
-import { type Codec, oneOf, orNull } from '../shared/codec/codec.ts';
-import { decode, encodePretty } from '../shared/codec/json.ts';
+import type { Disk } from '../lib/files.ts';
+import { newEpoch } from '../lib/ids.ts';
+import type { KeyedMutex } from '../lib/mutex.ts';
+import { type Codec, oneOf, opt, struct } from '../shared/codec/codec.ts';
 import { settings as settingsCodec } from '../shared/codec/model.ts';
 import type { ReplyStyle, Settings } from '../shared/model.ts';
-import { utf8 } from './fault.ts';
+import { type KeptFile, keptFile, readKept, writeKept } from './kept.ts';
 
-/** A setting of older versions, read once and written back as the reply style. */
-const verbosity = orNull(oneOf('default', 'low', 'medium', 'high'));
-const STYLE: Record<'default' | 'low' | 'medium' | 'high', ReplyStyle> = { default: 'default', low: 'short', medium: 'default', high: 'explained' };
-interface Read {
-  settings: Settings;
-  migrated: boolean;
-}
-const file: Codec<Read> = {
-  read(value, at) {
-    const settings = settingsCodec.read(value, at);
-    const old = verbosity.read((value as Record<string, unknown>).verbosity, 'verbosity');
-    if (old) settings.replyStyle ??= STYLE[old];
-    return { settings, migrated: old !== null };
-  },
+/** How an older Faber said how long an answer should be. */
+type Verbosity = 'default' | 'low' | 'medium' | 'high';
+const STYLES: Readonly<Record<Verbosity, ReplyStyle>> = { low: 'short', high: 'explained', default: 'default', medium: 'default' };
+const older = struct<{ verbosity?: Verbosity }>({ verbosity: opt(oneOf<Verbosity>('default', 'low', 'medium', 'high')) });
+const file: Codec<{ settings: Settings; verbosity?: Verbosity }> = {
+  read: (v, at) => ({ settings: settingsCodec.read(v, at), ...older.read(v, at) }),
   write: ({ settings }, to) => settingsCodec.write(settings, to),
 };
 
-/** Whether an object of this JSON text says one of its own fields twice. JavaScript believes the last; serde refused the file,
- * and `permissions` said twice must not be a way to full access. */
-export function saysTwice(json: string): boolean {
-  const names = new Set<string>();
-  let depth = 0;
-  for (const [token, name] of json.matchAll(/("[^"\\]*(?:\\.[^"\\]*)*")\s*:|"[^"\\]*(?:\\.[^"\\]*)*"|[{}[\]]/g)) {
-    if (token === '{' || token === '[') depth++;
-    else if (token === '}' || token === ']') depth--;
-    else if (name !== undefined && depth === 1) {
-      const read = JSON.parse(name) as string;
-      if (names.has(read)) return true;
-      names.add(read);
-    }
-  }
-  return false;
-}
-
-/** The file as this version understands it, or null: whatever the reason, not knowing the answer is no permission. */
-async function understood(path: string): Promise<Read | null> {
-  try {
-    const text = utf8(await readFile(path));
-    return saysTwice(text) ? null : decode(file, text);
-  } catch (error) {
-    return missing(error) ? { settings: {}, migrated: false } : null;
-  }
-}
-
-export interface SettingsFile {
-  settings(): Promise<Settings>;
-  saveSettings(settings: Settings): Promise<void>;
-}
-
-export function settingsFile(dataDir: string, disk: Disk = realDisk): SettingsFile {
+/**
+ * No file means the defaults, which give full access. A file that cannot be read or understood (a hand edit, or values a newer
+ * Faber wrote) is never taken for that: Faber then asks before every change.
+ */
+export const settingsFile = (dataDir: string, disk: Disk, locks: KeyedMutex): Promise<KeptFile<Settings>> => {
   const path = join(dataDir, 'settings.json');
-  const one = keyedMutex();
-  /** The epoch in force since an unreadable file was found, until a save puts it on the disk. */
-  let recovery: string | null = null;
-  const write = (settings: Settings): Promise<void> => replaceFile(disk, path, encodePretty(settingsCodec, settings));
-  return {
-    settings: () =>
-      one.run(path, async () => {
-        const read = await understood(path);
-        if (!read) {
-          recovery ??= newEpoch();
-          return { permissions: 'ask', grantsEpoch: recovery, permissionsRevision: recovery };
-        }
-        const { settings, migrated } = read;
-        if (settings.replyStyleText !== undefined) settings.replyStyleText = cleanReplyStyleText(settings.replyStyleText);
-        // A list restored or edited on the disk is read as the screen would have saved it.
-        if (settings.programsOutOfReach) settings.programsOutOfReach = cleanPrograms(settings.programsOutOfReach);
-        if (recovery !== null) Object.assign(settings, { grantsEpoch: recovery, permissionsRevision: recovery });
-        // A read-only disk may leave the rewrite to the person's next save.
-        if (migrated) await write(settings).catch(() => {});
-        return settings;
-      }),
-    saveSettings: (settings) =>
-      one.run(path, async () => {
-        await write(settings);
-        // The epoch in force is on the disk now.
-        recovery = null;
-      }),
-  };
-}
+  /**
+   * The epoch of the grants from when the file could not be read. It is the one in force until a save writes it: a file that
+   * reads again later never brings back the grants given under its own.
+   */
+  let recovery: string | undefined;
+  const inForce = (settings: Settings): Settings => (recovery === undefined ? settings : { ...settings, grantsEpoch: recovery, permissionsRevision: recovery });
+  const write = (settings: Settings): Promise<void> => writeKept(disk, path, settingsCodec, settings);
+  return keptFile<Settings>({
+    path,
+    locks,
+    none: () => inForce({}),
+    async read() {
+      const found = await readKept(path, file);
+      if (!found) return undefined;
+      const { settings, verbosity } = found;
+      if (verbosity) settings.replyStyle ??= STYLES[verbosity];
+      if (settings.replyStyleText !== undefined) settings.replyStyleText = cleanReplyStyleText(settings.replyStyleText);
+      // A list restored or edited on the disk is read as the screen would have saved it.
+      if (settings.programsOutOfReach) settings.programsOutOfReach = cleanPrograms(settings.programsOutOfReach);
+      const now = inForce(settings);
+      // A disk that takes no writes leaves the older words there until the person's next save.
+      if (verbosity) await write(now).catch(() => {});
+      return now;
+    },
+    unreadable() {
+      recovery ??= newEpoch();
+      return inForce({ permissions: 'ask' });
+    },
+    overDamage: true,
+    async write(settings) {
+      await write(settings);
+      recovery = undefined;
+    },
+  });
+};

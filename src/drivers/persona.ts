@@ -1,7 +1,7 @@
 // What every agent is told before its first message: the stable product contract. The hard limits are in the drivers and the
 // permission rules, never here. The words are the first engine's (engine-drivers/src/persona.rs), letter by letter: the
 // persona evaluation measured them, so a change here is measured again and raises `VERSION`.
-import { cleanName } from '../core/names.ts';
+import { cleanName } from '../core/model.ts';
 import type { Tuning } from './contract.ts';
 import type { ClaudeWords, PersonaInput } from './claude/world.ts';
 

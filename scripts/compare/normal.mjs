@@ -11,6 +11,7 @@ export const LEFT_OUT = [
   [/^data\/rewind\/[^/]+\/(objects|refs|hooks|info|logs|index|packed-refs|description)(\/|$)/, 'the inside of a git repository; its saved points are compared'],
   [/^(fake|tmp)(\/|$)/, 'the comparator’s own notes and the temporary folder'],
   [/^data\/engine-slow\.log$/, 'written only when a step held the engine for long: the speed of the moment'],
+  [/^home\/AppData\/Local\/npm-cache\//, 'npm’s own log of the app command a case starts'],
   [/\.lock$/, 'an empty file held while the program runs; who made it first depends on timing'],
 ];
 
@@ -59,6 +60,9 @@ export class Normal {
     this.from = started - HOUR;
     this.to = Date.now() + 45 * 24 * HOUR;
     this.names = new Map();
+    /** The folders above the world, which are as many as the checkout is deep. */
+    this.above = new Set();
+    for (let dir = path.dirname(world); !this.above.has(dir.toLowerCase()); dir = path.dirname(dir)) this.above.add(dir.toLowerCase());
     /** Digests that take in this run's own path; any other digest has to be the same. */
     this.digests = new Set();
     this.folders = [
@@ -109,6 +113,8 @@ export class Normal {
       .replace(random, (_, name) => `"${name}":<${name}>`)
       .replace(/(^|")[0-9a-f]{8}-[0-9a-f]{1,8}-[0-9a-f]{1,8}(?=[":]|$)/g, '$1<folder number>')
       .replace(/"(\w*identity)":\[[\d,]*\]/g, '"$1":<folder number>')
+      // A server a case starts takes any free port.
+      .replace(/(127\.0\.0\.1|localhost):\d{4,5}(?!\d)/g, '$1:<port>')
       .replace(/process-tree:\d+/g, 'process-tree:<pid>')
       .replace(/local-[0-9a-f]{12}(?![0-9a-f])/g, (id) => this.named('model', id))
       .replace(/"build":"[^"]*"/g, '"build":"<the program>"')
@@ -145,7 +151,8 @@ export class Normal {
     if (value && typeof value === 'object') {
       const marks = [value.grantsEpoch, value.permissionsRevision, value.modeRevision, ...(value.epoch ? [value.epoch, value.revision] : [])];
       for (const mark of marks) if (/^[0-9a-f]{64}$/.test(mark ?? '')) this.digests.add(mark);
-      return Object.fromEntries(Object.keys(value).sort().map((name) => [this.text(name), this.value(value[name], name)]));
+      const key = (name) => (this.above.has(path.normalize(name).toLowerCase()) ? '<a folder above the world>' : this.text(name));
+      return Object.fromEntries(Object.keys(value).sort().map((name) => [key(name), this.value(value[name], name)]));
     }
     return value;
   }
@@ -233,8 +240,10 @@ export function folded(said) {
   // Lists sent whole and the running list come from other threads than the replies: their place among those is a matter of
   // time, so each kind keeps its own order and stands apart.
   const apart = ({ kind }) => LAST_ONLY.has(kind) || kind === 'running' || /^(quota|background) /.test(kind);
+  // The ids of background commands are made up at each run, so what they run tells them apart.
+  const rank = ({ kind, item }) => (kind.startsWith('background ') ? `background ${item.command} ${item.startedAt ?? ''}` : kind);
   for (const [name, list] of Object.entries(byPlace)) {
-    byPlace[name] = [...list.filter(apart).sort((a, b) => a.kind.localeCompare(b.kind)), ...list.filter((entry) => !apart(entry))];
+    byPlace[name] = [...list.filter(apart).sort((a, b) => rank(a).localeCompare(rank(b))), ...list.filter((entry) => !apart(entry))];
   }
   return byPlace;
 }

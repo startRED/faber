@@ -1,6 +1,6 @@
 // What Faber remembers about each vendor's quota: the latest reading of every window, the readings over the last week, the
 // turns Faber itself ran, and what was learned from them. Plain data with explicit times, so it is testable without a clock.
-// The functions change the account they are given; the engine changes a copy and writes it to `budget.json` (ledger_file.ts).
+// The functions change the account they are given; the engine changes a copy and writes it to `budget.json` (budget.ts).
 import { type Billing, type Reach, type Shape, type Snap, STALE_SECS, dailyStart, vendorWide, windowSecs } from '../core/budget.ts';
 import {
   ENOUGH, type Learned, type Outside, type Point, type Span, add as learn, jumped, outside as outsideOf, sameModelsChanged, shape as shapeOf, stretches,
@@ -11,6 +11,9 @@ import { byteOrder } from '../shared/codec/codec.ts';
 import { ledger as ledgerCodec, vendorLedger } from '../shared/codec/store.ts';
 import type { UsagePart, UsagePartTotals, Vendor } from '../shared/model.ts';
 import type { Ledger, LedgerDailySample, LedgerWork, VendorLedger } from '../shared/store.ts';
+import type { LedgerRules } from './budget.ts';
+import { fault } from './fault.ts';
+import { type Spend, load } from './project_budget.ts';
 
 export type { Ledger, VendorLedger } from '../shared/store.ts';
 
@@ -100,6 +103,25 @@ export const plausible = (used: number, resetsAt: number): boolean => used >= 0 
 export function sanitize(ledger: Ledger): void {
   for (const one of [ledger.claude, ledger.codex, ledger.gemini]) sanitizeVendor(one);
 }
+
+/** The days are whole numbers in Rust, which refused a file where one is not. */
+const WHOLE = /^(?:0|-?[1-9]\d*)$/;
+const wholeDays = (v: VendorLedger): boolean => {
+  const samples = [...Object.values(v.day_baselines), ...Object.values(v.daily_samples)];
+  const tables: Table<unknown>[] = [v.own_spend, v.unmetered, v.part_spend, ...samples.flatMap((s) => [s.own_spend, s.unmetered])];
+  return tables.every((table) => Object.keys(table).every((day) => WHOLE.test(day)));
+};
+/** What `budget.json` (budget.ts) asks of a ledger it read. */
+export const ledgerRules: LedgerRules = {
+  checkBudgets(ledger) {
+    load(ledger);
+    if (![ledger.claude, ledger.codex, ledger.gemini].every(wholeDays)) throw fault('corrupt');
+  },
+  sanitizeLedger(ledger) {
+    sanitize(ledger);
+    return ledger;
+  },
+};
 
 export function sanitizeVendor(v: VendorLedger): void {
   retain(v.own_spend, isCost);
@@ -382,11 +404,14 @@ const dayOf = (now: number, offset: number): number => Math.floor((now + offset)
 export const spendDays = ({ saved: v }: Account, day: number): [day: number, cost: number, unmetered: number][] =>
   Array.from({ length: 30 }, (_, i) => day - 29 + i).map((d) => [d, v.own_spend[d] ?? 0, v.unmetered[d] ?? 0]);
 
-export const spend = (account: Account, cost: number | null, incomplete: boolean, now: number, offset: number): void =>
+export const spend = (account: Pick<Account, 'saved'>, cost: number | null, incomplete: boolean, now: number, offset: number): void =>
   spendPart(account, 'main', cost, incomplete, now, offset);
 
+/** `spend` on what the file keeps of a vendor, as `recoverUnbounded` asks for it. */
+export const spendSaved: Spend = (saved, ...rest) => spend({ saved }, ...rest);
+
 /** Records one call's cost both in the daily total and under what the call was for (R602). */
-export function spendPart({ saved: v }: Account, part: UsagePart, cost: number | null, incomplete: boolean, now: number, offset: number): void {
+export function spendPart({ saved: v }: Pick<Account, 'saved'>, part: UsagePart, cost: number | null, incomplete: boolean, now: number, offset: number): void {
   const day = dayOf(now, offset);
   if (isCost(cost)) v.own_spend[day] = (v.own_spend[day] ?? 0) + cost;
   if (incomplete || cost === null) v.unmetered[day] = (v.unmetered[day] ?? 0) + 1;

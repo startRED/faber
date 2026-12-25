@@ -3,7 +3,7 @@
 //
 //   node scripts/compare/run.mjs [--cases <text or glob>] [--engine both|rust|ts|golden] [--workers 4] [--all] [--report <file>]
 //   node scripts/compare/run.mjs record [--cases ...]     stores the Rust answers in tests/compare/golden/
-//   node scripts/compare/run.mjs coverage                 the commands no case calls
+//   node scripts/compare/run.mjs coverage                 the commands no stored answer covers
 //
 // both     runs Rust and TypeScript and compares them (the default)
 // golden   runs TypeScript and compares it with what `record` stored: needs no Rust program, which is what CI runs
@@ -52,21 +52,37 @@ export async function cases(wanted = '') {
 
 const LONG = 1200;
 
-/** A golden file keeps each long text once, by its digest, in `golden/texts/`: the instructions every session gets. */
-function pack(value, texts) {
+const digestOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+const big = (value) => { const json = value && typeof value === 'object' ? JSON.stringify(value) : ''; return json.length > LONG ? json : undefined; };
+
+/** Counts the large values, so those met again are stored once. */
+function count(value, met) {
+  const json = big(value);
+  if (!json) return;
+  met.set(digestOf(json), (met.get(digestOf(json)) ?? 0) + 1);
+  if (met.get(digestOf(json)) === 1) for (const item of Object.values(value)) count(item, met);
+}
+
+/** A golden file keeps each long text, and each large value met twice, once by its digest in `golden/texts/`. */
+function pack(value, texts, met) {
   if (typeof value === 'string' && value.length > LONG) {
-    const digest = createHash('sha256').update(value).digest('hex').slice(0, 16);
-    texts.set(digest, value);
-    return { $text: digest };
+    texts.set(digestOf(value), value);
+    return { $text: digestOf(value) };
   }
-  if (Array.isArray(value)) return value.map((item) => pack(item, texts));
-  return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, pack(item, texts)])) : value;
+  const json = big(value);
+  if (json && met.get(digestOf(json)) > 1) {
+    texts.set(digestOf(json), json);
+    return { $value: digestOf(json) };
+  }
+  if (Array.isArray(value)) return value.map((item) => pack(item, texts, met));
+  return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, pack(item, texts, met)])) : value;
 }
 
 function unpack(value) {
   if (Array.isArray(value)) return value.map(unpack);
   if (!value || typeof value !== 'object') return value;
   if (typeof value.$text === 'string') return readFileSync(path.join(GOLDEN, 'texts', `${value.$text}.txt`), 'utf8');
+  if (typeof value.$value === 'string') return JSON.parse(readFileSync(path.join(GOLDEN, 'texts', `${value.$value}.txt`), 'utf8'));
   return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, unpack(item)]));
 }
 
@@ -76,19 +92,21 @@ const lines = (transcript) => `{\n${Object.entries(transcript).map(([part, held]
   ? `${JSON.stringify(part)}:[\n${held.map((item) => JSON.stringify(item)).join(',\n')}\n]`
   : `${JSON.stringify(part)}:{\n${Object.entries(held).map(([name, item]) => `${JSON.stringify(name)}:${JSON.stringify(item)}`).join(',\n')}\n}`)).join(',\n')}\n}\n`;
 
+/** What the stored answers cover: a command counts once some case gets a good answer from it, and once it refuses. */
 export function coverage(list) {
   const known = JSON.parse(readFileSync(path.join(CASES, 'commands.json'), 'utf8'));
   const called = new Map();
   for (const test of list) {
-    const steps = typeof test.steps === 'function' ? test.steps({ world: '', data: '', home: '', site: '' }) : test.steps;
-    for (const step of steps.flat()) if (step.cmd) (called.get(step.cmd) ?? called.set(step.cmd, new Set()).get(step.cmd)).add(step.either ? 'either' : step.bad ? 'bad' : 'good');
+    for (const step of JSON.parse(readFileSync(goldenFile(test.name), 'utf8')).steps) {
+      if (step.command) (called.get(step.command) ?? called.set(step.command, new Set()).get(step.command)).add('ok' in step ? 'good' : 'bad');
+    }
   }
   const names = known.commands.map((one) => one.name);
   const uncalled = names.filter((name) => !called.get(name)?.has('good'));
   return {
     commands: names.length,
     good: names.length - uncalled.length,
-    bad: names.filter((name) => called.get(name)?.has('bad') || called.get(name)?.has('either')).length,
+    bad: names.filter((name) => called.get(name)?.has('bad')).length,
     unexplained: uncalled.filter((name) => !known.uncovered[name]),
     explained: uncalled.filter((name) => known.uncovered[name]).map((name) => `${name}: ${known.uncovered[name]}`),
     unknown: [...called.keys()].filter((name) => !names.includes(name)),
@@ -111,6 +129,7 @@ async function main() {
   const texts = new Map();
   const results = [];
   const tally = new Map();
+  const kept = [];
   // The slowest first, so no long case is left alone at the end.
   const queue = list.map((test, i) => ({ test, i })).sort((a, b) => (b.test.slow ?? 0) - (a.test.slow ?? 0));
   const work = async () => {
@@ -122,10 +141,7 @@ async function main() {
       const problems = plays.flatMap((one, k) => one.problems.map((problem) => `${kinds[k]}: ${problem}`));
       let found = [];
       if (opts.mode === 'record') {
-        if (!problems.length) {
-          mkdirSync(GOLDEN, { recursive: true });
-          writeFileSync(goldenFile(test.name), lines(pack(plays[0].transcript, texts)));
-        }
+        if (!problems.length) kept.push([test.name, plays[0].transcript]);
       } else {
         const [a, b] = opts.engine === 'golden' ? [unpack(JSON.parse(readFileSync(goldenFile(test.name), 'utf8'))), plays[0].transcript] : plays.map((one) => one.transcript);
         found = unexplained(test.name, differences(a, b), accepted);
@@ -142,6 +158,9 @@ async function main() {
   await Promise.all(Array.from({ length: Number(opts.workers) }, work));
   if (opts.mode === 'record') {
     mkdirSync(path.join(GOLDEN, 'texts'), { recursive: true });
+    const met = new Map();
+    for (const [, transcript] of kept) for (const part of Object.values(transcript)) for (const item of Object.values(part)) count(item, met);
+    for (const [name, transcript] of kept) writeFileSync(goldenFile(name), lines(pack(transcript, texts, met)));
     for (const [digest, text] of texts) writeFileSync(path.join(GOLDEN, 'texts', `${digest}.txt`), text);
     if (!opts.cases) {
       const used = new Set(texts.keys());

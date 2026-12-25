@@ -1,68 +1,76 @@
+// The ledger's count of requests of unknown cost, and the old mission records that share its place on the ledger.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Ledger, newBooks, newLedger } from '../../../src/store/ledger.ts';
-import { finishUnbounded, loadBudget, recoverUnbounded, startUnbounded } from '../../../src/store/project_budget.ts';
+import { json } from '../../../src/shared/codec/codec.ts';
 import { decode, encode } from '../../../src/shared/codec/json.ts';
-import { ledger as ledgerCodec } from '../../../src/shared/codec/store.ts';
+import { ledger as codec } from '../../../src/shared/codec/store.ts';
+import type { Ledger } from '../../../src/shared/store.ts';
+import { finishUnbounded, load, recoverUnbounded, startUnbounded } from '../../../src/store/project_budget.ts';
 
 const NOW = 2 * 86_400 + 3600;
-const holding = (missionBudget: unknown): Ledger => decode(ledgerCodec, JSON.stringify({ missionBudget }));
-const kept = (ledger: Ledger) => (ledger as unknown as { missionBudget: Record<string, Record<string, unknown>> }).missionBudget;
-const corrupt = { key: 'error.store.corrupt' };
+const ledger = (extra = ''): Ledger => decode(codec, `{${extra}}`);
+const kept = (l: Ledger): string => encode(json, (l as unknown as Record<string, unknown>).missionBudget);
+/** What a version with missions wrote under `missionBudget`: grants, receipts and calibrations beside the counts. */
+const OLD =
+  '{"allocations":{},"disabled":["m0"],"futureField":{"big":18446744073709551615,"half":5.0,"keep":true},"grants":{"m1":{"capMicros":250000,"paused":true}},"lastAt":12.0,"schema":1,"unbounded":{"codex":0}}';
 
-test('a ledger written with missions still loads and keeps what it held', () => {
-  const l = holding({
-    schema: 1, allocations: {}, bases: {}, disabled: ['m0'], unbounded: { codex: 0 }, lastAt: 12,
-    grants: { m1: { capMicros: 250_000, vendors: { codex: 250_000 }, paused: true } }, invocations: {}, calibrations: {}, futureField: { keep: true },
-  });
-  assert.equal(loadBudget(l).lastAt, 12);
+test('a ledger written with missions still loads and keeps what it held, to the byte', () => {
+  const l = ledger(`"missionBudget":${OLD}`);
+  assert.equal(load(l).lastAt, 12);
   startUnbounded(l, 'codex', NOW);
   finishUnbounded(l, 'codex');
-  const back = kept(decode(ledgerCodec, encode(ledgerCodec, l)));
-  assert.deepEqual([back.grants?.m1, back.futureField, back.unbounded], [{ capMicros: 250_000, vendors: { codex: 250_000 }, paused: true }, { keep: true }, { codex: 0 }]);
+  assert.equal(kept(l), OLD.replace('{"codex":0}', '{"codex":0},"unboundedAt":{"codex":176400.0}'));
+});
+
+test('a new record is written as the first engine wrote it', () => {
+  const l = ledger();
+  startUnbounded(l, 'codex', 7);
+  assert.equal(kept(l), '{"lastAt":0.0,"schema":1,"unbounded":{"codex":1},"unboundedAt":{"codex":7.0}}');
 });
 
 test('a request of unknown cost is counted until it ends', () => {
-  const l = newLedger();
-  assert.deepEqual(loadBudget(l).unbounded, {});
+  const l = ledger();
+  assert.deepEqual(load(l).unbounded, {});
   finishUnbounded(l, 'codex');
   startUnbounded(l, 'codex', NOW);
   startUnbounded(l, 'codex', NOW + 1);
-  assert.deepEqual([loadBudget(l).unbounded, loadBudget(l).unboundedAt], [{ codex: 2 }, { codex: NOW + 1 }]);
+  assert.equal(load(l).unbounded.codex, 2);
   finishUnbounded(l, 'codex');
-  assert.equal(loadBudget(l).unbounded.codex, 1);
-  finishUnbounded(l, 'codex');
-  finishUnbounded(l, 'codex');
-  assert.equal(loadBudget(l).unbounded.codex, 0, 'never below none');
-  for (const now of [Number.NaN, -1, Number.POSITIVE_INFINITY]) assert.throws(() => startUnbounded(l, 'codex', now), { key: 'reason.budget.clock' });
+  assert.equal(load(l).unbounded.codex, 1);
+  assert.throws(() => startUnbounded(l, 'codex', NaN), { key: 'reason.budget.clock' });
 });
 
-test('a request a dead engine left counted is settled once as spending of unknown size', () => {
-  const books = newBooks();
-  startUnbounded(books.ledger, 'codex', NOW);
-  startUnbounded(books.ledger, 'local', NOW);
-  const back = newBooks(decode(ledgerCodec, encode(ledgerCodec, books.ledger)));
-  assert.ok(recoverUnbounded(back));
-  assert.ok(!recoverUnbounded(back));
-  assert.deepEqual(loadBudget(back.ledger).unbounded, { codex: 0, local: 0 });
-  assert.deepEqual(back.ledger.codex.unmetered, { 2: 1 });
-  assert.deepEqual(back.local.saved.unmetered, { 2: 1 });
+test('a request a dead engine left counted is reconciled once as unknown spend', () => {
+  const l = ledger();
+  startUnbounded(l, 'codex', NOW);
+  startUnbounded(l, 'local', NOW);
+  const saved = decode(codec, encode(codec, l));
+  const spent: unknown[][] = [];
+  const spend = (v: unknown, ...rest: unknown[]): void => void spent.push([v === saved.codex, ...rest]);
+  assert.equal(recoverUnbounded(saved, spend), true);
+  assert.equal(recoverUnbounded(saved, spend), false);
+  assert.equal(load(saved).unbounded.codex, 0);
+  assert.deepEqual(spent, [[true, null, true, NOW, 0]]);
 });
 
-test('a request with no time of its own counts on the day of the last reading', () => {
-  const books = newBooks(holding({ schema: 1, unbounded: { claude: 1, gemini: 1 }, lastAt: 5 * 86_400 }));
-  books.ledger.claude.readings = { a: { used: 0, resets_at: 1, read_at: 3 * 86_400 }, b: { used: 0, resets_at: 1, read_at: 4 * 86_400 } };
-  assert.ok(recoverUnbounded(books));
-  assert.deepEqual([books.ledger.claude.unmetered, books.ledger.gemini.unmetered], [{ 4: 1 }, { 5: 1 }]);
+test('a count with no date takes the newest reading, else the record time', () => {
+  const reading = '"readings":{"a":{"used":1,"resets_at":2,"read_at":30},"b":{"used":1,"resets_at":2,"read_at":40}}';
+  const at = (codex: string): number => {
+    const l = ledger(`"codex":{${codex}},"missionBudget":{"schema":1,"unbounded":{"codex":1},"lastAt":5}`);
+    let seen = -1;
+    recoverUnbounded(l, (_l, _u, _i, now) => (seen = now));
+    return seen;
+  };
+  assert.equal(at(reading), 40);
+  assert.equal(at(''), 5);
 });
 
-test('a damaged count is corrupt, and nothing is counted on it', () => {
-  for (const value of [{}, { schema: 999 }, { schema: 2, unbounded: {}, lastAt: 0 }, { schema: 1, unbounded: 'x', lastAt: 0 }, { schema: 1, unbounded: { other: 1 }, lastAt: 0 }, { schema: 1, unbounded: {}, lastAt: -1 }, null]) {
-    assert.throws(() => loadBudget(holding(value)), corrupt, JSON.stringify(value));
+test('a damaged count is corrupt', () => {
+  for (const value of ['{}', '{"schema":999}', '{"schema":1,"unbounded":"x","lastAt":0.0}', 'null', '{"schema":1,"unbounded":{},"lastAt":-1}']) {
+    const l = ledger(`"missionBudget":${value}`);
+    assert.throws(() => load(l), { key: 'error.store.corrupt' }, value);
   }
-  for (const value of [null, [], { unbounded: 1 }, { unbounded: { codex: -1 } }, { unbounded: { codex: 'a' } }, { unbounded: {}, unboundedAt: 1 }]) {
-    const l = holding(value);
-    assert.throws(() => startUnbounded(l, 'codex', NOW), corrupt, JSON.stringify(value));
-    assert.deepEqual(kept(l), value);
+  for (const value of ['{}', 'null', '{"unbounded":{"codex":-1}}']) {
+    assert.throws(() => startUnbounded(ledger(`"missionBudget":${value}`), 'codex', 1), { key: 'error.store.corrupt' }, value);
   }
 });

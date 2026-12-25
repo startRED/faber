@@ -1,7 +1,6 @@
 // What a conversation read from the disk becomes: no CLI runs it, so an answer cut off by a crash shows as stopped, never as
 // typing for ever, and what waited behind it goes only when the person sends it.
-import { committed } from '../../core/follow.ts';
-import { command } from '../../core/nudge.ts';
+import { foundCommits, holdQueue } from '../../core/model.ts';
 import { editable } from '../../store/messages.ts';
 import type { Conversation, Message, ToolUse } from '../../shared/model.ts';
 
@@ -42,25 +41,11 @@ export const settle = (m: Message, now: number, newId: () => string): void => {
   if (m.status === 'streaming') m.status = 'stopped';
 };
 
-const foundCommits = (m: Message): string[] =>
-  (m.tools ?? [])
-    .filter((tool) => {
-      const line = tool.ok === true && !tool.declined ? command(tool) : null;
-      return line !== null && committed(line, tool.output ?? '');
-    })
-    .map((tool) => tool.id);
 const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
-
-/** The person's own messages that waited go only when they send them. True when one changed. */
-export const holdQueue = (c: Conversation): boolean => {
-  const mine = (c.queued ?? []).filter((q) => !q.wake && !q.held);
-  for (const q of mine) q.held = true;
-  return mine.length > 0;
-};
 
 export const afterReading = (c: Conversation, now: number, newId: () => string): Conversation => {
   const last = c.messages.at(-1);
-  if (last && (last.closed || last.status === 'streaming')) holdQueue(c);
+  if (last && (last.closed || last.status === 'streaming')) holdQueue(c.queued);
   c.messages.forEach((read, index) => {
     if (unsettled(read)) {
       const m = editable(c, index);

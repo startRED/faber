@@ -3,19 +3,27 @@ import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { saysTwice, settingsFile } from '../../../src/store/settings.ts';
+import { realDisk } from '../../../src/lib/files.ts';
+import { keyedMutex } from '../../../src/lib/mutex.ts';
+import { settingsFile } from '../../../src/store/settings.ts';
 import { settingsTrust } from '../../../src/store/settings_trust.ts';
+import type { Settings } from '../../../src/shared/model.ts';
 import { failingDisk } from './support.ts';
 
 const folder = (): Promise<string> => mkdtemp(path.join(process.env.FABER_TEST_TMP ?? tmpdir(), 'settings-'));
+/** The store's file, read again each time as after a change from outside. */
+const opened = async (dir: string, disk = realDisk) => {
+  const file = await settingsFile(dir, disk, keyedMutex());
+  return { settings: () => file.checked().catch(() => file.now()), saveSettings: (next: Settings) => file.change(() => next) };
+};
 const holding = async (text: string | Uint8Array) => {
   const dir = await folder();
   await writeFile(path.join(dir, 'settings.json'), text);
-  return { dir, store: settingsFile(dir) };
+  return { dir, store: await opened(dir) };
 };
 
 test('settings that cannot be understood ask before every change, and a missing file keeps full access', async () => {
-  const none = settingsFile(await folder());
+  const none = await opened(await folder());
   assert.equal((await none.settings()).permissions, undefined);
   assert.equal((await none.settings()).grantsEpoch, undefined);
   for (const [text, expected] of [
@@ -54,7 +62,7 @@ test('a number out of range never keeps full access, nor an earlier grant', asyn
 test('a settings file that is a folder asks too', async () => {
   const dir = await folder();
   await mkdir(path.join(dir, 'settings.json'));
-  assert.equal((await settingsFile(dir).settings()).permissions, 'ask');
+  assert.equal((await (await opened(dir)).settings()).permissions, 'ask');
 });
 
 test('the new epoch stands until a save puts it on the disk, even when the file is mended meanwhile', async () => {
@@ -71,7 +79,7 @@ test('the new epoch stands until a save puts it on the disk, even when the file 
 
 test('a save that fails keeps the epoch in force and the old file', async () => {
   const { dir, store: _ } = await holding('{ damaged');
-  const store = settingsFile(dir, failingDisk(1));
+  const store = await opened(dir, failingDisk(1));
   const { grantsEpoch } = await store.settings();
   await assert.rejects(store.saveSettings({ permissions: 'dontAsk' }), { key: 'error.store.full' });
   assert.equal(await readFile(path.join(dir, 'settings.json'), 'utf8'), '{ damaged');
@@ -91,14 +99,6 @@ test('the removed setting of older versions becomes the reply style, once', asyn
 test('lists and words edited on the disk are read as the screen would have saved them', async () => {
   const { store } = await holding(JSON.stringify({ programsOutOfReach: ['C:\\x\\A.EXE', 'a.exe'], replyStyleText: '  short\u0007  ' }));
   assert.deepEqual(await store.settings(), { programsOutOfReach: ['a.exe'], replyStyleText: 'short' });
-});
-
-test('a field said twice is found at the top of the file only, in time that grows with it', () => {
-  assert.equal(saysTwice('{"a":{"b":1},"c":[{"b":1},{"b":2}],"b":"a\\":"}'), false);
-  assert.equal(saysTwice('{"a":{"a":1},"a" : 2}'), true);
-  const from = performance.now();
-  assert.equal(saysTwice(`{"a":"${'\\"'.repeat(500_000)}","b":[${'"x:",'.repeat(200_000)}1]}`), false);
-  assert.ok(performance.now() - from < 2000);
 });
 
 test('trust in a project\'s settings files keeps the last eight contents and dies with a damaged record', async () => {
