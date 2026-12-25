@@ -436,6 +436,18 @@ test('paid credit of its AI that goes away ends a helper', async (t) => {
   assert.match(d.replies()[0]?.[2] ?? '', /would be billed beyond its subscription/);
 });
 
+test('an Antigravity helper ends when its account signs out', async (t) => {
+  const d = await crewDesk(t, { on: 'gemini', settings: { permissions: 'dontAsk' } as Settings, replaced: { routing: realRouting } });
+  d.s.routing.signals('gemini', { billing: 'subscription', plan: 'pro' });
+  const { id } = await d.crew(0);
+  const h = await d.hire(id, 'h0', { job: 'read', title: 'Read', brief: 'Find where the limits are.' });
+  assert.equal(h.vendor, 'gemini');
+  d.s.routing.signals('gemini', { plan: 'pro' });
+  assert.equal(h.closed, false, 'its plan stands');
+  d.s.routing.signals('gemini', { billing: 'unknown' });
+  assert.equal(h.closed, true);
+});
+
 test('Faber closing keeps the return of a lead that had ended, and sends nothing', async (t) => {
   const d = await crewDesk(t);
   const { id, team: [h0] } = await d.crew(1);

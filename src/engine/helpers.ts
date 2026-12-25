@@ -245,7 +245,8 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     const mine = [...runs.values()].filter((run) => run.vendor === vendor);
     if (mine.length === 0) return;
     const its = s.routing.snap(vendor);
-    const paid = its.billing !== 'subscription' && vendor !== 'gemini';
+    // An account that signed out is no plan either: every helper started on a confirmed one.
+    const paid = its.billing !== 'subscription';
     if (!spent && !paid && !its.overageActive && !(its.paidFallback && exhausted(its, s.clock.now() / 1000))) return;
     for (const run of mine) work.end(run, false, 'the other AI would be billed beyond its subscription');
   };
