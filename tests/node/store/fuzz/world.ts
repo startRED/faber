@@ -30,9 +30,9 @@ export type Mode = 'full' | 'ask' | 'shell' | 'files';
 export type Answer = 'data' | 'refused' | 'allow';
 /** What the engine answers before anything is sandboxed. */
 export async function judge(mode: Mode, tool: string, input: Record<string, unknown>, cwd: string, read: Var): Promise<Answer> {
-  if (deniesDataWrite(mode === 'full' ? 'dontAsk' : mode === 'files' ? 'isolated' : 'ask', tool, input, cwd)) return 'data';
+  if (await deniesDataWrite(mode === 'full' ? 'dontAsk' : mode === 'files' ? 'isolated' : 'ask', tool, input, cwd)) return 'data';
   if (mode === 'files') return (await checkedInput({ root: cwd, tool, input, sandbox: null, resolve: () => null })) ? 'allow' : 'refused';
-  if (mode !== 'full') return touchesCredentials(input, cwd, read) ? 'refused' : 'allow';
+  if (mode !== 'full') return (await touchesCredentials(input, cwd, read)) ? 'refused' : 'allow';
   const own = typeof input.cwd === 'string' ? path.join(cwd, input.cwd) : null;
-  return touchesSignIn(input, cwd, read) || (own !== null && touchesSignIn(input, own, read)) ? 'refused' : 'allow';
+  return (await touchesSignIn(input, cwd, read)) || (own !== null && (await touchesSignIn(input, own, read))) ? 'refused' : 'allow';
 }

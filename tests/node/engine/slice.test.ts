@@ -21,6 +21,14 @@ const slowly = (world: string, ms: number): void => {
   writeFileSync(file, CHAT.flatMap((line) => (line.includes('text_delta') ? [line, pause] : [line])).join('\n'));
   use(world, { file, any: true });
 };
+/** The recorded chat, which stops after its first words until `release`. */
+const holding = (world: string): void => {
+  const file = join(world, 'fake/holding.jsonl');
+  const at = CHAT.findIndex((line) => line.includes('text_delta')) + 1;
+  writeFileSync(file, [...CHAT.slice(0, at), JSON.stringify({ dir: 'out', msg: { faber_hold: true } }), ...CHAT.slice(at)].join('\n'));
+  use(world, { file, any: true });
+};
+const release = (world: string): void => writeFileSync(join(world, 'fake/release'), '');
 const use = (world: string, claude: unknown): void => writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ claude }));
 
 /** The conversations' own processes, without the ones asked for a title. */
@@ -124,7 +132,7 @@ test('a reply that closing Faber cut says so in the list from the next start', a
 
 test('a CLI that dies in the middle of a reply ends that reply alone', async (t) => {
   const world = worldOf('died');
-  slowly(world, 60);
+  holding(world);
   const engine = await started(world, t.after.bind(t));
   // Two conversations answer at the same time, each from a process of its own.
   const [dies, lives] = [await send(engine, ASKED), await send(engine, 'And why is grass green?')];
@@ -133,6 +141,10 @@ test('a CLI that dies in the middle of a reply ends that reply alone', async (t)
   const its = calls(world).find((call) => call.cwd.endsWith(dies));
   assert.ok(its);
   process.kill(its.pid);
+  // The other one still has words to come when this one is over.
+  await engine.when(() => !engine.running.some((item) => item.conversationId === dies), 'the end of the broken reply');
+  assert.deepEqual(engine.running.map((item) => item.conversationId), [lives]);
+  release(world);
   await engine.idle();
   const [broken, whole] = [await lastOf(engine, dies), await lastOf(engine, lives)];
   assert.equal(broken.status, 'error');

@@ -9,10 +9,10 @@ import type { TurnRef } from '../../../src/contract/state.ts';
 import { MAX_ASKS, OWN_RUN, REFUSED, refusals } from '../../../src/core/proof.ts';
 import { buildChecks } from '../../../src/engine/checks.ts';
 import { countsAs, type PartMark, type PlansPlus, type RefusedDone, tried } from '../../../src/engine/verifying.ts';
-import { type Verifier, verifier } from '../../../src/projects/verify.ts';
+import { type Runner, type Started, type Verifier, verifier } from '../../../src/projects/verify.ts';
 import type { Conversation, Message, PlanPart, ToolUse, WrapUp } from '../../../src/shared/model.ts';
 import type { VerifyOutcome, VerifyVerdict } from '../../../src/shared/projects.ts';
-import { fake, type Says, silent } from '../projects/verify_support.ts';
+import { fake, printed, type Says } from '../projects/verify_support.ts';
 import { JOBS } from '../../../src/worker/jobs.ts';
 import { temporaryFolder } from '../temp.ts';
 import { openDesk, settled, until } from './support/desk.ts';
@@ -189,25 +189,101 @@ test('a Stop before the project was read starts no check at all', async () => {
 
 const doubted = (m: Message): boolean => m.checks === undefined && m.wrapUp?.done === false && m.wrapUp.outcome === 'needsYou' && (m.wrapUp.proof?.labelled ?? false);
 
+/** Checks whose every step the test decides: when each one is there, when it ends and when its processes are known to be gone. */
+const byHand = async (rules?: string) => {
+  const checks: { line: string; there: () => void; exit: (code: number) => void; gone: () => void; stopped: boolean }[] = [];
+  const runner: Runner = {
+    start({ program, args }) {
+      const [there, exit, gone] = [Promise.withResolvers<Started>(), Promise.withResolvers<number | null>(), Promise.withResolvers<boolean>()];
+      const stop = (): void => void (one.stopped = true);
+      const one = {
+        line: [program, ...args].join(' '), exit: exit.resolve, gone: () => gone.resolve(true), stopped: false,
+        there: () => there.resolve({ stdout: printed(), stderr: printed(), exit: exit.promise, confirmed: gone.promise, stop }),
+      };
+      checks.push(one);
+      return there.promise;
+    },
+  };
+  const d = await open({}, { made: (s) => verifier({ clock: s.clock, runner }), ...(rules !== undefined && { rules }) });
+  const close = () => {
+    const engine = { closed: false, over: d.engine.stop().then(() => void (engine.closed = true)) };
+    return engine;
+  };
+  return { ...d, checks, close };
+};
+
 test('a Faber that closes during the checks leaves the done as not verified on the disk, and waits for their processes', async () => {
-  const gone = Promise.withResolvers<boolean>();
-  const d = await open({}, {
-    made: (s) => verifier({ clock: s.clock, runner: { start: async () => ({ stdout: silent(), stderr: silent(), exit: new Promise(() => {}), stop: () => {}, confirmed: gone.promise }) } }),
-  });
+  const d = await byHand();
   const { id, turn } = await d.working('project');
   d.concludes(turn);
   assert.equal(d.state(turn), 'running', 'said from the first moment: a crash before the checks start is no plain done either');
   await d.s.conversations.saved(id);
   assert.equal(d.disk.get(id)?.messages.at(-1)?.checks?.state, 'running');
-  let closed = false;
-  const closing = d.engine.stop().then(() => (closed = true));
-  await until(() => doubted(d.disk.get(id)?.messages.at(-1) as Message));
+  await until(() => d.checks.length === 1);
+  d.checks[0]?.there();
   await settled();
-  assert.equal(closed, false, 'a process of the checks still runs');
-  gone.resolve(true);
-  await closing;
+  const engine = d.close();
+  await until(() => doubted(d.disk.get(id)?.messages.at(-1) as Message) && d.checks[0]?.stopped === true);
+  await settled();
+  assert.equal(engine.closed, false, 'a process of the checks still runs');
+  d.checks[0]?.gone();
+  await engine.over;
   assert.ok(doubted(d.disk.get(id)?.messages.at(-1) as Message));
   assert.equal(d.s.turns.current(id), undefined, 'nothing goes on in a Faber that closed');
+});
+
+test('a Faber that closes while a check is being started ends it and waits until it is gone', async () => {
+  const d = await byHand();
+  const { turn } = await d.working('project');
+  d.concludes(turn);
+  await until(() => d.checks.length === 1);
+  const engine = d.close();
+  await settled();
+  assert.equal(engine.closed, false, 'the start has not answered yet');
+  d.checks[0]?.there();
+  await until(() => d.checks[0]?.stopped === true);
+  await settled();
+  assert.equal(engine.closed, false, 'what it started still runs');
+  d.checks[0]?.gone();
+  await engine.over;
+});
+
+test('a Faber that closes between two checks starts no other', async () => {
+  const d = await byHand(RULES.replace('npm test', 'npm test\nnpm run lint'));
+  const { turn } = await d.working('project');
+  d.concludes(turn);
+  await until(() => d.checks.length === 1);
+  d.checks[0]?.there();
+  await settled();
+  d.checks[0]?.exit(0);
+  const engine = d.close();
+  await settled();
+  assert.equal(engine.closed, false, 'the first is not known to be gone');
+  d.checks[0]?.gone();
+  await engine.over;
+  assert.equal(d.checks.length, 1);
+});
+
+test("a Faber that closes waits for the agent's own verify too, and starts no check from then on", async () => {
+  const d = await byHand();
+  const { id, turn } = await d.working('project');
+  const asked = d.call('verifyCall', turn, {});
+  await until(() => d.checks.length === 1);
+  d.checks[0]?.there();
+  await settled();
+  const engine = d.close();
+  await until(() => d.checks[0]?.stopped === true);
+  await settled();
+  assert.equal(engine.closed, false, 'its process still runs');
+  d.checks[0]?.gone();
+  await Promise.all([engine.over, asked]);
+
+  await d.call('verifyCall', turn, {}, 'v2');
+  d.s.conversations.message(id, turn.reply, (m) => void Object.assign(m, { status: 'done', tools: [EDIT], wrapUp: box() }));
+  assert.equal(d.s.checks.holdsEnd(turn), false);
+  assert.ok(doubted(d.reply(turn)), 'nothing can prove it any more');
+  await settled();
+  assert.equal(d.checks.length, 1);
 });
 
 test('a done whose folder cannot be used is not verified, never a plain done', async () => {

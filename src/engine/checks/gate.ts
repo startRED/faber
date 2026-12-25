@@ -21,8 +21,6 @@ import type { VerifyLevel, VerifyOutcome } from '../../shared/projects.ts';
 import { type Job, needsYou, NO_CHECKS, orNull, plansOf, type Prepared, Refusal, type RefusedDone, STOPPED, unverified, type Verifying, verdictsOf } from '../verifying.ts';
 
 const HALT = 'reason.keepGoing.checks';
-/** How long a Faber that closes waits for the processes of its checks to end. */
-const CLOSING = 10_000;
 /** The short failures of one check shown under the reply. */
 const SHOWN = 6;
 
@@ -43,13 +41,13 @@ export interface Gate {
   holdsEnd(turn: TurnRef): boolean;
   /** Faber's own checks hold the end of this conversation's turn. */
   holds(conversation: string): boolean;
-  /** Faber closes: a done still waiting for its checks is marked as not verified now, before the last save. Ends once what the
-   * checks started has (the verifier is stopped by the caller), or after `CLOSING`. */
-  close(): Promise<void>;
+  /** Faber closes: a done still waiting for its checks is marked as not verified now, before the last save.
+   * The caller ends the checks and waits for them. */
+  close(): void;
 }
 
 export const doneGate = (s: Services, v: Verifying): Gate => {
-  const holding = new Map<string, { turn: TurnRef; over: Promise<void> }>();
+  const holding = new Map<string, TurnRef>();
   let closed = false;
   const get = (id: string): Read | undefined => s.conversations.get(id);
   const change = ({ conversation, reply }: TurnRef, make: (m: Message) => void): void => {
@@ -251,19 +249,20 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
       if (root === null || get(turn.conversation)?.messages.at(-1)?.checks) return false;
       const asked = named(turn, root);
       if (!asked && !unproven(turn, root)) return false;
+      if (closed) {
+        // No check starts any more, and what nothing proved is no plain done.
+        s.conversations.message(turn.conversation, turn.reply, unverified);
+        return false;
+      }
       // From here on the record says so: a Faber that ends before the checks did never leaves a plain done behind.
       if (!asked) underWay(turn);
-      holding.set(turn.conversation, { turn, over: settle(turn, root, asked, v.begin(turn.conversation)) });
+      holding.set(turn.conversation, turn);
+      void settle(turn, root, asked, v.begin(turn.conversation));
       return true;
     },
-    async close() {
-      const all = [...holding.values()];
-      for (const { turn } of all) change(turn, (m) => void (m.checks?.state === 'running' && unverified(m)));
+    close() {
+      for (const turn of holding.values()) change(turn, (m) => void (m.checks?.state === 'running' && unverified(m)));
       closed = true;
-      const late = Promise.withResolvers<void>();
-      const cancel = s.clock.after(CLOSING, late.resolve);
-      await Promise.race([Promise.all(all.map(({ over }) => over)), late.promise]);
-      cancel();
     },
   };
 };
