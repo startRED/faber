@@ -23,8 +23,9 @@ export const external = async (place: Place, root: string): Promise<boolean> =>
   basename(root) === 'tools' && externalRootName(dirname(root)) && (await isReal(root)) && ownsExternalRoot(place.data, dirname(root));
 const free = (path: string): Promise<boolean> => lstat(path).then(() => false, missing);
 
-/** The `tools` folder that keeps an item, or a path that cannot be when its drive is away or the record is not Faber's. */
-export async function sourceRoot(place: Place, id: string): Promise<string> {
+/** The `tools` folder that keeps an item, a path that cannot be when its drive is away, or nothing when the record is there and
+ * cannot be read: held by another program, or damaged. */
+export async function recordedRoot(place: Place, id: string): Promise<string | undefined> {
   if (!validId(id)) return unavailable(place);
   const path = recordOf(place, id);
   if (await free(path)) return place.root;
@@ -33,10 +34,13 @@ export async function sourceRoot(place: Place, id: string): Promise<string> {
   try {
     root = bytes && JSON.parse(bytes.toString('utf8'));
   } catch {
-    // A damaged record: the place stays taken.
+    return undefined;
   }
-  return typeof root === 'string' && (await external(place, root)) ? root : unavailable(place);
+  if (typeof root !== 'string') return undefined;
+  return (await external(place, root)) ? root : unavailable(place);
 }
+/** The same, where a record nobody can read keeps the place taken too. */
+export const sourceRoot = async (place: Place, id: string): Promise<string> => (await recordedRoot(place, id)) ?? unavailable(place);
 /** The items kept somewhere else than Faber's own folder, and where. */
 export async function moved(stock: Stock): Promise<Map<string, string>> {
   const found = new Map<string, string>();

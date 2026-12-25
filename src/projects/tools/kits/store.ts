@@ -49,8 +49,9 @@ export interface ToolStore {
   source(item: ToolItem): Promise<string>;
   /** Every folder that may hold unfinished copies. */
   fileRoots(): Promise<readonly string[]>;
-  /** Finishes or undoes a replacement that was cut short. Throws when it can do neither. */
-  recover(): Promise<void>;
+  /** Finishes or undoes a replacement that was cut short. Answers the tools for which it can do neither: they reach no
+   * session. Throws when the store cannot be used. */
+  recover(): Promise<ReadonlySet<string>>;
   /** One change of the store at a time. */
   locked<T>(work: () => Promise<T>): Promise<T>;
   readonly parts: PluginParts;

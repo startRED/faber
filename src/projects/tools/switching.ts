@@ -10,7 +10,7 @@ import { checkRoot, sourceRoot, usable } from './location.ts';
 import { validId } from './names.ts';
 import { discard, move } from './plain.ts';
 import { recoverRestores } from './receipts.ts';
-import { recoverFor } from './replacement.ts';
+import { recoverFor, unfinished } from './replacement.ts';
 import { verifyState } from './runtime.ts';
 import { disabledCopy, folderOf, installed, itemOf, present, verifyItem } from './stock.ts';
 import { saveSwitch, switches } from './switches.ts';
@@ -23,7 +23,7 @@ export async function whyNotSwitchNow(depot: Depot, id: string): Promise<string 
   if (!item) return UNKNOWN;
   const commit = (await installed(depot)).get(id);
   if (commit === undefined) return 'The tool is not installed. Install it first.';
-  if (!(await usable(depot, await sourceRoot(depot, id)))) return REINSTALL;
+  if (!(await usable(depot, await sourceRoot(depot, id))) || (await unfinished(depot, id))) return REINSTALL;
   const [active, disabled] = [await folderOf(depot, item), await disabledCopy(depot, id)];
   const off = await present(disabled);
   const copy = off ? disabled : active;
@@ -49,11 +49,15 @@ async function change(depot: Depot, id: string, on: boolean, agent: boolean): Pr
     throw new Error('The disabled tool does not match the catalog');
   }
   const [from, to] = on ? [disabled, active] : [active, disabled];
-  if (await present(from)) {
+  const moves = await present(from);
+  if (moves) {
     await mkdir(dirname(to), { recursive: true });
     await move(from, to);
   }
-  await saveSwitch(depot, saved, id, on);
+  await saveSwitch(depot, saved, id, on).catch(async (e: unknown) => {
+    if (moves) await move(to, from).catch(() => {});
+    throw e;
+  });
   await tell(depot);
 }
 export async function setEnabled(depot: Depot, id: string, on: boolean, agent: boolean): Promise<void> {

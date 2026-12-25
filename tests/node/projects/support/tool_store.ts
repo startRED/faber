@@ -98,7 +98,7 @@ function opened(dir: string, items: ToolItem[], vram: number | null, all: Kits[]
       return placeOf(root, one);
     },
     fileRoots: async () => [root],
-    recover: async () => {},
+    recover: async () => new Set<string>(),
     locked: (work) => lock.run('store', work),
     parts: {
       verified: async () => true,

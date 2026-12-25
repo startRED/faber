@@ -5,6 +5,7 @@ import { mock, test } from 'node:test';
 import { realDisk } from '../../../src/lib/files.ts';
 import { InstallRefused } from '../../../src/projects/tools/kits/installer.ts';
 import type { Step, StoreOptions } from '../../../src/projects/tools.ts';
+import type { ToolItem } from '../../../src/shared/projects.ts';
 import { change, fresh, listening, names, open, put, read, refuseWrites, shelf, skill } from './support/tool_depot.ts';
 import { audio, net, pinnedTree, plugin, repoZip, saved, SKILL } from './support/tool_files.ts';
 
@@ -133,7 +134,7 @@ test('a cut before the first journal, or after the swap, leaves the old copy', a
     else {
       assert.equal(journal(root).rolled_back, true);
       assert.equal(read(root, 'replacements/careful/rejected/SKILL.md'), NEW);
-      assert.equal(read(root, 'replacements/careful/old/SKILL.md'), SKILL);
+      assert.deepEqual(names(root, 'replacements/careful'), ['rejected', 'state.json']);
     }
     assert.deepEqual(names(root).filter((name) => name.startsWith('.')), []);
   }
@@ -152,12 +153,14 @@ for (const phase of [0, 1, 2, 3]) {
       if (phase < 3) put(join(root, 'installed.json'), '{"careful":"0123"}');
       if (phase < 2) rmSync(dest, { recursive: true });
       if (phase < 1) renameSync(join(root, 'replacements/careful/old'), dest);
+      const kept = statSync(phase < 1 ? dest : join(root, 'replacements/careful/old')).ino;
       const next = open(data, { items: [item] });
-      await next.recover();
+      assert.deepEqual([...(await next.recover())], []);
+      assert.equal(statSync(dest).ino, kept, 'moved back, so a full disk is enough');
       assert.equal(read(dest, 'SKILL.md'), SKILL);
       assert.deepEqual(JSON.parse(read(root, 'installed.json')), { careful: '0123' });
       assert.deepEqual([journal(root).finished, journal(root).rolled_back], [false, true]);
-      assert.equal(existsSync(join(root, 'replacements/careful/old')), phase > 0);
+      assert.equal(existsSync(join(root, 'replacements/careful/old')), false);
       assert.equal(existsSync(join(root, 'replacements/careful/rejected')), phase > 1);
       await next.recover();
       await next.replaceFrom(await next.capture('careful'), sources);
@@ -172,12 +175,21 @@ test('a cut while the old copy comes back never shows half of it', async () => {
   await store.replaceFrom(await store.capture('careful'), sources);
   change(join(root, JOURNAL), { finished: false });
   const dest = join(root, 'plugin/skills/careful');
-  await assert.rejects(open(data, { items: [item], ...cutAt('recovery') }).recover(), /cut/);
+  assert.deepEqual([...(await open(data, { items: [item], ...cutAt('recovery') }).recover())], ['careful']);
   assert.equal(existsSync(dest), false);
   assert.equal(read(root, 'replacements/careful/rejected/SKILL.md'), NEW);
   await open(data, { items: [item] }).recover();
   assert.deepEqual([names(dest), live(root)], [['SKILL.md', 'more.md'], SKILL]);
   assert.equal(read(root, 'replacements/careful/rejected/SKILL.md'), NEW);
+});
+
+test('a cut after the old copy came back, before the ledger says so, is finished', async () => {
+  const { data, root, both, item } = await cutShort();
+  const dest = join(root, 'plugin/skills/careful');
+  renameSync(dest, join(root, 'replacements/careful/rejected'));
+  renameSync(join(root, 'replacements/careful/old'), dest);
+  assert.deepEqual([...(await open(data, { items: both }).recover())], []);
+  assert.deepEqual([JSON.parse(read(root, 'installed.json')), journal(root).rolled_back], [{ careful: '0123', other: item.commit }, true]);
 });
 
 test('a kept copy or a journal nobody can trust is left for the person', async () => {
@@ -195,12 +207,103 @@ test('a kept copy or a journal nobody can trust is left for the person', async (
     change(join(root, JOURNAL), { finished: false });
     spoil(root);
     const before = [read(root, JOURNAL), read(root, 'replacements/careful/old/SKILL.md'), live(root), read(root, 'installed.json')];
-    await assert.rejects(store.recover());
+    assert.deepEqual([...(await store.recover())], ['careful']);
     await assert.rejects(store.capture('careful'));
     await assert.rejects(store.remove('careful', 'person'));
-    assert.equal(await store.prune(), undefined);
+    assert.deepEqual([...(await store.prune())!], [], 'neither given to a session nor thrown out');
     assert.deepEqual([read(root, JOURNAL), read(root, 'replacements/careful/old/SKILL.md'), live(root), read(root, 'installed.json')], before);
   }
+});
+
+/** A store of two tools, one of them with a replacement cut after its files were swapped, and what a Faber with `items` sees. */
+async function cutShort(): Promise<Moved & { both: ToolItem[]; other: ToolItem }> {
+  const made = await moved();
+  const other = { ...made.item, id: 'other' };
+  const both = [made.item, other];
+  await open(made.data, { items: both }).installFrom(other, made.sources);
+  await made.store.replaceFrom(await made.store.capture('careful'), made.sources);
+  change(join(made.root, JOURNAL), { finished: false });
+  return { ...made, both, other };
+}
+/** The other tool goes on as if nothing had happened. */
+async function otherWorks(store: Moved['store']): Promise<void> {
+  assert.ok((await store.prune())!.has('other'));
+  await store.setEnabled('other', false, 'person');
+  await store.setEnabled('other', true, 'person');
+  await store.capture('other');
+  await store.remove('other', 'person');
+  await store.restore('other');
+  const kits = listening(store);
+  await kits.changed(true);
+  const kit = await kits.kit({ vendor: 'claude', area: 'project', permissions: 'ask', request: '@other', disabled: [], folder: undefined, stacks: [], wait: true });
+  kit.release();
+  assert.deepEqual(kit.report.ids, ['other']);
+}
+
+test('what a finished replacement kept may be lost or changed, and nothing stops', async () => {
+  for (const rolledBack of [false, true]) {
+    const { data, root, both } = await cutShort();
+    change(join(root, JOURNAL), rolledBack ? { rolled_back: true } : { finished: true });
+    rmSync(join(root, 'replacements/careful/old/SKILL.md'));
+    const store = open(data, { items: both });
+    assert.deepEqual([...(await store.recover())], []);
+    assert.deepEqual([...(await store.prune())!].sort(), ['careful', 'other']);
+    await otherWorks(store);
+    await store.capture('careful');
+  }
+});
+
+test('a replacement that cannot be undone stops its own tool alone', async () => {
+  const { data, root, both } = await cutShort();
+  put(join(root, 'replacements/careful/old/SKILL.md'), 'changed');
+  const store = open(data, { items: both });
+  assert.deepEqual([...(await store.recover())], ['careful']);
+  await otherWorks(store);
+  await assert.rejects(store.capture('careful'), /retained copy changed/);
+  await assert.rejects(store.setEnabled('careful', false, 'agent'), /Catalog/);
+  assert.equal(live(root), NEW, 'nor is it thrown out');
+  const kits = listening(store);
+  await kits.changed(true);
+  await kits.prepare();
+  assert.equal(kits.statusOf('careful'), 'error.tools.reinstall');
+});
+
+test('a Faber with another catalog undoes the cut of the one before', async () => {
+  const { data, root, item, both, other } = await cutShort();
+  const { item: later } = await skill(join(data, 'later'), { commit: '89ab' }, `${NEW} And again.`);
+  const next = open(data, { items: [later, other] });
+  assert.deepEqual([...(await next.recover())], []);
+  assert.deepEqual([live(root), JSON.parse(read(root, 'installed.json')), journal(root).rolled_back], [SKILL, { careful: '0123', other: item.commit }, true]);
+  await otherWorks(next);
+  await next.capture('careful');
+  // The one before finds nothing left to do.
+  assert.deepEqual([...(await open(data, { items: both }).recover())], []);
+  assert.equal(live(root), SKILL);
+});
+
+test('a Faber whose catalog dropped the tool leaves its cut to one that has it', async () => {
+  const { data, root, both, other } = await cutShort();
+  const without = open(data, { items: [other] });
+  assert.deepEqual([...(await without.recover())], []);
+  await otherWorks(without);
+  assert.equal(read(root, 'replacements/careful/old/SKILL.md'), SKILL);
+  assert.deepEqual([...(await open(data, { items: both }).recover())], []);
+  assert.deepEqual([live(root), journal(root).rolled_back], [SKILL, true]);
+});
+
+test('a tool that changed its kind in the catalog keeps the bytes for the person', async () => {
+  const { data, root, item, other } = await cutShort();
+  const server = { ...item, server: { entry: 'run.js', args: [], env: {} } } as unknown as ToolItem;
+  assert.deepEqual([...(await open(data, { items: [server, other] }).recover())], ['careful']);
+  assert.equal(read(root, 'replacements/careful/old/SKILL.md'), SKILL);
+});
+
+test("an agent's switch of another tool leaves a recovery possible", async () => {
+  const { data, root, both } = await cutShort();
+  const store = open(data, { items: both });
+  await store.setEnabled('other', false, 'agent');
+  assert.deepEqual([...(await store.recover())], []);
+  assert.deepEqual([live(root), await store.enabled('other')], [SKILL, false]);
 });
 
 test('a journal damaged while Faber runs takes the kit back', async () => {
@@ -313,7 +416,6 @@ test('a file nobody may write comes back the same', async () => {
   await store.recover();
   assert.equal(statSync(path).mode, mode);
   chmodSync(path, 0o644);
-  chmodSync(join(root, 'replacements/careful/old/SKILL.md'), 0o644);
 });
 
 test('a link in a stored copy is never read', async () => {
