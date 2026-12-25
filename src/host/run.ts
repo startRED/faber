@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { automatic } from '../core/automations.ts';
 import { tuningOf } from '../core/model.ts';
+import { channelHost, withTokens } from '../channel/host.ts';
+import { freshSecret } from '../channel/secret.ts';
+import { serveChannel } from '../channel/server.ts';
 import type { AllHandlers } from '../contract/handlers.ts';
 import type { EngineNews } from '../contract/news.ts';
 import type { ModuleFactory, PortName, Services, Shell } from '../contract/ports.ts';
@@ -13,8 +16,8 @@ import * as persona from '../drivers/persona.ts';
 import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { installGate } from '../engine/install_gate.ts';
 import { notPorted } from '../engine/not_ported.ts';
-import { toolsWith } from '../engine/tools.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
+import { appTools } from '../engine/tools.ts';
 import { eventBus } from '../lib/bus.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
@@ -25,12 +28,16 @@ import type { AppEvent } from '../shared/screen.ts';
 import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { type AskBook, askBook } from './asks.ts';
+import { openChoice } from './storage_choice.ts';
+import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
+import { storageHold } from './storage_choice/hold.ts';
 import { codexParts } from './codex.ts';
-import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
+import { accessOf, accessParts, loadedFirst } from './access.ts';
+import { agentCommands } from './agent_commands.ts';
+import { type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
 import { type InstallCalls, installCalls } from './install.ts';
 import { gitService } from './git.ts';
-import { familyRoot } from './reach.ts';
 import { hostStore } from './store.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
 
@@ -57,6 +64,8 @@ export interface Outside {
   /** The same event whole, for whoever listens beside the screen. */
   readonly overheard?: (event: AppEvent) => void;
   readonly show: Services['show'];
+  /** Shows a storage move and takes its lock in a test; the desktop's own is used when absent. */
+  readonly storage?: { readonly shell?: MoveShell; readonly hold?: Hold };
 }
 export interface Host {
   readonly dispatch: Dispatch;
@@ -65,15 +74,6 @@ export interface Host {
   stop(): Promise<void>;
 }
 
-/** Every answer here is the strict one, until the permissions module says otherwise. */
-const accessOf = (engine: Engine): Access => {
-  const { conversations } = engine.services;
-  const familyOf = (id: string): string | undefined => familyRoot(id, (at) => {
-    const known = conversations.get(at) ?? conversations.listed().find((row) => row.id === at);
-    return known ? (known.startedBy ?? null) : undefined;
-  });
-  return { familyOf, fullAccess: () => false, backgroundOwner: () => undefined, whyNoOthers: () => 'This version of Faber cannot start work for an agent yet.', looser: () => true, noteRanUnasked: () => {} };
-};
 const words: ClaudeParts['words'] = persona.WORDS;
 
 export const startHost = async ({ dataDir, test, version, windowsPid }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
@@ -81,19 +81,33 @@ export const startHost = async ({ dataDir, test, version, windowsPid }: HostStar
   await mkdir(dataDir, { recursive: true });
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
   const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
+  // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
+  // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
+  const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;
+  const moving = await openChoice(dataDir, test)
+    .then((choice) => atStart(dataDir, choice, outside.storage?.shell ?? desktop, outside.storage?.hold ?? storageHold))
+    .catch((e: unknown) => {
+      log(`the storage move was left for the next start: ${e instanceof Fail ? e.key : e instanceof Error ? e.message : 'unknown'}`);
+      return undefined;
+    });
   const pool = workers();
   const store = await hostStore(dataDir, pool, { claim: true }).catch(async (e: unknown) => {
+    moving?.close();
     held.close();
     await pool.close();
     throw e;
   });
   const news = eventBus<EngineNews>((name, e) => log(`somebody failed over the news ${name}: ${e instanceof Fail ? e.key : e instanceof Error ? e.stack : 'unknown'}`));
   const screen = feed();
+  // Before the engine: a conversation that goes on by itself already gives its AI a token.
+  const secret = freshSecret();
+  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), feed: feed() });
   const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
   const tell = (event: AppEvent): void => {
     if (event.type === 'running') toShell('running', event);
     outside.tell(screen.shrink(event));
     outside.overheard?.(event);
+    channel.tell(event);
   };
   const clis = launcher({ standIns: test, changed: (vendors) => news.say('clis', { vendors }) });
   const newId = (): string => randomUUID();
@@ -119,7 +133,7 @@ export const startHost = async ({ dataDir, test, version, windowsPid }: HostStar
     news,
     log,
     store,
-    drivers: drivers({
+    drivers: withTokens(drivers({
       launcher: clis,
       programs,
       words,
@@ -130,17 +144,22 @@ export const startHost = async ({ dataDir, test, version, windowsPid }: HostStar
       dataDir,
       codex: codexParts(() => tuningOf(store.settings.now()).apps ?? false),
       originalSkills: ORIGINAL_SKILLS,
-    }),
+    }), secret),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };
-  const engine = buildEngine(world, { tools: toolsWith(windowsPid), ...parts.replaced });
+  const commands = agentCommands((...asked) => run(...asked), test);
+  const engine = buildEngine(world, { tools: appTools({ windowsPid, commands }), ...parts.replaced });
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
-  const run = dispatcher({ handlers: { ...engine.handlers, ...parts.handlers?.(engine) }, access: accessOf(engine), asks, announce: tell, testHooks: test, crashed });
+  const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
+  const run = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));
+  let serving: Promise<{ close(): void } | undefined> | undefined;
   const close = async (): Promise<void> => {
     try {
+      // First: nobody outside starts work in an engine that ends.
+      (await serving)?.close();
       await engine.stop();
     } finally {
-      await store.close().finally(() => pool.close()).finally(() => held.close());
+      await store.close().finally(() => pool.close()).finally(() => held.close()).finally(() => moving?.close());
     }
   };
   try {
@@ -152,6 +171,8 @@ export const startHost = async ({ dataDir, test, version, windowsPid }: HostStar
   const { services } = engine;
   const gate = installGate(services, (id) => services.waits.resumeQueued(id));
   await resumeAtStart(services, gate);
+  // Without it Faber works, only the command line and what the AIs send through it find nobody.
+  serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock }).catch((e: unknown) => void log(`the command line's channel did not open: ${e instanceof Error ? e.message : 'unknown'}`));
   return {
     engine,
     install: installCalls(gate),

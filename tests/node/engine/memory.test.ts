@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { MemoryEdit, MemoryFile } from '../../../src/shared/store.ts';
+import { claudeTool } from '../../../src/projects/toolbox.ts';
 import { appendApproved } from '../../../src/store/project_memory.ts';
 import { PROJECT, type World, memoryWorld } from './memory/world.ts';
 
@@ -34,7 +35,11 @@ const until = async (what: string, ready: () => boolean): Promise<void> => {
   }
 };
 const search = (w: World, conversation: string, query: unknown): Promise<{ ok: boolean; text: string }> =>
-  new Promise((done) => w.tools.memory_search?.({ conversation, reply: 'answer', sid: 1 } as never, { id: 'call', input: { query } } as never, (ok, found) => done({ ok, text: found })));
+  new Promise((done) => {
+    // The name the driver of each CLI makes of the tool's own.
+    const call = { type: 'toolboxCall', id: 'call', tool: claudeTool('mcp__faber__memory_search'), input: { query } } as never;
+    w.services.answer({ conversation, reply: 'answer', sid: 1 } as never, call, (ok, found) => done({ ok, text: found as string }));
+  });
 
 test('a review is stored outside the project and follows the words', windows, async () => {
   const w = await memoryWorld();

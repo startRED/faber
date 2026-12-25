@@ -109,5 +109,6 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
   };
 }
 
-export const toolsWith = (windowsPid?: number): ModuleFactory<'tools'> => (s) => buildTools(s, { shop: ownShop, windowsPid });
-export const tools = toolsWith();
+/** The tools of the running app, with all their parts in one place: the store on this computer, and what the host brings. */
+export const appTools = (parts: Pick<ToolsParts, 'windowsPid' | 'commands' | 'setup'> = {}): ModuleFactory<'tools'> => (s) => buildTools(s, { shop: ownShop, ...parts });
+export const tools = appTools();
