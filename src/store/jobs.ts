@@ -17,6 +17,9 @@ import { type SearchMessage, searchHead, searchMessage, snippet, visible, vocabu
 export interface Hit extends MessageHit {
   updatedAt: number;
   archived: boolean;
+  /** The message and when it was written. */
+  message: string;
+  at: number;
   /** Neither a reply nor the brief another agent opened the conversation with. */
   byPerson: boolean;
 }
@@ -85,7 +88,7 @@ const hitIn: StoreJobs['hitIn'] = (directory, id, { words, area, project }) =>
         const person = m.role === 'user' && !brief;
         if (m.role === 'user') brief = false;
         const found = snippet(visible(m), words);
-        if (found) return { conversationId: id, area, title: head.title, messageIndex: index, ...found, updatedAt: head.updatedAt, archived: head.archivedAt !== undefined, byPerson: person };
+        if (found) return { conversationId: id, area, title: head.title, messageIndex: index, ...found, updatedAt: head.updatedAt, archived: head.archivedAt !== undefined, byPerson: person, message: m.id, at: m.at };
         index++;
       }
     }

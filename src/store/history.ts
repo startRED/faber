@@ -4,6 +4,7 @@ import { fromWire } from '../shared/codec/json.ts';
 import { area, message as messageCodec, role as roleCodec, status, waitingOn, wrapUp } from '../shared/codec/model.ts';
 import type { Conversation, Message, Role, RunStateName, Status, WaitingOn, WrapUp } from '../shared/model.ts';
 import type { ConversationHeaders, ReplyIndex } from '../shared/store.ts';
+import { visibleWords } from '../core/model.ts';
 import { trim } from '../lib/text.ts';
 import { fault } from './fault.ts';
 import type { Rest } from './pace.ts';
@@ -56,11 +57,7 @@ export interface Page {
 export const inProject = (page: Pick<Page, 'temporary' | 'projectId'>, project: string): boolean => !page.temporary && page.projectId === project;
 
 /** The reply and its closing words, as another agent reads them. */
-export const said = (text: string, wrap?: WrapUp): string => {
-  if (!wrap) return text;
-  const words = wrap.ask === undefined ? wrap.recap : `${wrap.recap}\n${wrap.ask} (${(wrap.actions ?? []).join(' / ')})`;
-  return trim(`${text}\n\n${words}`);
-};
+export const said = (text: string, wrap?: WrapUp): string => (wrap ? trim(`${text}\n\n${visibleWords(wrap)}`) : text);
 
 // ---- What is read of every message ----
 
