@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, test, type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { calls, Engine } from '../../../scripts/compare/engine.mjs';
 import { fixture, type Loose } from '../drivers/replay.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -52,7 +53,9 @@ const planned = async (engine: Engine, vendor: Vendor, more: object = {}) => {
   const id = await send(engine, vendor, ASKED, more);
   await engine.when(() => engine.said.some(({ event }) => event?.type === 'message' && event.conversationId === id && event.message.permissions?.length > 0 && (vendor === 'claude' || event.message.status === 'done')), 'the plan');
   await engine.idle();
-  const before = await open(engine, id);
+  let before = await open(engine, id);
+  // What Undo needs of a finished turn is closed a moment after its answer: the card is compared with what stays.
+  for (const until = Date.now() + 20_000; vendor === 'codex' && before.messages.some((m: Loose) => m.rewind?.sealed === false) && Date.now() < until; before = await open(engine, id)) await sleep(20);
   const reply = before.messages.at(-1);
   const [card] = reply.permissions;
   return { id, before, reply, card, click: (mode: string | null, plan: string | null = null, on = engine) => on.call('approve_plan', { id, turnId: reply.id, requestId: card.requestId, mode, plan }) };

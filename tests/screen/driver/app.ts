@@ -9,7 +9,7 @@ import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Cdp } from './cdp.ts';
-import { Page } from './page.ts';
+import { css, Page } from './page.ts';
 import { type Proc, processes, same, tree } from './processes.ts';
 import { type Launch, Sandbox } from './sandbox.ts';
 
@@ -185,6 +185,17 @@ export class Ctx {
     const live = this.#of(app);
     await this.#record(live);
     await this.#stop(live);
+  }
+
+  /** Ends the app as the person would, by its own close button: a test run ends with its window, and what was typed is on the disk. */
+  async leave(app: Opened): Promise<void> {
+    const live = this.#of(app);
+    await this.#record(live);
+    const gone = new Promise<true>((done) => live.child.once('exit', () => done(true)));
+    // The page can go before the click is answered; a click that did not arrive leaves the app running.
+    const wrong = await app.page.click(css('.caption .close')).then(() => '', (error: Error) => error.message);
+    if (!(await Promise.race([gone, sleep(20_000)]))) throw new Error(`the app is still running after its window closed. ${wrong}`);
+    live.page?.cdp.close();
   }
 
   async #stop(live: Live): Promise<void> {
