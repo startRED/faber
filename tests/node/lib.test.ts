@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { eventBus } from '../../src/lib/bus.ts';
+import { systemClock, testClock } from '../../src/lib/clock.ts';
+import { coalesced } from '../../src/lib/coalesce.ts';
+import { appendBounded, type Disk, readJson, realDisk, replaceFile, replaceForeign, retryBusy } from '../../src/lib/files.ts';
+import { newEpoch, newId, revision, validId } from '../../src/lib/ids.ts';
+import { lineCutter, parseLine } from '../../src/lib/jsonl.ts';
+import { keyedMutex } from '../../src/lib/mutex.ts';
+import { boundedQueue, Lagged } from '../../src/lib/queue.ts';
+import * as text from '../../src/lib/text.ts';
+import { workers } from '../../src/lib/workers.ts';
+import { settings } from '../../src/shared/codec/model.ts';
+import { Fail } from '../../src/shared/failure.ts';
+import { temporaryFolder } from './temp.ts';
+
+const folder = temporaryFolder('lib');
+const key = (k: string) => (e: unknown) => e instanceof Fail && e.key === k;
+const broken = (code: string): Error => Object.assign(new Error(code), { code });
+
+test('a replaced file is whole, and nothing is left beside it', async () => {
+  const path = join(folder, 'settings.json');
+  await replaceFile(realDisk, path, '{"a":1}');
+  await replaceFile(realDisk, path, '{}');
+  assert.equal(await readFile(path, 'utf8'), '{}');
+  assert.deepEqual((await readdir(folder)).filter((n) => n.includes('.tmp')), []);
+});
+
+test('a full disk keeps the old file, says so and removes the half-written one', async () => {
+  const removed: string[] = [];
+  const full: Disk = { write: async () => { throw broken('ENOSPC'); }, rename: async () => assert.fail('it moved a file that was not written'), flush: async () => {}, remove: async (p) => { removed.push(p); } };
+  await assert.rejects(replaceFile(full, 'x.json', '{}'), key('error.store.full'));
+  assert.deepEqual(removed, ['x.json.tmp']);
+});
+
+test('a busy file is tried again on Windows alone, and at most nine times', async () => {
+  let tries = 0;
+  const waits: number[] = [];
+  const wait = async (ms: number): Promise<void> => { waits.push(ms); };
+  assert.equal(await retryBusy(async () => { if (++tries < 3) throw broken('EPERM'); return 'ok'; }, { windows: true, wait }), 'ok');
+  assert.deepEqual(waits, [25, 50]);
+  tries = 0;
+  await assert.rejects(retryBusy(async () => { tries++; throw broken('EPERM'); }, { windows: true, wait }));
+  assert.equal(tries, 9);
+  tries = 0;
+  await assert.rejects(retryBusy(async () => { tries++; throw broken('ENOENT'); }, { windows: true, wait }));
+  await assert.rejects(retryBusy(async () => { tries++; throw broken('EPERM'); }, { windows: false, wait }));
+  assert.equal(tries, 2);
+});
+
+test('a missing file is told apart from a damaged one', async () => {
+  const path = join(folder, 'read.json');
+  assert.equal(await readJson(path, settings), undefined);
+  for (const bad of ['{', '\uFEFF{}', '[]', Buffer.from([0x22, 0xff, 0x22])]) {
+    await writeFile(path, bad);
+    await assert.rejects(readJson(path, settings), key('error.store.corrupt'));
+  }
+  await writeFile(path, '{"language":"pt"}');
+  assert.deepEqual(await readJson(path, settings), { language: 'pt' });
+});
+
+test('a file outside Faber is replaced through a name nobody can guess', async () => {
+  const path = join(folder, 'theme.json');
+  await writeFile(`${path}.tmp`, 'mine');
+  await replaceForeign(path, 'new');
+  assert.equal(await readFile(path, 'utf8'), 'new');
+  assert.equal(await readFile(`${path}.tmp`, 'utf8'), 'mine');
+});
+
+test('a log stops at its limit', async () => {
+  const path = join(folder, 'log.jsonl');
+  for (let i = 0; i < 5; i++) await appendBounded(path, 20, { i });
+  assert.equal(await readFile(path, 'utf8'), '{"i":0}\n{"i":1}\n{"i":2}\n');
+});
+
+test('lines survive any cut of the bytes, and an endless one is dropped', () => {
+  const bytes = Buffer.from('{"a":"é😀"}\r\nplain\nlast');
+  for (let size = 1; size < 8; size++) {
+    const cutter = lineCutter(100);
+    const out: string[] = [];
+    for (let at = 0; at < bytes.length; at += size) out.push(...cutter.push(bytes.subarray(at, at + size)));
+    assert.deepEqual([...out, ...cutter.end()], ['{"a":"é😀"}', 'plain', 'last']);
+  }
+  let long = 0;
+  const cutter = lineCutter(4, () => long++);
+  assert.deepEqual(cutter.push(Buffer.from('123')), []);
+  assert.deepEqual(cutter.push(Buffer.from('456789\nok\n')), ['ok']);
+  assert.equal(long, 1);
+  assert.equal(parseLine('not json'), undefined);
+});
+
+test('text is cut and trimmed as Rust did', () => {
+  assert.equal(text.trim('\u0085 a\uFEFF \n'), 'a\uFEFF');
+  assert.equal(text.trimEnd(`${' '.repeat(50_000)}a`).length, 50_001);
+  assert.deepEqual(text.words('  a\u00A0b\n c '), ['a', 'b', 'c']);
+  assert.deepEqual(text.lines('a\r\nb\n\nc'), ['a', 'b', '', 'c']);
+  assert.deepEqual(text.lines('a\n'), ['a']);
+  assert.deepEqual(text.lines(''), []);
+  assert.equal(text.charCount('a😀é'), 3);
+  assert.equal(text.takeChars('a😀é', 2), 'a😀');
+  assert.equal(text.lastChars('a😀é', 2), '😀é');
+  assert.equal(text.cutBytes('aé😀b', 6), 'aé');
+  assert.equal(text.cutBytes('aé😀b', 7), 'aé😀');
+  assert.equal(text.lastBytes('aé😀b', 4), 'b');
+  assert.equal(text.lastBytes('aé😀b', 5), '😀b');
+  assert.equal(text.cutUnits('a😀', 2), 'a');
+  assert.equal(text.asciiLower('ÀBC'), 'Àbc');
+  assert.ok(text.isAlphanumeric('é') && text.isAlphanumeric('½') && !text.isAlphanumeric('_'));
+});
+
+test('ids are safe in a file name', () => {
+  assert.ok(validId(newId()));
+  assert.match(newEpoch(), /^[0-9a-f]{64}$/);
+  for (const bad of ['', '../x', 'a.b', 'a\n', 'é', 'a'.repeat(65)]) assert.equal(validId(bad), false, JSON.stringify(bad));
+  assert.equal(revision(''), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+});
+
+test('work on one key waits its turn, also after a failure; another key does not wait', async () => {
+  const mutex = keyedMutex();
+  const seen: string[] = [];
+  let release = (): void => {};
+  const first = mutex.run('a', async () => { await new Promise<void>((go) => (release = go)); seen.push('a1'); throw new Error('x'); });
+  const second = mutex.run('a', () => { seen.push('a2'); });
+  await mutex.run('b', () => { seen.push('b'); });
+  assert.deepEqual(seen, ['b']);
+  release();
+  await assert.rejects(first);
+  await second;
+  assert.deepEqual(seen, ['b', 'a1', 'a2']);
+  await new Promise(setImmediate);
+  assert.equal(mutex.busy('a'), false);
+});
+
+test('marks that come together save once, and a mark during a save makes one more', async () => {
+  const clock = testClock();
+  const saved: string[] = [];
+  const ends: (() => void)[] = [];
+  const saves = coalesced(clock, 100, (k) => { saved.push(k); return new Promise((go) => ends.push(go)); }, () => assert.fail());
+  saves.mark('c');
+  saves.mark('c');
+  clock.tick(99);
+  await Promise.resolve();
+  assert.deepEqual(saved, []);
+  clock.tick(1);
+  await new Promise(setImmediate);
+  assert.deepEqual(saved, ['c']);
+  saves.mark('c');
+  const flushed = saves.flush('c');
+  await new Promise(setImmediate);
+  assert.equal(saved.length, 1, 'never two saves of one key at once');
+  ends[0]!();
+  await new Promise(setImmediate);
+  assert.equal(saved.length, 2);
+  ends[1]!();
+  await flushed;
+  assert.equal(saves.pending('c'), false);
+});
+
+test('a save that failed is tried again, and shutdown hears of it', async () => {
+  let fails = true;
+  const saves = coalesced(testClock(), 100, async () => { if (fails) throw new Fail('error.store.full'); }, () => {});
+  saves.mark('c');
+  await assert.rejects(saves.flushAll(), key('error.store.full'));
+  assert.equal(saves.pending('c'), true);
+  fails = false;
+  await saves.flushAll();
+  assert.equal(saves.pending('c'), false);
+});
+
+test('a slow reader is told how much it missed', async () => {
+  const queue = boundedQueue<number>(2);
+  for (const n of [1, 2, 3, 4]) queue.push(n);
+  queue.close();
+  const seen: unknown[] = [];
+  for await (const item of queue) seen.push(item instanceof Lagged ? `missed ${item.missed}` : item);
+  assert.deepEqual(seen, ['missed 2', 3, 4]);
+});
+
+test('a listener that throws does not stop the others', () => {
+  const failed: string[] = [];
+  const bus = eventBus<{ said: number }>((name) => failed.push(name));
+  const seen: number[] = [];
+  bus.on('said', () => { throw new Error('x'); });
+  const stop = bus.on('said', (n) => seen.push(n));
+  bus.say('said', 1);
+  stop();
+  bus.say('said', 2);
+  assert.deepEqual([seen, failed], [[1], ['said', 'said']]);
+});
+
+test('a wait longer than Node’s timer does not fire at once', async () => {
+  const cancel = systemClock.after(3_000_000_000, () => assert.fail('it fired'));
+  await new Promise((go) => setTimeout(go, 20));
+  cancel();
+});
+
+test('heavy work runs in a worker, which fails alone', async () => {
+  const pool = workers();
+  const path = join(folder, 'hash');
+  await writeFile(path, '');
+  assert.equal(await pool.run('hashFile', path), revision(''));
+  assert.equal(await pool.run('stringify', { a: [1] }), '{"a":[1]}');
+  await assert.rejects(pool.run('hashFile', join(folder, 'none')), { code: 'ENOENT' });
+  await pool.close();
+});
