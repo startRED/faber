@@ -3,7 +3,8 @@
 import { createHash } from 'node:crypto';
 import { trim, trimStart } from '../../lib/text.ts';
 import { canonicalize, realOr } from './disk.ts';
-import { lander, misread, onNetwork, realPlace, throughParents } from './links.ts';
+import { isDevice, lander, misread, onNetwork, realPlace, throughParents } from './links.ts';
+import { gitPlaces } from './git_places.ts';
 import { leadsInto } from './lookup.ts';
 import { WINDOWS, besideIt } from './path.ts';
 import {
@@ -42,7 +43,9 @@ function placesOf(word: string, cwd: string | null, read: Var = environment): st
     if (cwd !== null && normal(cwd).startsWith(`${name.toLowerCase()}:`)) found.push(resolve(cwd, rest));
     found.push(folded(`${name}:/${rest}`));
   }
-  if (WINDOWS && /^\/[a-z](?:\/|$)/i.test(token)) found.push(folded(`${token.charAt(1)}:/${token.slice(3)}`));
+  // Git Bash, Cygwin and WSL.
+  const mounted = /^\/(?:(?:proc\/+)?cygdrive\/+|mnt\/+)?([a-z])(?:\/(.*))?$/is.exec(token);
+  if (WINDOWS && mounted && !token.startsWith('//')) found.push(folded(`${mounted[1]}:/${mounted[2] ?? ''}`));
   const own = /^~(?=\/|$)/.test(token) ? home(read) : null;
   if (own !== null) found.push(folded(`${unified(own)}/${token.slice(2)}`));
   const path = onThisPc(!absolute(token) ? resolve(cwd ?? '', token) : token.startsWith('//') ? `/${folded(token)}` : folded(token));
@@ -53,8 +56,6 @@ const spellings = (path: string, cwd: string | null, read: Var = environment): s
   const cut = unspaced(path);
   return [...new Set([path, cut, ...placesOf(cut, cwd === null ? null : unified(cwd), read).slice(1)])];
 };
-/** A device that is no drive, or the system's own form of a path (`\??\`): another name of a disk, which nobody can compare. */
-const isDevice = (path: string): boolean => WINDOWS && /^(?:[\\/]{2}[?.][\\/](?![a-z]:|unc[\\/])|[\\/]\?\?[\\/])/i.test(path);
 
 /** Does this request name a path inside one of `roots` (normalized), wherever it sits in the input (a path, a command line)?
  * `field` says the value itself is a path. */
@@ -279,29 +280,56 @@ export function pathTexts(value: unknown, isPath: boolean): string[] {
 }
 /** Where the files of an edit lead, as its card was judged. */
 export interface Landing {
-  /** One of them is a file a CLI loads by itself, by its name or by where its links lead: Claude Code reads these again while it
-   * runs. So is one nobody can tell the place of. */
+  /** One of them is a file a CLI loads or git runs by itself, by its name or by where its links lead: Claude Code reads these
+   * again while it runs, and git its hooks and settings. So is one nobody can tell the place of. */
   readonly loaded: boolean;
   /** The digest of all their places: another one means that a link on the way changed. */
   readonly at: string;
 }
-const LOADED: readonly string[] = ['.claude', '.mcp.json', '.codex', '.agents'];
-export function landing(asked: readonly string[], cwd: string | null): Landing {
+const LOADED: readonly string[] = ['.claude', '.mcp.json', '.codex', '.agents', '.git'];
+/** `edits` is false for a request that only reads: nothing runs because of it, so it is never `loaded`. */
+export function landing(asked: readonly string[], cwd: string | null, edits: boolean = true): Landing {
   const paths = asked.flatMap((path) => spellings(path, cwd));
   // Windows opens `.Claude`, `.claude.` and `.claude::$INDEX_ALLOCATION` as the same folder.
   const loaded = (path: string): boolean => path.split(/[/\\:]/).some((part) => LOADED.includes(trimEndOf(part, '. ').toLowerCase()));
   const places = paths.map(lander(cwd));
   const at = createHash('sha256').update(JSON.stringify(places.map((place) => place && normal(place)))).digest('hex');
-  return { loaded: paths.some(loaded) || places.some((place) => loaded(place ?? '.claude')), at };
+  const byGit = (): boolean => {
+    try {
+      const git = gitPlaces(cwd, (word, from) => placesOf(word, from), environment);
+      return places.some((place) => place !== null && git.runs(place)) || paths.some((path) => placesOf(path, cwd).some(git.names));
+    } catch {
+      return true;
+    }
+  };
+  return { loaded: edits && (paths.some(loaded) || places.some((place) => loaded(place ?? '.claude')) || byGit()), at };
 }
 /** The paths one request may name in its fields; a request that names more is not looked through. */
 const MOST_PATHS = 256;
 const SIGN_IN_HOMES: readonly string[] = ['.claude', '.codex', '.gemini'];
+/** The folders the CLIs keep their sign-ins in. */
+const signInHomes = (moved: readonly string[], read: Var): string[] => {
+  const own = home(read);
+  return [...moved, ...(own === null ? [] : SIGN_IN_HOMES.map((name) => normal(`${unified(own)}/${name}`)))];
+};
+/** Whether leave to write in a whole folder reaches a sign-in: one of those folders, a link to it or a folder around it, any
+ * `.codex` (as with `auth.json`), or a place nobody can tell. */
+function holdsSignIn(folder: unknown, here: string | null, moved: readonly string[], read: Var): boolean {
+  if (folder === null || folder === undefined) return false;
+  const path = typeof folder === 'string' ? unspaced(folder) : '';
+  if (path === '' || isDevice(path)) return true;
+  const homes = signInHomes(moved, read).flatMap((dir) => [dir, normal(realPlace(dir) ?? dir)]);
+  return placesOf(path, here, read).map((at) => full(normal(at))).some((at) => {
+    // The top of a drive, or of the one in use.
+    const place = at === '' || at.endsWith(':') ? `${at}/` : at;
+    const real = realPlace(place);
+    return real === null || [place, full(normal(real))].some((way) => pieceName(way.split('/').at(-1) ?? '') === '.codex' || homes.some((dir) => inside(dir, way)));
+  });
+}
 /** What the paths of a request really are, or null when nobody can tell, or when it searches the texts of a sign-in folder: that
  * reads the sign-in without naming it. Any other use of those folders is the person's to allow (R564). */
 function plainPlaces(tool: string, input: unknown, here: string | null, moved: readonly string[], read: Var): string[] | null {
-  const own = home(read);
-  const homes = [...moved, ...(own === null ? [] : SIGN_IN_HOMES.map((name) => normal(`${unified(own)}/${name}`)))];
+  const homes = signInHomes(moved, read);
   const searched = (path: string): boolean => tool === 'Grep' && homes.includes(path);
   const paths = [...new Set(pathTexts(input, false).map(unspaced).filter(Boolean))];
   if (paths.length > MOST_PATHS) return null;
@@ -340,7 +368,7 @@ export function touchesSignIn(input: unknown, cwd: string | null, read: Var, too
   const here = worked === null ? null : full(normal(worked));
   const moved = relocatedSignIns(read).map(normal).filter(Boolean);
   const places = plainPlaces(tool, input, here, moved, read);
-  if (places === null) return true;
+  if (places === null || holdsSignIn(field(input, 'grantRoot'), here, moved, read)) return true;
   const texts = [...actedOn(input).flatMap(readings), ...places];
   if (here?.split('/').some(recordPiece) || texts.some(namesRecord)) return true;
   // A moved sign-in folder named in a text, ending where a path piece ends: `cred` is not `credits`, and Windows drops a
