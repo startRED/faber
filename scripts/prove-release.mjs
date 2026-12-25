@@ -106,7 +106,7 @@ async function prove(folder, version, two, trial) {
     writeFileSync(hosts, before);
     server.closeAllConnections();
     server.close();
-    run('taskkill.exe', ['/F', '/T', '/IM', 'faber.exe']);
+    run('taskkill.exe', ['/F', '/IM', 'faber.exe', '/IM', 'msedgewebview2.exe']);
   }
 }
 
