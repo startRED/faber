@@ -2,7 +2,7 @@
 // two programs on one folder, and a conversation that changes while it is saved.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { type FileHandle, constants, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -144,6 +144,20 @@ test('the next start removes what a cut engine or a deletion left, and nothing e
   assert.deepEqual(partFiles(dir), parts);
   assert.equal((await next.archive.get('long'))!.messages.length, 12);
   await next.close();
+});
+
+test('what 2.0 left half written goes a day later, unread, and never beside an engine at work', async () => {
+  const dir = root();
+  await (await opened(dir)).close();
+  const half = ['settings.json.tmp', 'conversations/gone.json.tmp', 'conversations/long.parts/0-1.json.tmp', 'side-chats/one.json.tmp', 'faber-trust/own-mcp/servers.json.tmp', 'method/one.jsonl.tmp'];
+  const others = ['conversations/today.json.tmp', 'notes.tmp', 'conversations/words.json'];
+  for (const name of [...half, ...others]) put(dir, name, '{"title":"Half wri');
+  const old = Date.now() / 1000 - 25 * 60 * 60;
+  for (const name of [...half, 'notes.tmp', 'conversations/words.json']) utimesSync(join(dir, name), old, old);
+  await (await opened(dir)).close();
+  assert.ok(half.every((name) => existsSync(join(dir, name))), 'a store that only borrows the folder removes nothing');
+  await (await opened(dir, { claim: true })).close();
+  assert.deepEqual([...half, ...others].filter((name) => existsSync(join(dir, name))), others);
 });
 
 describe('a move of a chat that was cut', () => {
@@ -289,7 +303,7 @@ describe('two programs on one folder', () => {
   test('the second engine is refused until the first closes', { skip: process.platform === 'linux' && 'Node has no file lock on Linux' }, async () => {
     const dir = root();
     const first = await opened(dir, { claim: true });
-    await rejects(opened(dir, { claim: true }), 'error.store.write');
+    await rejects(opened(dir, { claim: true }), 'error.store.otherFaber');
     // Refusing the second took nothing from the first.
     await first.ledger.change((l) => ({ ...l }));
     await first.close();

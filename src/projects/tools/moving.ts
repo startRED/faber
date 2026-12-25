@@ -12,6 +12,7 @@ import { renameNew } from '../../native/index.ts';
 import { encode } from '../../shared/codec/json.ts';
 import { storageMoveJournal } from '../../shared/codec/projects.ts';
 import type { StorageMoveJournal, StorageMoveLeft, StorageMoveOutcome, StorageMoving } from '../../shared/projects.ts';
+import { removeFolder } from '../../store/removal.ts';
 import { isReal, realPath } from '../project/lease.ts';
 import { linked, plainFolder } from '../tool_inventory.ts';
 import { smallFile } from './kits/files.ts';
@@ -349,11 +350,13 @@ async function holdWhatStays(place: Place, old: string): Promise<void> {
   }
 }
 /** Deletes the originals earlier moves set aside. No tool resolves to them, so nothing can hold them and no lock is needed.
- * Refused while a move is unfinished: its originals may still be needed. */
-export async function removeOld(data: string): Promise<void> {
+ * Refused while a move is unfinished: its originals may still be needed. `begun`: only what an earlier removal was still at when
+ * Faber closed. */
+export async function removeOld(data: string, begun = false): Promise<void> {
   const folder = join(data, FOLDER);
   await realPath(folder);
   if (!(await exists(folder))) return;
+  if (begun && !(await namesIn(folder)).some((name) => name.startsWith(REMOVING))) return;
   if (await exists(join(folder, JOURNAL))) throw new Error('A storage move is not finished');
   // While a tool's drive is away, what is kept here may be the only copy in reach.
   // A record left by a tool that is gone from the list holds nothing back. With no list, every record counts.
@@ -364,12 +367,12 @@ export async function removeOld(data: string): Promise<void> {
     if (id !== undefined && (!listedNow || Object.hasOwn(listedNow, id)) && (await locationUnavailable(place, id))) throw new Error('A tool is on a drive that is away');
   }
   const old = join(folder, OLD);
-  if (await exists(old)) {
+  if (!begun && (await exists(old))) {
     await mustBePlain(old, 'folder');
     await holdWhatStays(place, old);
     await retryBusy(() => rename(old, join(folder, `${REMOVING}${randomUUID().replaceAll('-', '')}`)));
   }
   let failed: { readonly error: unknown } | undefined;
-  for (const name of await namesIn(folder)) if (name.startsWith(REMOVING)) await removeTree(join(folder, name)).catch((error: unknown) => void (failed = { error }));
+  for (const name of await namesIn(folder)) if (name.startsWith(REMOVING)) await removeFolder(join(folder, name), undefined, true).catch((error: unknown) => void (failed = { error }));
   if (failed) throw failed.error;
 }

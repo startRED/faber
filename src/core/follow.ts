@@ -43,11 +43,17 @@ export function kind(command: string): Kind | null {
 }
 
 /**
+ * Whether a command line can be one that commits at all, before anything reads it word by word: of the thousands a long
+ * conversation holds, few can. Reading only takes quotes and escapes out of a word, so without them the name is there.
+ */
+export const mayCommit = (command: string): boolean => command.replace(/["'\\]+/g, '').includes('commit');
+
+/**
  * Whether a successful command confirms `git commit`, using the same quote-aware parser as pull request following. A
  * successful alternative or pipeline cannot confirm an individual commit, so ambiguous shell chains do not count.
  */
 export function commits(command: string): boolean {
-  return commands(command, 0, true).includes('commit');
+  return mayCommit(command) && commands(command, 0, true).includes('commit');
 }
 
 /**
@@ -60,6 +66,7 @@ export function committed(command: string, output: string): boolean {
   // the 4000 characters a tool keeps lets the options decide alone (an abbreviated `--dry` then counts), a later command
   // printing a summary-shaped line counts, and a quiet commit followed by other output does not. Compare HEAD before and
   // after the reply if a person ever sees one of these.
+  if (!mayCommit(command)) return false;
   const actions = commands(command, 0, true);
   const commit = actions.includes('commit');
   if (count(output) >= 4000) return commit;

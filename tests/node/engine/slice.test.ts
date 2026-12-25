@@ -215,7 +215,7 @@ test('a second engine on the same data is refused and the first goes on', async 
   const second = new Engine('ts', world, ['claude']);
   await assert.rejects(second.started());
   assert.equal(second.ended, 1);
-  assert.match(second.stderr, /error\.store\.write/);
+  assert.match(second.stderr, /error\.store\.otherFaber/);
   assert.deepEqual((await first.call('conversations', {})).ok, []);
   assert.equal(await first.stop(), 0);
   assert.equal(await (await started(world, t.after.bind(t))).stop(), 0, 'and the folder is free again');

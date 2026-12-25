@@ -43,6 +43,8 @@ export const call = async (client: Client, command: string, args: unknown): Prom
 };
 
 const absent = (e: unknown): boolean => e instanceof ChannelError && e.code === 'NotFound';
+/** The new Faber already listens, and the secret on the disk was still the last run's. */
+const stale = (e: unknown): boolean => e instanceof ChannelError && e.message === 'error.channel.secret';
 const notRunning = (): Stop => new Stop('cli.error.noFaber', UNREACHED);
 const broken = (): Stop => new Stop('cli.error.channel', UNREACHED);
 const whyNot = (e: unknown): Stop => (e instanceof ChannelError && e.message === 'error.channel.revoked' ? new Stop(e.message, UNREACHED) : broken());
@@ -58,7 +60,7 @@ export const waitForStarted = async <T>(dial: () => Promise<T>, clock: Clock = s
       const tried = await Promise.race([late.promise, dial().then((client) => ({ client }), (e: unknown) => ({ e }))]);
       if (tried === 'late') throw broken();
       if ('client' in tried) return tried.client;
-      if (!absent(tried.e)) throw whyNot(tried.e);
+      if (!absent(tried.e) && !stale(tried.e)) throw whyNot(tried.e);
     }
   } finally {
     cancel();
