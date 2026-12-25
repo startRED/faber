@@ -188,6 +188,24 @@ test('Codex gets only its server ready, the one of the level it will run at, and
   await until('unused, it goes', () => w.wires[1]!.kills > 0);
 }, ['codex']));
 
+test('a question of Faber’s own is in flight from its sending until its cost is counted, however it ends', both(async (w) => {
+  const said: string[] = [];
+  Object.assign(w.d.s.routing, { whyNot: () => null, paying: (vendor: Vendor) => (said.push(`asked ${vendor}`), () => said.push('over')), spent: ({ part }: { part: string }) => said.push(part) });
+  const question = { vendor: 'claude', model: 'claude-haiku-5-5', effort: 'low', instructions: 'Name it.', text: 'x', part: 'title', withinMs: 10_000 } as const;
+  for (const end of ['done', 'late', 'dead'] as const) {
+    said.length = 0;
+    const before = w.agents.length;
+    const answer = w.d.s.sessions.ask(question);
+    await until('it is asked', () => w.agents.length > before && w.asked().at(-1)?.length === 1);
+    assert.deepEqual(said, ['asked claude']);
+    if (end === 'done') w.agents.at(-1)?.say({ type: 'system', subtype: 'init', session_id: SID, model: 'm', tools: [] }, { type: 'result', subtype: 'success', is_error: false, result: 'Hi', session_id: SID });
+    else if (end === 'late') w.d.clock.tick(10_000);
+    else w.agents.at(-1)?.exit();
+    await answer;
+    assert.deepEqual(said, ['asked claude', 'title', 'over'], end);
+  }
+}, CLAUDE));
+
 test('Auto gets the reader of the first message ready and nobody to answer it; later the model that answered', both(async (w) => {
   const auto: Choice = { vendor: 'auto' };
   const only = (vendor: Vendor): void => void (routing(w).whyNot = (one) => (one === vendor ? null : 'error.quotaOut'));

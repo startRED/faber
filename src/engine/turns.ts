@@ -1229,14 +1229,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
    */
   const ownTurn = (conversation: string, live: LiveSession): void => {
     const c = s.conversations.get(conversation);
-    const under = open.get(conversation);
-    if (!c || under?.sid === live.sid) return;
+    if (!c || open.get(conversation)?.sid === live.sid) return;
     const { sid, vendor } = live;
     // Codex may go on with its goal right before the compaction it was asked for: that one goes on holding the queue.
     const compacting = c.compacting === true ? vendor !== 'codex' : (contextOf(s)?.planned(conversation) ?? false);
     const wake: Wake = { why: vendor === 'codex' ? 'wake.nativeContinuation' : 'wake.commandDone' };
-    // A reply whose words are still on their way to this session is not this one's.
-    const may = !under && !ending.has(conversation) && !compacting && !c.stopped && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
+    // A reply whose words are still on their way to this session streams too, and is not this one's.
+    const may = !ending.has(conversation) && !compacting && !c.stopped && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
     if (closing || !may || outOfMoney(c, wake) || soft('checks.running', () => s.checks.running(conversation), false)) return cut(conversation, live, c.compacting === true);
     const text = vendor === 'codex' ? NATIVE_CONTINUATION : commandWakeText(c);
     const held = heldBy(c.messages, live);

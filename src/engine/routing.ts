@@ -210,6 +210,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     },
     recover: recovery.recover,
     waitForReset: recovery.waitForReset,
+    paying: flight.aside,
     spent,
     checkPlans: () => check(['claude', 'codex']),
     async account(vendor) {

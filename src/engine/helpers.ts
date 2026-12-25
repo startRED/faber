@@ -104,7 +104,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     const { vendor, permissions, web, session, hsid, release, prompt } = opened;
     const run: Run = {
       conversation, call, sid: start.sid, hsid, vendor, model: opened.model ?? vendor, permissions, web, session, release,
-      startedAt: s.clock.now(), reviewer: start.reviewer, report: '', newBlock: false, kept: 0, refused: new Set(), waiting: [], told: [], wakes: 0, spent: null, unpriced: false,
+      startedAt: s.clock.now(), paid: s.routing.paying?.(vendor) ?? (() => {}), reviewer: start.reviewer, report: '', newBlock: false, kept: 0, refused: new Set(), waiting: [], told: [], wakes: 0, spent: null, unpriced: false,
       // Antigravity says no turn start; a note to it is refused at once, never held.
       ready: vendor !== 'codex',
       early: [], questionTimed: false, sent: 0, commands: new Set(), timers: new Set(),

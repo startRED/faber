@@ -45,6 +45,8 @@ interface Question {
   readonly session: Session;
   readonly release: () => void;
   readonly startedAt: number;
+  /** Its cost was counted. */
+  readonly paid: () => void;
   model: string;
   newBlock: boolean;
   /** When the screen last got the thread, and whether it owes words. */
@@ -78,12 +80,13 @@ export const asides = (s: Services) => {
     const question = asking.get(id);
     if (!question) return;
     asking.delete(id);
-    const { conversation, vendor, model, startedAt, session, release } = question;
+    const { conversation, vendor, model, startedAt, session, release, paid } = question;
     const its = found(id, question);
     if (its) Object.assign(its, { state, error });
     save(conversation);
     const { cost, incomplete } = done ? freshPrice(done, model) : { cost: null, incomplete: true };
     s.routing.spent({ part: 'aside', vendor, model, startedAt, ...(cost === null ? {} : { costUsd: cost }), incomplete });
+    paid();
     // It is part of what the job costs, though it is no reply.
     if (cost !== null && s.conversations.get(conversation)) s.plans.spend(conversation, cost);
     session.close();
@@ -187,7 +190,7 @@ export const asides = (s: Services) => {
       const session = s.drivers[vendor].open({ launch, sink: (event) => void (ready ? hear(id, event) : early.push(event)) });
       given = true;
       const disown = counted(s, session);
-      asking.set(id, { conversation, vendor, session, release: () => (disown(), tools.release()), startedAt: s.clock.now(), model, newBlock: false, unsent: false });
+      asking.set(id, { conversation, vendor, session, release: () => (disown(), tools.release()), startedAt: s.clock.now(), paid: s.routing.paying?.(vendor) ?? (() => {}), model, newBlock: false, unsent: false });
       const turns = threads.get(conversation) ?? [];
       turns.push({ id, question: words, answer: '', vendor, model, state: 'running', error: null });
       threads.set(conversation, turns.slice(-KEPT));

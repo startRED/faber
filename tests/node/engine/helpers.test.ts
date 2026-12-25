@@ -213,10 +213,14 @@ test('nobody sees its cards: a request is refused and the lead reads which', asy
 
 test("what it does is shown under its call, and what it cost counts in the lead's reply", async (t) => {
   const d = await crewDesk(t);
+  const said: string[] = [];
+  Object.assign(d.s.routing, { paying: () => (said.push('asked'), () => said.push('over')), spent: ({ part }: { part: string }) => said.push(part) });
   const { id, team: [h0] } = await d.crew(1);
+  assert.deepEqual(said, ['asked'], 'from here it may cost');
   h0?.says({ type: 'tool', id: 'step', name: 'Bash', input: { command: 'cargo test' } });
   assert.equal(d.tool(id, 'step')?.parent, 'h0');
   h0?.done(0.25);
+  assert.deepEqual(said, ['asked', 'helper', 'over']);
   assert.equal(d.lastOf(id).costUsd, 0.25);
   assert.equal(d.s.conversations.get(id)?.spentUsd, 0.25);
   assert.equal(d.lastOf(id).acts?.[0]?.what, 'act.helper.started');

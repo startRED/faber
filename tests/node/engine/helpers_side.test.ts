@@ -190,6 +190,20 @@ test('a question on the side reads the record, changes nothing and stays out of 
   assert.match(d.opened[1]?.sent[0] ?? '', /Earlier in this side chat[^]*Answer: The limit\./);
 });
 
+test('a question on the side is in flight from its sending until its cost is counted, however it ends', async (t) => {
+  for (const end of ['done', 'stopped', 'dead'] as const) {
+    const { d, talk, ask } = await sideDesk(t);
+    const said: string[] = [];
+    Object.assign(d.s.routing, { paying: (vendor: Vendor) => (said.push(`asked ${vendor}`), () => said.push('over')), spent: ({ part }: { part: string }) => said.push(part) });
+    const asked = await ask(talk('codex'), 'What was wrong?');
+    assert.deepEqual(said, ['asked codex']);
+    if (end === 'done') d.opened[0]?.done(0.02);
+    else if (end === 'stopped') await d.call('stop_aside', { asideId: asked });
+    else d.opened[0]?.says({ type: 'writerExit', confirmed: true });
+    assert.deepEqual(said, ['asked codex', 'aside', 'over'], end);
+  }
+});
+
 test('on Claude Code it goes on from a copy of the session', async (t) => {
   const { d, talk, ask } = await sideDesk(t);
   const id = talk('claude', { sessions: { claude: 'native-1' } });

@@ -309,6 +309,7 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
     if (cost !== null) s.plans.spend(conversation, cost);
     const spent = run.spent === null ? cost : run.spent + (cost ?? 0);
     s.routing.spent({ part: run.reviewer ? 'review' : 'helper', vendor, model, startedAt, ...(spent === null ? {} : { costUsd: spent }), incomplete });
+    run.paid();
     const why = stopping === undefined ? error : error === undefined ? stopping : `${stopping}; helper result: ${error}`;
     const { ok, text } = report(given && stopping === undefined, run.report, [...refused], why ?? null);
     const rest = (!ok && !run.reviewer ? RECOVERY : '') + (run.told.length ? toldNote(run.told) : '') + (run.early.length ? NOT_READ : '');
