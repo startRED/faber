@@ -138,6 +138,8 @@ export const historyCalls = (history: History) => {
       const after = await history.recoverConversation(before);
       return after && back(before, after);
     },
+    broken: () => history.brokenRoots(),
+    readAgain: () => history.readAgain(),
     cleanupRoots: () => history.cleanupRoots(),
     cleanupProject: (root: string) => history.cleanupProject(root),
   };
