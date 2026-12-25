@@ -80,6 +80,10 @@ Under `<profile>/.gemini/` (the real profile, or the `USERPROFILE` override): `a
 `projects/default-cli-project.json`. Every run adds a conversation there, so a Faber session in an isolated profile also keeps
 its history out of the person's own list. The recording runs left about twelve conversations in the owner's real profile.
 
+The CLI has no flag to keep nothing, so Faber gives each process of a temporary chat a profile of its own
+(`<data>/antigravity/temporary/`) and removes it when the process ends; what a killed Faber left goes at its next start
+(`src/drivers/agy/folders.ts`). Every other conversation shares `<data>/antigravity/profile`.
+
 ## Cost of the recording
 
 About 36 model calls, all `gemini-3.8-flash-low` at low effort. The 29 whose output was kept read 127,314 input tokens (plus

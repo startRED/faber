@@ -6,10 +6,13 @@
 // `--app` defaults to src/desktop/main.ts; `--exe` drives a program instead (the Rust test build).
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Ctx, root, type Target } from './driver/app.ts';
 import type { Scenario } from './driver/helpers.ts';
+import { naming } from './driver/processes.ts';
+import { Sandbox } from './driver/sandbox.ts';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { app: { type: 'string' }, exe: { type: 'string' }, list: { type: 'boolean' }, shard: { type: 'string' } } });
 const filter = positionals.join(' ');
@@ -46,6 +49,16 @@ for (const scenario of chosen) {
   if (error) failed++;
   const seconds = Math.round((Date.now() - started) / 1000);
   console.log(`${error ? 'FAIL' : 'ok  '}  screen  ${scenario.name} (${seconds} s)${ctx.notes.length ? ` [${ctx.notes.join(', ')}]` : ''}${error ? `\n        ${error}` : ''}`);
+}
+// Each scenario's audit follows the processes it saw start. This looks once more, when the run is over, at every process
+// of the PC: none may still name a sandbox of this run or the app's entry. A window belongs to a process, so none is left
+// either.
+const traces = [...Sandbox.roots, ...(target.kind === 'electron' ? [path.resolve(root, target.main)] : [target.file])];
+let left = await naming(traces);
+for (const deadline = Date.now() + 15_000; left.length && Date.now() < deadline; left = await naming(traces)) await sleep(500);
+if (left.length) {
+  failed++;
+  console.log(`FAIL  screen  after the run nothing of it is left on the PC\n        still running: ${left.map((p) => `${p.name}#${p.pid}`).join(', ')}`);
 }
 console.log(chosen.length ? `${chosen.length - failed} passed, ${failed} failed` : 'No scenario has this in its name. Nothing ran.');
 process.exitCode = chosen.length && !failed ? 0 : 1;

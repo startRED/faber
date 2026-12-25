@@ -20,8 +20,13 @@ export const sandboxed = hidden || !!process.env.FABER_DATA_DIR;
 export const testing = !app.isPackaged && hidden;
 export const checksOut = env('FABER_CHECKS_OUT');
 
-/** Called before the app is ready, while Chromium still takes switches. */
+/** Where a test run takes programs from. The engine cannot tell an installed Faber with a data folder of its own from a test run,
+ * so an installed one takes these out of what the engine inherits. */
+const TEST_PROGRAMS = /^FABER_(?:SETUP_SOURCE$|CLI_)/i;
+
+/** Called before the app is ready, while Chromium still takes switches, and before the engine starts. */
 export function prepare(): void {
+  if (app.isPackaged) for (const name of Object.keys(process.env)) if (TEST_PROGRAMS.test(name)) delete process.env[name];
   const port = env('FABER_CDP_PORT');
   if (port) app.commandLine.appendSwitch('remote-debugging-port', port);
   if (!testing) return;

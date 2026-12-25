@@ -3,8 +3,8 @@
 // trust in the project's settings, a server, a switch) is never handed over.
 import { isDeepStrictEqual } from 'node:util';
 import { guarded, type Permissions, type Tuning } from '../../contract/driver.ts';
-import type { Services, Tools } from '../../contract/ports.ts';
-import { tuningOf } from '../../core/model.ts';
+import type { LiveSession, Services, Tools } from '../../contract/ports.ts';
+import { strictness, tuningOf, webStrictness } from '../../core/model.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { PermissionMode, Vendor } from '../../shared/model.ts';
 import type { Standing, WithStanding } from '../mcp_servers.ts';
@@ -27,6 +27,21 @@ export const levelOf = (s: Services, conversation: string, at: (mode: Permission
   const permissions = at(s.approvals.mode(conversation));
   // With full access the person's hooks always run, as in the CLI itself; the switch matters only while asking.
   return { permissions, toPublish, userHooks: (s.store.settings.now().userHooks ?? false) && guarded(permissions) && !toPublish };
+};
+
+/**
+ * The person narrowed something since this session opened (its level, publishing, the web, their hooks, the project itself): no
+ * turn may begin in it by itself. Of what is read from the disk (servers, trust, protected paths) it cannot tell.
+ */
+export const widerThanNow = (s: Services, conversation: string, live: LiveSession & { readonly tuning?: Tuning; readonly userHooks?: boolean }): boolean => {
+  try {
+    const now = levelOf(s, conversation);
+    const hooks = live.userHooks === true && !now.userHooks && guarded(now.permissions);
+    return hooks || strictness(live.permissions) < strictness(now.permissions) || webStrictness(live.tuning?.web ?? 'live') < webStrictness(s.store.settings.now().webSearch ?? 'live');
+  } catch {
+    // Nothing may start in it at all now.
+    return true;
+  }
 };
 
 export interface Seen {

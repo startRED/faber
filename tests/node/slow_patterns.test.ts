@@ -29,8 +29,8 @@ export function slowRun(source: string, flags: string): string | undefined {
   for (const run of [...SIGNS, ...repeated(source)]) {
     for (const [before, after] of AROUND) {
       const text = (length: number): string => before + run.repeat(length) + after;
-      // One that doubles with each character would never end on the longer ones.
-      if (spent(pattern, text(22)) > 25 && spent(pattern, text(22), 3) > 25) return run;
+      // One that doubles with each character would never end on the longer ones: a fast computer needs a few more to see it.
+      for (const length of [22, 26, 30, 34]) if (spent(pattern, text(length)) > 25 && spent(pattern, text(length), 3) > 25) return run;
       if (spent(pattern, text(3_000)) > 2 && spent(pattern, text(12_000), 4) > 25) return run;
     }
   }

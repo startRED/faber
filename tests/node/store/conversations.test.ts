@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { Fail } from '../../../src/shared/failure.ts';
 import { parseJson } from '../../../src/shared/codec/codec.ts';
 import { encode, encodePretty } from '../../../src/shared/codec/json.ts';
 import { conversation as codec } from '../../../src/shared/codec/model.ts';
 import { messagesBefore, snapshotOf, windowOf } from '../../../src/store/conversations.ts';
 import { editable, share } from '../../../src/store/messages.ts';
-import { SPLIT } from '../../../src/store/records.ts';
+import { guard, SPLIT } from '../../../src/store/records.ts';
 import { openArchive } from '../../../src/store/archive.ts';
 import { temporaryFolder } from '../temp.ts';
 import { exported, failingDisk, long, partFiles, recorded, said, step } from './support.ts';
@@ -46,7 +47,10 @@ describe('a conversation on the disk', () => {
     assert.deepEqual(await store.get('c1'), c);
   });
 
-  test('a reply at work is saved again and again without reading its finished steps again', async () => {
+  test('a reply at work is saved again and again without reading its finished steps again', async (t) => {
+    // The guard of the test below reads them.
+    guard.steps = false;
+    t.after(() => void (guard.steps = true));
     const dir = root();
     const store = openArchive(dir);
     let read = 0;
@@ -68,6 +72,27 @@ describe('a conversation on the disk', () => {
       read = once;
       assert.equal(readFileSync(mainOf(dir, 'c1'), 'utf8'), whole);
     }
+  });
+
+  test('a finished step changed in place after a save ends the test that did it', async () => {
+    const source = (file: string): string => JSON.stringify(new URL(file, import.meta.url).href);
+    // In a thread of its own: what the guard throws would end this test too.
+    const worker = new Worker(
+      `(async () => {
+        const [{ openArchive }, { recorded, said, step }] = await Promise.all([import(${source('../../../src/store/archive.ts')}), import(${source('./support.ts')})]);
+        const store = openArchive(${JSON.stringify(root())});
+        const tools = Array.from({ length: 10 }, (_, i) => Object.freeze(step('s' + i, { input: { at: i } })));
+        const c = recorded({ id: 'c1' });
+        c.messages.push(said('reply', '', 1, { role: 'assistant', status: 'streaming', tools }));
+        await store.saveChecked(c);
+        await store.saveChecked(c);
+        tools[3].input.at = 'elsewhere';
+        await store.saveChecked(c);
+      })();`,
+      { eval: true },
+    );
+    const told = await new Promise<string>((done) => void worker.once('error', (e: Error) => done(e.message)).once('exit', () => done('nothing')));
+    assert.match(told, /^the step s3 changed in place/);
   });
 
   test('keeps the earlier messages of a long one in parts and reads back whole', async () => {

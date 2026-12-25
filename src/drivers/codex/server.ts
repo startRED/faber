@@ -10,6 +10,7 @@ import { drain, wireEnded } from './ending.ts';
 import { systemTimers } from '../runner.ts';
 import { Inbox } from './inbox.ts';
 import type { InboxEvent } from './inbox.ts';
+import { notStarted } from '../process.ts';
 import type { ServerProcess } from './process.ts';
 import { redactSink } from './redact.ts';
 import { commandEnded } from './requests.ts';
@@ -104,7 +105,7 @@ export class CodexServer {
       // Every conversation already waiting hears why; the next one starts a fresh process.
       await Promise.resolve();
       life.alive = false;
-      inbox.close(`Codex could not start: ${error instanceof Error ? error.message : String(error)}`);
+      inbox.close(notStarted('Codex', error));
       return;
     }
     const process = this.process;

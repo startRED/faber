@@ -4,7 +4,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { alike } from './alike.mjs';
-import { differences, judge, openAsRust, unexplained } from './differ.mjs';
+import { differences, judge, openAlike, openAsRust, unexplained } from './differ.mjs';
 import { ROOT } from './engine.mjs';
 import { eachLine } from './lines.mjs';
 import { folded, Normal } from './normal.mjs';
@@ -161,6 +161,16 @@ test('a saved point that Rust alone left open is accepted, and nothing else abou
   assert.equal(openAsRust(page(open), page(closed)), page(open));
 });
 
+test('where the other engine goes on, the point that Rust left open may be on either side, and nowhere else', () => {
+  const point = (sealed, entry, saved = 6) => ({ rewind: { id: '<id 4>', coverage: { saved }, sealed, cursor: { entry, turn: null } } });
+  const [open, closed] = [point(false, null), point(true, '<cursor 1>')];
+  const found = (a, b, changes) => differences(...openAlike(a, b, changes)).map(({ where }) => where);
+  assert.deepEqual(found([open, closed], [closed, open], true), []);
+  assert.deepEqual(found([open, closed], [closed, open], false), ['/1/rewind/sealed', '/1/rewind/cursor/entry']);
+  assert.deepEqual(found([open, closed], [closed, point(false, null, 5)], true), ['/1/rewind/coverage/saved']);
+  assert.deepEqual(found([closed], [point(true, '<cursor 2>')], true), ['/0/rewind/cursor/entry']);
+});
+
 test('a point that Rust alone left open is accepted in the record of its chat too, once both records have one form', () => {
   const point = (sealed, entry, saved = 6) => ({ id: '<id 4>', coverage: { saved }, sealed, cursor: { entry, turn: null } });
   const chat = (info, space) => ({ steps: [], says: {}, calls: [], files: { 'data/conversations/<id 1>.json': JSON.stringify({ id: '<id 1>', title: 'One', messages: [{ id: '<id 3>', role: 'user', rewind: info }] }, null, space) } });
@@ -245,6 +255,14 @@ test('the place of the AI in a saved point moves no other id', () => {
   assert.deepEqual(said(true, three)[2], said(false, null)[2]);
   assert.equal(said(true, three)[0].rewind.cursor.entry, '<cursor 1>');
   assert.match(said(true, three)[1], /"entry":"<cursor 1>"/);
+});
+
+test('a row that only chance shows moves the number of no later id, and any other row does', () => {
+  const played = (row, last) => alike({ steps: [], says: { '<id 1>': [{ kind: 'running', item: null }, ...(row ? [row] : [])] }, calls: [{ name: `faber-<id ${last}>` }], files: {} });
+  const row = (vendor) => ({ kind: 'background <id 2>', item: { id: '<id 2>', vendor } });
+  assert.equal(differences(played(row('codex'), 3), played(undefined, 2)).length, 0);
+  assert.notEqual(differences(played(row('codex'), 2), played(undefined, 3)).length, 0, 'an id that stands elsewhere too keeps its number');
+  assert.notEqual(differences(played(row('claude'), 3), played(undefined, 2)).length, 0);
 });
 
 test('a saved point tells whether a CLI had started programs, not how many', () => {
