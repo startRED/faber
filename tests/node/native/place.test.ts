@@ -1,9 +1,9 @@
 // A program that is running cannot be written over or deleted: an install moves it aside and puts the new one in its place.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { closeSync, copyFileSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -265,6 +265,36 @@ test('two files held at once leave a mix only until the next look', { skip: !win
   assert.equal(now()['helper.exe'], NEW, 'it could not go back');
   await putBackCut(root);
   assert.deepEqual(now(), OLD);
+});
+
+test('a new program that already runs when its install fails does not stop the next one', { skip: !windows }, async () => {
+  const { root, files, now } = installed();
+  const [tool, helper] = [path.join(root, 'tool.exe'), path.join(root, 'helper.exe')];
+  copyFileSync(path.join(process.env.SystemRoot ?? '', 'System32', 'cmd.exe'), files[0]!.from);
+  let steps = 0;
+  let child: ChildProcess | undefined;
+  // Three copies, the old helper aside, the new one in its place. The next copy is gone then, as in a quarantine.
+  const step = (): void => {
+    if (++steps !== 5) return;
+    child = spawn(helper, ['/d', '/q', '/k'], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+    rmSync(path.join(root, seen(root).find((name) => /^added.*new$/.test(name))!));
+  };
+  try {
+    await assert.rejects(place(files, { root, replace: true, step }));
+    assert.equal(child?.exitCode, null, 'it runs');
+    assert.deepEqual([readFileSync(tool, 'utf8'), readFileSync(helper, 'utf8')], ['old', 'old']);
+    assert.match(seen(root).filter((name) => !(name in OLD)).join(' '), /^helper\.exe\.[0-9a-f]{12}\.faber-new$/);
+    await place(files, { root, replace: true });
+    assert.equal(readFileSync(tool, 'utf8'), NEW);
+  } finally {
+    if (child) {
+      const ended = once(child, 'exit');
+      child.kill();
+      await ended;
+    }
+  }
+  await place(files, { root, replace: true });
+  assert.deepEqual(Object.keys(now()), Object.keys(WHOLE));
 });
 
 test('the lock of a folder is one file for good, whoever opened it when', { skip: !windows }, async () => {

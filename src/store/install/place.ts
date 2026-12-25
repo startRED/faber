@@ -107,8 +107,8 @@ async function undo(root: string, { id, files }: Swap, waits?: number): Promise<
     }
   }
   if (failed) throw failed.error;
-  // The note goes last: a copy that is held is still found by it.
-  for (const { fresh } of seen) await patiently(() => rm(fresh, { force: true }), waits);
+  // A new program that is running cannot be deleted, under any name: the next install takes it away.
+  for (const { fresh } of seen) await patiently(() => rm(fresh, { force: true }), waits).catch(() => {});
   if (settled) for (const { aside } of seen) await drop(aside);
   await forget(root, waits);
 }
@@ -235,8 +235,9 @@ async function placeAlone(files: readonly Placed[], { root, replace, step }: Pla
     await undo(root, swap).catch(() => {});
     throw error;
   }
-  // One still running stays under its other name until the next install.
   // Every file is in its place: one that keeps the note open does not change that, and the next look finds the install finished.
   await forget(root).catch(() => {});
+  // One still running stays under its other name until the next install. As in 2.0, nobody looks whether a scanner took a new one
+  // away since its rename: the old one goes all the same, and the next look for the program says it is not there.
   for (const { to } of files) await sweep(to);
 }
