@@ -128,10 +128,23 @@ function previousIds(record: Read, vendor: Vendor): readonly string[] {
   return record.messages.findLast((m) => m.vendor === vendor && m.toolKit != null)?.toolKit?.ids ?? [];
 }
 
+// contract-request: src/engine/computer.ts of lane waits (engine/src/engine/computer.rs), with these names.
+/** Computer use. Until it is here its server is never delivered: without the file that says whose turn it is, nothing would
+ * hold it. */
+export interface ComputerUse {
+  /** The settings or this CLI leave it out, whatever Catalog says. */
+  withheld(vendor: Vendor): Promise<boolean>;
+  /** Why this start does not have it though the person switched it on, for the reply. */
+  why(asked: KitAsked): Promise<string | undefined>;
+  /** Gives its server what it needs from Faber, or leaves it out of this start. */
+  launch(conversation: string, server: ServerLaunch): ServerLaunch | undefined;
+  /** A switch, a removal or a setting changed: sessions that may no longer have it end. */
+  revoke(): void;
+  /** Before its files move: every session that has it ends. */
+  endAll(): void;
+}
 export interface CatalogParts {
-  /** Computer use: gives its server what it needs from Faber, or leaves it out of this start. Until lane waits brings it, the
-   * server is never delivered: without the file that says whose turn it is, nothing would hold it. */
-  readonly computer?: { withheld(vendor: Vendor): Promise<boolean>; why(asked: KitAsked): Promise<string | undefined>; launch(conversation: string, server: ServerLaunch): ServerLaunch | undefined };
+  readonly computer?: ComputerUse;
 }
 
 export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts = {}): Required<CatalogKit> {

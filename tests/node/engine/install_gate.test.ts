@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { installGate, RESUME_WAIT } from '../../../src/engine/install_gate.ts';
+import { installGate, installHold, RESUME_WAIT } from '../../../src/engine/install_gate.ts';
 import type { QueuedTurn } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type DeskOptions, openDesk, settled } from './support/desk.ts';
@@ -20,10 +20,13 @@ test('an install nobody asked for waits for all work, the restart of the person 
   const gate = installGate(d.s, none);
   const held: boolean[] = [];
   d.s.news.on('held', ({ on }) => void held.push(on));
+  const holds = installHold(d.s);
   const open = gate.admit();
+  assert.equal(holds(), true, 'whoever starts work hears it');
   assert.throws(() => gate.admit(), /activeOperations/);
   assert.throws(() => gate.admitStopping(), /activeOperations/);
   open();
+  assert.equal(holds(), false);
   open();
   assert.deepEqual(held, [true, false]);
   const { id } = await d.working();
@@ -39,7 +42,7 @@ test('the restart notes what it cuts, each goes on once, and Keep going is left 
   const d = await desk();
   const gate = installGate(d.s, none);
   const cut = await d.working();
-  const other = await d.working('chat', { keepGoing: { sent: 0 } as never });
+  const other = await d.working('chat', { keepGoing: { turns: 0, work: 0, failed: 0, idle: 0, since: 0, switches: 0, answered: 0 } });
   const waits = d.s.conversations.create({ area: 'chat' });
   d.s.conversations.edit(waits.id, 'turns', (c) => void (c.queued = [queued('w', { why: 'wake.wait', waitRestart: { needsSend: { after: 'x' } } })]));
   await gate.noteResume();
@@ -55,12 +58,12 @@ test('the restart notes what it cuts, each goes on once, and Keep going is left 
   assert.equal(next.commands.length, 0);
   next.clock.tick(1);
   await settled();
-  assert.equal(next.commands.filter(({ command }) => command.kind === 'send').length, 1);
-  assert.equal(next.s.conversations.get(cut.id)?.messages.at(-2)?.wake?.why, 'wake.updated');
+  const wakes = (id: string) => next.s.conversations.get(id)?.messages.map((m) => m.wake?.why).filter((why) => why);
+  assert.deepEqual([wakes(cut.id), wakes(other.id)], [['wake.asked', 'wake.updated'], ['wake.asked', 'wake.keepGoing']]);
   await again.resumeAfterUpdate();
   next.clock.tick(RESUME_WAIT);
   await settled();
-  assert.equal(next.commands.filter(({ command }) => command.kind === 'send').length, 1);
+  assert.deepEqual(wakes(cut.id), ['wake.asked', 'wake.updated']);
 });
 
 test('a conversation taken up again meanwhile, or whose saved wait goes out instead, is left alone', async () => {

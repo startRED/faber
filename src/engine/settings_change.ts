@@ -4,6 +4,7 @@
 import { faberTrust } from '../core/model.ts';
 import { isRecord } from '../lib/json.ts';
 import type { CallAnswerer, Services } from '../contract/ports.ts';
+import type { EngineNews } from '../contract/news.ts';
 import type { TurnRef } from '../contract/state.ts';
 import type { Permissions } from '../contract/driver.ts';
 import { Fail } from '../shared/failure.ts';
@@ -17,6 +18,14 @@ export const WEB_SEARCH_CARD = 'faber.settings.web_search';
 /** The cards that change Faber itself: one at a time in a reply. */
 const SELF_CHANGES = new Set([WEB_SEARCH_CARD, ...['install', 'switch', 'remove', 'update', 'repair'].map((what) => `faber.tools.${what}`)]);
 const WEB: readonly unknown[] = ['off', 'cached', 'live'] satisfies WebSearch[];
+
+/**
+ * contract-request: on the news `settings`, the names the person picked in that save, whether or not their value moved. A save
+ * that does not say counts as a pick of this one: a card that waits is asked again.
+ */
+interface Picked {
+  readonly picked?: readonly (keyof Settings)[];
+}
 
 type How = 'once' | 'always' | 'trust';
 type Answer = (ok: boolean, text: string) => void;
@@ -45,9 +54,11 @@ export interface SettingsChange {
 export const settingsChange = (s: Services, levels: Levels, cards: Cards, own: (turn: TurnRef, card: OwnCard) => boolean, held: () => boolean): SettingsChange => {
   const log = decisionLog(s.dataDir);
   const open = new Map<string, Asked>();
-  /** Counts the changes of the setting, so one that went away and came back is a change too. */
+  /** Counts the picks of the setting: one that went away and came back is a pick too, and so is the same value again. */
   let picks = 0;
-  s.news.on('settings', ({ before, after }) => void (webOf(before) !== webOf(after) && (picks += 1)));
+  s.news.on('settings', ({ before, after, picked }: EngineNews['settings'] & Picked) => {
+    if (webOf(before) !== webOf(after) || (picked?.includes('webSearch') ?? true)) picks += 1;
+  });
   s.news.on('gone', ({ conversation }) => open.delete(conversation));
 
   const live = ({ turn, mode, epoch, revision, from, picks: seen }: Asked, settings: Settings = s.store.settings.now()): boolean => {

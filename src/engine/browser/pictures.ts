@@ -95,7 +95,7 @@ export function browserPictures(s: Services): Pictures {
 
   /** Links the call to its part and lets the oldest pictures go. Answers whether the plan changed. */
   async function link(dir: string, conversation: string, call: string | null, part: string | null, max: number): Promise<boolean> {
-    // contract-request: `plan` is written by the module `plans`; this wants a `Plans.pictured(conversation, change)` of its own.
+    // Until src/engine/plans.ts is written: then `s.plans.pictures(conversation, change)`.
     const edit = (change: (pictures: string[], id: string) => string[]): void =>
       void s.conversations.edit(conversation, 'plans', (record) => {
         for (const one of record.plan?.parts ?? []) one.pictures = change(one.pictures ?? [], one.id);

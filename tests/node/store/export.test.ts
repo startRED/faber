@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Token, Marked, type Tokens } from 'marked';
 import { detect, saveValue } from '../../../src/core/pieces.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
-import { markdown, Paths } from '../../../src/store/export.ts';
+import { openArchive } from '../../../src/store/archive.ts';
+import { exportConversation, markdown, Paths } from '../../../src/store/export.ts';
 import { messageMarkdown } from '../../../src/store/export/message.ts';
+import { temporaryFolder } from '../temp.ts';
 import { exported, said } from './support.ts';
 
 const words = { you: 'You', auto: 'Auto', attachments: 'Attachments', files: 'Files changed', view: 'View: {name}' };
@@ -153,4 +155,46 @@ test('what is read back means the same: signs of plain text stay text', () => {
   assert.equal(shown('&copy; &amp;copy; &eacute;', nowhere), '&copy; &amp;copy; é', 'an entity this file does not know goes out as it came');
   assert.equal(shown('a\0b', nowhere), 'a\ufffdb');
   assert.equal(shown('```js\nnever ended', nowhere), '\n```js\nnever ended\n```');
+});
+
+test('text full of signs of emphasis, as a crontab or code somebody pasted, costs no more than other text', () => {
+  const cases = {
+    crontab: '*/5 * * * * root /usr/bin/some_command --with_flag >> /var/log/some_file.log\n'.repeat(1300),
+    signs: '*a _b '.repeat(8000),
+    tildes: '~~a ~b '.repeat(8000),
+  };
+  for (const [name, text] of Object.entries(cases)) {
+    const from = performance.now();
+    const out = shown(text);
+    assert.ok(performance.now() - from < 2000, name);
+    // As plain words: a reader of the file sees the same signs.
+    const words = (new Marked().lexer(out.slice(0, 2000))[0] as Tokens.Paragraph).tokens.map((t) => ('text' in t ? t.text : '')).join('');
+    assert.equal(words.replace(/\s+/g, ' ').slice(0, 50), text.replace(/\s+/g, ' ').slice(0, 50), name);
+  }
+  assert.equal(shown('some *words* and __more__'), 'some *words* and **more**');
+});
+
+test('a saved conversation is exported in a thread of its own, which ends when it takes too long', async () => {
+  const directory = join(temporaryFolder('store-export'), 'conversations');
+  mkdirSync(directory);
+  const c = replying('Hello from D:\\work\\Garden\\a.txt', {});
+  await openArchive(join(directory, '..')).saveChecked(c);
+  const asked = { directory, id: c.id, words, workingFolder: 'D:\\work\\Garden', home: 'C:/Users/Ann' };
+  assert.deepEqual(await exportConversation(asked), { title: c.title, markdown: await markdown(c, words, home) });
+  const refused = { key: 'error.export.read' };
+  await assert.rejects(exportConversation({ ...asked, id: 'gone' }), refused);
+  // Ten thousand answers take longer than this, and nothing else waits for them meanwhile.
+  await openArchive(join(directory, '..')).saveChecked({ ...c, id: 'big', messages: Array.from({ length: 10_000 }, (_, n) => said(`m${n}`, '- *a* [b](c)\n'.repeat(20), n)) });
+  const from = performance.now();
+  const late = exportConversation({ ...asked, id: 'big' }, 300);
+  let longest = 0;
+  let before = performance.now();
+  const beat = setInterval(() => {
+    longest = Math.max(longest, performance.now() - before);
+    before = performance.now();
+  }, 5);
+  await assert.rejects(late, refused);
+  clearInterval(beat);
+  assert.ok(performance.now() - from < 3000);
+  assert.ok(longest < 1000, `the loop stood still for ${longest} ms`);
 });

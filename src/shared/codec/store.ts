@@ -252,7 +252,7 @@ export const localModel: Codec<LocalModel> = struct<LocalModel>({
   repeatPenalty: nullable(f32),
   extra: def(str, () => ''),
   measured: opt(localMeasured),
-});
+}, { extra: true });
 
 export const savedDownload: Codec<SavedDownload> = struct<SavedDownload>({
   id: req(str),
@@ -260,7 +260,7 @@ export const savedDownload: Codec<SavedDownload> = struct<SavedDownload>({
   engine: req(bool),
   folder: req(str),
   files: req(list(remoteFile)),
-});
+}, { extra: true });
 
 export const localModels: Codec<LocalModels> = struct<LocalModels>({
   engine: opt(str),
@@ -268,7 +268,7 @@ export const localModels: Codec<LocalModels> = struct<LocalModels>({
   hidden: some(list(str)),
   folder: opt(str),
   downloads: some(list(savedDownload)),
-});
+}, { extra: true });
 
 export const projectBudget: Codec<ProjectBudget> = struct<ProjectBudget>({
   schema: req(u32),
@@ -329,12 +329,12 @@ export const savedEnvironment: Codec<SavedEnvironment> = struct<SavedEnvironment
   id: req(str),
   name: req(str),
   folders: req(list(str)),
-});
+}, { extra: true });
 
 export const recents: Codec<Recents> = struct<Recents>({
   folders: def(list(str), () => []),
   environments: def(list(savedEnvironment), () => []),
-});
+}, { extra: true });
 
 export const folderView: Codec<FolderView> = struct<FolderView>({
   path: req(str),
@@ -437,7 +437,7 @@ export const groupFile: Codec<GroupFile> = struct<GroupFile>({
   name: req(str),
   size: req(u64),
   mime: loose(req(str)),
-});
+}, { extra: true });
 
 export const chatGroup: Codec<ChatGroup> = struct<ChatGroup>({
   id: req(str),
@@ -445,7 +445,7 @@ export const chatGroup: Codec<ChatGroup> = struct<ChatGroup>({
   instructions: req(str),
   files: req(list(groupFile)),
   conversationIds: req(list(str)),
-});
+}, { extra: true });
 
 export const groupMove: Codec<GroupMove> = struct<GroupMove>({
   conversationId: req(str),

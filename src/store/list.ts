@@ -7,7 +7,7 @@ import { constants, statSync } from 'node:fs';
 import { copyFile, lstat, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Clock } from '../lib/clock.ts';
-import { missing, readJson, retryBusy, writeFault } from '../lib/files.ts';
+import { missing, readJson, retryBusy, temporaryBeside, writeFault } from '../lib/files.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { encode } from '../shared/codec/json.ts';
 import { listFile } from '../shared/codec/store.ts';
@@ -93,7 +93,7 @@ export const rowsOf = ({ directory, file, clock, build = ownBuild(), read }: Row
   let dirty = false;
   let keptAt = -Infinity;
   const locks = keyedMutex();
-  /** One at a time: two lists would read the same files, and two writes share one temporary file. */
+  /** One at a time: two lists would read the same files. */
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => locks.run('list', work);
   /** A whole conversation in memory at a time, whatever the length of the list. */
   const alone = <T>(work: () => Promise<T>): Promise<T> => locks.run('read', work);
@@ -122,7 +122,7 @@ export const rowsOf = ({ directory, file, clock, build = ownBuild(), read }: Row
       return { file: `${id}.json`, len: lengthOf(stamp), modified: [Number(at / 1_000_000_000n), Number(at % 1_000_000_000n)], temporary, index };
     });
     // Only a help for the next start: a write that fails leaves that start to read the files.
-    const temporary = `${file}.tmp`;
+    const temporary = temporaryBeside(file);
     try {
       await writeFile(temporary, encode(listFile, { build, rows: kept }));
       await rename(temporary, file);
