@@ -5,13 +5,14 @@
 New work lands directly on `dev` and is checked after (R556). `node scripts/ship.mjs` (or `npm run ship`)
 refuses a dirty tree or a red base (`FABER_PUSH_ON_RED=1` ships the fix), squashes every commit ahead of
 `origin/dev` into one on its newest tip without touching the branch, numbers it (`numbers.mjs assign --amend`),
-runs the quick proofs that tree needs (lint, typecheck, docs, build, formatting; the script tests when `scripts/` or `.github/`
-changed; the command line's list test when the command table changed, the list check CI failed on most; Clippy with warnings denied when Rust changed, which a lane's own Clippy on the same files serves from the
-[results ledger](build-folders.md#the-build-coordinator); the docs check alone for words) and pushes it. Those that take no build folder run side by
-side, so one try tells everything they found; the script tests, some of which measure time, and the Cargo proofs follow one by one. When
-the base moved meanwhile, it squashes, numbers and proves again on the new tip (at most three tries), since a change in
-another file can still break this one. A branch with an open pull request gets a `Pull-request: #<n>` trailer, a comment with
-the landed commit and the pull request closed. `--dry-run` stops before the push.
+runs the quick proofs that tree needs (lint, typecheck, docs, build, the committed native binary, the tests of what
+changed since the base; the script tests when `scripts/` or `.github/` changed; only when Rust changed, its
+formatting, the command line's list test when the command table changed, and Clippy with warnings denied); the docs
+check alone for words) and pushes it. Those that take no build folder run side by side, so one try tells everything
+they found; the script tests, some of which measure time, and the Cargo proofs follow one by one. When the base moved
+meanwhile, it squashes, numbers and proves again on the new tip (at most three tries), since a change in another file
+can still break this one. A branch with an open pull request gets a `Pull-request: #<n>` trailer, a comment with the
+landed commit and the pull request closed. `--dry-run` stops before the push.
 
 Each delivery uses a locked detached worktree under `.faber/verify/`, sharing Git objects instead of copying the whole
 repository. Its HEAD, index and fetched base ref are private; the caller's branch, index and configuration stay intact.
