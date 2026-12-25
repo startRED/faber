@@ -177,7 +177,6 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         retire(id) {
           if (live.delete(id)) retired.push(id);
         },
-        forget: () => {},
         compact: async () => {},
         compactAtBoundary: () => false,
         forget: () => {},
