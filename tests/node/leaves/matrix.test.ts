@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import { recover, removeOld, run } from '../../../src/projects/tools/moving.ts';
 import { fresh, open, put, shelf, skill } from '../projects/support/tool_depot.ts';
 
@@ -50,14 +50,18 @@ async function cutMoves() {
   assert.ok(snaps.length > 8, `${snaps.length} states`);
   return { data, drive, snaps, store, third, more };
 }
-let cut: ReturnType<typeof cutMoves> | undefined;
 
-for (const [list, spoil] of Object.entries(LISTS)) test(`a cut move, list ${list}, the drive here or away, and then anything: the person's file is never gone`, async () => {
-  const { data, drive, snaps, store, third, more } = await (cut ??= cutMoves());
+describe('storage move recovery', { concurrency: 4 }, () => {
+  for (const [list, spoil] of Object.entries(LISTS)) test(`a cut move, list ${list}, the drive here or away, and then anything: the person's file is never gone`, () => checkMoves(list, spoil));
+});
+
+async function checkMoves(list: string, spoil: (path: string) => void): Promise<void> {
+  // The records contain absolute paths, so each concurrent replay needs its own snapshots.
+  const { data, drive, snaps, store, third, more } = await cutMoves();
   const disk = { free: async () => Infinity, flush: async () => {} };
   const lost: string[] = [];
   for (const [at, snap] of snaps.entries()) {
-    console.error(`state ${at + 1} of ${snaps.length}, ${lost.length} lost so far${lost.length ? `: ${lost.at(-1)}` : ''}`);
+    console.error(`list ${list}, state ${at + 1} of ${snaps.length}, ${lost.length} lost so far${lost.length ? `: ${lost.at(-1)}` : ''}`);
     for (const away of [false, true]) {
       for (const action of ACTIONS) {
         const name = `state ${at}, list ${list}, drive ${away ? 'away' : 'here'}, then ${action}`;
@@ -88,4 +92,4 @@ for (const [list, spoil] of Object.entries(LISTS)) test(`a cut move, list ${list
     }
   }
   assert.deepEqual(lost, []);
-});
+}

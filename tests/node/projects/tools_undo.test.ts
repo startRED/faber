@@ -26,6 +26,22 @@ test('a removed tool waits outside what sessions read, and comes back as it was'
   assert.equal(read(root, RECEIPT), receipt, 'the answer to a lost reply writes nothing');
 });
 
+test('an old drive mark spares edits but lets a fresh removal expire', async () => {
+  const { root, store, item, sources } = await shelf();
+  const mark = join(root, 'locations/careful.forgotten');
+  put(mark, '');
+  await store.remove(item.id, 'person');
+  await store.clearRemovedForCatalog();
+  assert.deepEqual(names(root, 'forgotten'), []);
+  assert.deepEqual(names(root, 'removed'), []);
+  assert.ok(existsSync(mark));
+  await store.installFrom(item, sources);
+  await store.remove(item.id, 'person');
+  put(join(root, 'removed/careful/files/SKILL.md'), 'mine');
+  await store.clearRemoved();
+  assert.equal(read(root, 'forgotten/careful/files/SKILL.md'), 'mine');
+});
+
 test('what changed while it was removed does not come back', async () => {
   const { root, store } = await shelf();
   await store.remove('careful', 'person');
@@ -91,6 +107,28 @@ test('Catalog drops what the person removed and keeps what an agent did', async 
   put(join(root, 'removed/careful/state.json'), 'not a receipt');
   await assert.rejects(store.clearRemovedForCatalog(), /removal receipt/);
   assert.deepEqual(names(root, 'removed'), ['careful']);
+});
+
+test('a forgotten tool stays safe when its drive returns before the record is cleared', async () => {
+  const { data, root, item, sources } = await shelf();
+  const external = join(fresh(), 'Faber-storage');
+  put(join(external, '.faber-owner'), data);
+  const other = { ...item, id: 'other' };
+  const store = open(data, { items: [item, other], newStorage: external });
+  await store.installFrom(other, sources);
+  put(join(root, 'locations/other.forgotten'), '');
+  put(join(root, 'installed.json'), JSON.stringify({ careful: item.commit }));
+  await store.remove('careful', 'person');
+  assert.equal(read(external, 'tools/forgotten/other/SKILL.md'), SKILL);
+});
+
+test('a missing path outside storage cannot authorize removal', async () => {
+  const { root, store } = await shelf();
+  const before = read(root, 'installed.json');
+  put(join(root, 'locations/careful.json'), JSON.stringify(join(root, 'missing/tools')));
+  await assert.rejects(store.remove('careful', 'person'), /error\.storage\.unreachable/);
+  assert.deepEqual(names(root, 'locations'), ['careful.json']);
+  assert.equal(read(root, 'installed.json'), before);
 });
 
 test('a removal that cannot write the ledger puts the files back', async () => {

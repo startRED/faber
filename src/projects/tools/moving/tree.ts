@@ -55,14 +55,16 @@ export async function removeDurable(path: string, disk: MoveDisk): Promise<void>
   await disk.flush(dirname(path));
 }
 
-const FOLDERS = ['', 'plugin', 'plugin/skills', 'plugins', 'runtimes', 'servers', 'disabled', 'runtime-pins', 'locations'];
+const FOLDERS = ['', 'plugin', 'plugin/skills', 'plugins', 'runtimes', 'servers', 'disabled', 'runtime-pins', 'locations', 'forgotten'];
 /** Throws unless a `tools` folder and those a move writes in are plain folders, reached through no link. */
 export async function mustBePlainRoot(tools: string): Promise<void> {
+  // FOLDERS is parent first. The only nested shelf rechecks all parents after the scan.
+  await realPath(tools);
   for (const name of FOLDERS) {
     const path = join(tools, name);
-    await realPath(path);
     if (await exists(path)) await mustBePlain(path, 'folder');
   }
+  await realPath(join(tools, 'plugin/skills'));
 }
 
 /** A tree as it was read: each path under its root ('' for the root) and what it is, contents and mode included. */
