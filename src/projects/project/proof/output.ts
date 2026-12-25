@@ -2,7 +2,7 @@
 // fix, the measurements and one summary line. The roles get only that; the whole output stays in the mission's private log.
 // A format no parser knows falls back to its last lines.
 
-import { lines, trim, trimEnd, trimStart, words } from '../../../lib/text.ts';
+import { lines, trim, trimStart, words } from '../../../lib/text.ts';
 import { goTest, jest, pytest, vitest } from './output/runs.ts';
 
 export { family, SHORT_LINES, type Family, summary } from './output/runs.ts';
