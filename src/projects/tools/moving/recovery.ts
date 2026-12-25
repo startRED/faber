@@ -143,11 +143,21 @@ export async function recover(data: string, disk: MoveDisk = moveDisk): Promise<
   return outcome;
 }
 /** Decides each item of a journal by its record: `moved` hears of those that stay moved, `waiting` of the copies out of reach. */
-async function settleItems(place: Place, { attempt, target, items }: StorageMoveJournal, disk: MoveDisk, moved: string[], waiting: StorageLeftover[]): Promise<void> {
+async function settleItems(place: Place, journal: StorageMoveJournal, disk: MoveDisk, moved: string[], waiting: StorageLeftover[]): Promise<void> {
+  const { attempt, target, items } = journal;
   const reachable = await usable(place, target);
-  for (const { id, folder, published } of items) {
+  // A rename that did not happen is noted before its staging copy is deleted below: a second cut must not read it as done.
+  let refused = false;
+  for (const item of items) {
+    if (!reachable || !item.publishing || item.published || !itemFolder(item.id, item.folder) || !(await exists(join(dirname(target), STAGING, item.id)))) continue;
+    delete item.publishing;
+    refused = true;
+  }
+  if (refused) await writeDurable(join(place.data, FOLDER, JOURNAL), encode(storageMoveJournal, journal), disk);
+  for (const { id, folder, published: noted, publishing } of items) {
     if (!itemFolder(id, folder)) continue;
     const [copy, original] = [join(target, folder), join(place.root, folder)];
+    const published = noted || (reachable && publishing === true);
     const record = await recorded(place, id);
     if (names(record, target)) {
       if (!reachable || (await exists(copy))) {
