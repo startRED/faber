@@ -1,16 +1,19 @@
 // Antigravity's folders, paths and relay: real files in a folder of each test and real sockets of this PC alone,
 // but no process.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
-import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
-import { test } from 'node:test';
-import { bindBridge } from '../../../src/drivers/agy/bridge.ts';
+import { dirname, join } from 'node:path';
+import { PassThrough, Writable } from 'node:stream';
+import { test, type TestContext } from 'node:test';
+import { bindBridge, type Bridge } from '../../../src/drivers/agy/bridge.ts';
+import { agyFolder, ownFolder, sweep } from '../../../src/drivers/agy/folders.ts';
 import { inside, keptOut, localAbsolute, openFolder, readOnlyAllows, realPath } from '../../../src/drivers/agy/paths.ts';
 import { skip } from '../../../src/drivers/agy/skips.ts';
 import { FLAG, SECRET_VARIABLE, stdioMode, validSecret } from '../../../src/drivers/agy/stdio.ts';
 import { type Delivery, oneshot } from '../../../src/drivers/contract.ts';
+import type { Timers } from '../../../src/drivers/runner.ts';
+import { connectStoreRoots } from '../../../src/store/permissions.ts';
 import { folder } from './agy_support.ts';
 import { heldClock, type Loose } from './replay.ts';
 
@@ -103,14 +106,14 @@ test('inside means the folder or below it', () => {
 test('a read-only session reads inside the project and nothing else', async (t) => {
   const [project, elsewhere, work] = [folder(t), folder(t), folder(t)];
   const main = join(project, 'main.rs');
-  const token = join(project, '.claude', 'token.json');
+  const token = join(project, 'kept', 'token.json');
   writeFileSync(main, '');
   writeFileSync(join(elsewhere, 'token.txt'), '');
-  mkdirSync(join(project, '.claude'));
+  mkdirSync(join(project, 'kept'));
   writeFileSync(token, '');
   symlinkSync(elsewhere, join(project, 'out'), 'junction');
   const root = realpathSync.native(project);
-  const allows = (tool: string, input: Loose, out = [join(root, '.claude')]): Promise<boolean> => readOnlyAllows(root, work, tool, input, out);
+  const allows = (tool: string, input: Loose, out = [join(root, 'kept')]): Promise<boolean> => readOnlyAllows(root, work, tool, input, out);
   assert.ok(await allows('Read', { file_path: main }));
   assert.ok(await allows('Read', { file_path: token }, []), 'what is kept out is what the next line refuses');
   const refused: [string, Loose, string][] = [
@@ -129,13 +132,44 @@ test('a read-only session reads inside the project and nothing else', async (t) 
   for (const [tool, input, why] of refused) assert.equal(await allows(tool, input), false, why);
 });
 
+test('a read-only session is refused every sign-in file the engine refuses the other AIs', async (t) => {
+  connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] });
+  const [project, work] = [folder(t), folder(t)];
+  const root = realpathSync.native(project);
+  const allows = (path: string): Promise<boolean> => readOnlyAllows(root, work, 'Read', { file_path: path }, []);
+  const file = (...names: string[]): string => {
+    const path = join(root, ...names);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, '');
+    return path;
+  };
+  const main = file('src', 'main.ts');
+  assert.ok(await allows(main));
+  assert.equal(await readOnlyAllows(root, work, 'Read', { file_path: main }, undefined), false, 'with no home folder known, nothing is read');
+  for (const names of [['.git-credentials'], ['.npmrc'], ['packages', 'site', '.npmrc'], ['.claude.json'], ['AppData', 'Roaming', 'GitHub CLI', 'hosts.yml']]) {
+    const path = file(...names);
+    assert.equal(await allows(path), false, path);
+  }
+  // A sign-in folder moved by its variable, and a link with a harmless name to one.
+  const moved = file('moved-codex', 'auth.json');
+  symlinkSync(dirname(moved), join(root, 'notes'), 'junction');
+  const before = process.env['CODEX_HOME'];
+  t.after(() => {
+    if (before === undefined) delete process.env['CODEX_HOME'];
+    else process.env['CODEX_HOME'] = before;
+  });
+  process.env['CODEX_HOME'] = dirname(moved);
+  assert.equal(await allows(moved), false);
+  assert.equal(await allows(join(root, 'notes', 'auth.json')), false);
+});
+
 test("the sign-in folders of the home folder are kept out, and Faber's data", async (t) => {
   const home = folder(t);
   const real = realpathSync.native(home);
-  const out = await keptOut(home, 'C:\\data');
+  const out = (await keptOut(home, 'C:\\data')) ?? [];
   for (const name of ['.claude', '.codex', '.gemini', '.ssh']) assert.ok(out.includes(join(real, name)), name);
   assert.ok(out.includes('C:\\data'));
-  assert.deepEqual(await keptOut(undefined, undefined), []);
+  assert.equal(await keptOut(undefined, 'C:\\data'), undefined, 'nobody knows where the sign-ins are');
 });
 
 test("a folder of Faber's own is made once and never through a link", async (t) => {
@@ -155,11 +189,17 @@ const dial = (port: number): Promise<Socket> =>
     const socket = connect({ port, host: '127.0.0.1' });
     socket.once('connect', () => resolve(socket)).once('error', reject);
   });
+/** A relay closed with its test, also when that fails: an open port would keep this file running for good. */
+const bridgeOf = async (t: TestContext, clock?: Timers): Promise<Bridge> => {
+  const bridge = await bindBridge(clock);
+  t.after(() => bridge.close());
+  return bridge;
+};
 const closed = (socket: Socket): Promise<void> => new Promise((resolve) => void socket.resume().on('error', () => {}).once('close', () => resolve()));
 const heardFrom = (socket: Socket): Promise<string> => new Promise((resolve) => socket.once('data', (data) => resolve(String(data))));
 
-test('one connection that knows the secret gets in, once, with its first message', async () => {
-  const bridge = await bindBridge();
+test('one connection that knows the secret gets in, once, with its first message', async (t) => {
+  const bridge = await bridgeOf(t);
   const intruder = await dial(bridge.port);
   intruder.write('x'.repeat(64));
   await closed(intruder);
@@ -185,9 +225,9 @@ test('one connection that knows the secret gets in, once, with its first message
   assert.deepEqual(await bridge.next(), { kind: 'lost' });
 });
 
-test('silence instead of a secret is cut after a second, and closing ends whoever is connected', async () => {
+test('silence instead of a secret is cut after a second, and closing ends whoever is connected', async (t) => {
   const clock = heldClock();
-  const bridge = await bindBridge(clock);
+  const bridge = await bridgeOf(t, clock);
   const silent = await dial(bridge.port);
   const cut = closed(silent);
   await clock.advance(1_000);
@@ -199,9 +239,32 @@ test('silence instead of a secret is cut after a second, and closing ends whoeve
   await closed(client);
 });
 
-test('what is not a message, or is too long to be one, ends the connection', async () => {
+test('silent connections neither delay the tool server nor cut it off', async (t) => {
+  // The clock stands still: nobody is cut for its silence here.
+  const bridge = await bridgeOf(t, heldClock());
+  const silent = await Promise.all(Array.from({ length: 150 }, () => dial(bridge.port)));
+  const client = await dial(bridge.port);
+  client.write(`${bridge.secret}{"id":1}\n`);
+  assert.deepEqual(await bridge.next(), { kind: 'request', message: { id: 1 } });
+  await Promise.all(silent.map(closed));
+  bridge.close();
+
+  const flooded = await bridgeOf(t, heldClock());
+  const first = await dial(flooded.port);
+  const gone = closed(first);
+  const crowd: Socket[] = [];
+  // In small lots: Windows itself refuses what comes faster than a program accepts.
+  while (crowd.length < 512) crowd.push(...(await Promise.all(Array.from({ length: 16 }, () => dial(flooded.port)))));
+  await gone;
+  crowd.at(-1)?.write(`${flooded.secret}{"id":2}\n`);
+  assert.deepEqual(await flooded.next(), { kind: 'request', message: { id: 2 } }, 'the newest stays, the oldest went');
+  flooded.close();
+  crowd.forEach((socket) => socket.destroy());
+});
+
+test('what is not a message, or is too long to be one, ends the connection', async (t) => {
   for (const bytes of ['not json\n', Buffer.from([0x22, 0xff, 0x22, 0x0a]), `"${'x'.repeat(1024 * 1024)}"\n`]) {
-    const bridge = await bindBridge();
+    const bridge = await bridgeOf(t);
     const client = await dial(bridge.port);
     client.on('error', () => {});
     client.write(bridge.secret);
@@ -210,8 +273,8 @@ test('what is not a message, or is too long to be one, ends the connection', asy
   }
 });
 
-test("Faber's own program joins its streams to the relay", async () => {
-  const bridge = await bindBridge();
+test("Faber's own program joins its streams to the relay", async (t) => {
+  const bridge = await bridgeOf(t);
   const [stdin, stdout] = [new PassThrough(), new PassThrough()];
   const env = (name: string): string | undefined => (name === SECRET_VARIABLE ? bridge.secret : undefined);
   const code = stdioMode([FLAG, String(bridge.port)], { env, stdin, stdout });
@@ -224,10 +287,57 @@ test("Faber's own program joins its streams to the relay", async () => {
   assert.deepEqual(await bridge.next(), { kind: 'lost' });
 });
 
+test('the tool server ends with its Faber though nobody reads its answers', async (t) => {
+  const bridge = await bridgeOf(t);
+  // An agy that stopped reading: what is written waits.
+  const stdout = new Writable({ highWaterMark: 1, write: () => {} });
+  const code = stdioMode([FLAG, String(bridge.port)], { env: () => bridge.secret, stdin: new PassThrough(), stdout });
+  const words = 'x'.repeat(256 * 1024);
+  for (let id = 0; id < 20; id++) while (!bridge.reply({ value: { id, words } })) await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  bridge.close();
+  assert.equal(typeof (await code), 'number');
+});
+
 test('it is a tool server only when started as one, with a port and the secret', async () => {
   const world = (secret?: string): Loose => ({ env: () => secret, stdin: new PassThrough(), stdout: new PassThrough() });
   assert.equal(stdioMode([], world()), undefined);
   assert.equal(stdioMode(['open', FLAG], world()), undefined);
   for (const args of [[FLAG], [FLAG, 'x'], [FLAG, '70000'], [FLAG, '1', 'more'], [FLAG, '1']]) assert.equal(await stdioMode(args, world()), 1, String(args));
   assert.ok(validSecret('a0'.repeat(32)) && !validSecret('A0'.repeat(32)) && !validSecret('abc'));
+});
+
+// ------------------------------------------------------------------------------------------------------------- what is left over
+
+test('the folders a killed Faber left go at the next start, and nothing else does', async (t) => {
+  const [data, elsewhere] = [folder(t), folder(t)];
+  await sweep(data);
+  assert.deepEqual(readdirSync(data), [], 'nothing is made for somebody who never used it');
+  const root = await agyFolder(data);
+  const [temporary, tmp] = [await ownFolder(root, 'temporary'), await ownFolder(root, 'tmp')];
+  const chat = join(temporary.path, 'antigravity-cli', 'conversations', 'chat.db');
+  mkdirSync(dirname(chat), { recursive: true });
+  writeFileSync(chat, 'private');
+  // A link an agent made in its temp folder: the link goes, what it points at stays.
+  writeFileSync(join(elsewhere, 'work.txt'), 'kept');
+  symlinkSync(elsewhere, join(tmp.path, 'link'), 'junction');
+  const kept = [join(root, 'profile', 'antigravity-cli', 'conversations', 'normal.db'), join(root, 'temporary', 'notes', 'a.txt'), join(root, 'tmp', '12-notes.txt')];
+  for (const file of kept) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, 'kept');
+  }
+  await sweep(data);
+  assert.ok(!existsSync(temporary.path) && !existsSync(tmp.path));
+  for (const file of [...kept, join(elsewhere, 'work.txt')]) assert.equal(readFileSync(file, 'utf8'), 'kept', file);
+});
+
+test('a link in the place of those folders is never followed', async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const [data, elsewhere] = [folder(t), folder(t)];
+  const theirs = join(elsewhere, '7-00000000-0000-4000-8000-000000000000');
+  mkdirSync(theirs);
+  symlinkSync(elsewhere, join(await agyFolder(data), 'temporary'), 'junction');
+  await sweep(data);
+  assert.ok(existsSync(theirs));
+  assert.equal(log.mock.callCount(), 1);
 });

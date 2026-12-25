@@ -20,8 +20,9 @@ import { createAppView } from './pane/app-view.ts';
 import { guardIdentity } from './pane/identity.ts';
 import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
+import { systemProxy } from './proxy.ts';
 import * as refusal from './refusal.ts';
-import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder } from './rules.ts';
+import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed } from './rules.ts';
 import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { hearSessionEnd } from './session-end.ts';
 import { log } from './startup.ts';
@@ -361,7 +362,7 @@ const shellHandlers: HandlersOf<ShellCalls> = {
   showConversation: ({ id }) => showConversation(id),
   reveal: ({ path: file }) => {
     if (testmode.hidden) throw new Error('error.host.noWindow');
-    shell.showItemInFolder(file);
+    return revealed(file, (path) => shell.showItemInFolder(path));
   },
   openLink: ({ url }) => openLink(url),
   setTexts: ({ texts }) => {
@@ -379,6 +380,7 @@ const shellHandlers: HandlersOf<ShellCalls> = {
   draftDirty: ({ dirty }) => updates.draftDirty(dirty),
   // The test build never waits for a game, as the screen's own reading never changes there.
   gameInFront: async () => !testmode.testing && gameNow(frontReads(), process.pid),
+  proxyFor: ({ url }) => systemProxy(session.defaultSession, url),
   relaunch,
 };
 

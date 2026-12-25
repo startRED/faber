@@ -35,7 +35,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
       log: () => {},
       shell: (async (name: string, args: unknown) => void shell.push([name, args])) as never,
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
+    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {} }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
   );
   t.after(async () => {
     await engine.stop();
@@ -199,6 +199,16 @@ test('a save that failed is tried again by itself, and the screen hears of it on
   clock.tick(5_100);
   await until(() => saved(id).messages.length === 2);
   assert.equal(told.filter((e) => e.type === 'saveFailed').length, 1);
+});
+
+test('a chat whose file is damaged opens as none, and its file stays for the person to decide', async (t) => {
+  const dataDir = join(root, 'damaged');
+  mkdirSync(join(dataDir, 'conversations'), { recursive: true });
+  const file = join(dataDir, 'conversations', 'broken.json');
+  writeFileSync(file, '{"id":"broken","title":"Damaged');
+  const { engine } = await opened(t, dataDir);
+  assert.equal(await engine.handlers.open?.({ id: 'broken' }, { by: undefined } as never), null);
+  assert.equal(readFileSync(file, 'utf8'), '{"id":"broken","title":"Damaged');
 });
 
 test('an id in other letters opens and removes nothing', async (t) => {

@@ -1,8 +1,7 @@
 // Installs the official AI CLIs on Windows, each the way its own installer does: the published file, checked against the
 // published hash, run or unpacked with no shell in between. Nothing here reads or asks for a sign-in.
-import { constants } from 'node:fs';
-import { copyFile, mkdir, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
 import { withoutLast } from '../lib/text.ts';
 import { NativeError, removeTree } from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
@@ -10,14 +9,15 @@ import { utf8 } from './fault.ts';
 import { extractTarGz, extractZip } from './install/archive.ts';
 import { DownloadError, digestOf } from './install/download.ts';
 import { AGY_MANIFEST_HOST, AGY_PAYLOAD_PATH, allowedUrl, loopbackOrigin, validVersion } from './install/hosts.ts';
+import { place } from './install/place.ts';
 
 export { extractTarGz, extractZip, sanitizeArchivePath } from './install/archive.ts';
 export {
   DownloadError, IDLE_TIMEOUT, METADATA_LIMIT, type Reach, type Writer, continueDownload, defaultDownload, defaultFetch, digestOf, downloadWith, fetchHead,
-  isWriteFailure, userAgent, writeFailure,
+  isWriteFailure, requestOf, userAgent, writeFailure,
 } from './install/download.ts';
 export { allowedUrl, loopbackOrigin, validVersion, validateUrl } from './install/hosts.ts';
-export { type UserPath, pathWith, registerPath } from './install/user_path.ts';
+export { type PathValue, type UserPath, pathWith, registerPath } from './install/user_path.ts';
 
 export type Installable = 'claude' | 'codex' | 'gemini';
 export interface InstallRequest {
@@ -214,8 +214,8 @@ async function installClaude(work: Work): Promise<string> {
   }
   // The installer decides where its program goes: the person's own folder, whatever destination was asked.
   const profile = request.userProfile ?? process.env.USERPROFILE ?? process.env.HOME;
-  for (const place of [...(profile === undefined ? [] : [join(profile, '.local', 'bin', 'claude.exe')]), join(request.destination, 'claude.exe')]) {
-    if (await isFile(place)) return registered(work, place);
+  for (const program of [...(profile === undefined ? [] : [join(profile, '.local', 'bin', 'claude.exe')]), join(request.destination, 'claude.exe')]) {
+    if (await isFile(program)) return registered(work, program);
   }
   throw new Fail('error.setup.install', 'Claude installer completed but claude.exe was not found in installed location');
 }
@@ -252,9 +252,9 @@ async function installCodex(work: Work): Promise<string> {
     await (url.endsWith('.zip') ? extractZip(part, staging) : extractTarGz(part, staging));
     const program = await promote(staging, triple);
     await publish(staging, request.destination);
-    const place = join(request.destination, program);
-    if (!(await isFile(place))) throw new Error(`Codex binary not found in destination at ${place}`);
-    return registered(work, place);
+    const installed = join(request.destination, program);
+    if (!(await isFile(installed))) throw new Error(`Codex binary not found in destination at ${installed}`);
+    return registered(work, installed);
   });
 }
 
@@ -270,18 +270,11 @@ async function promote(staging: string, triple: string): Promise<string> {
   }
   throw new Error(`Official Codex binary (codex.exe or codex-${triple}.exe) not found in extracted archive`);
 }
-/** Copies what was unpacked over what is there. */
+/** Puts what was unpacked over what is there, a Codex now running included: until every file is ready, the old one stays. */
 async function publish(from: string, to: string): Promise<void> {
-  await mkdir(to, { recursive: true });
-  for (const entry of await readdir(from, { withFileTypes: true })) {
-    const [source, target] = [join(from, entry.name), join(to, entry.name)];
-    if (entry.isDirectory()) await publish(source, target);
-    else {
-      // Deleted first: a link there must not send the copy elsewhere.
-      await unlink(target).catch(() => {});
-      await copyFile(source, target);
-    }
-  }
+  const entries = await readdir(from, { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => !entry.isDirectory()).map((entry) => join(entry.parentPath, entry.name));
+  await place(files.map((file) => ({ from: file, to: join(to, relative(from, file)) })), { replace: true });
 }
 
 /** Antigravity's CLI, as its official installer does: the manifest of this platform, the program it names checked against the
@@ -310,7 +303,7 @@ async function installAgy(work: Work): Promise<string> {
   await verified(work, url, part, sha512, 'Antigravity CLI', 'sha512');
   work.stage('install');
   // Never over an agy.exe that appeared meanwhile: it may be running.
-  await or('error.setup.install', 'Failed to place agy.exe', () => copyFile(part, program, constants.COPYFILE_EXCL));
+  await or('error.setup.install', 'Failed to place agy.exe', () => place([{ from: part, to: program }], { replace: false }));
   await setUp(ports, program, request.destination);
   if (!(await isFile(program))) throw new Fail('error.setup.install', `agy.exe was not found at ${program}`);
   return program;

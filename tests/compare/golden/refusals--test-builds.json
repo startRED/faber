@@ -1,0 +1,24 @@
+{
+"steps":[
+{"command":"checks_progress","ok":null},
+{"command":"checks_progress","ok":null},
+{"command":"checks_progress","error":"error.host.badArgs"},
+{"command":"visual_policy","error":"error.host.noWindow"},
+{"command":"report_checks","error":"error.host.noWindow"},
+{"command":"test_site_probe","error":"error.host.noWindow"},
+{"command":"test_host_size","error":"error.host.noWindow"},
+{"command":"test_site_refuse_once","error":"error.host.noWindow"}
+],
+"says":{
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
+},
+"calls":[
+
+],
+"files":{
+"checks.progress":"2/2 é",
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n"
+}
+}

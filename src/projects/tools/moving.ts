@@ -15,8 +15,9 @@ import type { StorageMoveJournal, StorageMoveLeft, StorageMoveOutcome, StorageMo
 import { isReal, realPath } from '../project/lease.ts';
 import { linked, plainFolder } from '../tool_inventory.ts';
 import { smallFile } from './kits/files.ts';
-import { external, type Place, record, recordOf, sourceRoot } from './location.ts';
+import { external, locationUnavailable, type Place, record, recordOf, sourceRoot } from './location.ts';
 import { FOLDER, JOURNAL, OLD, PAYLOADS, placeIn, recover, STAGING } from './moving/recovery.ts';
+import { settledReceipt } from './replacement.ts';
 import { copyTree, exists, hashFile, makeDirs, type Manifest, type MoveDisk, moveDisk, mustBePlainRoot, readTree, removeDurable, removeTree, sameTree, type Tick, treeBytes, writeDurable } from './moving/tree.ts';
 import { isPin, validId } from './names.ts';
 import { listed, mustBePlain } from './plain.ts';
@@ -52,6 +53,12 @@ export interface PlannedMove {
   readonly bytes: number;
 }
 
+const onAnyShelf = async (tools: string, id: string): Promise<boolean> => (await Promise.all(PAYLOADS.map((parent) => exists(join(tools, parent, id))))).some(Boolean);
+/** A replacement that was cut: what stands there may not be the whole tool. A finished or undone one holds nothing back. */
+const unfinished = async (tools: string, id: string): Promise<boolean> => {
+  const receipt = join(tools, 'replacements', id);
+  return (await exists(receipt)) && !(await settledReceipt(receipt));
+};
 /** The installed tools of Faber's data folder that can move to `target`, a `Faber-storage` folder. One with an unfinished
  * replacement, in two places, or whose place there is taken stays out: a move never deletes what it did not make. */
 export async function plan(data: string, target?: string): Promise<PlannedMove[]> {
@@ -62,11 +69,12 @@ export async function plan(data: string, target?: string): Promise<PlannedMove[]
   await mustBePlainRoot(tools);
   const planned: PlannedMove[] = [];
   for (const id of Object.keys(await writtenLedger(place)).sort()) {
-    if (!validId(id) || (await sourceRoot(place, id)) !== tools || (await exists(join(tools, 'replacements', id)))) continue;
+    if (!validId(id) || (await sourceRoot(place, id)) !== tools || (await unfinished(tools, id))) continue;
     const found: string[] = [];
     for (const parent of PAYLOADS) if (await exists(join(tools, parent, id))) found.push(`${parent}/${id}`);
     const [folder] = found;
-    if (folder === undefined || found.length > 1 || (target !== undefined && (await exists(join(target, 'tools', folder))))) continue;
+    // A copy of it on any shelf there counts, one that is off too: once moved, the two could not be told apart.
+    if (folder === undefined || found.length > 1 || (target !== undefined && (await onAnyShelf(join(target, 'tools'), id)))) continue;
     const bytes = await treeBytes(tools, join(tools, folder)).catch(() => undefined);
     if (bytes !== undefined) planned.push({ id, folder, bytes });
   }
@@ -322,6 +330,11 @@ export async function removeOld(data: string): Promise<void> {
   await realPath(folder);
   if (!(await exists(folder))) return;
   if (await exists(join(folder, JOURNAL))) throw new Error('A storage move is not finished');
+  // While a tool's drive is away, what is kept here may be the only copy in reach.
+  const place = placeIn(data);
+  for (const name of (await listed(join(place.root, 'locations'))) ?? []) {
+    if (name.endsWith('.json') && (await locationUnavailable(place, name.slice(0, -'.json'.length)))) throw new Error('A tool is on a drive that is away');
+  }
   const old = join(folder, OLD);
   if (await exists(old)) {
     await mustBePlain(old, 'folder');

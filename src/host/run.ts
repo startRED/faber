@@ -137,7 +137,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
     outside.overheard?.(event);
     channel.tell(event);
   };
-  const clis = launcher({ standIns: test, changed: (vendors) => news.say('clis', { vendors }) });
+  const clis = await launcher({ standIns: test, changed: (vendors) => news.say('clis', { vendors }) });
   const newId = (): string => randomUUID();
   // The `app` module shows and answers the same requests the dispatcher records.
   const asks = askBook(() => systemClock.steady(), () => newId().slice(0, 8));

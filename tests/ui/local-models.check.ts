@@ -162,6 +162,13 @@ check('local models: what matters most is one choice, never past what the model 
     (paces[0] as HTMLButtonElement).click(); await tick();
     deepEqual(view.saved.at(-1), { ...model('local-a', 'Qwen'), context: 32_768 }, 'every other setting stays');
     equal(view.root.querySelector('#local-advanced')!.getAttribute('aria-expanded'), 'false');
+    const request = () => view.root.querySelector<HTMLInputElement>('#local-request-local-a-switch')!;
+    equal(request().checked, true, 'the request goes along until the person says no');
+    request().click(); await tick();
+    equal(view.saved.at(-1)!.briefOnly, true);
+    equal(request().checked, false);
+    request().click(); await tick();
+    equal(view.saved.at(-1)!.briefOnly, false);
     equal(view.root.querySelector('[data-opt^="local-expertCache"]'), null, 'only a mixture of experts has them');
   } finally { view.close(); }
 });

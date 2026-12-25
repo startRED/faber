@@ -57,6 +57,7 @@ export async function windowWorld(dataDir: string, { test = false, projects = {}
         return { ...real, port: { ...real.port, ...projects } };
       },
       turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }),
+      helpers: fixed({ leave: () => {} }),
       sessions: fixed({ retire: (id: string) => void asked.push(['retired', id]), forgetAll: (id: string) => void engine.services.conversations.edit(id, 'sessions', (c) => void Object.assign(c, { sessions: {}, tentative: {}, costBase: {} })), live: () => undefined }),
       changes: fixed({ mayRemove: async () => {}, blocked: () => false }),
       plans: fixed({ shown: (id: string) => engine.services.conversations.get(id)?.plan ?? null }),

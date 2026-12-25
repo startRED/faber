@@ -9,12 +9,17 @@ import type { BackgroundWait, Conversation, EndKind, KeepWait, RunningItem } fro
 
 /** What the record alone does not say. */
 export interface Around {
+  /** Its project is paused, which is why it waits. */
+  readonly paused: boolean;
   /** The approved plan of a reply that is done waits to go on in the same turn. */
   readonly resumesPlan: boolean;
   /** The reply waits for a background command it left, until then. */
   readonly command: KeepWait | null;
   readonly background: BackgroundWait | null;
 }
+
+/** What the engine also knows of that work is not for the screen. */
+const forScreen = ({ commands, agents, label, since }: BackgroundWait): BackgroundWait => ({ commands, agents, label, since });
 
 export const runningItem = (c: Read, around: Around): RunningItem | null => {
   const reply = c.messages.at(-1);
@@ -59,12 +64,12 @@ export const runningItem = (c: Read, around: Around): RunningItem | null => {
     ...(c.keepGoing ? { keepGoing: true, keepProgress: { turns: c.keepGoing.work, since: c.keepGoing.since, ...(last === null ? {} : { last }) } } : {}),
     ...(keepWait ? { keepWait } : {}),
     ...(waitingOn ? { waitingOn } : {}),
-    ...(around.background ? { background: around.background } : {}),
+    ...(around.background ? { background: forScreen(around.background) } : {}),
     ...(settled ? { settled } : {}),
     ...(c.plan ? { plan: planCount(c.plan) } : {}),
     ...(streaming && reply.now !== undefined ? { now: reply.now } : {}),
   };
-  const diagnosis = diagnoseRunning(c as Conversation, item, false);
+  const diagnosis = diagnoseRunning(c as Conversation, item, around.paused);
   return diagnosis ? { ...item, stallDiagnosis: diagnosis } : item;
 };
 
