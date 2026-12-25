@@ -99,6 +99,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [dev/testing.md](dev/testing.md) | Tests: `cargo t`, screen tests, build folder and slots, what a run prints |
 | [dev/mirror.md](dev/mirror.md) | The real app in a browser: seeds, the loopback API and board comparison |
 | [dev/update-proof.md](dev/update-proof.md) | The real install on a throwaway Windows runner that updates itself and must come back, and its reopen scenarios |
+| [dev/windows-installer.md](dev/windows-installer.md) | Before changing how the Electron Faber is packed, installed, updated or removed on Windows, or how it takes over from 2.0 |
 | [dev/eyes-proof.md](dev/eyes-proof.md) | Running the hidden desktop window capture and UI Automation experiment |
 | [dev/autonomy.md](dev/autonomy.md) | Delivered wait repairs, real and controlled proofs, installed-app status and remaining recovery work |
 | [dev/shared-codex-service.md](dev/shared-codex-service.md) | Controlled shared-service recovery, Windows resource samples and memory budget |
