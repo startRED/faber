@@ -119,15 +119,21 @@ const ASKED_PORT = 9229;
  * measures the step. What is still held after it is what something keeps. The page's own heap is collected at every close;
  * the other two are the main process's and the engine's. */
 async function reclaim(app: App): Promise<void> {
-  await inspector(app.inspect, 'HeapProfiler.collectGarbage');
-  // The engine is the one other Node process; the other helpers take no such question.
-  for (const helper of (await sample(app)).filter((p) => p.role === 'utility')) {
-    await inspector(app.inspect, 'Runtime.evaluate', { expression: `try { process._debugProcess(${helper.pid}) } catch {}` });
+  // Until a round frees nothing to speak of: one round does not always take all there is.
+  for (let before = await totalMb(app), round = 1; ; round++) {
+    await inspector(app.inspect, 'HeapProfiler.collectGarbage');
+    // The engine is the one other Node process; the other helpers take no such question.
+    for (const helper of (await sample(app)).filter((p) => p.role === 'utility')) {
+      await inspector(app.inspect, 'Runtime.evaluate', { expression: `try { process._debugProcess(${helper.pid}) } catch {}` });
+    }
+    await eventually('the engine to take the inspector', 10_000, () => inspector(ASKED_PORT, 'HeapProfiler.collectGarbage').then(() => true, () => false));
+    await app.page.cdp.call('Memory.simulatePressureNotification', { level: 'critical' });
+    await app.page.cdp.call('HeapProfiler.collectGarbage');
+    await pause(3);
+    const after = await totalMb(app);
+    if (before - after < 3 || round === 5) return;
+    before = after;
   }
-  await eventually('the engine to take the inspector', 10_000, () => inspector(ASKED_PORT, 'HeapProfiler.collectGarbage').then(() => true, () => false));
-  await app.page.cdp.call('Memory.simulatePressureNotification', { level: 'critical' });
-  await app.page.cdp.call('HeapProfiler.collectGarbage');
-  await pause(3);
 }
 
 async function wheelToStart(page: Page): Promise<void> {
