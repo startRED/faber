@@ -1,13 +1,16 @@
 // The catalog, the person's own servers, skills and what a start gets of them. Each part is a file beside this one.
-import type { Built, ModuleFactory, Services } from '../contract/ports.ts';
-import type { Tuning } from '../contract/driver.ts';
+import type { Built, ModuleFactory, Services, Tools } from '../contract/ports.ts';
+import type { EngineEvent, Tuning } from '../contract/driver.ts';
+import type { Commands } from '../core/commands.ts';
 import { tuningOf } from '../core/model.ts';
 import type { Vendor } from '../shared/model.ts';
 import { type CatalogKit, mcpServers, NO_CATALOG } from './mcp_servers.ts';
 import { catalogKit, type ComputerUse } from './kits.ts';
+import { mcpApps } from './mcp_apps.ts';
 import { ownServers } from './own_servers.ts';
 import { projectSettings } from './project_settings.ts';
 import { type LessonSkills, projectSkills } from './project_skills.ts';
+import { faberCall } from './faber_tool.ts';
 import { limitsAndOffers, type Shop, toolbox } from './toolbox.ts';
 import { patientReader } from '../projects/tool_inventory.ts';
 
@@ -16,18 +19,35 @@ export interface ToolsParts {
   // contract-request: lane installs gives the store and what changes it; lane waits, the computer's control.
   readonly shop?: (s: Services) => Shop;
   readonly computer?: ComputerUse;
+  // contract-request: `src/host/agent_commands.ts` of lane channel.
+  /** Faber's own commands as an agent may find and run them. */
+  readonly commands?: Commands;
   /** For a test of what a start gets: a catalog with no store behind it. */
   readonly catalog?: (s: Services) => CatalogKit;
   /** What a skill is written from. */
   readonly lessons?: LessonSkills;
 }
 
-export function buildTools(s: Services, { shop: opened, computer, catalog: stocked, lessons }: ToolsParts = {}): Built<'tools'> {
+/** contract-request: these belong in the port. Until then a caller narrows `services.tools` to this. */
+export interface ToolsPlus extends Tools {
+  /** A call carried an MCP App. `turns` sends every such event here, also after its reply ended. */
+  app(conversation: string, event: Extract<EngineEvent, { type: 'app' }>): void;
+  /** An app of the conversation asks its session something: `turns.busy` counts it, so that the session stays. */
+  working(conversation: string): boolean;
+}
+
+export function buildTools(s: Services, { shop: opened, computer, commands, catalog: stocked, lessons }: ToolsParts = {}): Omit<Built<'tools'>, 'port'> & { readonly port: ToolsPlus } {
   const settings = projectSettings(s);
   const skills = projectSkills(s, lessons);
   const shop = opened?.(s);
   const catalog = shop ? catalogKit(s, shop.kits, computer && { computer }) : (stocked?.(s) ?? NO_CATALOG);
   const servers = mcpServers(s, { settings, skills, catalog });
+  const identityOf = (id: string): string | undefined => {
+    const among = (ids: readonly string[]): string | undefined => shop?.kits.serverIdentity(ids, { area: 'project', permissions: 'dontAsk', disabled: [] });
+    const key = among([id]);
+    return key === among([]) ? undefined : key;
+  };
+  const drawn = mcpApps(s, identityOf);
   const reader = patientReader(s.clock);
   const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), reader, outside: servers.outside });
 
@@ -47,8 +67,9 @@ export function buildTools(s: Services, { shop: opened, computer, catalog: stock
     return { ...own, projectSettings: loads, protected: await s.projects.neverTouch(projectId, folder), publishApproval: s.projects.asksToPublish(projectId) };
   };
   return {
-    port: { delivery: servers.delivery, tuning, servers: servers.servers, busy: () => box?.busy() ?? false },
-    handlers: { ...settings.handlers, ...skills.handlers, ...servers.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
+    port: { delivery: servers.delivery, tuning, servers: servers.servers, busy: () => box?.busy() ?? false, working: drawn.working, app: (conversation, event) => void drawn.keep(conversation, event).catch(() => s.log('an app could not be kept with its step')) },
+    handlers: { ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
+    ...(commands ? { calls: { faberCall: faberCall(s, commands) } } : {}),
     tools: { ...limitsAndOffers(s), ...box?.tools },
   };
 }
