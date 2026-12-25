@@ -1680,12 +1680,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
   const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false, screen: person = false }: { readonly wake?: Wake; readonly outside?: boolean; readonly screen?: boolean } = {}): Promise<string> => {
     nothingHeld();
-    const keptReason = (c: Read | undefined): string | undefined => {
+    const keptAnswer = (c: Read | undefined) => {
       const first = c?.messages[1];
-      return !wake && c?.messages.length === 2 && !c.temporary && first?.role === 'assistant' && first.status === 'done' ? first.reason : undefined;
+      return !wake && c?.messages.length === 2 && !c.temporary && first?.role === 'assistant' && first.status === 'done' ? { id: first.id, reason: first.reason } : undefined;
     };
     const current = asking.conversationId ? s.conversations.get(asking.conversationId) : undefined;
-    const kept = current ? keptReason(current) : null;
+    const kept = current ? keptAnswer(current) : null;
     if (asking.conversationId) await moves.get(asking.conversationId);
     // What the person typed to a conversation that is gone starts a new one, so the words are never lost.
     const known = asking.conversationId
@@ -1694,7 +1694,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
           throw e;
         })
       : undefined;
-    const reason = kept === null ? keptReason(known) : kept;
+    const answer = kept === null ? keptAnswer(known) : kept;
     // A session picked up from a terminal is asked again with its own CLI.
     const req = ownCli(s, asking);
     const area = known?.area ?? req.area;
@@ -1741,7 +1741,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (!known) await unbegun(id);
       throw e;
     });
-    if (reason !== undefined && known) s.news.say('answerKept', { reason });
+    if (answer?.reason !== undefined && known) {
+      const now = s.conversations.get(id);
+      const first = now?.messages[1];
+      const next = now?.messages[2] ?? now?.queued?.[0];
+      if (!now?.temporary && first?.id === answer.id && first.status === 'done' && first.reason === answer.reason && next?.id === asked.id)
+        s.news.say('answerKept', { reason: answer.reason });
+    }
     return id;
   };
   const port: Turns = {

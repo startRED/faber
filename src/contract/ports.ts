@@ -262,7 +262,7 @@ export interface SideQuestion {
   readonly withinMs: number;
   readonly sent?: () => void;
   /** A creative comparison dispatches both questions only once both sessions are open. */
-  readonly dispatch?: (send: () => void) => void;
+  readonly dispatch?: (send: () => void, live: () => boolean) => void;
   /** The account and money it is counted on. */
   readonly conversation?: string;
   readonly stop?: AbortSignal;

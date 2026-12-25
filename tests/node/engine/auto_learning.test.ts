@@ -37,6 +37,19 @@ test('a follow-up teaches Auto only if the first answer was done at submission',
   }
 });
 
+for (const changed of [false, true])
+  test(`concurrent follow-ups count the first answer ${changed ? 'zero times after its reason changes' : 'only once'}`, async () => {
+    const d = await openDesk({ folder: `${root}/${(desks += 1)}` });
+    const { id } = d.s.conversations.create({ area: 'chat', title: 'T' });
+    d.s.conversations.append(id, [{ id: 'q', role: 'user', text: 'x', at: 1 }, answered()]);
+    const kept: string[] = [];
+    d.s.news.on('answerKept', ({ reason }) => void kept.push(reason));
+    const sends = ['Next', 'More'].map((text) => d.s.turns.send({ conversationId: id, area: 'chat', text, choice: { vendor: 'codex' }, images: [], files: [] }));
+    if (changed) d.s.conversations.message(id, 'a', (m) => void (m.reason = 'reason.chosen'));
+    await Promise.all(sends);
+    assert.deepEqual(kept, changed ? [] : ['reason.route.code.medium']);
+  });
+
 test('taking the offered step up counts as two marks, and a plain retry as one', async () => {
   const nudge = { reason: 'reason.nudge.failed', vendor: 'claude' as const, model: pinned('claude', 'sonnet'), effort: 'high' as const };
   const step = { vendor: 'claude' as const, model: 'sonnet', effort: 'high' as const };
