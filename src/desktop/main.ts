@@ -134,6 +134,7 @@ const views = createViews({
   dataDir,
   news: (news) => engine?.link.note('paneNews', news),
   appControl: (params) => appView.act(params),
+  testing: testmode.testing,
 });
 
 /** Only the screen itself speaks to the shell: its window, its top frame, its own address. */

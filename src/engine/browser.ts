@@ -7,6 +7,7 @@ import { Fail } from '../shared/failure.ts';
 import { followEdits } from './browser/edits.ts';
 import { browserPictures } from './browser/pictures.ts';
 import { keptTabs } from './browser/tabs.ts';
+import { browserTests } from './browser/testing.ts';
 
 export const browser: ModuleFactory<'browser'> = (s) => {
   const tabs = keptTabs(s.conversations);
@@ -54,6 +55,7 @@ export const browser: ModuleFactory<'browser'> = (s) => {
     },
     handlers: {
       ...pane.handlers,
+      ...(s.test ? browserTests(pane, pane.probe) : {}),
       site_tabs: ({ id }) => tabs.of(id),
       site_picture: ({ id, call }) => pictures.shown(id, call),
       site_pictures: ({ id }) => pictures.history(id),

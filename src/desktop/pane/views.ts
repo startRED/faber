@@ -1,9 +1,9 @@
 // The browser pane's views (`PaneCalls` of src/contract/pane.ts): this process opens, places, loads and asks, and reports
 // what the views tell. A view is a page of the main window with no preload and no Node, sandboxed, that opens no window,
 // starts no download and goes nowhere the engine's last list of blocked hosts refuses.
-import { type BrowserWindow, type WebContents, WebContentsView } from 'electron';
+import { type BrowserWindow, screen, type WebContents, WebContentsView } from 'electron';
 import { PARKED, type PaneCalls, type PaneNews, type PaneView } from '../../contract/pane.ts';
-import { textAt } from '../../host/pane/fields.ts';
+import { field, textAt } from '../../host/pane/fields.ts';
 import { worth } from '../../host/pane/page_errors.ts';
 import { localAppUrl } from '../../core/browser.ts';
 import { allowedUrl } from '../../host/pane/rules.ts';
@@ -17,6 +17,8 @@ export type ViewsHost = {
   news: (news: PaneNews) => void;
   /** `Faber.appControl`: the conversation's own view of the app. */
   appControl: (params: unknown) => Promise<unknown>;
+  /** A hidden test run: a view says where it really is (`Faber.testProbe`). */
+  testing: boolean;
 };
 
 type What = PaneNews['what'];
@@ -202,10 +204,36 @@ export function createViews(host: ViewsHost): Views {
     }
   }
 
+  /** Where the view really is, in the screen's own pixels, and unless `quick` what its page and its profile say. */
+  async function probe(name: PaneView, params: unknown): Promise<unknown> {
+    const { view, contents, held } = need(name);
+    const window = host.window();
+    if (!window) throw new Error('the browser closed');
+    const scale = screen.getDisplayMatching(window.getBounds()).scaleFactor;
+    const { x, y, width, height } = view.getBounds();
+    const pixels = { x: Math.round(x * scale), y: Math.round(y * scale), width: Math.round(width * scale), height: Math.round(height * scale), scale };
+    if (field(params, 'quick') === true) return pixels;
+    const ask = (method: string, given: object = {}) => contents.debugger.sendCommand(method, given) as Promise<unknown>;
+    const page = await ask('Runtime.evaluate', {
+      expression: "({url:location.href,title:document.title,text:(document.body?.innerText||'').slice(0,2000),width:innerWidth,height:innerHeight})",
+      returnByValue: true,
+    });
+    return {
+      ...pixels,
+      url: contents.getURL(),
+      page: field(page, 'result', 'value'),
+      history: await ask('Page.getNavigationHistory'),
+      private: !held.session.isPersistent(),
+      hostMinimized: window.isMinimized(),
+      ...(field(params, 'capture') === true ? { picture: field(await ask('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }), 'data') } : {}),
+    };
+  }
+
   /** The calls that are Faber's own, on no page. */
   async function ownCall(name: PaneView, method: string, params: unknown): Promise<unknown> {
     if (method === 'Faber.appControl') return host.appControl(params);
     if (method === 'Faber.extensionForget') return profiles.forgetDeveloper(textAt(params, 'folder') ?? '');
+    if (method === 'Faber.testProbe' && host.testing) return probe(name, params);
     const { held } = need(name);
     if (!held.developer) throw new Error('extensions load in the developer profile only');
     const { extensions } = held.session;
