@@ -1,11 +1,13 @@
 ; The installer's own sentences; NSIS brings the rest in each language. Written by hand, like ui/locales.
-!macro Words id closeFaber otherFolder alreadyInstalling noRoom desktopShortcut deleteData
+!macro Words id closeFaber otherFolder alreadyInstalling noRoom desktopShortcut deleteData heldBy held
   LangString closeFaber ${LANG_${id}} "${closeFaber}"
   LangString otherFolder ${LANG_${id}} "${otherFolder}"
   LangString alreadyInstalling ${LANG_${id}} "${alreadyInstalling}"
   LangString noRoom ${LANG_${id}} "${noRoom}"
   LangString desktopShortcut ${LANG_${id}} "${desktopShortcut}"
   LangString deleteData ${LANG_${id}} "${deleteData}"
+  LangString heldBy ${LANG_${id}} "${heldBy}"
+  LangString held ${LANG_${id}} "${held}"
 !macroend
 
 !insertmacro Words ENGLISH \
@@ -14,35 +16,45 @@
   "Faber is already being installed." \
   "There is not enough room on this disk to install Faber." \
   "Create a desktop shortcut" \
-  "Delete the application data"
+  "Delete the application data" \
+  "$Holder has a file of Faber open, so nothing was changed. Close it and try again." \
+  "Another program has a file of Faber open, so nothing was changed. Close it and try again."
 !insertmacro Words PORTUGUESEBR \
   "O Faber está aberto. Aperte OK para fechar e continuar." \
   "Escolha outra pasta: o Faber não pode ser instalado nesta." \
   "O Faber já está sendo instalado." \
   "Não há espaço suficiente neste disco para instalar o Faber." \
   "Criar um atalho na área de trabalho" \
-  "Apagar os dados do aplicativo"
+  "Apagar os dados do aplicativo" \
+  "$Holder está com um arquivo do Faber aberto, então nada foi alterado. Feche esse programa e tente de novo." \
+  "Outro programa está com um arquivo do Faber aberto, então nada foi alterado. Feche esse programa e tente de novo."
 !insertmacro Words SPANISH \
   "Faber está abierto. Pulsa Aceptar para cerrarlo y seguir." \
   "Elige otra carpeta: Faber no se puede instalar en esta." \
   "Faber ya se está instalando." \
   "No hay espacio suficiente en este disco para instalar Faber." \
   "Crear un acceso directo en el escritorio" \
-  "Eliminar los datos de la aplicación"
+  "Eliminar los datos de la aplicación" \
+  "$Holder tiene abierto un archivo de Faber, así que no se ha cambiado nada. Cierra ese programa e inténtalo de nuevo." \
+  "Otro programa tiene abierto un archivo de Faber, así que no se ha cambiado nada. Ciérralo e inténtalo de nuevo."
 !insertmacro Words FRENCH \
   "Faber est ouvert. Appuyez sur OK pour le fermer et continuer." \
   "Choisissez un autre dossier : Faber ne peut pas être installé dans celui-ci." \
   "Faber est déjà en cours d'installation." \
   "Il n'y a pas assez de place sur ce disque pour installer Faber." \
   "Créer un raccourci sur le bureau" \
-  "Supprimer les données de l'application"
+  "Supprimer les données de l'application" \
+  "$Holder a ouvert un fichier de Faber : rien n'a été changé. Fermez ce programme et réessayez." \
+  "Un autre programme a ouvert un fichier de Faber : rien n'a été changé. Fermez-le et réessayez."
 !insertmacro Words GERMAN \
   "Faber ist geöffnet. Mit OK wird es geschlossen und die Installation fortgesetzt." \
   "Wählen Sie einen anderen Ordner: Hier kann Faber nicht installiert werden." \
   "Faber wird bereits installiert." \
   "Auf diesem Datenträger ist nicht genug Platz, um Faber zu installieren." \
   "Eine Verknüpfung auf dem Desktop erstellen" \
-  "Die Anwendungsdaten löschen"
+  "Die Anwendungsdaten löschen" \
+  "$Holder hat eine Datei von Faber geöffnet, deshalb wurde nichts geändert. Schließen Sie dieses Programm und versuchen Sie es noch einmal." \
+  "Ein anderes Programm hat eine Datei von Faber geöffnet, deshalb wurde nichts geändert. Schließen Sie es und versuchen Sie es noch einmal."
 
 !ifdef EDITION
   LangString editionGoes ${LANG_ENGLISH} "This removes ${PRODUCT} with its own conversations and settings. The other Faber on this computer is not touched."
