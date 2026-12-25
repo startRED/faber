@@ -3,8 +3,8 @@
 //
 // This file only puts the parts together; each part is a file of this folder and keeps its own state.
 //
-// Open connection, a piece another lane owns that comes in as an argument:
-//   sanitizeLedger(ledger)   `Ledger::sanitize` of the ledger rules (engine-core/src/ledger.rs)
+// Connection, a rule that comes in as an argument:
+//   sanitizeLedger(ledger)   src/store/ledger.ts, which the host connects
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ConversationFiles, Store as StoreContract, Version } from '../contract/store.ts';
