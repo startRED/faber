@@ -141,7 +141,7 @@ test('the work of an approved plan has the project tools that Plan does not have
     const tools: Loose[] = sent.map(({ in: line }) => line.response).find((line) => line?.request_id === 'list')?.response.mcp_response.result.tools ?? [];
     return gated.filter((name) => tools.some((tool) => tool.name === name));
   });
-  assert.deepEqual(offered, [[], windowless]);
+  assert.deepEqual(offered, [[], gated]);
 
   // Codex cannot be given tools when a thread goes on, so its Plan thread has them, and each call is refused.
   const asks = (turn: string, tools: readonly string[]) => (lines: { dir: string; msg: Loose }[]): void => {
