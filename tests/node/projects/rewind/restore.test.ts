@@ -550,3 +550,45 @@ test('the AI\'s own session goes back too only when it made the last answer and 
     assert.deepEqual([s.saved.native !== undefined, s.saved.sessions.codex, result.notice], [kept, kept ? 'native-thread' : undefined, kept ? null : 'note.rewind.savedMessages'], `${vendor} ${mode} ${native}`);
   }
 });
+
+test('a file of the person\'s where a folder was stays, and leaves nothing to finish', async () => {
+  const s = await Desk.start();
+  for (const name of ['d/x', 'd/y', 't']) s.write(name, `before ${name}`);
+  s.git.names = ['d/x', 'd/y', 't'];
+  await s.capture('m1', 1);
+  for (const name of ['d', 't']) rmSync(s.path(name), { recursive: true });
+  s.write('t/one', 'after');
+  s.git.names = ['t/one'];
+  await s.seal(2);
+  s.write('d', 'of the person');
+  const first = await s.restore('m1', 'both', 3, ['d/x']);
+  assert.deepEqual([first.failed, first.restored, first.recovery], [['d/x', 'd/y'], ['t', 't/one'], false]);
+  assert.deepEqual([readdirSync(s.folder).sort(), s.read('d')], [['d', 't'], 'of the person']);
+  await s.history.acknowledge(first.id);
+  s.write('t', 'of the person too');
+  const back = await s.redo(first.id, 4, ['t/one']);
+  assert.deepEqual([back.failed, back.kept, back.recovery], [['t/one'], ['t'], false]);
+  assert.deepEqual([readdirSync(s.folder).sort(), s.read('t')], [['d', 't'], 'of the person too']);
+  // Once the person's file is away, what could not go back does.
+  await s.history.acknowledge(first.id);
+  rmSync(s.path('t'));
+  assert.deepEqual((await s.redo(first.id, 5)).restored, ['t/one']);
+});
+
+test('a folder of tracked files that became a file comes back whole, though git goes on naming them', async () => {
+  const s = await Desk.start();
+  const names = ['d/deep/y', 'd/x'];
+  for (const name of names) s.write(name, `before ${name}`);
+  s.git.names = names;
+  await s.capture('m1', 1);
+  rmSync(s.path('d'), { recursive: true });
+  s.write('d', 'after');
+  s.git.names = [...names, 'd'];
+  await s.seal(2);
+  const { files, conflicts } = await s.history.previewRestore(s.request('m1', 'files'));
+  assert.deepEqual([files.map(({ path, action }) => [path, action]), conflicts], [[['d', 'remove'], ['d/deep/y', 'recreate'], ['d/x', 'recreate']], 0]);
+  const { id, restored, partial } = await s.restore('m1', 'files', 3);
+  assert.deepEqual([restored, partial, names.map((name) => s.read(name))], [['d', ...names], false, names.map((name) => `before ${name}`)]);
+  await s.history.acknowledge(id);
+  assert.deepEqual([(await s.redo(id, 4)).partial, s.read('d')], [false, 'after']);
+});

@@ -14,7 +14,7 @@ import type { RewindCursor, RewindPoint } from '../shared/model.ts';
 import type { RewindSavedConversation } from '../shared/projects.ts';
 import { BASELINE_LIMIT, FILE_LIMIT, PATH_LIMIT, RECOVERY_RESERVE } from './rewind/budget.ts';
 import { folderLinks, LISTING_LIMIT, type Names } from './rewind/names.ts';
-import { CapturePolicy, folderInPlace, nestedRepository, silentlyExcluded } from './rewind/policy.ts';
+import { CapturePolicy, fileAbove, folderInPlace, nestedRepository, silentlyExcluded } from './rewind/policy.ts';
 import { type Image, type Point, type Snapshot, bytesOf, coverageOf, emptySnapshot } from './rewind/records.ts';
 import { Restorer } from './rewind/restore.ts';
 import { Reviewer } from './rewind/review.ts';
@@ -211,7 +211,8 @@ export class History extends Reviewer {
           snapshot.excluded.add(path);
           return null;
         }
-        if (notFound(error)) {
+        // Git goes on listing the files it tracks in a folder that became a file.
+        if (notFound(error) || fileAbove(reader.path, path) !== undefined) {
           snapshot.absent.add(path);
           return null;
         }

@@ -397,3 +397,50 @@ test('a file and a folder that change places lose nothing at any write the proce
     }
   }
 });
+
+test('a file that took the name of a folder after the cut does not keep the restore open', async (t) => {
+  for (const at of ['prepared', 'beforeInstall'] as const) {
+    const s = await Desk.start();
+    s.write('d/x', 'before');
+    s.git.names = ['d/x'];
+    await s.capture('m1', 1);
+    s.write('d/x', 'after');
+    await s.seal(2);
+    const root = await openRoot(s.folder);
+    const kind = Object.getPrototypeOf(root) as ProtectedRoot;
+    root.close();
+    // The process ends once the step has its word in the journal.
+    let ended = false;
+    const { mutate } = kind;
+    const mocks = [
+      t.mock.method(kind, 'mutate', function (this: ProtectedRoot, ...[path, expected, desired, name, said]: Parameters<ProtectedRoot['mutate']>) {
+        return mutate.call(this, path, expected, desired, name, async (stage: SwapStage, file: HeldFile) => {
+          await said(stage, file);
+          if (stage === at) {
+            ended = true;
+            throw new Error('the process ended');
+          }
+        });
+      }),
+      ...(['openRemovable', 'renameNew', 'removePreserved', 'finishSwap'] as const).map((name) => {
+        const real = kind[name] as (...args: unknown[]) => Promise<unknown>;
+        return t.mock.method(kind, name, function (this: ProtectedRoot, ...args: unknown[]) {
+          return ended ? Promise.reject(new Error('the process ended')) : real.apply(this, args);
+        } as never);
+      }),
+    ];
+    const saved = structuredClone(s.saved);
+    await s.restore('m1', 'both', 3).catch(() => {});
+    for (const mock of mocks) mock.mock.restore();
+    assert.ok(ended);
+    s.saved = saved;
+    rmSync(s.path('d'), { recursive: true });
+    s.write('d', 'of the person');
+    await s.reopen(4);
+    assert.equal(s.history.recoveryFor(CONVERSATION), true);
+    await s.recover();
+    for (const journal of s.history.pending(CONVERSATION)) await s.history.acknowledge(journal.id);
+    assert.equal(s.history.recoveryFor(CONVERSATION), false);
+    assert.deepEqual([readdirSync(s.folder), s.read('d')], [['d'], 'of the person']);
+  }
+});
