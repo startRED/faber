@@ -350,6 +350,8 @@ export interface LocalModel {
   repeatPenalty?: number | null;
   /** Anything else the engine takes, written as on its own command line. */
   extra: string;
+  /** What it hands to another AI goes without the person's own messages; the other AI is told so. */
+  briefOnly?: boolean;
   /** What the test on this PC measured with these very settings. */
   measured?: LocalMeasured;
 }

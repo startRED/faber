@@ -29,7 +29,8 @@ export const turnScreen = (s: Services, resumesPlan: (conversation: string) => b
     if (c.messages.at(-1)?.role !== 'assistant') return null;
     const command = c.waitingOn || c.messages.at(-1)?.status === 'streaming' ? null : soft('waitingCommand', () => s.waits.waitingCommand(c.id), null);
     const background = command?.running || c.keepGoing?.waiting?.why === 'command' ? soft('background', () => s.sessions.background(c.id), null) : null;
-    return runningItem(c, { resumesPlan: resumesPlan(c.id), command: command ? { why: 'command', until: command.until } : null, background });
+    const paused = c.projectId !== undefined && soft('projects.paused', () => s.projects.paused(c.projectId as string), false);
+    return runningItem(c, { paused, resumesPlan: resumesPlan(c.id), command: command ? { why: 'command', until: command.until } : null, background });
   };
   const itemsNow = (): RunningItem[] => {
     const found = [...s.conversations.loaded()].flatMap((c) => itemOf(c) ?? []);

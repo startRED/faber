@@ -349,3 +349,51 @@ test('a disk that fills up while a version is put back leaves the file as it was
   assert.deepEqual([result.failed, result.partial, result.recovery], [['file'], true, false]);
   assert.equal(s.read('file'), 'after');
 });
+
+test('a file and a folder that change places lose nothing at any write the process ends at', { timeout: 240_000 }, async (t) => {
+  const sides = { thing: ['thing'], folder: ['thing/deep/two', 'thing/one'] };
+  const names = ['replaceOwned', 'mutate', 'openRemovable', 'renameNew', 'removePreserved', 'privateCreate', 'removeOwned'] as const;
+  for (const [had, has] of [[sides.thing, sides.folder], [sides.folder, sides.thing]] as const) {
+    for (const step of ['restore', 'redo'] as const) {
+      for (let at = 1, last = false; !last; at++) {
+        const s = await Desk.start();
+        for (const name of had) s.write(name, `before ${name}`);
+        s.git.names = [...had];
+        await s.capture('m1', 1);
+        rmSync(s.path('thing'), { recursive: true });
+        for (const name of has) s.write(name, `after ${name}`);
+        s.git.names = [...has];
+        await s.seal(2);
+        if (step === 'redo') await s.history.acknowledge((await s.restore('m1', 'both', 3)).id);
+        const root = await openRoot(s.folder);
+        const kind = Object.getPrototypeOf(root) as ProtectedRoot;
+        root.close();
+        let writes = 0;
+        const mocks = names.map((name) => {
+          const real = kind[name] as (...args: unknown[]) => Promise<unknown>;
+          return t.mock.method(kind, name, function (this: ProtectedRoot, ...args: unknown[]) {
+            return ++writes >= at ? Promise.reject(new Error('the process ended')) : real.apply(this, args);
+          } as never);
+        });
+        const saved = structuredClone(s.saved);
+        const [offered] = s.history.redos(s.conversation, 3);
+        const done = await (step === 'restore' ? s.restore('m1', 'both', 3) : s.redo(offered?.id ?? '', 4)).catch(() => null);
+        for (const mock of mocks) mock.mock.restore();
+        last = writes < at;
+        if (!last) s.saved = saved;
+        else assert.ok(at > 5 && done && !done.partial);
+        await s.reopen(5);
+        const pending = s.history.recoveryFor(CONVERSATION);
+        if (pending) await s.recover();
+        for (const journal of s.history.pending(CONVERSATION)) await s.history.acknowledge(journal.id);
+        // Whatever was reached, undoing brings what the turn left, unless nothing had begun.
+        for (const { id } of s.history.redos(s.conversation, 6)) {
+          await s.redo(id, 6, [...had, ...has]);
+          await s.history.acknowledge(id);
+        }
+        const there = readdirSync(s.folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length;
+        assert.deepEqual([has.map((name) => s.has(name) && s.read(name)), there], [has.map((name) => `after ${name}`), has.length], `${had[0]}, ${step}, write ${at}`);
+      }
+    }
+  }
+});

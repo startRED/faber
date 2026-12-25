@@ -52,6 +52,10 @@ gives up, the line under the reply says to send "continue", which goes on from t
 
 Only when a subscription is connected, and one piece at a time. Faber adds the person's own messages, word for word, to every
 piece a local lead hands over, and tells the other AI to judge the piece by them (`with_request`, `engine-drivers/src/helper.rs`).
+The person can turn that off for each model ("Send your request to the AI that helps", on by default): the other AI then gets the
+brief alone and is told that a model on this PC wrote it and that the person's messages were left out (`without_request`). It
+counts from the next piece on, and only the person can change it. When the choice cannot be read, the piece is refused. A model
+taken off the list and added again starts with it on, as with its other settings. The rest of this section stays the same either way.
 A refusal is a result: it goes back to the lead, and Faber neither rewords the piece nor tries it on another vendor. A request
 hands over at most 12 pieces, because this lead costs nothing to run and what it hands over does. The helper is its only way
 out: it cannot start or write to other conversations, and in a conversation another AI started it hands over nothing, because
@@ -85,11 +89,13 @@ wherever the file is; read once, never written). Without them (`LocalModel::suit
 experts or a card with 16 GB, 32K for the others, never past what the model was made for; the cache at `q8_0`, half the memory of
 `f16`; and three tokens guessed ahead when the model has the heads for it.
 
-**What matters most** is the one choice shown: speed (32K tokens), balanced (64K) or long conversations (128K). It only changes the
+**What matters most** is the first choice shown: speed (32K tokens), balanced (64K) or long conversations (128K). It only changes the
 context, which is what costs memory and time. Everything else waits under *Advanced*: the context as a number, thinking limit,
 idle minutes, conversations at once, threads, batch, layers on the graphics card, experts on the processor, checkpoints, tokens
 guessed ahead (MTP), the expert cache, cache precision, the word choices (temperature, top P, top K, min P, repeat penalty) and any
 other `llama-server` option.
+
+**Send your request to the AI that helps** is the other choice shown (see "Handing work to another AI").
 
 **Test** (`engine/src/engine/local/trial.rs`) answers "is it any good here?" in two to four minutes. It loads the model as it is set,
 reads about 2,000 tokens of made-up code and writes 200. A shorter round goes first and does not count: it also brings the file into
