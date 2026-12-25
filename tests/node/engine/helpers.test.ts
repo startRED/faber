@@ -6,7 +6,6 @@ import { reasonKey, type WorkerKind } from '../../../src/core/project_guard.ts';
 import type { BackgroundUpdate, EngineEvent } from '../../../src/contract/driver.ts';
 import type { LiveSession } from '../../../src/contract/ports.ts';
 import { PROFILES } from '../../../src/core/route.ts';
-import type { WithReleased } from '../../../src/engine/helpers.ts';
 import { toldNote } from '../../../src/drivers/helper.ts';
 import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { newMessage, ownAccess } from '../../../src/core/model.ts';
@@ -263,7 +262,7 @@ test('what a helper says and does is on the disk, in the pages of its call, in o
 test("the result a CLI gives for a call of a helper is not the helper's own word", async (t) => {
   const d = await crewDesk(t);
   const { id, team: [h0] } = await d.crew(1);
-  const { released } = d.s.helpers as unknown as WithReleased;
+  const { released } = d.s.helpers;
   d.says(id, { type: 'tool', id: 'plain', name: 'Bash', input: {} });
   assert.deepEqual([released(id, 'h0'), released('other', 'h0'), released(id, 'plain')], [true, false, false]);
   h0?.report();

@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import type { Plans } from '../../../src/contract/ports.ts';
 import { resultKind } from '../../../src/core/conversation_state.ts';
 import { newMessage } from '../../../src/core/model.ts';
-import { plans, type PlansMore } from '../../../src/engine/plans.ts';
+import { plans } from '../../../src/engine/plans.ts';
 import { siblings } from '../../../src/engine/siblings.ts';
 import { counts } from '../../../src/store/method_log.ts';
 import type { Conversation, Message, WrapUp } from '../../../src/shared/model.ts';
@@ -22,7 +23,7 @@ const desk = async (t: TestContext, more: Partial<DeskOptions> = {}): Promise<De
   return d;
 };
 const estimate = { cents: 100, base: 0, economy: false };
-const port = (d: Desk): PlansMore => d.s.plans as unknown as PlansMore;
+const port = (d: Desk): Plans => d.s.plans;
 const saved = (more: Partial<Conversation>): Conversation => ({ id: 'lead', area: 'project', projectId: 'p', title: 'Work', choice: { vendor: 'claude' }, createdAt: 1, updatedAt: 1, messages: [], ...more }) as Conversation;
 
 test('the cost of a started conversation reaches a lead that is only on disk', async (t) => {

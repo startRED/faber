@@ -1,6 +1,6 @@
 // What a session of a project starts with: its rules file made again, the start card and what the person said never to touch.
 import { lstat } from 'node:fs/promises';
-import type { Services } from '../../contract/ports.ts';
+import type { Projects, Services } from '../../contract/ports.ts';
 import { missing } from '../../lib/files.ts';
 import type { Project } from '../../shared/model.ts';
 import { renderCached } from '../../projects/project_map.ts';
@@ -12,12 +12,7 @@ import type { Store } from '../../store/store.ts';
 
 const isGone = (path: string): Promise<boolean> => lstat(path).then(() => false, missing);
 
-// contract-request: the third argument on `Projects.neverTouch`.
-export interface WithFreshRules {
-  /** `changed`: the person may have just changed them, so what was read before is no answer when they cannot be read. */
-  neverTouch(project: string, folder: string, changed?: true): Promise<readonly string[]>;
-}
-export interface Cards extends WithFreshRules {
+export interface Cards extends Pick<Projects, 'neverTouch'> {
   card(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
   /** The rules files being written now are whole. */
   settled(): Promise<unknown>;

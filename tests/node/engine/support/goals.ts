@@ -129,7 +129,7 @@ export async function goalsBench({ goal = 'check' as 'check' | 'crash' | 'none',
         show: () => {},
         async sendByItself(id: string, text: string, wake: Wake, receipt = s.newId()) {
           if (w.sending === 'refused') throw new Fail('error.notConnected');
-          w.sent.push({ id, text, wake, at: (s.goals as GoalsPlus).startAt(id) });
+          w.sent.push({ id, text, wake, at: s.goals.startAt(id) });
           const at = s.clock.now();
           await s.conversations.appendSaved(id, [{ id: receipt, role: 'user', text, at, wake }, { id: `${receipt}-reply`, role: 'assistant', text: '', at, status: 'streaming' }] as Message[]);
           if (w.sending === 'broken') throw new Fail('error.driverStopped');

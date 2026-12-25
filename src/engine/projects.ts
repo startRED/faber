@@ -29,14 +29,12 @@ export interface ProjectNeeds {
   /** Closes the terminals of its conversations, once the project left the list (terminals.ts). */
   endTerminals(project: string): void;
 }
-/** contract-request: these belong in the port. Until then a caller narrows `services.projects` to this. */
+/** `Projects` with what only this folder and its tests ask. */
 export interface ProjectsPlus extends Projects {
   /** Every project's folder is looked at again: at the start and whenever the window comes to the front. */
   refreshFolders(): Promise<void>;
   /** The build folders of new copies, for the module copies. Cut when the engine stops. */
   readonly seeds: Seeds;
-  /** The drive the person chose, for the module copies: null for the data folder, and every folder ever chosen. */
-  storage(): ReturnType<Choice['configuration']>;
 }
 const NONE: ProjectNeeds = { stopApps: async () => {}, endTerminals: () => {} };
 

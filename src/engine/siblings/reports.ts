@@ -16,8 +16,6 @@ import { MAX_QUEUED, nextQueued } from '../turns/queue.ts';
 import { conclusionLine } from '../turns/running.ts';
 import { delivered, lastReply, reportIdOf, reportsAgain } from './rules.ts';
 
-// contract-request: `Goals.capped(conversation)`: its latest reply says that the day's money is why nothing goes on.
-type Capped = { capped?(conversation: string): void };
 type Written = Omit<Report, 'lead'>;
 /** What passes by itself or with the person: the report stays owed. */
 const DISK: readonly string[] = ['error.chat.saveFailed', 'error.chat.saveFull'];
@@ -128,7 +126,7 @@ export const reports = (s: Services) => {
         if (DISK.includes(key)) againLater(lead);
       } else if (!closing) {
         // Nobody sends it again. One the day's money refuses is not lost without a word.
-        if (key === 'reason.goal.cap') (s.goals as Capped).capped?.(lead);
+        if (key === 'reason.goal.cap') s.goals.capped(lead);
         else lost(e);
         const now = get(lead);
         for (const { child, id } of marked) if (!now || !delivered(now, id)) unmark(child);

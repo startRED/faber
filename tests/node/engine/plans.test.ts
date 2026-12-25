@@ -5,7 +5,7 @@ import { join, sep } from 'node:path';
 import { describe, test } from 'node:test';
 import type { CallEvent } from '../../../src/contract/driver.ts';
 import { REFUSED } from '../../../src/core/proof.ts';
-import { plans, type PlansMore } from '../../../src/engine/plans.ts';
+import { plans } from '../../../src/engine/plans.ts';
 import type { AppEvent } from '../../../src/shared/screen.ts';
 import type { Conversation, FollowUpTask, Message, Plan, ToolUse, WrapUp } from '../../../src/shared/model.ts';
 import { writeFollowUp } from '../../../src/store/project_memory.ts';
@@ -18,7 +18,7 @@ let made = 0;
 const desk = async (options: Partial<DeskOptions> = {}) => {
   const d = await openDesk({ folder: join(folder, String((made += 1))), ...options, replaced: { plans, ...options.replaced } });
   Object.assign(d.s.store, { readAdoptedTasks: async () => undefined });
-  const port = d.s.plans as PlansMore;
+  const port = d.s.plans;
   const ask = (tool: string) => (id: string, input: unknown): Promise<[boolean, string]> =>
     new Promise((answered) => {
       const turn = d.s.turns.current(id) ?? { conversation: id, reply: d.lastOf(id)?.id ?? '', sid: 0 };

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { type CopyPort, copies, copiesWith } from '../../../src/engine/copies.ts';
+import { copies, copiesWith } from '../../../src/engine/copies.ts';
 import type { CopyNeeds } from '../../../src/engine/copies/needs.ts';
 import { PRESSED_WAIT, buildWaits } from '../../../src/engine/copies/sweep.ts';
 import type { Copies } from '../../../src/contract/ports.ts';
@@ -24,7 +24,7 @@ interface Setup extends World {
   readonly data: string;
   readonly root: string;
   readonly git: Repo;
-  readonly port: CopyPort;
+  readonly port: Copies;
   start(): Promise<void>;
   stop(): Promise<void>;
   /** One sweep, an hour after the last, to its end. */
@@ -40,7 +40,7 @@ const setup = (needs: Partial<CopyNeeds> = {}): Setup => {
   const w = world(data, git);
   w.projects.set('p', { id: 'p', name: 'Project', path: root, separateCopies: true });
   const { port, start, stop } = copiesWith(() => needs)(w.services);
-  const own = port as Copies as CopyPort;
+  const own = port;
   const swept = async (): Promise<void> => {
     const before = w.logged.length;
     w.clock.tick(3_600_000);

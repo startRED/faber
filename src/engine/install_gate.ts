@@ -6,8 +6,6 @@
 import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { CopyPort } from './copies.ts';
-import type { GoalsPlus } from './goals.ts';
 import type { LocalPlus } from './local.ts';
 import { cutWhileResumingWait, needsSend } from './wait/rules.ts';
 
@@ -72,7 +70,7 @@ export const installGate = (s: Services, resumeWait: (id: string) => Promise<boo
       // One that goes on by itself works between its turns too.
       const queued = [...s.conversations.loaded()].some((c) => c.queued?.length || c.keepGoing);
       const forMemory = s.sessions.workWaits();
-      if (held || s.tools.busy() || s.turns.running().items.length > 0 || queued || forMemory || (s.goals as GoalsPlus).goalRunning() || (s.local as LocalPlus).working() || (s.copies as CopyPort).sweeping()) throw refused();
+      if (held || s.tools.busy() || s.turns.running().items.length > 0 || queued || forMemory || s.goals.goalRunning() || (s.local as LocalPlus).working() || s.copies.sweeping()) throw refused();
       return close();
     },
     admitStopping() {

@@ -2,8 +2,6 @@
 import { choiceOf, insideAProject } from '../host/storage_choice.ts';
 import { cancelMove, moveStatus, removeOld, requestMove, underDesktop } from '../host/storage_choice/storage_move.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
-import type { CopyPort } from './copies.ts';
-import type { GoalsPlus } from './goals.ts';
 import type { LocalPlus } from './local.ts';
 import { installing } from './tools/install_hold.ts';
 import { keyedMutex } from '../lib/mutex.ts';
@@ -16,10 +14,10 @@ const working = (s: Services): boolean =>
   // An install goes on after Stop, with nothing in the list.
   s.tools.busy() ||
   installing() ||
-  (s.copies as CopyPort).sweeping() ||
+  s.copies.sweeping() ||
   // The test of a local model, or a download the person may have left for the night.
   (s.local as LocalPlus).working() ||
-  (s.goals as GoalsPlus).goalRunning() ||
+  s.goals.goalRunning() ||
   // A conversation that goes on by itself works between its turns too.
   [...s.conversations.loaded()].some((c) => c.keepGoing);
 

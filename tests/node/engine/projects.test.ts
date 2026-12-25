@@ -5,7 +5,6 @@ import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type ProjectsPlus, projectsWith } from '../../../src/engine/projects.ts';
-import type { WithFreshRules } from '../../../src/engine/projects/card.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { projectsBench, refusal, type ProjectsBench } from './support/projects.ts';
 
@@ -147,7 +146,7 @@ test('what the person said never to touch holds when its record cannot be read, 
   writeFileSync(join(b.data, 'decisions-kept.json'), '{"');
   assert.deepEqual(await b.projects.neverTouch(id, path), [join(path, 'secret')], 'a rule this run has seen');
   assert.equal(await refusal(b.projects.neverTouch('other', path)), 'error.store.corrupt', 'nothing says what is forbidden: no start');
-  const asked = b.projects as unknown as WithFreshRules;
+  const asked = b.projects;
   assert.equal(await refusal(asked.neverTouch(id, path, true)), 'error.store.corrupt', 'after a change the rule seen before is not the answer');
   assert.equal(await refusal(b.projects.neverTouch(id, path)), 'error.store.corrupt', 'nor for the next start');
   go.resolve();

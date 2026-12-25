@@ -11,22 +11,12 @@ import { isBlank, trim } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
 import { workspaceInspector } from './commits/changes.ts';
 import { quietChild } from './quiet_child.ts';
-import type { WithQuietTeams } from './resume_cut.ts';
 import { messaging } from './siblings/messaging.ts';
 import { reading } from './siblings/reading.ts';
 import { reports } from './siblings/reports.ts';
 import { reportsAgain } from './siblings/rules.ts';
 import { type NewConversation, starting } from './siblings/starting.ts';
 
-/** contract-request: these belong in the port. `turns` calls the first two from the looks it makes at a running reply. */
-export interface SiblingsPlus extends Siblings, Required<WithQuietTeams> {
-  /** The reply under way got or changed its sign of being stuck. */
-  stalled(turn: TurnRef): void;
-  /** A reply under way was looked at. */
-  looked(turn: TurnRef): void;
-  /** An agent archives a finished conversation of its project. Throws `error.session.refused` with why not. */
-  archive(by: string, id: string): Promise<string>;
-}
 interface Answer {
   readonly ok: boolean;
   readonly text: string;
@@ -34,7 +24,7 @@ interface Answer {
 const wordsOf = (e: unknown): string | null => (e instanceof Refused ? e.message : e instanceof Fail ? e.key : null);
 const PLAIN = { model: null, effort: null, work: null, keepGoing: false, step: null, skills: [] } as const;
 
-export const siblings = ((s: Services): Omit<Built<'siblings'>, 'port'> & { readonly port: SiblingsPlus } => {
+export const siblings = ((s: Services): Omit<Built<'siblings'>, 'port'> & { readonly port: Siblings } => {
   const back = reports(s);
   const start = starting(s);
   const talk = messaging(s, back.report);
@@ -160,7 +150,7 @@ export const siblings = ((s: Services): Omit<Built<'siblings'>, 'port'> & { read
     },
   };
 
-  const port: SiblingsPlus = {
+  const port: Siblings = {
     report: back.report,
     start(by, { text, title, choice, step, skills }) {
       const ai: Ai = choice === undefined ? 'same' : choice.vendor === 'auto' ? 'auto' : { named: choice.vendor };

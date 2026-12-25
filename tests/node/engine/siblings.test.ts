@@ -2,7 +2,8 @@
 // approvals and waits. No process and no CLI: a session here only writes down what it is told.
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { siblings, type SiblingsPlus } from '../../../src/engine/siblings.ts';
+import type { Siblings } from '../../../src/contract/ports.ts';
+import { siblings } from '../../../src/engine/siblings.ts';
 import { plans } from '../../../src/engine/plans.ts';
 import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { parkedCommand } from './support/siblings.ts';
@@ -47,7 +48,7 @@ const reportsTo = (desk: Desk, lead: string): string[] => {
   const c = desk.s.conversations.get(lead);
   return [...(c?.messages ?? []), ...(c?.queued ?? [])].filter((m) => m.wake?.why === 'wake.childDone').map((m) => m.text);
 };
-const port = (desk: Desk): SiblingsPlus => desk.s.siblings as SiblingsPlus;
+const port = (desk: Desk): Siblings => desk.s.siblings;
 
 // ---- Who asks ----
 

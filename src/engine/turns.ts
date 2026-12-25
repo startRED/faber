@@ -26,7 +26,6 @@ import { commandWakeText } from './command_wait.ts';
 import { messageLater } from './conversations/later.ts';
 import { available as forks, validPoint } from './native_fork.ts';
 import { titleOf } from './conversations/title.ts';
-import type { CopyPort } from './copies.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
 import { around, sentTexts } from './sent.ts';
@@ -41,10 +40,7 @@ import { personsMessage } from './computer.ts';
 import { partsOf } from './parts.ts';
 import { ownCli } from './pick_up.ts';
 import type { ApprovalsPlus } from './approvals.ts';
-import type { GoalsPlus } from './goals.ts';
 import type { RewindPort } from './rewind.ts';
-import type { PlansMore } from './plans.ts';
-import type { SiblingsPlus } from './siblings.ts';
 import { retainedFailureTail } from './siblings/masking.ts';
 import { stepRunsOn } from './helpers/subagents.ts';
 import { installHold } from './install_gate.ts';
@@ -209,8 +205,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       return others.length === 0 && /^turn:./.test(only) ? 'turn' : 'unsure';
     },
     // A lead hears that its child is stuck.
-    stalled: (turn) => soft('siblings.stalled', () => (s.siblings as SiblingsPlus).stalled(turn), undefined),
-    looked: (turn) => soft('siblings.looked', () => (s.siblings as SiblingsPlus).looked(turn), undefined),
+    stalled: (turn) => soft('siblings.stalled', () => s.siblings.stalled(turn), undefined),
+    looked: (turn) => soft('siblings.looked', () => s.siblings.looked(turn), undefined),
   });
 
   const refOf = ({ conversation, reply, sid }: Turn): TurnRef => ({ conversation, reply, sid });
@@ -470,7 +466,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // In the same write as the message, so research never runs with more access than Plan.
     const research = planResearch(s, id, asked.text);
     // Not when Auto's route is back: the screen opens the conversation right after this and hears of no copy later.
-    const unname = soft('copies.name', () => (s.copies as Partial<CopyPort>).name?.(id), undefined);
+    const unname = soft('copies.name', () => s.copies.name(id), undefined);
     try {
       await s.conversations.appendSaved(id, [question, reply]);
     } catch (e) {
@@ -902,9 +898,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const owner = s.conversations.get(conversation)?.messages.findLast((m) => toolIn(m, said.id));
     const tool = toolIn(owner, said.id);
     // The CLI let go of a helper's call that Faber settles itself: its step stays as it is.
-    // contract-request: `Helpers.released` (`WithReleased` of the lane helpers).
-    const helpers = s.helpers as { released?(conversation: string, call: string): boolean };
-    if (owner && soft('helpers.released', () => helpers.released?.(conversation, said.id) ?? false, false)) {
+    if (owner && soft('helpers.released', () => s.helpers.released(conversation, said.id), false)) {
       s.news.say('toolEnded', { conversation, reply: owner.id, call: said.id, ok: said.ok, output: said.text });
       return void (turn && handOver(turn));
     }
@@ -959,8 +953,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     let payload: ReturnType<typeof release>;
     change(turn, (m) => void (payload = release(m, turn)));
     const closing = payload;
-    // contract-request: `Plans.closed`.
-    if (kept && closing) soft('plans.closed', () => void (s.plans as Partial<PlansMore>).closed?.(refOf(turn), closing), undefined);
+    if (kept && closing) soft('plans.closed', () => void s.plans.closed(refOf(turn), closing), undefined);
   };
   /** A project's reply may end with a block for Faber alone: its words wait until it is known that they are none. */
   const withoutClosing = (turn: Turn, event: Extract<EngineEvent, { type: 'text' }>): EngineEvent => {
@@ -1454,7 +1447,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       // says why, and what the person wrote behind it goes out.
       if (keyOf(e) === 'reason.goal.cap' && s.conversations.get(id)) {
         inQueue(id, (queued) => queued.filter((q) => q.id !== asked.id));
-        soft('goals.capped', () => (s.goals as Partial<GoalsPlus>).capped?.(id), undefined);
+        soft('goals.capped', () => s.goals.capped(id), undefined);
         drain(id);
       }
       goOn();
@@ -1840,9 +1833,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (await loaded(id).catch(() => undefined)) stoppedByPerson(id);
     },
     send: ({ req, access }, { outside }) => send(req, access ?? undefined, { outside, screen: true }),
-    // contract-request: `Plans.followUp`.
     async follow_up({ id, file, dismiss }) {
-      await (s.plans as PlansMore).followUp(id, file, dismiss);
+      await s.plans.followUp(id, file, dismiss);
       if (!dismiss) await others(id);
     },
     async branch({ req }, { outside }) {

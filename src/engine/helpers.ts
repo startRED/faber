@@ -28,44 +28,7 @@ const CLOSING = 'the calling session is closing or its turn ended';
 /** How long a lead whose turn ended waits before the state of its helpers is looked at again. */
 const LOOK_AGAIN = 300_000;
 
-/**
- * contract-request: `Helpers.released`: the CLI's result of this call is no word of the helper itself: it was a question or
- * "still working", or the helper ended before it. The step keeps what it says; the call is no longer open.
- */
-export interface WithReleased {
-  released(conversation: string, call: string): boolean;
-}
-/** contract-request: `Helpers.asking`: a question on the side of this conversation has a process at work in its folder. */
-export interface WithAsking {
-  asking(conversation: string): boolean;
-}
-
-/** contract-request: `Helpers.workers`: how many of its helpers count in the project's limit. A review never does. */
-export interface WithWorkers {
-  workers(conversation: string): number;
-}
-
-/** contract-request: `Helpers.close`. `stop` with a reason lets a helper report first, up to ten seconds. */
-export interface WithClose {
-  /** Every helper of the conversation ends at once, with this on its call. */
-  close(conversation: string, why: string): void;
-  /** The conversation is about to go: its helpers and its side question end at once, before its folder is judged. */
-  leave(conversation: string): void;
-}
-
-/** contract-request: `Helpers.serverGone` and `Helpers.neverTouch`: what the person took back ends the helpers that have it. */
-export interface WithTakenBackFromHelpers {
-  /** This tool server is off, gone or another one. In every project, without `project`. */
-  serverGone(name: string, project?: string): void;
-  /** What nobody may touch in this project may have changed. */
-  neverTouch(project: string): Promise<void>;
-}
-/** contract-request: the third argument of `Projects.neverTouch`: a read that fails throws, and never answers the last list seen. */
-interface StrictRules {
-  neverTouch(project: string, folder: string, strict: boolean): Promise<readonly string[]>;
-}
-
-export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking & WithClose & WithWorkers & WithTakenBackFromHelpers } => {
+export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers } => {
   const record = records(s);
   const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), takenBack: 0, closing: false };
   const { runs, starting, ending } = crew;
@@ -277,7 +240,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     // One still getting ready reads the rules again by itself, but a read that fails would give it the last list seen.
     for (const start of starting.values()) if (inProject(start, project)) folders.push(s.sessions.live(start.conversation)?.folder ?? '');
     await Promise.all([...new Set(folders)].filter((folder) => folder !== '').map(async (folder) => {
-      const now = await (s.projects as StrictRules).neverTouch(project, folder, true).catch(() => undefined);
+      const now = await s.projects.neverTouch(project, folder, true).catch(() => undefined);
       if (!now) for (const start of starting.values()) if (inProject(start, project)) start.refused = 'what nobody may touch in this project could not be read; tell the person';
       for (const run of runs.values()) {
         if (!inProject(run, project) || run.folder !== folder) continue;

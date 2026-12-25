@@ -12,9 +12,7 @@ import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
-import type { WithAsking, WithClose } from './helpers.ts';
 import { installHold } from './install_gate.ts';
-import type { SiblingsPlus } from './siblings.ts';
 import type { WithInputs } from './turns.ts';
 import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
@@ -289,7 +287,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const mayRemove = async (): Promise<void> => void (await unlessMissing(() => changes.mayRemove?.(id), undefined));
     await mayRemove();
     // What still writes in its folder ends before that folder is judged.
-    (s.helpers as unknown as WithClose).leave(id);
+    s.helpers.leave(id);
     // Work found nowhere else but in its copy is never deleted without the person's word.
     const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};
@@ -344,7 +342,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const unused = ({ record, holds, kept }: Entry, needed: ReadonlySet<string>): boolean => {
     const { id, messages, queued, keepGoing, compacting } = record;
     // A helper or a question on the side would end with it, also in an archived one, which is on no running list.
-    if (unlessMissing(() => s.helpers.running(id).length > 0 || (s.helpers as unknown as WithAsking).asking(id), false)) return false;
+    if (unlessMissing(() => s.helpers.running(id).length > 0 || s.helpers.asking(id), false)) return false;
     if (holds > 0 || id === onScreen || needed.has(id) || queued?.length || keepGoing || compacting || record.temporary) return false;
     const asked = messages.findLast((m) => m.role === 'user' && !m.wake);
     return !kept || !asked || s.clock.now() - asked.at >= RECENT;
@@ -585,7 +583,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (!on) throw new Fail('error.session.refused', 'only the person can bring an archived conversation back');
       // Without a token nobody knows whose conversation it is, so leaving the token out gives nothing.
       if (by == null) throw new Fail('error.session.agentOnly');
-      return void (await (s.siblings as SiblingsPlus).archive(by, id));
+      return void (await s.siblings.archive(by, id));
     },
     async move_to_project({ id, projectId }) {
       const moved = await moveToProject(s, id, projectId);
