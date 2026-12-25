@@ -32,3 +32,23 @@ test('they are kept too when another agent goes on with the reply, and when Fabe
   d.s.turns.fail({ conversation: other.id, reply: d.lastOf(other.id).id }, 'error.driverStopped');
   assert.equal(text(other.id), 'Earlier <');
 });
+
+test('they are kept too when Faber closes, and a block that is whole still never shows', async () => {
+  const closed: unknown[] = [];
+  const d = await openDesk({ folder: join(root, 'closing') });
+  Object.assign(d.s.plans, { closed: (...args: unknown[]) => void closed.push(args) });
+  const written = async (text: string): Promise<string> => {
+    const { id } = await d.working('project');
+    d.says(id, { type: 'text', text });
+    return id;
+  };
+  const quoted = await written('The mark looks like this:\n```\n<|faber-wrap-up|>\n```\nand the reply goes on.');
+  const between = await written('<|faber-wrap-up|>The whole answer.');
+  const block = await written('Done.\n<|faber-wrap-up|>\n{"outcome":"done"}\n<|/faber-wrap-up|>');
+  await d.engine.stop();
+  const kept = (id: string) => [d.lastOf(id).text, d.lastOf(id).status, d.lastOf(id).closed];
+  assert.deepEqual(kept(quoted), ['The mark looks like this:\n```\n<|faber-wrap-up|>\n```\nand the reply goes on.', 'stopped', true]);
+  assert.match(d.lastOf(between).text, /The whole answer\./);
+  assert.deepEqual(kept(block), ['Done.\n', 'stopped', true]);
+  assert.deepEqual(closed, [], 'a reply that was cut concludes nothing');
+});

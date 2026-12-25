@@ -1925,6 +1925,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       closing = true;
       for (const turn of open.values()) {
         turn.steering.length = 0;
+        // The words that waited to be known as none of a closing block are the reply's.
+        soft('the words held back', () => flush(turn, false), undefined);
         const reply = replyOf(turn);
         // What it spent is not known any more. Its session may be closed by now: what had one was asked for something.
         const vendor = turn.sid > 0 ? reply?.vendor : undefined;
