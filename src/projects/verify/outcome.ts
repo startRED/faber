@@ -17,14 +17,16 @@ type Why = typeof STOPPED | typeof NO_CHECKS | typeof NOTHING_CHANGED;
 
 export const nothing = (level: VerifyLevel, reason: Why): VerifyOutcome => ({ level, checks: [], millis: 0, reason });
 
-/** Said of a pass whose files changed while it ran, and again when it ran once more. */
-export const MOVED = 'files it reads changed while it ran, so this pass may not cover the last change';
+const MOVED = 'files it reads changed while it ran, both times, so its pass proves nothing of what is there now';
 const NOT_RUN = 'not run';
-/** A check that cannot start here, so nothing in the work can fix it. */
-export const neverRan = ({ verdict, summary }: VerifyCheck): boolean => verdict === 'notFinished' && summary === NOT_RUN;
+/** A check that cannot start here, or whose files never stood still: nothing in the work can fix it. */
+export const notOfTheWork = ({ verdict, summary }: VerifyCheck): boolean => verdict === 'notFinished' && (summary === NOT_RUN || summary === MOVED);
 export const unstarted = (command: string, why: string): VerifyCheck => ({ command, verdict: 'notFinished', millis: 0, failures: [`${why}\n`], summary: NOT_RUN });
 
-const bad = ({ verdict }: VerifyCheck): boolean => verdict === 'failed' || verdict === 'notFinished';
+/** A check that found nothing wrong while its files changed under it, and again when it ran once more. */
+export const shaken = ({ command, millis }: VerifyCheck): VerifyCheck => ({ command, verdict: 'notFinished', millis, summary: MOVED });
+
+export const bad = ({ verdict }: VerifyCheck): boolean => verdict === 'failed' || verdict === 'notFinished';
 /** How many checks failed or did not finish. */
 export const failed = (outcome: VerifyOutcome): number => outcome.checks.filter(bad).length;
 /** Whether the agent may read it as a pass: nothing failed, and the checks ran or had nothing to check. A stop or a project
@@ -56,8 +58,8 @@ export function text({ level, checks, millis, log, reason }: VerifyOutcome): str
   });
   let out = `${RAN}${level} checks of this folder in ${seconds(millis)}: ${tally.join(', ')}.\n`;
   for (const check of checks.filter(bad)) out += `\nFAILED ${check.command} (${seconds(check.millis)}): ${check.summary ?? ''}\n${(check.failures ?? []).join('')}`;
-  const rest = checks.flatMap(({ verdict, command, millis: took, summary }) => {
-    if (verdict === 'passed') return [`passed: ${command} (${seconds(took)})${summary?.endsWith(MOVED) ? `; ${MOVED}` : ''}\n`];
+  const rest = checks.flatMap(({ verdict, command, millis: took }) => {
+    if (verdict === 'passed') return [`passed: ${command} (${seconds(took)})\n`];
     if (verdict === 'unchanged') return [`unchanged since it passed: ${command}\n`];
     return verdict === 'leftOut' ? [`left out: ${command}\n`] : [];
   });
