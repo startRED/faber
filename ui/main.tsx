@@ -7,6 +7,7 @@ import { App } from './App.tsx';
 import { ContextMenuHost } from './ContextMenu.tsx';
 import { installContextMenu } from './contextmenu.ts';
 import { applyLook } from './appearance.ts';
+import { firstAnswers } from './first-answers.ts';
 import { createFrameFeed } from './frame.ts';
 import { createInbox } from './inbox.ts';
 import { MovingTools } from './MovingTools.tsx';
@@ -63,20 +64,13 @@ window.addEventListener('blur', () => attention(false));
 document.addEventListener('visibilitychange', () => attention(document.visibilityState === 'visible'));
 // A host starting while the screen starts fails these calls; they are asked again until they answer. No timer gives up:
 // a first start can be slow while tools settle.
-async function boot() {
-  await api.setClock(-new Date().getTimezoneOffset() * 60);
-  const state = await api.state();
-  // Read the current progress for a window opening from the tray.
-  const update = await api.updateStatus().catch(() => undefined);
-  return { state, update };
-}
-let booted: Awaited<ReturnType<typeof boot>> | undefined;
+let booted: Awaited<ReturnType<typeof firstAnswers>> | undefined;
 // Over the first frame while a tool move holds the start; gone once the screen has its snapshot.
 const movingRoot = document.body.appendChild(document.createElement('div'));
 const stopMoving = render(() => <Show when={moving()}>{(progress) => <MovingTools progress={progress()} />}</Show>, movingRoot);
 for (let tries = 1; !booted; tries++) {
   try {
-    booted = await boot();
+    booted = await firstAnswers(api);
   } catch {
     await new Promise((done) => setTimeout(done, tries < 40 ? 250 : 1000));
   }

@@ -1,5 +1,6 @@
-import type { Conversation, HeardMessage, Message, ToolUse } from '../../ui/api.ts';
+import type { AppState, Conversation, HeardMessage, Message, ToolUse } from '../../ui/api.ts';
 import { combine, createOpening, upsert, whole } from '../../ui/opening.ts';
+import { firstAnswers } from '../../ui/first-answers.ts';
 import { createFrameFeed } from '../../ui/frame.ts';
 import { appWith } from './app-with.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
@@ -203,4 +204,20 @@ check('opening: a click on a chat is drawn before the chat is, however fast the 
   } finally {
     app.close();
   }
+});
+
+check('opening: the first screen asks for the state and the update together, once the clock is set', async () => {
+  const asked: string[] = [];
+  let answer = (_: AppState) => {};
+  const state = new Promise<AppState>((done) => { answer = done; });
+  const all = firstAnswers({
+    setClock: async () => void asked.push('clock'),
+    state: () => (asked.push('state'), state),
+    updateStatus: async () => { asked.push('update'); throw new Error('no updater here'); },
+  });
+  deepEqual(asked, ['clock']);
+  await frames(1);
+  deepEqual(asked, ['clock', 'state', 'update'], 'the state has not answered yet');
+  answer({ version: 'x' } as AppState);
+  deepEqual(await all, { state: { version: 'x' } as AppState, update: undefined });
 });
