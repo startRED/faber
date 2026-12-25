@@ -52,8 +52,7 @@ export interface Rewinding {
   resume(): void;
 }
 export interface RewindPort extends Changes, Steers, Pick<AnswerReads, 'answerChanges' | 'answerChangePatch'> {
-  // contract-request: a session's `cursor` event reaches `Changes` too, with the thread it belongs to; until then no restore
-  // cuts the AI's own session.
+  /** Where the AI's own session was before this turn, and the thread it belongs to: a restore can then cut that one. */
   cursor(turn: TurnRef, cursor: RewindPoint['cursor'], thread: string | undefined): void;
   // contract-request: the copies ask this before they remove a folder (`CopyNeeds.inUse`).
   sealingIn(folder: string): boolean;

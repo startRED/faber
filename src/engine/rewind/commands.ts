@@ -1,7 +1,7 @@
 // What the person asks of a rewind: what can go back, what would change, and doing it. A restore has its folder to itself.
 import type { HandlersOf } from '../../contract/handlers.ts';
 import type { Services } from '../../contract/ports.ts';
-import type { LiveConversation, Read } from '../../contract/state.ts';
+import type { Read } from '../../contract/state.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Message, RewindPoint } from '../../shared/model.ts';
 import type { RewindPreview, RewindRequest, RewindResult, RewindSavedConversation } from '../../shared/projects.ts';
@@ -31,29 +31,10 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
   const unfinished = (id: string, folder: string | null): boolean => rewind.waitsFor(id, folder) !== null;
   const taken = (folder: string): boolean => [...admission].some((other) => overlap(other, folder));
 
-  /**
-   * Puts what the restore left into the conversation. The AI's own session is not cut here yet, so it starts again and hears the
-   * saved messages: going on with the old one would bring back what was undone.
-   */
-  // contract-request: `sessions.start` cuts a Codex session at `rewindNative.before_turn`; then `native` can be kept here.
-  // contract-request: `Conversations` gets a call that replaces what a restore gives back; its owner is `changes`.
+  /** The process that is open knows what was undone, so it ends first. */
   const apply = (id: string, saved: RewindSavedConversation): void => {
     s.sessions.retire(id, true);
-    s.conversations.edit(id, 'changes', (record) => {
-      const c = record as unknown as LiveConversation;
-      c.messages = saved.messages;
-      if (saved.piece_values.length > 0) c.pieceValues = saved.piece_values;
-      else delete c.pieceValues;
-      c.sessions = {};
-      for (const name of ['tentative', 'nativeFork', 'rewindNative', 'reported', 'keepGoing', 'compacting', 'choice', 'plan', 'context', 'rewindSummary', 'queued'] as const) delete c[name];
-      if (saved.choice) c.choice = saved.choice;
-      if (saved.plan) c.plan = saved.plan;
-      if (saved.context) c.context = saved.context;
-      if (saved.summary !== null) c.rewindSummary = saved.summary;
-      if (saved.queued.length > 0) c.queued = saved.queued.map(({ sending: _sending, ...queued }) => queued);
-      c.rewindNotice = 'note.rewind.savedMessages';
-      c.updatedAt = s.clock.now();
-    });
+    s.conversations.restored(id, saved);
   };
   const changed = (id: string): void => {
     writers.bump(id);
