@@ -101,5 +101,9 @@ test('results, visual pieces and a saved value, commands and mentions', async ()
   w.services.conversations.edit('c', 'sessions', (c) => void (c.commands = { codex: [{ name: 'review', skill: false } as never] }));
   assert.deepEqual(await w.run('commands', { id: 'c', vendor: null }), [{ name: 'review', skill: false, vendor: 'codex' }]);
   assert.deepEqual(await w.run('commands', { id: null, vendor: 'claude' }), []);
+  // A new chat offers what that AI said last anywhere, though no conversation in memory has it any more.
+  Object.assign(w.services.sessions, { advertised: new Map([['claude', [{ name: 'compact', skill: false }]]]) });
+  assert.deepEqual(await w.run('commands', { id: null, vendor: null }), [{ name: 'compact', skill: false, vendor: 'claude' }]);
+  assert.deepEqual(await w.run('commands', { id: 'c', vendor: null }), [{ name: 'compact', skill: false, vendor: 'claude' }, { name: 'review', skill: false, vendor: 'codex' }]);
   await assert.rejects(w.run('save_piece_value', { id: 'c', messageId: 'a', block: 0, value: 1 }), { key: 'error.messageGone' });
 });

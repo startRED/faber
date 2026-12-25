@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Services } from '../../../src/contract/ports.ts';
 import type { Conversation, Message, Project } from '../../../src/shared/model.ts';
+import { branchHere } from '../../../src/engine/branch.ts';
 import { mediaOf } from '../../../src/engine/media.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -107,6 +108,42 @@ test("save_file copies a chat's own file where the person says, whole or not at 
   world.answers.pickSave = () => ({ path: join(root, 'no-such-folder', 'x.txt') });
   await assert.rejects(world.ask('save_file', { id, path: 'report.txt' }), { key: 'error.file.save' });
   assert.ok(!readdirSync(root).some((name) => name.startsWith('.faber-')));
+});
+
+test('the file cards of a chat that moved to a project still save and show their files, from the folder it chose or its own', async (t) => {
+  const world = await opened(t);
+  const chosen = join(root, 'chosen');
+  mkdirSync(chosen);
+  const own = await chat(world);
+  const { id: other } = world.s.conversations.create({ area: 'chat', title: 'Files', messages: [message], workingFolder: chosen });
+  const target = join(root, 'moved.txt');
+  world.answers.pickSave = () => ({ path: target });
+  for (const [id, folder] of [[own.id, own.folder], [other, chosen]] as const) {
+    writeFileSync(join(folder, 'report.txt'), id);
+    writeFileSync(join(folder, 'picture.png'), 'png');
+    world.s.conversations.edit(id, 'projects', (c) => void Object.assign(c, { area: 'project', projectId: 'p' }));
+    assert.equal(await world.ask('save_file', { id, path: 'report.txt' }), true);
+    assert.equal(readFileSync(target, 'utf8'), id);
+    assert.equal(await world.ask('read_image', { id, path: 'picture.png' }), 'data:image/png;base64,cG5n');
+    assert.equal(await world.ask('read_image', { id, path: '../picture.png' }), null);
+  }
+});
+
+test('a branch of a chat that moved to a project keeps the file cards, also once the chat is gone', async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  writeFileSync(join(folder, 'report.txt'), 'made in the chat');
+  writeFileSync(join(folder, 'picture.png'), 'png');
+  world.s.conversations.edit(id, 'projects', (c) => void Object.assign(c, { area: 'project', projectId: 'p' }));
+  const branched = async (_: string, __: unknown, create: (copy: null) => Promise<void>): Promise<void> => create(null);
+  const made = await branchHere(Object.assign(Object.create(world.s) as Services, { copies: { branched } }), id, message.id);
+  rmSync(folder, { recursive: true });
+  const target = join(root, 'branched.txt');
+  world.answers.pickSave = () => ({ path: target });
+  assert.equal(world.s.conversations.get(made)?.area, 'project');
+  assert.equal(await world.ask('save_file', { id: made, path: 'report.txt' }), true);
+  assert.equal(readFileSync(target, 'utf8'), 'made in the chat');
+  assert.equal(await world.ask('read_image', { id: made, path: 'picture.png' }), 'data:image/png;base64,cG5n');
 });
 
 test("show_file shows only what is in the conversation's folder", async (t) => {

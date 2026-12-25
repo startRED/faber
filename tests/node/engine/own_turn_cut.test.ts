@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EngineEvent } from '../../../src/contract/driver.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
+import { type FakeServer, type FakeTree, greet, openAs, turnEnded, turnStarted } from '../drivers/codex-wire.ts';
+import { Fail } from '../../../src/shared/failure.ts';
 import { temporaryFolder } from '../temp.ts';
 import { openDesk, settled } from './support/desk.ts';
 import { until } from './support/local_desk.ts';
 import { standIns } from './support/modules.ts';
-import { both, type World } from './support/start_world.ts';
+import { both, held, type World } from './support/start_world.ts';
 
 const SESSION = '0f0f0f0f-1111-4222-8333-444444444444';
 const init = (w: World) => ({ type: 'system', subtype: 'init', session_id: SESSION, model: w.model, tools: [] });
@@ -101,7 +103,94 @@ test('one that was interrupted and whose process goes holds back nobody', both(a
   await until('another agent gets it', () => w.asked()[1]?.length === 1);
 }, ['claude']));
 
+test('a reply that is stopped while it waits for one says that it ended, once that one is over', both(async (w) => {
+  await answered(w);
+  const told: unknown[] = [];
+  w.d.s.news.on('turnEnded', ({ reply, ok, stopped }) => void told.push([reply, ok, stopped]));
+  const start = held(w, 'settings');
+  void w.send('And the tests?');
+  await until('the start waits', start.reached);
+  w.agents[0]?.say(begins, says('The build passed.'));
+  await until('it is interrupted', () => interrupts(w) === 1);
+  start.go();
+  await settled();
+  await w.d.call('interrupt', { id: w.id });
+  await settled();
+  assert.deepEqual([w.last().status, told], ['stopped', []], 'the conversation is not free yet');
+  w.agents[0]?.say(result('', 0.02, false));
+  await until('it is told', () => told.length > 0);
+  assert.deepEqual([told, w.asked().flat().length], [[[w.last().id, false, true]], 1]);
+}, ['claude']));
+
+test('a start that fails while one is being interrupted says that its reply ended, once that one is over', both(async (w) => {
+  await answered(w);
+  const told: unknown[] = [];
+  w.d.s.news.on('turnEnded', ({ reply, ok }) => void told.push([reply, ok]));
+  const start = Promise.withResolvers<void>();
+  let reached = false;
+  w.during.settings = () => ((reached = true), start.promise);
+  const sent = w.send('And the tests?');
+  await until('the start waits', () => reached);
+  w.agents[0]?.say(begins);
+  await until('it is interrupted', () => interrupts(w) === 1);
+  start.reject(new Fail('error.workingFolder'));
+  assert.equal(await sent, 'error.workingFolder');
+  assert.deepEqual(told, [], 'the conversation is not free yet');
+  w.agents[0]?.say(result('', 0.02, false));
+  await until('it is told', () => told.length > 0);
+  assert.deepEqual(told, [[w.last().id, false]]);
+}, ['claude']));
+
+test('a Codex turn that ignores its interrupt holds back the next message no longer than its server, though nobody confirms the end of that', both(async (w) => {
+  void w.send('Fix the login page');
+  await until('a server starts', () => w.wires.length === 1);
+  const server = w.wires[0] as FakeServer;
+  server.killConfirms = false;
+  await greet(server);
+  await openAs(server, 'thread');
+  server.reply(await server.expect('turn/start'), { turn: { id: 'turn' } });
+  server.emit(turnStarted('thread', 'turn'));
+  server.emit(turnEnded('thread', 'turn'));
+  await until('the reply ends', () => at(w));
+  w.d.s.conversations.edit(w.id, 'turns', (c) => void (c.stopped = true));
+  w.servers.faster(50);
+  server.emit(turnStarted('thread', 'own'));
+  await server.expect('turn/interrupt');
+  void w.send('and now?');
+  await until('another server starts', () => w.wires.length === 2);
+  w.servers.faster(1);
+  const next = w.wires[1] as FakeServer;
+  await greet(next);
+  await openAs(next, 'thread', 'thread/resume');
+  assert.match(JSON.stringify((await next.expect('turn/start'))['params'].input), /and now\?/);
+  // The rest of it ends at last, so that Faber can close.
+  (server.tree as FakeTree).stopped = true;
+}, ['codex']));
+
 const OWN: EngineEvent = { type: 'ownTurn' };
+const DONE: EngineEvent = { type: 'done', ok: true, reason: '', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false };
+test('checks that end while one is being interrupted leave the end of their reply, and what goes on from it, to after that', async () => {
+  let holds = true;
+  const checks: ModuleFactory<'checks'> = (s) => ({ port: { ...(standIns.checks as ModuleFactory<'checks'>)(s).port, holdsEnd: () => holds } });
+  const d = await openDesk({ folder: temporaryFolder('own-turn'), replaced: { checks } });
+  const { id } = await d.working();
+  const told: string[] = [];
+  d.s.news.on('turnEnded', ({ reply }) => void told.push(reply));
+  const { carryOn } = d.s.waits;
+  Object.assign(d.s.waits, { carryOn: (of: string) => (told.push('carry on'), carryOn(of)) });
+  const turn = d.s.turns.current(id);
+  assert.ok(turn);
+  d.says(id, DONE);
+  holds = false;
+  d.says(id, OWN);
+  assert.equal(d.commands.filter(({ command }) => command.kind === 'interrupt').length, 1);
+  d.s.turns.checked(turn);
+  await settled();
+  assert.deepEqual(told, [], 'the conversation is not free yet');
+  d.says(id, DONE);
+  await settled();
+  assert.deepEqual(told, ['carry on', turn.reply]);
+});
 test('nobody is there for one when its checks run, its goal has no money left or a compaction is due', async () => {
   const state = { checks: false };
   const checks: ModuleFactory<'checks'> = (s) => ({ port: { ...(standIns.checks as ModuleFactory<'checks'>)(s).port, running: () => state.checks } });

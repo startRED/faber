@@ -123,6 +123,47 @@ test('a goal with no money left goes on only with a plan the person approved', a
   assert.equal(sent(desk).length, 1);
 });
 
+/** A conversation that fixes a goal, whose turn runs a step, with a report of another one in its queue. */
+const reported = async (t: TestContext) => {
+  const desk = await deskOf(t, { replaced: { goals: (s) => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => desk.around.capped, spent: () => {}, capped: (id: string) => {
+    s.conversations.message(id, s.conversations.get(id)?.messages.findLast((m) => m.role === 'assistant')?.id ?? '', (m) => void (m.halt = 'reason.goal.cap'));
+  } } }) } });
+  const { id } = await desk.working('project', { goalFix: 'p' });
+  // The desk's sessions carry no effort of their own: this one runs at the conversation's, as a real one does.
+  Object.assign(desk.s.sessions.live(id) ?? {}, { effort: desk.s.conversations.get(id)?.choice?.effort });
+  desk.says(id, { type: 'tool', id: 'step', name: 'Read', input: { file_path: 'a.txt' } });
+  await desk.s.turns.sendByItself(id, 'The part is done.', { why: 'wake.childDone' });
+  const stepEnds = (): void => desk.says(id, { type: 'toolResult', id: 'step', ok: true, declined: false, text: 'one', parts: [] });
+  const queued = (): string[] => (desk.s.conversations.get(id)?.queued ?? []).map((q) => q.text);
+  return { desk, id, stepEnds, queued };
+};
+test('a report joins the running turn only while a turn nobody sent by hand may be paid for', async (t) => {
+  for (const [why, stop, joins] of [
+    ['nothing against it', () => {}, true],
+    ['the money of the goal is out', (d) => void (d.around.capped = true), false],
+    ['the account is billed by use', (d) => void Object.assign(d.s.routing, { whyNot: (_v: Vendor, _m: string, byHand: boolean) => (byHand ? null : 'error.billedPerUse') }), false],
+  ] as [string, (d: Desk) => void, boolean][]) {
+    const { desk, stepEnds, queued } = await reported(t);
+    stop(desk);
+    stepEnds();
+    await settled();
+    assert.deepEqual([sent(desk).length, queued().length], [joins ? 2 : 1, 1], why);
+  }
+});
+
+test('a report with no money left is dropped with a word on the last reply, and what the person wrote behind it goes out', async (t) => {
+  const { desk, id, stepEnds, queued } = await reported(t);
+  desk.around.capped = true;
+  stepEnds();
+  await desk.s.turns.send(asks('My own message', { conversationId: id, area: 'project', projectId: 'p' }));
+  const reply = desk.lastOf(id).id;
+  assert.deepEqual(queued(), ['The part is done.', 'My own message']);
+  ends(desk, id);
+  await settled();
+  assert.deepEqual([queued(), sent(desk).at(-1)?.includes('My own message')], [[], true]);
+  assert.equal(desk.s.conversations.get(id)?.messages.find((m) => m.id === reply)?.halt, 'reason.goal.cap');
+});
+
 test('a paused project starts nothing by itself', async (t) => {
   const desk = await deskOf(t);
   const { id } = await desk.working('project');
@@ -543,6 +584,8 @@ test('what Auto read of a waiting message decides when it joins and whether it i
   desk.s.turns.showQueue(id);
   desk.says(id, { type: 'tool', id: 'step', name: 'Read', input: {} } as never);
   desk.says(id, { type: 'toolResult', id: 'step', ok: true, text: '', parts: [] } as never);
+  // Words changed in the queue go in only once they are on the disk.
+  await settled();
   desk.says(id, { type: 'injected', tag: item?.id } as never);
   const question = desk.s.conversations.get(id)?.messages.find((m) => m.id === item?.id);
   assert.deepEqual([question?.text, question?.joins], ['Harder', undefined], 'another subject is a request of its own');
