@@ -17,9 +17,10 @@ import type { Area, BackgroundWait, Choice, Conversation, Effort, FollowUpTask, 
 import type { AppEvent } from '../shared/screen.ts';
 import type { ModuleName } from './commands.ts';
 import type { CallEvent, CallType, Driver, EngineEvent, EventSink, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, ToolDelivery, Tuning } from './driver.ts';
-import type { ShellCalls } from './events.ts';
+import type { ScreenEventName, ScreenEvents, ShellCalls } from './events.ts';
 import type { HandlersOf } from './handlers.ts';
 import type { EngineNews } from './news.ts';
+import type { PaneNews } from './pane.ts';
 import type { Editable, Owner, Read, TurnRef } from './state.ts';
 import type { Store } from './store.ts';
 
@@ -381,6 +382,8 @@ export interface Browser {
   /** The agent changed files: the visible local page reloads. */
   edited(conversation: string): void;
   clear(conversation: string): void;
+  /** What a view of the pane reports, in the order it happened. */
+  heard(news: PaneNews): void;
 }
 export interface Local {
   /** The server of a model on this PC, started when needed. */
@@ -418,6 +421,8 @@ export interface Services {
   readonly workers: Workers;
   /** To the screen. Everything on it is already allowed to be there. */
   readonly tell: (event: AppEvent) => void;
+  /** Any other event the screen listens to (the browser pane's `faber:site…`). The engine's own go through `tell`. */
+  readonly show: <N extends ScreenEventName>(name: N, payload: ScreenEvents[N]) => void;
   readonly news: Bus<EngineNews>;
   /** One line in the log, never with a person's words, paths of theirs or a key. */
   readonly log: (line: string) => void;

@@ -5,7 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { automatic } from '../core/automations.ts';
 import type { AllHandlers } from '../contract/handlers.ts';
 import type { EngineNews } from '../contract/news.ts';
-import type { ModuleFactory, PortName, Shell } from '../contract/ports.ts';
+import type { ModuleFactory, PortName, Services, Shell } from '../contract/ports.ts';
 import type { Store } from '../contract/store.ts';
 import { drivers } from '../drivers/index.ts';
 import type { ClaudeParts } from '../drivers/claude/open.ts';
@@ -43,6 +43,9 @@ export interface Outside {
   readonly shell: Shell;
   /** To the screen, already without what it has. */
   readonly tell: (event: AppEvent) => void;
+  /** The same event whole, for whoever listens beside the screen. */
+  readonly overheard?: (event: AppEvent) => void;
+  readonly show: Services['show'];
 }
 export interface Host {
   readonly dispatch: Dispatch;
@@ -73,6 +76,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   const tell = (event: AppEvent): void => {
     if (event.type === 'running') toShell('running', event);
     outside.tell(screen.shrink(event));
+    outside.overheard?.(event);
   };
   const clis = launcher({ standIns: test, changed: (vendors) => news.say('clis', { vendors }) });
   const newId = (): string => randomUUID();
@@ -92,6 +96,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     shell: outside.shell,
     workers: pool,
     tell,
+    show: outside.show,
     news,
     log,
     store,
