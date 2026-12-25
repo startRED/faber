@@ -50,7 +50,7 @@ interface Seen {
   readonly answer: string;
   readonly used: number;
 }
-// contract-request: `Sessions.commands`, the `results` and `running` of waits/background.ts, which `sessions` does not make yet.
+// contract-request: `Sessions.commands`, the `results` and `running` of waits/background.ts.
 export interface CommandResults {
   results(conversation: string, id: string | null, limit: number): readonly CommandRecord[];
   running(conversation: string, id: string | null, limit: number): readonly CommandRecord[];
