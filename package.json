@@ -20,6 +20,7 @@
     "ship": "node scripts/ship.mjs",
     "demo": "node scripts/stageshow.mjs",
     "dev": "vite build && electron .",
+    "prepare": "node scripts/lanes.mjs hook",
     "cargo": "node scripts/cargo.mjs",
     "ui:dev": "vite",
     "build": "vite build",

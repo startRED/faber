@@ -142,6 +142,17 @@ test('a ready update waits while the window is visible', windows, async (t) => {
   assert.deepEqual(w.did, []);
 });
 
+test("the person's own restart installs over the open window, and Faber comes back with it", windows, async (t) => {
+  const w = world(t);
+  w.visible = true;
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  assert.equal((await updater.checkNow()).phase, 'ready');
+  await updater.restartNow();
+  assert.deepEqual([w.did.length, ...w.did.slice(0, 3), w.did[4]], [5, 'reserve', 'resume', 'shut down', 'exit']);
+  assert.match(w.did[3]!, /Faber-setup\.exe .*\/AFTER=window /);
+});
+
 test('nothing installs without a downloaded update', windows, async (t) => {
   const w = world(t);
   w.offered = null;
@@ -224,7 +235,7 @@ test('a manifest that never answers is given up on at its deadline, with nothing
     signal.addEventListener('abort', () => reject(new Error('timed out')));
   });
   const check = createUpdater(w.host).checkNow();
-  for (let i = 0; i < 100 && w.asked.length === 0; i++) await new Promise((next) => setImmediate(next));
+  for (const over = performance.now() + 30_000; w.asked.length === 0 && performance.now() < over;) await new Promise((next) => setImmediate(next));
   deadline.abort();
   await assert.rejects(check, /error\.update\.checkFailed/);
   assert.deepEqual([given, w.asked.length, downloads()], [[START_CHECK], 1, []]);

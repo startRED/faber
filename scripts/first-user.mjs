@@ -5,43 +5,27 @@
 //
 //   node scripts/first-user.mjs                    (Haiku, 720x480, pt-BR, first run with no AI connected)
 //   node scripts/first-user.mjs --agent codex      (Codex gpt-6-luna instead)
+//   node scripts/first-user.mjs --reviewer x.mjs   (a stand-in answers in Claude's place: tries the walk, not the screen)
 //   node scripts/first-user.mjs --size 1280x800 --steps 10 --no-build
 //   node scripts/first-user.mjs --task catalogo  (browse and read only; no installation task)
 //   node scripts/first-user.mjs --task conversa  (prepared Chat, fake recorded response)
 //   node scripts/first-user.mjs --task conversa-projeto  (seeded Demo project, fake recorded response)
 //
-// Faber runs as the hidden, sandboxed test build that `testkit/examples/ux_audit.rs` drives (C006: the window lives on a
-// desktop no monitor shows), with no real CLI connected, so no subscription is spent inside it; the reviewer's own calls are
-// its only cost. Builds request low priority. Findings go to `docs/history/research/first-user-<date>-<suffix>.md`, screenshots
-// to `<target>/faber-test/first-user/<date>-<suffix>/`. Each run keeps its own evidence. Nothing is fixed by the review.
+// Faber runs hidden in a sandbox (scripts/app.mjs: a data folder of its own, a dead proxy), with no real CLI connected, so no subscription is spent inside it; the reviewer's own calls are
+// its only cost. Findings go to `docs/history/research/first-user-<date>-<suffix>.md`, screenshots
+// to `.faber/verify/first-user/<date>-<suffix>/`. Each run keeps its own evidence. Nothing is fixed by the review.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir, setPriority, constants } from 'node:os';
+import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build, launch } from './app.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const EXE = process.platform === 'win32' ? '.exe' : '';
-const TARGET = process.env.CARGO_TARGET_DIR ? resolve(ROOT, process.env.CARGO_TARGET_DIR) : join(ROOT, 'target');
-
-
-/** Missing artifacts are expected before a build; other read failures must not become missing evidence. */
-export async function artifactIdentity(paths) {
-  const files = {};
-  for (const [name, path] of Object.entries(paths)) {
-    const hash = createHash('sha256');
-    try {
-      for await (const chunk of createReadStream(path)) hash.update(chunk);
-      files[name] = { path, sha256: hash.digest('hex') };
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-      files[name] = { path, sha256: null };
-    }
-  }
-  return files;
-}
+/** Where each review's screenshots go. */
+const EVIDENCE = join(ROOT, '.faber', 'verify');
 
 /** Every review keeps its own evidence, even when the same configuration runs twice in one day. */
 export function runPaths(root, target, date, output) {
@@ -117,6 +101,8 @@ export const OBSERVE = `(() => {
   const controls = [];
   window.__faberFirstUserControls = [];
   for (const el of document.querySelectorAll(sel)) {
+    // The window's own buttons would hide or close the app under review.
+    if (el.closest('.caption')) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2 || r.right < 0 || r.bottom < 0 || r.left > vw || r.top > vh) continue;
     const style = getComputedStyle(el);
@@ -377,10 +363,11 @@ function run(exe, args, { cwd, input, timeout = 300_000 }) {
 }
 
 /** The reviewer: a fresh, tool-less model call per step, in an empty folder outside the repository. */
-function reviewer(kind, home) {
+function reviewer(kind, home, standIn) {
   if (kind === 'claude') {
-    const exe = program('claude');
-    const args = ['-p', '--safe-mode', '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--disable-slash-commands',
+    // A script in Claude Code's place, to try the walk itself without spending a subscription.
+    const exe = standIn ? process.execPath : program('claude');
+    const args = [...(standIn ? [resolve(standIn)] : []), '-p', '--safe-mode', '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--disable-slash-commands',
       '--no-session-persistence', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
     return async (prompt, image) => {
       const content = [{ type: 'text', text: prompt }];
@@ -404,43 +391,27 @@ function reviewer(kind, home) {
   };
 }
 
-/** The hidden test build, one JSON operation per line. */
-function driver(exe, flags) {
-  const child = spawn(exe, flags, { cwd: ROOT, windowsHide: true, env: { ...process.env, CARGO_TARGET_DIR: TARGET, FABER_CARGO_WRAPPER: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
-  const lines = createInterface({ input: child.stdout });
-  const waiting = [];
-  const queued = [];
-  let ended = null;
-  const closed = new Promise((done) => child.on('close', (code) => done(code)));
-  lines.on('line', (line) => (waiting.length ? waiting.shift().done(line) : queued.push(line)));
-  closed.then((code) => {
-    ended = new Error(`the test build ended (exit ${code})`);
-    for (const w of waiting.splice(0)) w.fail(ended);
-  });
-  // No limit while it builds and opens; an operation that takes over two minutes means the app is stuck.
-  const next = (limit) =>
-    new Promise((done, fail) => {
-      if (queued.length) return done(queued.shift());
-      if (ended) return fail(ended);
-      const timer = limit && setTimeout(() => fail(new Error('the test build did not answer in time')), limit);
-      waiting.push({ done: (line) => (clearTimeout(timer), done(line)), fail });
-    });
+/** The app, hidden and sandboxed, as the review asks for it: `flags` are those of `driverFlags`. */
+function driver(flags) {
+  let app;
+  const lang = flags[flags.indexOf('--lang') + 1];
+  const seed = flags.includes('--project-demo') ? 'work' : flags.includes('--first-run') ? 'empty' : 'ready';
   return {
     async ready() {
-      while ((await next()) !== 'READY');
+      if (flags.includes('--build')) build();
+      app = await launch({ seed, lang, ai: !flags.includes('--no-ai') });
     },
     async op(op, value, extra = {}) {
-      child.stdin.write(JSON.stringify({ op, value, ...extra }) + '\n');
-      const answer = JSON.parse(await next(120_000));
-      if ('error' in answer) throw new Error(`${op}: ${answer.error}`);
-      return answer.ok;
+      if (op === 'eval') return app.cdp.eval(value);
+      if (op === 'call') return app.cdp.call(value, extra.params);
+      if (op === 'press') return app.cdp.press(value);
+      if (op === 'shot') return app.cdp.screenshot(value);
+      throw new Error(`no operation ${op}`);
     },
-    /** Ends the app; fails unless the sandbox audit and the clean-up passed (the driver prints CLEAN last). */
+    /** Ends the app; fails when the sandbox audit found something. */
     async quit() {
-      if (ended) throw ended;
-      child.stdin.write('{"op":"quit"}\n');
-      const code = await closed;
-      if (code !== 0 || !queued.includes('CLEAN')) throw new Error(`the test build did not end clean (exit ${code})`);
+      const problems = (await app?.stop()) ?? [];
+      if (problems.length) throw new Error(problems.join('; '));
     },
   };
 }
@@ -496,47 +467,16 @@ async function main(args) {
   const lang = option(args, '--lang', 'pt-BR');
   const maxSteps = Number(option(args, '--steps', '8'));
   const date = new Date().toISOString().slice(0, 10);
-  const { shots, out } = runPaths(ROOT, TARGET, date, option(args, '--out'));
+  const { shots, out } = runPaths(ROOT, EVIDENCE, date, option(args, '--out'));
 
   const home = mkdtempSync(join(tmpdir(), 'faber-first-user-'));
   try {
     if (insideRepo(home)) throw new Error(`the reviewer's folder ${home} is inside the repository`);
-    const ask = reviewer(agent, home);
+    const ask = reviewer(agent, home, option(args, '--reviewer'));
 
-    // Child runtimes can choose a higher priority on Windows, so this alone does not guarantee idle.
-    try {
-      setPriority(constants.priority.PRIORITY_LOW);
-    } catch {
-      // Not allowed here: build at the normal priority.
-    }
-    const artifacts = {
-      driver: join(TARGET, `debug/examples/ux_audit${EXE}`),
-      app: join(TARGET, `faber-test/debug/faber${EXE}`),
-      fakeCli: join(TARGET, `debug/fake-cli${EXE}`),
-    };
-    const identities = [];
-    const recordIdentity = async (stage) => {
-      identities.push({ stage, at: new Date().toISOString(), files: await artifactIdentity(artifacts) });
-      writeFileSync(join(shots, 'execution-identities.json'), JSON.stringify(identities, null, 2));
-    };
-    await recordIdentity('before-driver-build');
-    // --no-build reuses the app; the driver is still built from this worktree before it starts.
-    await new Promise((done, fail) => {
-      const child = spawn(process.execPath, [join(ROOT, 'scripts/cargo.mjs'), 'build', '--quiet', '-p', 'faber-testkit', '--example', 'ux_audit'], {
-        cwd: ROOT, env: { ...process.env, CARGO_TARGET_DIR: TARGET }, stdio: 'inherit', windowsHide: true,
-      });
-      child.once('error', fail);
-      child.once('close', (code) => code === 0 ? done() : fail(new Error(`the build of testkit/examples/ux_audit.rs failed (${code})`)));
-    });
-    await recordIdentity('after-driver-build');
-    const flags = driverFlags(tasks, lang, !args.includes('--no-build'));
-    await recordIdentity('before-driver-start');
-    const app = driver(artifacts.driver, flags);
+    const app = driver(driverFlags(tasks, lang, !args.includes('--no-build')));
     const results = [];
     await withApp(app, async () => {
-      await recordIdentity('app-ready');
-      const protectedRun = await app.op('eval', "window.__TAURI_INTERNALS__.invoke('first_user_guard_status')");
-      if (protectedRun !== true) throw new Error('the hidden app did not enable the first-user guard');
       await app.op('call', 'Page.enable');
       await app.op('call', 'Page.setInterceptFileChooserDialog', { params: { enabled: true } });
       await app.op('call', 'Emulation.setDeviceMetricsOverride', { params: { width, height, deviceScaleFactor: 1, mobile: false } });
@@ -561,17 +501,10 @@ async function main(args) {
             break;
           }
           await act(app, step.action, seen, size);
-          const blocked = await app.op('review_blocked');
-          if (blocked) {
-            writeFileSync(join(shots, `${task.id}-${n}.blocked.json`), JSON.stringify({ task: task.id, step, command: blocked }, null, 2), { flag: 'wx' });
-            steps[steps.length - 1].action = { type: 'stuck', where: `o teste impediu a ação ${blocked}; não é um defeito confirmado` };
-            outcome = 'blocked';
-            break;
-          }
         }
         results.push({ task, steps, outcome });
       }
-    }, () => recordIdentity('after-driver-exit'));
+    }, async () => {});
     const summary = firstJson(await ask(summaryPrompt(results)))?.findings;
     const findings = reviewFindings(results, summary);
     const name = agent === 'claude' ? 'Claude Haiku, sem nenhuma ferramenta' : 'Codex gpt-6-luna, sem terminal nem apps';

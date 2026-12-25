@@ -26,7 +26,7 @@ export async function startSite(): Promise<Site> {
     const known = PAGES[path];
     const [title, body, color, link] = known ?? ['Not found', 'Not found', '#ddd', '/one'];
     const page = path === '/agent' || path === '/agent-login' ? agentPage(path === '/agent-login')
-      : `<!doctype html><meta charset=utf-8><title>${title}</title><style>body{font:24px sans-serif;padding:32px;background:${color}}</style><h1>${body} · load ${count(path)}</h1><p id=storage-proof></p><script>if(location.pathname==='/one'){localStorage.setItem('faber-browser-proof','synthetic-conversation-one');document.querySelector('#storage-proof').textContent='storage: written'}else{document.querySelector('#storage-proof').textContent='storage: '+(localStorage.getItem('faber-browser-proof')??'absent')}</script><a href='${link}'>Next page</a><p id=mic-proof></p><script>if(location.pathname==='/mic'){const say=r=>document.querySelector('#mic-proof').textContent='mic: '+r;navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{s.getTracks().forEach(t=>t.stop());say('granted')},e=>say(e.name))}</script>`;
+      : `<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>${title}</title><style>body{font:24px sans-serif;padding:32px;background:${color}}</style><h1>${body} · load ${count(path)}</h1><p id=storage-proof></p><script>if(location.pathname==='/one'){localStorage.setItem('faber-browser-proof','synthetic-conversation-one');document.querySelector('#storage-proof').textContent='storage: written'}else{document.querySelector('#storage-proof').textContent='storage: '+(localStorage.getItem('faber-browser-proof')??'absent')}</script><a href='${link}'>Next page</a><p id=mic-proof></p><script>if(location.pathname==='/mic'){const say=r=>document.querySelector('#mic-proof').textContent='mic: '+r;navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{s.getTracks().forEach(t=>t.stop());say('granted')},e=>say(e.name))}</script>`;
     response.writeHead(known || path.startsWith('/agent') ? 200 : 404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', connection: 'close' });
     response.end(page);
   });
@@ -35,9 +35,9 @@ export async function startSite(): Promise<Site> {
   return { url: (path) => `http://127.0.0.1:${port}${path}`, count, requests: () => [...seen], close: () => server.close() };
 }
 
-/** A project conversation with the browser pane open on its empty page. */
-export async function openBrowser(ctx: Ctx, language: string, launch: Launch): Promise<Opened> {
-  startSettings(ctx, language);
+/** A project conversation with the browser pane open on its empty page; `settings`: more than the usual ones. */
+export async function openBrowser(ctx: Ctx, language: string, launch: Launch, settings: object = {}): Promise<Opened> {
+  startSettings(ctx, language, settings);
   seedProject(ctx, 'Browser proof');
   seedConversation(ctx, '6f2c0000-0000-4000-8000-0000000000b1', 'Browser proof', 'demo', 1_790_000_000_000);
   seedConversation(ctx, '6f2c0000-0000-4000-8000-0000000000b2', 'Other fixture', 'demo', 1_790_000_000_100);

@@ -21,7 +21,7 @@ export const FOLDER = 'storage-move';
 /** The originals of moved tools, kept until the person removes them. */
 export const OLD = 'old';
 /** Originals that could not go back to their place. Nothing deletes what is here; each start tries to put it back. */
-const HELD = 'held';
+export const HELD = 'held';
 export const JOURNAL = 'journal.json';
 /** Copies a move could not delete because their drive was away, deleted by a later start that reaches it. */
 export const LEFTOVERS = 'leftovers.json';

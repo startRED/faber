@@ -43,6 +43,11 @@ async function forget(s: Services, id: string, gone: RemovedReview): Promise<() 
  * back, since the words it is about still stand.
  */
 export async function editProjectMemory(s: Services, id: string, edit: MemoryEdit): Promise<void> {
+  // An edit may add what nobody may touch, or take it away.
+  const { neverTouch } = s.sessions as Partial<WithTakenBack>;
+  await (neverTouch ? neverTouch(id, () => applied(s, id, edit)) : applied(s, id, edit));
+}
+async function applied(s: Services, id: string, edit: MemoryEdit): Promise<void> {
   const store = trusted(s);
   const { path } = projectOf(s, id);
   const gone = await s.workers.run('removedReview', path, edit);
@@ -52,7 +57,6 @@ export async function editProjectMemory(s: Services, id: string, edit: MemoryEdi
     throw e;
   });
   if (record) await store.keepDecision(id, record, (await store.projects.checked()).map((project) => project.id));
-  await (s.sessions as Partial<WithTakenBack>).neverTouch?.(id);
 }
 
 /** Marks the notes about files that are gone, after a conclusion. The person's own words are never rewritten. */
