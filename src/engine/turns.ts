@@ -23,7 +23,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, RunsOn, Vendor, Wake } from '../shared/model.ts';
 import { heldBy } from './auto/held.ts';
 import { commandWakeText } from './command_wait.ts';
-import { validPoint } from './native_fork.ts';
+import { available as forks, validPoint } from './native_fork.ts';
 import { titleOf } from './conversations/title.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
@@ -429,7 +429,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const reply: Message = {
       ...newMessage(point?.turnId ?? s.newId(), 'assistant', '', at),
       ...(auto ? { reason: 'reason.routing' } : { vendor: fallback.vendor, ...(fallback.model === null ? {} : { model: fallback.model }), reason: fallback.reason }),
-      ...(sessionWasLost(c, fallback.vendor) ? { note: 'note.historyResent' } : {}),
+      ...(sessionWasLost(c, fallback.vendor) && !forks(c, fallback.vendor) ? { note: 'note.historyResent' } : {}),
       tools: [],
       status: 'streaming',
     };

@@ -53,6 +53,18 @@ test('a new conversation starts at the level sent with it, in its first save, an
   assert.equal(desk.s.approvals.mode(id), 'plan');
 });
 
+test('a branch that goes on from the session of the AI itself never says that its history was sent again', async (t) => {
+  const uuid = '0f0f0f0f-1111-4222-8333-444444444444';
+  for (const [nativeFork, note] of [[{ vendor: 'claude', point: { session: uuid, cursor: { entry: uuid, turn: null } } }, undefined], [undefined, 'note.historyResent']] as const) {
+    const desk = await deskOf(t);
+    const { id } = desk.s.conversations.create({ area: 'chat', choice: { vendor: 'claude' } });
+    desk.s.conversations.append(id, [newMessage('q', 'user', 'Plan the garden', 1), { ...newMessage('a', 'assistant', 'Roses first.', 2), vendor: 'claude', status: 'done' }]);
+    if (nativeFork) desk.s.conversations.edit(id, 'sessions', (c) => void (c.nativeFork = nativeFork));
+    await desk.s.turns.send(asks('And the pond?', { conversationId: id }));
+    assert.equal(desk.lastOf(id).note, note);
+  }
+});
+
 test('an account that may not serve is not spent on: the reply says why', async (t) => {
   const asked: unknown[] = [];
   const routing: ModuleFactory<'routing'> = (s) => {
