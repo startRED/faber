@@ -3,12 +3,11 @@
 //
 // The checks run code the agent may have written, so only a conversation in full access, where the agent already runs commands
 // without asking, may start them.
-import { answer as mapAnswer, scan } from '../core/map.ts';
 import { TOOL } from '../core/nudge.ts';
 import type { CallAnswerer, Plans, Services } from '../contract/ports.ts';
 import type { Permissions } from '../contract/driver.ts';
 import type { TurnRef } from '../contract/state.ts';
-import { viewIn } from '../projects/project/checks.ts';
+import { proving } from '../projects/project/checks.ts';
 import { BAD_LEVEL, changed, levelOf, ok, readLocal, type Request, text, type Verifier } from '../projects/verify.ts';
 import { nothing } from '../projects/verify/outcome.ts';
 import type { Area, Message, PlanPart, VerifyChecks } from '../shared/model.ts';
@@ -138,8 +137,8 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
     const folder = await s.conversations.folder(conversation).catch(() => {
       throw new Refusal("the conversation's folder cannot be used");
     });
-    // The project's own checks, as declared in this folder and confirmed by the person when they were.
-    const [{ commands, setup }, local] = await Promise.all([viewIn(project, folder), readLocal(project.path)]);
+    // The project's own checks: those declared in this folder, and those the person confirmed.
+    const [{ commands, setup }, local] = await Promise.all([proving(project, folder), readLocal(project.path)]);
     return { folder, level, base: c.copy?.base, request: { folder, level, commands, setup, local, project: project.path } };
   };
   const run: Verifying['run'] = async (conversation, { folder, level, request, base }, { stop }) => {
@@ -178,7 +177,7 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
     try {
       const outcome = await run(conversation, await prepare(conversation, level), job);
       count(conversation, part, outcome);
-      if (outcome.checks.length > 0 && asking(turn)) {
+      if ((outcome.checks.length > 0 || ok(outcome)) && asking(turn)) {
         s.conversations.tool(conversation, call.id, (tool) => {
           if (tool.name === TOOL) tool.verify_checks = verdictsOf(outcome);
         });
@@ -202,8 +201,7 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
     if (!offers(c.area, live.permissions)) return answer(false, "Faber's project map is offered only in full access.");
     const folder = await s.conversations.folder(c.id).catch(() => null);
     if (folder === null) return answer(false, "The conversation's folder cannot be read.");
-    // contract-request: a `map` job in src/worker/jobs.ts, so reading a big project never holds the engine.
-    const said = await scan(folder).then((items) => mapAnswer(items, call.input), (): [boolean, string] => [false, 'Faber could not read the folder.']);
+    const said = await s.workers.run('projectMap', folder, call.input).catch((): [boolean, string] => [false, 'Faber could not read the folder.']);
     if (asking(turn)) answer(...said);
   };
 

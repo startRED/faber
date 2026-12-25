@@ -123,6 +123,16 @@ export async function viewIn(project: Project, folder: string): Promise<ProofVie
   return { commands: [...now], declared: now, source, confirmed: false, changed: saved !== null, setup, autoFound };
 }
 
+/**
+ * What Faber runs to prove the work in `folder`. While the declared list differs from the one the person confirmed, both run:
+ * the agent can change the declaration, and must not be able to take a confirmed check away by it.
+ */
+export async function proving(project: Project, folder: string): Promise<Pick<ProofView, 'commands' | 'setup'>> {
+  const { commands, setup, changed } = await viewIn(project, folder);
+  const confirmed = changed ? (stored(project)?.commands ?? []) : [];
+  return { commands: [...new Set([...confirmed, ...commands])], setup };
+}
+
 /** What installs the project's dependencies before the proofs, found the way the proofs are: `npm ci` when there is a package
  * lock, `cargo fetch` when there is a Cargo lock. `has` says whether a root file exists. */
 export async function setupCommands(has: (file: string) => Promise<boolean>): Promise<string[]> {
