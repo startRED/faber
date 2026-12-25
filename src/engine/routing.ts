@@ -95,11 +95,13 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
 
   const guesses = guessesOf(s, auto, mayAsk);
   const clarify = clarifyOf(s, mayAsk);
+  const rename = (id: string, title: string, why: 'router' | 'newSubject'): void => {
+    const name = cleanTitle(title);
+    if (name !== '' && !s.switches.off('title') && s.switches.automatic('title')) s.conversations.title(id, name, why);
+  };
   const titled = (id: string, title: string | null): void => {
     const c = s.conversations.get(id);
-    const name = cleanTitle(title ?? '');
-    if (!c || name === '' || c.messages.length !== 2 || c.branchOf !== undefined || c.startedBy !== undefined) return;
-    if (!s.switches.off('title') && s.switches.automatic('title')) s.conversations.title(id, name, 'router');
+    if (c?.messages.length === 2 && c.branchOf === undefined && c.startedBy === undefined) rename(id, title ?? '', 'router');
   };
   const router = routerOf(s, auto, guesses, busyOf(s), {
     unread: clarify.ask,
@@ -107,6 +109,8 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       clarify.read(id, reply, text, read.clarify);
       titled(id, read.title);
     },
+    // Never over a name the person gave it.
+    newSubject: (id, title) => rename(id, title, 'newSubject'),
   });
   const recovery = recoveryOf(s, { accounts, auto, mayRun: mayRunOf(s, auto.guarded), mayAsk, confidence: (id) => router.lastRead(id)?.asked.confidence });
   const stopPaid = paidStop(s, accounts, recovery);
