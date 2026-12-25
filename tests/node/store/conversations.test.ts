@@ -333,6 +333,20 @@ describe('a disk that fails', () => {
     }
   });
 
+  test('a file that stays refused costs the wait once, not at every save', async () => {
+    let asked = 0;
+    const denied = async (): Promise<void> => {
+      asked++;
+      throw Object.assign(new Error('denied'), { code: 'EACCES' });
+    };
+    const store = openArchive(root(), { disk: { ...failingDisk(Infinity), rename: denied } });
+    await rejects(store.saveChecked(recorded({ id: 'c1' })), 'error.store.write');
+    assert.equal(asked, process.platform === 'win32' ? 9 : 1);
+    asked = 0;
+    await rejects(store.saveChecked(recorded({ id: 'c1' }), false), 'error.store.write');
+    assert.equal(asked, 1);
+  });
+
   test('a first save that fails leaves no conversation and no part', async () => {
     const dir = root();
     const store = openArchive(dir, { disk: failingDisk(4) });

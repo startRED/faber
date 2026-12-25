@@ -18,6 +18,7 @@ const BASE = process.env.FABER_COMPARE_DIR ?? path.resolve(ROOT, '../ts-tmp/stor
 const option = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
 
 const { openArchive } = await import('../src/store/archive.ts');
+const { openStore } = await import('../src/store/store.ts');
 const { editable } = await import('../src/store/messages.ts');
 
 // ---- The Rust engine, one command per line ----
@@ -211,6 +212,59 @@ const interchange = async (world) => {
   console.log(`interchange: ${ids.length} conversations went Rust, TypeScript, Rust, TypeScript with nothing lost; an unchanged save is byte for byte the same`);
 };
 
+// ---- The small files ----
+
+/** The parts other modules bring; none of them changes what these files say. */
+const PARTS = {
+  checkBudgets() {}, sanitizeLedger: (l) => l, sanitizedLearned: (l) => l, async forgetMethods() {}, trimLessons: (l) => [...l],
+  refreshRules: () => Promise.reject(new Error('not asked')), readAdoptedSource: () => Promise.reject(new Error('not asked')), readAdoptedTasks: () => Promise.reject(new Error('not asked')),
+};
+const smallFiles = async (world) => {
+  const data = path.join(world, 'data');
+  const folders = ['one', 'two'].map((name) => path.join(world, name));
+  for (const folder of [data, ...folders]) mkdirSync(folder, { recursive: true });
+  const file = (name) => readFileSync(path.join(data, name), 'utf8');
+  const [group, moving, staying] = await withRust(world, async (call) => {
+    const made = await call('create_chat_group', { name: 'Work "çã"' });
+    const chats = [await call('new_group_chat', { groupId: made.id }), await call('new_group_chat', { groupId: made.id })];
+    await call('save_settings', { patch: { language: 'de', userName: 'Somebody' } });
+    await call('open_folders', { paths: folders });
+    await call('save_environment', { name: 'Both', folders });
+    return [made, ...chats];
+  });
+  const names = { settings: 'settings.json', groups: 'chat-groups.json', projects: 'projects.json', recents: 'recents.json', ledger: 'budget.json' };
+  let store = await openStore(data, { parts: PARTS });
+  const copy = (value) => (Array.isArray(value) ? [...value] : { ...value });
+  const checked = [];
+  for (const [kept, name] of Object.entries(names)) {
+    if (!existsSync(path.join(data, name))) continue;
+    const before = file(name);
+    await store[kept].change(copy);
+    assert.equal(file(name), before, `${name} is written byte for byte as Rust wrote it`);
+    checked.push(name);
+  }
+  assert.ok(['settings.json', 'chat-groups.json', 'projects.json', 'recents.json'].every((n) => checked.includes(n)), `Rust wrote ${checked}`);
+
+  const { conversation } = await store.conversations.read(moving.id);
+  const [project] = store.projects.now();
+  assert.ok(await store.moveChatToProject({ ...conversation, area: 'project', projectId: project.id }, store.archive.nextGeneration(moving.id)));
+  await store.settings.change((s) => ({ ...s, userName: 'Somebody else' }));
+  await store.close();
+  await withRust(world, async (call) => {
+    const state = await call('state');
+    assert.deepEqual(state.groups.map((g) => [g.id, g.conversationIds]), [[group.id, [staying.id]]]);
+    assert.deepEqual([state.settings.language, state.settings.userName], ['de', 'Somebody else']);
+    assert.equal(state.projects.length, folders.length);
+    assert.equal((await call('recents')).environments[0].name, 'Both');
+    await call('move_chat_to_group', { conversationId: staying.id, groupId: null });
+  });
+  store = await openStore(data, { parts: PARTS });
+  assert.deepEqual(store.groups.now()[0].conversationIds, []);
+  assert.equal((await store.conversations.read(moving.id)).conversation.area, 'project');
+  await store.close();
+  console.log(`small files: ${checked.join(', ')} are written byte for byte alike; a chat moved to a project by the store is there for Rust`);
+};
+
 // ---- A very long conversation ----
 
 /** The longest the loop was held while `work` ran, and how long it took. */
@@ -289,6 +343,7 @@ if (process.argv[2] === '--child') {
   const only = option('--only');
   try {
     if (only !== 'big') await interchange(path.join(world, 'interchange'));
+    if (only !== 'big') await smallFiles(path.join(world, 'files'));
     if (only !== 'interchange') await big(path.join(world, 'big'), Number(option('--big') ?? 100));
   } finally {
     rmSync(world, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
