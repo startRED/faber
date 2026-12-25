@@ -54,6 +54,7 @@ import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, readsCommands, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
 import { turnScreen } from './turns/screen.ts';
+import { viewTools } from './turns/views.ts';
 import { TOOL_OUTPUT_CHARS } from '../contract/driver.ts';
 import { takeChars } from '../lib/text.ts';
 import { childPages, type WithChildPages } from './turns/child_pages.ts';
@@ -1507,6 +1508,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   return {
     port,
     handlers,
+    tools: viewTools(s),
     async stop() {
       closing = true;
       for (const turn of open.values()) turn.steering.length = 0;

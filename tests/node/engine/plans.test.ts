@@ -377,6 +377,10 @@ describe('the tasks left for later', () => {
     d.port.followUps(id);
     await until(() => d.port.followUps(id).length === 1);
     assert.equal(d.port.followUps(id)[0]?.ready, true);
+    set(d, id, (c) => void (c.compacting = true));
+    assert.equal(await keyOf(d.port.followUp(id, left.file, false)), 'error.followUp.changed');
+    set(d, id, (c) => void delete c.compacting);
+    assert.deepEqual([d.s.conversations.get(id)?.queued ?? [], d.s.conversations.get(id)?.followUps?.[0]?.sent ?? false], [[], false]);
     assert.equal(await keyOf(d.port.followUp(id, 'other.md', false)), 'error.followUp.changed');
     assert.equal(await keyOf(d.port.followUp(id, left.file, false)), 'ok');
     const asked = d.s.conversations.get(id)?.messages.findLast((m) => m.role === 'user');
