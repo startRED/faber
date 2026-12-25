@@ -85,8 +85,9 @@ let pendingConversation: string | null = null;
 let quitting: 'no' | 'stopping' | 'done' = 'no';
 /** What keeps a Faber 2.0 from opening this data (older.ts): held before the engine opens it and until this process ends. */
 let place: { close(): void } | null = null;
-/** Whether the start is over; one asked for before that is shown at its end. */
+/** Whether the start is over. */
 let opened = false;
+/** Somebody asked to see Faber when it could not show itself: still starting, or already closing. */
 let wanted = false;
 const pages = createPages();
 const autostart = testmode.sandboxed ? fakeAutostart() : windowsAutostart(process.execPath);
@@ -222,7 +223,7 @@ async function pick(mode: 'folder' | 'file' | 'save', filter: PickFilter | null,
 
 /** Another start asks to see Faber. */
 function comeForward(): void {
-  if (opened) void window.show();
+  if (opened && quitting === 'no') void window.show();
   else wanted = true;
 }
 
@@ -416,6 +417,8 @@ app.on('before-quit', (event) => {
     quitting = 'done';
     tray?.destroy();
     window.current()?.destroy();
+    // Opened again while it was closing: that start ended for this one, so this one does it.
+    if (wanted) app.relaunch({ args: startArgs() });
     app.quit();
   });
 });
@@ -465,7 +468,9 @@ void app.whenReady().then(async () => {
     lastTexts = tray.texts();
   }
   opened = true;
-  if (createsWindow(args) || wanted) await window.show();
+  const asked = wanted;
+  wanted = false;
+  if (createsWindow(args) || asked) await window.show();
   else if (testmode.checksOut) (await import('node:fs')).writeFileSync(testmode.checksOut, JSON.stringify({ windowCount: 0 }));
   updates.keep();
 });
