@@ -26,9 +26,10 @@ const given = (w: World, id: string, name: string): void => {
   const live = w.d.s.sessions.live(id);
   Object.assign(live as object, { given: [...(live?.given ?? []), { kind: 'server', name }] });
 };
-/** `paths`: what is read from now on. One that cannot be read says so only to who asks what the person says now. */
+/** `paths`: what is read from now on. One that cannot be read says so only once the save is over. */
 const forbids = (w: World, paths: () => Promise<string[]>): Promise<void> => {
-  Object.assign(w.d.s.projects, { neverTouch: (_project: string, _folder: string, changed?: true) => (changed ? paths() : Promise.resolve([])) });
+  const projects = w.d.s.projects as { over?: boolean };
+  Object.assign(projects, { changing: async () => () => void (projects.over = true), neverTouch: () => (projects.over ? paths() : Promise.resolve([])) });
   return takenBack(w).neverTouch('p', async () => {});
 };
 const project = (w: World, change: object) => w.d.s.store.projects.change((all) => all.map((p) => ({ ...p, ...change })));
@@ -54,7 +55,8 @@ const NARROWS: Readonly<Record<string, Change>> = {
 const KEEPS: Readonly<Record<string, Change>> = {
   'nothing changed': { make: () => {} },
   'a looser level': { before: (w) => settings(w, { permissions: 'ask' }), make: (w, id) => w.d.call('set_access', { id, level: 'dontAsk' } as never) },
-  'more of the web': { before: (w) => settings(w, { webSearch: 'off' }), make: (w) => picks(w, { webSearch: 'live' }) },
+  'a looser level, where their hooks always run': { before: (w) => settings(w, { permissions: 'ask', userHooks: true }), make: (w, id) => w.d.call('set_access', { id, level: 'dontAsk' } as never) },
+  'more of the web': { before: (w) => ((w.settings.now = { web: 'off' }), settings(w, { webSearch: 'off' })), make: (w) => picks(w, { webSearch: 'live' }) },
   'how it writes': { make: (w) => picks(w, { showAssumptions: true }) },
   'another tool server is off': { make: (w, id) => (given(w, id, 'files'), takenBack(w).serverGone('mail'), takenBack(w).serverGone('files', 'other')) },
   'fewer paths nobody may touch': { before: (w) => void (w.settings.now = { protected: ['F:/one', 'F:/two'] }), make: (w) => forbids(w, async () => ['F:/one']) },
@@ -208,6 +210,80 @@ test('a message typed after something was taken back waits for a turn of its own
     }
   }
 });
+
+for (const when of ['only its helpers are left at work', 'a step ends meanwhile', 'the person sends it now, in the middle of a step', 'it was on its way'] as const) {
+  for (const more of [false, true]) {
+    test(`a message typed while the notes are looked at ${more ? 'waits for a turn of its own when a path was added' : 'goes into the turn once nothing was taken back'}: ${when}`, both(async (w) => {
+      const { d } = w;
+      Object.assign(d.s.routing, { snap: () => snap({ billing: 'subscription' }) });
+      const choice = { vendor: 'claude', model: w.model } as const;
+      const { id } = d.s.conversations.create({ area: 'project', projectId: 'p', choice });
+      const type = (text: string) => keyOf(d.s.turns.send({ conversationId: id, area: 'project', projectId: 'p', text, images: [], files: [], choice } as never));
+      void type('Build it');
+      await until('the agent is asked', () => w.asked().flat().length === 1);
+      const agent = w.agents[0]!;
+      const step = (name: string, more: object) => ({ type: 'assistant', session_id: SESSION, message: { id: 'm', content: [{ type: 'tool_use', id: 'step', name, input: more }] } });
+      const ended = { type: 'user', session_id: SESSION, message: { content: [{ type: 'tool_result', tool_use_id: 'step', content: 'words' }] } };
+      agent.say({ type: 'system', subtype: 'init', session_id: SESSION, model: w.model, tools: [] }, begins);
+      const helpers = when === 'only its helpers are left at work';
+      agent.say(...(helpers ? [{ type: 'system', subtype: 'task_started', task_id: 'one', run_id: 'one', tool_use_id: 'call', task_type: 'local_agent', is_backgrounded: true, description: 'Pages', session_id: SESSION }, { ...begins, event: { type: 'message_delta', delta: { stop_reason: 'end_turn' } } }, result] : [step('Read', { file_path: 'a.txt' })]));
+      await until('it works', () => d.s.turns.current(id) !== undefined);
+      await settled();
+      assert.notEqual(d.s.turns.current(id), undefined, 'its turn is not over');
+      const saved = Promise.withResolvers<void>();
+      const { steer } = d.s.changes;
+      const onItsWay = when === 'it was on its way';
+      if (onItsWay) Object.assign(d.s.changes, { steer: () => saved.promise });
+      const read = Promise.withResolvers<string[]>();
+      const press = async () => d.call('send_queued', { id, turnId: d.s.conversations.get(id)?.queued?.[0]?.id as string, cut: false });
+      if (onItsWay) {
+        await type('Now do the other thing');
+        await press();
+      }
+      const taking = forbids(w, () => read.promise);
+      if (!onItsWay) await type('Now do the other thing');
+      if (when === 'a step ends meanwhile') agent.say(ended);
+      if (when === 'the person sends it now, in the middle of a step') await press();
+      saved.resolve();
+      await settled();
+      assert.equal(w.asked()[0]?.length, 1, 'not while nobody knows');
+      Object.assign(d.s.changes, { steer });
+      read.resolve(more ? ['F:/two'] : []);
+      await taking;
+      await settled();
+      assert.equal(w.asked()[0]?.length, more ? 1 : 2);
+      assert.equal(d.s.conversations.get(id)?.queued?.some((q) => !q.sending) ?? false, more);
+    }, ['claude']));
+  }
+}
+
+for (const [name, change] of Object.entries({
+  'the person stops the turn': (w: World, id: string) => w.d.call('interrupt', { id }),
+  'the person has it wait for the end': (w: World, id: string) => w.d.call('time_queued', { id, turnId: w.d.s.conversations.get(id)?.queued?.[0]?.id as string, after: true } as never),
+})) {
+  test(`a message sent now while the notes are looked at stays out of the turn when, before the look ends, ${name}`, both(async (w) => {
+    const { d } = w;
+    Object.assign(d.s.routing, { snap: () => snap({ billing: 'subscription' }) });
+    const choice = { vendor: 'claude', model: w.model } as const;
+    const { id } = d.s.conversations.create({ area: 'project', projectId: 'p', choice });
+    const type = (text: string) => keyOf(d.s.turns.send({ conversationId: id, area: 'project', projectId: 'p', text, images: [], files: [], choice } as never));
+    void type('Build it');
+    await until('the agent is asked', () => w.asked().flat().length === 1);
+    w.agents[0]?.say({ type: 'system', subtype: 'init', session_id: SESSION, model: w.model, tools: [] }, begins, { type: 'assistant', session_id: SESSION, message: { id: 'm', content: [{ type: 'tool_use', id: 'step', name: 'Read', input: { file_path: 'a.txt' } }] } });
+    await until('it works', () => d.s.turns.current(id) !== undefined);
+    await settled();
+    const read = Promise.withResolvers<string[]>();
+    const taking = forbids(w, () => read.promise);
+    await type('Now do the other thing');
+    await d.call('send_queued', { id, turnId: d.s.conversations.get(id)?.queued?.[0]?.id as string, cut: false });
+    await change(w, id);
+    read.resolve([]);
+    await taking;
+    await settled();
+    assert.equal(w.asked()[0]?.length, 1);
+    assert.equal(d.s.conversations.get(id)?.queued?.length, 1, 'it still waits');
+  }, ['claude']));
+}
 
 for (const shared of [false, true]) {
   test(`a Codex goal cut for its wider level costs that once: ${shared ? 'its thread is let go of while the server works for another chat' : 'its server ends'}`, both(async (w) => {

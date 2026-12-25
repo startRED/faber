@@ -1,13 +1,13 @@
 // Removes a tool and brings it back. A removed copy waits outside the folders sessions read, with a receipt that says how it
 // was, until another removal or the next start of Faber. Bringing it back needs no network and is finished after a cut.
-import { lstat, mkdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { missing } from '../../lib/files.ts';
 import type { ToolItem } from '../../shared/projects.ts';
 import { plainFolder } from '../tool_inventory.ts';
 import { checkShelves, type Depot, enabled, locked, tell } from './depot.ts';
-import { holdsExactly } from './kits/files.ts';
-import { checkRoot, fileRoots, forgottenOf, locationUnavailable, record, sourceRoot, usable } from './location.ts';
+import { holdsExactly, smallFile } from './kits/files.ts';
+import { checkRoot, fileRoots, forgottenOf, record, recordOf, sourceRoot, usable } from './location.ts';
 import { validId } from './names.ts';
 import { discard, listed, move } from './plain.ts';
 import { prune } from './prune.ts';
@@ -16,6 +16,7 @@ import { recoverFor } from './replacement.ts';
 import { disabledCopy, folderOf, installed, itemOf, ledger, present, removedCopy, taken, verifyItem, writeLedger } from './stock.ts';
 import { switches } from './switches.ts';
 import { whyNotSwitchNow } from './switching.ts';
+import { retire } from './fate.ts';
 
 // ---- Undo ----
 
@@ -78,17 +79,27 @@ async function forgetOthers(depot: Depot, kept: string): Promise<void> {
   for (const root of await fileRoots(depot)) {
     for (const name of (await listed(join(root, 'removed'))) ?? []) {
       const folder = join(root, 'removed', name);
-      if (folder !== kept) await discard(root, folder).catch(() => {});
+      if (folder !== kept) await retire(depot, name, root, folder).catch(() => {});
     }
   }
+}
+async function driveGone(depot: Depot, id: string): Promise<boolean> {
+  const bytes = await smallFile(recordOf(depot, id)).catch(() => undefined);
+  let named: unknown;
+  try {
+    named = JSON.parse((bytes ?? Buffer.of()).toString('utf8'));
+  } catch {
+    return false;
+  }
+  return typeof named === 'string' && (await lstat(named).then(() => false, missing));
 }
 /** The person removes a tool whose drive is away, perhaps for good: it leaves the list and frees its place. Nothing on
  * the drive is touched; a mark says so, for the day it returns. */
 async function forgetAway(depot: Depot, id: string): Promise<void> {
+  // One cut here before left the tool unlisted and its record standing: the record still goes.
   const { [id]: commit, ...rest } = await ledger(depot);
-  if (commit === undefined) return;
   await writeFile(forgottenOf(depot, id), '');
-  await writeLedger(depot, rest);
+  if (commit !== undefined) await writeLedger(depot, rest);
   await record(depot, id, depot.root);
   await tell(depot);
 }
@@ -100,7 +111,8 @@ export async function remove(depot: Depot, id: string, agent: boolean): Promise<
   await locked(depot, async () => {
     const item = itemOf(depot, id);
     if (!item) throw new Error('Unknown tool');
-    if (!agent && (await locationUnavailable(depot, id))) return forgetAway(depot, id);
+    // Only a record that reads and names a drive that is not there: a damaged one, or a slow drive, stops at the check.
+    if (!agent && (await driveGone(depot, id))) return forgetAway(depot, id);
     if (agent) {
       const why = await whyNotRemoveNow(depot, id);
       if (why !== undefined) throw new Error(why);
@@ -117,7 +129,7 @@ export async function remove(depot: Depot, id: string, agent: boolean): Promise<
     const aside = await disabledCopy(depot, id);
     const source = (await present(aside)) ? aside : await folderOf(depot, item);
     const removed = await removedCopy(depot, id);
-    await discard(root, removed);
+    await retire(depot, id, root, removed);
     await mkdir(removed, { recursive: true });
     await writeReceipt(removed, { commit, enabled: on, agent, restoring: false, restored: false });
     const files = join(removed, 'files');
@@ -162,7 +174,7 @@ export const clearRemovedForCatalog = (depot: Depot): Promise<void> =>
         const own = join(root, 'removed', name);
         const state = (await plainFolder(own)) ? await receiptOf(own) : undefined;
         if (!state) throw new Error('Could not read the removal receipt');
-        if (!state.agent) await discard(root, own);
+        if (!state.agent) await retire(depot, name, root, own);
       }
     }
     await tell(depot);
@@ -173,7 +185,8 @@ export const clearRemoved = (depot: Depot): Promise<void> =>
     await recoverRestores(depot);
     for (const root of await fileRoots(depot)) {
       await checkRoot(depot, root);
-      await discard(root, join(root, 'removed'));
+      for (const name of (await listed(join(root, 'removed'))) ?? []) await retire(depot, name, root, join(root, 'removed', name));
+      await rmdir(join(root, 'removed')).catch(() => {});
     }
     await tell(depot);
   });

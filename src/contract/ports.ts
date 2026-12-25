@@ -176,6 +176,8 @@ export interface Turns {
   dispatch(work: Dispatch): Promise<void>;
   /** The reply under way holds nothing yet and starts again on a new session. False when it cannot. */
   startAgain(conversation: string): boolean;
+  /** A look at what the person may have taken back from its session is over. */
+  looked(conversation: string): void;
   /** Has the conversation until the answer is called: a message sent meanwhile waits. */
   moving(conversation: string): () => void;
   /** One thing the subagent of `call` said or did, kept as pages. `tool`: the step it is about. A call without pages keeps nothing. */
@@ -311,8 +313,11 @@ export interface Sessions {
   owns(session: Pick<Session, 'tree'>): () => void;
   /** A turn it began by itself was wider than the person allows now, and was cut: it closes once that is over. */
   wider(conversation: string): void;
-  /** This tool server is off, gone or another one. In every project, without `project`. */
-  serverGone(name: string, project?: string): void;
+  /**
+   * This tool server is off, gone or another one. In every project, without `project`. `replaced`: Faber put another copy in its
+   * place and kept the files of this one. The person took nothing back, so a helper at work finishes with the copy it has.
+   */
+  serverGone(name: string, project?: string, replaced?: 'replaced'): void;
   /** `change` may change what the person said nobody may touch in this project: until its end is known nothing begins by itself. */
   neverTouch<T>(project: string, change: () => Promise<T>): Promise<T>;
   /** How full a conversation is, and the compaction its agent or its person asked for. */
@@ -597,7 +602,7 @@ export interface Helpers {
   asking(conversation: string): boolean;
   /** How many of its helpers count in the project's limit. A review never does. */
   workers(conversation: string): number;
-  /** This tool server is off, gone or another one: those that have it end. In every project, without `project`. */
+  /** The person took this tool server back: those that have it end. In every project, without `project`. */
   serverGone(name: string, project?: string): void;
   /** What nobody may touch in this project may have changed: those it reaches end. */
   neverTouch(project: string): Promise<void>;
@@ -722,8 +727,16 @@ export interface Projects {
   asksToPublish(project: string): boolean;
   /** The start card and the rules file, read again when they changed. */
   startCard(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
-  /** What the person said nobody may touch there. `changed`: a read that fails throws, and never answers the last list seen. */
-  neverTouch(project: string, folder: string, changed?: true): Promise<readonly string[]>;
+  /** What the person said nobody may touch there. */
+  neverTouch(project: string, folder: string): Promise<readonly string[]>;
+  /**
+   * A save of the project's notes begins, and is over with the answer. While it is under way the approvals and the notes may say two
+   * things, so `neverTouch` answers what held before and what is read, both. After it no list read before is the answer for notes
+   * that cannot be read.
+   */
+  changing(project: string): Promise<() => void>;
+  /** `.faber/rules.md` made again for a turn that is about to begin. Never throws: the rules are an addition, never a condition. */
+  rulesFile(conversation: string): Promise<void>;
   /** The build folders of new copies. Cut when the engine stops. */
   readonly seeds: CopySeeds;
   /** The drive the person chose for copies and tools: null for the data folder, and every folder ever chosen. */

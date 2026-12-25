@@ -250,6 +250,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         asksToPublish: (id) => s.store.projects.now().find((p) => p.id === id)?.limits?.requirePublishApproval ?? false,
         startCard: async () => ({ stacks: [] }),
         neverTouch: async () => [],
+        changing: async () => () => {},
+        rulesFile: async () => {},
       },
     }),
     ...replaced,

@@ -232,3 +232,27 @@ test('a reply is on the disk before closing waits for a temporary chat to be del
   held.resolve();
   await stopped;
 });
+
+test('a save that fails as Faber closes is tried again at once, while a CLI still holds the close', async (t) => {
+  const never = Promise.withResolvers<void>();
+  const w = await closing(t, { sessions }, { claude: { close: () => never.promise }, codex: { close: async () => {} }, gemini: { close: async () => {} } });
+  const { write } = w.files;
+  let refused = 0;
+  w.files.write = () => (refused++, busy());
+  let over = false;
+  const stopped = w.engine.stop().then(() => (over = true));
+  try {
+    await until(() => refused > 0);
+    w.files.write = write;
+    // Half a second, in the steps of the clock.
+    for (let i = 0; i < 5 && w.last()?.status !== 'stopped'; i++) {
+      await new Promise((done) => setTimeout(done, 40));
+      w.clock.tick(100);
+    }
+    await until(() => w.last()?.status === 'stopped');
+    assert.deepEqual([w.last()?.text, w.last()?.status, over], [...CUT, false]);
+  } finally {
+    never.resolve();
+    await stopped;
+  }
+});

@@ -13,9 +13,14 @@ import { agentOverrides, COMPUTER, isClaude, type Kits, launchName, resources, s
 import type { Conversation, KitReport, Vendor } from '../shared/model.ts';
 import type { CatalogKit, KitAsked, SavedServers } from './mcp_servers.ts';
 
-/** This item of the catalog is off, gone or another version: an open session that was given its server still has it. */
-export const serverLost = (s: Services, item: Parameters<typeof serves>[0] & Parameters<typeof launchName>[0]): void => {
+type Served = Parameters<typeof serves>[0] & Parameters<typeof launchName>[0];
+/** This item of the catalog is off or gone: an open session that was given its server still has it. */
+export const serverLost = (s: Services, item: Served): void => {
   if (serves(item)) s.sessions.serverGone(launchName(item));
+};
+/** An update or a repair put another copy of it in place, and kept the older files. */
+export const serverReplaced = (s: Services, item: Served): void => {
+  if (serves(item)) s.sessions.serverGone(launchName(item), undefined, 'replaced');
 };
 
 type Read = NonNullable<ReturnType<Services['conversations']['get']>>;

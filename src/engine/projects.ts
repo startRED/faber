@@ -72,7 +72,7 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
   };
   const states = folders(s, said);
   const guard = projectLimits(s);
-  const { card, neverTouch, settled } = cards(s);
+  const { card, changing, neverTouch, rulesFile, settled } = cards(s);
 
   /** The folder's project: the one already there, or a new one at the end of the list. */
   const add = async (path: string): Promise<Project> => {
@@ -192,6 +192,8 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     asksToPublish: (id) => readable(s)?.some((p) => p.id === id && p.limits?.requirePublishApproval === true) ?? true,
     startCard: card,
     neverTouch,
+    rulesFile,
+    changing,
   };
   const look = (): void => void states.refresh().catch(() => s.log('the folders of the projects were not read'));
   let quiet = (): void => {};

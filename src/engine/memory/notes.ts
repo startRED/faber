@@ -4,7 +4,7 @@ import type { Services } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { MemoryEdit, MemoryList } from '../../shared/store.ts';
 import { type RemovedReview, type StaleWork, keptMatches, moveKept, refreshStale, writing } from '../../store/project_memory.ts';
-import { projectOf, reasonOf } from './trusted.ts';
+import { overDecisions, projectOf, reasonOf } from './trusted.ts';
 
 // The notes come with the repository, so all their reading is the worker's; the writes are ordered here with the others.
 
@@ -28,7 +28,7 @@ async function forget(s: Services, id: string, gone: RemovedReview): Promise<() 
     await store.revokeLearning(id, kind, hash);
     return async () => approved && store.keepLearning(id, kind, hash);
   }
-  const kept = await store.decisions.checked(id);
+  const kept = await overDecisions(s, () => store.decisions.checked(id));
   const left = kept.filter((record) => !keptMatches(record, gone.decision));
   if (left.length === kept.length) return async () => {};
   if (!(await store.migrateKeptDecisions(id, kept, left))) throw new Fail('error.memory.write');
@@ -50,11 +50,18 @@ async function applied(s: Services, id: string, edit: MemoryEdit): Promise<void>
   const { path } = projectOf(s, id);
   const gone = await s.workers.run('removedReview', path, edit);
   const giveBack = gone && (await forget(s, id, gone));
+  /** The words stand and their review does not: a rule in them protects nothing until the person keeps them again. */
+  const unkept = (why: unknown): never => {
+    s.log(`the review of a note was not saved: ${reasonOf(why)}`);
+    throw new Fail('error.memory.keepAgain');
+  };
   const record = await writing(() => s.workers.run('applyEdit', path, edit)).catch(async (e: unknown) => {
-    await giveBack?.().catch((why: unknown) => s.log(`the review of a note was not given back: ${reasonOf(why)}`));
+    await giveBack?.().catch(unkept);
     throw e;
   });
-  if (record) await store.keepDecision(id, record, (await store.projects.checked()).map((project) => project.id));
+  if (!record) return;
+  const keep = async (): Promise<void> => store.keepDecision(id, record, (await store.projects.checked()).map((project) => project.id));
+  await overDecisions(s, keep).catch(unkept);
 }
 
 /** Marks the notes about files that are gone, after a conclusion. The person's own words are never rewritten. */
@@ -62,10 +69,11 @@ export async function refreshNotes(s: Services, conversation: string, stop: Abor
   const c = s.conversations.get(conversation);
   const project = c?.area === 'project' && c.projectId !== undefined ? s.projects.get(c.projectId) : undefined;
   if (!project) return;
-  const { decisions } = s.store;
+  const { decisions, decisionsLost } = s.store;
   try {
     // A damaged approval file must never make the person's recorded words look like an agent's proposal.
     const kept = await decisions.checked(project.id);
+    if (await decisionsLost()) return;
     const work: StaleWork = {
       find: () => s.workers.run('staleNotes', project.path, kept),
       mark: (note) => writing(() => s.workers.run('markNote', project.path, note)),

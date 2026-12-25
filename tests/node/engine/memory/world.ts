@@ -20,6 +20,7 @@ import { hostStore } from '../../../../src/host/store.ts';
 import { workers } from '../../../../src/lib/workers.ts';
 import type { LessonList } from '../../../../src/shared/engine.ts';
 import type { Conversation, EndKind, LessonNote, Message, ToolUse, WrapUp } from '../../../../src/shared/model.ts';
+import type { AppEvent } from '../../../../src/shared/screen.ts';
 import type { ProjectSkillState } from '../../../../src/shared/projects.ts';
 import type { Lesson } from '../../../../src/shared/store.ts';
 import type { Store } from '../../../../src/store/store.ts';
@@ -46,6 +47,8 @@ export interface World {
   readonly asked: SideQuestion[];
   readonly shown: string[];
   readonly logged: string[];
+  /** What everybody was told. */
+  readonly told: AppEvent[];
   /** What the model says from here on. */
   answer(text: string | null | ((question: SideQuestion) => Promise<string | null>)): void;
   /** What the world is like; a test changes it. */
@@ -75,11 +78,12 @@ async function open(dataDir: string, folder: string): Promise<World> {
   const asked: SideQuestion[] = [];
   const shown: string[] = [];
   const logged: string[] = [];
+  const told: AppEvent[] = [];
   let said: (question: SideQuestion) => Promise<string | null> = async () => 'none';
   const log = (line: string): void => void logged.push(line);
   const project = { id: PROJECT, name: 'Site', path: folder };
   const world = {
-    dataDir, chatDir: join(dataDir, 'chats'), installedDataDir: null, test: true, version: '1', clock: testClock(1_800_000_000_000), newId, store, workers: pool, log, tell: () => {},
+    dataDir, chatDir: join(dataDir, 'chats'), installedDataDir: null, test: true, version: '1', clock: testClock(1_800_000_000_000), newId, store, workers: pool, log, tell: (event: AppEvent) => void told.push(event),
     switches: { automatic: (name: string) => !now.off.has(name), off: () => false },
     news: eventBus<EngineNews>((name, e) => log(`${name}: ${String(e)}`)),
   };
@@ -104,7 +108,7 @@ async function open(dataDir: string, folder: string): Promise<World> {
   const listed = async (): Promise<{ name: string; state: ProjectSkillState }[]> => (await skillList(folder, await store.keptSkills(PROJECT))).skills;
   const skillFile = (name: string): string => join(skillsOf(folder), name, 'SKILL.md');
   return {
-    dataDir, folder, services, store, lessons, run: async (name, args) => (handlers[name] as Handler<typeof name>)(args, { outside: false, checkRevoked: () => {} }), asked, shown, logged, now, skillFile,
+    dataDir, folder, services, store, lessons, run: async (name, args) => (handlers[name] as Handler<typeof name>)(args, { outside: false, checkRevoked: () => {} }), asked, shown, logged, told, now, skillFile,
     answer: (next) => {
       said = typeof next === 'function' ? next : async () => next;
     },
