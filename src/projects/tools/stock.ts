@@ -51,7 +51,7 @@ const hasMarker = (stock: Stock, item: ToolItem, folder: string): Promise<boolea
   const marker = plugin ? 'source' : item.runtime ? 'instructions/SKILL.md' : (item.server?.entry ?? 'SKILL.md');
   return stat(join(folder, marker)).then((own) => (plugin ? own.isDirectory() : own.isFile()), () => false);
 };
-const ledgerPath = (stock: Stock): string => join(stock.root, 'installed.json');
+const ledgerPath = (stock: Pick<Stock, 'root'>): string => join(stock.root, 'installed.json');
 const ledgerFile = map(str);
 /** Each installed tool of the catalog and the commit it came from. */
 export async function installed(stock: Stock): Promise<Map<string, string>> {
@@ -89,16 +89,19 @@ export async function ownBytes(path: string): Promise<Buffer | undefined> {
 /** JSON bytes must be real UTF-8 without a byte order mark. */
 export const strictText = (bytes: Uint8Array): string => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 export type Ledger = Record<string, string>;
-/** The ledger as a change starts from it: empty when there is none, and never guessed when it cannot be read. */
-export async function ledger(stock: Stock): Promise<Ledger> {
+/** The ledger as it is written, whatever it names. */
+export async function writtenLedger(stock: Pick<Stock, 'root'>): Promise<Ledger> {
   const bytes = await ownBytes(ledgerPath(stock));
   if (!bytes) return {};
-  let said: Ledger;
   try {
-    said = decode(ledgerFile, strictText(bytes)) as Ledger;
+    return decode(ledgerFile, strictText(bytes)) as Ledger;
   } catch {
     throw new Error('Could not read the catalog ledger');
   }
+}
+/** The ledger as a change starts from it: empty when there is none, and never guessed when it cannot be read. */
+export async function ledger(stock: Stock): Promise<Ledger> {
+  const said = await writtenLedger(stock);
   if (Object.entries(said).some(([id, commit]) => !validId(id) || commit === '')) throw new Error('Invalid catalog ledger');
   return said;
 }
