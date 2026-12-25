@@ -1,7 +1,7 @@
 // The screen scenarios, driven over the DevTools port, one at a time (two of this PC's process trees is the limit, and the
 // measured ones must run alone). Needs the test screen: `node scripts/ui-suite.mjs` or `vite build --mode test`.
 //
-//   node tests/screen/run.ts [part of a name] [--app <electron main>] [--exe <program>] [--list]
+//   node tests/screen/run.ts [part of a name] [--app <electron main>] [--exe <program>] [--shard <i/n>] [--list]
 //
 // `--app` defaults to src/desktop/main.ts; `--exe` drives a program instead (the Rust test build).
 import { readdirSync } from 'node:fs';
@@ -11,14 +11,17 @@ import { parseArgs } from 'node:util';
 import { Ctx, root, type Target } from './driver/app.ts';
 import type { Scenario } from './driver/helpers.ts';
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { app: { type: 'string' }, exe: { type: 'string' }, list: { type: 'boolean' } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { app: { type: 'string' }, exe: { type: 'string' }, list: { type: 'boolean' }, shard: { type: 'string' } } });
 const filter = positionals.join(' ');
 const folder = path.join(import.meta.dirname, 'scenarios');
 const all: Scenario[] = [];
 for (const file of readdirSync(folder).filter((name) => name.endsWith('.ts')).sort()) {
   all.push(...((await import(pathToFileURL(path.join(folder, file)).href)) as { scenarios: Scenario[] }).scenarios);
 }
-const chosen = all.filter((scenario) => scenario.name.includes(filter));
+// A CI job takes every n-th scenario, so the slow ones of one file spread over the jobs.
+const [part = 1, parts = 1] = (values.shard ?? '1/1').split('/').map(Number);
+if (!(part >= 1 && part <= parts)) throw new Error(`no part ${values.shard}`);
+const chosen = all.filter((scenario) => scenario.name.includes(filter)).filter((_, i) => i % parts === part - 1);
 if (values.list) {
   console.log(chosen.map((scenario) => scenario.name).join('\n'));
   process.exit(0);
