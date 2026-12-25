@@ -80,7 +80,7 @@ export function coverage(list) {
   const called = new Map();
   for (const test of list) {
     const steps = typeof test.steps === 'function' ? test.steps({ world: '', data: '', home: '', site: '' }) : test.steps;
-    for (const step of steps) if (step.cmd) (called.get(step.cmd) ?? called.set(step.cmd, new Set()).get(step.cmd)).add(step.either ? 'either' : step.bad ? 'bad' : 'good');
+    for (const step of steps.flat()) if (step.cmd) (called.get(step.cmd) ?? called.set(step.cmd, new Set()).get(step.cmd)).add(step.either ? 'either' : step.bad ? 'bad' : 'good');
   }
   const names = known.commands.map((one) => one.name);
   const uncalled = names.filter((name) => !called.get(name)?.has('good'));

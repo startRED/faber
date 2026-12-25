@@ -11,7 +11,7 @@ const answer = (allow, always = false) => ({ cmd: 'answer', args: { id: '$c', tu
 const mine = (cmd, args = {}, rest = {}) => ({ cmd, args: { id: '$c', ...args }, ...rest });
 const idle = { idle: true };
 const other = { restart: true, engine: 'other' };
-const held = { held: true };
+const held = [{ held: true }, { wait: { event: { type: 'commands' } }, fromStart: true }];
 /** The files of a finished turn are read in the background once its process ended. */
 const sealed = mine('rewind_points', {}, { until: (points) => points.every((point) => point.sealed) });
 const ends = [idle, mine('open'), mine('conversation')];
@@ -48,7 +48,7 @@ export default [
       mine('interrupt'), { release: true }, idle, mine('open'), other, mine('open'), { cmd: 'state' }],
   },
   { name: 'queue-sends', clis: both, steps: [{ use: { claude: { file: 'claude/chat-held.jsonl', any: true } } }, send('claude', SKY), held, more('claude', 'Second'), { ...mine('open'), save: { q1: 'queued.0.id' } }, mine('send_queued', { turnId: 'none' }, { bad: true }), { release: true }, idle, ...ends] },
-  { name: 'cli-dies', clis: both, steps: [use('claude', 'chat-held'), send('claude', SKY), held, { kill: 'claude' }, ...ends, use('claude', 'chat'), mine('continue_closed', { turnId: (saved) => saved.c }, { either: true }), idle, more('claude', SKY), ...ends] },
+  { name: 'cli-dies', clis: both, steps: [use('claude', 'chat-held'), send('claude', SKY), held, { kill: 'claude' }, idle, sealed, ...ends, use('claude', 'chat'), mine('continue_closed', { turnId: (saved) => saved.c }, { either: true }), idle, more('claude', SKY), ...ends] },
   {
     name: 'closed-mid-turn', clis: both, seed: { files: { 'data/settings.json': { resumeInterrupted: false } } },
     steps: [use('claude', 'chat-held'), send('claude', SKY), held, other, { release: true }, { ...mine('open'), save: { t: reply } }, { cmd: 'state' }, use('claude', 'chat', true), mine('continue_closed', { turnId: '$t' }, { either: true }), ...ends],

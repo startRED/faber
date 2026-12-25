@@ -1,6 +1,6 @@
 // One engine as a child process, spoken to in lines: what it answers, says and asks, kept in order.
 import { spawn } from 'node:child_process';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +53,9 @@ export class Engine {
     this.watchers = new Set();
     this.running = [];
     this.last = Date.now();
+    /** The CLIs of the engine before this one ended with it. */
+    const folder = path.join(world, 'fake', 'calls');
+    this.before = new Set(existsSync(folder) ? readdirSync(folder) : []);
     const [command, args] = program(kind);
     this.child = spawn(command, args, { env: environment(world, clis), cwd: world, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stderr.on('data', (text) => { this.stderr = (this.stderr + text).slice(-20_000); });
@@ -131,7 +134,7 @@ export class Engine {
 
   /** No turn at work, though one may wait for the person, and nothing said for a moment: what follows a turn is over. */
   async idle(quiet = 250) {
-    await this.when(() => Date.now() - this.last >= quiet && !this.running.some((item) => item.state === 'working') && resting(this.world, quiet), 'no turn at work');
+    await this.when(() => Date.now() - this.last >= quiet && !this.running.some((item) => item.state === 'working') && resting(this.world, quiet, this.before), 'no turn at work');
   }
 
   async stop() {
@@ -143,16 +146,19 @@ export class Engine {
   }
 }
 
-/** No fake CLI is at work, a small job after a turn included; one that just started may still be spoken to. */
-function resting(world, quiet) {
+/**
+ * No fake CLI is at work, a small job after a turn included; one that just started may still be spoken to. One the engine
+ * ended leaves no last note, so a long silence counts as rest too: a turn at work shows in the running list.
+ */
+function resting(world, quiet, before) {
   const folder = path.join(world, 'fake', 'calls');
   let names = [];
   try { names = readdirSync(folder); } catch { return true; }
-  return names.every((name) => {
+  return names.filter((name) => !before.has(name)).every((name) => {
     const file = path.join(folder, name);
     const age = Date.now() - statSync(file).mtimeMs;
     const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
-    return age >= quiet && (lines.at(-1) === '{"rests":true}' || (lines.length === 1 && age > 1500));
+    return age >= quiet && (lines.at(-1) === '{"rests":true}' || age > 1500);
   });
 }
 
