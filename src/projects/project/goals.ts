@@ -15,8 +15,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { revision } from '../../lib/ids.ts';
 import { field } from '../../lib/json.ts';
 import { byCodePoint, lines, takeChars, trim, trimEnd, words as wordsOf } from '../../lib/text.ts';
-import { DecodeError } from '../../shared/codec/codec.ts';
-import { fromWire, toWire } from '../../shared/codec/json.ts';
+import { DecodeError, parseJson } from '../../shared/codec/codec.ts';
+import { encode, fromWire, toWire } from '../../shared/codec/json.ts';
 import { goals as codec } from '../../shared/codec/projects.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Project } from '../../shared/model.ts';
@@ -66,7 +66,9 @@ export function readGoals(project: Project): Goals {
 /** The project with these goals and every other field as it was; an empty record writes nothing. */
 export function withGoals(project: Project, goals: Goals): Project {
   const { [KEY]: _old, ...rest } = project as Project & { [KEY]?: unknown };
-  return (isDeepStrictEqual(toWire(codec, goals), toWire(codec, noGoals())) ? rest : { ...project, [KEY]: toWire(codec, goals) }) as Project;
+  if (isDeepStrictEqual(toWire(codec, goals), toWire(codec, noGoals()))) return rest as Project;
+  // Through its text: a field the project does not know is written as it was spelled, and money is `0.0` in the file.
+  return { ...project, [KEY]: parseJson(encode(codec, goals)) } as Project;
 }
 
 /** The person's words, tidied: one line, never empty. */
