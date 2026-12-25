@@ -7,6 +7,7 @@ import { supportsAntigravity } from '../../core/model.ts';
 import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import type { Vendor } from '../../shared/model.ts';
+import { mayRunOf } from '../routing/may_run.ts';
 import { MAX_WAIT } from './next.ts';
 
 /** An account not read yet: a rest like a failure, never shown. */
@@ -17,6 +18,8 @@ export const BILLED = 'reason.keepGoing.billed';
 export const ACCOUNT = 'reason.keepGoing.account';
 /** Over this share of a window, the person decides how to spend the rest. */
 const NEAR = 0.9;
+/** The AIs a conversation's own folder keeps out. */
+export type Barred = readonly Vendor[];
 const BY_ITSELF: Purpose = { userTurn: { byHand: false } };
 
 export const room = (s: Services) => {
@@ -32,8 +35,9 @@ export const room = (s: Services) => {
     if (why !== null) return QUOTA;
     return backgroundGate(snap, family(model), BY_ITSELF, secs()) === null ? null : ACCOUNT;
   };
-  // contract-request: `Routing.mayRun(conversation, vendor)`, which also reads whether the folder's own settings are trusted.
-  // Until then such a turn is sent and refused where it starts, and counts as one that failed.
+  /** Reads the folder too: whether its own settings are trusted and its skills covered, as the start does. */
+  const mayRunIn = mayRunOf(s, (project) => project !== undefined && s.projects.asksToPublish(project));
+  /** What is known without looking at the folder. */
   const mayRun = (id: string, vendor: Vendor): boolean => {
     if (vendor !== 'gemini') return true;
     const project = s.conversations.get(id)?.projectId;
@@ -47,34 +51,55 @@ export const room = (s: Services) => {
     return asked === 'local' || s.routing.vendors().includes(asked as Vendor) ? (asked as Vendor) : undefined;
   };
 
+  /**
+   * Why no AI may take the next turn, or null. One picked by hand counts like the rest: a turn of Faber's that finds it out
+   * moves to another AI, so only every AI being out holds it back.
+   */
+  const nextTurn = (id: string, barred: Barred = []): string | null => {
+    const c = s.conversations.get(id);
+    if (!c) return null;
+    const chosen = vendorNext(c);
+    // It stays on this PC, whatever room the accounts have.
+    if (chosen === 'local') return null;
+    const vendors = s.routing.vendors();
+    const runs = (vendor: Vendor): boolean => mayRun(id, vendor) && !barred.includes(vendor);
+    if ((chosen ? [chosen] : vendors).some((v) => whyNoRoom(v) === ACCOUNT && runs(v))) return ACCOUNT;
+    let why: string | null = null;
+    for (const vendor of vendors) {
+      const reason = whyNoRoom(vendor);
+      // Room on an AI this conversation cannot run on is no room.
+      if (reason === null && runs(vendor)) return null;
+      // Quota out comes first, as it is the one that comes back by itself.
+      if (reason !== null && (why === null || reason === QUOTA)) why = reason;
+    }
+    return why;
+  };
+  /**
+   * The AIs that read the folder by themselves, when whether they may run there changes what follows. Looking at the folder
+   * takes a moment, so nothing waits for it otherwise.
+   */
+  const unsure = (id: string): Barred => {
+    const some = s.routing.vendors().filter((v) => v !== 'claude' && mayRun(id, v));
+    if (some.length === 0) return [];
+    const why = nextTurn(id);
+    // While all are out, it still decides whose reset ends the wait.
+    return nextTurn(id, some) !== why || (why === QUOTA && some.some((v) => whyNoRoom(v) === QUOTA)) ? some : [];
+  };
+
   return {
     whyNoRoom,
-    /**
-     * Why no AI may take the next turn, or null. One picked by hand counts like the rest: a turn of Faber's that finds it out
-     * moves to another AI, so only every AI being out holds it back.
-     */
-    nextTurn(id: string): string | null {
-      const c = s.conversations.get(id);
-      if (!c) return null;
-      const chosen = vendorNext(c);
-      // It stays on this PC, whatever room the accounts have.
-      if (chosen === 'local') return null;
-      const vendors = s.routing.vendors();
-      if ((chosen ? [chosen] : vendors).some((v) => whyNoRoom(v) === ACCOUNT && mayRun(id, v))) return ACCOUNT;
-      let why: string | null = null;
-      for (const vendor of vendors) {
-        const reason = whyNoRoom(vendor);
-        // Room on an AI this conversation cannot run on is no room.
-        if (reason === null && mayRun(id, vendor)) return null;
-        // Quota out comes first, as it is the one that comes back by itself.
-        if (reason !== null && (why === null || reason === QUOTA)) why = reason;
-      }
-      return why;
+    nextTurn,
+    unsure,
+    /** The AIs that cannot run in the conversation's folder as it is now, among the ones it matters for. */
+    async barred(id: string): Promise<Barred> {
+      const some = unsure(id);
+      const may = await Promise.all(some.map((v) => mayRunIn(id, v)));
+      return some.filter((_, i) => !may[i]);
     },
     /** When the first AI that is only out of quota has it again, in seconds, if that is known and within reason. */
-    backAt(id: string): number | null {
+    backAt(id: string, barred: Barred = []): number | null {
       const now = secs();
-      const vendors = s.routing.vendors().filter((v) => whyNoRoom(v) === QUOTA && mayRun(id, v));
+      const vendors = s.routing.vendors().filter((v) => whyNoRoom(v) === QUOTA && mayRun(id, v) && !barred.includes(v));
       const times = candidates(vendors, s.routing.codexModels().map((m) => m.id)).flatMap((p) => {
         const snap = s.routing.snap(p.vendor);
         return recoveryFor(snap, familyOf(p.model), now) ?? fullUntil(snap, now) ?? [];

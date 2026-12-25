@@ -16,7 +16,8 @@ import type { VerifyOutcome, VerifyVerdict } from '../../../src/shared/projects.
 import { fake, printed, type Says } from '../projects/verify_support.ts';
 import { JOBS } from '../../../src/worker/jobs.ts';
 import { temporaryFolder } from '../temp.ts';
-import { openDesk, settled, until } from './support/desk.ts';
+import { openDesk, settled, uncoveredSkills, until } from './support/desk.ts';
+import { snap } from '../../../src/core/budget.ts';
 import { standIns } from './support/modules.ts';
 
 const root = temporaryFolder('checks');
@@ -522,4 +523,15 @@ test('only real failures count a try on a part, and a pass after one ends it', (
   part.tries = 0xffff_ffff;
   tried(part, true);
   assert.equal(part.tries, 0xffff_ffff);
+});
+
+test('failed checks are the person’s at once when the only AI with room cannot run in the project', async () => {
+  const d = await open({ 'npm test': BAD });
+  const { id, turn } = await d.working('project');
+  uncoveredSkills(d.project);
+  d.around.vendors = ['claude', 'codex'];
+  d.around.snaps.claude = snap({ billing: 'usageBilled' });
+  d.concludes(turn);
+  await until(() => d.state(turn) === 'needsYou' && !d.s.checks.running(id));
+  assert.ok(!d.s.conversations.get(id)?.messages.some((m) => m.wake?.why === 'wake.checksFixing'));
 });

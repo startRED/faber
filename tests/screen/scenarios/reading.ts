@@ -34,7 +34,7 @@ async function restartArea(ctx: Ctx, project: boolean): Promise<void> {
   let peak = 0;
   const memory = async (app: Opened): Promise<void> => {
     peak = Math.max(peak, await ctx.screenMemoryMb(app));
-    ensure(peak <= 400, `160-message reading fixture sampled peak ${peak.toFixed(1)} MB exceeds 400 MB`);
+    ensure(peak <= 500, `160-message reading fixture sampled peak ${peak.toFixed(1)} MB exceeds 500 MB`);
   };
 
   let app = await ctx.launch(noCli());

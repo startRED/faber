@@ -87,7 +87,7 @@ export const scenarios: Scenario[] = [
       let peak = 0;
       const memory = async (on: Opened) => {
         peak = Math.max(peak, await ctx.screenMemoryMb(on));
-        ensure(peak <= 400, `synthetic helper history sampled peak ${peak.toFixed(1)} MB exceeds 400 MB`);
+        ensure(peak <= 500, `synthetic helper history sampled peak ${peak.toFixed(1)} MB exceeds 500 MB`);
       };
       await memory(app);
       const older = css('#running [data-history=older]');

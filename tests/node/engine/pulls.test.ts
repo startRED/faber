@@ -25,7 +25,6 @@ interface Setup extends World {
   readonly calls: string[][];
   readonly returned: string[];
   readonly capped: string[];
-  readonly archived: string[];
   /** What gh prints for the pull request, one for each reading; the last stays. */
   readonly answers: (string | Fail | Promise<string>)[];
   readonly handlers: Required<HandlersOf<'pulls'>>;
@@ -34,7 +33,7 @@ interface Setup extends World {
 }
 const setup = async (): Promise<Setup> => {
   const w = world(base, scripted(() => ''));
-  const [calls, returned, capped, archived]: [string[][], string[], string[], string[]] = [[], [], [], []];
+  const [calls, returned, capped]: [string[][], string[], string[]] = [[], [], []];
   const answers: Setup['answers'] = [];
   const gh = async (args: readonly string[]): Promise<Reply> => {
     calls.push([...args]);
@@ -44,13 +43,12 @@ const setup = async (): Promise<Setup> => {
     if (said === undefined || said instanceof Fail) throw said ?? new Fail('reason.remote.unreachable');
     return { code: 0, stdout: said, stderr: '' };
   };
-  Object.assign(w.services, { goals: { ...w.services.goals, capped: (id: string) => void capped.push(id) }, waits: { goBack: async (id: string, cause: string) => void returned.push(`${id}: ${cause}`) } });
+  Object.assign(w.services, { switches: { automatic: () => true, off: () => false }, goals: { ...w.services.goals, capped: (id: string) => void capped.push(id) }, checks: { ...w.services.checks, stop: () => {} }, turns: { ...w.services.turns, showQueue: () => {} }, waits: { off: () => {}, goBack: async (id: string, cause: string) => void returned.push(`${id}: ${cause}`) } });
   const built = pullsWith({
     gh: () => gh,
-    needs: () => ({ archiveFinished: async (id) => void archived.push(id) }),
   })(w.services);
   w.projects.set('p', { id: 'p', name: 'Project', path: base });
-  return { ...w, port: built.port as Pulls as PullPort, handlers: built.handlers as Required<HandlersOf<'pulls'>>, calls, returned, capped, archived, answers, start: async () => built.start?.(), stop: async () => built.stop?.() };
+  return { ...w, port: built.port as Pulls as PullPort, handlers: built.handlers as Required<HandlersOf<'pulls'>>, calls, returned, capped, answers, start: async () => built.start?.(), stop: async () => built.stop?.() };
 };
 
 type State = 'OPEN' | 'MERGED' | 'CLOSED';
@@ -115,13 +113,24 @@ test('red checks wake the agent once, and merged ends the following with no turn
   assert.equal(s.wakes.length, 1, 'the same failure again spends nothing');
 
   await looks(s, pr('MERGED', 'SUCCESS', B));
-  assert.deepEqual([c.messages.length, line(c), s.archived], [4, [3, 'merged'], ['one']]);
+  assert.deepEqual([c.messages.length, line(c), c.archivedAt], [4, [3, 'merged'], undefined]);
   const asked = s.calls.length;
   await looks(s);
   s.clock.tick(3_600_000);
   await settled();
   assert.equal(s.calls.length, asked, 'a merged pull request is not read again');
   assert.equal(s.port.following('one'), false);
+});
+
+test('a conversation that is done is put away as soon as its pull request is merged or closed, and one with work left stays', async () => {
+  const closing = (notDone: string) => ({ recap: 'Done.', done: notDone === '', outcome: notDone === '' ? 'done' : 'needsYou', summary: { did: 'd', result: 'r', notDone } }) as never;
+  for (const [state, notDone, away] of [['MERGED', '', true], ['CLOSED', '', true], ['OPEN', '', false], ['MERGED', 'the release', false]] as const) {
+    const [s, c] = await opened();
+    Object.assign(c.messages.at(-1) ?? {}, { wrapUp: closing(notDone) });
+    await looks(s, pr(state, 'SUCCESS', A));
+    assert.equal(c.archivedAt !== undefined, away, `${state} ${notDone}`);
+    await s.stop();
+  }
 });
 
 test('a red queue after green checks wakes the agent once, and a conflict is told as one', async () => {

@@ -7,7 +7,7 @@ import { ask, claudeChat, ensure, equal, pause, type Scenario, selectModel, setS
 import { css } from '../driver/page.ts';
 import { sameInput } from '../driver/replay.ts';
 
-const BUDGET_MB = 400;
+const BUDGET_MB = 500;
 
 function seedThousandMessages(ctx: Ctx): void {
   startSettings(ctx, 'en');

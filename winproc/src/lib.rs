@@ -34,8 +34,8 @@ pub fn foreground() -> Foreground {
 
 #[cfg(windows)]
 pub use imp::{
-    Foreground, background_thread, end_programs, foreground, full_screen_in_front, job_accounting, job_active_processes, job_cpu_cap,
-    job_memory_cap, job_peak_memory, job_terminate, process_ended, resume_process, thread_priority,
+    Foreground, assign_to_job, background_thread, end_programs, foreground, full_screen_in_front, job_accounting, job_active_processes,
+    job_cpu_cap, job_memory_cap, job_peak_memory, job_terminate, process_ended, resume_process, thread_priority,
 };
 
 /// What a job object's processes used together since it was made (`job_accounting`).
@@ -64,6 +64,8 @@ mod desktop;
 #[cfg(windows)]
 mod dll_search;
 #[cfg(windows)]
+mod instance;
+#[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
 mod plain_pipe;
@@ -76,6 +78,8 @@ pub use desktop::Desktop;
 #[cfg(windows)]
 pub use dll_search::ignore_current_folder_libraries;
 pub use files::{create_cloned, open_catalog_file, open_plain_file, open_regular, rename_new, single_name, unlinked};
+#[cfg(windows)]
+pub use instance::{Instance, folder_held, programs_named};
 #[cfg(windows)]
 pub use pipe::{PipeClient, pipe_peer_is_user, user_pipe};
 #[cfg(windows)]
@@ -815,6 +819,22 @@ mod imp {
             )
         };
         if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    }
+
+    /// Puts the running process `pid` in the job object `job` (a handle).
+    pub fn assign_to_job(job: isize, pid: u32) -> io::Result<()> {
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        use windows_sys::Win32::System::Threading::{PROCESS_SET_QUOTA, PROCESS_TERMINATE};
+        // SAFETY: a handle opened and closed here, and a job handle the caller holds open.
+        unsafe {
+            let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+            if process.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let done = if AssignProcessToJobObject(job as _, process) == 0 { Err(io::Error::last_os_error()) } else { Ok(()) };
+            CloseHandle(process);
+            done
+        }
     }
 
     /// Ends every process in the job object `job` (a handle) at once.

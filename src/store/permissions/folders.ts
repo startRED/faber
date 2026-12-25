@@ -1,7 +1,8 @@
 // The folders work happens in: which are refused, how the chosen one is spelled, and Faber's scratch folder inside it.
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { NativeError, openMemoryDirectory, removeTree, type MemoryDirectory } from '../../native/index.ts';
+import { NativeError, openMemoryDirectory, type MemoryDirectory } from '../../native/index.ts';
+import { removeFolder } from '../removal.ts';
 import { canonicalizeLater, linkStat, realOf, realOr } from './disk.ts';
 import { target } from './links.ts';
 import { WINDOWS, ancestors, join, parent } from './path.ts';
@@ -140,7 +141,7 @@ async function scratchIn(folder: MemoryDirectory, base: string): Promise<boolean
 /** Only Faber's scratch temporary directory is disposable. Never follow a substituted link during cleanup: a program the AI
  * left running can put one in a folder's place while this runs, so the folders are removed through open handles. */
 export async function cleanTmp(root: string): Promise<void> {
-  if (hasTmp(root) && target(root, SCRATCH, true, true) !== null) await removeTree(join(root, SCRATCH)).catch(() => {});
+  if (hasTmp(root) && target(root, SCRATCH, true, true) !== null) await removeFolder(join(root, SCRATCH), 0).catch(() => {});
 }
 /** Whether there is anything to clean: two quick looks, for a turn's end, which most of the time has nothing to wait for. */
 export const hasTmp = (root: string): boolean =>
