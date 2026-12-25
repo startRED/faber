@@ -1,25 +1,42 @@
 name: release trial
 
-# A release that never happens: the same build, signature and proof as release.yml, with a key made in the run, on a version
-# of each channel. It has no secret and may only read the repository, so it cannot publish. Push `check/ts-release-<n>`.
+# TEMPORARY, only on check/ts-release-3: the preview's proof of trial 2 again and again, over its own signed installer.
 on:
   push:
-    branches: ['check/ts-release-*']
+    branches: ['check/ts-release-3']
 
 permissions:
   contents: read
-
-concurrency:
-  group: release-trial-${{ github.ref }}
-  cancel-in-progress: true
+  actions: read
 
 jobs:
-  trial:
+  again:
     strategy:
       fail-fast: false
       matrix:
-        version: ['99.0.0', '99.0.1-preview.1']
-    uses: ./.github/workflows/release-build.yml
-    with:
-      version: ${{ matrix.version }}
-      trial: true
+        machine: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-99.0.1-preview.1
+          path: signed
+          run-id: 51742643295
+          github-token: ${{ github.token }}
+      - shell: bash
+        run: curl -fsSL -o "$RUNNER_TEMP/two.exe" https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_x64-setup.exe
+      - shell: bash
+        run: |
+          for i in 1 2 3 4 5 6; do
+            echo "==== try $i"
+            node scripts/prove-release.mjs signed 99.0.1-preview.1 "$RUNNER_TEMP/two.exe" --trial
+            sleep 3
+            rm -rf "$APPDATA/Faber" "$LOCALAPPDATA/io.github.startred.faber"
+          done
