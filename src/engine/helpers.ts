@@ -28,7 +28,15 @@ const CLOSING = 'the calling session is closing or its turn ended';
 /** How long a lead whose turn ended waits before the state of its helpers is looked at again. */
 const LOOK_AGAIN = 300_000;
 
-export const helpers = ((s: Services): Built<'helpers'> => {
+/**
+ * contract-request: `Helpers.released`: the CLI's result of this call is no word of the helper itself: it was a question or
+ * "still working", or the helper ended before it. The step keeps what it says; the call is no longer open.
+ */
+export interface WithReleased {
+  released(conversation: string, call: string): boolean;
+}
+
+export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased } => {
   const record = records(s);
   const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), closing: false };
   const { runs, starting, ending } = crew;
@@ -92,7 +100,7 @@ export const helpers = ((s: Services): Built<'helpers'> => {
     const { vendor, permissions, web, session, hsid, release, prompt } = opened;
     const run: Run = {
       conversation, call, sid: start.sid, hsid, vendor, model: opened.model ?? vendor, permissions, web, session, release,
-      startedAt: s.clock.now(), reviewer: start.reviewer, report: '', newBlock: false, refused: new Set(), waiting: [], told: [], wakes: 0, spent: null, unpriced: false,
+      startedAt: s.clock.now(), reviewer: start.reviewer, report: '', newBlock: false, kept: 0, refused: new Set(), waiting: [], told: [], wakes: 0, spent: null, unpriced: false,
       // Antigravity says no turn start; a note to it is refused at once, never held.
       ready: vendor !== 'codex',
       early: [], questionTimed: false, sent: 0, commands: new Set(), timers: new Set(),
@@ -271,6 +279,11 @@ export const helpers = ((s: Services): Built<'helpers'> => {
       running,
       stop: (conversation, why) => why === undefined && cutForReport(conversation) ? settle(conversation) : stopAll(conversation, why === undefined, why ?? (crew.closing ? 'the engine is shutting down' : CLOSING)),
       settle,
+      released(conversation, call) {
+        if (runs.get(call)?.conversation === conversation || starting.get(call)?.conversation === conversation || ending.get(call) === conversation) return true;
+        const tool = record.tool(conversation, call);
+        return tool?.name === 'Helper' && tool.team !== undefined && tool.ok !== undefined;
+      },
       stopLooser(web) {
         for (const run of runs.values()) {
           // One whose level cannot be read is held to the strictest.

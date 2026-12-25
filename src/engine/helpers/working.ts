@@ -18,6 +18,9 @@ const RECOVERY =
 const NOT_READ = '\n\nThe helper ended before receiving its queued notes. Their text is still in the conversation.';
 /** A longer report is cut for the lead, and kept whole on the disk. */
 const WHOLE = 2000;
+/** Its words go to the pages of its call this much at a time, and before each of these: what comes next is about something else. */
+const TEXT_PAGE = 8 * 1024;
+const BOUNDS: ReadonlySet<EngineEvent['type']> = new Set(['tool', 'childWords', 'toolResult', 'break', 'permission', 'injected', 'steerFailed', 'settled', 'mainIdle', 'done', 'error']);
 
 export interface Working {
   hear(run: Run, event: EngineEvent): void;
@@ -113,6 +116,15 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
 
   // ---- What it says ----
 
+  /** Its words so far go into the pages of its call. Whoever reads them in the conversation needs no end of it. */
+  const keepWords = (run: Run): void => {
+    if (run.kept === run.report.length) return;
+    // contract-request: `Turns.keepChild` (turns/child_pages.ts, `WithChildPages`).
+    const { keepChild } = s.turns as { readonly keepChild?: (conversation: string, call: string, kind: 'text', text: string) => void };
+    keepChild?.(run.conversation, run.call, 'text', run.report.slice(run.kept));
+    run.kept = run.report.length;
+  };
+
   const priced = (run: Run, event: DoneEvent): { cost: number | null; whole: boolean } => {
     const { costTotalUsd: total } = event;
     const known = total !== undefined && Number.isFinite(total) && total >= 0;
@@ -149,6 +161,7 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
   };
   const hear: Working['hear'] = (run, event) => {
     const { conversation, call, sid, session } = run;
+    if (BOUNDS.has(event.type)) keepWords(run);
     switch (event.type) {
       case 'teamCall':
         return team().fromHelper(run, event.id, event.input);
@@ -185,9 +198,11 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
       case 'text':
         if (run.newBlock && event.text !== '') {
           run.report = '';
+          run.kept = 0;
           run.newBlock = false;
         }
         run.report += event.text;
+        if (run.report.length - run.kept >= TEXT_PAGE) keepWords(run);
         return;
       // The person sees only the lead: it hears what was refused, and may do it itself where the person approves it.
       case 'permission':
@@ -285,6 +300,7 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
   const end: Working['end'] = (run, given, error, cost = null, incomplete = cost === null) => {
     if (!stands(crew, run)) return;
     team().answer(run, NO_ANSWER, true);
+    keepWords(run);
     const { conversation, call, vendor, model, startedAt, stopping, refused } = run;
     runs.delete(call);
     for (const cancel of run.timers) cancel();

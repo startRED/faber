@@ -53,6 +53,8 @@ export interface Run {
   /** Its latest block of words: the last one is the report. */
   report: string;
   newBlock: boolean;
+  /** How much of `report` is in the call's pages already. */
+  kept: number;
   /** Tools it was refused, since nobody sees its cards. */
   readonly refused: Set<string>;
   /** Messages it did not take in yet, by id, and the person's words it did. */

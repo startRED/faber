@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { BackgroundUpdate, EngineEvent } from '../../../src/contract/driver.ts';
+import type { WithReleased } from '../../../src/engine/helpers.ts';
 import { toldNote } from '../../../src/drivers/helper.ts';
 import { newMessage } from '../../../src/core/model.ts';
 import { snap } from '../../../src/core/budget.ts';
@@ -217,6 +218,36 @@ test("what it does is shown under its call, and what it cost counts in the lead'
   assert.equal(d.lastOf(id).costUsd, 0.25);
   assert.equal(d.s.conversations.get(id)?.spentUsd, 0.25);
   assert.equal(d.lastOf(id).acts?.[0]?.what, 'act.helper.started');
+});
+
+test('what a helper says is kept in the pages of its call, in order and once', async (t) => {
+  const d = await crewDesk(t);
+  const kept: unknown[] = [];
+  Object.assign(d.s.turns, { keepChild: (...page: unknown[]) => void kept.push(page) });
+  const { id, team: [h0] } = await d.crew(1);
+  h0?.says({ type: 'text', text: 'I read ' });
+  h0?.says({ type: 'text', text: 'the parser.' });
+  assert.deepEqual(kept, []);
+  h0?.says({ type: 'tool', id: 'step', name: 'Bash', input: { command: 'cargo test' } });
+  h0?.says({ type: 'break', finalAnswer: true });
+  h0?.says({ type: 'text', text: 'It is fixed.' });
+  h0?.done();
+  assert.deepEqual(kept, [[id, 'h0', 'text', 'I read the parser.'], [id, 'h0', 'text', 'It is fixed.']]);
+  const { id: other, team: [long] } = await d.crew(1);
+  long?.says({ type: 'text', text: 'x'.repeat(9000) });
+  assert.equal(kept.length, 3, 'a long answer is not held whole');
+  long?.says(died);
+  assert.equal(kept.length, 3, String(other));
+});
+
+test("the result a CLI gives for a call of a helper is not the helper's own word", async (t) => {
+  const d = await crewDesk(t);
+  const { id, team: [h0] } = await d.crew(1);
+  const { released } = d.s.helpers as unknown as WithReleased;
+  d.says(id, { type: 'tool', id: 'plain', name: 'Bash', input: {} });
+  assert.deepEqual([released(id, 'h0'), released('other', 'h0'), released(id, 'plain')], [true, false, false]);
+  h0?.report();
+  assert.equal(released(id, 'h0'), true, 'a late one neither');
 });
 
 // ---- Its own background commands ----
