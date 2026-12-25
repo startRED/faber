@@ -14,8 +14,8 @@ import { fits } from './worker_memory/policy.ts';
 export const BETWEEN_READINGS = 2_000;
 
 export interface WorkerMemory {
-  /** A process Faber started, counted until it ends. */
-  register(tree: OwnedTree | undefined): void;
+  /** A session Faber opened: its processes count until they end, also once the returned call let the session go. */
+  owns(session: Owned): () => void;
   /**
    * `Sessions.room`: over when this work may start, first come first served. It throws when `stop` fires, the conversation
    * goes, the engine closes or the same `key` is asked for again (that one takes its place).
@@ -25,14 +25,18 @@ export interface WorkerMemory {
   waiting(): boolean;
   close(): void;
 }
+/** Its processes, once it has some: a session is handed out before its CLI runs. */
+export type Owned = { readonly tree?: OwnedTree };
 export interface MemoryParts {
   /** Off where the app does not measure its processes: the limits of how many may run are the only ones there. */
   readonly measured: boolean;
   readonly snapshot?: () => Promise<Snapshot>;
 }
-// contract-request: `Sessions.workWaits`, which the install gate asks before an unattended install.
+// contract-request: `Sessions.workWaits`, which the install gate asks before an unattended install, and `Sessions.owns`, for
+// who opens a session of its own (the helpers).
 export interface WithWorkWaits {
   workWaits?(): boolean;
+  owns?: WorkerMemory['owns'];
 }
 
 interface Waiting {
@@ -51,7 +55,11 @@ export const unattended = (c: Pick<Read, 'messages' | 'startedBy'>, reply: strin
 
 export const workerMemory = (s: Pick<Services, 'clock' | 'native' | 'news'>, { measured, snapshot }: MemoryParts): WorkerMemory => {
   const registry = new Registry((members) => systemReading(s.native)(members));
-  const read = snapshot ?? (() => registry.snapshot());
+  const sessions = new Set<Owned>();
+  const read = snapshot ?? (async () => {
+    for (const { tree } of sessions) registry.register(tree);
+    return registry.snapshot();
+  });
   const installing = installHold(s);
   let queue: Waiting[] = [];
   let reading = false;
@@ -79,7 +87,13 @@ export const workerMemory = (s: Pick<Services, 'clock' | 'native' | 'news'>, { m
   s.news.on('gone', ({ conversation }) => drop((one) => one.conversation === conversation));
 
   return {
-    register: (tree) => registry.register(tree),
+    owns(session) {
+      sessions.add(session);
+      return () => {
+        sessions.delete(session);
+        registry.register(session.tree);
+      };
+    },
     async room(key, conversation, stop) {
       stop.throwIfAborted();
       if (closed) throw over();

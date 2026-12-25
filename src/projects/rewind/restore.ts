@@ -83,6 +83,18 @@ const copyOf = (journal: Journal): Journal => ({
   retained: [...journal.retained],
 });
 
+/** Somebody changed the file after one turn had ended and before the next began, and it did not come back to what the first left.
+ * Points that were closed together say nothing of the time between them: what they left is the same. */
+const changedBetween = (points: readonly Point[], path: string): boolean =>
+  points.some(({ after }, at) => {
+    const next = points[at + 1];
+    const left = after ? known(after, path) : undefined;
+    if (!next || left === undefined) return false;
+    return ![next.before, next.after].some((snapshot) => {
+      const seen = snapshot ? known(snapshot, path) : undefined;
+      return seen !== undefined && sameBytes(left, seen);
+    });
+  });
 /** A redo that ended with files it could not give back, or that the person had changed: it can be asked for again. */
 const unfinished = (journal: Journal): boolean => journal.redo && journal.conversation_done && journal.operations.some((operation) => operation.applied);
 const offered = (journal: Journal, at: number): boolean => (!journal.redo || unfinished(journal)) && journal.files_done && journal.expires > at;
@@ -183,7 +195,7 @@ export class Restorer extends Store {
       let post: Image | null | undefined;
       for (const { after } of later) if (after) post = known(after, path);
       if (post !== undefined && sameBytes(target, post)) continue;
-      changes.set(path, { target, post: post ?? null, unknown: unknown || post === undefined });
+      changes.set(path, { target, post: post ?? null, unknown: unknown || post === undefined || changedBetween(later, path) });
     }
     return WINDOWS ? joinRenamed(changes) : changes;
   }

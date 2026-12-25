@@ -98,7 +98,7 @@ test('the brief an agent began a conversation with never counts as the person’
       ends(desk, id);
     }
   }
-  assert.deepEqual(asked, [false, true, true, true]);
+  assert.deepEqual(asked, [false, false, true, true, true], 'the brief is asked of again after its wait for memory');
 });
 
 test('a goal with no money left goes on only with a plan the person approved', async (t) => {
@@ -117,6 +117,26 @@ test('a paused project starts nothing by itself', async (t) => {
   await settled();
   await desk.s.projects.edit('p', (p) => ({ ...p, paused: true }));
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Go on.', { why: 'wake.keepGoing' })), 'reason.project.paused');
+});
+
+test('the chip changes what the person has waiting too, and refuses an AI Faber does not know', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working('chat');
+  await desk.call('send', { req: asks('Later', { conversationId: id }), access: null });
+  await desk.s.turns.sendByItself(id, 'A report.', { why: 'wake.childDone' });
+  const held = () => desk.s.conversations.get(id)?.queued?.map((q) => [q.text, q.choice]);
+  const nobody = { vendor: 'nobody' as Vendor };
+  const before = held();
+  assert.equal(await keyOf(desk.call('set_choice', { id, choice: nobody })), 'error.noSubscription');
+  assert.equal(await keyOf(desk.call('set_choice', { id: 'gone', choice: nobody })), 'error.noSubscription', 'before it looks for the conversation');
+  assert.deepEqual([desk.s.conversations.get(id)?.choice?.vendor, held()], ['claude', before]);
+  const said = desk.told.length;
+  await desk.call('set_choice', { id, choice: { vendor: 'codex', model: 'gpt-6' } });
+  const chosen = { vendor: 'codex', model: 'gpt-6', effort: 'medium' };
+  assert.deepEqual([desk.s.conversations.get(id)?.choice, held()], [chosen, [['Later', chosen], before?.[1]]], 'what Faber queued reads the choice when it starts');
+  assert.ok(desk.told.slice(said).some((e) => e.type === 'queue'));
+  await desk.call('set_choice', { id, choice: { vendor: 'auto', effort: 'high' } });
+  assert.deepEqual(desk.s.conversations.get(id)?.choice, { vendor: 'auto' });
 });
 
 test('an approved plan goes ahead of the messages that wait, and out after a Stop', async (t) => {

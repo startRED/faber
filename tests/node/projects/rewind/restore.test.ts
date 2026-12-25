@@ -175,6 +175,42 @@ test('a file the person changed since stays, and goes back only when chosen, sav
   assert.equal(s.read('file'), 'edit after restore');
 });
 
+test('a file the person changed between two turns stays too, also when the last turn did not touch it', async () => {
+  const s = await Desk.start();
+  s.git.names = ['page', 'code', 'both', 'back'];
+  for (const name of s.git.names) s.write(name, 'before');
+  await s.capture('m1', 1);
+  for (const name of ['code', 'both', 'back']) s.write(name, 'one');
+  await s.seal(2);
+  s.write('page', 'my own page');
+  s.write('both', 'my own edit');
+  s.write('back', 'a try');
+  await s.capture('m2', 3);
+  s.write('code', 'two');
+  s.write('both', 'my own edit, and the turn\'s');
+  s.write('back', 'one');
+  await s.seal(4);
+  const preview = await s.history.previewRestore(s.request('m1', 'files'));
+  assert.deepEqual(preview.files.map(({ path, conflict }) => [path, conflict]), [['back', false], ['both', true], ['code', false], ['page', true]]);
+  const result = await s.restore('m1', 'files', 5);
+  assert.deepEqual([result.restored, result.kept, s.read('page')], [['back', 'code'], ['both', 'page'], 'my own page']);
+  await s.history.acknowledge(result.id);
+  assert.deepEqual((await s.restore('m1', 'files', 6, ['page'])).restored, ['page'], 'chosen, it goes back');
+});
+
+test('two turns closed together are no change by the person', async () => {
+  const s = await Desk.start();
+  s.git.names = ['file'];
+  s.write('file', 'before');
+  await s.capture('m1', 1);
+  s.write('file', 'one');
+  await s.capture('m2', 2);
+  s.write('file', 'two');
+  await s.seal(3);
+  assert.equal((await s.history.previewRestore(s.request('m1', 'files'))).conflicts, 0);
+  assert.deepEqual((await s.restore('m1', 'files', 4)).restored, ['file']);
+});
+
 test('undoing a chosen restore brings the person\'s own version back', async () => {
   const s = await changed();
   s.write('file', 'my version');
