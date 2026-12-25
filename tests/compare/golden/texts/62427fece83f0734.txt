@@ -1,0 +1,68 @@
+{
+  "id": "work",
+  "title": "Fix the price",
+  "area": "project",
+  "projectId": "bakery",
+  "createdAt": 1700000100000,
+  "updatedAt": 1700000200000,
+  "pinnedAt": 1700000150000,
+  "messages": [
+    {
+      "id": "w1",
+      "role": "user",
+      "text": "The price of two loaves is wrong.",
+      "at": 1700000100000
+    },
+    {
+      "id": "w2",
+      "role": "assistant",
+      "text": "Fixed the price.",
+      "at": 1700000101000,
+      "vendor": "claude",
+      "model": "claude-haiku-5-5",
+      "status": "done",
+      "took": 1200,
+      "tools": [
+        {
+          "id": "t1",
+          "name": "Bash",
+          "input": {
+            "command": "node --test"
+          },
+          "ok": false,
+          "exitCode": 1,
+          "output": "not ok 1 - two loaves"
+        },
+        {
+          "id": "t2",
+          "name": "Edit",
+          "input": {
+            "file_path": "src/price.js",
+            "old_string": "* 3",
+            "new_string": "* 4"
+          },
+          "ok": true
+        },
+        {
+          "id": "t3",
+          "name": "Read",
+          "input": {
+            "file_path": "README.md"
+          },
+          "ok": true,
+          "output": "# Bakery"
+        }
+      ],
+      "files": [
+        {
+          "path": "src/price.js",
+          "size": 41
+        }
+      ],
+      "wrapUp": {
+        "recap": "The price is right.",
+        "done": true
+      }
+    }
+  ]
+}

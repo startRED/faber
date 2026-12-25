@@ -34,7 +34,6 @@ export interface WaitsPlus extends Waits {
   /** Leaders the last close cut off, with the members that owe them nothing: they go on after a while. */
   resumeLeaders(teams: ReadonlyMap<string, readonly string[]>): void;
   readonly closed: ClosedReplies;
-  resumeQueued(conversation: string): Promise<boolean | null>;
 }
 // contract-request: `startScan` on the store's conversations, which it already has.
 type Scanner = { startScan?(): Promise<{ readonly keepGoing: readonly string[]; readonly waitingOn: readonly string[] }> };

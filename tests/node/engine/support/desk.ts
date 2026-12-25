@@ -256,6 +256,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     async working(area: Area = 'chat', more: Partial<Conversation> = {}): Promise<{ id: string; turn: TurnRef }> {
       const { id } = s.conversations.create({ area, ...(area === 'project' ? { projectId: 'p' } : {}), choice: { vendor }, ...more });
       await s.turns.sendByItself(id, 'Do the work.', { why: 'wake.asked' });
+      // Auto picks the model after the message is saved.
+      await settled();
       return { id, turn: s.turns.current(id) as TurnRef };
     },
     /** What the session of this conversation says now. */

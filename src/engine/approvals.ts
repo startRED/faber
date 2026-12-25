@@ -11,6 +11,7 @@ import { answering } from './answer.ts';
 import { levels as levelsOf } from './approvals/access.ts';
 import { cards as cardsOf, type OwnCard, stale } from './approvals/cards.ts';
 import { planCards } from './approvals/plan_card.ts';
+import { installHold } from './install_gate.ts';
 import { parking } from './parked.ts';
 import { childProposals } from './project_guard.ts';
 import { settingsChange } from './settings_change.ts';
@@ -28,11 +29,11 @@ export interface ApprovalsPlus extends Approvals {
 }
 
 export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { readonly port: ApprovalsPlus } => {
-  let held = false;
+  const held = installHold(s);
   const levels = levelsOf(s);
   const cards = cardsOf(s);
   const answers = answering(s, levels, cards);
-  const plans = planCards(s, levels, cards, answers, () => held);
+  const plans = planCards(s, levels, cards, answers, held);
   const parked = parking(s);
 
   const own = (turn: TurnRef, card: OwnCard): boolean => {
@@ -74,7 +75,7 @@ export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { rea
     });
   };
 
-  const settings = settingsChange(s, levels, cards, own, () => held);
+  const settings = settingsChange(s, levels, cards, own, held);
   const port: ApprovalsPlus = {
     mode: levels.mode,
     granted: (id, tool) => levels.stands(id, tool) && levels.mode(id) !== 'plan' && tool !== 'permissions' && !tool.endsWith(FORM_TOOL),
@@ -91,7 +92,6 @@ export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { rea
 
   s.news.on('gone', ({ conversation }) => answers.gone(conversation));
   s.news.on('settings', ({ before, after }) => levels.settingsChanged(before, after));
-  s.news.on('held', ({ on }) => void (held = on));
   s.news.on('turnStarted', ({ conversation: id, reply, vendor }) => {
     cards.clearOlder(id, reply);
     plans.clearOlder(id, reply);

@@ -1,0 +1,37 @@
+{
+"steps":[
+{"command":"save_piece_value","ok":null},
+{"command":"save_piece_value","ok":null},
+{"command":"save_piece_value","error":"error.messageGone"},
+{"command":"save_piece_value","error":"error.messageGone"},
+{"command":"save_piece_value","error":"error.messageGone"},
+{"command":"open","ok":{"area":"project","createdAt":1700000100000,"id":"pieces","messages":[{"at":1700000000000,"id":"p1","role":"user","text":"Bread?"},{"at":1700000001000,"id":"p2","role":"assistant","status":"done","text":"```faber-piece\n{\"type\":\"checklist\",\"title\":\"Before the oven\",\"items\":[\"Weigh the flour\",\"Wait an hour\"]}\n```\n\nThen:\n\n```faber-piece\n{\"type\":\"tabs\",\"title\":\"Breads\",\"items\":[{\"label\":\"Rye\",\"text\":\"Dark.\"},{\"label\":\"Wheat\",\"text\":\"Light.\"}]}\n```\n","vendor":"claude"}],"pieceValues":[{"block":0,"messageId":"p2","source":"faf3c94478d71476b50dcf09236c4d54503c48cd5ba0952bec159b7c6fcc8bd8","value":[true,false]},{"block":1,"messageId":"p2","source":"bb630e5580d5cf4077a37d41e0d8ea4e19626eb94e0f6edc0a91d15e043727d5","value":1}],"pinnedAt":1700000150000,"projectId":"bakery","sessions":{},"title":"Pieces","updatedAt":1700000200000}},
+{"command":"visual_pieces","ok":[{"block":0,"data":{"items":["Weigh the flour","Wait an hour"],"title":"Before the oven","type":"checklist"},"end":108,"messageId":"p2","start":0,"value":[true,false]},{"block":1,"data":{"items":[{"label":"Rye","text":"Dark."},{"label":"Wheat","text":"Light."}],"title":"Breads","type":"tabs"},"end":243,"messageId":"p2","start":117,"value":1}]},
+{"command":"save_piece_value","ok":null},
+{"command":"visual_pieces","ok":[{"block":0,"data":{"items":["Weigh the flour","Wait an hour"],"title":"Before the oven","type":"checklist"},"end":108,"messageId":"p2","start":0,"value":[true,true]},{"block":1,"data":{"items":[{"label":"Rye","text":"Dark."},{"label":"Wheat","text":"Light."}],"title":"Breads","type":"tabs"},"end":243,"messageId":"p2","start":117,"value":1}]}
+],
+"says":{
+"everywhere":[{"kind":"list"}]
+},
+"calls":[
+
+],
+"files":{
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"data/conversation-list.json":"{\"build\":\"0.1.0-72054272-1798156004953161700\",\"rows\":[{\"file\":\"pieces.json\",\"index\":{\"agent\":{\"copy_path\":null,\"latest_reply\":{\"count\":2,\"id\":\"p2\",\"position\":1},\"state\":\"concluded\"},\"message_count\":2,\"row\":{\"area\":\"project\",\"id\":\"pieces\",\"pinnedAt\":1700000150000,\"projectId\":\"bakery\",\"replyState\":\"ended\",\"results\":{\"cost\":{\"byVendor\":{\"claude\":{\"outputTokens\":0,\"turns\":1,\"usd\":0,\"workMs\":\"<workMs>\"}},\"inputTokens\":0,\"outputTokens\":0,\"spanMs\":\"<spanMs>\",\"turns\":1,\"unpriced\":1,\"usd\":0,\"workMs\":\"<workMs>\"},\"delivered\":{\"answers\":1,\"artifacts\":0,\"checksFailed\":0,\"checksPassed\":0,\"checksRun\":0,\"commits\":0,\"concluded\":false,\"edits\":0,\"files\":0,\"prs\":0},\"dry\":{\"byItself\":0,\"since\":null,\"turns\":0,\"usd\":0,\"workMs\":\"<workMs>\"},\"lastDelivery\":1700000001000},\"state\":\"concluded\",\"title\":\"Pieces\",\"updatedAt\":1700000200000}},\"len\":\"<len>\",\"modified\":\"<time>\",\"temporary\":false}]}",
+"data/conversations/pieces.json":"{\"id\":\"pieces\",\"title\":\"Pieces\",\"area\":\"project\",\"projectId\":\"bakery\",\"sessions\":{},\"createdAt\":1700000100000,\"updatedAt\":1700000200000,\"pinnedAt\":1700000150000,\"messages\":[{\"id\":\"p1\",\"role\":\"user\",\"text\":\"Bread?\",\"at\":1700000000000},{\"id\":\"p2\",\"role\":\"assistant\",\"text\":\"```faber-piece\\n{\\\"type\\\":\\\"checklist\\\",\\\"title\\\":\\\"Before the oven\\\",\\\"items\\\":[\\\"Weigh the flour\\\",\\\"Wait an hour\\\"]}\\n```\\n\\nThen:\\n\\n```faber-piece\\n{\\\"type\\\":\\\"tabs\\\",\\\"title\\\":\\\"Breads\\\",\\\"items\\\":[{\\\"label\\\":\\\"Rye\\\",\\\"text\\\":\\\"Dark.\\\"},{\\\"label\\\":\\\"Wheat\\\",\\\"text\\\":\\\"Light.\\\"}]}\\n```\\n\",\"at\":1700000001000,\"vendor\":\"claude\",\"status\":\"done\"}],\"pieceValues\":[{\"messageId\":\"p2\",\"block\":1,\"source\":\"bb630e5580d5cf4077a37d41e0d8ea4e19626eb94e0f6edc0a91d15e043727d5\",\"value\":1},{\"messageId\":\"p2\",\"block\":0,\"source\":\"faf3c94478d71476b50dcf09236c4d54503c48cd5ba0952bec159b7c6fcc8bd8\",\"value\":[true,true]}]}",
+"data/projects.json":"[\n  {\n    \"id\": \"bakery\",\n    \"name\": \"Bakery\",\n    \"path\": \"<world>\\\\site\",\n    \"separateCopies\": false\n  }\n]\n",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n",
+"site/.env":"SECRET=1\n",
+"site/.gitignore":"node_modules/\n.env\n",
+"site/index.html":"<!doctype html>\n<title>Bakery</title>\n<h1>Bread every day</h1>\n",
+"site/package.json":"{\n  \"name\": \"bakery\",\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+"site/README.md":"# Bakery\n\nA page for a bakery.\n",
+"site/src/price.js":"export const price = (loaves) => loaves * 4;\n",
+"site/test/price.test.js":"import assert from 'node:assert/strict';\nimport test from 'node:test';\nimport { price } from '../src/price.js';\ntest('two loaves', () => assert.equal(price(2), 8));\n"
+},
+"repos":{
+"site":{"branches":["refs/heads/main first"],"commits":["first | Ana | HEAD -> main"],"worktrees":["branch refs/heads/main","worktree <world>/site"],"status":[""]}
+}
+}

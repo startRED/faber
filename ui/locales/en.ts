@@ -264,6 +264,7 @@ export const en = {
   "error.channel.agentTurns": "Too many AI turns are running or were started recently.",
   "error.channel.agentDepth": "This AI cannot start another turn.",
   "error.host.noWindow": "This action needs the Faber window.",
+  "error.native.missing": "A part of Faber is missing or could not be loaded. Install Faber again.",
   "cli.help.help": "Show help",
   "cli.help.status": "Show status",
   "cli.help.list": "List conversations",

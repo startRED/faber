@@ -5,7 +5,6 @@
 // still owns; what is about the turn goes on to `turns.heard`.
 import { isDeepStrictEqual } from 'node:util';
 import { contextMessages, resumable } from '../core/model.ts';
-import { resolved } from '../core/router.ts';
 import { settle as settleCost } from '../core/usage.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
@@ -14,10 +13,12 @@ import type { LiveSession, ModuleFactory, Sessions, StartMode } from '../contrac
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Pick, Vendor } from '../shared/model.ts';
-import { notPorted } from './not_ported.ts';
+import { notPorted, unlessMissing } from './not_ported.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
+import { researchPhase } from './research.ts';
 import { serverPart } from './sent.ts';
 import { asker } from './sessions/ask.ts';
+import { available } from './turns/pick.ts';
 
 /** How many idle processes stay warm, and how long one waits for the next message. */
 const MAX_WARM = 3;
@@ -32,6 +33,8 @@ interface Held extends LiveSession {
   /** The CLI it was started with: an updated one replaces it at the next turn. */
   readonly cli: string;
   readonly group: string;
+  readonly research: ReturnType<typeof researchPhase>;
+  readonly userHooks: boolean;
   readonly resumed: boolean;
   /** The CLI named its session, and no turn ran on it yet: only one that shows output can be gone back to. */
   unsaved?: string;
@@ -75,7 +78,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   };
   /** Nothing of the conversation needs its process now. Closing it earlier would cut a background command. */
   const atRest = (id: string, held: Held): boolean =>
-    !s.turns.busy(id) && !held.writing && !s.checks.running(id) && s.helpers.running(id).length === 0 && s.waits.waitingCommand(id) === null;
+    !s.turns.busy(id) && !held.writing && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
   /** An idle process closes after a while, and at once when it was only waiting to be replaced. */
   const rest = (conversation: string): void => {
     const held = open.get(conversation);
@@ -175,9 +178,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   };
   const hear = (conversation: string, sid: number, event: EngineEvent): void => {
     if (event.type === 'writers') {
-      s.changes.writers(conversation, sid, event.active, event.unknown);
+      unlessMissing(() => s.changes.writers(conversation, sid, event.active, event.unknown), undefined);
       const live = open.get(conversation);
       if (live?.sid !== sid) return;
+      s.turns.heard(conversation, sid, event);
       const writing = event.unknown || event.active.length > 0;
       if (writing === live.writing) return;
       live.writing = writing;
@@ -190,7 +194,8 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const held = open.get(conversation);
     if (held?.sid !== sid) return;
     saveSession(conversation, held, event);
-    if (own(conversation, held, event)) return;
+    // The turn hears those too, as a sign of life. What is said of the account is no word from this answer.
+    if (own(conversation, held, event) && (event.type === 'quota' || event.type === 'signals')) return;
     // A session that cannot serve another turn is gone before the turn hears why, so what the turn starts next is a new one.
     if (event.type === 'error' && event.fatal) retire(conversation, true);
     s.turns.heard(conversation, sid, event.type === 'done' ? ownCost(conversation, held, event) : event);
@@ -221,21 +226,23 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
    * The level a start runs at, once nothing forbids it. It is asked again after every wait of the start: the person may
    * have chosen a stricter one meanwhile, and no session may open at the old one.
    */
-  const allowed = (conversation: string, vendor: Vendor): { readonly permissions: Permissions; readonly toPublish: boolean } => {
+  const allowed = (conversation: string, vendor: Vendor): { readonly permissions: Permissions; readonly toPublish: boolean; readonly userHooks: boolean } => {
     const record = s.conversations.get(conversation);
     if (closing || !record) throw new Fail('error.conversationGone');
     const { projectId } = record;
     if (projectId !== undefined && s.projects.paused(projectId)) throw new Fail('reason.project.paused');
-    if (s.changes.blocked(conversation)) throw new Fail('error.rewind.busy');
+    if (unlessMissing(() => s.changes.blocked(conversation), false)) throw new Fail('error.rewind.busy');
     const toPublish = projectId !== undefined && s.projects.asksToPublish(projectId);
     const permissions = s.approvals.mode(conversation);
     // Its default mode does not promise a request for every command.
     if (vendor === 'gemini' && toPublish) throw new Fail('error.antigravity.publishApproval');
     if (vendor === 'gemini' && permissions !== 'ask' && permissions !== 'dontAsk') throw new Fail('error.antigravity.permissions');
-    return { permissions, toPublish };
+    // With full access the person's hooks always run, as in the CLI itself; the switch matters only while asking.
+    return { permissions, toPublish, userHooks: (s.store.settings.now().userHooks ?? false) && guarded(permissions) && !toPublish };
   };
-  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, toPublish }: ReturnType<typeof allowed>, folder: string, tuning: Tuning, group: string, resume: string | null): Promise<SessionOpen['launch']> => {
+  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, toPublish, userHooks }: ReturnType<typeof allowed>, folder: string, tuning: Tuning, group: string, resume: string | null): Promise<SessionOpen['launch']> => {
     const { area } = record;
+    const research = researchPhase(record.messages, permissions);
     const project = area === 'project';
     const full = permissions === 'dontAsk';
     const local = pick.vendor === 'local';
@@ -246,7 +253,6 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       tools.release();
       throw new Fail('error.skills.uncovered');
     }
-    const settings = s.store.settings.now();
     return {
       area,
       cwd: folder,
@@ -258,11 +264,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       effort: pick.effort,
       ...(resume === null ? {} : { resume }),
       temporary: record.temporary ?? false,
-      // With full access the person's hooks always run, as in the CLI itself; the switch matters only while asking.
-      userHooks: (settings.userHooks ?? false) && guarded(permissions) && !toPublish,
+      userHooks,
+      // The person approved a plan that Codex made: its saved thread still plans until it is told once.
+      leavePlan: record.codexPlan === true && permissions !== 'plan',
       ...(record.title === '' ? {} : { title: record.title }),
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
+      ...(research === undefined ? {} : { research }),
       browse: !local && project && full,
       conversations: !local && project,
       leads: !local && project && record.startedBy === undefined && record.goalFix === undefined,
@@ -295,11 +303,11 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     return fresh;
   };
   const begin = async (conversation: string, asked: Pick, mode: StartMode): Promise<{ live: LiveSession; fresh: boolean }> => {
-    const pick = resolved(asked, null, []);
+    const pick = available(s, asked);
     const { vendor } = pick;
     const cli = s.launcher.cli(vendor);
     const level = allowed(conversation, vendor);
-    const { permissions } = level;
+    const { permissions, userHooks } = level;
     const moved = (): boolean => !isDeepStrictEqual(allowed(conversation, vendor), level);
     // The folder is checked at every turn: a link in its path may lead elsewhere since the last one.
     const folder = await s.conversations.folder(conversation).catch((e: unknown) => {
@@ -313,7 +321,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (!record) throw new Fail('error.conversationGone');
     const runs = s.drivers[vendor].runs(permissions);
     const group = groupOf(conversation, record);
-    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, runs, folder, group: group.instructions };
+    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group.instructions, research: researchPhase(record.messages, permissions) };
     const held = open.get(conversation);
     if (held && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning)) {
       held.used = s.clock.steady();
@@ -412,7 +420,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       const record = await s.conversations.open(id).catch(() => undefined);
       if (!record) return;
       try {
-        await port.start(id, s.routing.fallback(choice, record.area), 'prepare');
+        await port.start(id, s.routing.fallback(choice, record.area, record.projectId), 'prepare');
       } catch (e) {
         s.log(`a session could not be prepared: ${e instanceof Fail ? e.key : 'unknown'}`);
       }

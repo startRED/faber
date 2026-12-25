@@ -1,5 +1,5 @@
-// The first end-to-end slice, with the engine as the desktop starts it: a process of its own, spoken to in lines, and the
-// comparator's fake CLI behind it.
+// The first end-to-end slice, with the engine as the desktop starts it (`src/host/main.ts`, every module its own): a process
+// spoken to in lines, and the comparator's fake CLIs behind it.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -9,7 +9,7 @@ import { calls, Engine, type Said } from '../../../scripts/compare/engine.mjs';
 import { temporaryFolder } from '../temp.ts';
 
 const ROOT = temporaryFolder('slice');
-process.env.FABER_TS_HOST = resolve(import.meta.dirname, 'support/entry.ts');
+delete process.env.FABER_TS_HOST;
 // A program that just ended may keep its folder for a moment.
 after(() => rm(ROOT, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
 
@@ -33,8 +33,8 @@ const worldOf = (name: string): string => {
   return world;
 };
 /** An engine that ends with its test, also one that failed. */
-const started = async (world: string, stop: (end: () => Promise<unknown>) => void): Promise<Engine> => {
-  const engine = new Engine('ts', world, ['claude']);
+const started = async (world: string, stop: (end: () => Promise<unknown>) => void, clis = ['claude']): Promise<Engine> => {
+  const engine = new Engine('ts', world, clis);
   stop(async () => engine.ended ?? engine.stop());
   await engine.started();
   return engine;
@@ -61,7 +61,7 @@ test('a message is answered as it streams, saved, and there again after a restar
   const world = worldOf('happy');
   slowly(world, 25);
   const engine = await started(world, t.after.bind(t));
-  assert.deepEqual((await engine.call('state')).ok.conversations, []);
+  assert.deepEqual((await engine.call('conversations', {})).ok, []);
   const id = await send(engine, ASKED);
   await engine.idle();
   const title = 'A short title';
@@ -77,7 +77,7 @@ test('a message is answered as it streams, saved, and there again after a restar
   assert.equal(await engine.stop(), 0);
 
   const again = await started(world, t.after.bind(t));
-  assert.deepEqual((await again.call('state')).ok.conversations.map((row: { id: string }) => row.id), [id]);
+  assert.deepEqual((await again.call('conversations', {})).ok.map((row: { id: string }) => row.id), [id]);
   assert.deepEqual((await again.call('open', { id })).ok, before);
   // The next message goes on in the same session of the CLI.
   await send(again, 'And at sunset?', id);
@@ -160,9 +160,9 @@ test('a process started while the person types still hears what was said before'
   const added = (await lastOf(engine, id)).sent.find((part: { kind: string }) => part.kind === 'before');
   assert.ok((await engine.call('sent_text', { id, text: added.text })).ok.includes(ASKED), 'and the reply shows that it did');
 
-  // Research runs at a level of its own, which is not here yet: it must not run at this one.
+  // A research that asks nothing starts nothing.
   const known = (await engine.call('conversations', {})).ok.length;
-  for (const one of [id, undefined]) assert.equal((await engine.call('send', request('/research the sky', one))).error?.key ?? 'sent', 'error.host.notPorted');
+  for (const one of [id, undefined]) assert.equal((await engine.call('send', request('/research ', one))).error, 'error.research.question');
   assert.deepEqual([talks(world).length, (await engine.call('conversations', {})).ok.length], [2, known]);
 });
 
@@ -192,4 +192,51 @@ test('a session the CLI no longer has is said to be lost, and the next message s
   const last = talks(world).at(-1);
   assert.equal(last?.args.includes('--resume'), false);
   assert.ok(JSON.stringify(last?.sent).includes(ASKED), 'the history went along');
+});
+
+test('a second engine on the same data is refused and the first goes on', async (t) => {
+  const world = worldOf('two');
+  const first = await started(world, t.after.bind(t));
+  const second = new Engine('ts', world, ['claude']);
+  await assert.rejects(second.started());
+  assert.equal(second.ended, 1);
+  assert.match(second.stderr, /error\.store\.write/);
+  assert.deepEqual((await first.call('conversations', {})).ok, []);
+  assert.equal(await first.stop(), 0);
+  assert.equal(await (await started(world, t.after.bind(t))).stop(), 0, 'and the folder is free again');
+});
+
+test('Auto reads who may work, picks for each message, and keeps the conversation with the AI it chose', async (t) => {
+  const world = worldOf('auto');
+  // The recorded reply names a model that the recorded list of the account leaves out.
+  const file = join(world, 'fake/codex.jsonl');
+  writeFileSync(file, readFileSync(resolve(import.meta.dirname, '../../fixtures/codex/chat.jsonl'), 'utf8').replaceAll('gpt-6-luna', 'gpt-6.1-sol'));
+  writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ claude: { file: 'claude/chat.jsonl', any: true }, codex: { file, any: true } }));
+  const engine = await started(world, t.after.bind(t), ['claude', 'codex']);
+  // Nothing is spent on an account before it said how it is paid.
+  const paid = (vendor: string) => engine.said.some(({ event }) => event?.type === 'usage' && event.vendors.some((v: { vendor: string; billingUnknown: boolean }) => v.vendor === vendor && !v.billingUnknown));
+  await engine.when(() => paid('claude') && paid('codex'), 'both accounts');
+  const auto = (text: string, conversationId?: string) => engine.call('send', { req: { ...request(text, conversationId).req, choice: { vendor: 'auto' } } });
+  const { ok: id } = await auto(ASKED);
+  await engine.idle();
+  const first = await lastOf(engine, id);
+  assert.deepEqual([first.status, first.acts.filter((act: { kind: string }) => act.kind === 'route').length], ['done', 1]);
+  await auto('And at sunset?', id);
+  await engine.idle();
+  const second = await lastOf(engine, id);
+  assert.deepEqual([second.status, second.vendor, second.error], ['done', first.vendor, undefined], engine.stderr);
+  assert.notEqual(second.reason, 'reason.routing');
+});
+
+test('a chat is answered by the other CLI too, and a project says what is missing', async (t) => {
+  const world = worldOf('codex');
+  writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ codex: { file: 'codex/chat.jsonl', any: true } }));
+  const engine = await started(world, t.after.bind(t), ['codex']);
+  const by = (more: object) => engine.call('send', { req: { ...request(ASKED).req, choice: { vendor: 'codex' }, ...more } });
+  const { ok: id } = await by({});
+  await engine.idle();
+  const reply = await lastOf(engine, id);
+  assert.equal(reply.status, 'done');
+  assert.match(reply.text, /blue/);
+  assert.equal((await by({ area: 'project', projectId: 'p' })).error?.key, 'error.host.notPorted');
 });

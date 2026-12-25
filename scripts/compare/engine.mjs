@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { absent } from './differ.mjs';
 import { eachLine } from './lines.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -82,6 +83,8 @@ export class Engine {
     if ('id' in said) {
       const waiting = this.waiting.get(said.id);
       this.waiting.delete(said.id);
+      // What a case waits for may never come once a command it called is still to be written.
+      this.lacking ||= absent(said);
       waiting?.resolve('error' in said ? { error: said.error } : { ok: said.ok });
       return;
     }
@@ -106,7 +109,7 @@ export class Engine {
   }
 
   /** Waits until `done()` holds, looked at with every line heard. */
-  when(done, what, timeout = 60_000) {
+  when(done, what, timeout = this.lacking ? 6_000 : 60_000) {
     return new Promise((resolve, reject) => {
       const look = () => {
         const found = done();

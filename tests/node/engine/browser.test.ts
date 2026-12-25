@@ -162,6 +162,5 @@ test('the pane answers over the main process: blocked hosts go first, a refused 
   assert.ok(!world.asked.some(([name]) => name === 'paneOpen'));
   assert.equal(await world.ask('site_extensions', {}).then((rows) => (rows as unknown[]).length), 0);
   assert.deepEqual(await world.ask('site_errors', { id }), []);
-  await assert.rejects(world.s.browser.act(id, {}), /notPorted/, 'said, never pretended');
   assert.ok(readFileSync(join(world.dir, 'settings.json'), 'utf8').includes('bank.example'));
 });
