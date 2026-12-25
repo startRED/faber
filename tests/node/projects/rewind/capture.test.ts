@@ -380,3 +380,19 @@ test('a loop that git leaves by itself is left out from the next message on', as
   assert.equal((await s.capture('m2', 2)).coverage.skipped, 0);
   assert.deepEqual(s.git.leftOut, ['--exclude=/loop/']);
 });
+
+test('a link into a folder that nobody may read takes no point away at the next start', async () => {
+  const s = await Desk.start();
+  const outside = newFolder('outside');
+  mkdirSync(join(outside, '.ssh'));
+  writeFileSync(join(outside, '.ssh', 'notes'), '');
+  symlinkSync(join(outside, '.ssh'), s.path('shared'), 'junction');
+  s.write('file', 'before');
+  s.git.names = ['file', 'shared/notes'];
+  assert.deepEqual((await s.capture('m1', 1)).coverage, { saved: 1, skipped: 1, unavailable: false, incomplete: true });
+  s.write('file', 'after');
+  await s.seal(2);
+  await s.reopen(3);
+  assert.deepEqual((await s.restore('m1', 'files', 4)).restored, ['file']);
+  assert.equal(s.read('file'), 'before');
+});
