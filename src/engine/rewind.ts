@@ -1,0 +1,349 @@
+// A turn's own baseline, and closing it once nothing writes any more. The history itself lives in a thread (`rewind/thread.ts`);
+// here is who may start, when, and what the conversation shows of it.
+import type { Changes, Services } from '../contract/ports.ts';
+import type { TurnRef } from '../contract/state.ts';
+import { gitNames } from '../projects/rewind/names.ts';
+import { newId } from '../lib/ids.ts';
+import { Fail } from '../shared/failure.ts';
+import type { RewindPoint } from '../shared/model.ts';
+import { gitOf } from './commit.ts';
+import type { ScanAsked } from './rewind/calls.ts';
+import { bindingsOf, type HistoryThread, type OpenHistory, openHistory } from './rewind/history.ts';
+import { historyThere, overlap, pendingRecovery } from './rewind/places.ts';
+import { type Writers, writersOf } from './rewind/writers.ts';
+
+/** The thread goes after this long with nothing to do and no point to close: an idle Faber holds none. */
+const IDLE = 5 * 60_000;
+/** How long a closing Faber waits for a restore under way. What a cut leaves is finished at the next start. */
+const CLOSING = 5_000;
+
+const wordsOf = (error: unknown): string => (error instanceof Fail ? error.key : error instanceof Error ? (error.stack ?? error.message) : 'unknown');
+
+/** What the commands that restore need of the points and their history. */
+export interface Rewinding {
+  readonly writers: Writers;
+  /** Folders a restore has to itself. */
+  readonly admission: Set<string>;
+  /** A restore was left half done: nothing may start before it is finished. */
+  recovering: boolean;
+  history(): Promise<HistoryThread | null>;
+  /** The same, trying again after a failure. Throws `error.rewind.recovery`. */
+  reopened(): Promise<HistoryThread>;
+  /** Tries the points again that a restore kept from being closed. */
+  resume(): void;
+}
+export interface RewindPort extends Changes {
+  // contract-request: a session's `cursor` event reaches `Changes` too, with the thread it belongs to; until then no restore
+  // cuts the AI's own session.
+  cursor(turn: TurnRef, cursor: RewindPoint['cursor'], thread: string | undefined): void;
+  // contract-request: the copies ask this before they remove a folder (`CopyNeeds.inUse`).
+  sealingIn(folder: string): boolean;
+  // contract-request: `conversations.remove` asks this in the place of `blocked`. Throws `error.rewind.busy` during a restore, and
+  // `error.rewind.deleteRecovery` for a conversation whose restore is not finished.
+  mayRemove(conversation: string): Promise<void>;
+}
+
+export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
+  /** Baselines being taken, by conversation. */
+  const capturing = new Map<string, Promise<void>>();
+  /** The last reply of each conversation that asked for a baseline: a turn that starts again keeps its first one. */
+  const asked = new Map<string, string>();
+  const admission = new Set<string>();
+  const sealing = new Set<string>();
+  /** Folders with a point to close, or a failed one to tidy up after. */
+  const unsealed = new Set<string>();
+  const deferred = new Set<string>();
+  const cursors = new Map<string, ScanAsked['cursors'][number]>();
+  const writers = writersOf(s, capturing);
+  /** A baseline or a closing has the history: the next one never waits behind it. */
+  let busy = false;
+  let closing = false;
+  let thread: Promise<HistoryThread | null> | undefined;
+  let leaving: Promise<void> = Promise.resolve();
+  let letGo: (() => void) | undefined;
+  const state = { recovering: pendingRecovery(s.dataDir) };
+
+  // ---- The thread ----
+
+  const lost = (): void => {
+    thread = undefined;
+    s.log('the history of changes stopped');
+    state.recovering ||= pendingRecovery(s.dataDir);
+  };
+  const start = async (): Promise<HistoryThread> => {
+    await leaving;
+    const names = gitNames({ executeWindow: (...args: Parameters<Services['git']['executeWindow']>) => {
+      const git = gitOf(s);
+      if (!git) throw new Fail('error.rewind.git');
+      return git.executeWindow(...args);
+    } } as Services['git']);
+    return open({ data: s.dataDir, at: s.clock.now(), names, lost });
+  };
+  /** Null: it cannot be read. It is not tried again by itself. */
+  const history = (): Promise<HistoryThread | null> => {
+    letGo?.();
+    letGo = undefined;
+    thread ??= start().catch((error: unknown) => {
+      s.log(`the history of changes did not open: ${wordsOf(error)}`);
+      state.recovering ||= pendingRecovery(s.dataDir);
+      return null;
+    });
+    return thread;
+  };
+  const reopened = async (): Promise<HistoryThread> => {
+    const now = await history();
+    if (now) return now;
+    thread = undefined;
+    const again = await history();
+    if (!again) throw new Fail('error.rewind.recovery');
+    return again;
+  };
+  const rest = (): void => {
+    letGo?.();
+    letGo = undefined;
+    if (closing || !thread || unsealed.size > 0 || state.recovering) return;
+    letGo = s.clock.after(IDLE, () => {
+      if (busy || admission.size > 0 || unsealed.size > 0) return rest();
+      const going = thread;
+      thread = undefined;
+      leaving = Promise.resolve(going).then((now) => now?.close()).catch(() => {});
+    });
+  };
+
+  // ---- What the conversation shows ----
+
+  const show = (conversation: string, message: string): void => s.turns.show(conversation, message, true);
+  /** The point goes on the message that asked for the turn. */
+  const mark = ({ conversation, reply }: TurnRef, point: RewindPoint | null): void => {
+    const messages = s.conversations.get(conversation)?.messages ?? [];
+    const question = messages.slice(0, Math.max(0, messages.findLastIndex((m) => m.id === reply))).findLast((m) => m.role === 'user');
+    if (!question) return;
+    const info: RewindPoint = point ?? {
+      id: newId(), messageId: question.id, turnId: reply, at: question.at, coverage: { saved: 0, skipped: 0, unavailable: true, incomplete: true }, sealed: false, cursor: { entry: null, turn: null },
+    };
+    if (s.conversations.message(conversation, question.id, (m) => void (m.rewind = info))) show(conversation, question.id);
+  };
+  const publish = async (points: readonly (readonly [string, RewindPoint])[]): Promise<void> => {
+    for (const [conversation, { ...info }] of points) {
+      if (!info.sealed) info.coverage = { ...info.coverage, unavailable: true, incomplete: true };
+      const loaded = s.conversations.get(conversation) !== undefined;
+      const c = await s.conversations.open(conversation).catch(() => null);
+      const message = c?.messages.find((m) => m.rewind?.id === info.id);
+      if (!message) continue;
+      const release = s.conversations.hold(conversation);
+      try {
+        s.conversations.message(conversation, message.id, (m) => void (m.rewind = info));
+        show(conversation, message.id);
+        if (!loaded) await s.conversations.saved(conversation);
+      } catch (error) {
+        s.log(`a rewind point was not saved: ${wordsOf(error)}`);
+      } finally {
+        release();
+      }
+    }
+  };
+
+  // ---- Before the turn ----
+
+  /** Only this turn waits for its own baseline. A failed one never keeps the turn from running: it says that nothing can be undone. */
+  const take = async (turn: TurnRef): Promise<void> => {
+    const { conversation: id, reply } = turn;
+    const c = s.conversations.get(id);
+    const at = c?.messages.findLastIndex((m) => m.id === reply) ?? -1;
+    const message = c?.messages.slice(0, Math.max(0, at)).findLast((m) => m.role === 'user');
+    let mine = false;
+    let point: RewindPoint | null = null;
+    try {
+      const root = await writers.locate(id);
+      // Asked for first: opening it may take a while, and everything after must be one step.
+      const now = message && !busy && gitOf(s) ? await history() : null;
+      const others = await writers.located(() => {
+        if (busy || !now) return null;
+        return (busy = mine = true) && writers.running(root, id);
+      });
+      const saved = s.conversations.get(id);
+      if (now && others && message && saved) {
+        unsealed.add(root);
+        point = await now.call('capture', { root, conversation: id, rest: bindingsOf(saved), message: message.id, turn: reply, at: s.clock.now(), unknownAuthor: others.length > 0 });
+      }
+    } catch (error) {
+      s.log(`the files before a turn were not saved: ${wordsOf(error)}`);
+    }
+    mark(turn, point);
+    capturing.delete(id);
+    writers.observe(id);
+    if (mine) release();
+  };
+  const capture = async (turn: TurnRef): Promise<void> => {
+    const { conversation: id, reply } = turn;
+    const c = s.conversations.get(id);
+    if (!c || c.temporary || c.messages.some((m) => m.rewind?.turnId === reply)) return;
+    if (asked.get(id) === reply) return capturing.get(id);
+    asked.set(id, reply);
+    const work = take(turn);
+    capturing.set(id, work);
+    writers.observe(id);
+    return work;
+  };
+
+  // ---- Once nothing writes ----
+
+  const release = (): void => {
+    busy = false;
+    for (const id of [...writers.deleted.keys()]) settle(id);
+    const again = [...deferred];
+    deferred.clear();
+    for (const id of again) seal(id);
+    rest();
+  };
+  /** The writers of a deleted conversation ended: the others of its folder can go on. */
+  const settle = (id: string): void => {
+    if (!writers.deleted.has(id) || writers.active(id)) return;
+    writers.deleted.delete(id);
+    writers.forget(id);
+    for (const c of [...s.conversations.loaded()]) seal(c.id);
+  };
+  const close = async (id: string): Promise<void> => {
+    const c = s.conversations.get(id);
+    if (closing || unsealed.size === 0 || !c || c.temporary) return;
+    const root = await writers.locate(id).catch(() => null);
+    if (root === null || !unsealed.has(root)) return;
+    const blocked = (): boolean => [...admission].some((folder) => overlap(folder, root)) || writers.running(root).length > 0;
+    const before = await writers.located(() => {
+      if (blocked() || sealing.has(root) || !gitOf(s)) return null;
+      if (busy) {
+        deferred.add(id);
+        return null;
+      }
+      busy = true;
+      sealing.add(root);
+      return writers.revision(root);
+    });
+    if (before === null) return;
+    try {
+      const now = await history();
+      if (!now) return void unsealed.delete(root);
+      const used = [...cursors];
+      const scanned = await now.call('scan', { root, at: s.clock.now(), writers: writers.seen(), cursors: used.map(([, cursor]) => cursor) });
+      if (scanned.failed !== undefined) {
+        s.log(`what the turns left could not be read: ${scanned.failed}`);
+        return await publish(scanned.open);
+      }
+      if (!scanned.ready) return void unsealed.delete(root);
+      // What was read is true only if nothing began since. It is said in the same step in which it is looked at.
+      const publishing = await writers.located(() => (writers.revision(root) !== before || blocked() ? null : now.call('publish', s.clock.now())));
+      if (!publishing) return void deferred.add(id);
+      const { points, failed } = await publishing;
+      if (failed !== undefined) s.log(`what the turns left was not saved: ${failed}`);
+      unsealed.delete(root);
+      for (const [key] of used) cursors.delete(key);
+      for (const [conversation] of points) writers.settled(conversation);
+      await publish(points);
+    } catch (error) {
+      s.log(`a rewind point was not closed: ${wordsOf(error)}`);
+    } finally {
+      sealing.delete(root);
+      release();
+    }
+  };
+  const seal = (id: string): void => {
+    if (writers.deleted.has(id)) return settle(id);
+    if (unsealed.size > 0) void close(id).catch((error: unknown) => s.log(`a rewind point was not closed: ${wordsOf(error)}`));
+  };
+
+  /** A restore has the folder of this conversation. */
+  const admitted = (id: string): boolean => {
+    if (admission.size === 0 || !s.conversations.get(id)) return false;
+    const folder = writers.place(id);
+    // Where it works was not looked at yet: it waits, since a restore never takes long.
+    return folder === undefined || (folder !== null && [...admission].some((other) => overlap(other, folder)));
+  };
+  const port: RewindPort = {
+    capture,
+    seal(id) {
+      writers.observe(id);
+      seal(id);
+    },
+    blocked: (id) => state.recovering || admitted(id),
+    async mayRemove(id) {
+      if (admitted(id)) throw new Fail('error.rewind.busy');
+      const now = historyThere(s.dataDir) ? await history() : null;
+      if (now ? await now.call('pending', id) : state.recovering) throw new Fail('error.rewind.deleteRecovery');
+    },
+    writers(conversation, sid, active, unknown) {
+      writers.reported(conversation, sid, active, unknown);
+      seal(conversation);
+    },
+    writing: writers.writing,
+    // contract-request: `turns` puts this before the text it sends.
+    notice(id) {
+      const summary = s.conversations.get(id)?.rewindSummary;
+      if (summary === undefined) return null;
+      s.conversations.edit(id, 'changes', (c) => delete c.rewindSummary);
+      return summary;
+    },
+    cursor({ conversation, reply }, cursor, own) {
+      const key = `${reply} ${conversation}`;
+      if (!cursors.has(key)) cursors.set(key, { conversation, turn: reply, cursor, thread: own });
+    },
+    sealingIn: (folder) => [...sealing].some((root) => overlap(root, folder)),
+  };
+
+  s.news.on('sessionStarted', ({ conversation, sid }) => writers.started(conversation, sid));
+  s.news.on('sessionEnded', ({ conversation, sid }) => {
+    writers.letGo(conversation, sid);
+    seal(conversation);
+  });
+  s.news.on('writersGone', ({ conversation, sid }) => {
+    writers.ended(conversation, sid);
+    seal(conversation);
+  });
+  s.news.on('turnStarted', ({ conversation, reply }) => {
+    writers.observe(conversation);
+    const notice = s.conversations.get(conversation)?.rewindNotice;
+    if (notice === undefined) return;
+    s.conversations.edit(conversation, 'changes', (c) => delete c.rewindNotice);
+    s.conversations.message(conversation, reply, (m) => void (m.note = notice));
+  });
+  s.news.on('work', ({ conversation }) => {
+    writers.observe(conversation);
+    if (!writers.active(conversation)) seal(conversation);
+  });
+  s.news.on('gone', ({ conversation, removed }) => {
+    asked.delete(conversation);
+    if (!removed) return writers.forget(conversation);
+    writers.remove(conversation);
+    queueMicrotask(() => settle(conversation));
+  });
+
+  return {
+    port,
+    rewinding: {
+      writers, admission, history, reopened,
+      get recovering() {
+        return state.recovering;
+      },
+      set recovering(on: boolean) {
+        state.recovering = on;
+      },
+      resume(): void {
+        for (const c of [...s.conversations.loaded()]) seal(c.id);
+        rest();
+      },
+    } satisfies Rewinding,
+    /** `recover`: finishes what a cut left. It runs before any turn, queue or watch goes on. */
+    async start(recover: () => Promise<void>): Promise<void> {
+      if (state.recovering) return recover().catch((error: unknown) => s.log(`a restore that was cut is not finished: ${wordsOf(error)}`));
+      // What is too old goes at every start, and nobody waits for it.
+      if (historyThere(s.dataDir)) void history().then(rest);
+    },
+    async stop(): Promise<void> {
+      closing = true;
+      letGo?.();
+      const late = Promise.withResolvers<void>();
+      const cancel = s.clock.after(CLOSING, late.resolve);
+      await Promise.race([Promise.allSettled([leaving, thread?.then((now) => now?.close())]), late.promise]);
+      cancel();
+    },
+  };
+};
