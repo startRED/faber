@@ -76,6 +76,11 @@ check('recents: a damaged conversation stays in the sidebar with show and confir
     await settle();
     equal(row(), null);
     deepEqual(calls, ['show broken', 'remove broken', 'remove broken']);
+    setRows([{ id: 'slow', title: 'slow', area: 'chat', updatedAt: Date.now(), reason: 'reason.conversation_unreadable' }]);
+    await settle();
+    const slow = root.querySelector<HTMLElement>('[data-conversation-id="slow"]');
+    ok(slow?.textContent?.includes(t('reason.conversation_unreadable')));
+    equal(slow?.querySelector('button'), null);
   } finally {
     dispose(); root.remove(); Object.assign(api, original); useLanguage(language);
   }

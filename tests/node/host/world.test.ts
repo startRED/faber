@@ -4,7 +4,7 @@ import promises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { systemClock } from '../../../src/lib/clock.ts';
+import { systemClock, testClock } from '../../../src/lib/clock.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 
@@ -87,6 +87,47 @@ test('a CLI found after startup appears without a refresh', async (t) => {
   slow.resolve();
   await new Promise((done) => setImmediate(done));
   assert.deepEqual([app.cli('codex')?.command, changes], [file, [['codex']]]);
+});
+
+test('a timed-out refresh keeps a CLI found while it was looking', async (t) => {
+  const { launcher } = await import('../../../src/host/world.ts');
+  const root = temporaryFolder('overlapping-cli');
+  const file = join(root, named('codex'));
+  writeFileSync(file, '');
+  const info = await promises.stat(file);
+  const env = process.env;
+  const clock = testClock();
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  t.after(() => {
+    process.env = env;
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  process.env = { PATH: root, FABER_CLI_CLAUDE: '', FABER_CLI_GEMINI: '' };
+  let calls = 0;
+  t.mock.method(promises, 'stat', async (path: string) => {
+    if (path !== file) throw new Error('missing');
+    await (++calls === 1 ? first : second).promise;
+    return info;
+  });
+  syncBuiltinESMExports();
+  t.mock.method(systemClock, 'after', clock.after);
+  const changes: (readonly Vendor[])[] = [];
+  const starting = launcher({ standIns: true, changed: (vendors) => void changes.push(vendors) });
+  await new Promise((done) => setImmediate(done));
+  clock.tick(8_000);
+  const app = await starting;
+  const checking = app.refresh();
+  await new Promise((done) => setImmediate(done));
+  assert.equal(calls, 2);
+  first.resolve();
+  await new Promise((done) => setImmediate(done));
+  clock.tick(8_000);
+  await checking;
+  assert.deepEqual([app.cli('codex')?.command, changes], [file, [['codex']]]);
+  second.resolve();
+  await new Promise((done) => setImmediate(done));
 });
 
 test('the CLI of every AI, and the commands Faber runs for Codex, build on the budget the whole PC shares', { skip: !windows }, async () => {

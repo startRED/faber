@@ -6,7 +6,7 @@ import { failedPatch, listPage, patch, recoverySnapshot } from '../../projects/c
 import { sandboxFolder } from '../../projects/project/copy.ts';
 import type { WorkCopy } from '../../shared/model.ts';
 import type { ChangeList, ChangePatch, RecoverySnapshot } from '../../shared/projects.ts';
-import { checkedFolder } from '../../store/permissions.ts';
+import { checked } from '../library/folder.ts';
 import { copyOf, gitOf } from '../commit.ts';
 import { oneAtATime } from './reads.ts';
 
@@ -53,7 +53,7 @@ export function workspaceInspector(s: Services): InspectWorkspace {
   const look = async (id: string, copy: WorkCopy, cwd: string): Promise<RecoverySnapshot | null> => {
     const [data, git] = [s.copies.storage(id), gitOf(s)];
     const folder = data === null ? null : await sandboxFolder(data, id, copy, cwd);
-    return folder !== null && git && (await checkedFolder(folder)) !== null ? recoverySnapshot(git, copy) : null;
+    return folder !== null && git && (await checked(s, folder)) !== undefined ? recoverySnapshot(git, copy) : null;
   };
   return async (turn) => {
     const id = turn.conversation;

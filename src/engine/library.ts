@@ -46,14 +46,6 @@ export const library: LeafFactory<'library'> = (s) => {
   const archive = autoArchive(s);
   const choices = keyedMutex();
 
-  const savePieceValue = async (id: string, messageId: string, block: number, value: unknown): Promise<void> => {
-    const record = await s.conversations.open(id);
-    const draft = { ...record } as unknown as Conversation;
-    const why = saveValue(draft, messageId, block, value);
-    if (why) throw new Fail(why);
-    await s.conversations.saved(id, draft.pieceValues);
-  };
-
   return {
     // The words of every conversation are read once, in the background; until then the answers say they are not all there.
     async start() {
@@ -126,11 +118,17 @@ export const library: LeafFactory<'library'> = (s) => {
           expired = true;
           late.reject(new Fail('error.store.write'));
         });
-        const saving = choices.run(id, () => {
+        const saving = choices.run(id, async () => {
+          if (expired) return;
+          const record = await Promise.race([s.conversations.open(id), late.promise]);
           cancel();
-          return expired ? undefined : savePieceValue(id, messageId, block, value);
+          if (expired) return;
+          const draft = { ...record } as unknown as Conversation;
+          const why = saveValue(draft, messageId, block, value);
+          if (why) throw new Fail(why);
+          await s.conversations.saved(id, draft.pieceValues);
         });
-        return Promise.race([saving, late.promise]);
+        return Promise.race([saving, late.promise]).finally(cancel);
       },
       commands: ({ id, vendor }) => commandsOf(s, id, vendor),
       mentions: ({ id, projectId, query }) =>

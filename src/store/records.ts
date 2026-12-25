@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { type Disk, missing, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
+import { type Disk, missing, replaceFile, retryBusy, retryHeld, writeFault } from '../lib/files.ts';
 import { type Codec, type Writing, keepingUnknown, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, encodeSorted, fromWire } from '../shared/codec/json.ts';
 import { conversation, message, toolUse as step } from '../shared/codec/model.ts';
@@ -21,7 +21,7 @@ import { recordEarlier } from '../shared/codec/store.ts';
 import type { Conversation, Message, ToolUse } from '../shared/model.ts';
 import type { RecordPart } from '../shared/store.ts';
 import { fault, readFault, utf8 } from './fault.ts';
-import { KEPT, settle, settled } from './messages.ts';
+import { distinctSteps, KEPT, settle, settled } from './messages.ts';
 import { type Rest, paced } from './pace.ts';
 import { type Stamp, folderThere, readPlain } from './plain.ts';
 import { cutList } from './scan.ts';
@@ -403,7 +403,7 @@ const readMessages = async (texts: Iterable<Buffer>, rest: Rest): Promise<Messag
         if (pause) await pause;
       }
     }
-    messages.push(message);
+    messages.push(distinctSteps(message));
     const wait = rest();
     if (wait) await wait;
   }
@@ -413,7 +413,11 @@ const readMessages = async (texts: Iterable<Buffer>, rest: Rest): Promise<Messag
 /** A conversation in one file, however long. */
 const readWhole = async (main: Buffer, rest: Rest): Promise<Conversation> => {
   const cut = main.length > WHOLE ? await cutList(main, 'messages', rest) : undefined;
-  if (!cut) return decode(conversationCodec, utf8(main));
+  if (!cut) {
+    const c = decode(conversationCodec, utf8(main));
+    c.messages.forEach(distinctSteps);
+    return c;
+  }
   const c = decode(conversationCodec, cut.rest);
   c.messages = await readMessages(cut.items, rest);
   return c;
@@ -430,7 +434,7 @@ const readPart = async (bytes: Buffer, count: number, rest: Rest): Promise<Messa
     if (!Array.isArray(found)) throw fault('corrupt');
     messages = [];
     for (const m of found) {
-      messages.push(fromWire(messageCodec, m));
+      messages.push(distinctSteps(fromWire(messageCodec, m)));
       const wait = rest();
       if (wait) await wait;
     }
@@ -467,7 +471,7 @@ export interface Newest {
   hear(conversation: Conversation): void;
 }
 const loadOnce = async (directory: string, id: string, rest: Rest, newest?: Newest): Promise<Loaded> => {
-  const main = await readFile(mainFile(directory, id));
+  const main = await retryHeld(() => readFile(mainFile(directory, id)));
   const apart = await split(main, rest);
   if (!apart) {
     const c = await readWhole(main, rest);
@@ -477,9 +481,10 @@ const loadOnce = async (directory: string, id: string, rest: Rest, newest?: Newe
   }
   const c = fromWire(conversationCodec, apart.fields);
   if (apart.items) c.messages = await readMessages(apart.items, rest);
+  else c.messages.forEach(distinctSteps);
   const folder = partsFolder(directory, id);
   const open = (part: RecordPart | undefined): Promise<Buffer> | undefined => {
-    const reading = part && readFile(join(folder, part.file));
+    const reading = part && retryHeld(() => readFile(join(folder, part.file)));
     // Heard when it is this part's turn.
     reading?.catch(() => {});
     return reading;
@@ -537,6 +542,7 @@ export const loadMain = async (directory: string, id: string, rest: Rest): Promi
     if (!apart) return await readWhole(main, rest);
     const c = fromWire(conversationCodec, apart.fields);
     if (apart.items) c.messages = await readMessages(apart.items, rest);
+    else c.messages.forEach(distinctSteps);
     return { ...c, earlier: apart.parts.reduce((sum, part) => sum + part.count, 0) };
   } catch (e) {
     if (missing(e)) return undefined;

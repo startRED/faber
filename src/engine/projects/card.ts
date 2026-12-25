@@ -9,7 +9,7 @@ import type { KeptDecision } from '../../shared/kept.ts';
 import type { Project } from '../../shared/model.ts';
 import { renderCached } from '../../projects/project_map.ts';
 import { forCard, load } from '../../store/global_memory.ts';
-import { checkedFolder } from '../../store/permissions.ts';
+import { checked } from '../library/folder.ts';
 import { join, samePath } from '../../store/permissions/path.ts';
 import type { protectedRules } from '../../store/project_memory/card.ts';
 import { type Facts, cardWithContext, facts, noFacts } from '../../store/project_rules.ts';
@@ -170,7 +170,7 @@ export function cards(s: Services): Cards {
       if (!project) return { stacks: [] };
       const folder = await s.conversations.folder(conversation);
       const main = await refresh(project);
-      const real = main && (await checkedFolder(project.path));
+      const real = main && (await checked(s, project.path));
       // A separate copy may hold other files: it is read by itself.
       const known = main && real && samePath(real, folder) ? main : await facts(folder).catch(noFacts);
       const [decisions, taste, map, preferences] = await Promise.all([

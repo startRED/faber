@@ -13,7 +13,7 @@ import { validId } from '../lib/ids.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
 import { installHold } from './install_gate.ts';
-import { folderOf } from './library/folder.ts';
+import { checked as checkedFolder, folderOf } from './library/folder.ts';
 import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
 import type { Conversations, ModuleFactory } from '../contract/ports.ts';
@@ -23,7 +23,6 @@ import type { ConversationRow } from '../shared/host.ts';
 import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
 import { editable } from '../store/messages.ts';
 import type { Newest } from '../store/records.ts';
-import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
 import { ownedFiles } from './conversations/attachments.ts';
 import { LATER } from './conversations/later.ts';
@@ -48,6 +47,7 @@ const LIST_KEPT = 1_000;
 
 interface Entry {
   readonly record: LiveConversation;
+  choice?: Promise<void>;
   holds: number;
   /** It has a file, or is to have one: false while it is only being typed. */
   kept: boolean;
@@ -82,6 +82,15 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const write = async (id: string, draft?: LiveConversation): Promise<void> => {
     const entry = memory.get(id);
     if (!entry || (!entry.kept && !draft)) return void failing.delete(id);
+    // A later snapshot replaces a queued one in the store, so it must include the outcome of the choice.
+    if (entry.choice) {
+      await entry.choice.catch(() => {});
+      if (memory.get(id) !== entry) return;
+      if (draft) {
+        if (entry.record.pieceValues) draft.pieceValues = entry.record.pieceValues;
+        else delete draft.pieceValues;
+      }
+    }
     // One that failed already is not waited for at each change: whoever clicks would wait for nothing. The retry comes by itself.
     const patient = !refused.has(id);
     refused.add(id);
@@ -98,6 +107,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     if (retries.has(id)) return;
     const again = (): void => {
       retries.delete(id);
+      // The scheduled retry can wait out a short Windows file lock again, without doing so on every edit.
+      refused.delete(id);
       if (memory.has(id)) saves.mark(id);
     };
     retries.set(id, s.clock.after(RETRY_AFTER, again));
@@ -118,21 +129,27 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
   const saveNow: Conversations['saved'] = async (id, pieces) => {
     const entry = memory.get(id);
-    if (!entry) return;
+    if (!entry) {
+      if (pieces) throw gone();
+      return;
+    }
     if (pieces) {
       const previous = entry.record.pieceValues;
-      entry.record.pieceValues = pieces;
+      const late = Promise.withResolvers<never>();
+      const cancel = s.clock.after(20_000, () => late.reject(new Fail('error.store.write')));
       try {
-        await s.store.conversations.write(entry.record, true);
-      } catch (e) {
-        if (entry.record.pieceValues === pieces) {
-          if (previous) entry.record.pieceValues = previous;
-          else delete entry.record.pieceValues;
-        }
-        throw e;
+        const saving = s.store.conversations.write({ ...entry.record, pieceValues: pieces }, true);
+        entry.choice = Promise.race([saving, late.promise]);
+        await entry.choice;
+        if (memory.get(id) !== entry || entry.record.pieceValues !== previous) throw gone();
+        entry.record.pieceValues = pieces;
+      } finally {
+        cancel();
+        delete entry.choice;
       }
       return;
     }
+    if (entry.choice) await entry.choice.catch(() => {});
     // Everything changed so far is on the disk already. Written again it would lose what a later Faber put in the file.
     if (entry.kept && !saves.pending(id)) return;
     entry.kept = true;
@@ -241,8 +258,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
 
   /** Where a session may start: what was checked is what is used, and a link put there since may lead somewhere else. */
   const checked = async (folder: string): Promise<string> => {
-    const real = await checkedFolder(folder);
-    if (real === null) throw new Fail('error.workingFolder');
+    const real = await checkedFolder(s, folder);
+    if (real === undefined) throw new Fail('error.workingFolder');
     return real;
   };
   /** The Chat's own folder, made when it is first needed. One that a link put there leads somewhere else is refused. */
@@ -391,7 +408,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     for (const entry of [...memory.values()].filter((e) => unused(e, needed()))) {
       const { id } = entry.record;
       if (!(await saves.flush(id).then(() => true, () => false))) continue;
-      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, needed())) {
+      if (memory.get(id) === entry && !entry.choice && !saves.pending(id) && unused(entry, needed())) {
         if (entry.record.commands) commandsOf.set(id, entry.record.commands);
         forget(id, false);
       }
@@ -714,7 +731,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       const cleaned = leftovers.stop();
       // At once: the end of a Windows session gives a few seconds, and another module may take them all, as may a temporary
       // chat, which goes only after its app, git and a restore. A file held for a moment is tried again at once too.
-      await saveAll();
+      const choices = Promise.allSettled([...memory.values()].map((entry) => entry.choice));
+      await Promise.all([saveAll(), choices]);
       await closeOtherTemporary();
       await cleaned;
     },

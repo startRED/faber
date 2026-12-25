@@ -9,12 +9,10 @@ import { localFolder } from '../host/folder.ts';
 import { failedView, view } from '../projects/fileview.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Project } from '../shared/model.ts';
-import { folderOf } from './library/folder.ts';
+import { checked, folderJob, folderOf } from './library/folder.ts';
 import { mediaOf } from './media.ts';
 import { openFolders } from './projects.ts';
 import { remember, rules } from './projects/recents.ts';
-import { checkedFolder, forbiddenFolder, workingRoot } from '../store/permissions.ts';
-import { insideFolder } from '../store/workspace.ts';
 
 const CRASHES = 'crashes.jsonl';
 /** The sections of Settings an agent may show, and the Catalog. */
@@ -60,7 +58,7 @@ async function chatFiles(s: Services, id: string): Promise<string | null> {
     const c = await s.conversations.open(id);
     if (c.area === 'chat') return await s.conversations.folder(id);
     const folder = await folderOf(s, { ...c, area: 'chat' });
-    return folder == null ? null : await checkedFolder(folder);
+    return (await checked(s, folder)) ?? null;
   } catch (error) {
     if (error instanceof Fail && error.key !== 'error.host.notPorted') return null;
     throw error;
@@ -69,19 +67,19 @@ async function chatFiles(s: Services, id: string): Promise<string | null> {
 /** A file of that folder the screen may ask for. */
 async function chatFile(s: Services, id: string, path: string): Promise<{ root: string; file: string } | null> {
   const root = await chatFiles(s, id);
-  const file = root === null ? undefined : await insideFolder(root, path);
+  const file = await checked(s, root, path);
   return root !== null && file !== undefined && (await isFile(file)) ? { root, file } : null;
 }
 
 /** The folder any conversation works in, checked now; null when it has none or it is refused. */
 const workFolder = (s: Services, id: string): Promise<string | null> =>
-  s.conversations.folder(id).then(checkedFolder).catch(() => null);
+  s.conversations.folder(id).then(async (folder) => (await checked(s, folder)) ?? null).catch(() => null);
 
 /** The folder a chat will work in: any the person picks, but the system's and the ones that hold sign-ins and keys. */
-async function chosenFolder(path: string): Promise<string> {
-  if (await forbiddenFolder(path)) throw new Fail('error.workingFolder');
-  const real = workingRoot(path);
-  if (real === null || !(await isFolder(real))) throw new Fail('error.chatFolder');
+async function chosenFolder(s: Services, path: string): Promise<string> {
+  if ((await checked(s, path)) === undefined) throw new Fail('error.workingFolder');
+  const real = await folderJob(s, (pool) => pool.run('workingRoot', path));
+  if (real == null || !(await isFolder(real))) throw new Fail('error.chatFolder');
   return real;
 }
 
@@ -92,7 +90,7 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
     if (record && (record.area !== 'chat' || record.messages.length > 0)) throw new Fail('error.chatFolderLocked');
   };
   await locked();
-  const folder = path === null ? undefined : await chosenFolder(path);
+  const folder = path === null ? undefined : await chosenFolder(s, path);
   // The disk took a while: a message may have been sent since.
   await locked();
   if (id === null) s.sessions.dropDraft();
@@ -102,7 +100,7 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
   // A session belongs to the folder it began in.
   s.sessions.forgetAll(chat);
   s.news.say('listed', { conversation: chat });
-  if (folder !== undefined) await remember(s, (now) => rules.used(now, folder));
+  if (folder !== undefined) await remember(s, (now) => rules(s).used(now, folder));
   // Kept from now on, also before its first message.
   await s.conversations.saved(chat);
   const { sessionStartCards: _cards, codexGoalIntent: _intent, ...shown } = s.conversations.get(chat) ?? (await s.conversations.open(chat));
@@ -159,7 +157,7 @@ export const shell: LeafFactory<'shell'> = (s) => ({
     },
     async show_file({ id, path }) {
       const folder = await workFolder(s, id);
-      const file = folder === null ? undefined : await insideFolder(folder, path);
+      const file = await checked(s, folder, path);
       if (file !== undefined && (await stat(file).then(() => true, () => false))) await s.shell('reveal', { path: file });
     },
     async read_file_at({ id, path }) {

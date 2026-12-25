@@ -28,5 +28,10 @@ export function hearBar(window: BrowserWindow): void {
 /** Keeps a site from passing for the title bar: Electron hears the same style from the page of a view, and a click there would
  * drag Faber's window. The person's own origin wins over whatever the site says. */
 export function neverBar(contents: WebContents): void {
-  contents.on('dom-ready', () => void contents.insertCSS('*,::backdrop{-webkit-app-region:initial!important}', { cssOrigin: 'user' }).catch(() => {}));
+  // Selectors cannot enter a closed shadow tree. Electron subtracts a later no-drag box from earlier drag regions.
+  const css = '*,::before,::after,::backdrop{-webkit-app-region:initial!important}'
+    + 'html:root::after{all:initial!important;content:""!important;position:fixed!important;inset:0!important;pointer-events:none!important;-webkit-app-region:no-drag!important}';
+  const protect = () => void contents.insertCSS(css, { cssOrigin: 'user' }).catch(() => {});
+  contents.on('did-navigate', protect);
+  contents.on('dom-ready', protect);
 }

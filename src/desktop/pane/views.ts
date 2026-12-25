@@ -9,7 +9,7 @@ import { worth } from '../../host/pane/page_errors.ts';
 import { localAppUrl } from '../../core/browser.ts';
 import type { Lot } from './lot.ts';
 import { allowedUrl, CALL, LOAD } from '../../host/pane/rules.ts';
-import { within } from '../../host/pane/wait.ts';
+import { LATE, within } from '../../host/pane/wait.ts';
 import { systemClock } from '../../lib/clock.ts';
 import { neverBar } from '../bar.ts';
 import type { HandlersOf } from '../link.ts';
@@ -62,6 +62,7 @@ type Entry = {
   loads: number;
   stirs: number;
   leaving?: (leave: boolean) => void;
+  requested?: boolean;
   confirmed?: boolean;
   live?: 'waiting' | 'reloading';
   missedCertificate?: string;
@@ -85,6 +86,7 @@ export interface Views {
 
 export function createViews(host: ViewsHost): Views {
   const views = new Map<PaneView, Entry>();
+  const leaveProtocols = new WeakSet<Electron.Protocol>();
   /** Counts the opens and closes of a view, so an open a close overtook never makes its view. */
   const turns: Record<PaneView, number> = { main: 0, behind: 0, capture: 0 };
   let blockedHosts: readonly string[] = [];
@@ -262,7 +264,7 @@ export function createViews(host: ViewsHost): Views {
 
   function staysOn(entry: Entry): boolean {
     const { name, view, contents, leaving } = entry;
-    if (entry.live === 'reloading' && (!host.attended() || host.lot.holds(view))) {
+    if (!leaving && entry.live === 'reloading' && (!host.attended() || host.lot.holds(view))) {
       entry.live = 'waiting';
       return true;
     }
@@ -294,10 +296,10 @@ export function createViews(host: ViewsHost): Views {
     });
     contents.on('will-attach-webview', (event) => event.preventDefault());
     contents.on('will-prevent-unload', (event) => {
-      entry.stirs += 1;
+      if (!entry.leaving) entry.stirs += 1;
       if (!entry.open || entry.confirmed || !staysOn(entry)) return event.preventDefault();
+      if (entry.leaving) return entry.leaving(false);
       if (entry.live === 'reloading') delete entry.live;
-      entry.leaving?.(false);
       entry.loading = null;
       tell(entry, { kind: 'stayed', url: contents.getURL() });
     });
@@ -307,8 +309,9 @@ export function createViews(host: ViewsHost): Views {
     contents.on('will-frame-navigate', refuse);
     contents.on('will-redirect', refuse);
     contents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
+      if (url === entry.held.leaveUrl) return;
       if (isMainFrame && (entry.live === 'waiting' || (!isSameDocument && url !== contents.getURL()))) delete entry.live;
-      if (!isMainFrame || isSameDocument || url === entry.held.leaveUrl) return;
+      if (!isMainFrame || isSameDocument) return;
       entry.stirs += 1;
       if (name === 'main') {
         delete entry.missedCertificate;
@@ -437,32 +440,41 @@ export function createViews(host: ViewsHost): Views {
     if (method === 'Faber.leave' && name === 'main') {
       const entry = need(name);
       if (entry.leaving) return false;
-      delete entry.live;
-      entry.loads += 1;
       const { promise, resolve } = Promise.withResolvers<boolean>();
       const confirmed = field(params, 'confirmed') === true;
       const { protocol } = entry.held.session;
       const target = confirmed ? 'about:blank' : `faber-leave://check/${randomUUID()}`;
-      let requested = false;
       // Chromium checks beforeunload before requesting the target. A 204 aborts the load without replacing the document.
-      if (!confirmed) {
-        protocol.handle('faber-leave', (request) => {
-          if (request.url === target) requested = true;
-          return new Response(null, { status: 204 });
-        });
+      if (confirmed) {
+        delete entry.live;
+        entry.loads += 1;
+      } else {
+        tell(entry, { kind: 'checkingLeave' });
+        // A cancelled load can outlive its caller. Keep the inert handler for the life of the session.
+        if (!leaveProtocols.has(protocol)) {
+          protocol.handle('faber-leave', (request) => {
+            const main = views.get('main');
+            if (main && main.held.session.protocol === protocol && main.held.leaveUrl === request.url) main.requested = true;
+            return new Response(null, { status: 204 });
+          });
+          leaveProtocols.add(protocol);
+        }
         entry.held.leaveUrl = target;
       }
       entry.leaving = resolve;
       entry.confirmed = confirmed;
       try {
-        void entry.contents.loadURL(target).then(() => resolve(confirmed || requested), () => resolve(requested));
-        return (await within(systemClock, CALL, promise)) === true;
+        void entry.contents.loadURL(target).then(() => resolve(confirmed || !!entry.requested), () => resolve(!!entry.requested));
+        const left = await within(systemClock, CALL, promise);
+        if (left !== LATE) return left;
+        if (!entry.contents.isDestroyed()) entry.contents.stop();
+        return confirmed ? false : 'timeout';
       } finally {
         delete entry.confirmed;
         delete entry.leaving;
         if (!confirmed) {
-          delete entry.held.leaveUrl;
-          protocol.unhandle('faber-leave');
+          delete entry.requested;
+          if (entry.held.leaveUrl === target) delete entry.held.leaveUrl;
         }
       }
     }

@@ -9,14 +9,17 @@ const MOST = 4;
  * nobody, so nothing ever leaves this PC for spelling: such a language has no underline, as it had none in 2.0. */
 export const NO_DICTIONARIES = 'http://127.0.0.1:1/';
 
-/** Before any page opens: the speller looks for its dictionaries with the first field. */
-export function keepSpellingHere(screen: Session): void {
-  screen.setSpellCheckerDictionaryDownloadURL(NO_DICTIONARIES);
+/** The first session access starts dictionary downloads, even before a page opens. */
+export async function keepSpellingHere(ready: Promise<void>, sessions: { readonly defaultSession: Pick<Session, 'setSpellCheckerDictionaryDownloadURL'> }): Promise<void> {
+  await ready;
+  sessions.defaultSession.setSpellCheckerDictionaryDownloadURL(NO_DICTIONARIES);
 }
 
 /** Tells the page, at each right-click it lets through, what the word under it could be. */
 export function hearSpelling({ webContents }: BrowserWindow): void {
-  webContents.on('context-menu', (_event, { isEditable, misspelledWord, dictionarySuggestions }) => {
-    webContents.send('faber:corrections', isEditable && misspelledWord ? dictionarySuggestions.slice(0, MOST) : []);
+  webContents.on('context-menu', (_event, { frame, isEditable, misspelledWord, dictionarySuggestions }) => {
+    if (frame !== webContents.mainFrame) return;
+    const word = isEditable ? misspelledWord : '';
+    webContents.send('faber:corrections', word, word ? dictionarySuggestions.slice(0, MOST) : []);
   });
 }

@@ -6,6 +6,7 @@ import fs, { open } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { testClock } from '../../../src/lib/clock.ts';
 import { type Disk, realDisk } from '../../../src/lib/files.ts';
 import { keyedMutex } from '../../../src/lib/mutex.ts';
 import { str } from '../../../src/shared/codec/codec.ts';
@@ -15,6 +16,7 @@ import type { KeptDecision } from '../../../src/shared/kept.ts';
 import type { ChatGroup, Lesson } from '../../../src/shared/store.ts';
 import { MOVE_LOCK } from '../../../src/store/conversations.ts';
 import { groupsFile } from '../../../src/store/groups.ts';
+import { STORE_JOBS } from '../../../src/store/jobs.ts';
 import { keptFile, readKept } from '../../../src/store/kept.ts';
 import { file as methodFile, note } from '../../../src/store/method_log.ts';
 import { storeRoots } from '../../../src/store/permissions/ports.ts';
@@ -53,6 +55,47 @@ const noReplace: Disk = {
 };
 
 describe('the store of the contract', () => {
+  test('startup skips a timed out row even if its file changes', async () => {
+    const dir = root();
+    const clock = testClock();
+    const file = join(dir, 'conversations', 'slow.json');
+    mkdirSync(join(dir, 'conversations'));
+    writeFileSync(file, '{');
+    let reads = 0;
+    const store = await openStore(dir, { parts, clock, jobs: { ...STORE_JOBS, rowOf(folder, id) {
+      if (++reads > 1) return STORE_JOBS.rowOf(folder, id);
+      writeFileSync(file, JSON.stringify(chat({ id })));
+      clock.tick(300_000);
+      return Promise.withResolvers<never>().promise;
+    } } });
+    assert.equal(reads, 1);
+    assert.equal(store.conversations.list()[0]?.reason, 'reason.conversation_unreadable');
+    assert.ok(!existsSync(`${file}.damaged`));
+    await store.close();
+  });
+
+  test('startup writes the list only after retrying a passing read failure', async () => {
+    const dir = root();
+    const file = join(dir, 'conversation-list.json');
+    mkdirSync(join(dir, 'conversations'));
+    for (const id of ['a', 'b']) writeFileSync(join(dir, 'conversations', `${id}.json`), JSON.stringify({ id, title: id, area: 'chat', createdAt: 1, updatedAt: 2, messages: [] }));
+    const reads: string[] = [];
+    const early: boolean[] = [];
+    const store = await openStore(dir, { parts, jobs: { ...STORE_JOBS, async rowOf(folder, id) {
+      early.push(existsSync(file));
+      const locked = id === 'a' && !reads.includes(id);
+      reads.push(id);
+      if (locked) throw new Fail('error.store.read');
+      return STORE_JOBS.rowOf(folder, id);
+    } } });
+    assert.deepEqual(reads.sort(), ['a', 'a', 'b']);
+    assert.deepEqual(early, [false, false, false]);
+    assert.deepEqual(store.conversations.list().map((r) => r.id).sort(), ['a', 'b']);
+    assert.equal((JSON.parse(text(dir, 'conversation-list.json')) as { rows: unknown[] }).rows.length, 2);
+    assert.ok(!existsSync(join(dir, 'conversations', 'a.json.damaged')));
+    await store.close();
+  });
+
   test('writes, lists, reads and removes, and tells one that is damaged from one that is not there', async () => {
     const dir = root();
     const store = await opened(dir);
@@ -192,6 +235,25 @@ describe('settings', () => {
     assert.deepEqual([before.mock.callCount(), read.mock.callCount()], [0, 1]);
   });
 
+  test('a queued change shares the first failed read', async (t) => {
+    let reads = 0;
+    const path = join(root(), 'queued.json');
+    const file = await keptFile({
+      path, locks: keyedMutex(), none: () => false,
+      async read() {
+        if (++reads === 2) throw new Fail('error.store.read');
+        return true;
+      },
+      write: async () => assert.fail('the queued change reached the disk'),
+    });
+    t.after(file.stop);
+    writeFileSync(path, '{}');
+    const checking = rejects(file.checked(), 'error.store.read');
+    await rejects(file.change(() => false), 'error.store.read');
+    await checking;
+    assert.equal(reads, 2);
+  });
+
   test('a queued change cannot outlive a blocked read', async (t) => {
     let now = 0;
     t.mock.method(performance, 'now', () => now);
@@ -272,6 +334,23 @@ describe('settings', () => {
       stat.mock.restore();
       syncBuiltinESMExports();
       failed.stop();
+      await store.close();
+    }
+  });
+
+  test('an outside switch to Plan immediately stops automatic edits', async () => {
+    const dir = root();
+    const path = join(dir, 'settings.json');
+    writeFileSync(path, '{"permissions":"acceptEdits","grantsEpoch":"old","seeOtherWindows":true,"faberTrust":true}');
+    const store = await opened(dir);
+    try {
+      writeFileSync(path, '{"permissions":"plan"}');
+      const pending = store.settings.now();
+      assert.deepEqual([pending.permissions, pending.seeOtherWindows, pending.faberTrust], ['ask', false, false]);
+      assert.notEqual(pending.grantsEpoch, 'old');
+      await store.settled();
+      assert.equal(store.settings.now().permissions, 'plan');
+    } finally {
       await store.close();
     }
   });

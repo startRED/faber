@@ -218,7 +218,9 @@ export const scenarios: Scenario[] = [
         hidden: { configurable: true, value: true },
         visibilityState: { configurable: true, value: 'hidden' }
       }); document.dispatchEvent(new Event('visibilitychange')); 1`);
-      await pause(2);
+      // Some seconds after the last thing done, V8 gives memory back once, in the window and in the engine: what goes on after
+      // that is what a hidden window costs.
+      await pause(10);
       const state = await life(page);
       ensure(state.hidden && state.visibility === 'hidden' && !state.focused, `minimized window reports visibility or focus: ${said(state)}`);
       ensure(state.paused && still(state), `a hidden window still moves: ${said(state)}`);

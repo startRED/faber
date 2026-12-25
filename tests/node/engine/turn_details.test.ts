@@ -136,7 +136,8 @@ for (const where of ['its files are looked through', 'its CLI starts'] as const)
     // The next one is sent while the stopped start is still under way.
     await send('Say pong', id);
     gate.resolve();
-    // `send` answers before the turn begins.
+    // The second send may already be visible while the released start still waits for its microtask.
+    await settled();
     for (const until = Date.now() + 10_000; Date.now() < until && !words().some((text) => text.endsWith('Say pong')); ) await settled();
     // The next one may have gone out already while the stopped start was held: that one goes on now.
     await settled();

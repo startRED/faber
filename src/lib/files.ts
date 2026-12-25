@@ -77,7 +77,7 @@ export const realDisk: Disk = {
 
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY', 'PermissionDenied', 'ResourceBusy']);
 /** Another program has the file open: Windows' own number, which the native calls carry beside a code of theirs. */
-const held = (e: unknown): boolean => typeof e === 'object' && e !== null && 'osCode' in e && (e.osCode === 32 || e.osCode === 33);
+const held = (e: unknown): boolean => codeOf(e) === 'EBUSY' || (typeof e === 'object' && e !== null && 'osCode' in e && (e.osCode === 32 || e.osCode === 33));
 const busy = (e: unknown): boolean => BUSY.has(codeOf(e) ?? '') || held(e);
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 /**

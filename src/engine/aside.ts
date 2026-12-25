@@ -63,10 +63,20 @@ export const asides = (s: Services) => {
   let over = false;
 
   const thread = async (conversation: string): Promise<Aside[]> => {
-    const kept = threads.get(conversation) ?? (await store.sideChat(conversation, codec));
-    const now = threads.get(conversation) ?? [...kept];
-    threads.set(conversation, now);
-    return now;
+    const cached = threads.get(conversation);
+    if (cached) return cached;
+    if (over) return [];
+    let gone = false;
+    const off = s.news.on('gone', (event) => { if (event.conversation === conversation) gone = true; });
+    try {
+      const kept = await store.sideChat(conversation, codec);
+      if (gone || over) return [];
+      const now = threads.get(conversation) ?? [...kept];
+      threads.set(conversation, now);
+      return now;
+    } finally {
+      off();
+    }
   };
   const tell = (conversation: string): void => s.tell({ type: 'asides', conversationId: conversation, asides: (threads.get(conversation) ?? []).map((a) => ({ ...a })) });
   const found = (id: string, { conversation }: Question): Aside | undefined => threads.get(conversation)?.find((a) => a.id === id);
@@ -148,7 +158,9 @@ export const asides = (s: Services) => {
 
   const open = async (conversation: string, words: string, wanted: string | undefined, mine: { readonly dropped: boolean }): Promise<string> => {
     const before = await s.conversations.open(conversation);
+    if (over || mine.dropped) return s.newId();
     const earlier = carried(await thread(conversation));
+    if (over || mine.dropped) return s.newId();
     const live = s.sessions.live(conversation);
     const last = before.messages.findLast((m) => m.role === 'assistant' && m.vendor !== undefined);
     const vendor = live?.vendor ?? last?.vendor;
@@ -232,14 +244,17 @@ export const asides = (s: Services) => {
     },
     stop_aside: ({ asideId }) => end(asideId, 'stopped'),
     async clear_asides({ id }) {
+      if (over) return;
       close(id);
       if (!threads.has(id)) {
         await thread(id);
+        if (over || !threads.has(id)) return;
         close(id);
       }
-      threads.set(id, []);
+      const cleared: Aside[] = [];
+      threads.set(id, cleared);
       await store.saveSideChat(id, codec, []).catch(() => s.log('a side thread was not cleared'));
-      tell(id);
+      if (!over && threads.get(id) === cleared) tell(id);
     },
     asides: async ({ id }) => (await thread(id)).map((a) => ({ ...a })),
   };

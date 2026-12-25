@@ -8,14 +8,14 @@ import { validId } from '../lib/ids.ts';
 import { folderNow } from '../projects/project.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Project } from '../shared/model.ts';
-import { checkedFolder } from '../store/permissions.ts';
+import { checked } from './library/folder.ts';
 import { environment, forgetEnvironment } from '../store/recents.ts';
 import { type Choice, choiceOf } from '../host/storage_choice.ts';
 import { projectLimits } from './project_guard.ts';
 import { answerPictures, projectRooms } from './projects/answers.ts';
 import { cards } from './projects/card.ts';
 import { folders } from './projects/folders.ts';
-import { changeRecents, remember, rules } from './projects/recents.ts';
+import { changeRecents, remember, rules as recentRules } from './projects/recents.ts';
 import { changeProject, notFound, projectsFile, readable } from './projects/records.ts';
 import { type Seeds, seedsOf } from './projects/seeds.ts';
 
@@ -71,6 +71,7 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     s.news.say('listed', {});
   };
   const states = folders(s, said);
+  const rules = recentRules(s);
   const guard = projectLimits(s);
   const { card, changing, neverTouch, rulesFile, settled } = cards(s);
 
@@ -114,8 +115,8 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
 
   /** A moved or missing project gets its new folder, and keeps its id and conversations. */
   const repoint = async (id: string, path: string): Promise<Project> => {
-    const real = await checkedFolder(path);
-    if (real === null) throw new Fail('error.workingFolder');
+    const real = await checked(s, path);
+    if (real === undefined) throw new Fail('error.workingFolder');
     const now = await folderNow(path);
     if (now.state !== 'present') throw new Fail(`error.project.${now.state}`);
     let old = '';
@@ -162,8 +163,8 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
       return project;
     },
     async openFolder(path) {
-      const real = await checkedFolder(path);
-      if (real === null) throw new Fail('error.workingFolder');
+      const real = await checked(s, path);
+      if (real === undefined) throw new Fail('error.workingFolder');
       if (!(await isFolder(real))) throw new Fail('error.recents.gone');
       return add(real);
     },
@@ -179,8 +180,8 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
       const { state } = await states.look(project);
       if (state !== 'present') throw new Fail(`error.project.${state}`);
       // Checked at every start: a link put there since may lead somewhere that is not allowed.
-      const real = await checkedFolder(project.path);
-      if (real === null) throw new Fail('error.workingFolder');
+      const real = await checked(s, project.path);
+      if (real === undefined) throw new Fail('error.workingFolder');
       return real;
     },
     whyRefused(project, work) {
