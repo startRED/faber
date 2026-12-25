@@ -92,7 +92,10 @@ export interface Net {
 export interface Conversations {
   /** The record when it is in memory. */
   get(id: string): Read | undefined;
-  /** Brings it to memory first. Throws `error.conversationGone`. Every command handler starts here. */
+  /**
+   * Brings it to memory first. Throws `error.conversationGone`, and `error.conversationDamaged` for one whose file cannot be read
+   * (the command `open` answers null for both). Every command handler starts here.
+   */
   open(id: string): Promise<Read>;
   /** Everything in memory. */
   loaded(): Iterable<Read>;
@@ -880,7 +883,7 @@ export type Automation = 'checks' | 'conclude' | 'carryOn' | 'askFirst' | 'readD
 // ---- Putting it together ----
 
 /** Everything a module may use. Built once by src/engine/build.ts; no module reaches for a global. */
-export interface Services {
+export interface Services extends LatePorts {
   readonly dataDir: string;
   readonly chatDir: string;
   readonly test: boolean;
@@ -977,6 +980,26 @@ export type CallAnswerer = (turn: TurnRef, call: CallEvent, answer: (ok: boolean
  * What a module gives when it is built. While it builds it may keep `services` but use only what stands above the ports
  * there; the other modules are ready from `start` on.
  */
+/** The apps projects run. In an engine built without them none runs. */
+export interface Apps {
+  /** An app of this conversation, or one inside `copy`, may still run. */
+  active(conversation: string, copy?: string): boolean;
+  /** Ends the apps of a conversation, its copy or a project before its folder goes. Throws `reason.runApp.stopFailed`. */
+  end(of: { readonly conversation: string; readonly copy?: string } | { readonly project: string } | 'all'): Promise<void>;
+}
+/** The terminals the person opened. In an engine built without them none is open. */
+export interface Terminals {
+  /** One is open in the folder of this conversation. */
+  holds(conversation: string): boolean;
+  /** Ends the ones of a project's conversations. */
+  endOf(project: string): void;
+}
+/** Ports that a module built after the others gives. */
+export interface LatePorts {
+  readonly apps: Apps;
+  readonly terminals: Terminals;
+}
+
 export interface Built<N extends PortName | ModuleName> {
   readonly port: N extends PortName ? Services[N] : never;
   /** The commands it answers, of the rows that name its module (src/contract/commands.ts). */
@@ -992,5 +1015,5 @@ export interface Built<N extends PortName | ModuleName> {
   last?(): Promise<void>;
 }
 export type ModuleFactory<N extends PortName> = (services: Services) => Built<N>;
-/** The same for a module nobody calls: it only answers commands (app, apps, commits, dictation, library, memory, shell, storage, terminals, testing). */
-export type LeafFactory<M extends ModuleName> = (services: Services) => Omit<Built<M>, 'port'>;
+/** The same for a module that only answers commands, or `gives` a port that nobody asks while the engine is built (app, apps, commits, dictation, library, memory, shell, storage, terminals, testing). */
+export type LeafFactory<M extends ModuleName> = (services: Services) => Omit<Built<M>, 'port'> & (M extends keyof LatePorts ? { readonly gives: Pick<LatePorts, M> } : object);

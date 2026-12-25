@@ -26,7 +26,6 @@ import type { Conversation, Message, RunState, Summary, ToolUse } from '../share
 import { editable } from '../store/messages.ts';
 import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
-import { appsOf } from './apps.ts';
 import { removeOwned } from './conversations/attachments.ts';
 import { LATER, type WithLater } from './conversations/later.ts';
 import { leftoversOf } from './conversations/leftovers.ts';
@@ -297,7 +296,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     try {
       putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
-      await appsOf(s)?.end({ conversation: id, ...(head?.copy && { copy: head.copy.path }) });
+      await s.apps.end({ conversation: id, ...(head?.copy && { copy: head.copy.path }) });
       // A restore may have begun while git looked and the app ended: that one is waited for, and no other begins.
       leaving.add(id);
       await mayRemove();

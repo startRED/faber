@@ -4,7 +4,7 @@
 import { realpathSync, statSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import type { Services } from '../contract/ports.ts';
+import type { Apps, Services } from '../contract/ports.ts';
 import { markedEnv } from '../core/proc.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { NativeChild, SpawnOptions } from '../native/types.ts';
@@ -31,15 +31,11 @@ export interface RunAppParts {
   readonly npm?: (folder: string, project: string) => Cli | null;
   readonly budget?: () => { readonly env: Readonly<Record<string, string>>; release(): void };
 }
-export interface RunningApps {
+export interface RunningApps extends Apps {
   start(conversation: string, seen: string | null): Promise<RunAppView>;
   status(conversation: string): RunAppView;
   output(conversation: string): RunAppOutput;
   stop(conversation: string): RunAppView;
-  /** An app of this conversation, or one inside `copy`, may still run. */
-  active(conversation: string, copy?: string): boolean;
-  /** Ends the apps of a conversation, its copy or a project before its folder goes. Throws `reason.runApp.stopFailed`. */
-  end(of: { readonly conversation: string; readonly copy?: string } | { readonly project: string } | 'all'): Promise<void>;
 }
 
 const within = (path: string, folder: string): boolean => folder !== '' && isAbsolute(folder) && pathWithin(path, folder);

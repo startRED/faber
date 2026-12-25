@@ -1,6 +1,6 @@
 // Puts the engine together: every module once, each given the same `Services`. Only this file knows them all.
 import type { AllHandlers } from '../contract/handlers.ts';
-import type { CallAnswerer, ModuleFactory, PortName, Services } from '../contract/ports.ts';
+import type { CallAnswerer, LatePorts, ModuleFactory, PortName, Services } from '../contract/ports.ts';
 import type { CallEvent, CallType } from '../contract/driver.ts';
 import { systemClock } from '../lib/clock.ts';
 import { Fail } from '../shared/failure.ts';
@@ -44,7 +44,7 @@ const PORTS: Ports = { conversations, turns, sessions, approvals, waits, routing
 const LEAVES = { app, apps, commits, dictation, library, memory, projectSummary, shell, storage, terminals, testing };
 
 /** What the host gives the engine: `Services` without the engine's own modules and the door to their tools. */
-export type World = Omit<Services, PortName | 'answer'>;
+export type World = Omit<Services, PortName | keyof LatePorts | 'answer'>;
 export interface Engine {
   readonly services: Services;
   readonly handlers: AllHandlers;
@@ -98,13 +98,15 @@ export interface WithLast {
   /** The other modules have stopped: what they still changed here meanwhile is saved. */
   last?(): Promise<void>;
 }
-type Part = WithLast & { handlers?: AllHandlers; calls?: Engine['calls']; tools?: Engine['tools']; start?(): Promise<void>; stop?(): Promise<void> };
+type Part = WithLast & { readonly gives?: Partial<LatePorts>; handlers?: AllHandlers; calls?: Engine['calls']; tools?: Engine['tools']; start?(): Promise<void>; stop?(): Promise<void> };
+/** What the others find until `apps` and `terminals` are built, and in an engine without them: nothing runs, nothing is open. */
+const NONE: LatePorts = { apps: { active: () => false, end: async () => {} }, terminals: { holds: () => false, endOf: () => {} } };
 /** The whole engine. `replaced`: other modules in the place of its own, for a test of the whole. */
 export const buildEngine = (world: World, replaced: Partial<Ports> = {}): Engine => buildModules(world, { ...PORTS, ...replaced }, Object.values(LEAVES));
 /** Only these modules, for a test: a port that is not given says so (`error.host.notPorted`) when something is asked of it. */
 export const buildModules = (world: Partial<World>, ports: Partial<Ports>, leaves: readonly ((services: Services) => object)[] = []): Engine => {
   let found: Pick<Engine, 'calls' | 'tools'> = { calls: {}, tools: {} };
-  const services: Record<string, unknown> = { ...world, answer: answering(() => found, (line) => world.log?.(line)) };
+  const services: Record<string, unknown> = { ...NONE, ...world, answer: answering(() => found, (line) => world.log?.(line)) };
   const built: Part[] = [];
   const names = new Map<Part, string>();
   for (const name of Object.keys(PORTS) as PortName[]) {
@@ -116,6 +118,7 @@ export const buildModules = (world: Partial<World>, ports: Partial<Ports>, leave
   }
   for (const make of leaves) {
     const module = make(services as unknown as Services) as Part;
+    Object.assign(services, module.gives);
     built.push(module);
     names.set(module, make.name);
   }

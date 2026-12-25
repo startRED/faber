@@ -11,7 +11,6 @@ import type { Project } from '../shared/model.ts';
 import { checkedFolder } from '../store/permissions.ts';
 import { environment, forgetEnvironment } from '../store/recents.ts';
 import { type Choice, choiceOf } from '../host/storage_choice.ts';
-import { appsOf } from './apps.ts';
 import { projectLimits } from './project_guard.ts';
 import { answerPictures, projectRooms } from './projects/answers.ts';
 import { cards } from './projects/card.ts';
@@ -19,7 +18,6 @@ import { folders } from './projects/folders.ts';
 import { changeRecents, remember, rules } from './projects/recents.ts';
 import { changeProject, notFound, projectsFile, readable } from './projects/records.ts';
 import { type Seeds, seedsOf } from './projects/seeds.ts';
-import { terminalsOf } from './terminals.ts';
 
 const PAUSED = 'reason.project.paused';
 const isFolder = (path: string): Promise<boolean> => stat(path).then((s) => s.isDirectory(), () => false);
@@ -250,6 +248,6 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
   };
 };
 export const projects: ModuleFactory<'projects'> = projectsWith((s) => ({
-  stopApps: async (project) => appsOf(s)?.end({ project }),
-  endTerminals: (project) => terminalsOf(s)?.endOf(project),
+  stopApps: (project) => s.apps.end({ project }),
+  endTerminals: (project) => s.terminals.endOf(project),
 }));

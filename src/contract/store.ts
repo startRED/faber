@@ -54,7 +54,10 @@ export interface ConversationFiles {
   /** The rows in memory changed: the index is written soon, or `now`. */
   keepList(now: boolean): Promise<void>;
   exists(id: string): boolean;
-  /** Null: there is none. Throws `error.conversationDamaged` for one that cannot be read, and never repairs it by itself. */
+  /**
+   * Null: there is none. Throws `error.conversationDamaged` for one that cannot be read, and never repairs it by itself. The command
+   * `open` turns that into null: the conversation's row in the list says it is damaged.
+   */
   read(id: string): Promise<{ readonly conversation: Conversation; readonly version: Version } | null>;
   /** Only the record, with no messages: cheap for a big conversation. */
   head(id: string): Promise<Conversation | null>;

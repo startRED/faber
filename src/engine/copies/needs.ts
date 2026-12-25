@@ -4,10 +4,8 @@ import type { Services } from '../../contract/ports.ts';
 import type { WorkCopy } from '../../shared/model.ts';
 import type { Erase } from '../../projects/project/copy/tree.ts';
 import type { GoalsPlus } from '../goals.ts';
-import { appsOf } from '../apps.ts';
 import { editWorkerStep } from '../plans/members.ts';
 import type { ProjectsPlus } from '../projects.ts';
-import { terminalsOf } from '../terminals.ts';
 import { availableSpaceOf } from './space.ts';
 
 export interface CopyNeeds {
@@ -55,7 +53,7 @@ export const given = (s: Services): Partial<CopyNeeds> => ({
   },
   // contract-request: `Helpers.asking(conversation)`, a question on the side whose process works in this folder.
   inUse: (conversation, folder) =>
-    (appsOf(s)?.active(conversation, folder) ?? false) || (terminalsOf(s)?.holds(conversation) ?? false) || (s.checks.verifier?.activeIn(folder) ?? false) ||
+    s.apps.active(conversation, folder) || s.terminals.holds(conversation) || (s.checks.verifier?.activeIn(folder) ?? false) ||
     ((s.helpers as { asking?(conversation: string): boolean }).asking?.(conversation) ?? false),
   quiet: () => s.checks.verifier?.idle() ?? true,
   playing: async () => (await s.checks.verifier?.gameInFront()) ?? false,
