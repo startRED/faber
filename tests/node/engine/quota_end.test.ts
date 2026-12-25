@@ -71,3 +71,41 @@ test('a start that Codex refused, or one the person stopped, moves nothing', asy
   assert.equal(other.texts().length, 1);
   assert.notEqual(other.lastOf(stopped).status, 'streaming');
 });
+
+for (const [how, end] of Object.entries({
+  'its process dies': (d: QuotaDesk, id: string) => dies(d, id, 'the pipe broke'),
+  'the turn fails': async (d: QuotaDesk, id: string) => (d.done(id, false), settled()),
+  'its plan is used up too': (d: QuotaDesk, id: string) => dies(d, id, LIMIT),
+})) {
+  test(`a turn that moved is put back as it was when ${how} on the new AI`, async () => {
+    const { d, id, first, other } = await working();
+    const { reason } = d.lastOf(id);
+    await dies(d, id, LIMIT);
+    assert.equal(d.lastOf(id).vendor, other);
+    await end(d, id);
+    const last = d.lastOf(id);
+    assert.deepEqual([last.status, last.error, last.vendor, last.reason, last.movedFrom], ['error', 'error.moveFailed', first, reason, undefined]);
+    assert.equal(last.acts?.some((a) => a.what === 'act.recovery.moved'), false);
+    assert.equal(d.s.turns.current(id), undefined);
+    assert.equal(d.texts().length, 2, 'nothing else starts');
+  });
+}
+
+test('the person\'s Stop on a turn that moved is a stop, not a move that failed', async () => {
+  const { d, id, other } = await working();
+  await dies(d, id, LIMIT);
+  await d.call('interrupt', { id });
+  d.done(id, false);
+  await settled();
+  assert.deepEqual([d.lastOf(id).status, d.lastOf(id).error, d.lastOf(id).vendor], ['stopped', undefined, other]);
+});
+
+test('with Keep going on, a second limit after a move is no failed move: the work waits for an AI with room', async () => {
+  const { d, id, first, other } = await working({ area: 'project', projectId: 'p', keepGoing: { since: 1, turns: 0, switches: 0 } });
+  await dies(d, id, LIMIT);
+  assert.equal(d.lastOf(id).vendor, other);
+  d.out(first, NOW + HOUR);
+  d.out(other, NOW + 2 * HOUR);
+  await dies(d, id, LIMIT);
+  assert.deepEqual([d.lastOf(id).status, d.lastOf(id).error, d.lastOf(id).waitUntil], ['streaming', undefined, NOW + HOUR]);
+});

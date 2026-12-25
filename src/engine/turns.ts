@@ -664,10 +664,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     // An update leaves a running process on the old version: the next message starts the updated program.
     if (why === 'reason.fail.cliTooOld') s.sessions.retire(conversation, true);
+    if (!ok && !byPerson && moveBroke(turn, limit)) return;
     if (limit) return limited(turn, event.reason);
     if (ended) s.sessions.retire(conversation, true);
     finish(turn);
   };
+  /** It had moved here from another AI, and its reply is ended as it was there. */
+  const moveBroke = (turn: Turn, limit: boolean): boolean => soft('routing.moveBroke', () => router().moveBroke?.(turn, limit) ?? false, false);
   /** The plan's limit ended it: it moves to another vendor, waits for the reset, or says that it cannot go on. */
   const limited = (turn: Turn, words: string): void => {
     const { conversation, reply } = turn;
@@ -740,6 +743,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
     // A start that was refused says nothing about the account, whatever its words are.
     const limit = !lost && !event.message.startsWith(TURN_START_FAILURE) && planLimit(words);
+    if (!stopped && moveBroke(turn, limit)) return;
     if (!limit) return finish(turn);
     // What it was handed and never took in died with its process: it waits in the queue again.
     if (unsend(conversation, turn)) showQueue(conversation);
