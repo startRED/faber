@@ -109,6 +109,25 @@ test("save_file copies a chat's own file where the person says, whole or not at 
   assert.ok(!readdirSync(root).some((name) => name.startsWith('.faber-')));
 });
 
+test('the file cards of a chat that moved to a project still save and show their files, from the folder it chose or its own', async (t) => {
+  const world = await opened(t);
+  const chosen = join(root, 'chosen');
+  mkdirSync(chosen);
+  const own = await chat(world);
+  const { id: other } = world.s.conversations.create({ area: 'chat', title: 'Files', messages: [message], workingFolder: chosen });
+  const target = join(root, 'moved.txt');
+  world.answers.pickSave = () => ({ path: target });
+  for (const [id, folder] of [[own.id, own.folder], [other, chosen]] as const) {
+    writeFileSync(join(folder, 'report.txt'), id);
+    writeFileSync(join(folder, 'picture.png'), 'png');
+    world.s.conversations.edit(id, 'projects', (c) => void Object.assign(c, { area: 'project', projectId: 'p' }));
+    assert.equal(await world.ask('save_file', { id, path: 'report.txt' }), true);
+    assert.equal(readFileSync(target, 'utf8'), id);
+    assert.equal(await world.ask('read_image', { id, path: 'picture.png' }), 'data:image/png;base64,cG5n');
+    assert.equal(await world.ask('read_image', { id, path: '../picture.png' }), null);
+  }
+});
+
 test("show_file shows only what is in the conversation's folder", async (t) => {
   const world = await opened(t);
   const { id, folder } = await chat(world);
