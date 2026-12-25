@@ -297,6 +297,21 @@ test("a grant or a change keyed by its path is refused in Faber's data, by a dev
   for (const [tool, input] of asks(path.join(work, 'src/a.txt'))) assert.ok(!deniesDataWrite('ask', tool, input, work), JSON.stringify(input));
 });
 
+test("a command that names a closed place in the system's own form is refused, and `??` alone is no path", windows, (t) => {
+  const root = folder(t);
+  const [data, work, closed, plainFolder] = [make(root, 'data'), make(root, 'work'), make(root, 'closed'), make(root, 'open')];
+  stores(t, { profiles: [data] });
+  const forms = (at: string): string[] => [at, `\\\\?\\${at}`, ...['\\??\\', '\\\\?\\GLOBALROOT\\??\\', '\\\\.\\GLOBALROOT\\DosDevices\\', '\\\\?\\Global\\', '/??/'].map((start) => start + at)];
+  const commands = (at: string): string[] => [`Set-Content ${at}\\a.txt x`, `Set-Content -Path '${at}\\a.txt' x`, `echo x>"${at}\\a b.txt"`];
+  const refused = (tool: string, command: string): boolean => namesProtected(tool, { command }, work, [closed]) || deniesDataWrite('ask', tool, { command }, work);
+  for (const tool of ['Bash', 'PowerShell']) {
+    for (const command of [closed, data].flatMap(forms).flatMap(commands)) assert.ok(refused(tool, command), `${tool} ${command}`);
+    for (const command of forms(plainFolder).flatMap(commands)) assert.ok(!refused(tool, command), `${tool} ${command}`);
+    for (const command of ['$a ?? $b', 'node -e "x ??= y"', 'ls src/??/a.ts', 'dir ??', 'git log -- "??/a"', 'rg "a\\??b"', 'cat /??/a', 'echo "why??"', 'grep -E "\\??\\w" a.ts', 'node -e "a??\'b\'"']) assert.ok(!refused(tool, command), command);
+  }
+  assert.equal(unified('\\??\\UNC\\host\\share'), '//host/share');
+});
+
 test('a word that names a place outside the folder is told apart', () => {
   const roots = process.platform === 'win32' ? ['C:\\Work\\app', '\\\\?\\C:\\Work\\app'] : [];
   const outside = [

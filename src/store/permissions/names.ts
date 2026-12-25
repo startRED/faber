@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { trim, trimStart } from '../../lib/text.ts';
 import { canonicalize, realOr } from './disk.ts';
-import { lander, misread, onNetwork, realPlace, throughParents } from './links.ts';
+import { isDevice, lander, misread, onNetwork, realPlace, throughParents } from './links.ts';
 import { leadsInto } from './lookup.ts';
 import { WINDOWS, besideIt } from './path.ts';
 import {
@@ -53,8 +53,6 @@ const spellings = (path: string, cwd: string | null, read: Var = environment): s
   const cut = unspaced(path);
   return [...new Set([path, cut, ...placesOf(cut, cwd === null ? null : unified(cwd), read).slice(1)])];
 };
-/** A device that is no drive, or the system's own form of a path (`\??\`): another name of a disk, which nobody can compare. */
-const isDevice = (path: string): boolean => WINDOWS && /^(?:[\\/]{2}[?.][\\/](?![a-z]:|unc[\\/])|[\\/]\?\?[\\/])/i.test(path);
 
 /** Does this request name a path inside one of `roots` (normalized), wherever it sits in the input (a path, a command line)?
  * `field` says the value itself is a path. */
