@@ -227,6 +227,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     });
     held.cancelIdle = off;
   };
+  /** It keeps settings the person changed. Its goal may be about to go on, so it still has the while of an idle one, but no longer. */
+  const leave = (conversation: string, held: Held): void => {
+    if (held.retiring) return;
+    held.retiring = true;
+    held.cancelIdle?.();
+    waitIdle(conversation, held, IDLE, false);
+  };
   /** An idle process closes after a while, and at once when it was only waiting to be replaced. */
   const rest = (conversation: string): void => {
     const held = open.get(conversation);
@@ -480,7 +487,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   /** Research changes what a thread is told, and one still loaded would keep the old words: its peers move to a new process too. */
   const leaveShared = ({ permissions, userHooks }: Held, area: Area): void => {
     for (const [id, peer] of open) {
-      if (peer.vendor === 'codex' && peer.permissions === permissions && peer.userHooks === userHooks && s.conversations.get(id)?.area === area) peer.retiring = true;
+      if (peer.vendor === 'codex' && peer.permissions === permissions && peer.userHooks === userHooks && s.conversations.get(id)?.area === area) leave(id, peer);
     }
     s.drivers.codex.retireServer?.({ area, userHooks, permissions });
   };
@@ -714,7 +721,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   // What runs goes on as it began; the next turn of each starts with the new settings.
   s.news.on('settings', ({ before, after }) => {
     const areas = staleAreas(before, after);
-    for (const [id, held] of open) if (areas.some((area) => s.conversations.get(id)?.area === area)) held.retiring = true;
+    for (const [id, held] of open) if (areas.some((area) => s.conversations.get(id)?.area === area)) leave(id, held);
     for (const key of serversIn(areas)) s.drivers.codex.retireServer?.(key);
   });
   s.news.on('clis', ({ vendors }) => {
