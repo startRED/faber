@@ -191,8 +191,18 @@ test('the folder above exchanged for a link between two tries leads nowhere else
     const removal = removeFolder(tree, 5_000).catch(() => {});
     await eventually(() => !existsSync(join(tree, 'busy', 'in.txt')), 3_000, 'the first try did not come');
     await leave();
-    // Nothing waits here: the next try finds the link in the place of the folder it began in.
-    renameSync(above, aside);
+    // Nothing waits here: the next try finds the link in the place of the folder it began in. While a try is at work Windows
+    // refuses the rename.
+    const moved = (): boolean => {
+      try {
+        renameSync(above, aside);
+        return true;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EPERM') return false;
+        throw e;
+      }
+    };
+    if (!moved()) await eventually(moved, 3_000, 'the folder was never let go');
     symlinkSync(join(elsewhere, `${round}`), above, 'junction');
     exchanged += Number(existsSync(join(aside, 'Documents')));
     await removal;
