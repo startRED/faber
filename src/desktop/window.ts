@@ -2,6 +2,8 @@
 // tray and its screen's memory is freed), made again when they call it back.
 import { app, BrowserWindow, screen } from 'electron';
 import path from 'node:path';
+import { BAR_STYLE, hearBar } from './bar.ts';
+import { hearSpelling } from './spelling.ts';
 import { log, setBuilt, shownOnce } from './startup.ts';
 import { builtOrTold, openingSize, remakes, SCREEN_ORIGIN } from './rules.ts';
 import { BLANK, guardNavigation } from './screen.ts';
@@ -70,7 +72,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
         nodeIntegration: false,
         webviewTag: false,
         ...(host.edition && { additionalArguments: [`--faber-edition=${host.edition}`] }),
-        spellcheck: false,
+        spellcheck: true,
         v8CacheOptions: 'code',
       },
     });
@@ -78,10 +80,9 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
     // The page calls itself Faber.
     if (host.edition) window.on('page-title-updated', (event) => event.preventDefault());
     guardNavigation(webContents);
-    // The top bar moves the window, and what sits on it stays clickable.
-    webContents.on('dom-ready', () => void webContents.insertCSS(
-      '[data-tauri-drag-region]{-webkit-app-region:drag}[data-tauri-drag-region] :not([data-tauri-drag-region]){-webkit-app-region:no-drag}',
-    ).catch(() => {}));
+    webContents.on('dom-ready', () => void webContents.insertCSS(BAR_STYLE).catch(() => {}));
+    hearBar(window);
+    hearSpelling(window);
     const resized = () => webContents.send('faber:window-resized');
     for (const event of ['maximize', 'unmaximize', 'resize'] as const) window.on(event as 'resize', resized);
     webContents.on('did-start-navigation', (details) => {

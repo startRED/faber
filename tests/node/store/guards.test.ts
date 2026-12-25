@@ -303,7 +303,7 @@ describe('two programs on one folder', () => {
   test('the second engine is refused until the first closes', { skip: process.platform === 'linux' && 'Node has no file lock on Linux' }, async () => {
     const dir = root();
     const first = await opened(dir, { claim: true });
-    await rejects(opened(dir, { claim: true }), 'error.store.write');
+    await rejects(opened(dir, { claim: true }), 'error.store.otherFaber');
     // Refusing the second took nothing from the first.
     await first.ledger.change((l) => ({ ...l }));
     await first.close();
