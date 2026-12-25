@@ -81,6 +81,8 @@ describe('a conversation on the disk', () => {
     const worker = new Worker(
       `(async () => {
         const [{ openArchive }, { recorded, said, step }] = await Promise.all([import(${source('../../../src/store/archive.ts')}), import(${source('./support.ts')})]);
+        const { guard } = await import(${source('../../../src/store/records.ts')});
+        guard.steps = true;
         const store = openArchive(${JSON.stringify(root())});
         const tools = Array.from({ length: 10 }, (_, i) => Object.freeze(step('s' + i, { input: { at: i } })));
         const c = recorded({ id: 'c1' });
