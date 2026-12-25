@@ -6,6 +6,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { decisionLog } from '../../../src/engine/approvals/decision_log.ts';
+import type { Services } from '../../../src/contract/ports.ts';
+import { app } from '../../../src/engine/app.ts';
+import { eventBus } from '../../../src/lib/bus.ts';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { Conversation, Settings } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -205,4 +208,23 @@ test('the record keeps its newest half at the cap, and a line cut short never sw
   assert.equal(lines[0], line.trim());
   assert.deepEqual(lines.slice(-3), ['{"cut":', '{"n":1}', '{"n":2}']);
   await settled();
+});
+
+test('a save on the screen says what the person picked, also when the value stays as it was', async () => {
+  let now: Settings = { webSearch: 'live' };
+  const picks: unknown[] = [];
+  const news = eventBus<EngineNews>((_, e) => {
+    throw e;
+  });
+  news.on('settings', ({ picked }) => void picks.push(picked));
+  const { handlers } = app({
+    dataDir: root,
+    news,
+    log: () => {},
+    tell: () => {},
+    shell: async () => null,
+    store: { settings: { now: () => now, change: async (make: (was: Settings) => Settings) => (now = make(now)) }, conversations: {} },
+  } as unknown as Services);
+  await handlers?.save_settings?.({ patch: { webSearch: 'live' } }, {} as never);
+  assert.deepEqual(picks, [['webSearch']]);
 });
