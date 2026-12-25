@@ -3,6 +3,28 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Fail } from '../../../src/shared/failure.ts';
 import { routingDesk, settle } from './support/routing_desk.ts';
+import { temporaryFolder } from '../temp.ts';
+
+test('an unknown tier stays unconfirmed, a nameless tier clears the plan and sign-out removes usage and choices', async () => {
+  let tier: { id: string; name?: string } | undefined = { id: 'free-tier', name: 'Free' };
+  const d = await routingDesk({
+    installed: ['gemini'], dataDir: temporaryFolder('agy-account'),
+    answers: (m) => (m as { id: number }).id === 1 ? [{ id: 1, result: {} }]
+      : tier ? [{ id: 2, result: { sessionId: 's', _meta: { antigravity: { tier } } } }]
+      : [{ id: 2, error: { code: -32000, message: 'Authentication required' } }],
+  });
+  const usage = () => d.port.usage().find((u) => u.vendor === 'gemini');
+  assert.equal(await d.port.account('gemini'), 'signedIn');
+  assert.deepEqual([usage()?.plan, usage()?.billingUnknown], ['Free', true]);
+  tier = { id: 'g1-pro-tier' };
+  assert.equal(await d.port.account('gemini'), 'signedIn');
+  assert.equal(usage()!.plan, null);
+  assert.ok(d.port.vendors().includes('gemini'));
+  tier = undefined;
+  assert.equal(await d.port.account('gemini'), 'signedOut');
+  assert.equal(usage(), undefined);
+  assert.equal(d.port.vendors().includes('gemini'), false);
+});
 
 const AUTO = { vendor: 'auto' } as const;
 /** All three connected, and Claude and Codex with no room left. */

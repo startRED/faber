@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import { appsOf, buildApps } from '../../../src/engine/apps.ts';
+import { buildApps } from '../../../src/engine/apps.ts';
 import { npmOutside } from '../../../src/engine/run_app.ts';
 import { Line, STARTUP, TAIL } from '../../../src/engine/run_app/run.ts';
 import type { NativeChild, SpawnOptions } from '../../../src/native/types.ts';
@@ -20,7 +20,7 @@ const program = () => {
   const [stdout, stderr] = [new PassThrough(), new PassThrough()];
   const exit = Promise.withResolvers<number>();
   const me = {
-    stdout, stderr, stubborn: false, going: Promise.resolve(), terminated: 0, closed: false, exit: (code = 0) => exit.resolve(code),
+    stdout, stderr, monitored: false, stubborn: false, going: Promise.resolve(), terminated: 0, closed: false, exit: (code = 0) => exit.resolve(code),
     child: {
       pid: 1, stdin: new PassThrough(), stdout, stderr, exited: exit.promise, kill: () => {},
       close: () => void (me.closed = true),
@@ -43,10 +43,12 @@ const open = async ({ npm = true } = {}) => {
     async spawn(options) {
       const made = program();
       started.push({ options, program: made });
+      process.nextTick(() => void (made.monitored = made.stdout.listenerCount('data') > 0));
       return made.child;
     },
     budget: () => ((held.budgets += 1), { env: { CARGO_MAKEFLAGS: '-j' }, release: () => void (held.budgets -= 1) }),
   })(d.s);
+  Object.assign(d.s, module.gives);
   await module.start?.();
   const ask = async (name: 'run_app_start' | 'run_app_status' | 'run_app_stop', id: string): Promise<RunAppView> =>
     (await module.handlers?.[name]?.({ id }, { outside: false, checkRevoked: () => {} })) as RunAppView;
@@ -78,6 +80,16 @@ test('without a ledger to trust no app starts', async () => {
   assert.equal((await d.start(id)).phase, 'confirm');
 });
 const seenOf = (view: RunAppView): string => (view.phase === 'confirm' ? view.seen : assert.fail(`expected a confirmation, got ${view.phase}`));
+
+test('the app monitor attaches before the next I/O after launch', async () => {
+  const d = await open();
+  d.declares('vite');
+  const id = d.conversation();
+  const app = await d.runs(id);
+  await settled();
+  await d.stopApp(id);
+  assert.equal(app.monitored, true);
+});
 
 test('the first local address is the page, never one cut in two, and the end tells the last lines', async () => {
   const d = await open();
@@ -195,18 +207,18 @@ test('an app that will not end is told so, holds its folder, and can be asked ag
   const id = d.conversation();
   const app = await d.runs(id);
   app.stubborn = true;
-  const apps = appsOf(d.s);
-  const refused = keyOf(apps?.end({ conversation: id }) ?? Promise.resolve());
+  const { apps } = d.s;
+  const refused = keyOf(apps.end({ conversation: id }));
   await settled();
   assert.equal(await refused, 'reason.runApp.stopFailed');
   assert.equal((await d.status(id)).phase, 'stopFailed');
-  assert.ok(apps?.active('someone else', d.project) && !app.closed);
+  assert.ok(apps.active('someone else', d.project) && !app.closed);
   assert.equal(d.held.budgets, 1);
   app.stubborn = false;
   await d.stopApp(id);
   await settled();
   assert.deepEqual(await d.status(id), { phase: 'idle' });
-  assert.ok(app.closed && apps?.active(id) === false);
+  assert.ok(app.closed && !apps.active(id));
 });
 
 test('a project\'s removal and the close of Faber wait for the tree, and nothing starts after', async () => {
@@ -214,7 +226,7 @@ test('a project\'s removal and the close of Faber wait for the tree, and nothing
   d.declares('vite');
   const id = d.conversation();
   const one = await d.runs(id);
-  await appsOf(d.s)?.end({ project: 'p' });
+  await d.s.apps.end({ project: 'p' });
   assert.ok(one.closed);
   const two = await d.runs(id);
   assert.notEqual(one, two);

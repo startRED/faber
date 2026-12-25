@@ -12,14 +12,14 @@
 // The download is written to a new temporary folder as it arrives and never sits in memory. Its signature is checked before
 // it is kept (`release.ts`) and its hash again right before it runs.
 import { spawn } from 'node:child_process';
-import { mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
+import { access, mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { removeFolder } from '../store/removal.ts';
 import { decodePublicKey, type PublicKey } from './update/minisign.ts';
 import {
-  type Failed, type Reason, failedInstall, forgetFailed, forgetTried, installFailed, log, noteFailed, noteTried, reasonOf, wasTried,
+  type Failed, type Reason, forgetFailed, forgetTried, installNotes, log, noteFailed, noteTried, nowSecs, reasonOf, triedRecently,
 } from './update/notes.ts';
 import { type Fetch, type Release, RELEASE_KEY, download, feedOf, holdUnchanged, readFeed } from './update/release.ts';
 import {
@@ -133,9 +133,10 @@ export function createUpdater(host: UpdateHost): Updater {
   let kept: Kept | null = null;
   let stage: Status = { phase: 'none' };
   let looking = false;
+  let failed: Failed | null = null;
+  let tried = '';
 
   const status = (): Shown => {
-    const failed = failedInstall(host.dataDir, host.version);
     const now: Status = stage.phase === 'none' && kept ? { phase: 'ready' } : stage;
     return failed ? { ...now, failed } : { ...now };
   };
@@ -188,8 +189,28 @@ export function createUpdater(host: UpdateHost): Updater {
   /** One look for a release: whether it worked, or null when a good kept update is installed first. One whose install
    * failed may never work, and the release after it may be the one that does. */
   const look = async (): Promise<boolean | null> => {
+    const previous = kept;
+    const controller = new AbortController();
+    const late = Promise.withResolvers<never>();
+    const timer = setTimeout(() => {
+      controller.abort();
+      late.reject(new Error('update check timed out'));
+    }, START_CHECK);
+    try {
+      const present = previous ? access(path.join(previous.folder, INSTALLER)).then(() => true, () => false) : true;
+      const [notes, exists] = await Promise.race([Promise.all([installNotes(host.dataDir, host.version, controller.signal), present]), late.promise]);
+      ({ failed, tried } = notes);
+      if (!exists && previous === kept && !gate.installing) {
+        drop(previous);
+        kept = null;
+      }
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
     const before = kept?.release.version;
-    if (before !== undefined && !installFailed(host.dataDir, before)) return null;
+    if (before !== undefined && tried.split(' ')[0] !== before && failed?.version !== before) return null;
     if (before === undefined) show({ phase: 'checking' });
     let step = 'check-failed';
     try {
@@ -199,12 +220,13 @@ export function createUpdater(host: UpdateHost): Updater {
       if (!found || !allowed(found.version)) {
         // Nothing newer is offered any more: there is nothing to keep or try again.
         forgetFailed(host.dataDir);
+        failed = null;
         drop(kept);
         kept = null;
         return true;
       }
       // Already here: the whole installer is not downloaded again at every look.
-      if (found.version === before) return true;
+      if (found.version === kept?.release.version) return true;
       step = 'download-failed';
       await fetchRelease(found);
       return true;
@@ -221,24 +243,36 @@ export function createUpdater(host: UpdateHost): Updater {
     discardDisallowed();
     const chosen = kept;
     const command = await line(who === 'owner' ? 'window' : 'tray');
-    if (!chosen || !command) return false;
+    if (!chosen || !command || chosen !== kept || gate.installing || gate.setups) return false;
     const { version } = chosen.release;
-    const admitted = await admit(gate, who, {
-      close: () => host.closeAdmission(who === 'owner'),
-      editing: host.draftDirty,
-      mark: () => noteTried(host.dataDir, version),
-      unmark: () => forgetTried(host.dataDir),
-    });
-    if (!admitted) return false;
+    const checking = holdUnchanged(chosen.folder, INSTALLER, chosen.sha256).catch(() => null);
+    const late = Promise.withResolvers<null>();
+    const timer = setTimeout(() => late.resolve(null), LATER_DOWNLOAD);
+    const held = await Promise.race([checking, late.promise]);
+    clearTimeout(timer);
+    if (!held) {
+      void checking.then((file) => file?.close());
+      if (chosen === kept && !gate.installing) {
+        kept = null;
+        drop(chosen);
+        show({ phase: 'none' });
+        await guarded();
+        if (who === 'owner') throw new Error('error.update.failed');
+      }
+      return false;
+    }
     try {
+      if (chosen !== kept || (who === 'later' && host.windowVisible())) return false;
+      const admitted = await admit(gate, who, {
+        close: () => host.closeAdmission(who === 'owner'),
+        editing: host.draftDirty,
+        mark: () => noteTried(host.dataDir, version),
+        unmark: () => forgetTried(host.dataDir),
+      });
+      if (!admitted) return false;
       if (who === 'owner') await host.noteResume();
       await host.shutDown();
-      const held = await holdUnchanged(chosen.folder, INSTALLER, chosen.sha256);
-      try {
-        await launch(path.join(chosen.folder, INSTALLER), (host.wanted() && (await line('window'))) || command);
-      } finally {
-        held.close();
-      }
+      await launch(path.join(chosen.folder, INSTALLER), (host.wanted() && (await line('window'))) || command);
       note('handed-over', version);
       host.exit();
     } catch (error) {
@@ -246,6 +280,8 @@ export function createUpdater(host: UpdateHost): Updater {
       note('install-failed', messageOf(error));
       noteFailed(host.dataDir, version, reason);
       host.relaunch(who === 'later' && !host.wanted());
+    } finally {
+      held.close();
     }
     return true;
   };
@@ -253,7 +289,7 @@ export function createUpdater(host: UpdateHost): Updater {
   /** A version tried less than a day ago waits, so an installer that keeps failing never closes and opens Faber again and
    * again; the person can still install it. */
   const installWhenIdle = async (): Promise<void> => {
-    if (kept && !host.windowVisible() && !wasTried(host.dataDir, kept.release.version)) await install('later');
+    if (kept && !host.windowVisible() && !triedRecently(tried, kept.release.version, nowSecs())) await install('later');
   };
 
   const guarded = async (): Promise<boolean | null | 'busy'> => {

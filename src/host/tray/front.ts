@@ -2,7 +2,7 @@
 // in front. The reads are the native addon's; only Windows can tell today.
 import { type Attention, coversMonitor, type Foreground, gameInFront, type Rect, windowsAttention } from './decide.ts';
 
-/** contract-request: `SystemApi` of `src/native/types.ts` (branch ts/native), the two reads used here. */
+/** The two reads of `SystemApi` (src/native/types.ts) used here. */
 export interface FrontReads {
   notificationState(): number;
   frontWindow(ownPid: number): { own: true } | { own: false; window: Rect; monitor: Rect } | null;

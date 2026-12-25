@@ -3,6 +3,7 @@
 // one. Full access bypasses approvals, keeps the person's integrations and only denies the sign-in files. Isolated disables
 // startup integrations and routes tools to Faber's working-folder policy, and a question of Faber's own has no tools at all.
 import { join } from 'node:path';
+import { EFFORT } from '../../core/router.ts';
 import { guarded, type NativePoint, type Permissions } from '../contract.ts';
 import { isObject, type Json } from '../json.ts';
 import { fullAccessDeny, ownDeny, toolDeny, UNKEPT_TOOLS, webDeny } from './deny.ts';
@@ -22,9 +23,6 @@ import {
   subagentsOf,
 } from './launch.ts';
 import { type ClaudeWorld, nativePath, rulePath } from './world.ts';
-
-/** contract-request: `router::EFFORT`. */
-const EFFORT = 'medium';
 
 // Chat stays lean: a fixed list of built-in tools. Full access leaves the person's own integrations on, with `ToolSearch` so
 // Claude Code loads their tools when needed: without it every definition went into the first request.
@@ -270,7 +268,7 @@ const serverArgs = (launch: ClaudeLaunch, servers: readonly ServerLaunch[]): str
   return ['--mcp-config', JSON.stringify({ mcpServers: all })];
 };
 
-/** contract-request: `claudeAgents` of src/drivers/helper.ts. The reading subagent, kept to reading, on the reading model. */
+/** The reading subagent, kept to reading, on the reading model. */
 const readingAgent = ({ read }: Subagents): Json => ({
   Explore: {
     description:
@@ -337,7 +335,7 @@ export const claudeArgs = (launch: ClaudeLaunch, world: ClaudeWorld): string[] =
   ];
 };
 
-/** Whether a rewind point names one place of a Claude Code session. contract-request: `NativePoint.valid` of src/core/points.ts. */
+/** Whether a rewind point names one place of a Claude Code session: `valid` of src/core/points.ts. */
 export type PointCheck = (point: NativePoint) => boolean;
 /** The arguments of a session that goes on from an earlier point of another. */
 export const claudeForkArgs = (launch: ClaudeLaunch, world: ClaudeWorld, point: NativePoint, supported: boolean, valid: PointCheck): string[] => {

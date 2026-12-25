@@ -8,7 +8,7 @@ import type { Step, Steps, WriteOutcome } from './steps.ts';
 import type { Clock } from './turn_watch.ts';
 
 export type Input<Later> =
-  | { readonly kind: 'line'; readonly line: string }
+  | { readonly kind: 'line'; readonly line: string; readonly release?: (() => void) | undefined }
   | { readonly kind: 'exit' }
   | { readonly kind: 'tick' }
   | { readonly kind: 'command'; readonly command: SessionCommand }
@@ -118,7 +118,17 @@ export const run = <Later>(
   const drain = async (): Promise<void> => {
     cancelTimer?.();
     cancelTimer = undefined;
-    for (let input = inbox.shift(); input && !machine.over; input = inbox.shift()) await carryOut(machine.handle(input));
+    while (!machine.over && inbox.length > 0) {
+      const due = machine.deadline;
+      if (due !== undefined && due <= timers.now() && inbox[0]?.kind !== 'tick') {
+        await carryOut(machine.handle({ kind: 'tick' }));
+        if (machine.over) break;
+      }
+      const input = inbox.shift();
+      if (!input) break;
+      if (input.kind === 'line') input.release?.();
+      await carryOut(machine.handle(input));
+    }
     if (machine.over) return finish();
     busy = false;
     const deadline = machine.deadline;
@@ -132,7 +142,7 @@ export const run = <Later>(
     drain().catch(crash);
   };
 
-  process.onLine((line) => put({ kind: 'line', line }));
+  process.onLine((line) => put({ kind: 'line', line, release: process.holdLine?.(line) }));
   process.onExit(() => put({ kind: 'exit' }));
   carryOut(machine.start()).then(drain).catch(crash);
   return (command) => put({ kind: 'command', command });

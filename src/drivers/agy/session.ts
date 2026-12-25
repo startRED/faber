@@ -53,7 +53,7 @@ export interface AgyOptions {
   readonly ownConfig: boolean;
   /**
    * Whether the folder brings servers or hooks this CLI would run by itself.
-   * contract-request: `foundBy` of src/projects/project_settings.ts, for `gemini` and the person's home folder.
+   * `foundBy` of src/projects/project_settings.ts, for `gemini` and the person's home folder.
    */
   readonly bringsOwnConfig: (cwd: string) => Promise<boolean>;
   readonly words: AgyWords;

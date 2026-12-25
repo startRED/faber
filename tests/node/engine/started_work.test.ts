@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { Services, SideQuestion } from '../../../src/contract/ports.ts';
+import type { Routing, Services, SideQuestion } from '../../../src/contract/ports.ts';
 import { autoArchive } from '../../../src/engine/auto_archive.ts';
 import { plans } from '../../../src/engine/plans.ts';
-import { routingWith, type RoutingPlus } from '../../../src/engine/routing.ts';
+import { routingWith } from '../../../src/engine/routing.ts';
 import { siblings } from '../../../src/engine/siblings.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation, Vendor } from '../../../src/shared/model.ts';
@@ -15,13 +15,14 @@ import { temporaryFolder } from '../temp.ts';
 import { type Desk, openDesk, settled } from './support/desk.ts';
 import { libraryWorld } from './library/world.ts';
 import { CODEX, NOW } from './support/routing_desk.ts';
+import { quietWaits } from './support/quiet.ts';
 
 const root = temporaryFolder('started-work');
 let desks = 0;
 const folder = (): string => join(root, String((desks += 1)));
 const HOUR = 3600;
 const nothing = { code: 1, stdout: new Uint8Array(), stderr: new Uint8Array(), cut: false };
-type World = Desk & { readonly routing: RoutingPlus; readonly asked: SideQuestion[]; readonly answer: (said: string | null) => void };
+type World = Desk & { readonly routing: Routing; readonly asked: SideQuestion[]; readonly answer: (said: string | null) => void };
 
 const world = async (folder: string, disk = new Map<string, Conversation>(), start = NOW * 1000): Promise<World> => {
   const kept = <T>(first: T) => {
@@ -52,7 +53,7 @@ const world = async (folder: string, disk = new Map<string, Conversation>(), sta
   await settled();
   // The store in memory has no move of its own.
   Object.assign(d.s.store, { archive: { nextGeneration: () => 1 }, moveChatToProject: async (c: Conversation, _: number, ready: () => Promise<void>) => (await ready(), d.disk.set(c.id, structuredClone(c)), true) });
-  const routing = d.s.routing as RoutingPlus;
+  const routing = d.s.routing;
   for (const vendor of ['claude', 'codex'] as const) routing.signals(vendor, { billing: 'subscription', paidFallback: false, plan: 'max' });
   return { ...d, routing, asked, answer: (said) => answers.shift()?.(said) };
 };
@@ -121,7 +122,7 @@ test('a conversation that marked it is waiting does not go on by Keep going', as
 test('nothing puts away by itself a conversation that waits, however quiet it has been', async () => {
   const w = await libraryWorld([{ id: 'site', name: 'Site', path: 'x' }]);
   const services = Object.assign(Object.create(w.services) as Services, {
-    switches: { automatic: () => true, off: () => false }, checks: { stop: () => {} }, waits: { off: () => {} }, pulls: { followed: () => null },
+    switches: { automatic: () => true, off: () => false }, checks: { stop: () => {} }, waits: { ...quietWaits, off: () => {} }, pulls: { followed: () => null },
     turns: { busy: () => false, current: () => undefined, showQueue: () => {} },
   });
   const messages = [{ id: 'q', role: 'user', text: 'go', at: 0 }, { id: 'a', role: 'assistant', text: 'done', at: 0, status: 'done', wrapUp: { recap: 'done', done: true, outcome: 'done' } }] as const;

@@ -13,9 +13,6 @@ import { textAt } from './fields.ts';
 import { call, close } from './lifecycle.ts';
 import { isDeveloper, type Pane } from './state.ts';
 
-// contract-request: `missing` belongs in `SiteExtension` (src/shared/screen.ts).
-export type ExtensionRow = SiteExtension & { missing: string[] };
-
 /** The panes keep a folder under its path in lower case: Windows paths do not tell case apart. */
 const keyOf = (folder: string): string => folder.toLowerCase();
 
@@ -66,7 +63,7 @@ async function dropExtension(pane: Pane, folder: string): Promise<void> {
 
 /** The panel's rows: each kept folder with its manifest's name and version (or why it does not read), whether it is on and
  * whether a save reloaded it in the pane open now. */
-export const extensionRows = (pane: Pane): Promise<ExtensionRow[]> =>
+export const extensionRows = (pane: Pane): Promise<SiteExtension[]> =>
   Promise.all(
     pane.home.settings().browserExtensions.map(async ({ folder, enabled }) => {
       const reloaded = pane.extensions.reloaded.has(keyOf(folder));
@@ -80,7 +77,7 @@ export const extensionRows = (pane: Pane): Promise<ExtensionRow[]> =>
 
 /** "Load folder", after the person picked `folder` in the system's dialog: kept once its manifest reads, and loaded at once in
  * the developer pane if it is open. */
-export async function addExtension(pane: Pane, folder: string): Promise<ExtensionRow[]> {
+export async function addExtension(pane: Pane, folder: string): Promise<SiteExtension[]> {
   await readManifest(folder);
   await pane.home.keepExtensions(added(pane.home.settings().browserExtensions, folder));
   if (isDeveloper(pane)) {

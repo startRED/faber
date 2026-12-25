@@ -13,6 +13,7 @@ import type { SendRequest } from '../../../../src/shared/engine.ts';
 import type { Conversation, Message } from '../../../../src/shared/model.ts';
 import { temporaryFolder } from '../../temp.ts';
 import { libraryWorld } from './world.ts';
+import { quietSessions } from '../support/quiet.ts';
 
 const sent: SendRequest[] = [];
 const world = async (project?: string) => {
@@ -23,7 +24,7 @@ const world = async (project?: string) => {
       return req.conversationId!;
     }, busy: () => false, current: () => undefined, running: () => ({ revision: 0, items: [] }), showQueue: () => {}, moving: () => () => {} },
     changes: { blocked: () => false, writing: () => false },
-    sessions: { retire: () => {} },
+    sessions: { ...quietSessions, retire: () => {} },
   });
   return { w, s };
 };
@@ -61,6 +62,19 @@ test('branch here keeps the messages up to the answer, without what belongs to t
   assert.ok(!existsSync(join(w.dataDir, 'chats', id, '.env')), 'what the rules never let be read is not copied');
   assert.ok(w.store.groups.now()[0]!.conversationIds.includes(id));
   await assert.rejects(branch(s, { conversationId: 'c', messageId: 'gone', text: 'x', choice: { vendor: 'auto' } }, false), { key: 'error.messageGone' });
+});
+
+test('branching snapshots inputs before copying pages', async () => {
+  const { w, s } = await world();
+  const tool = { id: 'call', name: 'Write', input: { content: 'original' } };
+  s.conversations.create({ id: 'c', area: 'chat', messages: [said('a', 'assistant', { tools: [tool] })] });
+  w.store.archive.transcripts.copyCalls = async () => {
+    s.conversations.message('c', 'a', (m) => {
+      m.tools = [{ ...tool, input: {}, detail: { pages: 1, bytes: 1, hash: 'changed' } }];
+    });
+  };
+  const id = await branchHere(s, 'c', 'a');
+  assert.deepEqual(s.conversations.get(id)?.messages[0]?.tools?.[0]?.input, tool.input);
 });
 
 test('a branch of a chat in no folder leaves the folders of chats alone', async () => {

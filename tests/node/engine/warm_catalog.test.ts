@@ -8,6 +8,7 @@ import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { Conversation } from '../../../src/shared/model.ts';
+import { quietChanges, quietWaits } from './support/quiet.ts';
 
 const port = (made: object) => (() => ({ port: made })) as unknown as ModuleFactory<never>;
 
@@ -26,9 +27,9 @@ const opened = async (vendor: 'claude' | 'codex', identity: () => string) => {
       projects: port({ paused: () => false, asksToPublish: () => false }),
       tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ own: undefined, all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], guide: { kind: 'off' }, projectSkills: { uncovered: false }, catalogReady: true, kit: { ids: ['debug', 'design'], identity: identity() }, release: () => {} }), computer: { due: async () => false } }),
       turns: port({ busy: () => false, current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),
-      changes: port({ writers: () => {}, blocked: () => false }),
+      changes: port({ ...quietChanges, writers: () => {}, blocked: () => false }),
       copies: port({ guarded: () => null }),
-      waits: port({ waitingCommand: () => null, ceiled: () => false }),
+      waits: port({ ...quietWaits, waitingCommand: () => null, ceiled: () => false }),
       helpers: port({ running: () => [] }),
       checks: port({ running: () => false }),
     },

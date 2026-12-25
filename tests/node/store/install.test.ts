@@ -862,6 +862,9 @@ test('a file of many megabytes is hashed in a thread of its own, which ends with
   over.abort(new Error('given up'));
   await assert.rejects(work, /given up/);
   assert.deepEqual([seen[0], seen.includes('closed')], ['hashWhole', true]);
+  let open = 1;
+  const quick = () => ({ run: async () => 'digest', close: async () => void (open -= 1) }) as unknown as Workers;
+  assert.deepEqual([await digestOf(large, undefined, 'sha256', quick), open], ['digest', 0], 'a thread left behind keeps its memory');
 });
 
 test('a whole install goes through the real download', async (t) => {

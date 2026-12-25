@@ -1,4 +1,5 @@
 // A `plan` call: a new step list replaces the checklist, `advance` moves it one step on, and changed parts merge by id.
+import { partsChanged } from '../../core/model.ts';
 import { has, valueText } from '../json.ts';
 import { line, longer, trim } from '../text.ts';
 import { planBatch, validId } from './batch.ts';
@@ -241,9 +242,6 @@ export const plan = (before: Plan | undefined, input: unknown, now: number): Pla
 
 /** How long the map or the status may trail the steps before the agent is told (one sentence in the tool's answer). */
 export const BEHIND_MS = 10 * 60_000;
-// contract-request: `Plan::parts_changed` of the model.
-/** When the map last changed: `partsAt`, or on a plan saved before it the newest part state change. */
-export const partsChanged = (plan: Plan): number => Math.max(plan.partsAt ?? 0, ...(plan.parts ?? []).map((p) => p.since));
 
 /**
  * One sentence when the map no longer shows the work, for the answer of a `plan` call during a reply: parts exist but none is

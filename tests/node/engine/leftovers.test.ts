@@ -1,6 +1,6 @@
 // What a deletion could not finish: the folders of a deleted conversation that were in use, or on their way when Faber closed.
 import assert from 'node:assert/strict';
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import disk from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -51,8 +51,10 @@ const world = (t: TestContext) => {
   };
   /** A note of a deletion that happened now. */
   const noted = (id: string, more: object = {}): void => {
-    now();
-    writeFileSync(put('data', 'attachments', `.removing-${id}`), JSON.stringify({ at: clock.now(), there: ['work', 'attached'], aside: [], seen: {}, ...more }));
+    // The time of the disk, as the engine takes it.
+    const at = statSync(put('data', 'attachments', `.removing-${id}`)).mtimeMs;
+    clock.tick(Math.max(0, Math.ceil(at) - clock.now()));
+    writeFileSync(join(dataDir, 'attachments', `.removing-${id}`), JSON.stringify({ at, there: ['work', 'attached'], aside: [], seen: {}, ...more }));
   };
   t.after(allowRemovals);
   return {
@@ -328,6 +330,10 @@ test('what is done in the folder while a try waits for it keeps it', { skip: !wi
     'a page': (w) => void w.put('chats', 'one', 'page.txt'),
     'the chat is back': (w) => w.saved('one'),
     'a project': (w) => void w.projects.push(join(w.chatDir, 'one')),
+    'a project by a link': (w) => {
+      symlinkSync(join(w.chatDir, 'one'), join(w.base, 'link'), 'junction');
+      w.projects.push(join(w.base, 'link'));
+    },
     'a chat': (w) => void w.loaded.push({ id: 'two', workingFolder: join(w.chatDir, 'one') }),
   };
   for (const [name, use] of Object.entries(ways)) {
@@ -339,6 +345,7 @@ test('what is done in the folder while a try waits for it keeps it', { skip: !wi
       await w.remove(leftovers, 'one');
       await wait(250);
       use(w);
+      await wait(150);
       free();
       await until(() => w.notes().length === 0, name);
       await leftovers.stop();
@@ -347,6 +354,25 @@ test('what is done in the folder while a try waits for it keeps it', { skip: !wi
       free();
     }
   }
+});
+
+test('closing at once keeps the time the disk gave the deletion, so the next start does not take its last file for a new one', { skip: !windows }, async (t) => {
+  const { chatDir, dataDir, run, put, clock, remove, notes } = world(t);
+  put('chats', 'one', 'busy', 'work.txt');
+  const free = workIn(join(chatDir, 'one', 'busy'));
+  try {
+    const first = run();
+    await remove(first, 'one');
+    const [, written] = [await first.stop(), JSON.parse(readFileSync(join(dataDir, 'attachments', '.removing-one'), 'utf8')) as { at: number }];
+    assert.notEqual(written.at, clock.now(), 'the time of the clock');
+  } finally {
+    free();
+  }
+  clock.tick(MINUTE);
+  const second = run();
+  await second.resume();
+  await until(() => !existsSync(join(chatDir, 'one')) && notes().length === 0, 'the next start left it');
+  await second.stop();
 });
 
 test('what is put at the old place while the folder goes is never touched', async (t) => {
@@ -384,6 +410,17 @@ test('a chat that comes back while its folder goes has what is left of it', { sk
   assert.deepEqual(readdirSync(chatDir), ['one']);
 });
 
+test('a folder that was called like a renamed one before the deletion stays', async (t) => {
+  const { chatDir, run, put, remove, notes } = world(t);
+  const theirs = put('chats', '.faber-gone-one', 'letter.txt');
+  put('chats', 'one', 'work.txt');
+  const leftovers = run();
+  await remove(leftovers, 'one');
+  await until(() => notes().length === 0, 'the note stayed');
+  await leftovers.stop();
+  assert.deepEqual([existsSync(theirs), readdirSync(chatDir)], [true, ['.faber-gone-one']]);
+});
+
 test('Faber ended right after the rename: the next start looks at the folder before it deletes anything', async (t) => {
   const states = { nothing: ['gone'], 'a page': ['one'], 'a page, and another folder there': ['one', 'one-kept'] };
   for (const [name, left] of Object.entries(states)) {
@@ -406,18 +443,20 @@ test('Faber ended right after the rename: the next start looks at the folder bef
 });
 
 test('a clock that was hours ahead at the deletion does not hide what was done since', { skip: !windows }, async (t) => {
-  const { chatDir, clock, run, put, logged, notes } = world(t);
+  const { chatDir, dataDir, clock, run, put, logged, notes, remove } = world(t);
   put('chats', 'one', 'busy', 'work.txt');
   const free = workIn(join(chatDir, 'one', 'busy'));
   try {
-    clock.tick(180 * MINUTE);
     const first = run(50);
-    (await first.leaving('one')).go();
+    await remove(first, 'one');
     await until(() => logged.length === 1, 'the first try did not end');
     await first.stop();
+    const note = join(dataDir, 'attachments', '.removing-one');
+    const written = JSON.parse(readFileSync(note, 'utf8')) as { at: number };
+    writeFileSync(note, JSON.stringify({ ...written, at: written.at + 180 * MINUTE }));
     const page = put('chats', 'one', 'page.txt');
     free();
-    clock.tick(180 * MINUTE);
+    clock.tick(181 * MINUTE);
     const second = run();
     await second.resume();
     await until(() => notes().length === 0, 'the note stayed');
@@ -446,6 +485,7 @@ test('Faber ends at any step of a deletion: with the record there the folders st
   const file = put('chats', 'one', 'work.txt');
   put('data', 'attachments', 'one', 'picture.png');
   saved('one');
+  await wait(60);
   now();
   await run().leaving('one');
   assert.deepEqual(notes(), ['.removing-one'], 'written before the record goes');

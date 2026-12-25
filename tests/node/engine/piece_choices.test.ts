@@ -12,6 +12,7 @@ import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation, Message, Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { libraryWorld } from './library/world.ts';
+import { quietSessions } from './support/quiet.ts';
 
 const list = '```faber-piece\n{"type":"checklist","title":"T","items":["a","b"]}\n```';
 const answer = (id: string, vendor: Vendor = 'claude'): Message => ({ id, role: 'assistant', text: list, at: 2, vendor, status: 'done' });
@@ -22,7 +23,7 @@ const world = async (project?: string, vendor: Vendor = 'claude') => {
   const s = Object.assign(Object.create(w.services) as Services, {
     turns: { send: async (req: { conversationId?: string }) => req.conversationId!, busy: () => false, current: () => undefined, running: () => ({ revision: 0, items: [] }), showQueue: () => {}, moving: () => () => {} },
     changes: { blocked: () => false, writing: () => false },
-    sessions: { retire: () => {} },
+    sessions: { ...quietSessions, retire: () => {} },
     routing: { redone: () => {} },
   });
   const source = { messages: [asked('first'), answer('answer', vendor), asked('later'), answer('later-answer', vendor)] } as unknown as Conversation;

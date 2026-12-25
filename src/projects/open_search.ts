@@ -23,7 +23,6 @@ const SKILLS = 'https://skills.sh/api/search';
 const SERVERS = 'https://registry.modelcontextprotocol.io/v0.1/servers';
 
 /** The tools Faber already checked: a public record that is one of them, or takes its name, is not shown. */
-// contract-request: the curated catalog, the plugins' resources and their English names come from the tools lane.
 export interface CheckedTools {
   readonly items: readonly ToolItem[];
   /** The English name on the screen of an item, by its id. */

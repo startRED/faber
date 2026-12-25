@@ -25,7 +25,7 @@ import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
 import { systemProxy } from './proxy.ts';
 import * as refusal from './refusal.ts';
-import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed } from './rules.ts';
+import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed, startupFailed } from './rules.ts';
 import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { hearSessionEnd } from './session-end.ts';
 import { keepSpellingHere } from './spelling.ts';
@@ -590,7 +590,6 @@ void app.whenReady().then(async () => {
   updates.keep();
   if (process.platform === 'win32' && app.isPackaged && !testmode.sandboxed && !edition) await adoptAutostart(process.execPath).catch(() => {});
 }).catch((error: unknown) => {
-  if (opened || refused) throw error;
-  // No window and no icon yet: without a word there would be nothing to see and nothing to close.
-  return giveUp({ why: null, path: null, detail: error instanceof Error ? error.message : 'unknown' }, false);
-});
+  if (refused) return app.exit(1);
+  return startupFailed(error, windDown, (detail) => giveUp({ why: null, path: null, detail }, false));
+}).catch(() => app.exit(1));

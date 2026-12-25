@@ -246,6 +246,19 @@ test('a grant counts only under the epoch it was made in, and never in Plan', as
   assert.equal(plan.approvals.granted(planning.id, 'Bash'), false);
 });
 
+test('Always after revocation restores only the chosen tool', async () => {
+  const d = await desk({ settings: { permissions: 'ask' } });
+  const { id, turn } = await d.working('chat', { allowAlways: ['Write', 'Bash'] });
+  assert.equal(d.approvals.granted(id, 'Write'), true);
+  await change(d, { grantsEpoch: 'new' });
+  assert.equal(d.approvals.granted(id, 'Write'), false);
+  await d.asks(id, 'again', 'Bash', { command: 'npm test' });
+  assert.deepEqual(d.waiting(id), ['again']);
+  assert.equal(await answer(d, id, turn.reply, 'again', true, true), 'ok');
+  assert.equal(d.approvals.granted(id, 'Bash'), true);
+  assert.equal(d.approvals.granted(id, 'Write'), false);
+});
+
 test('grants that were revoked while an Always travelled are not given again', async () => {
   const d = await desk();
   const { id, turn } = await d.working();

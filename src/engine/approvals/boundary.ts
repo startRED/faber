@@ -3,7 +3,6 @@
 import { field } from '../../lib/json.ts';
 import type { Services } from '../../contract/ports.ts';
 import type { PlanSize } from '../../shared/model.ts';
-// contract-request: src/store/permissions.ts should give out `linkTarget` and `storeRoots` too.
 import { linkTarget } from '../../store/permissions/disk.ts';
 import { storeRoots } from '../../store/permissions/ports.ts';
 import { type Demand, leavesFolder, planBoundary, planProbe, relocatedCredentials, type Var } from '../../store/permissions.ts';

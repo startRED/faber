@@ -22,6 +22,13 @@ test('the judge reads A and B, in either order, and nothing of which is which', 
   assert.equal(prompt(request, true), '{"A":"Second draft","B":"First draft","request":"Write a headline","rubric":"Clarity and accuracy"}');
 });
 
+test('scores reject repeated fields and non-integer notation', () => {
+  assert.ok(parseScore('{"a":8,"b":9,"reason":"Example: \\"8.0\\""}'));
+  for (const fields of ['"a":1,"a":8', '"a":8.0', '"a":8e0']) {
+    assert.equal(parseScore('{' + fields + ',"b":9,"reason":"OK"}'), null);
+  }
+});
+
 test('a score is strict and its numbers go back to the drafts they were given for', () => {
   const score = parseScore('{"a":3,"b":9,"reason":"B is clearer."}');
   assert.ok(score);

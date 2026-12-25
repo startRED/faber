@@ -267,8 +267,9 @@ export function createViews(host: ViewsHost): Views {
     contents.on('will-attach-webview', (event) => event.preventDefault());
     contents.on('will-prevent-unload', (event) => {
       entry.stirs += 1;
-      if (staysOn(entry)) tell(entry, { kind: 'finished', url: contents.getURL() });
-      else event.preventDefault();
+      if (!staysOn(entry)) return event.preventDefault();
+      entry.loading = null;
+      tell(entry, { kind: 'stayed', url: contents.getURL() });
     });
     const refuse = (event: { url: string; isMainFrame: boolean; preventDefault: () => void }) => {
       if (!permits(event.url, event.isMainFrame)) event.preventDefault();

@@ -14,6 +14,7 @@ import { recoverFor, unfinished } from './replacement.ts';
 import { verifyState } from './runtime.ts';
 import { disabledCopy, folderOf, installed, itemOf, present, verifyItem } from './stock.ts';
 import { saveSwitch, switches } from './switches.ts';
+import { retire } from './fate.ts';
 
 /** Why an agent may not change it: it must be installed, of today's pin and whole. Nothing is repaired or thrown out here, not
  * even what changed while the person was asked. The store is held. */
@@ -45,7 +46,7 @@ async function change(depot: Depot, id: string, on: boolean, agent: boolean): Pr
   const [active, disabled] = [await folderOf(depot, item), await disabledCopy(depot, id)];
   if (on && (await present(disabled)) && !(await verifyItem(depot, disabled, item))) {
     const unknown = item.runtime !== undefined && (await verifyState(disabled, item)) === 'cannotCheck';
-    if (!agent && !unknown) await discard(root, disabled);
+    if (!agent && !unknown) await retire(depot, id, root, disabled);
     throw new Error('The disabled tool does not match the catalog');
   }
   const [from, to] = on ? [disabled, active] : [active, disabled];

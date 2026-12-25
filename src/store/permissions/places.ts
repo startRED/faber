@@ -61,6 +61,10 @@ export function unified(path: string): string {
   return local && /^[A-Za-z]\$$/.test(share) ? `${share[0]}:/${below}` : text;
 }
 
+/** The other reading of a path that starts with three slashes or more, or null: `///x` is `/x` to Node and Git Bash when they
+ * are given it, and the share `//x` in the text of a program, which doubles each `\`. Closed by either is closed. */
+export const fromTop = (path: string): string | null => (/^[\\/]{3}/.test(path) ? path.replace(/^[\\/]+/, '/') : null);
+
 /** A network path to the hidden share of a drive as the path on that drive, whatever the host is called: this PC answers to
  * more names than anybody can list. Only for comparing with places of this PC. */
 export function onThisPc(text: string): string {

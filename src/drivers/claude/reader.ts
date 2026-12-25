@@ -256,7 +256,6 @@ export const parseClaudeMessage = (msg: unknown): EngineEvent[] => {
 const NAMES_MAX = 64;
 const NAME_MAX = 128;
 const cut = (said: string): string => take(said.replace(/\p{Cc}/gu, ''), NAME_MAX);
-// contract-request: `seenClaude` belongs to src/core/sentinels.ts (engine-core/src/sentinels.rs).
 /** What the start report says loaded. `asked` says what Faber passed in this start. */
 export const seenClaude = (init: unknown, asked: { readonly guide: boolean; readonly tools: boolean }): Seen => {
   const plugins = list(at(init, 'plugins')).map((plugin) => at(plugin, 'name'));

@@ -10,7 +10,6 @@ import { CHANGED, Project, READ, REFUSED, WRITE, orFail, orNone, readUpTo, refus
 import { childFolder, createNote, writing } from './write.ts';
 
 /** A task found while closing a project conversation. Its complete text is kept, never shortened. */
-// contract-request: `project_memory::FollowUp`, what the agent's tool sends, is missing from src/shared.
 export interface FollowUp {
   title: string;
   area?: string;
