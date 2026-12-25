@@ -16,8 +16,12 @@ npm run proof       # lint, types, docs, build, native binary, lane claim, unsho
 by path (data beside the code, fixtures) picks every Node test, since no import says who reads it. A change in `ui/` or
 `tests/ui/` adds the screen checks. It does not run the screen scenarios or the comparison below.
 
-It runs as many test files at once as the free memory holds, ends naming the five slowest and, unlike `test:node` and
-CI, skips the flush to disk (`scripts/test-no-fsync.mjs`).
+It runs as many test files at once as the free memory holds and ends naming the five slowest. Unlike `test:node` and CI,
+it skips the flush to disk (`scripts/test-no-fsync.mjs`), except in the tests about what survives a cut.
+
+A file at the center of the code picks more than half of the suite. Then the Node tests nearest to the change run first,
+for about 50 s, and the run names the files it left out and says `NOT ALL TESTS RAN`, in `npm run proof` and `ship` too.
+The hosted suite runs them all; `npm test -- --no-budget` runs them here.
 
 ## The four kinds
 

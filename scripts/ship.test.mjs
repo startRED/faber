@@ -186,3 +186,15 @@ test('proof subprocesses cannot discover the source and can still create indepen
   assert.equal(await proof([process.execPath, '-e', 'process.exit(3)'], resolve('.'), process.env), false);
   assert.equal(await proof(['no-such-program-here'], resolve('.'), process.env), false);
 });
+
+test('a landing whose tests were cut to the budget says so', async (t) => {
+  const said = [];
+  t.mock.method(console, 'log', (line) => said.push(line));
+  const run = (stdout) => proof(['node', 'x'], '.', {}, async () => ({ status: 0, stdout, stderr: '' }));
+  assert.equal(await run('Node tests\nNOT ALL TESTS RAN: 3 of 9 files\n  a'), true);
+  assert.match(said[0], /^Passed in part: node x/);
+  assert.match(said[1], /^NOT ALL TESTS RAN: 3 of 9/);
+  said.length = 0;
+  await run('Every chosen test passed.');
+  assert.deepEqual([said.length, said[0].startsWith('Passed: ')], [1, true]);
+});

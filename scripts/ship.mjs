@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlink
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { verdict, failures, message as baseMessage, tipPassed } from './base.mjs';
 import { sweepWorktrees } from './worktree-sweep.mjs';
+import { PARTIAL } from './test-changed.mjs';
 
 const words = (file) => file.startsWith('docs/') || file.endsWith('.md');
 export function localeNeeded(files, diff, english) {
@@ -131,7 +132,13 @@ export async function proof(args, cwd, env, execute = start) {
     rest = [resolve(npm, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js'), ...rest];
   }
   const result = await execute(cmd, rest, { cwd, env, encoding: 'utf8', windowsHide: true, maxBuffer: 64 << 20 });
-  if (result.status === 0) { console.log(`Passed: ${args.join(' ')} (${Math.round((Date.now() - began) / 1000)} s)`); return true; }
+  if (result.status === 0) {
+    // The tests of a central file are cut to a budget: that run says so here too, never just "passed".
+    const partial = String(result.stdout).split('\n').find((line) => line.startsWith(PARTIAL));
+    console.log(`${partial ? 'Passed in part' : 'Passed'}: ${args.join(' ')} (${Math.round((Date.now() - began) / 1000)} s)`);
+    if (partial) console.log(partial);
+    return true;
+  }
   console.error(`${args.join(' ')} failed:\n${(result.stdout + '\n' + result.stderr).split('\n').slice(-40).join('\n')}${result.error || ''}`);
   return false;
 }
