@@ -250,6 +250,10 @@ test('a request to apply a patch is judged and shown by the files its item start
   wire.emit({ method: 'item/fileChange/patchUpdated', params: { threadId: 'thread', turnId: 'turn', itemId: 'plain', changes: change('data-folder/x') } });
   assert.deepEqual(await asks('plain'), declined, 'the last list counts');
   news('item/started', 'plain', change('a.txt'));
+  news('item/started', 'keyed', { 'a.txt': { update: { unified_diff: '+never/touch' } } });
+  assert.equal((await asks('keyed') as unknown[]).length, 1, 'keyed by path, a card of its own');
+  news('item/started', 'keyed', { 'never/touch': { add: { content: 'x' } } });
+  assert.deepEqual(await asks('keyed'), declined, 'a key is a file too');
   assert.deepEqual(await asks('plain', { grantRoot: 'data-folder' }), declined, 'the folder it asks for still counts');
   news('item/completed', 'plain', change('a.txt'));
   assert.deepEqual(await asks('plain'), [{}], 'a patch nobody told of goes to the engine without a file');

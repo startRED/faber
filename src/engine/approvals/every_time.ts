@@ -26,9 +26,8 @@ const pathsOf = (tool: string, input: unknown): unknown[] => {
 export const unnamedFiles = (tool: string, input: unknown): boolean => {
   if (tool !== 'fileChange') return false;
   const changes = field(input, 'changes') ?? input;
-  if (Array.isArray(changes)) return changes.length === 0 || changes.some((change: unknown) => !asText(field(change, 'path')));
-  // Keyed by path, as an older Codex listed them.
-  return !isRecord(changes) || Object.keys(changes).length === 0 || Object.entries(changes).some(([path, change]) => path === '' || !isRecord(change));
+  // A list keyed by path, as an older Codex wrote it, is read by no rule but the guards: it is the person's too.
+  return !Array.isArray(changes) || changes.length === 0 || changes.some((change: unknown) => !asText(field(change, 'path')));
 };
 /** Leave to write in a whole folder for the rest of the session is more than one edit. */
 const asksFolder = (tool: string, input: unknown): boolean => tool === 'fileChange' && (field(input, 'grantRoot') ?? null) !== null;
