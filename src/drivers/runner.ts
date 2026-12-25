@@ -27,6 +27,7 @@ export interface Machine<Later> {
 
 const WRITE_LIMIT = 30_000;
 const EXIT_LIMIT = 1_000;
+const NAMES_LIMIT = 1_000;
 const systemClock: Clock = { now: () => performance.now(), unix: () => Date.now() };
 
 /** The timers of a running driver, so a test can hold time still. */
@@ -88,6 +89,8 @@ export const run = <Later>(
         return process.kill().catch(() => false);
       case 'ended':
         return within(process.ended(), EXIT_LIMIT, { code: 'unknown', stderr: '' }, timers);
+      case 'named':
+        return process.named && within(process.named(), NAMES_LIMIT, undefined, timers);
       case 'run':
         return step.work();
       case 'later':

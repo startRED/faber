@@ -39,6 +39,8 @@ export interface DriverProcess {
   ended(): Promise<{ readonly code: string; readonly stderr: string }>;
   /** What it started that still runs; throws when that cannot be told. Absent for a recording, which owns no process. */
   readonly descendants?: () => readonly ProcessIdentity[];
+  /** Settles once the name of everything it started is known: until then `descendants` counts also what does no work. */
+  readonly named?: () => Promise<void>;
   /** Everything it started, as the memory limits read and cap it. Absent for a recording. */
   readonly tree?: ProcessTree;
 }

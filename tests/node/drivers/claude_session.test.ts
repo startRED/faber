@@ -734,6 +734,47 @@ test('neither the end of the output nor a deadline confirms a background command
   }
 });
 
+test('a turn ends only once what runs has its name, so a console is never told as a writer and a real program is', async () => {
+  for (const [name, writes] of [['conhost.exe', false], ['node.exe', true]] as const) {
+    const played = play(launch('project'));
+    const { process, session, heard } = played;
+    const naming = Promise.withResolvers<void>();
+    let known = false;
+    // It began during the turn, so nobody had looked at it before its end.
+    let started = false;
+    process.descendants = () => (started && !(known && name === 'conhost.exe') ? [{ pid: 7, created: 1n }] : []);
+    process.named = () => naming.promise;
+    await registered(played);
+    session.send({ text: 'search' });
+    await process.read();
+    started = true;
+    process.say(result({}));
+    await settle();
+    assert.equal(heard.of('done').length, 0, 'the end waits for the name');
+    known = true;
+    naming.resolve();
+    await heard.until('done');
+    const last = heard.of('writers').at(-1);
+    assert.deepEqual([last?.active, last?.unknown], writes ? [['process-tree:7'], true] : [[], false], name);
+  }
+});
+
+test('a name that never comes holds the end of a turn for a second', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard, clock } = played;
+  process.descendants = () => [{ pid: 7, created: 1n }];
+  process.named = () => new Promise(() => {});
+  await registered(played);
+  session.send({ text: 'search' });
+  await process.read();
+  process.say(result({}));
+  await settle();
+  assert.equal(heard.of('done').length, 0);
+  clock.advance(1_000);
+  await heard.until('done');
+  assert.ok(heard.of('writers').at(-1)?.active.includes('process-tree:7'), 'what nobody could name still counts');
+});
+
 test('a failed look at the processes is kept until a stop retries the same ones', async () => {
   const played = play(launch('project'), undefined, {
     spawn: async () => played.process,

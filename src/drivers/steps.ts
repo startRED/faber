@@ -14,6 +14,8 @@ export type Step =
   | { readonly do: 'stop' }
   /** The code and the last words of a process that ended, waited for at most a second. */
   | { readonly do: 'ended' }
+  /** The names of what it started, waited for at most a second. */
+  | { readonly do: 'named' }
   /** Work of an injected part (a permission check), waited for before anything else happens. */
   | { readonly do: 'run'; readonly work: () => unknown }
   /** Work nobody waits for: its result comes back later as an input of its own. */

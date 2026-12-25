@@ -68,10 +68,11 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
  * program may have those names, and what such a copy started counts. A process counts until its name is known; ending the tree
  * ends them all.
  */
-const workersOf = (child: Child, processes: () => Promise<readonly ProcessInfo[]>): (() => readonly ProcessIdentity[]) => {
+const workersOf = (child: Child, processes: () => Promise<readonly ProcessInfo[]>): { list(): readonly ProcessIdentity[]; named(): Promise<void> } => {
   const key = ({ pid, created }: ProcessIdentity): string => `${pid}:${created}`;
   const asked = new Set<string>();
   const idle = new Set<string>();
+  let asking: Promise<unknown> = Promise.resolve();
   const ask = async (unknown: readonly string[]): Promise<void> => {
     for (const one of unknown) asked.add(one);
     try {
@@ -80,16 +81,28 @@ const workersOf = (child: Child, processes: () => Promise<readonly ProcessInfo[]
       const root = listed.find((one) => key(one) === key(child.tree.root));
       const names = ['conhost.exe', ...(root && nameOf(root) === SEARCHES_ITSELF ? [SEARCHES_ITSELF] : [])];
       for (const found of listed) if (names.includes(nameOf(found)) && found.parent === child.tree.root.pid && asked.has(key(found))) idle.add(key(found));
+      // One the list did not have yet is asked for again.
+      const known = new Set(listed.map(key));
+      for (const one of unknown) if (!known.has(one)) asked.delete(one);
     } catch {
       for (const one of unknown) asked.delete(one);
     }
   };
-  return () => {
+  const list = (): readonly ProcessIdentity[] => {
     const all = child.tree.descendants();
     const unknown = all.map(key).filter((one) => !asked.has(one));
-    if (unknown.length > 0 && process.platform === 'win32') void ask(unknown);
+    if (unknown.length > 0 && process.platform === 'win32') asking = Promise.all([asking, ask(unknown)]);
     return all.filter((member) => !idle.has(key(member)));
   };
+  const named = async (): Promise<void> => {
+    try {
+      list();
+    } catch {
+      // Whoever asks for the list hears it.
+    }
+    await asking;
+  };
+  return { list, named };
 };
 
 /** Without `processes` every descendant counts as work. */
@@ -108,6 +121,7 @@ export const driverProcess = (child: Child, processes: () => Promise<readonly Pr
   child.stdin.on('error', () => {});
   const code = child.exited.then(String, () => 'unknown');
   let reading = false;
+  let spoke = false;
   return {
     stdin: { write: writer(child.stdin) },
     onLine: (listener) => {
@@ -119,7 +133,12 @@ export const driverProcess = (child: Child, processes: () => Promise<readonly Pr
       reading = true;
       readLines(
         child.stdout,
-        (line) => lineListeners.forEach((tell) => tell(line)),
+        (line) => {
+          // Its console is there by now, and has its name long before the first turn ends.
+          if (!spoke) void workers.named();
+          spoke = true;
+          lineListeners.forEach((tell) => tell(line));
+        },
         () => exitListeners.forEach((tell) => tell()),
       );
     },
@@ -139,7 +158,8 @@ export const driverProcess = (child: Child, processes: () => Promise<readonly Pr
       return true;
     },
     ended: async () => ({ code: await code, stderr }),
-    descendants: () => (gone ? [] : workers()),
+    descendants: () => (gone ? [] : workers.list()),
+    named: async () => (gone ? undefined : workers.named()),
     tree: child.tree,
   };
 };

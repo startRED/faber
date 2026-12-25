@@ -330,6 +330,26 @@ test('the console Windows gives the CLI is no work of its own; another program u
   assert.deepEqual(process.descendants?.(), globalThis.process.platform === 'win32' ? [job, fake] : [console, job, fake]);
 });
 
+test('the console has its name before anybody asks, and a process missing from the list is asked for again', async () => {
+  const plain = child(new PassThrough(), () => true);
+  const [console, late] = [{ pid: 2, created: 1n }, { pid: 3, created: 1n }];
+  let lists = 0;
+  const native: Child = { ...plain, tree: { ...plain.tree, root: { pid: 1, created: 1n }, descendants: () => (lists > 0 ? [console, late] : [console]) } as Partial<ProcessTree> as ProcessTree };
+  const listed = [{ ...console, parent: 1, name: 'conhost.exe' }, { ...late, parent: 1, name: 'conhost.exe' }];
+  const process = driverProcess(native, async () => listed.slice(0, lists++ > 1 ? 2 : 1).map((one) => ({ ...one, cpu: 0, privateBytes: 0 })));
+  process.onLine(() => {});
+  process.onExit(() => {});
+  plain.stdout.write('hello\n');
+  await settle();
+  if (globalThis.process.platform !== 'win32') return assert.equal(lists, 0, 'only Windows gives one');
+  assert.equal(lists, 1, 'asked for as the CLI first speaks');
+  assert.deepEqual(process.descendants?.(), [late]);
+  await process.named?.();
+  assert.deepEqual(process.descendants?.(), [late], 'the list did not have it');
+  await process.named?.();
+  assert.deepEqual(process.descendants?.(), []);
+});
+
 test("Claude Code's own search server is no work, what it starts is, and Codex under itself stays work", async () => {
   const [root, server, below] = [{ pid: 1, created: 1n }, { pid: 2, created: 1n }, { pid: 3, created: 1n }];
   const counted = async (name: string): Promise<readonly number[] | undefined> => {

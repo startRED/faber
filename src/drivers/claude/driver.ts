@@ -282,6 +282,8 @@ export class ClaudeDriver implements Machine<Later> {
     this.#apps.learn(msg);
     if (type === 'control_response' && (yield* this.#answered(msg))) return;
     yield* this.#output.observe(msg);
+    // Whoever hears of the end may begin the next turn at once: a console without a name yet would pass for another writer.
+    if (type === 'result' && this.#parts.descendants) yield { do: 'named' };
     this.#noteWriters(msg, type);
     this.#noteTurn(msg, type);
     if (this.#unwanted && messageStarts(msg)) yield* this.#unwantedBegins();
