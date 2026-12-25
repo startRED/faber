@@ -85,6 +85,9 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
     const held = heldBy(earlier, s.sessions.live(c.id));
     if (!held || !s.launcher.cli(held.vendor)) return null;
     if (held.vendor === 'gemini' && (auto.guarded(c.projectId) || !auto.antigravityReady(s.approvals.mode(c.id)))) return null;
+    // Its account stopped offering the model: the conversation goes on with the one it offers instead.
+    const listed = held.vendor === 'codex' ? auto.codexIds() : [];
+    if (held.model !== null && listed.length > 0 && !listed.includes(held.model)) return resolved({ ...held, model: null }, auto.recommended(), listed);
     return held;
   };
   const usualRow = (project: boolean, vendor: Vendor): Profile | undefined => auto.table(usual(project), { only: vendor, project })?.profile;
