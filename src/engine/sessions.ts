@@ -182,6 +182,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const from = cli ? stamp(cli) : '';
     const last = probed.get(vendor);
     if (last?.from === from) return last.read;
+    if (last) outdated(vendor);
     const read = s.drivers[vendor].probe();
     probed.set(vendor, { from, read });
     return read;
@@ -249,6 +250,15 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     delete held.cancelIdle;
     if (held.retiring) return void (atRest(conversation, held) && retire(conversation, true));
     if (held.vendor === 'codex' ? idleThread(conversation, held) !== undefined : atRest(conversation, held)) waitIdle(conversation, held, IDLE, true);
+  };
+  /** What only got ready before its CLI was updated in place still is the old version, and has no work to lose. */
+  const outdated = (vendor: Vendor): void => {
+    if (vendorDriver(vendor) !== 'claude') return;
+    for (const [id, held] of open) {
+      if (!held.prepared || vendorDriver(held.vendor) !== 'claude') continue;
+      held.retiring = true;
+      rest(id);
+    }
   };
   /** Codex's threads share their processes, so closing one frees next to nothing. */
   const makeRoom = (keep: string): void => {
