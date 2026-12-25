@@ -1,8 +1,9 @@
 // Installs the official AI CLIs on Windows, each the way its own installer does: the published file, checked against the
 // published hash, run or unpacked with no shell in between. Nothing here reads or asks for a sign-in.
 import { constants } from 'node:fs';
-import { copyFile, mkdir, readdir, rename, rm, rmdir, stat, unlink } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { NativeError, removeTree } from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import { utf8 } from './fault.ts';
 import { extractTarGz, extractZip } from './install/archive.ts';
@@ -67,15 +68,14 @@ const or = async <T>(key: string | ((error: unknown) => string), what: string, w
 };
 const isFile = (path: string): Promise<boolean> => stat(path).then((s) => s.isFile(), () => false);
 
-/** Deletes what is in a folder. A link goes by itself: what it leads to is not ours. */
-async function empty(dir: string): Promise<void> {
-  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory() && !entry.isSymbolicLink()) {
-      await empty(path);
-      await rmdir(path).catch(() => {});
-    } else await unlink(path).catch(() => rmdir(path)).catch(() => {});
-  }
+/** The staging folder, empty. A link, in it or in its place, goes by itself: what it leads to is not ours. */
+async function emptied(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true }).catch(() => {});
+  await removeTree(dir, { keepRoot: true }).catch(async (error: unknown) => {
+    if (!(error instanceof NativeError && error.code === 'NotADirectory')) return;
+    await removeTree(dir);
+    await mkdir(dir);
+  }).catch(() => {});
 }
 
 interface Work {
@@ -121,8 +121,7 @@ export async function installWindows(request: InstallRequest, ports: InstallPort
     if (running.has(tmp)) return { alreadyRunning: true };
     running.add(tmp);
     try {
-      await mkdir(tmp, { recursive: true }).catch(() => {});
-      await empty(tmp);
+      await emptied(tmp);
       say('prerequisite');
       const command = await install({
         ports, request, tmp, arch: request.arch ?? 'x86_64', downloads: join(tmp, 'download'), stage: say,
@@ -137,8 +136,7 @@ export async function installWindows(request: InstallRequest, ports: InstallPort
       say('done');
       return { command, prefix: [] };
     } finally {
-      await empty(tmp);
-      await rmdir(tmp).catch(() => {});
+      await removeTree(tmp).catch(() => {});
       running.delete(tmp);
     }
   });
@@ -247,6 +245,8 @@ async function installCodex(work: Work): Promise<string> {
   work.stage('install');
   const staging = join(tmp, 'codex-staging');
   return or('error.setup.install', '', async () => {
+    // What an earlier install left there would be published with this one.
+    await removeTree(staging).catch(() => {});
     await mkdir(staging, { recursive: true });
     await (url.endsWith('.zip') ? extractZip(part, staging) : extractTarGz(part, staging));
     const program = await promote(staging, triple);

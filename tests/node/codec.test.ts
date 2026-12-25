@@ -112,7 +112,15 @@ const again = <T>(codec: Codec<T>, text: string): string => encode(codec, decode
 const talk = (reply: string, more = ''): string => `{"id":"c","area":"chat","title":"T","createdAt":2,"updatedAt":3,"messages":[{"id":"m","role":"assistant","text":"Hi","at":5${reply}}]${more}}`;
 
 test('a value that no longer counts leaves the message, and the conversation still opens', () => {
-  assert.equal(again(conversation, talk(',"checks":{"state":"running","at":1}')), again(conversation, talk('')));
+  const running = ',"checks":{"state":"running","passed":0}';
+  assert.equal(again(conversation, talk(running)), again(conversation, talk('')));
+  const box = (more: string): string => `,"wrapUp":{"recap":"r",${more}}`;
+  assert.equal(
+    again(conversation, talk(`${running}${box('"done":true,"outcome":"done"')}`)),
+    again(conversation, talk(box('"done":false,"outcome":"needsYou","proof":{"confirmed":0,"total":0,"labelled":true}'))),
+    'a done whose checks the close cut off is not verified, never a plain done',
+  );
+  assert.match(again(conversation, talk(`,"checks":{"state":"passed","passed":1}${box('"done":true')}`)), /"done":true/);
   const wrap = ',"wrapUp":{"recap":"r","done":true';
   assert.equal(again(conversation, talk(`${wrap},"present":"hologram"}`)), again(conversation, talk(`${wrap}}`)));
 });

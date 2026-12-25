@@ -12,6 +12,7 @@ import { nodeTool } from '../own_launch.ts';
 import { readFileSync } from 'node:fs';
 import { holdBudget } from './budget.ts';
 import type { Log } from './log.ts';
+import { Cleaner, type RunJobs } from './clean.ts';
 import { pause, Stopped, until } from './waiting.ts';
 
 /** One command to start: the program by its bare name (found on the `PATH` of `env`), its arguments, where it runs and what it
@@ -161,49 +162,46 @@ export const realRunner = (clock: Clock): Runner => ({
 const HEAD = 256 * 1024;
 const TAIL = 768 * 1024;
 
+/** The kept bytes in memory of their own, so a check that prints in tiny pieces costs neither time nor a list of them. */
 export class Capture {
-  readonly #head: Uint8Array[] = [];
-  #tail: Uint8Array[] = [];
-  #room = HEAD;
-  #kept = 0;
-  #skipped = 0;
+  #head = Buffer.alloc(0);
+  #used = 0;
+  /** The last bytes past the head, written round and round. */
+  #tail = Buffer.alloc(0);
+  #past = 0;
 
   push(bytes: Uint8Array): void {
-    const take = Math.min(this.#room, bytes.length);
-    if (take > 0) this.#head.push(bytes.subarray(0, take));
-    this.#room -= take;
-    if (take === bytes.length) return;
-    this.#tail.push(bytes.subarray(take));
-    this.#kept += bytes.length - take;
-    let whole = 0;
-    while (this.#kept > TAIL) {
-      const first = this.#tail[whole] ?? new Uint8Array();
-      const cut = Math.min(first.length, this.#kept - TAIL);
-      this.#kept -= cut;
-      this.#skipped += cut;
-      if (cut === first.length) whole++;
-      else this.#tail[whole] = first.subarray(cut);
+    const take = Math.min(HEAD - this.#used, bytes.length);
+    if (this.#used + take > this.#head.length) {
+      const larger = Buffer.allocUnsafe(Math.min(HEAD, Math.max(this.#used + take, this.#head.length * 2, 4096)));
+      this.#head.copy(larger, 0, 0, this.#used);
+      this.#head = larger;
     }
-    if (whole > 0) this.#tail = this.#tail.slice(whole);
+    this.#head.set(bytes.subarray(0, take), this.#used);
+    this.#used += take;
+    if (take === bytes.length) return;
+    if (this.#tail.length === 0) this.#tail = Buffer.allocUnsafe(TAIL);
+    const rest = bytes.subarray(take);
+    const last = rest.subarray(-TAIL);
+    const at = (this.#past + rest.length - last.length) % TAIL;
+    const first = last.subarray(0, TAIL - at);
+    this.#tail.set(first, at);
+    this.#tail.set(last.subarray(first.length), 0);
+    this.#past += rest.length;
   }
 
   text(): string {
-    const [head, tail] = [this.#head, this.#tail].map((part) => Buffer.concat(part).toString());
-    if (this.#skipped === 0) return Buffer.concat([...this.#head, ...this.#tail]).toString();
-    return `${head}\n... (${this.#skipped} bytes left out here; the log has them)\n${keyless(tail ?? '')}`;
+    const head = this.#head.subarray(0, this.#used);
+    const at = this.#past % TAIL;
+    if (this.#past <= TAIL) return Buffer.concat([head, this.#tail.subarray(0, this.#past)]).toString();
+    const tail = Buffer.concat([this.#tail.subarray(at), this.#tail.subarray(0, at)]);
+    return `${head.toString()}\n... (${this.#past - TAIL} bytes left out here; the log has them)\n${tail.toString()}`;
   }
 
   /** The bytes held, never more than the head and the tail. */
   get held(): number {
-    return HEAD - this.#room + this.#kept;
+    return this.#used + Math.min(this.#past, TAIL);
   }
-}
-
-/** The tail without the rest of a private key whose header was left out before it: no scan could know those lines. */
-function keyless(tail: string): string {
-  const end = /-----END [A-Z ]*PRIVATE KEY-----/.exec(tail);
-  if (!end || /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(tail.slice(0, end.index))) return tail;
-  return `[lines withheld: they look like a secret]${tail.slice(end.index + end[0].length)}`;
 }
 
 /** How one check ended. */
@@ -229,10 +227,12 @@ export interface Limits {
   readonly stop: AbortSignal;
   /** With it, the check's processor share is capped while a game is in front and freed when it goes. */
   readonly guard?: Guard | undefined;
+  /** Where a large output is scanned; without it, here. */
+  readonly jobs?: RunJobs | undefined;
 }
 
-/** Runs one check to its end or its deadline, with every byte it prints going to `log`. */
-export async function check(runner: Runner, spec: Spec, log: Log, { deadline, clock, stop, guard }: Limits): Promise<Ran> {
+/** Runs one check to its end or its deadline. What it prints goes to `log`, but for the lines that look like a secret. */
+export async function check(runner: Runner, spec: Spec, log: Log, { deadline, clock, stop, guard, jobs }: Limits): Promise<Ran> {
   if (stop.aborted) throw new Stopped();
   const began = clock.steady();
   const took = (): number => Math.floor(clock.steady() - began);
@@ -247,18 +247,23 @@ export async function check(runner: Runner, spec: Spec, log: Log, { deadline, cl
   const capture = new Capture();
   const done = new AbortController();
   const over = AbortSignal.any([stop, done.signal]);
-  const pump = async (pipe: AsyncIterable<Uint8Array>): Promise<void> => {
+  const keep = (bytes: Uint8Array): Promise<void> => {
+    if (!done.signal.aborted) capture.push(bytes);
+    return log.write(bytes);
+  };
+  const pump = async (from: AsyncIterable<Uint8Array>, to: Cleaner): Promise<void> => {
     try {
-      for await (const chunk of pipe) {
+      for await (const chunk of from) {
         if (over.aborted) return;
-        capture.push(chunk);
-        await log.write(chunk);
+        await to.push(chunk);
       }
     } catch {
       // A pipe that broke has nothing more to say; the exit code tells how the check ended.
     }
+    await to.end();
   };
-  const read = Promise.all([pump(started.stdout), pump(started.stderr)]);
+  const pipes = [started.stdout, started.stderr].map((from) => ({ from, to: new Cleaner(keep, jobs) }));
+  const read = Promise.all(pipes.map(({ from, to }) => pump(from, to)));
   const work = async (): Promise<number | null> => {
     const code = await started.exit;
     // Something the check started may still hold its pipes (off Windows no job ends it): what it printed by now is read, and
@@ -290,6 +295,8 @@ export async function check(runner: Runner, spec: Spec, log: Log, { deadline, cl
     if (guard && started.throttle) unheard(hold(guard, (game) => started.throttle?.(game) ?? false));
     const code = await until(Promise.race([unheard(work()), unheard(expiry())]), stop);
     const peak = started.peak?.();
+    // A pipe something still holds, or a check out of time: what it printed by now counts, its unfinished line too.
+    await until(Promise.all(pipes.map(({ to }) => to.end())), stop);
     return { exit: code === 'late' ? null : code, output: capture.text(), millis: took(), timedOut: code === 'late', ...(peak !== undefined && { peak }) };
   } finally {
     done.abort();

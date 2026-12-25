@@ -43,10 +43,11 @@ const sizeOf = (p: Parked): number => [p.toolUseId, p.tool, p.kind, p.label, p.d
 
 export const parking = (s: Services): { readonly park: Approvals['parked']; readonly seen: NonNullable<HandlersOf<'approvals'>['parked_seen']> } => ({
   /** A request on a credential folder was refused for good: it is no question for the person, so it is dropped, not parked. */
-  park(turn, { toolUseId, tool, input }) {
+  async park(turn, { toolUseId, tool, input }) {
     const { conversation, reply } = turn;
     if (!s.turns.stands(turn)) return;
-    if (touchesCredentials(input, s.sessions.live(conversation)?.folder ?? null, environment)) return;
+    // The turn may end meanwhile: what it held back is noted on its reply all the same.
+    if (await touchesCredentials(input, s.sessions.live(conversation)?.folder ?? null, environment).catch(() => true)) return;
     const { kind, label, does } = describe(tool, input);
     const item: Parked = { toolUseId, tool: takeChars(tool, MAX_TOOL), kind, label, ...(does === null ? {} : { does }), at: s.clock.now() };
     const known = s.conversations.get(conversation)?.messages.findLast((m) => m.id === reply)?.parked ?? [];

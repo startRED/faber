@@ -438,6 +438,10 @@ export interface Goals {
   /** The goal behind this conversation has no money left today. */
   outOfMoney(conversation: string): boolean;
   spent(project: string, usd: number): void;
+  /** A project with a goal on, not paused, with nobody and nothing at work in it, while no goal's check runs; or null. */
+  watched(): string | null;
+  /** One more review today by quota about to expire. */
+  reviewed(project: string): void;
 }
 
 // ---- Tools, the browser, local models ----
@@ -473,6 +477,11 @@ export interface Local {
   whyMissing(model: string | undefined): string | null;
   /** Its own session waits here until the model has loaded. */
   untilLoaded(session: Session): Session;
+  /**
+   * What sends an agent to the server of that run: its address and key, and nothing of the person's sign-in. Refused when that
+   * server is not the one that runs now: without it the agent would talk to the maker.
+   */
+  environment(run: LocalRun): Readonly<Record<string, string | null>>;
   stop(): Promise<void>;
 }
 export interface Switches {
@@ -490,6 +499,13 @@ export interface Services {
   readonly dataDir: string;
   readonly chatDir: string;
   readonly test: boolean;
+  /**
+   * The installed Faber's data folder: the person's real data, which may not be this run's own. READ ONLY, and only one file of
+   * it, `crashes.jsonl`, by a standing goal of Faber's own repository (`faberRepo`). Nothing else there is opened or listed,
+   * nothing is ever written, and the path goes to no agent, log or screen. Null in every test, where nobody may look at it: a
+   * test that needs one gives a throwaway folder.
+   */
+  readonly installedDataDir: string | null;
   /** Faber's own version. */
   readonly version: string;
   readonly clock: Clock;

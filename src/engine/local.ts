@@ -11,15 +11,13 @@ import { loopbackOrigin } from '../store/install.ts';
 import { pcFrom } from '../store/local_models/pc.ts';
 import { type FetchParts, localFetches } from './local/fetch.ts';
 import { localList, valid } from './local/list.ts';
+import { portHolders } from './local/port.ts';
 import { localServer, sameRun, type ServerParts, serverParts } from './local/server.ts';
 import { localTrial } from './local/trial.ts';
 import { localUse } from './local/usage.ts';
 
 /** contract-request: these belong on `Local`. */
 export interface LocalPlus extends Local {
-  /** What the driver of a model on this PC adds to its agent's environment, the server's address and key among it. Refused with
-   * no server up: without it the agent would talk to the maker with the person's own sign-in. */
-  environment(): Readonly<Record<string, string | null>>;
   /** What the model does now, or how it ended when it stopped by itself, for `AppState.localStatus`. */
   status(): LocalStatus | undefined;
   /** The models as the picker shows them; none when nothing here can drive one. */
@@ -35,6 +33,7 @@ const ownParts = (s: Services): LocalParts => {
   const source = process.env['FABER_SETUP_SOURCE'];
   return {
     ...serverParts,
+    holders: portHolders(s.programs, s.dataDir),
     home: os.homedir() || null,
     // Read once: neither its memory nor its card changes while Faber runs.
     pc: () => (read ??= s.native.graphicsCards().catch(() => []).then((cards) => pcFrom(os.totalmem(), cards))),
@@ -93,6 +92,7 @@ export const localWith =
           if (served && server.busy(conversation)) throw new Fail('error.localModel.busy');
           served = server.start(model, runner);
         }
+        server.claim(served, conversation);
         await served.started;
         if (server.current() !== served) throw new Fail('error.localModel.stopped');
         return { port: served.port, context: served.model.context, name: served.model.name };

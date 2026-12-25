@@ -17,6 +17,10 @@ import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { installGate } from '../engine/install_gate.ts';
 import { notPorted } from '../engine/not_ported.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
+import { buildTools } from '../engine/tools.ts';
+import { ownShop } from '../engine/tools/shop.ts';
+import { STARTUP_LOG } from '../desktop/startup.ts';
+import { logTo } from '../desktop/update/notes.ts';
 import { eventBus } from '../lib/bus.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
@@ -31,11 +35,12 @@ import { openChoice } from './storage_choice.ts';
 import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
 import { codexParts } from './codex.ts';
-import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
+import { accessOf, accessParts, loadedFirst } from './access.ts';
+import { agentCommands } from './agent_commands.ts';
+import { type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
 import { type InstallCalls, installCalls } from './install.ts';
 import { gitService } from './git.ts';
-import { familyRoot } from './reach.ts';
 import { hostStore } from './store.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
 
@@ -45,6 +50,8 @@ export interface HostStart {
   /** A run with a data folder of its own, or without a window: it may name stand-ins for the CLIs. */
   readonly test: boolean;
   readonly version: string;
+  /** `Services.installedDataDir`. A test gets null whatever is said here. */
+  readonly installedDataDir: string | null;
 }
 /** What the engine needs from outside, and what a test puts in the place of a module. */
 export interface HostParts {
@@ -70,18 +77,11 @@ export interface Host {
   stop(): Promise<void>;
 }
 
-/** Every answer here is the strict one, until the permissions module says otherwise. */
-const accessOf = (engine: Engine): Access => {
-  const { conversations } = engine.services;
-  const familyOf = (id: string): string | undefined => familyRoot(id, (at) => {
-    const known = conversations.get(at) ?? conversations.listed().find((row) => row.id === at);
-    return known ? (known.startedBy ?? null) : undefined;
-  });
-  return { familyOf, fullAccess: () => false, backgroundOwner: () => undefined, whyNoOthers: () => 'This version of Faber cannot start work for an agent yet.', looser: () => true, noteRanUnasked: () => {} };
-};
 const words: ClaudeParts['words'] = persona.WORDS;
+/** The last word on it, where the world is made: a test never learns where the person's real data is. */
+export const installedOf = (test: boolean, folder: string | null): string | null => (test ? null : folder);
 
-export const startHost = async ({ dataDir, test, version }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
+export const startHost = async ({ dataDir, test, version, installedDataDir }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
   await mkdir(dataDir, { recursive: true });
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
@@ -123,6 +123,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     dataDir,
     chatDir,
     test,
+    installedDataDir: installedOf(test, installedDataDir),
     version,
     clock: systemClock,
     newId,
@@ -149,12 +150,15 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       dataDir,
       codex: codexParts(() => tuningOf(store.settings.now()).apps ?? false),
       originalSkills: ORIGINAL_SKILLS,
+      localEnvironment: (run) => engine.services.local.environment(run),
     }), secret),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };
-  const engine = buildEngine(world, parts.replaced);
+  const commands = agentCommands((...asked) => run(...asked), test);
+  const engine = buildEngine(world, { tools: (s) => buildTools(s, { shop: ownShop, commands }), ...parts.replaced });
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
-  const run = dispatcher({ handlers: { ...engine.handlers, ...parts.handlers?.(engine) }, access: accessOf(engine), asks, announce: tell, testHooks: test, crashed });
+  const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
+  const run = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));
   let serving: Promise<{ close(): void } | undefined> | undefined;
   const close = async (): Promise<void> => {
     try {
@@ -165,17 +169,22 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       await store.close().finally(() => pool.close()).finally(() => held.close()).finally(() => moving?.close());
     }
   };
+  const { services } = engine;
+  const gate = installGate(services, (id) => services.waits.resumeQueued(id));
   try {
     await engine.start();
+    await resumeAtStart(services, gate);
   } catch (e) {
     await close().catch(() => log('the engine that could not start did not close well'));
     throw e;
   }
-  const { services } = engine;
-  const gate = installGate(services, (id) => services.waits.resumeQueued(id));
-  await resumeAtStart(services, gate);
   // Without it Faber works, only the command line and what the AIs send through it find nobody.
-  serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock }).catch((e: unknown) => void log(`the command line's channel did not open: ${e instanceof Error ? e.message : 'unknown'}`));
+  serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock, log }).catch((e: unknown) => {
+    const why = e instanceof Error ? e.message : 'unknown';
+    log(`the command line's channel did not open: ${why}`);
+    logTo(dataDir, STARTUP_LOG, 'channel', why);
+    return undefined;
+  });
   return {
     engine,
     install: installCalls(gate),

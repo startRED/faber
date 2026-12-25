@@ -11,9 +11,9 @@ export interface AccessRules {
   dataSandboxConfig(root: string, writable: boolean): Json;
   /** Adds the person's "never touch" paths to a config made above, in place. */
   keepReadOnly(config: Json, paths: readonly string[]): void;
-  touchesCredentials(input: unknown, cwd: string | undefined, env: (name: string) => string | undefined): boolean;
-  namesProtected(tool: string, input: unknown, cwd: string | undefined, paths: readonly string[]): boolean;
-  deniesDataWrite(mode: Permissions, tool: string, input: unknown, cwd: string | undefined): boolean;
+  touchesCredentials(input: unknown, cwd: string | undefined, env: (name: string) => string | undefined): Promise<boolean> | boolean;
+  namesProtected(tool: string, input: unknown, cwd: string | undefined, paths: readonly string[]): Promise<boolean> | boolean;
+  deniesDataWrite(mode: Permissions, tool: string, input: unknown, cwd: string | undefined): Promise<boolean> | boolean;
 }
 
 /** engine-drivers/src/persona.rs, and `HELPERS` of helper.rs */

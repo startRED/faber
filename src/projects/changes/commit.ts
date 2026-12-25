@@ -8,12 +8,14 @@ import { Fail } from '../../shared/failure.ts';
 import type { WorkCopy } from '../../shared/model.ts';
 import type { CommitSaved } from '../../shared/projects.ts';
 import { byteLength, charCount, lastChars, lines, takeChars, trim } from '../../lib/text.ts';
-import { GitError, personInvocation, type Executor, type Output } from '../project/git.ts';
+import { GitError, exactly, personInvocation, type Executor, type Output } from '../project/git.ts';
 import { plainSize, safe } from './files.ts';
 import { records, textOf } from './records.ts';
-import { LIST_BYTES, MAX_FILES, PATH_ARGS, inWorkTree, reading, requestFor, whole, type Request } from './request.ts';
+import { LIST_BYTES, MAX_FILES, inWorkTree, reading, requestFor, whole, type Request } from './request.ts';
 
 const MESSAGE_BYTES = 8 * 1024;
+/** Bytes of paths in one save: with the longest message, under what Windows takes in a command line. */
+const SAVE_PATHS = 20 * 1024;
 /** A hook may run the project's tests; this is the longest a save waits for git. */
 const SAVE_TIME = 180_000;
 /** Putting the staging back after a failed save gets a limit of its own: the save's may be spent, and git would be killed
@@ -22,14 +24,24 @@ export const UNSTAGE_TIME = 20_000;
 const DIFF_BYTES = 6 * 1024;
 
 const refused = (key: string, detail = ''): Fail => new Fail(key, detail);
+const few = (paths: readonly string[]): string => takeChars(printable(paths.slice(0, 5).join(', ')), 300);
 const printable = (text: string): string => text.replace(/\p{Cc}/gu, '');
 /** At most `limit` bytes as text, trimmed. */
 const said = (bytes: Buffer | null, limit: number): string => trim(bytes?.subarray(0, limit).toString() ?? '');
 
+/** The files the person has git ignore everywhere. Faber's own calls read no settings of theirs, and offered a file of these
+ * that their `git add` then refused, and the whole save with it. */
+async function ignoredEverywhere({ git, deadline }: Request, root: string): Promise<string[]> {
+  const ask = ['config', '--type=path', '--default', '~/.config/git/ignore', '--get', 'core.excludesFile'];
+  const out = await git.executePerson(inWorkTree(root, personInvocation(root, ask, deadline))).catch(() => null);
+  const file = out?.success ? trim(out.stdout.toString()) : '';
+  return isAbsolute(file) && !/\p{Cc}/u.test(file) ? ['-c', `core.excludesFile=${file}`] : [];
+}
+
 /** The paths that differ from `HEAD`, as git says it now, each with whether it is staged in part (staged changes and others
  * not staged). Null when git could not say in time or the list does not fit: a save is refused rather than guessed. */
 async function changed(request: Request, root: string): Promise<Map<string, boolean> | null> {
-  const out = await whole(request, root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
+  const out = await whole(request, root, [...(await ignoredEverywhere(request, root)), 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
   if (!out) return null;
   const found = new Map<string, boolean>();
   for (const record of records(out)) {
@@ -38,7 +50,8 @@ async function changed(request: Request, root: string): Promise<Map<string, bool
     const [code, path] = [text.slice(0, 2), text.slice(3)];
     // Unmerged entries (a conflict in progress) are never offered: they are not a choice of files.
     if (code.includes('U') || code === 'AA' || code === 'DD') continue;
-    if ((await plainSize(root, path)) !== null) found.set(path, !/^[ ?!]| $/.test(code));
+    // Taken out of git and left on the disk, a file has two records: staged as gone, and new.
+    if ((await plainSize(root, path)) !== null) found.set(path, found.has(path) || !/^[ ?!]| $/.test(code));
   }
   return found;
 }
@@ -56,7 +69,7 @@ export async function pending(git: Executor, copy: WorkCopy): Promise<string[]> 
 async function chosen(request: Request, root: string, paths: readonly string[]): Promise<{ wanted: string[]; partial: string[] }> {
   const wanted = [...new Set(paths)].sort(byteOrder);
   if (wanted.length === 0 || wanted.length > MAX_FILES) throw refused('error.commit.pick');
-  if (wanted.reduce((sum, path) => sum + byteLength(path) + 1, 0) > PATH_ARGS || !wanted.every(safe)) throw refused('error.commit.changed');
+  if (wanted.reduce((sum, path) => sum + byteLength(exactly(path)) + 1, 0) > SAVE_PATHS || !wanted.every(safe)) throw refused('error.commit.changed');
   const now = await changed(request, root);
   if (!now) throw refused('error.commit.read');
   if (!wanted.every((path) => now.has(path))) throw refused('error.commit.changed');
@@ -107,6 +120,24 @@ async function lockInTheWay(git: Executor, root: string): Promise<string | null>
   return exists(lock) ? printable(lock) : null;
 }
 
+/** The files whose content git should pass through a program first (one that encrypts, say), when the repository's own
+ * settings name that program: Faber never starts those, and would store the content as it is. A filter of the person's own
+ * settings runs as always. Null when git could not say. */
+async function unfiltered(request: Request, root: string, wanted: readonly string[]): Promise<string[] | null> {
+  // A deleted file has no content to pass.
+  const files = wanted.filter((path) => exists(join(root, path)));
+  if (files.length === 0) return [];
+  const [attributes, settings] = await Promise.all([
+    whole(request, root, ['check-attr', '-z', 'filter', '--', ...files]),
+    whole(request, root, ['config', '--includes', '--name-only', '-z', '--list']),
+  ]);
+  if (!attributes || !settings) return null;
+  const off = new Set(settings.toString().split('\0').flatMap((key) => /^filter\.(.+)\.(?:clean|process)$/s.exec(key)?.[1] ?? []));
+  // Path, attribute, value, again and again.
+  const said = attributes.toString().split('\0');
+  return files.filter((_, i) => off.has(said[i * 3 + 2] ?? ''));
+}
+
 /** What `HEAD` is now. Null in a repository with no commit yet, or when git could not say. */
 async function headNow(git: Executor, root: string, short: boolean): Promise<string | null> {
   const args = short ? ['rev-parse', '--short', 'HEAD'] : ['rev-parse', '--verify', '-q', 'HEAD'];
@@ -150,7 +181,7 @@ async function putBack(saving: Saving, before: ReadonlySet<string>, why: Fail, k
   const fresh = saving.wanted.filter((path) => !before.has(path));
   if (fresh.length === 0) return why;
   try {
-    if ((await asPerson(saving, ['reset', '--quiet', '--', ...fresh], performance.now() + UNSTAGE_TIME)).success) return why;
+    if ((await asPerson(saving, ['reset', '--quiet', '--', ...fresh.map(exactly)], performance.now() + UNSTAGE_TIME)).success) return why;
   } catch (e) {
     if (!(e instanceof GitError)) throw e;
   }
@@ -171,7 +202,7 @@ async function madeAnyway({ git, root, wanted }: Saving, headBefore: string | nu
 /**
  * Stages exactly `paths` and commits them on the copy's branch with the person's own git identity. The repository's hooks run
  * as they do for the person; `--no-verify`, `--amend` and any push are never used. The person's other staged files stay out
- * (`--only`), and a file staged in part is refused rather than overwritten. A lock file in the way is named, never removed.
+ * (`--only`), and a file staged in part, or one a filter Faber does not run should change first, is refused. A lock file in the way is named, never removed.
  * When the save fails, what it staged is put back.
  */
 export async function save(git: Executor, copy: WorkCopy, paths: readonly string[], message: string): Promise<CommitSaved> {
@@ -180,16 +211,21 @@ export async function save(git: Executor, copy: WorkCopy, paths: readonly string
   const deadline = performance.now() + SAVE_TIME;
   const root = copy.path;
   const { wanted, partial } = await chosen(requestFor(git), root, paths);
-  if (partial.length) throw refused('error.commit.partial', takeChars(printable(partial.slice(0, 5).join(', ')), 300));
+  if (partial.length) throw refused('error.commit.partial', few(partial));
   const lock = await lockInTheWay(git, root);
   if (lock !== null) throw refused('error.commit.lock', lock);
+  // A rebase or a checkout of the agent's left no branch: only git's own log would have the commit after the next one.
+  if (said(await reading(requestFor(git), root, ['symbolic-ref', '--quiet', 'HEAD'], 1024), 1024) === '') throw refused('error.commit.branch');
+  const bare = await unfiltered(requestFor(git), root, wanted);
+  if (!bare) throw refused('error.commit.read');
+  if (bare.length > 0) throw refused('error.commit.filter', few(bare));
   const headBefore = await headNow(git, root, false);
   const saving: Saving = { git, root, wanted, deadline };
   await needIdentity(saving);
   // What the person had staged already stays staged if this save fails; everything this save staged goes back.
   const staged = await reading(requestFor(git), root, ['diff', '--cached', '--name-only', '-z', '--no-renames', '--', ...wanted], LIST_BYTES);
   const before = names(staged ?? Buffer.alloc(0));
-  for (const args of [['add', '--', ...wanted], ['commit', '--quiet', '--only', '-m', text, '--', ...wanted]]) {
+  for (const args of [['add', '--', ...wanted.map(exactly)], ['commit', '--quiet', '--only', '-m', text, '--', ...wanted.map(exactly)]]) {
     let out: Output;
     try {
       out = await asPerson(saving, args, deadline);

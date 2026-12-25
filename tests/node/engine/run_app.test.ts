@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { appsOf, buildApps } from '../../../src/engine/apps.ts';
 import { npmOutside } from '../../../src/engine/run_app.ts';
-import { STARTUP, TAIL } from '../../../src/engine/run_app/run.ts';
+import { Line, STARTUP, TAIL } from '../../../src/engine/run_app/run.ts';
 import type { NativeChild, SpawnOptions } from '../../../src/native/types.ts';
 import type { RunAppOutput, RunAppView } from '../../../src/shared/engine.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -251,4 +251,28 @@ test('npm comes from the PC, never from the project nor from a relative entry of
   const found = npmOutside([own, outside].join(windows ? ';' : ':'), project, project);
   assert.equal(dirname(found?.command ?? ''), outside);
   assert.match(found?.prefix[0] ?? '', /npm-cli\.js$/);
+});
+
+test('lines without an address are never read as text, and an address between colors, in two reads or past a long line is found', () => {
+  const colored = 'x\n  Local: \x1b[36mhttp:\x1b[1m//localhost:\x1b[1m5173\x1b[22m/\x1b[39m\r\n';
+  assert.equal(new Line().push(Buffer.from(colored)), 'http://localhost:5173/');
+  const cut = new Line();
+  assert.equal(cut.push(Buffer.from(`${'a'.repeat(TAIL * 2)} http:/`)), null);
+  assert.equal(cut.push(Buffer.from('/localhost:5')), null);
+  assert.equal(cut.unfinished(), 'http://localhost:5/');
+  assert.equal(cut.push(Buffer.from('173\n')), 'http://localhost:5173/');
+  assert.equal(cut.unfinished(), null);
+  // One read of a pipe full of the shortest lines: only the loop over its bytes, no text made of any line.
+  const { toString } = Buffer.prototype;
+  let read = 0;
+  Buffer.prototype.toString = function (this: Buffer, ...args: []) {
+    read++;
+    return toString.apply(this, args);
+  };
+  try {
+    assert.equal(new Line().push(Buffer.from('ab\n'.repeat(21_845))), null);
+  } finally {
+    Buffer.prototype.toString = toString;
+  }
+  assert.equal(read, 0);
 });

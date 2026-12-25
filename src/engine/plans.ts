@@ -5,6 +5,7 @@ import type { Built, CallAnswerer, ModuleFactory, Services } from '../contract/p
 import type { TurnRef } from '../contract/state.ts';
 import { planCovers, spentCents } from '../core/model.ts';
 import { passed, type Payload, PLAN_TOOL, Refused, status, STATUS_TOOL, WRAP_UP_TOOL } from '../drivers/progress.ts';
+import { DAILY_CAP_USD } from '../projects/project/goals.ts';
 import type { Conversation, Message, PlanSize } from '../shared/model.ts';
 import { note } from '../store/method_log.ts';
 import { planDemand, sizeRank } from './approvals/boundary.ts';
@@ -14,10 +15,6 @@ import { offers } from './plans/follow_ups.ts';
 import { doerOf, reopenBusySteps, shownPlan, tellPlan } from './plans/members.ts';
 import { epochs, writePlan } from './plans/write.ts';
 import { type PlansPlus, tried } from './verifying.ts';
-
-/** What a goal may spend in a day, in US$. */
-// contract-request: `DAILY_CAP_USD` of src/projects/project/goals.ts, of lane goals.
-const DAILY_CAP_USD = 2;
 
 /** contract-request: these belong in the port, with those of `PlansPlus`. */
 export interface PlansMore extends PlansPlus {

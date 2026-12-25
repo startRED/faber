@@ -502,3 +502,23 @@ test('the name of a lesson is looked for as it is written', async () => {
   await work(w, 'Read it', [['npm test', true]], { tools: [tool('Read', { file_path: '.agents/skills/learned-tests (new/SKILL.md' })] });
   assert.deepEqual([(await only(w)).uses, w.logged], [1, []]);
 });
+
+test('a yes on its way to the disk is not taken back by asking the same thing again', async () => {
+  const w = await memoryWorld();
+  w.answer(TASTE);
+  const id = await work(w, 'Shorten the labels');
+  await Promise.all([w.lessons.answer(id, noteOf(w, id).id, true), w.lessons.retried(id, 'answer')]);
+  assert.deepEqual(await states(w), ['kept']);
+});
+
+test('two lessons learned at the same moment are both kept, and Turn on finds no room when all are in use', async () => {
+  const w = await memoryWorld();
+  const ids = [w.finished('Labels', [], { reply: { tools: [] } }), w.finished('Menus', [], { reply: { tools: [] } })];
+  const said = [TASTE, answer({ topic: 'menus', when: 'Writing menu items', how: ['Use a verb first.'], say: 'Faber starts menu items with a verb.', example: '', sort: 'taste', command: null, changes: true })];
+  w.answer(async ({ conversation }) => said[ids.indexOf(conversation as string)]!);
+  await Promise.all(ids.map((id) => w.lessons.learn(id, 'answer')));
+  assert.deepEqual(await states(w), ['kept', 'kept']);
+  const [lesson] = (await w.list()).lessons as [Lesson];
+  await w.store.lessons.change(PROJECT, () => [{ ...lesson, id: 'off', state: 'off' }, ...Array.from({ length: CAP }, (_, n) => ({ ...lesson, id: `${n}` }))]);
+  await assert.rejects(w.lessons.change(PROJECT, 'off', { state: 'kept' }), { key: 'error.lesson.full' });
+});

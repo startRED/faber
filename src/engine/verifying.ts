@@ -3,12 +3,11 @@
 //
 // The checks run code the agent may have written, so only a conversation in full access, where the agent already runs commands
 // without asking, may start them.
-import { answer as mapAnswer, scan } from '../core/map.ts';
 import { TOOL } from '../core/nudge.ts';
 import type { CallAnswerer, Plans, Services } from '../contract/ports.ts';
 import type { Permissions } from '../contract/driver.ts';
 import type { TurnRef } from '../contract/state.ts';
-import { viewIn } from '../projects/project/checks.ts';
+import { proving } from '../projects/project/checks.ts';
 import { BAD_LEVEL, changed, levelOf, ok, readLocal, type Request, text, type Verifier } from '../projects/verify.ts';
 import { nothing } from '../projects/verify/outcome.ts';
 import type { Area, Message, PlanPart, VerifyChecks } from '../shared/model.ts';
@@ -93,11 +92,15 @@ export interface Verifying {
   run(conversation: string, prepared: Prepared, job: Job): Promise<VerifyOutcome>;
   /** The checks this conversation started end with their processes. Another's in the same folder go on. */
   stop(conversation: string): void;
-  stopAll(): void;
+  /** Faber closes: every check ends, the agent's own too, and none starts any more. Ends once the processes of all of them
+   * are known to be gone, or after `CLOSING`. */
+  close(): Promise<void>;
   readonly verifyCall: CallAnswerer;
   readonly mapCall: CallAnswerer;
 }
 
+/** How long a Faber that closes waits for the processes of its checks to end. */
+const CLOSING = 10_000;
 const ONLY_FULL = "Faber's checks run only in full access";
 /** `null` for a module that cannot answer yet: nothing is lost but a count on the plan. */
 export const orNull = <T>(ask: () => T): T | null => {
@@ -114,9 +117,12 @@ const wordsOf = (e: unknown): string | null => (e instanceof Fail ? e.key : e in
 
 export const verifying = (s: Services, verifier: Verifier | null): Verifying => {
   const jobs = new Map<string, Set<AbortController>>();
+  /** Set once Faber closes: called when the last job is over. */
+  let closing: (() => void) | undefined;
   const offers: Verifying['offers'] = (area, permissions) => area === 'project' && permissions === 'dontAsk' && verifier !== null;
   const begin: Verifying['begin'] = (conversation) => {
     const stop = new AbortController();
+    if (closing) stop.abort();
     const mine = jobs.get(conversation) ?? new Set();
     jobs.set(conversation, mine.add(stop));
     const release = s.conversations.hold(conversation);
@@ -126,6 +132,7 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
         if (!mine.delete(stop)) return;
         if (mine.size === 0 && jobs.get(conversation) === mine) jobs.delete(conversation);
         release();
+        if (jobs.size === 0) closing?.();
       },
     };
   };
@@ -138,8 +145,8 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
     const folder = await s.conversations.folder(conversation).catch(() => {
       throw new Refusal("the conversation's folder cannot be used");
     });
-    // The project's own checks, as declared in this folder and confirmed by the person when they were.
-    const [{ commands, setup }, local] = await Promise.all([viewIn(project, folder), readLocal(project.path)]);
+    // The project's own checks: those declared in this folder, and those the person confirmed.
+    const [{ commands, setup }, local] = await Promise.all([proving(project, folder), readLocal(project.path)]);
     return { folder, level, base: c.copy?.base, request: { folder, level, commands, setup, local, project: project.path } };
   };
   const run: Verifying['run'] = async (conversation, { folder, level, request, base }, { stop }) => {
@@ -178,7 +185,7 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
     try {
       const outcome = await run(conversation, await prepare(conversation, level), job);
       count(conversation, part, outcome);
-      if (outcome.checks.length > 0 && asking(turn)) {
+      if ((outcome.checks.length > 0 || ok(outcome)) && asking(turn)) {
         s.conversations.tool(conversation, call.id, (tool) => {
           if (tool.name === TOOL) tool.verify_checks = verdictsOf(outcome);
         });
@@ -202,14 +209,21 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
     if (!offers(c.area, live.permissions)) return answer(false, "Faber's project map is offered only in full access.");
     const folder = await s.conversations.folder(c.id).catch(() => null);
     if (folder === null) return answer(false, "The conversation's folder cannot be read.");
-    // contract-request: a `map` job in src/worker/jobs.ts, so reading a big project never holds the engine.
-    const said = await scan(folder).then((items) => mapAnswer(items, call.input), (): [boolean, string] => [false, 'Faber could not read the folder.']);
+    const said = await s.workers.run('projectMap', folder, call.input).catch((): [boolean, string] => [false, 'Faber could not read the folder.']);
     if (asking(turn)) answer(...said);
   };
 
   return {
     offers, begin, prepare, run, verifyCall, mapCall,
     stop: (conversation) => jobs.get(conversation)?.forEach((job) => job.abort()),
-    stopAll: () => jobs.forEach((mine) => mine.forEach((job) => job.abort())),
+    async close() {
+      const over = Promise.withResolvers<void>();
+      closing = over.resolve;
+      jobs.forEach((mine) => mine.forEach((job) => job.abort()));
+      if (jobs.size === 0) return;
+      const cancel = s.clock.after(CLOSING, over.resolve);
+      await over.promise;
+      cancel();
+    },
   };
 };
