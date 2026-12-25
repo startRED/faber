@@ -179,6 +179,19 @@ test('a branched conversation gets a copy from its source’s branch, and a refu
   assert.ok(existsSync(copy?.path ?? ''));
 });
 
+test('a branch being made is no reason to delete its source without asking, until its conversation is there', async () => {
+  const s = setup();
+  await idle(s, 'source');
+  s.git.related = true;
+  await s.port.branched('source', { id: 'next', title: 'Next' }, async (given) => {
+    await assert.rejects(s.port.release('source', false), failsWith('error.copy.unsaved'), 'it may still be refused, and go');
+    conversation(s, 'next', given ? { copy: given } : {});
+  });
+  const release = await s.port.release('source', false);
+  assert.equal(release.stands(), true, 'now it holds the work');
+  await assert.rejects(s.port.release('next', false), failsWith('error.copy.unsaved'), 'and the source, going, does not');
+});
+
 test('the copy a guarded session may change is the conversation’s own, and only in a guarded mode', { skip: !WINDOWS }, async () => {
   const s = setup();
   const copy = await s.sent('one');

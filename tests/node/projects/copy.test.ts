@@ -166,7 +166,7 @@ test('a folder that git does not keep works in place, and an unsafe place is ref
   assert.equal(await asks({ [top]: '/r\napp/\n', ...main, [born]: '' }), null, 'no commit');
   assert.equal(await asks({ [top]: '/r\napp/\n', [head]: HEAD, [kept]: '' }), null, 'the repository does not hold this folder');
   // Silence is not a no: the agent would work on the person's own files.
-  for (const [why, answers] of Object.entries({
+  for (const [why, answers] of Object.entries<Record<string, string>>({
     'the branch is there and its commit was not read': { [top]: '/r\napp/\n', ...main, [born]: 'refs/heads/main' },
     'nothing was read after the folder': { [top]: '/r\napp/\n' },
     'the folder was not read': { [top]: '/r\napp/\n', [head]: HEAD },
