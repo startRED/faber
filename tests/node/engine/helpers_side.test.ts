@@ -258,6 +258,26 @@ test('paid credit that goes away ends a question of that AI, and only of it', as
   assert.equal(d.opened[0]?.closed, true);
 });
 
+test('a question still being prepared opens nothing once its thread is cleared, its conversation goes or Faber closes', async (t) => {
+  const { d, talk, ask, thread } = await sideDesk(t);
+  for (const [name, close] of [
+    ['cleared', (id: string) => d.call('clear_asides', { id })],
+    ['deleted', (id: string) => d.s.news.say('gone', { conversation: id, removed: true })],
+    ['closing', () => d.engine.stop()],
+  ] as const) {
+    const id = talk('codex');
+    let go = (): void => {};
+    const before = d.tools.asked.length;
+    d.tools.ready = () => new Promise((ready) => void (go = ready));
+    const asked = keyOf(ask(id, 'One?'));
+    await until(() => d.tools.asked.length > before);
+    await close(id);
+    go();
+    assert.equal(await asked, 'ok', name);
+    assert.deepEqual([d.opened.length, await thread(id), d.tools.released], [0, [], d.tools.asked.length], name);
+  }
+});
+
 test('the side thread carries its last answered turns, and the record its end', () => {
   const turn = (n: number, state: Aside['state'] = 'done'): Aside => ({ id: `${n}`, question: `q${n}`, answer: `a${n}`, vendor: 'codex', model: 'm', state, error: null });
   const text = carried([turn(0), turn(1), turn(2, 'failed'), ...[3, 4, 5, 6, 7].map((n) => turn(n))]);
