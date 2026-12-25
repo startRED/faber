@@ -345,6 +345,7 @@ export const de: Messages = {
   "error.channel.agentTurns": "Zu viele KI-Antworten laufen oder wurden kürzlich gestartet.",
   "error.channel.agentDepth": "Diese KI kann keine weitere Antwort starten.",
   "error.host.noWindow": "Diese Aktion benötigt das Faber-Fenster.",
+  "error.native.missing": "Ein Teil von Faber fehlt oder konnte nicht geladen werden. Installiere Faber erneut.",
   "act.faber": "Faber",
   "act.choosing": "wählt das Modell für diese Aufgabe…",
   "act.route.chose": "hat {model} mit Aufwand {effort} gewählt",

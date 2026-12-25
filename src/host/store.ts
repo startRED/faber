@@ -12,4 +12,5 @@ const parts: StoreParts = { sanitizeLedger };
 const onWorker = (pool: Workers): StoreJobs =>
   Object.fromEntries((Object.keys(STORE_JOBS) as (keyof StoreJobs)[]).map((name) => [name, (...args: never) => pool.run(name, ...(args as Parameters<StoreJobs[typeof name]>))])) as unknown as StoreJobs;
 
-export const hostStore = (dataDir: string, pool: Workers): Promise<HostStore> => openStore(dataDir, { parts, jobs: onWorker(pool) });
+/** `claim`: the folder is this engine's alone until it closes, and a second one is refused before it reads anything. */
+export const hostStore = (dataDir: string, pool: Workers, { claim = false } = {}): Promise<HostStore> => openStore(dataDir, { parts, claim, jobs: onWorker(pool) });

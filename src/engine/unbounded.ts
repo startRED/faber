@@ -13,6 +13,8 @@ interface Running {
 export interface Unbounded {
   /** An answer of the conversation's own session was paid for: it is not in flight any more. */
   settled(vendor: Vendor, at: number): void;
+  /** An answer is paid for from now on: a turn began, or goes on after a rest. */
+  begin(conversation: string, reply: string, vendor: Vendor): void;
 }
 
 export const unbounded = (s: Services, accounts: Accounts, spent: (vendor: Vendor, at: number, model: string) => void): Unbounded => {
@@ -33,14 +35,15 @@ export const unbounded = (s: Services, accounts: Accounts, spent: (vendor: Vendo
     const reply = s.conversations.get(id)?.messages.findLast((m) => m.role === 'assistant' && m.vendor === was.vendor);
     spent(was.vendor, was.at, reply?.model ?? '');
   };
-  s.news.on('turnStarted', ({ conversation, reply, vendor }) => {
+  const begin = (conversation: string, reply: string, vendor: Vendor): void => {
     lost(conversation);
     const at = s.conversations.get(conversation)?.messages.findLast((m) => m.id === reply)?.at ?? s.clock.now();
     running.set(conversation, { vendor, at });
     accounts.closeOnDamage(() => startUnbounded(accounts.ledger(), vendor, accounts.now()));
     accounts.save(true);
-  });
+  };
+  s.news.on('turnStarted', ({ conversation, reply, vendor }) => begin(conversation, reply, vendor));
   s.news.on('turnEnded', ({ conversation }) => lost(conversation));
   s.news.on('gone', ({ conversation }) => lost(conversation));
-  return { settled };
+  return { settled, begin };
 };

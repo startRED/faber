@@ -8,6 +8,7 @@ import { pinned, resolved } from '../../core/router.ts';
 import type { Actor, Effort, Message, Pick, Vendor } from '../../shared/model.ts';
 import type { Auto } from '../auto.ts';
 import type { Answer, Guesses } from './guess.ts';
+import { type QueuedReads, queuedReads } from './queued.ts';
 import { type Busy, finishesAnswer, heldBy, lightStart, type Messages, profileOf, sessionBusy, stronger } from './held.ts';
 
 const FABER: Actor = { who: 'faber' };
@@ -43,12 +44,23 @@ export interface Router {
   given(conversation: string, asked: Asked): void;
   /** What the conversation runs on, when a next message may be read against it; undefined when it may not be read. */
   next(conversation: string): Pick | null | undefined;
+  /** It runs on the lighter model a small request started it on. */
+  light(conversation: string, vendor: Vendor): boolean;
+  /** What was read of the messages that wait. */
+  readonly queued: QueuedReads;
   /** The router's last whole read of this conversation. */
   lastRead(conversation: string): OneRead | undefined;
   forget(conversation: string): void;
 }
 
-export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, read: (conversation: string, reply: string, text: string, read: OneRead) => void): Router => {
+/** What else becomes of a first request. */
+export interface Readers {
+  /** Nobody routes it, so nobody read whether it is clear. Settles when its answer may start. */
+  unread(conversation: string, reply: string, text: string): Promise<void>;
+  /** The router's one read said it all. */
+  read(conversation: string, reply: string, text: string, read: OneRead): void;
+}
+export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, readers: Readers): Router => {
   const givens = new Map<string, Asked>();
   const lastReads = new Map<string, OneRead>();
 
@@ -231,8 +243,14 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
     return held && !held.reason.startsWith('reason.moved') ? held : undefined;
   };
 
+  const light: Router['light'] = (id, vendor) => {
+    const c = s.conversations.get(id);
+    return c !== undefined && isLight({ earlier: c.messages, project: c.area === 'project' }, vendor);
+  };
+  const queued = queuedReads(s, auto, guesses, next, light);
+
   return {
-    next,
+    next, light, queued,
     given: (id, asked) => void givens.set(id, asked),
     lastRead: (id) => lastReads.get(id),
     forget(id) {
@@ -255,8 +273,15 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
       const lead = givens.get(id);
       givens.delete(id);
       const drafts = [id, ...(asked.question && first ? [`new:${asked.c.area}:${asked.c.projectId ?? ''}`] : [])];
-      const { answer, failed }: { answer: Answer | null; failed: boolean } =
-        lead && first ? { answer: { read: oneReadFromAsked(lead), actor: FABER }, failed: false } : await guesses.sent({ conversation: id, text, attached, only: inside, guarded: asked.guarded, first }, drafts);
+      const waited = asked.question && queued.take(asked.question.id, inside);
+      const read = async (): Promise<{ readonly answer: Answer | null; readonly failed: boolean }> => {
+        if (lead && first) return { answer: { read: oneReadFromAsked(lead), actor: FABER }, failed: false };
+        // No verdict at Send means none, also when the read ended since then.
+        if (waited !== undefined) return { answer: waited, failed: waited !== null && waited.read === null };
+        return guesses.sent({ conversation: id, text, attached, only: inside, guarded: asked.guarded, first }, drafts);
+      };
+      const unread = first && (lead !== undefined || s.switches.off('router') || auto.profiles(inside, asked.guarded).length <= 1);
+      const [{ answer, failed }] = await Promise.all([read(), unread ? readers.unread(id, asked.reply, text) : undefined]);
       // The person may have stopped it meanwhile, and the quota may have moved.
       const now = turnOf(id);
       if (now?.reply !== asked.reply) return null;
@@ -265,7 +290,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
       const routed = verdict && tableAt(now, verdict.asked, held, inside, reading);
       if (verdict) {
         lastReads.set(id, verdict);
-        read(id, now.reply, text, verdict);
+        if (first && !unread) readers.read(id, now.reply, text, verdict);
       }
       return settle(now, routed, { pick: without(), actor: answer?.actor ?? FABER, failed });
     },

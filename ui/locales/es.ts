@@ -345,6 +345,7 @@ export const es: Messages = {
   "error.channel.agentTurns": "Hay demasiadas respuestas de IA en curso o iniciadas recientemente.",
   "error.channel.agentDepth": "Esta IA no puede iniciar otra respuesta.",
   "error.host.noWindow": "Esta acción necesita la ventana de Faber.",
+  "error.native.missing": "Falta una parte de Faber o no se pudo cargar. Vuelve a instalar Faber.",
   "act.faber": "Faber",
   "act.choosing": "eligiendo el modelo para esta tarea…",
   "act.route.chose": "eligió {model}, esfuerzo {effort}",
