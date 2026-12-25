@@ -3904,6 +3904,7 @@ export const ptBR: Messages = {
   'error.storage.moveSpace': "Acabou o espaço no disco da pasta escolhida. As outras ferramentas ficaram onde estavam.",
   'error.storage.moveTarget': "A mudança não aconteceu: a pasta escolhida mudou ou não pode mais ser usada.",
   'error.storage.moveInterrupted': "A última mudança foi interrompida. As ferramentas que ela não terminou voltaram para onde estavam.",
+  'error.storage.moveUnrecovered': "O Faber não conseguiu desfazer por completo uma mudança interrompida. Nada foi apagado; as ferramentas que ela tinha separado continuam na pasta storage-move, e ele tenta de novo na próxima abertura.",
   'error.storage.moveNothing': "Não há mais ferramentas para mover.",
   'error.storage.move': "O Faber não conseguiu ver quais ferramentas podem ser movidas.",
   'error.storage.moveRemove': "O Faber não conseguiu remover todas as cópias antigas. Tente de novo.",

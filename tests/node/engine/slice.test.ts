@@ -1,7 +1,8 @@
 // The first end-to-end slice, with the engine as the desktop starts it (`src/host/main.ts`, every module its own): a process
 // spoken to in lines, and the comparator's fake CLIs behind it.
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
@@ -9,7 +10,6 @@ import { calls, Engine, type Said } from '../../../scripts/compare/engine.mjs';
 import { temporaryFolder } from '../temp.ts';
 
 const ROOT = temporaryFolder('slice');
-delete process.env.FABER_TS_HOST;
 // A program that just ended may keep its folder for a moment.
 after(() => rm(ROOT, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
 
@@ -291,9 +291,7 @@ test('a message sent in a project works in its folder, with its start card', asy
   writeFileSync(join(site, 'package.json'), '{"scripts":{"test":"node --test"}}');
   writeFileSync(join(world, 'data/projects.json'), JSON.stringify([{ id: 'p', name: 'site', path: site }, { id: 'gone', name: 'gone', path: gone }]));
   use(world, { file: 'claude/chat.jsonl', any: true });
-  // contract-request: the rewind point of a turn (lane rewind) still stands in.
-  process.env.FABER_TS_HOST = join(import.meta.dirname, 'support/entry.ts');
-  const engine = await started(world, t.after.bind(t)).finally(() => delete process.env.FABER_TS_HOST);
+  const engine = await started(world, t.after.bind(t));
   const inside = (projectId: string) => engine.call('send', { req: { ...request(ASKED).req, area: 'project', projectId } });
   const { ok: id, error } = await inside('p');
   assert.equal(error, undefined);
@@ -303,4 +301,44 @@ test('a message sent in a project works in its folder, with its start card', asy
   assert.equal(talk?.cwd?.toLowerCase(), site.toLowerCase());
   assert.match(JSON.stringify(calls(world)) + readFileSync(join(site, '.faber/rules.md'), 'utf8'), /npm run test/);
   assert.equal((await inside('gone')).error, 'error.project.missing');
+});
+
+test('a reply stopped in a project is undone, in the project’s folder and in a copy of its own', async (t) => {
+  const world = worldOf('undone');
+  const git = (cwd: string, ...args: string[]): void => void execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' });
+  const projects = [false, true].map((separateCopies) => {
+    const path = join(world, separateCopies ? 'copied' : 'shared');
+    mkdirSync(path);
+    writeFileSync(join(path, 'a.txt'), 'before');
+    git(path, 'init', '-q');
+    git(path, 'add', '.');
+    git(path, 'commit', '-qm', 'first');
+    return { id: separateCopies ? 'copied' : 'shared', name: 'site', path, separateCopies };
+  });
+  writeFileSync(join(world, 'data/projects.json'), JSON.stringify(projects));
+  use(world, 'claude/interrupt.jsonl');
+  const engine = await started(world, t.after.bind(t));
+  for (const { id: projectId, path, separateCopies } of projects) {
+    const { ok: id, error } = await engine.call('send', { req: { ...request('Write a 600-word essay about the history of bread.').req, area: 'project', projectId } });
+    assert.equal(error, undefined);
+    await streaming(engine, id);
+    const folder = talks(world).at(-1)?.cwd as string;
+    assert.equal(folder.toLowerCase() === path.toLowerCase(), !separateCopies);
+    writeFileSync(join(folder, 'a.txt'), 'after');
+    writeFileSync(join(folder, 'new.txt'), 'made by the turn');
+    await engine.call('interrupt', { id });
+    await engine.idle();
+    assert.equal((await lastOf(engine, id)).status, 'stopped');
+    // The point closes once the process that may still write is gone or known to rest.
+    let point: { messageId: string; sealed: boolean } | undefined;
+    for (let left = 200; !point?.sealed; left -= 1) {
+      assert.ok(left > 0, `the point never closed: ${engine.stderr}`);
+      await new Promise((over) => setTimeout(over, 50));
+      [point] = (await engine.call('rewind_points', { id })).ok;
+    }
+    const undone = await engine.call('rewind_restore', { request: { conversationId: id, messageId: point.messageId, mode: 'files', savedVersions: [] } });
+    assert.deepEqual([undone.error, undone.ok?.failed, undone.ok?.partial], [undefined, [], false]);
+    assert.deepEqual([readFileSync(join(folder, 'a.txt'), 'utf8'), existsSync(join(folder, 'new.txt'))], ['before', false]);
+    assert.equal(readFileSync(join(path, 'a.txt'), 'utf8'), 'before');
+  }
 });

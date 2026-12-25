@@ -11,7 +11,7 @@ import { retryBusy } from '../../lib/files.ts';
 import { renameNew } from '../../native/index.ts';
 import { encode } from '../../shared/codec/json.ts';
 import { storageMoveJournal } from '../../shared/codec/projects.ts';
-import type { StorageMoveJournal, StorageMoveLeft, StorageMoveOutcome } from '../../shared/projects.ts';
+import type { StorageMoveJournal, StorageMoveLeft, StorageMoveOutcome, StorageMoving } from '../../shared/projects.ts';
 import { isReal, realPath } from '../project/lease.ts';
 import { linked, plainFolder } from '../tool_inventory.ts';
 import { smallFile } from './kits/files.ts';
@@ -136,7 +136,7 @@ const must = (right: boolean): void => {
   if (!right) throw new Error('The copy is not what was read');
 };
 
-async function moveOne({ place, target, to, attempt, disk, step }: Run, { id, folder }: PlannedMove, markPublished: () => Promise<void>): Promise<void> {
+async function moveOne({ place, target, to, attempt, disk, step }: Run, { id, folder }: PlannedMove, mark: (state: 'publishing' | 'published' | 'unpublished') => Promise<void>): Promise<void> {
   const [tools, locations] = [place.root, dirname(recordOf(place, id))];
   const [source, staged, published] = [join(tools, folder), join(target, STAGING, id), join(to, folder)];
   const aside = join(place.data, FOLDER, OLD, attempt, folder);
@@ -182,11 +182,17 @@ async function moveOne({ place, target, to, attempt, disk, step }: Run, { id, fo
     await mustBePlainRoot(to);
     // Whatever took the place meanwhile is never replaced nor deleted: the journal does not own it.
     must(!(await exists(published)));
+    // Said before it happens, so a cut between the rename and the next note still leaves the copy with an owner.
+    await mark('publishing');
     await retryBusy(() => renameNew(staged, published));
-  }, undo(FAILED));
+  }, async () => {
+    // Taken back before the staging copy goes: its absence must never read as a copy published.
+    await mark('unpublished').catch(() => {});
+    return undo(FAILED)();
+  });
   await guarded(async () => {
     await disk.flush(dirname(published));
-    await markPublished();
+    await mark('published');
   }, undo(FAILED, true));
   await step({ at: 'published', id });
   // By content: an edit of the same size with its time put back is still a change.
@@ -253,13 +259,15 @@ export async function run(data: string, target: string, step: OnStep = () => {},
       outcome.stopped = free === undefined ? UNREACHABLE : SPACE;
       break;
     }
-    const moving = { id, folder, published: false };
+    const moving: StorageMoving = { id, folder, published: false };
     journal.items.push(moving);
     await save();
     await step({ at: 'item', id, number: index + 1, total: planned.length, bytes });
     try {
-      await moveOne({ place, target, to, attempt: journal.attempt, disk, step }, item, () => {
-        moving.published = true;
+      await moveOne({ place, target, to, attempt: journal.attempt, disk, step }, item, (state) => {
+        if (state === 'publishing') moving.publishing = true;
+        else delete moving.publishing;
+        if (state === 'published') moving.published = true;
         return save();
       });
       outcome.moved.push(id);
