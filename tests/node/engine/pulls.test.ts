@@ -16,6 +16,8 @@ const base = temporaryFolder('pulls');
 const URL = 'https://github.com/acme/app/pull/93';
 const [A, B] = ['a'.repeat(40), 'b'.repeat(40)];
 const failsWith = (key: string) => (e: unknown): boolean => e instanceof Fail && e.key === key;
+/** A merge refused by Faber itself: the screen reads a detail in every refusal of a merge. */
+const noMerge = (key: string) => (e: unknown): boolean => failsWith(key)(e) && (e as Fail).detail === '';
 
 interface Setup extends World {
   readonly port: PullPort;
@@ -375,6 +377,8 @@ test('the tab reads once, and a merge runs only through an open gate on the comm
   const view = (fresh: boolean) => s.handlers.pr_view({ id: 'one', fresh }, {} as never);
   const merge = (head: string, method: string) => s.handlers.pr_merge({ id: 'one', head, method }, {} as never);
   await assert.rejects(async () => view(false), failsWith('error.pr.none'));
+  await assert.rejects(async () => merge(A, 'squash'), noMerge('error.pr.none'));
+  assert.equal(await s.handlers.unfollow_pr({ id: 'gone' }, {} as never), undefined, 'one that is gone follows nothing');
   await assert.rejects(async () => s.handlers.pr_view({ id: 'gone', fresh: true }, {} as never), failsWith('error.pr.none'));
   c.messages[1]!.follow = { repo: 'acme/app', number: 93, url: URL, state: 'pending', since: 1 };
   s.answers.push(red);
@@ -383,12 +387,12 @@ test('the tab reads once, and a merge runs only through an open gate on the comm
   assert.equal(s.calls.length, 1, 'a kept view is shown without running gh again');
   await view(true);
   assert.equal(s.calls.length, 2);
-  await assert.rejects(async () => merge(A, 'squash'), failsWith('error.pr.blocked'));
+  await assert.rejects(async () => merge(A, 'squash'), noMerge('error.pr.blocked'));
   s.answers[0] = pr('OPEN', 'SUCCESS', B);
-  await assert.rejects(async () => merge(A, 'squash'), failsWith('error.pr.changed'), 'a newer commit than the one seen');
+  await assert.rejects(async () => merge(A, 'squash'), noMerge('error.pr.changed'), 'a newer commit than the one seen');
   s.answers[0] = green;
   assert.equal((await view(true)).method, 'squash');
-  await assert.rejects(async () => merge(A, 'merge'), failsWith('error.pr.changed'), 'a way the repository refuses');
+  await assert.rejects(async () => merge(A, 'merge'), noMerge('error.pr.changed'), 'a way the repository refuses');
   assert.equal(s.calls.filter((args) => args[1] === 'merge').length, 0, 'gh never merges past the gate');
   await merge(A, 'squash');
   assert.deepEqual(s.calls.at(-1), ['pr', 'merge', '93', '--repo', 'acme/app', '--squash', '--match-head-commit', A]);

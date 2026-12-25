@@ -9,8 +9,8 @@ function parted(a, b) {
   return [cut(a), cut(b)];
 }
 
-/** Guides and seeded conversations have the line ends of the checkout the answers were recorded from. A project's files count as they are. */
-const GUIDES = /^\/files\/data\/(guide(-plugin)?|conversations)\//;
+/** Guides, seeded conversations and seeded trust have the line ends of the checkout the answers were recorded from. A project's files count as they are. */
+const GUIDES = /^\/files\/data\/(guide(-plugin)?|conversations|faber-trust)\//;
 const plain = (text) => text.replaceAll('\r\n', '\n');
 
 export function differences(a, b, where = '', out = []) {

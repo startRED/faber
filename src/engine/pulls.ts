@@ -44,7 +44,8 @@ export const pullsWith = ({ gh = (s) => ghOver({ programs: s.programs, neutral: 
       pr_view: ({ id, fresh }) => tab.view(id, fresh),
       pr_merge: ({ id, head, method }) => tab.merge(id, head, method),
       async unfollow_pr({ id }) {
-        await s.conversations.open(id);
+        // One that is gone follows nothing any more.
+        await s.conversations.open(id).catch(() => undefined);
         watch.unfollow(id);
       },
     },

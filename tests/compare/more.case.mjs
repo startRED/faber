@@ -36,8 +36,8 @@ export default [
       { cmd: 'archive', by: 'work', args: { id: 'child', on: true }, ...either }, { cmd: 'pin', by: 'work', args: { id: 'child', on: true }, ...either }, { cmd: 'message_conversation', by: 'work', args: { id: 'child', message: 'Look again.' }, ...either }, { idle: true }, { cmd: 'open', args: { id: 'child' } }, { cmd: 'state' }],
   },
   {
-    name: 'app-command', seed: { ...known, files: { ...known.files, 'site/serve.cjs': SERVER, 'site/package.json': '{"name":"bakery","scripts":{"dev":"node serve.cjs"}}\n' } },
-    steps: [work('run_app_status'), work('run_app_start', {}, { save: { seen: 'seen' } }), work('run_app_confirm', { seen: 'something else' }, either), work('run_app_confirm', { seen: '$seen' }, either), work('run_app_status', {}, { until: (view) => view.phase !== 'starting' }), work('run_app_output', {}, either), work('run_app_stop', {}, either), work('run_app_status'), { cmd: 'project_proof', args: { projectId: 'bakery' } }],
+    name: 'app-command', seed: { ...calm, files: { ...calm.files, 'site/serve.cjs': SERVER, 'site/package.json': '{"name":"bakery","scripts":{"dev":"node serve.cjs"}}\n' } },
+    steps: [work('run_app_status'), work('run_app_start', {}, { save: { seen: 'seen' } }), work('run_app_confirm', { seen: 'something else' }, either), work('run_app_confirm', { seen: '$seen' }, either), work('run_app_status', {}, { until: (view) => view.phase !== 'starting' }), work('run_app_output', {}, either), work('run_app_stop', {}, either), work('run_app_status', {}, { until: (view) => view.phase !== 'stopping' }), { cmd: 'project_proof', args: { projectId: 'bakery' } }],
   },
   {
     name: 'terminal', seed: known,
