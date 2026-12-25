@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { type FileHandle, open } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { place } from '../../../src/store/install/place.ts';
 import { temporaryFolder } from '../temp.ts';
-import { windows } from './helpers.ts';
+import { pause, windows } from './helpers.ts';
 
 test('a running program is replaced with the files beside it, and comes back when one of them fails', { skip: !windows }, async () => {
   const folder = temporaryFolder('place');
@@ -37,4 +38,32 @@ test('a running program is replaced with the files beside it, and comes back whe
   }
   await place([{ from: at('from.exe'), to: program }], { replace: true });
   assert.deepEqual(readdirSync(folder).sort(), ['from.exe', 'helper.txt', 'tool.exe'], 'the next install takes it away');
+});
+
+/** libuv's `UV_FS_O_EXLOCK`: shares the file with nobody, as a scanner may. */
+const ALONE = 0x1000_0000;
+/** Holds the first file `named` gives that nobody else has open, for `ms`. */
+async function scan(named: () => string | undefined, ms: number): Promise<void> {
+  let held: FileHandle | undefined;
+  while (!held) {
+    const file = named();
+    held = file === undefined ? undefined : await open(file, ALONE).catch(() => undefined);
+    await pause(0);
+  }
+  await pause(ms);
+  await held.close();
+}
+
+test('a scanner that holds the old program or the new copy for a second does not fail the install', { skip: !windows }, async () => {
+  for (const held of ['tool.exe', /\.faber-new$/]) {
+    const folder = temporaryFolder('place');
+    const at = (name: string): string => path.join(folder, name);
+    writeFileSync(at('tool.exe'), 'old');
+    writeFileSync(at('from.exe'), Buffer.alloc(4 * 1024 * 1024, 7));
+    const scanning = scan(() => readdirSync(folder).filter((name) => (typeof held === 'string' ? name === held : held.test(name))).map(at)[0], 1200);
+    await place([{ from: at('from.exe'), to: at('tool.exe') }], { replace: true });
+    await scanning;
+    assert.equal(readFileSync(at('tool.exe')).length, 4 * 1024 * 1024);
+    assert.deepEqual(readdirSync(folder).sort(), ['from.exe', 'tool.exe']);
+  }
 });
