@@ -426,7 +426,16 @@ async function prove() {
     }
     // Only told: 2.0 is as it is.
     const byTwo = {};
-    for (const where of ['inside it', 'in its place']) byTwo[where] = (await linked(two, where)).length;
+    for (const where of ['inside it', 'in its place']) {
+      try {
+        byTwo[where] = (await linked(two, where)).length;
+      } catch (error) {
+        byTwo[where] = `it did not get that far: ${String(error.message).slice(0, 600)}`;
+        run(path.join(SystemRoot, 'System32/taskkill.exe'), ['/IM', 'Un.exe', '/F']);
+        run(path.join(SystemRoot, 'System32/taskkill.exe'), ['/IM', 'uninstall.exe', '/F']);
+        await uninstall(standard);
+      }
+    }
     for (const folder of [profile, elsewhere]) rmSync(folder, { recursive: true, force: true });
     said('uninstalled with the data ticked: a link to another folder goes and what it leads to stays', { of: outside.length, leftBy2: byTwo });
 
