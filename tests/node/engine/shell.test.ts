@@ -61,6 +61,7 @@ test('chat_folder: the person picks where a chat works, before its first message
   const made = (await world.ask('chat_folder', { scratch: false, path: folder })) as Conversation;
   assert.equal(dropped, 1, 'what got ready while the person typed is in another folder');
   assert.equal(made.workingFolder, folder);
+  assert.equal((await world.s.store.conversations.read(made.id))?.conversation.workingFolder, folder, 'on the disk before its first message');
   assert.deepEqual(made.messages, []);
   assert.equal(world.s.store.recents.now().folders[0], folder);
   world.s.conversations.edit(made.id, 'sessions', (c) => void (c.sessions = { claude: 'old' }));
