@@ -241,7 +241,7 @@ check('side panel: with Activity open at its usual width the tabs stay on one ro
 check('side panel: a tab name is whole or is its icon at any width, with or without a helper open, in every language', async () => {
   const bad: string[] = [];
   const title = 'Investigate why the login with Google fails';
-  const step = agentSteps([{ id: 'a', name: 'Task', input: {}, detail: title }])[0]!;
+  const step = agentSteps([{ id: 'a', name: 'Task', input: {}, detail: title as never }])[0]!;
   const none = () => {};
   try {
     for (const { code } of LANGUAGES) for (const helper of [true, false]) {
