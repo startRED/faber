@@ -1,6 +1,5 @@
-// What a module's handlers look like. Each file of src/host/handlers/ answers the commands whose row names its module.
+// What a module's handlers look like. A module of src/engine answers the commands whose row names it.
 import type { CommandArgs, CommandResult, CommandsOf, ModuleName } from './commands.ts';
-import type { Services } from './ports.ts';
 
 /** What a handler knows about the call besides its arguments. */
 export interface Call {
@@ -15,5 +14,4 @@ export type Handler<N extends keyof CommandArgs> = (args: CommandArgs[N], call: 
 
 /** A module's commands. While the move is under way some may be missing: those answer `error.host.notPorted`. */
 export type HandlersOf<M extends ModuleName> = { [N in CommandsOf<M>]?: Handler<N> };
-export type HandlerFactory<M extends ModuleName> = (services: Services) => HandlersOf<M>;
 export type AllHandlers = { [N in keyof CommandArgs]?: Handler<N> };
