@@ -10,7 +10,7 @@ let opened: Promise<void> | undefined;
 /** In a thread of its own, which ends with it: the one of src/worker/jobs.ts loads far more. */
 const inThread = (): Promise<void> => new Promise((done, fail) => void new Worker("require('node:dns')", { eval: true }).once('error', fail).once('exit', () => done()));
 /** To wait for before the first use of a host's name. */
-export const namesReady = (open: () => Promise<void> = inThread): Promise<void> =>
+export const namesReady = (open: () => Promise<void> = async () => void (await import('node:dns'))): Promise<void> =>
   (opened ??= new Promise((done) => {
     const late = setTimeout(done, WAIT_MS);
     const over = (): void => {
