@@ -230,7 +230,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
         }
         return out;
       },
-      // contract-request: computer use must hear of this change and let go (`computer_revoke`), once that module is ported.
+      // The computer's control hears it in the news of the project, and lets go.
       async set_mcp_server({ projectId, name, enabled }) {
         if (!catalog.serves(name) && !s.store.ownServers.now().some((server) => fullName(server) === name)) throw new Fail('error.tools.unknown');
         await s.projects.edit(projectId, (project) => {

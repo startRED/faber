@@ -49,6 +49,8 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
   const records = new Map<string, Conversation & { stopped?: boolean }>();
   const live = new Map<string, { sid: number; vendor: Vendor; model?: string; effort?: string; retiring?: boolean }>();
   const wrote: string[] = [];
+  /** Conversations that went on with nobody there. */
+  const unattended: string[] = [];
   const titles: string[] = [];
   const sent: { id: string; text: string; why: string }[] = [];
   const watching = { project: null as string | null, reviewed: [] as string[] };
@@ -104,7 +106,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
     drivers: { codex: { models: async () => codexModels, ...(options.codexAccount ? { readAccount: options.codexAccount } : {}) } },
     switches: { automatic: () => true, off: (part: string) => off.has(part) },
     git: { missing: () => !git.seen, refresh: () => void (git.seen = git.installed) },
-    tools: { busy: () => false },
+    tools: { busy: () => false, computer: { unattended: (id: string) => void unattended.push(id) } },
     store: { settings: { now: () => settings }, projects: { now: () => projects }, ledger: kept('ledger'), learned: kept('learned'), localModels: { now: () => ({ models: [] }) } },
     waits: { anotherMove: () => (moves.left -= 1) >= 0, switched: () => void (moves.switched += 1) },
     goals: { outOfMoney: () => moves.outOfMoney, watched: () => watching.project, reviewed: (id: string) => void watching.reviewed.push(id) },
@@ -187,7 +189,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
   };
   let messages = 0;
   const desk = {
-    s, wrote, titles, wakes: sent, watching, off, clock, port, module, told, logged, heard, retired, asked, ran, answers, dispatched, opened, moves, saves, git, disk, records, live, running, background, subscribe,
+    s, wrote, titles, wakes: sent, watching, off, clock, port, module, told, logged, heard, retired, asked, ran, answers, unattended, dispatched, opened, moves, saves, git, disk, records, live, running, background, subscribe,
     /** A conversation as it stands when a message was just sent: its question and the reply that waits for a model. */
     sent(id: string, text: string, more: Partial<Conversation> = {}, earlier: readonly Partial<Message>[] = []): string {
       const reply = `reply-${(messages += 1)}`;

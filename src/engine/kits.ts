@@ -128,8 +128,7 @@ function previousIds(record: Read, vendor: Vendor): readonly string[] {
   return record.messages.findLast((m) => m.vendor === vendor && m.toolKit != null)?.toolKit?.ids ?? [];
 }
 
-// contract-request: src/engine/computer.ts of lane waits (engine/src/engine/computer.rs), with these names.
-/** Computer use. Until it is here its server is never delivered: without the file that says whose turn it is, nothing would
+/** Computer use (src/engine/computer.ts). Without it its server is never delivered: without the file that says whose turn it is, nothing would
  * hold it. */
 export interface ComputerUse {
   /** The settings or this CLI leave it out, whatever Catalog says. */
@@ -137,7 +136,7 @@ export interface ComputerUse {
   /** Why this start does not have it though the person switched it on, for the reply. */
   why(asked: KitAsked): Promise<string | undefined>;
   /** Gives its server what it needs from Faber, or leaves it out of this start. */
-  launch(conversation: string, server: ServerLaunch): ServerLaunch | undefined;
+  launch(conversation: string, server: ServerLaunch, vendor: Vendor): ServerLaunch | undefined;
   /** A switch, a removal or a setting changed: sessions that may no longer have it end. */
   revoke(): void;
   /** Before its files move: every session that has it ends. */
@@ -184,7 +183,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
       const got = await kits.kit({ ...asked, vendor: reader, folder: project ? folder : undefined, ...(skills ? { skills } : {}), wait: project, previous });
       try {
         const { choice } = got;
-        const launches = choice.servers.flatMap((server) => (server.name === computerName ? (computer?.launch(conversation, server) ?? []) : [server]));
+        const launches = choice.servers.flatMap((server) => (server.name === computerName ? (computer?.launch(conversation, server, vendor) ?? []) : [server]));
         const plugin = choice.plugin && (project || !isClaude(vendor)) ? choice.ready?.snapshot?.root : undefined;
         const words = resources(choice);
         const error = (await computer?.why(asked)) ?? got.report.error;

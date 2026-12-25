@@ -22,6 +22,8 @@ const world = async ({ vendor = 'claude', area = 'project' as Area }: { vendor?:
     if (state.on instanceof Error) throw state.on;
     return state.on;
   } });
+  // `turns` calls it from here.
+  Object.assign(d.s.tools, { computer });
   const { id } = await d.working(area);
   const hold = (one = id): void => void d.live.set(one, { ...(d.live.get(one) as LiveSession), given: [{ kind: 'server', name: SERVER, text: 'python.exe' }] });
   hold();
@@ -57,22 +59,22 @@ test('only the person’s own message lets it answer', () => {
 test('its server starts only in a Full access project with the other windows on, and never on Codex', async () => {
   const { d, id, computer, state, set } = await world();
   const server: ServerLaunch = { name: SERVER, command: 'python.exe', args: ['guard.py'], env: { A: '1' } };
-  const launched = computer.launch(id, server);
+  const launched = computer.launch(id, server, 'claude');
   assert.deepEqual(launched?.env, { A: '1', FABER_PID: '4242', FABER_STATE: join(d.dataDir, 'computer-control', `${id}.json`) });
-  assert.equal(computer.launch(id, { ...server, name: 'faber-other' }), undefined, 'nothing else gets that file');
-  assert.equal(computer.launch('gone', server), undefined);
+  assert.equal(computer.launch(id, { ...server, name: 'faber-other' }, 'claude'), undefined, 'nothing else gets that file');
+  assert.equal(computer.launch('gone', server, 'claude'), undefined);
   const asked = { vendor: 'claude' as Vendor, area: 'project' as Area, permissions: 'dontAsk' as const, folder: '', request: '', disabled: [], stacks: [], conversation: id };
   assert.deepEqual([await computer.withheld('claude'), await computer.withheld('gemini'), await computer.withheld('codex')], [false, false, true]);
   assert.deepEqual([await computer.why(asked), await computer.why({ ...asked, vendor: 'codex' })], [undefined, 'error.computer.codex']);
   const chat = await d.working('chat');
-  assert.equal(computer.launch(chat.id, server), undefined, 'never in Chat');
+  assert.equal(computer.launch(chat.id, server, 'claude'), undefined, 'never in Chat');
   await set({ seeOtherWindows: false });
-  assert.deepEqual([computer.launch(id, server), await computer.withheld('claude'), await computer.why(asked)], [undefined, true, 'error.computer.windows']);
+  assert.deepEqual([computer.launch(id, server, 'claude'), await computer.withheld('claude'), await computer.why(asked)], [undefined, true, 'error.computer.windows']);
   for (const other of [{ area: 'chat' as Area }, { permissions: 'ask' as const }]) assert.equal(await computer.why({ ...asked, ...other }), undefined);
   state.on = false;
   assert.equal(await computer.why(asked), undefined, 'the person did not switch it on');
   await set({ seeOtherWindows: true, permissions: 'ask' });
-  assert.equal(computer.launch(id, server), undefined, 'a level that asks');
+  assert.equal(computer.launch(id, server, 'claude'), undefined, 'a level that asks');
 });
 
 test('the file stands for the person’s turn alone', async () => {

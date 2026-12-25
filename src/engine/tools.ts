@@ -5,6 +5,7 @@ import type { Commands } from '../core/commands.ts';
 import { tuningOf } from '../core/model.ts';
 import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
+import { computerUse } from './computer.ts';
 import { type CatalogKit, mcpServers, NO_CATALOG } from './mcp_servers.ts';
 import { catalogKit, type ComputerUse } from './kits.ts';
 import { mcpApps } from './mcp_apps.ts';
@@ -19,14 +20,17 @@ import { setup, type SetupParts } from './tools/setup.ts';
 import { type OwnShop, ownShop } from './tools/shop.ts';
 import { openSearch } from '../projects/open_search.ts';
 import { resources } from '../projects/tools/catalog.ts';
+import { COMPUTER } from '../projects/tools/kits.ts';
 import { english } from '../projects/toolbox.ts';
 import { patientReader } from '../projects/tool_inventory.ts';
 
 /** What other lanes bring. Without the shop there is no catalog: its commands and the agent's `Catalog` say they are not there. */
 export interface ToolsParts {
   readonly shop?: (s: Services) => Shop | OwnShop;
-  // contract-request: lane waits gives the computer's control.
+  /** For a test: another control of the computer than the shop's own. */
   readonly computer?: ComputerUse;
+  /** The process that owns Faber's windows. Not known, the computer is operated by nobody. */
+  readonly windowsPid?: number | undefined;
   // contract-request: `src/host/agent_commands.ts` of lane channel.
   /** Faber's own commands as an agent may find and run them. */
   readonly commands?: Commands;
@@ -38,10 +42,11 @@ export interface ToolsParts {
   readonly lessons?: LessonSkills;
 }
 
-export function buildTools(s: Services, { shop: opened, computer, commands, setup: guide, catalog: stocked, lessons }: ToolsParts = {}): Built<'tools'> {
+export function buildTools(s: Services, { shop: opened, computer: given, windowsPid, commands, setup: guide, catalog: stocked, lessons }: ToolsParts = {}): Built<'tools'> {
   const settings = projectSettings(s);
   const skills = projectSkills(s, lessons);
   const shop = opened?.(s);
+  const computer = given ?? (shop && computerUse(s, { on: () => shop.kits.on(COMPUTER), windowsPid }));
   const catalog = shop ? catalogKit(s, shop.kits, computer && { computer }) : (stocked?.(s) ?? NO_CATALOG);
   const servers = mcpServers(s, { settings, skills, catalog });
   const identityOf = (id: string): string | undefined => {
@@ -77,7 +82,7 @@ export function buildTools(s: Services, { shop: opened, computer, commands, setu
     return { ...own, projectSettings: loads, protected: await s.projects.neverTouch(projectId, folder), publishApproval: s.projects.asksToPublish(projectId) };
   };
   return {
-    port: { delivery: servers.delivery, tuning, servers: servers.servers, busy: () => box?.busy() ?? false, working: drawn.working, app: (conversation, event) => void drawn.keep(conversation, event).catch(() => s.log('an app could not be kept with its step')) },
+    port: { ...(computer && 'turn' in computer ? { computer } : {}), delivery: servers.delivery, tuning, servers: servers.servers, busy: () => box?.busy() ?? false, working: drawn.working, app: (conversation, event) => void drawn.keep(conversation, event).catch(() => s.log('an app could not be kept with its step')) },
     handlers: { ...toolLists(s, shop, reader, search), ...(shop ? catalogCommands(s, shop, log, computer) : {}), ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
     ...(commands ? { calls: { faberCall: faberCall(s, commands) } } : {}),
     tools: { ...limitsAndOffers(s), ...box?.tools },
@@ -91,4 +96,5 @@ export function buildTools(s: Services, { shop: opened, computer, commands, setu
   };
 }
 
-export const tools: ModuleFactory<'tools'> = (s) => buildTools(s, { shop: ownShop });
+export const toolsWith = (windowsPid?: number): ModuleFactory<'tools'> => (s) => buildTools(s, { shop: ownShop, windowsPid });
+export const tools = toolsWith();

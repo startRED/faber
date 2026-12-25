@@ -227,6 +227,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         get: (id) => s.store.projects.now().find((p) => p.id === id),
         async edit(id, change) {
           await s.store.projects.change((all) => all.map((p) => (p.id === id ? change(p) : p)));
+          s.news.say('projects', { project: id });
           return s.store.projects.now().find((p) => p.id === id) as Project;
         },
         folder: async () => project,

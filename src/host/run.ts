@@ -13,6 +13,7 @@ import * as persona from '../drivers/persona.ts';
 import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { installGate } from '../engine/install_gate.ts';
 import { notPorted } from '../engine/not_ported.ts';
+import { toolsWith } from '../engine/tools.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
 import { eventBus } from '../lib/bus.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
@@ -39,6 +40,8 @@ export interface HostStart {
   /** A run with a data folder of its own, or without a window: it may name stand-ins for the CLIs. */
   readonly test: boolean;
   readonly version: string;
+  /** The process that owns Faber's windows. Without one no AI operates the computer: it could reach them. */
+  readonly windowsPid?: number;
 }
 /** What the engine needs from outside, and what a test puts in the place of a module. */
 export interface HostParts {
@@ -73,7 +76,7 @@ const accessOf = (engine: Engine): Access => {
 };
 const words: ClaudeParts['words'] = persona.WORDS;
 
-export const startHost = async ({ dataDir, test, version }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
+export const startHost = async ({ dataDir, test, version, windowsPid }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
   await mkdir(dataDir, { recursive: true });
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
@@ -130,7 +133,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     }),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };
-  const engine = buildEngine(world, parts.replaced);
+  const engine = buildEngine(world, { tools: toolsWith(windowsPid), ...parts.replaced });
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const run = dispatcher({ handlers: { ...engine.handlers, ...parts.handlers?.(engine) }, access: accessOf(engine), asks, announce: tell, testHooks: test, crashed });
   const close = async (): Promise<void> => {
