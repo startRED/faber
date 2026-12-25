@@ -113,6 +113,18 @@ test('a task folder is read by name, within its budget, and says when something 
   assert.deepEqual(await readAdoptedTasks(many, 't'), { files: [], incomplete: true });
 });
 
+test('a task folder of 256 files and half a megabyte is read whole, and one more says so', async () => {
+  const name = 'ação'.repeat(20);
+  const files = Object.fromEntries(Array.from({ length: 256 }, (_, n) => [`t/${String(n).padStart(3, '0')}-${name}.md`, 'á'.repeat(1024)]));
+  const root = project({ ...files, 'decisions.md': 'é'.repeat(131 * 1024) });
+  const whole = await readAdoptedTasks(root, 't');
+  assert.deepEqual([whole.files.length, whole.files.reduce((sum, [, words]) => sum + Buffer.byteLength(words), 0), whole.incomplete], [256, 512 * 1024, false]);
+  put(root, 't/overflow.md', 'overflow');
+  const cut = await readAdoptedTasks(root, 't');
+  assert.deepEqual([cut.files.length, cut.incomplete], [256, true]);
+  assert.equal(await readAdoptedSource(root, 'decisions.md'), 'é'.repeat(131 * 1024));
+});
+
 test('the sources of the rules are the named files and the first of a folder, without what cannot be read', async () => {
   const root = project({ 'a.json': '1', 'b.json': Uint8Array.of(0xff), 'w/2.yml': 'two', 'w/1.yml': 'one', 'w/3.yml': 'three', 'w/no.txt': '', '.faber/rules.md': 'R' });
   const yml = (name: string): boolean => name.endsWith('.yml');

@@ -1,14 +1,19 @@
 // Claude Code as one of the engine's drivers: the installed program, what its own help says it accepts, and the words and
 // rules of Faber that a start needs. It serves the models on this PC too.
 import { valid } from '../../core/points.ts';
+import { markedEnv } from '../../core/proc.ts';
 import { defaultModel } from '../../core/router.ts';
 import type { Launcher, Programs } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
 import { findCli } from '../../store/cli.ts';
 import { childEnv, claudeRulePath, deniesDataWrite, editsOwnCopy, checkedInput, guardedCopyInput, guardedInput, namesProtected, namesRecord, relocatedCredentials, relocatedSignIns, storeEditRules } from '../../store/permissions.ts';
-import type { Driver, Session, SessionOpen, Vendor } from '../contract.ts';
+import type { Launch } from '../../contract/driver.ts';
+import type { ConversationIdentity, Driver, Session, SessionOpen, Vendor } from '../contract.ts';
+import { identified } from '../identity.ts';
 import type { PermissionChecks } from './approvals.ts';
 import type { ServerParts } from './faber_server.ts';
+import { claudeArgs } from './args.ts';
+import { givenAtStart } from './given.ts';
 import { autocompactTokens, flagsFromHelp, modeForClaude, supportsFork } from './launch.ts';
 import { type ClaudeOptions, type Spawner, startClaude, startClaudeFork } from './session.ts';
 import type { ClaudeWords, PermissionPaths } from './world.ts';
@@ -48,11 +53,13 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
   const { launcher } = parts;
   let flags = flagsFromHelp('');
   let forks = false;
-  const spawn: Spawner = async (_bin, args, cwd, added) => {
-    const cli = launcher.cli(vendor);
-    if (!cli) throw new Fail('error.notConnected');
-    return (await launcher.open({ cli, args, cwd, env: added })).process;
-  };
+  const spawnerOf =
+    (identity: ConversationIdentity | undefined): Spawner =>
+    async (_bin, args, cwd, changes) => {
+      const cli = launcher.cli(vendor);
+      if (!cli) throw new Fail('error.notConnected');
+      return (await launcher.open({ cli, args, cwd, env: markedEnv({ changes, ...(identity && { identity }) }) })).process;
+    };
   const optionsOf = ({ launch, identity }: SessionOpen): ClaudeOptions => {
     const sandbox = launcher.cli('codex');
     return {
@@ -60,7 +67,7 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
       cwd: launch.cwd,
       // In Auto another model of the maker's judges each action. On this PC the same model would judge itself.
       launch: { ...launch, flags: { ...flags, autoMode: flags.autoMode && vendor !== 'local' } },
-      spawn,
+      spawn: spawnerOf(identity),
       world: {
         env,
         windows: process.platform === 'win32',
@@ -96,8 +103,12 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
       // The rules of a separate copy need its checks at every call, which the copies module still has to bring.
       if (start.copy) throw new Fail('error.host.notPorted', 'a session in a separate copy');
       const options = optionsOf(start);
-      const sink = counted(start);
+      const sink = counted({ ...start, sink: identified(start.sink, start.identity) });
       return start.fork ? startClaudeFork(options, { point: start.fork, supported: forks, valid: (point) => valid(point, vendor) }, sink) : startClaude(options, sink);
+    },
+    async given(launch: Launch) {
+      const options = optionsOf({ launch, sink: () => {} });
+      return givenAtStart(claudeArgs(options.launch, options.world), launch);
     },
     canFork: () => forks,
     runs: (mode) => modeForClaude(mode, { ...flags, autoMode: flags.autoMode && vendor !== 'local' }),

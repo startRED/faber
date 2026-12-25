@@ -9,12 +9,15 @@ import { resolved } from '../core/router.ts';
 import { settle as settleCost } from '../core/usage.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
-import type { EngineEvent, Permissions, SessionOpen, Tuning } from '../contract/driver.ts';
+import { type EngineEvent, type Given, guarded, type Permissions, type SessionOpen, type Tuning } from '../contract/driver.ts';
 import type { LiveSession, ModuleFactory, Sessions, StartMode } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Pick, Vendor } from '../shared/model.ts';
 import { notPorted } from './not_ported.ts';
+import { offersServers } from '../drivers/claude/launch.ts';
+import { serverPart } from './sent.ts';
+import { asker } from './sessions/ask.ts';
 
 /** How many idle processes stay warm, and how long one waits for the next message. */
 const MAX_WARM = 3;
@@ -34,6 +37,8 @@ interface Held extends LiveSession {
   unsaved?: string;
   /** The CLI has heard nothing of this conversation yet: the first turn brings the history along. */
   untold: boolean;
+  /** Something it started may still write: a background command, or a worker of its own. */
+  writing: boolean;
   used: number;
   cancelIdle?: () => void;
   readonly letGo: () => void;
@@ -68,20 +73,23 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     s.news.say('sessionEnded', { conversation, sid: held.sid, vendor: held.vendor });
     s.news.say('work', { conversation });
   };
+  /** Nothing of the conversation needs its process now. Closing it earlier would cut a background command. */
+  const atRest = (id: string, held: Held): boolean =>
+    !s.turns.busy(id) && !held.writing && !s.checks.running(id) && s.helpers.running(id).length === 0 && s.waits.waitingCommand(id) === null;
   /** An idle process closes after a while, and at once when it was only waiting to be replaced. */
   const rest = (conversation: string): void => {
     const held = open.get(conversation);
     if (!held) return;
     held.cancelIdle?.();
     delete held.cancelIdle;
-    if (s.turns.busy(conversation)) return;
+    if (!atRest(conversation, held)) return;
     if (held.retiring) return retire(conversation, true);
     held.cancelIdle = s.clock.after(IDLE, () => {
-      if (open.get(conversation) === held && !s.turns.busy(conversation)) retire(conversation, true);
+      if (open.get(conversation) === held && atRest(conversation, held)) retire(conversation, true);
     });
   };
   const makeRoom = (keep: string): void => {
-    const warm = [...open].filter(([id]) => id !== keep && !s.turns.busy(id)).sort(([, a], [, b]) => a.used - b.used);
+    const warm = [...open].filter(([id, held]) => id !== keep && atRest(id, held)).sort(([, a], [, b]) => a.used - b.used);
     for (const [id] of warm.slice(0, Math.max(0, open.size - MAX_WARM))) retire(id, false);
   };
 
@@ -166,7 +174,15 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     }
   };
   const hear = (conversation: string, sid: number, event: EngineEvent): void => {
-    if (event.type === 'writers') return s.changes.writers(conversation, sid, event.active, event.unknown);
+    if (event.type === 'writers') {
+      s.changes.writers(conversation, sid, event.active, event.unknown);
+      const live = open.get(conversation);
+      if (live?.sid !== sid) return;
+      const writing = event.unknown || event.active.length > 0;
+      if (writing === live.writing) return;
+      live.writing = writing;
+      return rest(conversation);
+    }
     if (event.type === 'writerExit') {
       if (event.confirmed) s.news.say('writersGone', { conversation, sid });
       return;
@@ -201,7 +217,24 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (group?.files?.length) throw new Fail('error.host.notPorted', 'the files of a chat group');
     return { instructions: group?.instructions ?? '', files: '' };
   };
-  const launchOf = async (conversation: string, record: Read, pick: Pick, permissions: Permissions, folder: string, tuning: Tuning, group: string, resume: string | null): Promise<SessionOpen['launch']> => {
+  /**
+   * The level a start runs at, once nothing forbids it. It is asked again after every wait of the start: the person may
+   * have chosen a stricter one meanwhile, and no session may open at the old one.
+   */
+  const allowed = (conversation: string, vendor: Vendor): { readonly permissions: Permissions; readonly toPublish: boolean } => {
+    const record = s.conversations.get(conversation);
+    if (closing || !record) throw new Fail('error.conversationGone');
+    const { projectId } = record;
+    if (projectId !== undefined && s.projects.paused(projectId)) throw new Fail('reason.project.paused');
+    if (s.changes.blocked(conversation)) throw new Fail('error.rewind.busy');
+    const toPublish = projectId !== undefined && s.projects.asksToPublish(projectId);
+    const permissions = s.approvals.mode(conversation);
+    // Its default mode does not promise a request for every command.
+    if (vendor === 'gemini' && toPublish) throw new Fail('error.antigravity.publishApproval');
+    if (vendor === 'gemini' && permissions !== 'ask' && permissions !== 'dontAsk') throw new Fail('error.antigravity.permissions');
+    return { permissions, toPublish };
+  };
+  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, toPublish }: ReturnType<typeof allowed>, folder: string, tuning: Tuning, group: string, resume: string | null): Promise<SessionOpen['launch']> => {
     const { area } = record;
     const project = area === 'project';
     const full = permissions === 'dontAsk';
@@ -209,6 +242,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const helper = project ? 'offers' : 'off';
     const request = record.messages.findLast((m) => m.role === 'user')?.text ?? '';
     const tools = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
+    if (tools.projectSkills?.uncovered && !['claude', 'local'].includes(pick.vendor)) {
+      tools.release();
+      throw new Fail('error.skills.uncovered');
+    }
     const settings = s.store.settings.now();
     return {
       area,
@@ -222,7 +259,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       ...(resume === null ? {} : { resume }),
       temporary: record.temporary ?? false,
       // With full access the person's hooks always run, as in the CLI itself; the switch matters only while asking.
-      userHooks: (settings.userHooks ?? false) && !full,
+      userHooks: (settings.userHooks ?? false) && guarded(permissions) && !toPublish,
       ...(record.title === '' ? {} : { title: record.title }),
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
@@ -234,6 +271,23 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       faber: !local,
     };
   };
+  /** What Faber gives the CLI for every reply of this session, by name. */
+  const givenOf = async (launch: SessionOpen['launch'], vendor: Vendor, runs: Permissions): Promise<readonly Given[]> => {
+    const { area, permissions, tools, helper } = launch;
+    const project = area === 'project';
+    const own = [
+      ['helpers', project && helper === 'offers'],
+      ['browser', project && launch.browse],
+      ['conversations', project && launch.conversations],
+      ['checks', project && launch.verify && !launch.tuning.benchChecksOff],
+      ['plan', project && launch.progress],
+      ['commands', launch.faber],
+      ['views', vendor !== 'local' && (helper === 'off' || helper === 'offers')],
+    ] as const;
+    const names = own.filter(([, on]) => on).map(([name]) => name);
+    const servers = [...tools.servers, ...tools.own.servers].filter(({ name }) => vendor === 'gemini' || ((vendor === 'codex' || offersServers(area, permissions)) && !tools.disabledServers.includes(name)));
+    return [...((await s.drivers[vendor].given?.(launch)) ?? []), ...(names.length > 0 ? [{ kind: 'faberTools' as const, name: names.join(',') }] : []), ...servers.map(serverPart), { kind: 'mode', name: runs }];
+  };
   /** Whether the history goes with this turn. A session that was only prepared keeps owing it. */
   const heardFirst = (held: Held, record: Read, mode: StartMode): boolean => {
     const fresh = held.untold && contextMessages(read(record)).length > 0;
@@ -244,7 +298,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const pick = resolved(asked, null, []);
     const { vendor } = pick;
     const cli = s.launcher.cli(vendor);
-    const permissions = s.approvals.mode(conversation);
+    const level = allowed(conversation, vendor);
+    const { permissions } = level;
+    const moved = (): boolean => !isDeepStrictEqual(allowed(conversation, vendor), level);
     // The folder is checked at every turn: a link in its path may lead elsewhere since the last one.
     const folder = await s.conversations.folder(conversation).catch((e: unknown) => {
       retire(conversation, true);
@@ -252,8 +308,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     });
     await known(vendor);
     const tuning = await s.tools.tuning(conversation, vendor, folder);
+    if (moved()) return begin(conversation, asked, mode);
     const record = s.conversations.get(conversation);
-    if (closing || !record) throw new Fail('error.conversationGone');
+    if (!record) throw new Fail('error.conversationGone');
     const runs = s.drivers[vendor].runs(permissions);
     const group = groupOf(conversation, record);
     const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, runs, folder, group: group.instructions };
@@ -266,10 +323,20 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (held) retire(conversation, false);
     if (!cli) throw new Fail('error.notConnected');
     const resume = resumable(read(record), vendor);
-    const launch = await launchOf(conversation, record, pick, permissions, folder, tuning, group.instructions, resume);
-    if (closing || !s.conversations.get(conversation)) {
+    const launch = await launchOf(conversation, record, pick, level, folder, tuning, group.instructions, resume);
+    let given: readonly Given[];
+    let stale: boolean;
+    try {
+      given = await givenOf(launch, vendor, runs);
+      stale = moved();
+    } catch (e) {
       launch.tools.release();
-      throw new Fail('error.conversationGone');
+      throw e;
+    }
+    // Nothing waits between this look and the start.
+    if (stale) {
+      launch.tools.release();
+      return begin(conversation, asked, mode);
     }
     const sid = ++lastSid;
     const hold = s.conversations.hold(conversation);
@@ -284,7 +351,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       letGo();
       throw e;
     }
-    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, retiring: false, resumed: resume !== null, untold: resume === null, used: s.clock.steady(), letGo };
+    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
@@ -307,14 +374,23 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   });
 
   const waiting = notPorted<Sessions>('sessions');
+  const asides = asker(s, known);
   const port: Sessions = {
     live: (conversation) => open.get(conversation),
     start: (conversation, pick, mode) => starts.run(conversation, () => begin(conversation, pick, mode)),
     retire,
+    forget(conversation, vendor) {
+      s.conversations.edit(conversation, 'sessions', (c) => {
+        const { [vendor]: _session, ...sessions } = c.sessions;
+        const { [vendor]: _tentative, ...tentative } = c.tentative ?? {};
+        c.sessions = sessions;
+        c.tentative = tentative;
+      });
+    },
     compact: (conversation) => waiting.compact(conversation),
     // A compaction starts only when one was asked for, and nothing can ask for one yet.
     compactAtBoundary: () => false,
-    ask: async () => null,
+    ask: asides.ask,
     background: () => null,
     openApart: (apart) => waiting.openApart(apart),
     room: (key, conversation, stop) => waiting.room(key, conversation, stop),
@@ -344,6 +420,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     },
     async stop() {
       closing = true;
+      asides.close();
       for (const id of [...open.keys()]) retire(id, true);
       await Promise.all(Object.values(s.drivers).map((driver) => driver.close()));
     },

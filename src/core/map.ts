@@ -7,7 +7,7 @@
 import { constants, type Dirent } from 'node:fs';
 import { open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { byCodePoint, lines as textLines, trim, trimStart, words } from './text.ts';
+import { byCodePoint, lines as textLines, trim, trimStart, words } from '../lib/text.ts';
 
 /** The name both drivers give the call, whatever the CLI calls it. */
 export const TOOL = 'Map';

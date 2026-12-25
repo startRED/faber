@@ -59,9 +59,9 @@ interface Pr {
   /** The commit the pull request's branch points at. */
   readonly head: string;
 }
-const STATES: Readonly<Record<string, PrState>> = { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' };
+const STATES: ReadonlyMap<string, PrState> = new Map([['OPEN', 'open'], ['MERGED', 'merged'], ['CLOSED', 'closed']]);
 function prOf(value: Value): Pr {
-  const state = STATES[textAt(value, 'state') ?? ''];
+  const state = STATES.get(textAt(value, 'state') ?? '');
   const [number, head] = [countAt(value, 'number'), textAt(value, 'headRefOid')];
   if (state === undefined || number === undefined || head === undefined || !validOid(head)) throw garbled();
   return { number, state, head };

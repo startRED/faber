@@ -1,5 +1,5 @@
 // Small stand-ins for the rest of the engine, enough to see what the Codex driver asks of it.
-import type { CodexRules, CodexThread, OneTool } from '../../../src/drivers/codex/rules.ts';
+import type { CodexThread, OneTool, ReadRules } from '../../../src/drivers/codex/rules.ts';
 import type { Permissions, Tuning } from '../../../src/drivers/contract.ts';
 import type { Json } from '../../../src/drivers/json.ts';
 
@@ -20,7 +20,7 @@ const profile = (root: string, writable: boolean, network: boolean, home: Json):
 });
 
 export const PERSONA = 'PERSONA ';
-export const rules: CodexRules = {
+export const rules: ReadRules = {
   access: {
     sandboxConfig: (root, writable) => ({
       ...profile(root, writable, false, {}),

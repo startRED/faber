@@ -1,6 +1,6 @@
 // contract-request: `engine-store/src/storage.rs`'s shape and marker of a chosen drive's folder belong in src/store; they
 // stand here until the storage lane has them.
-import { open, lstat } from 'node:fs/promises';
+import { closeSync, lstatSync, openSync, readSync } from 'node:fs';
 import { isRemoteDrive } from '../../../native/index.ts';
 import { WINDOWS, fileName, isAbsolute, join, parts } from '../../../store/permissions/path.ts';
 
@@ -13,19 +13,19 @@ export function externalRootName(root: string): boolean {
   return letter !== undefined && !isRemoteDrive(letter);
 }
 
-/** The folder belongs to this data folder only when its marker says so. */
-export async function ownsExternalRoot(data: string, root: string): Promise<boolean> {
+/** The folder belongs to this data folder only when its marker says so. At once: leave to change a copy hangs on the answer. */
+export function ownsExternalRoot(data: string, root: string): boolean {
   const marker = join(root, '.faber-owner');
   const expected = Buffer.from(data);
   try {
-    const meta = await lstat(marker);
+    const meta = lstatSync(marker);
     if (!meta.isFile() || meta.size !== expected.length) return false;
-    const file = await open(marker, 'r');
+    const file = openSync(marker, 'r');
     try {
-      const { buffer, bytesRead } = await file.read(Buffer.alloc(expected.length + 1), 0, expected.length + 1, 0);
-      return buffer.subarray(0, bytesRead).equals(expected);
+      const said = Buffer.alloc(expected.length + 1);
+      return said.subarray(0, readSync(file, said, 0, said.length, 0)).equals(expected);
     } finally {
-      await file.close();
+      closeSync(file);
     }
   } catch {
     return false;

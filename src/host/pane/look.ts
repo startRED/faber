@@ -1,9 +1,10 @@
 // How the agent sees and touches a page: `act.js` run in a world of Faber's own, what the page said put into words, the
 // pictures, and the memory of what the last read gave each tab.
+import { emptyPage, type Look, MAX_CUT, MAX_TEXT, MAX_TITLE, MAX_URL, type Page, type Shot, type Target, type Turn, turnFromWords, turnWords } from '../../core/browser.ts';
+import type { Viewport } from '../../core/screens.ts';
 import { PARKED } from '../../contract/pane.ts';
 import { field, isObject, listAt, numberAt, textAt } from './fields.ts';
 import { call, close, world } from './lifecycle.ts';
-import { type Look, MAX_CUT, MAX_TEXT, MAX_TITLE, MAX_URL, type Page, type Shot, type Target, type Turn, turnFrom, type Viewport } from './pending.ts';
 import { actFunction, bound, CLICK_TRIES, DRAG_STEPS, lookScale, MAX_MEMO, MAX_MEMOS, metrics, PICTURE_SCALE, RESIZED, SHOT_MAX, SHOT_PAD, STILL, TAKEN } from './rules.ts';
 import type { Pane } from './state.ts';
 import { sleep } from './wait.ts';
@@ -48,7 +49,7 @@ type Asked = { kind: string; box?: true; [part: string]: unknown };
 /** Runs `act.js` on the page: whether it did it, and what is the person's turn there. */
 export async function runAct(pane: Pane, request: Asked, run: Run): Promise<{ done: boolean; turn: Turn | null }> {
   const value = await actValue(pane, request, run);
-  return { done: value.ok === true, turn: turnFrom(value.turn) };
+  return { done: value.ok === true, turn: turnFromWords(String(value.turn)) };
 }
 
 /** What the page answered when it did it or stopped at the person's turn. Throws, in Faber's words, why it did neither. */
@@ -66,7 +67,7 @@ async function actValue(pane: Pane, asked: Asked, run: Run): Promise<Record<stri
     if (field(value, 'why') !== 'moving') break;
   }
   if (!isObject(value)) throw new Error('the page did not let Faber act on it');
-  if (value.ok === true || turnFrom(value.turn)) return value;
+  if (value.ok === true || turnFromWords(String(value.turn))) return value;
   throw new Error(whyNot(value));
 }
 
@@ -97,7 +98,7 @@ function whyNot(value: Record<string, unknown>): string {
 }
 
 /** Why the agent did nothing on a page that is the person's turn. */
-export const persons = (turn: Turn | null): string => `the page asks for ${turn ?? 'a login, a captcha or a payment'}, which only the person does`;
+export const persons = (turn: Turn | null): string => `the page asks for ${turn ? turnWords[turn] : 'a login, a captcha or a payment'}, which only the person does`;
 
 /** A target as `act.js` takes it: words, or the number a read gave. */
 export const aim = (target: Target): { target: string; ref: number | null } => (typeof target === 'number' ? { target: '', ref: target } : { target, ref: null });
@@ -169,7 +170,7 @@ export async function looks(pane: Pane, sizes: readonly Viewport[], run: Run): P
       const expression = `(() => { const act = ${actFunction()}; const turn = act({ kind: 'read', watch: true }).turn; const fits = act({ kind: 'fits' }); return { turn: fits.turn || turn, wider: fits.wider, cut: fits.cut, x: scrollX, y: scrollY }; })()`;
       const context = await world(pane, run.stop);
       const value = await evaluateIn(pane, context, expression, run);
-      const turn = turnFrom(field(value, 'turn'));
+      const turn = turnFromWords(String(field(value, 'turn')));
       const drawn = turn ? { picture: null, turn } : await pictureInView(pane, context, value, size, run);
       const wider = Math.trunc(Math.min(Math.max(numberAt(value, 'wider') ?? 0, 0), 100_000));
       const cut = listAt(value, 'cut').filter((name) => typeof name === 'string').slice(0, MAX_CUT);
@@ -188,8 +189,6 @@ export async function looks(pane: Pane, sizes: readonly Viewport[], run: Run): P
 
 // ---- Reading ----
 
-export const emptyPage = (): Page => ({ url: '', title: '', text: '', picture: null, turn: null, changesOnly: false, person: false, visited: [], size: null, looks: [], seen: [], steps: [], shot: null });
-
 /** The page as it is: its address, title and text, and a picture of what is in view, none on a page that is the person's turn,
  * where it could hold what they typed. `refused` is the turn an action just refused there. Answers its whole address too,
  * which stays here. */
@@ -203,7 +202,7 @@ export async function read(pane: Pane, refused: Turn | null, run: Run, controls:
   const value = await evaluateIn(pane, context, expression, run);
   const text = (key: string) => textAt(value, key) ?? '';
   const { size } = pane;
-  let turn = refused ?? turnFrom(field(value, 'turn'));
+  let turn = refused ?? turnFromWords(String(field(value, 'turn')));
   let picture: Uint8Array | null = null;
   if (!turn) ({ picture, turn } = await pictureInView(pane, context, value, size, run));
   stillMine(pane, run);
@@ -259,7 +258,7 @@ async function pictureInView(pane: Pane, context: number, seen: unknown, size: V
     stillMine(pane, run);
     return { picture: null, turn: null };
   }
-  const turn = turnFrom(field(after, 'turn'));
+  const turn = turnFromWords(String(field(after, 'turn')));
   return { picture: turn || field(after, 'changed') !== false ? null : picture, turn };
 }
 
@@ -272,7 +271,7 @@ export async function shoot(pane: Pane, shot: Shot, reported: string | null, run
   if (shot.kind === 'labeled') {
     const drawn = await evaluate(pane, act({ kind: 'label', memo: memo(pane), mark: pane.mark }), run);
     const turn = field(drawn, 'turn');
-    if (typeof turn === 'string') throw new Error(persons(turnFrom(turn)));
+    if (typeof turn === 'string') throw new Error(persons(turnFromWords(String(turn))));
     try {
       return await kept(pane, await capture(pane, { quality: 70, clip: { x: left, y: top, width, height, scale: 1 } }, run), run);
     } finally {
@@ -284,7 +283,7 @@ export async function shoot(pane: Pane, shot: Shot, reported: string | null, run
   let clip: object;
   if (shot.kind === 'element') {
     const found = await actValue(pane, { kind: 'click', box: true, ...aim(shot.target), at: bound(reported) }, run);
-    if (found.ok !== true) throw new Error(persons(turnFrom(found.turn)));
+    if (found.ok !== true) throw new Error(persons(turnFromWords(String(found.turn))));
     const edge = (i: number) => numberAt(found, 'rect', i) ?? 0;
     const side = (length: number) => Math.min(Math.max(length + 2 * SHOT_PAD, 1), SHOT_MAX);
     const [w, h] = [side(edge(2)), side(edge(3))];

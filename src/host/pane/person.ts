@@ -1,14 +1,17 @@
 // What the person does with the pane: placing it over the screen, its tabs and history, the screen size, the corners and
 // picking something on the page.
+import { MAX_URL } from '../../core/browser.ts';
+import { frontTab, getTab } from '../../core/browser/tabs.ts';
+import type { Viewport } from '../../core/screens.ts';
+import type { SiteTabs } from '../../shared/model.ts';
 import type { SitePick } from '../../shared/screen.ts';
 import { field, listAt, numberAt, textAt } from './fields.ts';
 import { call, checkNavigation, close, keepPage, load, lookCall, touch, world } from './lifecycle.ts';
 import { resumeLiveReload } from './live_reload.ts';
 import { type Clip, picked, pickExpression, sameDocument } from './pick.ts';
-import { frontTab, MAX_URL, tabOf, type Tabs, type TabStep, type Viewport } from './pending.ts';
 import { checked, fitScale, MAX_RADIUS, metrics, roundSource } from './rules.ts';
 import { bringIn, clearData, dropHeld } from './signins.ts';
-import { holds, type Pane } from './state.ts';
+import { holds, type Pane, type TabStep } from './state.ts';
 
 export interface Box {
   x: number;
@@ -120,7 +123,7 @@ const drawCorners = (pane: Pane): Promise<void> =>
     .catch(() => {});
 
 /** Does `step` to a conversation's tabs in the engine; the strip hears of it. */
-async function tabStep(pane: Pane, conversation: string, step: TabStep): Promise<{ tabs: Tabs; tab: string | null } | null> {
+async function tabStep(pane: Pane, conversation: string, step: TabStep): Promise<{ tabs: SiteTabs; tab: string | null } | null> {
   const answer = await pane.home.tab(conversation, step);
   pane.home.tell('faber:site-tabs', conversation);
   return answer;
@@ -153,7 +156,7 @@ function loadable(pane: Pane, url: string): boolean {
 
 /** The person did `step` to the conversation's tabs: the tab in front then shows, its page loaded again from its record when
  * the pane holds another (a blank one shows only the address field). Answers the tabs and the tab the step concerns. */
-export async function stepTabs(pane: Pane, conversation: string, step: TabStep): Promise<{ tabs: Tabs; tab: string | null } | null> {
+export async function stepTabs(pane: Pane, conversation: string, step: TabStep): Promise<{ tabs: SiteTabs; tab: string | null } | null> {
   const answer = await tabStep(pane, conversation, step);
   if (!answer) return null;
   if (step.kind === 'close' && answer.tabs.tabs.length === 0) {
@@ -163,7 +166,7 @@ export async function stepTabs(pane: Pane, conversation: string, step: TabStep):
     });
   }
   const { behind } = pane;
-  if (behind && behind.tab !== null && holds(behind, conversation, behind.tab) && !tabOf(answer.tabs, behind.tab)) close(behind);
+  if (behind && behind.tab !== null && holds(behind, conversation, behind.tab) && !getTab(answer.tabs, behind.tab)) close(behind);
   const front = frontTab(answer.tabs);
   if (front && front.url !== '' && !holds(pane, conversation, front.id)) await showIn(pane, conversation, front.id, front.url);
   return answer;

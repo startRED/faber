@@ -5,21 +5,25 @@ import { mkdir } from 'node:fs/promises';
 import { automatic } from '../core/automations.ts';
 import type { AllHandlers } from '../contract/handlers.ts';
 import type { EngineNews } from '../contract/news.ts';
-import type { ModuleFactory, PortName, Shell } from '../contract/ports.ts';
+import type { ModuleFactory, PortName, Services, Shell } from '../contract/ports.ts';
 import { drivers } from '../drivers/index.ts';
 import type { ClaudeParts } from '../drivers/claude/open.ts';
 import * as persona from '../drivers/persona.ts';
-import { buildEngine, buildModules, type Engine, LEAVES, PORTS, type World } from '../engine/build.ts';
+import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { notPorted } from '../engine/not_ported.ts';
 import { eventBus } from '../lib/bus.ts';
+import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
 import { workers } from '../lib/workers.ts';
 import * as native from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AppEvent } from '../shared/screen.ts';
+import { storeRoots } from '../store/permissions/ports.ts';
+import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { askBook } from './asks.ts';
 import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
+import { gitService } from './git.ts';
 import { familyRoot } from './reach.ts';
 import { hostStore } from './store.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
@@ -34,7 +38,7 @@ export interface HostStart {
 /** What the engine needs from outside, and what a test puts in the place of a module. */
 export interface HostParts {
   /** The parts of the Claude driver that other modules bring: the words of its tools and the short form of a test run. */
-  readonly claude: Pick<ClaudeParts, 'shorten' | 'originalSkills'> & { readonly definitions: ClaudeParts['server']['definitions'] };
+  readonly claude: Pick<ClaudeParts, 'shorten'> & { readonly definitions: ClaudeParts['server']['definitions'] };
   readonly replaced?: { readonly [N in PortName]?: ModuleFactory<N> };
   readonly handlers?: (engine: Engine) => AllHandlers;
 }
@@ -42,6 +46,9 @@ export interface Outside {
   readonly shell: Shell;
   /** To the screen, already without what it has. */
   readonly tell: (event: AppEvent) => void;
+  /** The same event whole, for whoever listens beside the screen. */
+  readonly overheard?: (event: AppEvent) => void;
+  readonly show: Services['show'];
 }
 export interface Host {
   readonly dispatch: Dispatch;
@@ -63,16 +70,21 @@ const words: ClaudeParts['words'] = persona.WORDS;
 export const startHost = async ({ dataDir, test, version }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
   await mkdir(dataDir, { recursive: true });
-  const chatDir = chatDirOf(dataDir);
-  await mkdir(chatDir, { recursive: true });
+  // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
+  const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
   const pool = workers();
-  const store = await hostStore(dataDir, pool);
+  const store = await hostStore(dataDir, pool).catch(async (e: unknown) => {
+    held.close();
+    await pool.close();
+    throw e;
+  });
   const news = eventBus<EngineNews>((name, e) => log(`somebody failed over the news ${name}: ${e instanceof Fail ? e.key : e instanceof Error ? e.stack : 'unknown'}`));
   const screen = feed();
   const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
   const tell = (event: AppEvent): void => {
     if (event.type === 'running') toShell('running', event);
     outside.tell(screen.shrink(event));
+    outside.overheard?.(event);
   };
   const clis = launcher({ standIns: test, changed: (vendors) => news.say('clis', { vendors }) });
   const newId = (): string => randomUUID();
@@ -86,11 +98,12 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     native,
     programs,
     launcher: clis,
-    git: notPorted('git'),
+    git: gitService(),
     net: notPorted('net'),
     shell: outside.shell,
     workers: pool,
     tell,
+    show: outside.show,
     news,
     log,
     store,
@@ -100,20 +113,21 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       words,
       server: { definitions: parts.claude.definitions, version, freshId: newId },
       shorten: parts.claude.shorten,
-      dataRoots: () => [dataDir],
+      // Every open data folder and what was moved to another drive, not only this one.
+      dataRoots: () => storeRoots().dataRoots(),
       dataDir,
-      originalSkills: parts.claude.originalSkills,
+      originalSkills: ORIGINAL_SKILLS,
     }),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };
-  const engine = parts.replaced ? buildModules(world, { ...PORTS, ...parts.replaced } as typeof PORTS, Object.values(LEAVES)) : buildEngine(world);
+  const engine = buildEngine(world, parts.replaced);
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const run = dispatcher({ handlers: { ...engine.handlers, ...parts.handlers?.(engine) }, access: accessOf(engine), asks: askBook(() => systemClock.steady(), () => newId().slice(0, 8)), announce: tell, testHooks: test, crashed });
   const close = async (): Promise<void> => {
     try {
       await engine.stop();
     } finally {
-      await store.close().finally(() => pool.close());
+      await store.close().finally(() => pool.close()).finally(() => held.close());
     }
   };
   try {

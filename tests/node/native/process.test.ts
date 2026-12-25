@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, fstatSync, readFileSync } from 'node:fs';
 import { constants, getPriority } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createDesktop, processes, residentBytes, spawn, spawnDetached } from '../../../src/native/index.ts';
-import { alive, all, atEnd, eventually, folder, kidOf, node, parent, pause, until, windows } from './helpers.ts';
+import {
+  alive, all, atEnd, batchFolder, eventually, folder, garbageCollector, kidOf, node, ownChildren, parent, pause, until, windows, withBrokenSocket,
+} from './helpers.ts';
 
 const hash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -163,4 +165,54 @@ test('a detached program runs outside every tree', async (t) => {
   const file = path.join(folder(t), 'detached');
   await spawnDetached({ file: process.execPath, args: ['-e', `require('node:fs').writeFileSync(${JSON.stringify(file)}, process.env.FABER_MARK)`], env: { FABER_MARK: 'ran' } });
   await eventually(() => existsSync(file) && readFileSync(file, 'utf8') === 'ran', 'the detached program writes its file');
+});
+
+test('of two spellings of one variable the last one counts, every time', { skip: !windows }, async (t) => {
+  const read = async (env: Record<string, string | null>): Promise<string> => {
+    const child = await spawn({ file: process.execPath, args: ['-p', 'process.env.FABER_CASE'], env });
+    atEnd(t, () => { child.close(); });
+    return (await all(child.stdout)).toString().trim();
+  };
+  for (let i = 0; i < 10; i++) {
+    const [set, removed] = await Promise.all([read({ Faber_Case: 'first', FABER_CASE: 'last' }), read({ Faber_Case: 'first', FABER_CASE: null })]);
+    assert.deepEqual([set, removed], ['last', 'undefined']);
+  }
+});
+
+test('a child whose streams cannot be made is ended, not left running', { skip: !windows }, async (t) => {
+  const before = await ownChildren();
+  const given = await withBrokenSocket(3, async () => {
+    await assert.rejects(spawn({ file: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] }), /no socket/);
+  });
+  const left = async (): Promise<number[]> => (await ownChildren()).filter((pid) => !before.includes(pid));
+  await pause(100);
+  const running = await left();
+  atEnd(t, () => { for (const pid of running) process.kill(pid); });
+  assert.deepEqual(running, []);
+  assert.throws(() => fstatSync(given[2] ?? -1), { code: 'EBADF' });
+});
+
+test('a forgotten child runs on until it ends, and `using` ends it when its block fails', async () => {
+  const gc = garbageCollector();
+  const { exited } = await spawn({ file: process.execPath, args: ['-e', 'setTimeout(() => process.exit(5), 300)'] });
+  for (let i = 0; i < 5; i++) { gc(); await pause(10); }
+  assert.equal(await exited, 5);
+
+  let pid = 0;
+  await assert.rejects(async () => {
+    using child = await spawn({ file: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] });
+    pid = child.pid;
+    throw new Error('between start and use');
+  }, /between start and use/);
+  await eventually(() => !alive(pid), 'the child ends with the block');
+});
+
+test('no way of naming a batch file runs one', { skip: !windows }, async (t) => {
+  const { dir, refused } = batchFolder(t);
+  for (const [file, code] of Object.entries(refused)) {
+    await assert.rejects(spawn({ file }), { code }, JSON.stringify(file));
+    await assert.rejects(spawnDetached({ file }), { code }, JSON.stringify(file));
+  }
+  await pause(100);
+  assert.equal(existsSync(path.join(dir, 'ran')), false);
 });

@@ -1,6 +1,6 @@
 // The TypeScript side of the native addon: finds and loads it on first use, turns its raw objects into the ones `types.ts`
 // promises, and its failures into `NativeError`. The Rust half is `native/src`; nothing else may load the addon itself.
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { Socket } from 'node:net';
 import path from 'node:path';
@@ -136,13 +136,14 @@ interface RawMemoryDirectory extends RawClosable {
   discard(file: RawFile): Promise<void>;
   relocateDirectory(source: string, destination: RawMemoryDirectory, target: string, expectedIdentity: string): Promise<void>;
 }
-type Changes = Record<string, string | null>;
+/** Without a value the variable is removed. */
+interface RawChange { name: string; value?: string }
 
 interface Addon {
-  spawn(options: { file: string; args: string[]; cwd?: string; env: Changes; belowNormal: boolean; memoryCap?: number; desktop?: string }): Promise<RawChild>;
-  spawnDetached(file: string, args: string[], cwd: string | undefined, env: Changes): Promise<void>;
+  spawn(options: { file: string; args: string[]; cwd?: string; env: RawChange[]; belowNormal: boolean; memoryCap?: number; desktop?: string }): Promise<RawChild>;
+  spawnDetached(file: string, args: string[], cwd: string | undefined, env: RawChange[]): Promise<void>;
   residentBytes(identities: ProcessIdentity[]): Promise<number[]>;
-  openPty(options: { file: string; args: string[]; cwd: string; env: Changes; cols: number; rows: number }): Promise<RawPty>;
+  openPty(options: { file: string; args: string[]; cwd: string; env: RawChange[]; cols: number; rows: number }): Promise<RawPty>;
   openRoot(path: string): Promise<RawRoot>;
   openPlainFile(root: string, path: string): Promise<RawFile>;
   openCatalogFile(root: string, path: string): Promise<RawFile>;
@@ -212,11 +213,25 @@ function buffer(bytes: Uint8Array): Buffer {
 
 /** Node opens the pipe itself and closes it with the socket. */
 function socket(end: RawEnd, use: { readable: boolean; writable: boolean }): Socket {
-  return new Socket({ fd: ask(() => end.fd()), ...use });
+  const fd = ask(() => end.fd());
+  try { return new Socket({ fd, ...use }); } catch (error) {
+    closeSync(fd);
+    throw error;
+  }
 }
 
-function changes(env: EnvChanges | undefined): Changes {
-  return { ...env };
+/** In the order given: of two spellings of one name the last counts, and only the system knows which spellings are one name. */
+function changes(env: EnvChanges = {}): RawChange[] {
+  return Object.entries(env).map(([name, value]) => (value === null ? { name } : { name, value }));
+}
+
+/** Runs `setUp`; if it fails, the program that already runs is ended first: nobody would know of it. */
+function owned<T>(undo: () => void, made: readonly Socket[], setUp: () => T): T {
+  try { return setUp(); } catch (error) {
+    undo();
+    for (const end of made) end.destroy();
+    throw error;
+  }
 }
 
 class Hold implements Closable {
@@ -277,15 +292,21 @@ class Child implements NativeChild {
     this.#abandon = reject;
     // Nobody has to await it: a child closed early must not become an unhandled rejection.
     promise.catch(() => {});
-    ask(() => raw.watch(endTree, () => {
-      try {
-        const code = raw.exitCode();
-        if (code !== null) resolve(code);
-      } catch (error) { reject(understood(error)); }
-    }));
-    this.stdin = socket(raw.stdio(0), { readable: false, writable: true });
-    this.stdout = socket(raw.stdio(1), { readable: true, writable: false });
-    this.stderr = socket(raw.stdio(2), { readable: true, writable: false });
+    const made: Socket[] = [];
+    const end = (index: number, use: { readable: boolean; writable: boolean }): Socket => {
+      const one = socket(raw.stdio(index), use);
+      made.push(one);
+      return one;
+    };
+    [this.stdin, this.stdout, this.stderr] = owned(() => { this.tree.close(); raw.close(); }, made, () => {
+      ask(() => raw.watch(endTree, () => {
+        try {
+          const code = raw.exitCode();
+          if (code !== null) resolve(code);
+        } catch (error) { reject(understood(error)); }
+      }));
+      return [end(0, { readable: false, writable: true }), end(1, { readable: true, writable: false }), end(2, { readable: true, writable: false })] as const;
+    });
     // Writing to a program that already ended is ordinary: `exited` and the end of the output say so.
     this.stdin.on('error', () => {});
   }
@@ -507,11 +528,20 @@ class Pty implements NativePty {
     this.#raw = raw;
     this.pid = raw.pid();
     this.tree = new Tree(raw.tree(), this.pid);
-    this.output = socket(raw.output(), { readable: true, writable: false });
-    this.input = socket(raw.input(), { readable: false, writable: true });
-    this.input.on('error', () => {});
-    const read = new Promise<void>((resolve) => { this.output.once('close', () => { resolve(); }); });
-    const code = new Promise<number | null>((resolve) => { ask(() => raw.watch((ended) => { resolve(ended ?? null); })); });
+    const made: Socket[] = [];
+    const [output, input, code] = owned(() => { this.tree.close(); }, made, () => {
+      const read = socket(raw.output(), { readable: true, writable: false });
+      made.push(read);
+      const write = socket(raw.input(), { readable: false, writable: true });
+      made.push(write);
+      const ended = Promise.withResolvers<number | null>();
+      ask(() => raw.watch((status) => { ended.resolve(status ?? null); }));
+      return [read, write, ended.promise] as const;
+    });
+    this.output = output;
+    this.input = input;
+    input.on('error', () => {});
+    const read = new Promise<void>((resolve) => { output.once('close', () => { resolve(); }); });
     this.exited = Promise.all([code, read]).then(([ended]) => {
       this.input.destroy();
       return ended;

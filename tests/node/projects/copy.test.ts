@@ -327,11 +327,11 @@ test('a chosen drive\'s folder is known by its name and its marker', async () =>
   const root = join(fresh(), 'Faber-storage');
   assert.ok(externalRootName(root));
   for (const no of [join(base, 'other'), 'Faber-storage', `${base}/x/../Faber-storage`, ...(windows ? ['\\\\host\\share\\Faber-storage'] : [])]) assert.equal(externalRootName(no), false, no);
-  assert.equal(await ownsExternalRoot(data, root), false);
+  assert.equal(ownsExternalRoot(data, root), false);
   put(join(root, '.faber-owner'), data);
-  assert.ok(await ownsExternalRoot(data, root));
+  assert.ok(ownsExternalRoot(data, root));
   put(join(root, '.faber-owner'), `${data.slice(0, -1)}X`);
-  assert.equal(await ownsExternalRoot(data, root), false);
+  assert.equal(ownsExternalRoot(data, root), false);
   // Its copies are locked, so that a prune while the drive is away does not forget them.
   const git = commits([]);
   await make(git, { folder: '/repo', data: root, id: ID, branch: 'faber/a' });

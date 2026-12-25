@@ -16,7 +16,7 @@
 // models when a session starts), and whether Codex connects Faber's tools (it reports server status only when asked).
 import type { SentinelChecks, SentinelTool, ToolBreak, Vendor } from '../shared/model.ts';
 import { PROFILES } from './route/profiles.ts';
-import { count, take, trim } from './text.ts';
+import { charCount as count, takeChars as take, trim } from '../lib/text.ts';
 
 /** What a failed row keeps of what it saw, for "Report". */
 export const SAW_MAX = 400;
@@ -153,7 +153,7 @@ export const SENTINELS: readonly Sentinel[] = [
 const environmentHomes = (): string[] => [process.env['USERPROFILE'], process.env['HOME']].filter((h) => h !== undefined);
 
 /** A version as a tool prints it, kept only when it reads like one. */
-function cleanVersion(version: string): string {
+export function cleanVersion(version: string): string {
   const bare = trim(version);
   return bare.length <= VERSION_MAX && /^[A-Za-z0-9._+-]+$/.test(bare) ? bare : '';
 }

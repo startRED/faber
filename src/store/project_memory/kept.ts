@@ -2,18 +2,10 @@
 // outside the project, where no agent can write it.
 import type { KeptDecision } from '../../shared/kept.ts';
 import type { MemoryList } from '../../shared/store.ts';
-import { revision } from '../../lib/ids.ts';
-import { lines, trim, words } from '../../lib/text.ts';
+import { keptDecisionMatches as keptMatches, keptDecisionOf as keptOf } from '../../core/model.ts';
 import { isDecisions } from './entries.ts';
 
-type Item = Exclude<KeptDecision, string>;
-
-/** The record of these words: its place is the first line, whatever its bullet and spacing, and its content is all of them. */
-export const keptOf = (body: string): Item => ({ id: revision(words(trim(lines(body)[0] ?? '').replace(/^[-*+] /, '')).join(' ')), hash: revision(trim(body)) });
-export const keptMatches = (kept: KeptDecision, other: KeptDecision): boolean => {
-  if (typeof kept === 'string') return kept === (typeof other === 'string' ? other : other.hash.slice(0, 32));
-  return typeof other !== 'string' && kept.id === other.id && kept.hash === other.hash;
-};
+export { keptMatches, keptOf };
 
 /** Gives the records of an older Faber their whole form, where their words are still there. No record is ever dropped. */
 export const upgradeKept = (list: MemoryList, kept: readonly KeptDecision[]): KeptDecision[] => {

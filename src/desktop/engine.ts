@@ -2,11 +2,13 @@
 // own to it, so nothing the screen says or hears passes through here.
 import { type MessagePortMain, utilityProcess, type UtilityProcess } from 'electron';
 import { createLink, type Handlers, type Link } from './link.ts';
-import type { EngineCalls, EngineScreen, EngineStart } from '../contract/events.ts';
+import type { EngineCalls, EngineScreen, EngineStart, EngineWatch } from '../contract/events.ts';
 
 export interface EngineProcess {
   readonly link: Link<EngineCalls>;
   connect(port: MessagePortMain): void;
+  /** Gives the engine a port that only hears its events, beside the screen's. */
+  watch(port: MessagePortMain): void;
   /** Saves and stops. Resolves once the process is gone, ended by force after `withinMs`. */
   stop(withinMs: number): Promise<void>;
   /** Ends it at once, for a session of the system that is ending or an install that takes over. */
@@ -54,6 +56,10 @@ export function startEngine({ entry, start, handlers, ended }: EngineOptions): E
     connect(port) {
       if (gone) port.close();
       else child.postMessage({ k: 'screen' } satisfies EngineScreen, [port]);
+    },
+    watch(port) {
+      if (gone) port.close();
+      else child.postMessage({ k: 'watch' } satisfies EngineWatch, [port]);
     },
     async stop(withinMs) {
       stopping = true;

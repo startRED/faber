@@ -210,6 +210,8 @@ export function folded(said) {
       continue;
     }
     const { type, conversationId, ...rest } = event;
+    // Which build of the engine a PC gets, and so its size, is its graphics card's; how far a download is at each moment is time.
+    if (type === 'localDownload' && (rest.download.engine || !['done', 'gone', 'paused'].includes(rest.download.state))) continue;
     // What a shell prints and when it ends is the shell's; the commands' answers are compared.
     if (type === 'terminal' || type === 'terminalExit') continue;
     const list = place(conversationId ?? 'everywhere');

@@ -9,7 +9,7 @@
 //
 // `<world>/fake/use.json` names the recording of the next process of each vendor: `{"claude":"claude/chat.jsonl"}`, or
 // `{"claude":{"file":"claude/chat.jsonl","any":true}}` to answer any words with that recording, again and again.
-// With `"hold":true` it answers no turn before the case releases it.
+// With `"hold":true` it answers no turn before the case releases it; with `"credits":true` the account pays past its plan.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -221,7 +221,7 @@ async function main([world, vendor, ...args]) {
   if (is('login', 'status')) return process.stderr.write('Logged in using ChatGPT\n');
 
   const chosen = existsSync(path.join(folder, 'use.json')) ? JSON.parse(readFileSync(path.join(folder, 'use.json'), 'utf8'))[vendor] : undefined;
-  const { file, any, hold } = typeof chosen === 'string' ? { file: chosen, any: false } : chosen ?? {};
+  const { file, any, hold, credits } = typeof chosen === 'string' ? { file: chosen, any: false } : chosen ?? {};
   const held = async () => {
     writeFileSync(path.join(folder, 'held'), '');
     while (!existsSync(path.join(folder, 'release'))) await sleep(20);
@@ -272,7 +272,7 @@ async function main([world, vendor, ...args]) {
     let out;
     try {
       // The process that only reads the plan's limits.
-      if (msg.request_id === 'limits-init') replay = new Replay(load('claude/usage-control.jsonl'));
+      if (msg.request_id === 'limits-init') replay = new Replay(credits ? JSON.parse(JSON.stringify(load('claude/usage-control.jsonl')).replaceAll('"is_enabled":false', '"is_enabled":true')) : load('claude/usage-control.jsonl'));
       if (msg.method === 'thread/start' && !job && (job = jobFor(msg.params?.baseInstructions))) {
         const at = replay.at;
         replay = new Replay(load(chat), true);
@@ -290,6 +290,8 @@ async function main([world, vendor, ...args]) {
     for (const answer of out) {
       if ('faber_hold' in answer) await held();
       else if ('faber_pause' in answer) await sleep(Number(answer.faber_pause) || 0);
+      // It says why on its error output and ends, as a CLI does with a session it no longer has.
+      else if ('faber_die' in answer) return process.stderr.write(`${answer.faber_die}\n`, () => process.exit(1));
       else say(answer);
     }
     // Everything asked so far is answered: the comparator waits for this before it looks.

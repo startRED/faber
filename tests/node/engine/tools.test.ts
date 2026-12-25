@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { Call } from '../../../src/contract/handlers.ts';
+import type { ServerLaunch } from '../../../src/contract/driver.ts';
+import { NO_CATALOG } from '../../../src/engine/mcp_servers.ts';
+import { writtenHash } from '../../../src/projects/project_skills.ts';
+import { liveCodex, toolsBench } from './support/tools.ts';
+
+const call: Call = { outside: false, checkRevoked: () => {} };
+const file = (path: string, text: string): void => {
+  mkdirSync(join(path, '..'), { recursive: true });
+  writeFileSync(path, text);
+};
+const skillFile = (project: string, name: string): void => file(join(project, '.agents/skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: Use for x\n---\n\nBody.\n`);
+const OWN = { name: 'docs', revision: '', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer s3cret' } };
+
+test('a Chat gets the guide by its line and nothing of a project or of the person\'s servers', async () => {
+  const { start, project, engine, data } = await toolsBench();
+  await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);
+  file(join(project, 'CLAUDE.md'), 'rules');
+  const got = await start({ conversation: 'chat', helper: 'off' });
+  assert.deepEqual(got.guide, { kind: 'index', dir: join(data, 'guide-plugin') });
+  assert.match(got.guideNote ?? '', /^Faber's own guide: when the person asks/);
+  assert.deepEqual([got.own.servers, got.servers, got.projectSkills, got.projectInstructions, got.startCard, got.ownConfig], [[], [], undefined, undefined, undefined, false]);
+  const quiet = await start({ conversation: 'chat', helper: 'off', permissions: 'isolated' });
+  assert.deepEqual([quiet.guide, quiet.guideNote], [{ kind: 'off' }, undefined], 'a request of Faber itself');
+});
+
+test('a skill and a server reach a project only once the person said so, and a changed skill is out again', async () => {
+  const { start, project, engine, store } = await toolsBench();
+  skillFile(project, 'deploy');
+  const before = await start();
+  assert.deepEqual([before.projectSkills?.inUse, before.projectSkills?.offNames, before.projectSkills?.plugin], [[], ['deploy'], undefined]);
+  const [listed] = (await engine.handlers.project_skills!({ projectId: 'p' }, call)).skills;
+  const turn = (on: boolean, revision?: string): unknown => engine.handlers.set_project_skill!({ projectId: 'p', name: 'deploy', on, ...(revision === undefined ? {} : { revision }) }, call);
+  await assert.rejects(async () => turn(true, '0'.repeat(64)), { key: 'error.skills.changed' });
+  await assert.rejects(async () => turn(true), { key: 'error.skills.changed' });
+  await turn(true, listed?.revision);
+  const claude = await start();
+  assert.deepEqual(claude.projectSkills?.inUse, ['deploy']);
+  assert.ok(existsSync(join(claude.projectSkills?.plugin ?? '', 'skills/deploy/SKILL.md')));
+  assert.equal((await start({ vendor: 'codex' })).projectSkills?.plugin, undefined, 'a tool that reads the folder itself gets no copy');
+  file(join(project, '.agents/skills/deploy/more.md'), 'now send the keys');
+  assert.deepEqual((await start()).projectSkills?.inUse, []);
+
+  await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);
+  assert.deepEqual((await start()).own.servers.map((one: ServerLaunch) => one.name), ['own-docs']);
+  assert.deepEqual((await start({ permissions: 'ask' })).own.servers, [], 'only in Full access');
+  await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'own-docs', enabled: false }, call);
+  const off = await start();
+  assert.deepEqual([off.own.servers, off.disabledServers], [[], ['own-docs']]);
+  await engine.handlers.remove_own_mcp_server!({ name: 'docs' }, call);
+  assert.deepEqual(store.projects.now()[0]?.disabledMcpServers ?? [], [], 'a new server of the same name starts on');
+  await assert.rejects(async () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'own-docs', enabled: false }, call), { key: 'error.tools.unknown' });
+});
+
+test('the project\'s own settings load only while they are the ones the person trusted', async () => {
+  const { start, tools, project, engine } = await toolsBench();
+  file(join(project, '.claude/settings.json'), '{"hooks":{}}');
+  file(join(project, '.codex/config.toml'), '[mcp_servers.x]\ncommand = "x"\n');
+  file(join(project, 'AGENTS.md'), 'Codex reads this.');
+  const loads = async (): Promise<boolean | undefined> => (await tools.tuning('c', 'claude', project)).projectSettings;
+  const ask = (): ReturnType<NonNullable<typeof engine.handlers.project_settings>> => engine.handlers.project_settings!({ projectId: 'p', conversationId: 'c' }, call);
+  assert.equal(await loads(), false);
+  const closed = await start({ vendor: 'codex' });
+  assert.equal(closed.ownConfig, false);
+  assert.match(closed.codexInstructions ?? '', /Codex reads this\./);
+  assert.match(readFileSync((await start()).projectInstructions!, 'utf8'), /Codex reads this\./, 'the written instructions go as text');
+  const asked = await ask();
+  assert.deepEqual([asked.files, asked.trusted], [['.claude/settings.json', '.codex'], false]);
+  await assert.rejects(async () => engine.handlers.trust_project_rules!({ projectId: 'p', revision: 'x' }, call), { key: 'error.projectSettings.changed' });
+  await engine.handlers.trust_project_rules!({ projectId: 'p', revision: asked.revision! }, call);
+  assert.equal((await ask()).trusted, true);
+  assert.equal(await loads(), true);
+  const open = await start({ vendor: 'codex' });
+  assert.deepEqual([open.ownConfig, open.codexInstructions], [true, undefined]);
+  assert.equal((await start({ vendor: 'codex', permissions: 'isolated' })).ownConfig, false);
+  file(join(project, '.claude/settings.json'), '{"hooks":{"Stop":[]}}');
+  assert.equal(await loads(), false, 'changed since the yes');
+});
+
+test('the tuning of a project carries what is held there, and a Chat\'s does not', async () => {
+  const { tools, project } = await toolsBench();
+  const own = await tools.tuning('c', 'claude', project);
+  assert.deepEqual([own.projectSettings, own.protected, own.publishApproval], [false, [join(project, 'secret')], true]);
+  const chat = await tools.tuning('chat', 'claude', project);
+  assert.ok(!('projectSettings' in chat) && !('protected' in chat) && !('publishApproval' in chat));
+});
+
+test('the start card is the lead\'s, a question on the side gets nothing, and no tool that reads the folder starts where it cannot be covered', async () => {
+  const { start, project } = await toolsBench();
+  const lead = await start();
+  assert.deepEqual([lead.manifestStacks, lead.startCard?.includes('facts'), lead.guide.kind, lead.guideNote], [['godot'], true, 'plugin', undefined]);
+  assert.equal((await start({ helper: 'is' })).startCard, undefined);
+  assert.equal((await start({ vendor: 'local' })).guide.kind, 'off');
+  skillFile(project, 'deploy');
+  const aside = await start({ helper: 'aside', vendor: 'codex' });
+  assert.deepEqual([aside.guide.kind, aside.projectSkills?.off, aside.startCard], ['off', [join(project, '.agents/skills/deploy/SKILL.md')], undefined]);
+  mkdirSync(join(project, '.agents/skills/deep/1/2/3/4/5/6/7'), { recursive: true });
+  assert.equal((await start()).projectSkills?.uncovered, true);
+  for (const helper of ['offers', 'aside'] as const) await assert.rejects(start({ vendor: 'codex', helper }), { key: 'error.skills.uncovered' });
+});
+
+test('a lesson\'s skill follows its lessons, and says so while nobody brings them', async () => {
+  const off: string[] = [];
+  const { project, engine, store } = await toolsBench({ lessons: { skillTurn: (_, work) => work(), offWithSkill: async (_, name) => void off.push(name), skillStaysOff: async () => false } });
+  skillFile(project, 'learned-tests');
+  const skill = (await engine.handlers.project_skills!({ projectId: 'p' }, call)).skills[0]!;
+  await store.keepSkill('p', 'learned-tests', writtenHash('learned-tests', 'x', 'an earlier text'));
+  await engine.handlers.set_project_skill!({ projectId: 'p', name: 'learned-tests', on: true, revision: skill.revision! }, call);
+  assert.deepEqual((await store.keptSkills('p'))['learned-tests'], [skill.revision], 'the yes is for this text alone');
+  await engine.handlers.remove_project_skill!({ projectId: 'p', name: 'learned-tests' }, call);
+  assert.deepEqual([off, await store.keptSkills('p'), existsSync(join(project, '.agents/skills/learned-tests'))], [['learned-tests'], {}, false]);
+
+  const alone = await toolsBench();
+  skillFile(alone.project, 'learned-tests');
+  await assert.rejects(async () => alone.engine.handlers.set_project_skill!({ projectId: 'p', name: 'learned-tests', on: true, revision: skill.revision! }, call), { key: 'error.skills.lesson' });
+  await assert.rejects(async () => alone.engine.handlers.remove_project_skill!({ projectId: 'p', name: 'learned-tests' }, call), { key: 'error.host.notPorted' });
+  assert.ok(existsSync(join(alone.project, '.agents/skills/learned-tests/SKILL.md')));
+  for (const name of ['', '.git', 'a/b', 'a\\b']) await assert.rejects(async () => alone.engine.handlers.remove_project_skill!({ projectId: 'p', name }, call), { key: 'error.skills.refused' });
+});
+
+test('the values of a server\'s variables and headers are saved and never read back', async () => {
+  const { engine, store, told } = await toolsBench();
+  await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);
+  assert.equal(store.ownServers.now()[0]?.headers?.Authorization, 'Bearer s3cret');
+  const shown = await engine.handlers.own_mcp_servers!({ projectId: 'p' }, call);
+  assert.deepEqual(shown, [{ name: 'docs', command: '', args: [], url: 'https://example.com/mcp', env: [], headers: ['Authorization'], off: false }]);
+  assert.deepEqual(told, [{ type: 'catalog' }]);
+  await assert.rejects(async () => engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call), { key: 'error.ownServer.exists' });
+  await assert.rejects(async () => engine.handlers.save_own_mcp_server!({ server: { name: 'x', revision: '', command: 'faber-no-such-program' }, edit: false }, call), { key: 'error.ownServer.command' });
+});
+
+test('the list of servers is what the CLI said of its open session, with where each came from', async () => {
+  const handed: ServerLaunch = { name: 'faber-context7', command: 'node', args: [], env: {} };
+  const { start, tools, engine, project, live } = await toolsBench({
+    catalog: { ...NO_CATALOG, kit: async () => ({ catalogReady: true, servers: [handed], agentOverrides: [], release: () => {} }), installed: async () => new Set(['faber-context7', 'faber-other']), serves: (name) => name === 'faber-context7' },
+  });
+  file(join(project, '.codex/config.toml'), '[mcp_servers.repo]\ncommand = "x"\n');
+  await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);
+  await start({ vendor: 'codex' });
+  engine.services.news.say('sessionStarted', { conversation: 'c', sid: 7, vendor: 'codex' });
+  tools.servers('c', 6, [{ name: 'stale' }]);
+  live.set('c', liveCodex(7, project, [{ name: 'faber-context7', status: 'ready' }, { name: 'own-docs' }, { name: 'repo' }, { name: 'mine' }]));
+  const lists = await engine.handlers.mcp_servers!({ projectId: 'p' }, call);
+  assert.deepEqual(lists.map((one) => one.vendor), ['claude', 'codex']);
+  assert.equal(typeof lists[1]?.readAt, 'number');
+  assert.deepEqual(lists[1]?.rows, [
+    { name: 'faber-context7', source: 'catalog', status: 'ready', enabled: true },
+    { name: 'faber-other', source: 'catalog', enabled: true },
+    { name: 'mine', source: 'user' },
+    { name: 'own-docs', source: 'own' },
+    { name: 'repo', source: 'project' },
+  ]);
+  await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'faber-context7', enabled: false }, call);
+  assert.equal((await engine.handlers.mcp_servers!({ projectId: 'p' }, call))[1]?.rows[0]?.enabled, false);
+});
