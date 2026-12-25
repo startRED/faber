@@ -1,10 +1,13 @@
 // What a deletion could not finish: the folders of a deleted conversation that were in use, or on their way when Faber closed.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import disk from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { leftoversOf } from '../../../src/engine/conversations/leftovers.ts';
+import { type Leftovers, leftoversOf } from '../../../src/engine/conversations/leftovers.ts';
 import { testClock } from '../../../src/lib/clock.ts';
+import type { Conversation, Project } from '../../../src/shared/model.ts';
 import { allowRemovals, endRemovals } from '../../../src/store/removal.ts';
 import { workIn } from '../projects/git_support.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -16,43 +19,74 @@ let worlds = 0;
 const world = (t: TestContext) => {
   const base = join(root, `w${++worlds}`);
   const [dataDir, chatDir] = [join(base, 'data'), join(base, 'chats')];
-  const clock = testClock(1);
+  const clock = testClock(Date.now());
   const logged: string[] = [];
-  const run = (limit?: number) => leftoversOf({ dataDir, chatDir, clock, log: (line) => void logged.push(line) }, limit);
+  const projects: string[] = [];
+  const loaded: Pick<Conversation, 'id' | 'workingFolder'>[] = [];
+  const store = {
+    projects: { checked: async () => projects.map((path): Project => ({ id: path, name: path, path })) },
+    conversations: {
+      head: async (id: string): Promise<Conversation | null> => {
+        try {
+          return JSON.parse(readFileSync(join(dataDir, 'conversations', `${id}.json`), 'utf8')) as Conversation;
+        } catch {
+          return null;
+        }
+      },
+    },
+  };
+  const run = (limit?: number) => leftoversOf({ dataDir, chatDir, clock, store, log: (line) => void logged.push(line) }, () => loaded, limit);
   const put = (...path: string[]): string => {
     const file = join(base, ...path);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, 'words');
     return file;
   };
+  const saved = (id: string, workingFolder?: string): void => writeFileSync(put('data', 'conversations', `${id}.json`), JSON.stringify({ id, workingFolder }));
+  /** The clock of the test stands still, and the files have the time of the disk. */
+  const now = (): void => clock.tick(Math.max(0, Date.now() - clock.now()));
+  const remove = async (leftovers: Leftovers, id: string): Promise<void> => {
+    now();
+    (await leftovers.leaving(id)).go();
+  };
+  /** A note of a deletion that happened now. */
+  const noted = (id: string, folders = ['work', 'attached']): void => {
+    now();
+    writeFileSync(put('data', 'attachments', `.removing-${id}`), JSON.stringify({ at: clock.now(), folders }));
+  };
   t.after(allowRemovals);
-  return { dataDir, chatDir, clock, logged, run, put, notes: () => readdirSync(join(dataDir, 'attachments')).filter((name) => name.startsWith('.removing-')) };
+  return {
+    base, dataDir, chatDir, clock, logged, run, put, projects, loaded, store, saved, now, remove, noted,
+    notes: () => readdirSync(join(dataDir, 'attachments')).filter((name) => name.startsWith('.removing-')),
+  };
 };
+const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const until = async (what: () => boolean, why: string): Promise<void> => {
   for (let i = 0; i < 1_000 && !what(); i++) await new Promise((done) => setTimeout(done, 5));
   assert.ok(what(), why);
 };
 
 test('both folders of a deleted conversation go, nothing is left of the note, and the others stay', async (t) => {
-  const { chatDir, dataDir, run, put, notes } = world(t);
+  const { chatDir, dataDir, run, put, notes, remove } = world(t);
   put('chats', 'one', 'deep', 'work.txt');
   put('data', 'attachments', 'one', 'picture.png');
   const others = [put('chats', 'two', 'work.txt'), put('data', 'attachments', 'two', 'picture.png')];
   const leftovers = run();
-  leftovers.remove('one');
-  leftovers.remove('never-had-any');
+  await remove(leftovers, 'one');
+  await remove(leftovers, 'never-had-any');
+  await until(() => notes().length === 0, 'the note stayed');
   await leftovers.stop();
   assert.deepEqual([existsSync(join(chatDir, 'one')), existsSync(join(dataDir, 'attachments', 'one')), notes()], [false, false, []]);
   assert.ok(others.every((file) => existsSync(file)));
 });
 
 test('a folder in use is tried again in the same run, later each time', { skip: !windows }, async (t) => {
-  const { chatDir, clock, logged, run, put, notes } = world(t);
+  const { chatDir, clock, logged, run, put, notes, remove } = world(t);
   put('chats', 'one', 'busy', 'work.txt');
   const free = workIn(join(chatDir, 'one', 'busy'));
   try {
     const leftovers = run(50);
-    leftovers.remove('one');
+    await remove(leftovers, 'one');
     await until(() => logged.length === 1, 'the first try did not end');
     assert.deepEqual([existsSync(join(chatDir, 'one', 'busy', 'work.txt')), notes()], [false, ['.removing-one']]);
     clock.tick(10 * MINUTE);
@@ -69,12 +103,12 @@ test('a folder in use is tried again in the same run, later each time', { skip: 
 });
 
 test('closing does not wait for a folder in use, and the next start finishes it', { skip: !windows }, async (t) => {
-  const { chatDir, run, put, notes, clock, logged } = world(t);
+  const { chatDir, run, put, notes, clock, logged, remove } = world(t);
   put('chats', 'one', 'busy', 'work.txt');
   const free = workIn(join(chatDir, 'one', 'busy'));
   try {
     const first = run(60_000);
-    first.remove('one');
+    await remove(first, 'one');
     await until(() => !existsSync(join(chatDir, 'one', 'busy', 'work.txt')), 'the removal did not begin');
     const from = performance.now();
     endRemovals();
@@ -94,16 +128,250 @@ test('closing does not wait for a folder in use, and the next start finishes it'
 });
 
 test('a start removes only what a note names and no conversation has', async (t) => {
-  const { chatDir, run, put, notes } = world(t);
-  put('data', 'attachments', '.removing-back');
-  put('data', 'conversations', 'back.json');
+  const { chatDir, run, put, notes, noted, saved } = world(t);
+  noted('back');
+  saved('back');
   put('data', 'attachments', '.removing-..');
   const kept = [put('chats', 'back', 'work.txt'), put('chats', 'unnamed', 'work.txt'), put('data', 'attachments', 'back', 'picture.png'), put('data', 'keep.txt')];
-  put('data', 'attachments', '.removing-gone');
   put('chats', 'gone', 'work.txt');
+  noted('gone');
   const leftovers = run();
   await leftovers.resume();
+  await until(() => notes().length === 1, 'the notes stayed');
   await leftovers.stop();
   assert.ok(kept.every((file) => existsSync(file)), 'a conversation that is there again keeps its folders, and a folder nobody noted stays');
   assert.deepEqual([existsSync(join(chatDir, 'gone')), notes()], [false, ['.removing-..']]);
+});
+
+test('a folder that a project or another chat works in stays, and what was attached goes all the same', async (t) => {
+  const ways: Record<string, (w: ReturnType<typeof world>, folder: string) => void> = {
+    'a project': (w, folder) => void w.projects.push(folder),
+    'a project inside it': (w, folder) => void w.projects.push(join(folder, 'deep')),
+    'a project by a link': (w, folder) => {
+      symlinkSync(folder, join(w.base, 'link'), 'junction');
+      w.projects.push(join(w.base, 'link', 'deep'));
+    },
+    'a chat in memory': (w, folder) => void w.loaded.push({ id: 'two', workingFolder: folder }),
+    'a saved chat': (w, folder) => w.saved('two', join(folder, 'deep')),
+    ...(windows && { 'another spelling': (w: ReturnType<typeof world>, folder: string) => w.saved('two', `\\\\?\\${folder.toUpperCase()}`) }),
+  };
+  for (const [name, use] of Object.entries(ways)) {
+    const w = world(t);
+    const file = w.put('chats', 'one', 'deep', 'work.txt');
+    w.put('data', 'attachments', 'one', 'picture.png');
+    use(w, join(w.chatDir, 'one'));
+    const leftovers = w.run();
+    await w.remove(leftovers, 'one');
+    await until(() => w.notes().length === 0, name);
+    await leftovers.stop();
+    assert.deepEqual([existsSync(file), existsSync(join(w.dataDir, 'attachments', 'one'))], [true, false], name);
+  }
+});
+
+test('who works beside the folder or around all of Faber does not keep it', async (t) => {
+  const { base, chatDir, run, put, projects, loaded, saved, remove, notes } = world(t);
+  put('chats', 'one', 'work.txt');
+  // Somebody's home folder as a project is around everything Faber has.
+  projects.push(join(chatDir, 'one-more'), join(chatDir, 'on'), base, chatDir);
+  loaded.push({ id: 'one', workingFolder: join(chatDir, 'one') }, { id: 'two' });
+  saved('three', join(chatDir, 'three'));
+  const leftovers = run();
+  await remove(leftovers, 'one');
+  await until(() => !existsSync(join(chatDir, 'one')) && notes().length === 0, 'it stayed');
+  await leftovers.stop();
+});
+
+test('a folder that leads out of Faber stays for a project around where it leads', { skip: !windows }, async (t) => {
+  const { base, chatDir, run, put, projects, remove, logged } = world(t);
+  put('project', 'part', 'work.txt');
+  mkdirSync(chatDir, { recursive: true });
+  symlinkSync(join(base, 'project', 'part'), join(chatDir, 'one'), 'junction');
+  projects.push(join(base, 'project'));
+  const leftovers = run();
+  await remove(leftovers, 'one');
+  await until(() => logged.length === 1, 'it went');
+  await leftovers.stop();
+  assert.ok(existsSync(join(chatDir, 'one', 'work.txt')));
+});
+
+test('the files of a folder the person chose for the chat itself stay', async (t) => {
+  for (const inside of ['', 'deep']) {
+    const w = world(t);
+    const file = w.put('chats', 'one', 'deep', 'work.txt');
+    w.put('data', 'attachments', 'one', 'picture.png');
+    const leftovers = w.run();
+    (await leftovers.leaving('one', join(w.chatDir, 'one', inside))).go();
+    await until(() => w.notes().length === 0, 'the note stayed');
+    await leftovers.stop();
+    assert.deepEqual([existsSync(file), existsSync(join(w.dataDir, 'attachments', 'one'))], [true, false]);
+  }
+});
+
+test('in doubt about who works there the folder stays, and the note goes', async (t) => {
+  const doubts: Record<string, (w: ReturnType<typeof world>) => void> = {
+    'the projects cannot be read': (w) => void (w.store.projects.checked = () => Promise.reject(new Error('damaged'))),
+    'a chat is cut short': (w) => writeFileSync(w.put('data', 'conversations', 'two.json'), '{"id":"two","title":"T'),
+    'a chat names a folder and cannot be read': (w) => writeFileSync(w.put('data', 'conversations', 'two.json'), '{"id":"two",,"workingFolder":"x"}'),
+  };
+  for (const [name, doubt] of Object.entries(doubts)) {
+    const w = world(t);
+    const file = w.put('chats', 'one', 'work.txt');
+    doubt(w);
+    const leftovers = w.run();
+    await w.remove(leftovers, 'one');
+    await until(() => w.logged.length === 1 && w.notes().length === 0, name);
+    await leftovers.stop();
+    assert.ok(existsSync(file), name);
+  }
+});
+
+test('a record that cannot be seen is not taken for a deleted one', async (t) => {
+  const { dataDir, run, put, notes, noted } = world(t);
+  const file = put('chats', 'one', 'work.txt');
+  noted('one');
+  const { lstat } = disk;
+  t.mock.method(disk, 'lstat', (async (path: string) => {
+    if (path === join(dataDir, 'conversations', 'one.json')) throw Object.assign(new Error('refused'), { code: 'EACCES' });
+    return lstat(path);
+  }) as typeof lstat);
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const leftovers = run();
+  await leftovers.resume();
+  await until(() => notes().length === 0, 'the note stayed');
+  await leftovers.stop();
+  assert.ok(existsSync(file));
+});
+
+test('a later try keeps a folder with anything in it that came after the deletion', async (t) => {
+  const ways: Record<string, (folder: string, outside: string) => void> = {
+    'a new file': (folder) => writeFileSync(join(folder, 'deep', 'page.txt'), 'mine'),
+    'a new folder': (folder) => mkdirSync(join(folder, 'deep', 'empty')),
+    'an old file changed': (folder) => writeFileSync(join(folder, 'deep', 'work.txt'), 'mine'),
+    'an old file moved in': (folder, outside) => renameSync(join(outside, 'old', 'letter.txt'), join(folder, 'letter.txt')),
+    'an old folder moved in': (folder, outside) => renameSync(join(outside, 'old'), join(folder, 'deep', 'old')),
+  };
+  for (const [name, change] of Object.entries(ways)) {
+    const w = world(t);
+    w.put('outside', 'old', 'letter.txt');
+    const file = w.put('chats', 'one', 'deep', 'work.txt');
+    await wait(30);
+    w.noted('one');
+    await wait(30);
+    change(join(w.chatDir, 'one'), join(w.base, 'outside'));
+    w.now();
+    const leftovers = w.run();
+    await leftovers.resume();
+    await until(() => w.notes().length === 0, name);
+    await leftovers.stop();
+    assert.ok(existsSync(file), name);
+  }
+});
+
+test('the next try of the same run keeps what the person did meanwhile', { skip: !windows }, async (t) => {
+  const { chatDir, clock, logged, run, put, notes, remove, now } = world(t);
+  put('chats', 'one', 'busy', 'work.txt');
+  const free = workIn(join(chatDir, 'one', 'busy'));
+  try {
+    const leftovers = run(50);
+    await remove(leftovers, 'one');
+    await until(() => logged.length === 1, 'the first try did not end');
+    const page = put('chats', 'one', 'page.txt');
+    now();
+    free();
+    clock.tick(10 * MINUTE);
+    await until(() => notes().length === 0, 'the note stayed');
+    await leftovers.stop();
+    assert.ok(existsSync(page));
+  } finally {
+    free();
+  }
+});
+
+test('a removal under way ends when the chat is back or somebody chose the folder', { skip: !windows }, async (t) => {
+  const ways: Record<string, (w: ReturnType<typeof world>) => void> = {
+    'the chat is back': (w) => w.saved('one'),
+    'a project': (w) => void w.projects.push(join(w.chatDir, 'one')),
+    'a chat': (w) => void w.loaded.push({ id: 'two', workingFolder: join(w.chatDir, 'one') }),
+  };
+  for (const [name, use] of Object.entries(ways)) {
+    const w = world(t);
+    w.put('chats', 'one', 'busy', 'work.txt');
+    const free = workIn(join(w.chatDir, 'one', 'busy'));
+    try {
+      const leftovers = w.run(60_000);
+      await w.remove(leftovers, 'one');
+      await until(() => !existsSync(join(w.chatDir, 'one', 'busy', 'work.txt')), 'the removal did not begin');
+      use(w);
+      await until(() => w.notes().length === 0, name);
+      const page = w.put('chats', 'one', 'page.txt');
+      free();
+      await leftovers.stop();
+      await wait(150);
+      assert.ok(existsSync(page), name);
+    } finally {
+      free();
+    }
+  }
+});
+
+test('Faber ends at any step of a deletion: with the record there the folders stay, without it the next start removes them', async (t) => {
+  const { chatDir, dataDir, run, put, notes, saved, now } = world(t);
+  const file = put('chats', 'one', 'work.txt');
+  put('data', 'attachments', 'one', 'picture.png');
+  saved('one');
+  now();
+  await run().leaving('one');
+  assert.deepEqual(notes(), ['.removing-one'], 'written before the record goes');
+  const second = run();
+  await second.resume();
+  await until(() => notes().length === 0, 'the note stayed');
+  await second.stop();
+  assert.ok(existsSync(file) && existsSync(join(dataDir, 'attachments', 'one')));
+  now();
+  await run().leaving('one');
+  await disk.unlink(join(dataDir, 'conversations', 'one.json'));
+  const third = run();
+  await third.resume();
+  await until(() => notes().length === 0, 'the folders stayed');
+  await third.stop();
+  assert.ok(!existsSync(join(chatDir, 'one')) && !existsSync(join(dataDir, 'attachments', 'one')));
+});
+
+test('a deletion that failed leaves no note', async (t) => {
+  const { run, put, notes } = world(t);
+  const file = put('chats', 'one', 'work.txt');
+  put('data', 'attachments', 'keep.txt');
+  await (await run().leaving('one')).stay();
+  assert.deepEqual([notes(), existsSync(file)], [[], true]);
+});
+
+test('a note nobody can read keeps the folder, as does one from a time that is still to come', async (t) => {
+  const { chatDir, run, put, notes, clock } = world(t);
+  for (const [id, note] of [['empty', ''], ['cut', '{"at":1'], ['odd', '{"at":"1","folders":["work"]}'], ['ahead', JSON.stringify({ at: clock.now() + MINUTE, folders: ['work'] })]] as const) {
+    put('chats', id, 'work.txt');
+    writeFileSync(put('data', 'attachments', `.removing-${id}`), note);
+  }
+  put('data', 'attachments', '.removing-cut.0123456789ab.tmp');
+  const leftovers = run();
+  await leftovers.resume();
+  await until(() => notes().length === 0, 'the notes stayed');
+  await leftovers.stop();
+  assert.deepEqual(readdirSync(chatDir).sort(), ['ahead', 'cut', 'empty', 'odd']);
+});
+
+test('the note never writes into a file it is a second name of', async (t) => {
+  const { base, dataDir, run, put, remove, notes } = world(t);
+  put('chats', 'one', 'work.txt');
+  const other = put('letter.txt');
+  mkdirSync(join(dataDir, 'attachments'), { recursive: true });
+  linkSync(other, join(dataDir, 'attachments', '.removing-one'));
+  const leftovers = run();
+  await remove(leftovers, 'one');
+  await until(() => notes().length === 0, 'the note stayed');
+  await leftovers.stop();
+  assert.equal(readFileSync(join(base, 'letter.txt'), 'utf8'), 'words');
 });
