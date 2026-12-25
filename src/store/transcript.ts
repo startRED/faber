@@ -1,20 +1,20 @@
 // The visible part of a helper's session, kept a page at a time. Pages are immutable and written whole, so a crash can lose
 // what was still in memory and never damages an earlier page.
 import { createHash } from 'node:crypto';
-import { type BigIntStats, constants } from 'node:fs';
-import { type FileHandle, lstat, mkdir, open, readdir, rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { type Disk, missing, realDisk, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
+import { type Disk, realDisk, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import { revision } from '../lib/ids.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { byteLength, cutBytes } from '../lib/text.ts';
-import { type Codec, byteOrder } from '../shared/codec/codec.ts';
+import { type Codec, byteOrder, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, valueText } from '../shared/codec/json.ts';
 import { toolUse } from '../shared/codec/model.ts';
 import { transcriptCallRecord, transcriptPage } from '../shared/codec/store.ts';
 import type { Message, ToolDetail, ToolUse, TranscriptPages } from '../shared/model.ts';
 import type { TranscriptEntry } from '../shared/store.ts';
-import { fault, isFault, unlessMissing, utf8 } from './fault.ts';
+import { fault, utf8 } from './fault.ts';
+import { ensureFolder, folderThere, look, readPlain, refuseLink } from './plain.ts';
 
 export const MAX_PAGE_BYTES = 64 * 1024;
 export const MAX_TEXT_CHUNK_BYTES = 8 * 1024;
@@ -83,70 +83,17 @@ export const splitText = (text: string): string[] => {
 /** What a call's input is known by, however its keys are ordered. */
 export const inputHash = (input: unknown): string => revision(valueText(input));
 
-// ---- Files, with no link followed ----
-
-/** What stands at `path` itself; undefined when nothing does. */
-const look = async (path: string): Promise<BigIntStats | undefined> => {
-  try {
-    return await unlessMissing(lstat(path, { bigint: true }));
-  } catch {
-    throw fault('read');
-  }
-};
-const folderThere = async (path: string): Promise<boolean> => {
-  const found = await look(path);
-  if (!found) return false;
-  if (!found.isDirectory()) throw fault('corrupt');
-  return true;
-};
-const ensureFolder = async (path: string): Promise<void> => {
-  if (await folderThere(path)) return;
-  await mkdir(path, { recursive: true }).catch((e: unknown) => {
-    throw writeFault(e);
-  });
-  if (!(await folderThere(path))) throw fault('corrupt');
-};
-const refuseLink = async (path: string): Promise<void> => {
-  if ((await look(path))?.isSymbolicLink()) throw fault('corrupt');
-};
-
-/**
- * Reads a file only when it is plain and has one name: a second name outside the data folder would let a project's command
- * write what is read here. The open file itself is asked, so nothing can take its place in between.
- */
-const readPlain = async (path: string, max?: number): Promise<Buffer | undefined> => {
-  const found = await look(path);
-  if (!found) return undefined;
-  if (!found.isFile() || (max !== undefined && found.size > max)) throw fault('corrupt');
-  let file: FileHandle;
-  try {
-    file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  } catch (e) {
-    if (missing(e)) return undefined;
-    throw fault('read');
-  }
-  try {
-    const held = await file.stat({ bigint: true });
-    if (!held.isFile() || held.nlink !== 1n || held.ino !== found.ino || held.dev !== found.dev) throw fault('corrupt');
-    const bytes = await file.readFile();
-    if (max !== undefined && bytes.length > max) throw fault('corrupt');
-    return bytes;
-  } catch (e) {
-    throw isFault(e, 'corrupt') ? e : fault('read');
-  } finally {
-    await file.close();
-  }
-};
-
 // ---- Input kept apart ----
 
 const KEPT_KEYS = new Set(['command', 'file_path', 'notebook_path', 'path']);
 const HELPER_KEYS = new Set(['prompt', 'brief']);
-const preview = (value: unknown, keep: boolean, helper: boolean): unknown => {
+/** Shortens the long texts of an input in place, so its numbers stay spelled as they were. */
+const shorten = (value: unknown, keep: boolean, helper: boolean): unknown => {
   if (typeof value === 'string') return keep || byteLength(value) <= 256 ? value : `${cutBytes(value, 256)}…`;
-  if (Array.isArray(value)) return value.map((v) => preview(v, keep, helper));
   if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, preview(v, keep || KEPT_KEYS.has(key) || (helper && HELPER_KEYS.has(key)), helper)]));
+  const holder = value as Record<string, unknown>;
+  for (const [key, inner] of Object.entries(holder)) holder[key] = shorten(inner, keep || KEPT_KEYS.has(key) || (helper && HELPER_KEYS.has(key)), helper);
+  return value;
 };
 
 // ---- The first page each reader has not seen ----
@@ -211,8 +158,8 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
 
   const read = async (conversation: string, call: string, page: number, detail: boolean): Promise<TranscriptEntry[] | undefined> => {
     const folder = await foundFolder(conversation, call);
-    const bytes = folder && (await readPlain(join(folder, pageFile(page, detail)), MAX_PAGE_BYTES));
-    return bytes ? decodePage(bytes) : undefined;
+    const file = folder ? await readPlain(join(folder, pageFile(page, detail)), MAX_PAGE_BYTES) : undefined;
+    return file && decodePage(file.bytes);
   };
   const append = async (conversation: string, call: string, page: number, entries: readonly TranscriptEntry[], detail: boolean): Promise<void> => {
     const text = encodePage(entries);
@@ -239,7 +186,6 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
   const appendBeside = async (conversation: string, call: string, name: string, text: string): Promise<void> => {
     const path = join(await madeFolder(conversation, call), name);
     await refuseLink(path);
-    await refuseLink(`${path}.tmp`);
     await locks.run(path, () => replaceFile(disk, path, text));
   };
 
@@ -293,8 +239,8 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
   };
   const readTool = async (conversation: string, call: string, page: number): Promise<ToolUse | undefined> => {
     const folder = await foundFolder(conversation, call);
-    const bytes = folder && (await readPlain(join(folder, `${numbered(page)}.tool.json`)));
-    return bytes ? decodeAs(toolUse, bytes) : undefined;
+    const file = folder ? await readPlain(join(folder, `${numbered(page)}.tool.json`)) : undefined;
+    return file && decodeAs(toolUse, file.bytes);
   };
 
   /** The helper calls with files on disk that the record does not hold, oldest first. Nothing can place one that cannot be read. */
@@ -303,10 +249,10 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
     const found: { message: string; tool: ToolUse }[] = [];
     for (const name of await readdir(folder).catch(() => [])) {
       if (recorded.has(name)) continue;
-      const bytes = await readPlain(join(folder, name, CALL_FILE)).catch(() => undefined);
-      if (!bytes) continue;
+      const file = await readPlain(join(folder, name, CALL_FILE)).catch(() => undefined);
+      if (!file) continue;
       try {
-        const record = decodeAs(transcriptCallRecord, bytes);
+        const record = decodeAs(transcriptCallRecord, file.bytes);
         if (callFolder(record.tool.id) === name && messages.some((m) => m.id === record.message)) found.push(record);
       } catch {
         // Left out, as said.
@@ -348,14 +294,16 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
       const detail = await keepWhole(conversation, call, text).catch(() => undefined);
       if (!detail) return undefined;
       const wholeRoot = name === 'commandExecution' && typeof input === 'string';
-      return { input: preview(input, wholeRoot, ['Agent', 'Task', 'Helper'].includes(name)), detail };
+      return { input: shorten(parseJson(text), wholeRoot, ['Agent', 'Task', 'Helper'].includes(name)), detail };
     },
     appendDetail,
     async readDetail(conversation, call, pages, bytes) {
       const texts: string[] = [];
       let length = 0;
       for (let page = 0; page < pages; page++) {
-        for (const e of (await read(conversation, call, page, true)) ?? []) {
+        const entries = await read(conversation, call, page, true);
+        if (!entries) throw fault('corrupt');
+        for (const e of entries) {
           length += byteLength(e.text);
           if (e.kind !== 'text' || length > bytes) throw fault('corrupt');
           texts.push(e.text);

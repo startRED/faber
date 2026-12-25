@@ -1646,9 +1646,9 @@ export const COMMANDS = {
     result: nothing,
   },
   test_site_probe: {
-    module: 'testing', kind: 'window', reach: 'screen', testOnly: true,
+    module: 'browser', kind: 'read', reach: 'screen', testOnly: true,
     about: "Observed native child geometry and a bounded view of the browser pane's fixture page.",
-    args: { capture: flag },
+    args: { capture: flag, quick: optional(flag) },
     result: json,
   },
   test_host_size: {
@@ -1658,12 +1658,18 @@ export const COMMANDS = {
     result: nothing,
   },
   test_site_refuse_once: {
-    module: 'testing', kind: 'window', reach: 'screen', testOnly: true,
+    module: 'browser', kind: 'write', reach: 'screen', testOnly: true,
     about: 'Refuses the next page open, to exercise the retry feedback.',
     args: {},
     result: nothing,
   },
-} satisfies Record<string, CommandSpec>;
+  test_app_control: {
+    module: 'browser', kind: 'write', reach: 'screen', testOnly: true,
+    about: 'Exercises the real browse adapter as the agent of `owner`. Refused outside a hidden test run.',
+    args: { input: typed(json, 'Value'), owner: optional(text) },
+    result: json,
+  },
+} as const satisfies Record<string, CommandSpec>;
 
 export type CommandName = keyof typeof COMMANDS;
 /** What each command takes. An optional argument may also be null, as the screen sends it. */

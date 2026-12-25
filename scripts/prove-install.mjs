@@ -108,6 +108,7 @@ async function prove() {
   const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
   const smoke = (version) => path.join(data, `smoke-${version}.json`);
   const smokeOf = (version) => { const value = JSON.parse(readFileSync(smoke(version), 'utf8')); return value.ready ? value : undefined; };
+  const updateLog = () => (existsSync(path.join(data, 'update.log')) ? readFileSync(path.join(data, 'update.log'), 'utf8') : '');
   const failed = () => (existsSync(path.join(data, 'update-failed')) ? JSON.parse(readFileSync(path.join(data, 'update-failed'), 'utf8')) : null);
 
   // ---- the feed: `github.com` on this machine only, with a certificate it trusts
@@ -164,6 +165,13 @@ async function prove() {
   const invoke = (name) => `window.__TAURI_INTERNALS__.invoke('${name}')`;
   const TEXT = 'Rascunho que nunca enviei: ação, 你好, "aspas" \\ e\nduas linhas';
   const DRAFTS = `JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('faber.unsent')).sort())`;
+
+  // The person looks for the update and presses "Update ready, restart". 2.0 also looks by itself when it opens; a look that
+  // meets that one is refused, so it is asked again.
+  const pressRestart = async () => {
+    await eventually('2.0 did not keep the update', async () => (await page(`${invoke('update_check')}.catch(() => null)`))?.phase === 'ready');
+    await page(`void ${invoke('update_restart')}`).catch(() => {});
+  };
 
   const patchTwo = () => {
     const bytes = readFileSync(exe);
@@ -257,43 +265,56 @@ async function prove() {
     const exeBefore = digest(exe);
     const filesBefore = walk(place);
     offer = { version: BAD, file: path.join(made, asset(BAD)) };
-    report.checked = await page(invoke('update_check'));
-    await page(`void ${invoke('update_restart')}`).catch(() => {});
-    assert.deepEqual(await eventually('2.0 did not say the install failed', failed), { version: BAD, reason: 'other' });
+    await pressRestart();
+    // The public 2.0.0 says it only in `update.log`; `update-failed` came to 2.0 after that release.
+    await eventually('2.0 did not note the failed install', () => /install-failed installer exit code 2\b/.test(updateLog()));
     await eventually('2.0 did not open again', () => processes().some((row) => row.ExecutablePath?.toLowerCase() === exe.toLowerCase()));
     assert.equal(digest(exe), exeBefore);
     assert.deepEqual(walk(place), filesBefore, 'the old files, and only they');
     registered(TWO.version, place);
-    said('a failed install left 2.0 whole, open and with its reason', failed());
-    await pause(3000);
-    await stop();
+    said('a failed install left 2.0 whole and open');
+    assert.equal(await page(DRAFTS), drafts, 'the drafts after the failed install');
 
-    // ==== the update itself, by 2.0's own updater, with nobody asking
-    const wanted = Object.fromEntries(['settings.json', `conversations/${chat}.json`].map((name) => [name, digest(path.join(data, name))]));
-    const drafts2 = path.join(profile, 'EBWebView/Default/Local Storage/leveldb');
-    const old = Object.fromEntries(walk(drafts2).map((name) => [name, digest(path.join(drafts2, name))]));
+    // ==== the update itself, by 2.0's own updater: with an unsent draft 2.0 waits for the person to press it
+    const kept = () => {
+      assert.equal(JSON.parse(readFileSync(path.join(data, 'settings.json'), 'utf8')).language, 'pt-BR');
+      assert.equal(JSON.parse(readFileSync(path.join(data, 'conversations', `${chat}.json`), 'utf8')).messages[0].text, 'Keep me');
+    };
     const linksBefore = links.map((link) => existsSync(link) && digest(link));
     offer = { version: GOOD, file: path.join(made, asset(GOOD)) };
-    open(['--autostart']);
+    const layout = await page(`localStorage.getItem('faber.layout')`);
+    await pressRestart();
     const updated = await eventually('2.0 did not become the new Faber', () => smokeOf(GOOD), 300_000);
     report.updated = updated;
     assert.equal(updated.exe.toLowerCase(), exe.toLowerCase());
-    assert.ok(updated.args.includes('--autostart'), 'it came back in the tray');
+    assert.ok(!updated.args.includes('--autostart'), 'it came back with its window');
     registered(GOOD, place);
     assert.equal(failed(), null);
-    assert.match(readFileSync(path.join(data, 'update.log'), 'utf8'), /installed in \d+ ms/);
+    report.installedByTwo = /installed in \d+ ms/.exec(updateLog())?.[0];
+    assert.ok(report.installedByTwo, '2.0 noted a good install');
     assert.ok(!existsSync(path.join(place, 'bin/faber.exe.old')) && !readdirSync(place).some((name) => name.startsWith('.faber-')));
     for (const [name, text] of Object.entries(strays)) assert.equal(readFileSync(path.join(place, name), 'utf8'), text);
     assert.deepEqual(links.map((link) => existsSync(link) && digest(link)), linksBefore);
     assert.equal(reg(RUN, 'Faber'), `"${exe}" --autostart`);
-    for (const [name, sum] of Object.entries(wanted)) assert.equal(digest(path.join(data, name)), sum, name);
+    kept();
     said('UPDATED OVER 2.0 by its own updater: same folder, one app, shortcuts, autostart, strays and data kept');
     assert.equal(updated.screen.local['faber.unsent.chat'], TEXT);
-    assert.equal(updated.screen.local['faber.layout'], '{"open":["a"],"mine":true}');
+    assert.equal(updated.screen.local['faber.layout'], layout);
     assert.deepEqual(updated.screen.attachments.images.map((item) => [item.name, item.mediaType, item.bytes.type, item.bytes.size]), [['a.png', 'image/png', 'image/png', 200000]]);
     assert.deepEqual(updated.screen.attachments.files.map((item) => [item.name, item.bytes.size]), [['n.txt', 5]]);
-    assert.deepEqual(Object.fromEntries(walk(drafts2).map((name) => [name, digest(path.join(drafts2, name))])), old, "2.0's own profile was only read");
     said('the drafts, the attachments and the layout came along', { moved: updated.moved, ms: updated.moveMs });
+
+    // The move once more, from a profile no 2.0 is writing to: every file of it stays as it was.
+    await stop();
+    const profile2 = path.join(profile, 'EBWebView');
+    const sums = () => Object.fromEntries(walk(profile2).map((name) => [name, digest(path.join(profile2, name))]));
+    const old = sums();
+    rmSync(path.join(profile, 'window'), { recursive: true });
+    rmSync(smoke(GOOD));
+    open();
+    assert.equal((await eventually('The new Faber did not move the drafts again', () => smokeOf(GOOD))).screen.local['faber.unsent.chat'], TEXT);
+    assert.deepEqual(sums(), old, "2.0's own profile was only read");
+    said("2.0's profile is only read", { files: Object.keys(old).length });
 
     // ==== this Faber's own updater: a failed install, then a good one with a command line still running
     await stop();
@@ -302,9 +323,9 @@ async function prove() {
     open();
     await eventually('The new Faber did not keep the update', () => smokeOf(GOOD)?.update.phase === 'ready');
     const own = walk(place);
-    rmSync(smoke(GOOD));
+    const pressed = smokeOf(GOOD).pid;
     writeFileSync(path.join(data, 'smoke-restart'), '');
-    await eventually('The new Faber did not come back from a failed install', () => smokeOf(GOOD));
+    await eventually('The new Faber did not come back from a failed install', () => smokeOf(GOOD)?.pid !== pressed && smokeOf(GOOD)?.pid);
     assert.equal(failed()?.reason, 'blocked');
     assert.deepEqual(walk(place), own);
     said('its own failed install is undone and Faber opens again', failed());
@@ -343,10 +364,27 @@ async function prove() {
     assert.deepEqual(walk(place), Object.keys(strays).sort(), "only the person's own files stay");
     assert.equal(reg(RUN, 'Faber'), undefined);
     assert.ok(links.every((link) => !existsSync(link)));
-    for (const [name, sum] of Object.entries(wanted)) assert.ok(existsSync(path.join(data, name)) && sum, name);
+    kept();
     said('the uninstall removed its files, keys, shortcuts and autostart, and nothing else');
     assert.equal(install(two, `/S /D=${place}`).code, 0);
     await again('after the uninstall');
+
+    // ==== with no draft and its window closed, 2.0 updates with nobody asking
+    patchTwo();
+    open();
+    await page(`Object.keys(localStorage).filter((key) => key.startsWith('faber.unsent')).forEach((key) => localStorage.removeItem(key))`);
+    await pause(8000);
+    await stop();
+    // A version tried in the last day is not installed unattended, and this one was.
+    rmSync(path.join(data, 'update-tried'), { force: true });
+    rmSync(smoke(NEXT));
+    offer = { version: NEXT, file: path.join(made, asset(NEXT)) };
+    open(['--autostart']);
+    const alone = await eventually('2.0 did not update by itself', () => smokeOf(NEXT), 300_000);
+    assert.ok(alone.args.includes('--autostart'), 'it came back in the tray');
+    registered(NEXT, place);
+    kept();
+    said('2.0 in the tray updated by itself and came back in the tray');
     report.pass = true;
   } catch (error) {
     report.error = error.stack ?? String(error);

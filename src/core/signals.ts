@@ -2,7 +2,7 @@
 // those messages is dropped unread.
 import { at } from './at.ts';
 import { vendorWide, type Billing, type Reach } from './budget.ts';
-import { asText, field } from './pending_a.ts';
+import { asText, field } from '../lib/json.ts';
 
 /** A field is present only when the message says something about it; the engine merges them into what it knows. */
 export interface Signals {

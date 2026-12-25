@@ -1,0 +1,759 @@
+// The person's answers to what the CLIs ask: one answer, for the exact request that was shown, while its turn and its process
+// still stand. Ported from the tests of `engine/src/engine/answer.rs`, with the orders things may go wrong in.
+//
+// Left out: the ones on the running list's revision and on commit receipts, conclusions and steering in that file (they are of
+// lane turn), `the_engine_is_not_blocked…` (there is no lock), `r160_explicit_send_…` and `r160_stop_holds…` (the queue's own).
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { Delivery } from '../../../src/contract/driver.ts';
+import type { ModuleFactory } from '../../../src/contract/ports.ts';
+import { askedEveryTime, outsideSandbox } from '../../../src/engine/approvals/every_time.ts';
+import { Fail } from '../../../src/shared/failure.ts';
+import type { PermissionMode, Settings, Vendor } from '../../../src/shared/model.ts';
+import { temporaryFolder } from '../temp.ts';
+import { covered, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
+import { standIns } from './support/modules.ts';
+
+const STALE = 'error.permission.stale';
+const UNDELIVERED = 'error.permission.undelivered';
+const root = temporaryFolder('approvals');
+let desks = 0;
+const desk = (options: Partial<DeskOptions> = {}) => openDesk({ folder: join(root, String((desks += 1))), settings: { permissions: 'ask' }, ...options });
+type D = Awaited<ReturnType<typeof desk>>;
+const answer = (d: D, id: string, turnId: string, requestId: string, allow = true, always = false) => keyOf(d.call('answer', { id, turnId, requestId, allow, always }));
+const grants = (d: D, id: string) => d.s.conversations.get(id)?.allowAlways;
+const inputOf = (d: D, id: string, request: string) => (d.card(id, request)?.input ?? {}) as Record<string, unknown>;
+const change = async (d: D, next: Settings): Promise<void> => {
+  const before = d.s.store.settings.now();
+  const after = await d.s.store.settings.change((now) => ({ ...now, ...next }));
+  d.s.news.say('settings', { before, after });
+};
+
+// ---- One answer ----
+
+test('a delivered answer takes the card off, and remembers nothing that was not asked', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write', { file_path: 'a.txt' });
+  assert.deepEqual(d.waiting(id), ['0']);
+  assert.deepEqual(d.answers(), [], 'nothing is answered for the person');
+  assert.equal(await answer(d, id, turn.reply, '0'), 'ok');
+  assert.deepEqual(d.answers(), ['0:yes']);
+  assert.deepEqual(d.waiting(id), []);
+  assert.equal(grants(d, id), undefined);
+});
+
+test('a second answer is stale, before, while and after the first one travels', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  d.script.delivery = undefined;
+  const first = answer(d, id, turn.reply, '0');
+  await until(() => d.heard.length === 1);
+  assert.equal(await answer(d, id, turn.reply, '0', false), STALE);
+  d.heard[0]?.ack.send('delivered');
+  assert.equal(await first, 'ok');
+  assert.equal(await answer(d, id, turn.reply, '0'), STALE);
+  assert.deepEqual(d.answers(), ['0:yes'], 'the CLI heard one answer');
+});
+
+test('two clicks at the same moment give one yes and one stale', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  const both = await Promise.all([answer(d, id, turn.reply, '0'), answer(d, id, turn.reply, '0', false)]);
+  assert.deepEqual(both.toSorted(), [STALE, 'ok'].toSorted());
+  assert.equal(d.heard.length, 1);
+});
+
+test('a session that does not know the request makes it stale, and the card goes', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  d.script.delivery = 'unknown';
+  assert.equal(await answer(d, id, turn.reply, '0'), STALE);
+  assert.deepEqual(d.waiting(id), []);
+});
+
+test('an answer that was not written keeps the card, and a second one can land', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  d.script.delivery = 'writeFailed';
+  assert.equal(await answer(d, id, turn.reply, '0', true, true), UNDELIVERED);
+  assert.deepEqual(d.waiting(id), ['0']);
+  assert.equal(grants(d, id), undefined, 'an Always that was not delivered is not kept');
+  d.script.delivery = 'delivered';
+  assert.equal(await answer(d, id, turn.reply, '0'), 'ok');
+  assert.deepEqual(d.waiting(id), []);
+});
+
+test('no word in five seconds is undelivered, and a late one changes nothing', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  d.script.delivery = undefined;
+  const call = answer(d, id, turn.reply, '0', true, true);
+  await until(() => d.heard.length === 1);
+  d.clock.tick(4_999);
+  await settled();
+  assert.deepEqual(d.waiting(id), ['0']);
+  d.clock.tick(1);
+  assert.equal(await call, UNDELIVERED);
+  d.heard[0]?.ack.send('delivered');
+  await settled();
+  assert.deepEqual(d.waiting(id), ['0']);
+  assert.equal(grants(d, id), undefined);
+});
+
+test('a closed session is undelivered', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  d.script.delivery = undefined;
+  const call = answer(d, id, turn.reply, '0');
+  await until(() => d.heard.length === 1);
+  d.heard[0]?.ack.drop();
+  assert.equal(await call, UNDELIVERED);
+  assert.deepEqual(d.waiting(id), ['0']);
+});
+
+test('an unknown conversation, reply or request is stale, and nothing is sent', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  for (const [conversation, reply, request] of [['nope', turn.reply, '0'], [id, 'nope', '0'], [id, turn.reply, '9']] as const) assert.equal(await answer(d, conversation, reply, request), STALE);
+  assert.deepEqual(d.answers(), []);
+  assert.deepEqual(d.waiting(id), ['0']);
+});
+
+test('two conversations with the same request id answer only their own', async () => {
+  const d = await desk();
+  const a = await d.working();
+  const b = await d.working();
+  await d.asks(a.id, 'toolu_1', 'Write', { file_path: 'a.txt' });
+  await d.asks(b.id, 'toolu_1', 'Bash', { command: 'npm test' });
+  assert.equal(await answer(d, a.id, b.turn.reply, 'toolu_1'), STALE, "another conversation's reply");
+  assert.equal(await answer(d, a.id, a.turn.reply, 'toolu_1', true, true), 'ok');
+  assert.deepEqual(d.waiting(b.id), ['toolu_1']);
+  assert.equal(grants(d, b.id), undefined);
+  assert.equal(d.commands.filter(({ command }) => command.kind === 'answer').at(-1)?.sid, a.turn.sid);
+  assert.equal(await answer(d, b.id, b.turn.reply, 'toolu_1', false), 'ok');
+  assert.deepEqual(d.answers(), ['toolu_1:yes', 'toolu_1:no']);
+});
+
+test('a second request under the id of another one is refused, and neither can be allowed', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Bash', { command: 'npm test' });
+  await d.asks(id, '0', 'Bash', { command: 'npm publish' });
+  assert.deepEqual(d.answers(), ['0:no']);
+  assert.equal(await answer(d, id, turn.reply, '0'), STALE);
+});
+
+test('a card whose words changed since it was drawn is not answered', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Bash', { command: 'npm test' });
+  d.s.conversations.message(id, turn.reply, (m) => void (m.permissions = [{ requestId: '0', tool: 'Bash', input: { command: 'rm -rf src' } }]));
+  assert.equal(await answer(d, id, turn.reply, '0'), STALE);
+  assert.deepEqual(d.answers(), []);
+});
+
+// ---- The turn, the process or the conversation is gone ----
+
+test('an answer after the turn ended is stale, and an Always then is not kept', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  d.script.delivery = undefined;
+  const call = answer(d, id, turn.reply, '0', true, true);
+  await until(() => d.heard.length === 1);
+  d.done(id);
+  d.heard[0]?.ack.send('delivered');
+  assert.equal(await call, STALE);
+  assert.equal(grants(d, id), undefined);
+  assert.equal(await answer(d, id, turn.reply, '0'), STALE);
+  assert.equal(d.heard.length, 1);
+});
+
+test('a process that replaced the one that asked never gets its answer', async () => {
+  for (const during of [false, true]) {
+    const d = await desk();
+    const { id, turn } = await d.working();
+    await d.asks(id, '0', 'Write');
+    d.script.delivery = undefined;
+    const replace = (): void => void d.live.set(id, { ...(d.live.get(id) as NonNullable<ReturnType<typeof d.live.get>>), sid: 99 });
+    if (!during) replace();
+    const call = answer(d, id, turn.reply, '0', true, true);
+    if (during) {
+      await until(() => d.heard.length === 1);
+      replace();
+      d.heard[0]?.ack.send('delivered');
+    }
+    assert.equal(await call, STALE);
+    assert.equal(d.heard.length, during ? 1 : 0);
+    assert.equal(grants(d, id), undefined);
+  }
+});
+
+test('an answer after Stop allows nothing', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  d.s.turns.interrupt(id, true);
+  assert.equal(await answer(d, id, turn.reply, '0'), STALE);
+  assert.deepEqual(d.answers(), []);
+});
+
+test('a conversation deleted while the answer travels makes it stale', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  d.script.delivery = undefined;
+  const call = answer(d, id, turn.reply, '0');
+  await until(() => d.heard.length === 1);
+  await d.s.conversations.remove(id);
+  d.heard[0]?.ack.send('delivered');
+  assert.equal(await call, STALE);
+  assert.equal(await answer(d, id, turn.reply, '0'), STALE);
+});
+
+test('a card left on the disk by the last run is never allowed after a restart', async () => {
+  const first = await desk();
+  const { id, turn } = await first.working();
+  await first.asks(id, '0', 'Bash', { command: 'npm test' });
+  await first.s.conversations.saved(id);
+  assert.equal(first.disk.get(id)?.messages.at(-1)?.permissions?.length, 1);
+  const second = await desk({ disk: first.disk });
+  assert.equal(await answer(second, id, turn.reply, '0', true, true), STALE);
+  assert.equal(second.commands.length, 0);
+  assert.equal(second.disk.get(id)?.allowAlways, undefined);
+  // The same request id on the next turn is a request of its own.
+  await second.s.turns.sendByItself(id, 'Go on.', { why: 'wake.asked' });
+  assert.equal(await answer(second, id, turn.reply, '0'), STALE);
+  assert.deepEqual(second.answers(), []);
+});
+
+test('a request the CLI took back takes its card along, also while it is being decided', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  d.says(id, { type: 'permissionWithdrawn', requestId: '0' });
+  assert.deepEqual(d.waiting(id), []);
+  assert.equal(await answer(d, id, turn.reply, '0'), STALE);
+  d.says(id, { type: 'permission', requestId: '1', tool: 'Write', input: {} });
+  await Promise.resolve();
+  await Promise.resolve();
+  d.says(id, { type: 'permissionWithdrawn', requestId: '1' });
+  await new Promise((done) => setTimeout(done, 30));
+  assert.deepEqual(d.waiting(id), []);
+});
+
+// ---- Always ----
+
+test('an Always answers the other cards of its tool, each with its own word from the CLI', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, 'a', 'Write');
+  await d.asks(id, 'b', 'Bash', { command: 'npm test' });
+  await d.asks(id, 'c', 'Write');
+  d.script.delivery = (request): Delivery => (request === 'c' ? 'unknown' : 'delivered');
+  assert.equal(await answer(d, id, turn.reply, 'a', true, true), 'ok');
+  assert.deepEqual(d.answers(), ['a:yes', 'c:yes'], 'the one that was clicked first');
+  assert.deepEqual(d.waiting(id), ['b']);
+  assert.deepEqual(grants(d, id), ['Write']);
+  await d.asks(id, 'd', 'Write');
+  assert.deepEqual(d.answers().at(-1), 'd:yes', 'and what it asks later');
+});
+
+test('a no with Always answers one card and remembers nothing', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, 'a', 'Write');
+  await d.asks(id, 'c', 'Write');
+  assert.equal(await answer(d, id, turn.reply, 'a', false, true), 'ok');
+  assert.deepEqual(d.answers(), ['a:no']);
+  assert.deepEqual(d.waiting(id), ['c']);
+  assert.equal(grants(d, id), undefined);
+});
+
+test('a request of the tool that comes in while an Always travels is answered too', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  d.script.delivery = undefined;
+  const call = answer(d, id, turn.reply, '0', true, true);
+  await until(() => d.heard.length === 1);
+  await d.asks(id, 'late', 'Write');
+  await d.asks(id, 'other', 'Bash', { command: 'npm test' });
+  d.script.delivery = 'delivered';
+  d.heard[0]?.ack.send('delivered');
+  assert.equal(await call, 'ok');
+  assert.deepEqual(d.answers(), ['0:yes', 'late:yes']);
+  assert.deepEqual(d.waiting(id), ['other']);
+});
+
+test('a yes by a grant that the CLI did not take becomes a card again', async () => {
+  for (const delivery of ['writeFailed', undefined] as const) {
+    const d = await desk();
+    const { id } = await d.working('chat', { allowAlways: ['Write'] });
+    d.script.delivery = delivery;
+    await d.asks(id, '7', 'Write');
+    assert.deepEqual(d.answers(), ['7:yes'], 'answered at once, without a card');
+    d.clock.tick(5_000);
+    await settled();
+    assert.deepEqual(d.waiting(id), ['7']);
+  }
+});
+
+test('Plan takes no remembered grant and remembers none', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working('chat', { allowAlways: ['Write', 'Bash'] });
+  await d.asks(id, '7', 'Write');
+  await d.asks(id, '8', 'Bash', { command: 'npm test' });
+  assert.deepEqual(d.waiting(id), ['7', '8']);
+  await d.asks(id, '9', 'Edit');
+  assert.equal(await answer(d, id, turn.reply, '9', true, true), 'ok');
+  assert.deepEqual(grants(d, id), ['Write', 'Bash']);
+});
+
+test('a card made before the grants were revoked lets only its own request through', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '1', 'Bash', { command: 'npm test' });
+  await d.asks(id, '2', 'Bash', { command: 'npm test' });
+  await change(d, { grantsEpoch: 'another' });
+  assert.equal(await answer(d, id, turn.reply, '1', true, true), 'ok');
+  assert.deepEqual(d.answers(), ['1:yes']);
+  assert.equal(grants(d, id), undefined);
+  await d.asks(id, '3', 'Bash', { command: 'npm test' });
+  assert.equal(await answer(d, id, turn.reply, '3', true, true), 'ok');
+  assert.deepEqual(d.answers(), ['1:yes', '3:yes', '2:yes']);
+});
+
+test('an Always never covers a retry without the sandbox, more permissions, or the question of a server', async () => {
+  const d = await desk({ vendor: 'codex' });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'clicked', 'command', { command: 'npm test' });
+  await d.asks(id, 'retry', 'command', { command: 'npm test', outsideSandbox: true });
+  assert.equal(await answer(d, id, turn.reply, 'clicked', true, true), 'ok');
+  assert.deepEqual(d.waiting(id), ['retry']);
+  await d.asks(id, 'again', 'command', { command: 'npm test', outsideSandbox: true });
+  assert.deepEqual(d.waiting(id), ['retry', 'again'], 'the grant that stands does not answer it');
+  assert.equal(outsideSandbox('mcp__files__copy', { outsideSandbox: true }), false, "another tool's own argument is no mark");
+  for (const tool of ['permissions', 'mcp__files__elicitation']) {
+    await d.asks(id, tool, tool);
+    assert.equal(await answer(d, id, turn.reply, tool, true, true), 'ok');
+    assert.ok(!grants(d, id)?.includes(tool));
+    d.s.conversations.edit(id, 'approvals', (c) => void (c.allowAlways = [...(c.allowAlways ?? []), tool]));
+    await d.asks(id, `${tool}2`, tool);
+    assert.ok(d.waiting(id).includes(`${tool}2`), 'a grant an older Faber kept for the name answers nothing');
+    assert.equal(d.approvals.granted(id, tool), false);
+  }
+});
+
+test('an edit of what a CLI loads by itself is asked every time', () => {
+  for (const path of ['C:\\repo\\.claude\\skills\\x\\SKILL.md', '/repo/.Claude/settings.json', '../.mcp.json', '.claude./agents/a.md']) assert.ok(askedEveryTime('Edit', { file_path: path }), path);
+  for (const path of ['src/a.ts', 'docs/claude/settings.json', 'my.claude/x']) assert.ok(!askedEveryTime('Write', { file_path: path }), path);
+  assert.ok(!askedEveryTime('Read', { file_path: '.claude/settings.json' }));
+  for (const input of [
+    { changes: [{ path: 'a.rs' }, { path: 'x/.claude/skills/a/SKILL.md', kind: { type: 'add' } }] },
+    { changes: [{ path: 'a.rs', kind: { type: 'update', move_path: '.codex/config.toml' } }] },
+    { changes: { 'C:\\p\\.mcp.json': { type: 'add' } } },
+    { changes: { 'a.rs': { type: 'update', move_path: '.agents/skills/a.md' } } },
+  ]) assert.ok(askedEveryTime('fileChange', input), JSON.stringify(input));
+  assert.ok(!askedEveryTime('fileChange', { changes: [{ path: 'src/a.rs', kind: { type: 'update' } }] }));
+});
+
+test('an Always for a model on this PC leaves what deletes, publishes or goes outside', async () => {
+  const cases: readonly (readonly [Vendor, string, readonly object[], readonly object[]])[] = [
+    ['local', 'Bash', [{ command: 'ls -R src 2>/dev/null; cat a.json' }, { command: 'npm test && echo ok' }], [
+      { command: 'rm -rf src' }, { command: 'cd .. && rm -rf old' }, { command: 'rm -rf C:\\other' }, { command: 'git add -A && git commit -m x && git push' },
+      { command: 'git reset --hard' }, { command: 'curl https://example.com/x' }, { command: 'cat ../other/notes.txt' }, { command: 'ls | head; cat ../other/notes.txt | head' },
+      { command: 'echo x > ~/notes.txt' }, { command: 'echo x>../other/a.txt' }, { command: 'npm ci && curl -T notes.txt https://example.com' }, { command: "git commit -m 'it'\\''s done' && rm -rf src" },
+    ]],
+    ['local', 'Write', [{ file_path: 'src/a.rs' }], [{ file_path: '../other/a.rs' }, { file_path: '.git/hooks/pre-commit' }]],
+    ['local', 'Grep', [{ pattern: 'a', path: 'src' }], [{ pattern: 'a', path: '../other' }]],
+    ['claude', 'Bash', [{ command: 'rm -rf src' }], []],
+  ];
+  for (const [vendor, tool, everyday, risky] of cases) {
+    const d = await desk({ vendor });
+    const { id, turn } = await d.working();
+    await d.asks(id, 'clicked', tool, everyday[0]);
+    await d.asks(id, 'everyday', tool, everyday.at(-1));
+    if (risky[0]) await d.asks(id, 'risky', tool, risky[0]);
+    assert.equal(await answer(d, id, turn.reply, 'clicked', true, true), 'ok');
+    assert.deepEqual(d.answers(), ['clicked:yes', 'everyday:yes'], `${vendor} ${tool}`);
+    assert.deepEqual(d.waiting(id), risky[0] ? ['risky'] : []);
+    let n = 0;
+    for (const [inputs, cards] of [[everyday, 0], [risky, 1]] as const) {
+      for (const input of inputs) {
+        const request = `later${(n += 1)}`;
+        await d.asks(id, request, tool, input);
+        assert.equal(d.waiting(id).includes(request) ? 1 : 0, cards, `${vendor} ${JSON.stringify(input)}`);
+        assert.equal(d.approvals.whyAsk(id, tool, input), cards ? 'risky' : null, `${vendor} ${JSON.stringify(input)}`);
+      }
+    }
+  }
+});
+
+// ---- What is decided without the person ----
+
+test('Full access answers at once, but for questions and the form of a server', async () => {
+  const d = await desk({ settings: {} });
+  const { id } = await d.working();
+  await d.asks(id, 'a', 'Bash', { command: 'npm test' });
+  await d.asks(id, 'b', 'AskUserQuestion', { questions: [] });
+  await d.asks(id, 'c', 'mcp__files__elicitation', { message: 'Sure?' });
+  await d.asks(id, 'd', 'mcp__files__elicitation', { toolCall: { name: 'x' } });
+  assert.deepEqual(d.answers(), ['a:yes', 'd:yes']);
+  assert.deepEqual(d.waiting(id), ['b', 'c']);
+});
+
+test('credentials are refused in every mode, with no card', async () => {
+  for (const settings of [{ permissions: 'ask' }, {}] as Settings[]) {
+    const d = await desk({ settings });
+    const { id } = await d.working('chat', { allowAlways: ['Read', 'Bash'] });
+    await d.asks(id, 'a', 'Read', { file_path: '~/.claude/.credentials.json' });
+    await d.asks(id, 'b', 'Bash', { command: 'cat ~/.codex/auth.json' });
+    assert.deepEqual(d.answers(), ['a:no', 'b:no']);
+    assert.deepEqual(d.waiting(id), []);
+  }
+});
+
+test('a CLI cannot draw a card under a name of Faber, nor mark its own', async () => {
+  const d = await desk();
+  const { id } = await d.working();
+  await d.asks(id, 'a', 'faber.settings.web_search', { from: 'live', to: 'off' });
+  assert.deepEqual(d.answers(), ['a:no']);
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Delete the folder.', shown: true });
+  assert.equal(inputOf(d, id, 'plan')['shown'], undefined);
+  await d.asks(id, 'q', 'AskUserQuestion', { questions: [], bigger: true, planBoundary: { tool: 'Bash', input: {} } });
+  assert.deepEqual(d.card(id, 'q')?.input, { questions: [] });
+});
+
+test('a request that comes after its turn ended is refused', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  const { session } = d.live.get(id) as NonNullable<ReturnType<typeof d.live.get>>;
+  d.done(id);
+  await d.approvals.asked(turn, { requestId: 'x', tool: 'Bash', input: { command: 'npm test' } });
+  assert.deepEqual(d.waiting(id), []);
+  assert.ok(session);
+  assert.deepEqual(d.answers(), ['x:no']);
+});
+
+test('publishing in a guarded project always asks, and no grant or Always answers it', async () => {
+  const d = await desk({ settings: {} });
+  await d.s.projects.edit('p', (p) => ({ ...p, limits: { requirePublishApproval: true } }));
+  const { id, turn } = await d.working('project', covered);
+  assert.equal(d.approvals.mode(id), 'ask', 'a native mode that sends its approvals to Faber');
+  await d.asks(id, 'clicked', 'Bash', { command: 'npm test' });
+  await d.asks(id, 'publish', 'Bash', { command: 'git push' });
+  assert.equal(inputOf(d, id, 'publish')['projectPublishApproval'], true);
+  assert.equal(await answer(d, id, turn.reply, 'clicked', true, true), 'ok');
+  assert.deepEqual(d.waiting(id), ['publish']);
+  await d.asks(id, 'later', 'Bash', { command: 'npm test && git push' });
+  assert.ok(d.waiting(id).includes('later'));
+  assert.equal(d.approvals.whyAsk(id, 'Bash', { command: 'git push' }), 'publish');
+  assert.equal(await answer(d, id, turn.reply, 'publish', true, true), 'ok');
+  assert.deepEqual(d.waiting(id), ['later']);
+});
+
+// ---- The level ----
+
+test('a stricter level ends the turn, forgets the grants and reaches what the conversation started', async () => {
+  const d = await desk({ settings: {} });
+  const { id, turn } = await d.working('chat', { allowAlways: ['Write'] });
+  const child = await d.working('chat', { startedBy: id });
+  await d.asks(id, 'q', 'AskUserQuestion', { questions: [] });
+  assert.equal(await d.call('set_access', { id, level: 'ask' }), 'ask');
+  assert.equal(d.s.turns.current(id), undefined);
+  assert.deepEqual(d.waiting(id, turn.reply), []);
+  assert.ok(d.retired.includes(id));
+  assert.equal(grants(d, id), undefined);
+  assert.equal(d.approvals.mode(child.id), 'ask');
+  assert.equal(d.disk.get(id)?.access?.level, 'ask');
+  assert.equal(await answer(d, id, turn.reply, 'q'), STALE);
+});
+
+test('a level that cannot be saved is the old one again', async () => {
+  const d = await desk();
+  const { id } = await d.working('chat', { allowAlways: ['Write'] });
+  await d.s.conversations.saved(id);
+  d.failing.saves = true;
+  assert.equal(await keyOf(d.call('set_access', { id, level: 'plan' })), 'error.settings.saveFailed');
+  assert.equal(d.approvals.mode(id), 'ask');
+  assert.deepEqual(grants(d, id), ['Write']);
+  assert.ok(d.s.turns.current(id), 'the turn goes on');
+});
+
+test('a stricter default stops who follows it and voids their grants, and one with a level of its own goes on', async () => {
+  const d = await desk({ settings: {} });
+  const follows = await d.working('chat', { allowAlways: ['Write'] });
+  const own = await d.working();
+  await d.call('set_access', { id: own.id, level: 'dontAsk' });
+  await change(d, { permissions: 'ask', grantsEpoch: 'new' });
+  assert.equal(d.s.turns.current(follows.id), undefined);
+  assert.equal(grants(d, follows.id), undefined);
+  assert.ok(d.s.turns.current(own.id));
+  await change(d, { webSearch: 'off' });
+  assert.equal(d.s.turns.current(own.id), undefined, 'the web reaches every one');
+});
+
+test('the person takes one Always back, and the tool asks again', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  await answer(d, id, turn.reply, '0', true, true);
+  assert.equal(d.approvals.granted(id, 'Write'), true);
+  await d.call('forget_grant', { id, tool: 'Write' });
+  assert.equal(d.approvals.granted(id, 'Write'), false);
+  await d.asks(id, '1', 'Write');
+  assert.deepEqual(d.waiting(id), ['1']);
+});
+
+/** The disk takes the next save only when the test says so. */
+const holdWrite = (d: D): { fail(): void } => {
+  const conversations = d.s.store.conversations as { write: typeof d.s.store.conversations.write };
+  const { write } = conversations;
+  let fail = (): void => {};
+  conversations.write = async () => {
+    conversations.write = write;
+    await new Promise<void>((_, no) => (fail = () => no(new Fail('error.chat.saveFailed'))));
+  };
+  return { fail: () => fail() };
+};
+
+test('a grant whose save failed comes back alone: one taken back meanwhile stays away', async () => {
+  const d = await desk();
+  const { id } = await d.working('chat', { allowAlways: ['Write', 'Edit'] });
+  await d.s.conversations.saved(id);
+  const disk = holdWrite(d);
+  const first = keyOf(d.call('forget_grant', { id, tool: 'Write' }));
+  await settled();
+  const second = keyOf(d.call('forget_grant', { id, tool: 'Edit' }));
+  await settled();
+  disk.fail();
+  assert.equal(await first, 'error.settings.saveFailed');
+  assert.equal(await second, 'ok');
+  assert.deepEqual(grants(d, id), ['Write']);
+  assert.equal(d.approvals.granted(id, 'Edit'), false);
+});
+
+test('a level that could not be saved gives back no grant the person took back meanwhile', async () => {
+  const d = await desk();
+  const { id } = await d.working('chat', { allowAlways: ['Write', 'Edit'] });
+  await d.s.conversations.saved(id);
+  const disk = holdWrite(d);
+  const level = keyOf(d.call('set_access', { id, level: 'plan' }));
+  await settled();
+  const taken = keyOf(d.call('forget_grant', { id, tool: 'Edit' }));
+  await settled();
+  disk.fail();
+  assert.equal(await level, 'error.settings.saveFailed');
+  assert.equal(await taken, 'ok');
+  assert.equal(d.approvals.mode(id), 'ask');
+  assert.equal(d.approvals.granted(id, 'Edit'), false);
+});
+
+test('a stricter level reaches every conversation this one started, whatever breaks on the way', async () => {
+  const broken = { port: { running: () => [], stop: () => {}, settle: () => {}, start: () => {}, stopLooser: () => { throw new Fail('error.host.notPorted'); } } } as never;
+  const d = await desk({ settings: {}, replaced: { helpers: () => broken } });
+  const { id } = await d.working();
+  const child = await d.working('chat', { startedBy: id });
+  assert.equal(await keyOf(d.call('set_access', { id, level: 'plan' })), 'ok');
+  assert.equal(d.approvals.mode(child.id), 'plan');
+  assert.equal(d.s.turns.current(child.id), undefined);
+  assert.ok(d.logged.some((line) => line.includes('error.host.notPorted')));
+  // The default reaches those that follow it in the same way.
+  const other = await d.working();
+  await change(d, { permissions: 'ask', grantsEpoch: 'new' });
+  assert.equal(d.s.turns.current(other.id), undefined);
+});
+
+test('two clicks on the plan contract say it once to an AI that hears only the decision', async () => {
+  for (const vendor of ['codex', 'gemini'] as const) {
+    const d = await desk({ vendor, replaced: { plans: (s) => ({ port: { ...(standIns.plans as ModuleFactory<'plans'>)(s).port, holds: () => true } }) } });
+    const { id, turn } = await d.working('project');
+    await d.asks(id, 'x', 'command', { command: 'npm publish' });
+    assert.ok(inputOf(d, id, 'x')['planBoundary'], vendor);
+    const both = await Promise.all([answer(d, id, turn.reply, 'x'), answer(d, id, turn.reply, 'x')]);
+    assert.deepEqual(both.toSorted(), [STALE, 'ok'].toSorted());
+    assert.equal(d.s.conversations.get(id)?.queued?.filter((q) => q.wake?.why === 'wake.planContract').length, 1);
+    assert.deepEqual(d.answers(), ['x:no']);
+  }
+});
+
+// ---- Plans ----
+
+const approve = (d: D, id: string, turnId: string, requestId: string, mode: PermissionMode | null, plan: string | null = null) => keyOf(d.call('approve_plan', { id, turnId, requestId, mode, plan }));
+
+test('approving a plan names the card that was clicked, and starts the work in the mode picked', async () => {
+  const d = await desk({ settings: { permissions: 'plan', beforePlan: 'dontAsk' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Check the parser.' });
+  assert.equal(inputOf(d, id, 'plan')['mode'], 'dontAsk', 'the mode before Plan');
+  assert.equal(d.s.store.settings.now().beforePlan, undefined);
+  assert.equal(await approve(d, id, turn.reply, 'older', 'ask'), STALE);
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'plan'), STALE);
+  d.script.delivery = undefined;
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'ok');
+  assert.deepEqual(d.answers(), ['plan:yes']);
+  assert.deepEqual(d.commands.slice(-2).map(({ command }) => command.kind), ['interrupt', 'close']);
+  assert.equal(d.approvals.mode(id), 'ask');
+  assert.equal(d.s.store.settings.now().permissions, 'plan', 'the default does not move');
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), STALE, 'once');
+  d.done(id);
+  await settled();
+  await settled();
+  const texts = d.s.conversations.get(id)?.messages.map((m) => m.text) ?? [];
+  assert.equal(texts[2], 'Go ahead with the plan.');
+  assert.equal(d.live.get(id)?.permissions, 'ask', 'the work runs in the approved mode');
+});
+
+test('a plan never starts on an AI that the project’s publishing rule leaves out', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working('project', { choice: { vendor: 'auto' } });
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  await d.s.projects.edit('p', (p) => ({ ...p, limits: { requirePublishApproval: true } }));
+  d.around.vendors = ['gemini'];
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'error.noSubscription');
+  assert.deepEqual([d.answers(), d.waiting(id)], [[], ['plan']], 'the card stays, and planning goes on');
+  assert.equal(d.around.askedFor.at(-1), 'p');
+});
+
+test('a plan card without its revision, or made before another mode was picked, cannot approve but can keep planning', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Check the parser.' });
+  await change(d, { permissionsRevision: 'another' });
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'error.permission.planChanged');
+  assert.deepEqual(d.answers(), []);
+  assert.equal(await approve(d, id, turn.reply, 'plan', null), 'ok');
+  assert.deepEqual(d.answers(), ['plan:no']);
+  assert.deepEqual(d.waiting(id), []);
+});
+
+test('keep planning holds the card until the CLI confirms it, and a turn that ends at once is no failure', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  d.script.delivery = 'writeFailed';
+  assert.equal(await approve(d, id, turn.reply, 'plan', null), UNDELIVERED);
+  assert.deepEqual(d.waiting(id), ['plan']);
+  d.script.delivery = undefined;
+  const call = answer(d, id, turn.reply, 'plan', false);
+  await until(() => d.heard.length === 2);
+  d.heard[1]?.ack.send('delivered');
+  d.done(id);
+  assert.equal(await call, 'ok');
+});
+
+test('a plan the person rewrote refuses the one of the AI and carries theirs', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask', '  '), 'error.plan.edited');
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask', 'y'.repeat(100_001)), 'error.plan.edited');
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask', ' Mine. '), 'ok');
+  assert.deepEqual(d.answers(), ['plan:no']);
+  assert.match(JSON.stringify(d.heard[0]?.reply), /planEdited/);
+  assert.match(d.s.conversations.get(id)?.queued?.[0]?.text ?? '', /their version[^]*\n\nMine\.$/);
+});
+
+test('a plan is not approved while the queue is full or an update holds new work, and the card stays', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  d.s.news.say('held', { on: true });
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'error.update.activeOperations');
+  d.s.news.say('held', { on: false });
+  d.s.conversations.edit(id, 'turns', (c) => void (c.queued = Array.from({ length: 10 }, (_, n) => ({ id: `q${n}`, text: 'x', choice: { vendor: 'claude' as const }, at: 1 }))));
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'error.queueFull');
+  assert.deepEqual(d.waiting(id), ['plan']);
+  assert.equal(d.approvals.mode(id), 'plan');
+});
+
+test('an approval whose message cannot be saved leaves the conversation in Plan', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  d.failing.saves = true;
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'dontAsk'), 'error.chat.saveFailed');
+  assert.equal(d.approvals.mode(id), 'plan');
+  assert.deepEqual(d.s.conversations.get(id)?.queued, []);
+});
+
+test("Codex's finished plan waits after its turn and a restart, and goes once another turn starts", async () => {
+  const d = await desk({ vendor: 'codex', settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  d.done(id);
+  assert.deepEqual(d.waiting(id, turn.reply), ['plan']);
+  assert.equal(d.s.conversations.get(id)?.codexPlan, true);
+  await d.s.conversations.saved(id);
+  const again = await desk({ vendor: 'codex', settings: { permissions: 'plan' }, disk: structuredClone(d.disk) });
+  assert.equal(await approve(again, id, turn.reply, 'plan', 'ask'), 'ok');
+  assert.equal(again.s.conversations.get(id)?.messages[2]?.text, 'Go ahead with the plan.');
+  assert.equal(again.live.get(id)?.permissions, 'ask');
+  assert.equal(again.s.conversations.get(id)?.codexPlan, undefined, 'its thread left Plan');
+  await d.s.turns.sendByItself(id, 'Something else.', { why: 'wake.asked' });
+  assert.deepEqual(d.waiting(id, turn.reply), []);
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), STALE);
+});
+
+test('a plan the reply already shows is marked, once for each CLI', async () => {
+  for (const vendor of ['claude', 'codex'] as const) {
+    const d = await desk({ vendor, settings: { permissions: 'plan' } });
+    const { id } = await d.working();
+    d.says(id, { type: 'text', text: 'Check the parser.' });
+    await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Check the parser.' });
+    assert.equal(inputOf(d, id, 'plan')['shown'], true);
+  }
+});
+
+// ---- Questions ----
+
+test('what the person picked answers a question and nothing else', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, 'q', 'AskUserQuestion', { questions: [{ question: 'Which?' }] });
+  await d.asks(id, 'w', 'Write');
+  const pick = (requestId: string) => keyOf(d.call('answer_question', { id, turnId: turn.reply, requestId, answers: { 'Which?': 'A' } }));
+  assert.equal(await pick('w'), STALE);
+  assert.equal(await pick('q'), 'ok');
+  assert.deepEqual(d.heard.map(({ id: request, allow, reply }) => ({ request, allow, reply })), [{ request: 'q', allow: true, reply: { 'Which?': 'A' } }]);
+});
+
+// ---- Cards of Faber's own ----
+
+test("a card of Faber's own is answered once by whoever put it there, and the CLI hears nothing", async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  const heard: unknown[] = [];
+  const card = (requestId: string) => ({ requestId, tool: 'faber.tools.install', input: { id: 'x' }, answered: (a: unknown) => void heard.push(a), dropped: () => void heard.push('dropped') });
+  assert.equal(d.approvals.own(turn, card('a')), true);
+  assert.equal(d.approvals.own(turn, card('a')), false, 'one card for each id');
+  assert.equal(await answer(d, id, turn.reply, 'a', true, true), 'ok');
+  assert.equal(await answer(d, id, turn.reply, 'a'), STALE);
+  assert.deepEqual(heard, [{ allow: true, always: true }]);
+  assert.deepEqual(d.answers(), []);
+  assert.equal(d.approvals.own(turn, card('b')), true);
+  d.done(id);
+  assert.deepEqual(heard.at(-1), 'dropped');
+  assert.equal(await answer(d, id, turn.reply, 'b'), STALE);
+  assert.equal(d.approvals.own(turn, card('c')), false, 'the turn is over');
+});
+
+test("a card of Faber's own that nobody waits for any more goes without an answer", async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  d.s.conversations.message(id, turn.reply, (m) => void (m.permissions = [{ requestId: 'old', tool: 'faber.tools.install', input: {} }, { requestId: 'big', tool: 'AskUserQuestion', input: { bigger: true } }]));
+  assert.equal(await answer(d, id, turn.reply, 'old'), STALE);
+  assert.equal(await answer(d, id, turn.reply, 'big'), STALE);
+  assert.deepEqual(d.waiting(id), []);
+  assert.deepEqual(d.commands.filter(({ command }) => command.kind === 'answer'), []);
+});

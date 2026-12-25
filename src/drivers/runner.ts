@@ -61,7 +61,7 @@ const write = async (process: DriverProcess, step: Extract<Step, { do: 'write' }
   );
   const left = new Promise<WriteOutcome>((resolve) => step.giveUp?.onClosed(() => resolve('torn')));
   // Cancelled, the stream cannot be trusted even if nothing was seen to go through.
-  return within(Promise.race([written, left]), WRITE_LIMIT, 'torn', timers);
+  return within(Promise.race([written, left]), Math.min(WRITE_LIMIT, step.within ?? WRITE_LIMIT), 'torn', timers);
 };
 
 /**

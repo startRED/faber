@@ -32,7 +32,8 @@ test('a full disk keeps the old file, says so and removes the half-written one',
   const removed: string[] = [];
   const full: Disk = { write: async () => { throw broken('ENOSPC'); }, rename: async () => assert.fail('it moved a file that was not written'), flush: async () => {}, remove: async (p) => { removed.push(p); } };
   await assert.rejects(replaceFile(full, 'x.json', '{}'), key('error.store.full'));
-  assert.deepEqual(removed, ['x.json.tmp']);
+  assert.equal(removed.length, 1);
+  assert.match(removed[0]!, /^x\.json\.[0-9a-f]{12}\.tmp$/);
 });
 
 test('a busy file is tried again on Windows alone, and at most nine times', async () => {
@@ -83,6 +84,8 @@ test('lines survive any cut of the bytes, and an endless one is dropped', () => 
     for (let at = 0; at < bytes.length; at += size) out.push(...cutter.push(bytes.subarray(at, at + size)));
     assert.deepEqual([...out, ...cutter.end()], ['{"a":"é😀"}', 'plain', 'last']);
   }
+  // Letters that Node's readline takes for a line's end, and JSON does not.
+  assert.deepEqual(lineCutter(100).push(Buffer.from('a\u2028b\u2029c\u0085d\n')), ['a\u2028b\u2029c\u0085d']);
   let long = 0;
   const cutter = lineCutter(4, () => long++);
   assert.deepEqual(cutter.push(Buffer.from('123')), []);

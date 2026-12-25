@@ -1,6 +1,6 @@
 // A line saying what Faber did by itself.
 import type { ActChange, ActKind, Actor, ActorRole, FaberAct, KitReport, Pick, Vendor, Wake } from '../shared/model.ts';
-import { byCodePoint } from './pending_a.ts';
+import { byCodePoint } from '../lib/text.ts';
 
 export type { ActChange, ActKind, Actor, ActorRole, FaberAct };
 

@@ -1,13 +1,17 @@
 // A real child process as the drivers see one. The child and its tree come from `src/native`, which starts the unmodified CLI
 // inside its own job and never through a shell.
 import type { Readable, Writable } from 'node:stream';
-import type { NativeChild } from '../native/types.ts';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { NativeChild, ProcessIdentity, ProcessInfo } from '../native/types.ts';
 import { type DriverProcess, LineSplitter, WriteError } from './process.ts';
 
 /** The part of a native child this file uses. */
 export type Child = Pick<NativeChild, 'stdin' | 'stdout' | 'stderr' | 'exited' | 'kill' | 'close' | 'tree'>;
 
+const LF = 10;
 const STDERR_KEPT = 2_000;
+/** How long an ended process has to say its code. */
+const CODE_MS = 1_000;
 
 /** What writes the CLI's input. A stream that was already closed took nothing; any other failure may have cut a line. */
 const writer =
@@ -30,7 +34,11 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
   stdout.on('data', (chunk: Buffer) => {
     if (over) return;
     try {
-      for (const line of splitter.feed(chunk)) onLine(line);
+      // One line at a time, so those before one that is no text are still heard.
+      for (let from = 0, to = 0; from < chunk.length; from = to) {
+        to = chunk.indexOf(LF, from) + 1 || chunk.length;
+        for (const line of splitter.feed(chunk.subarray(from, to))) onLine(line);
+      }
     } catch {
       end();
     }
@@ -49,7 +57,34 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
   stdout.on('close', end);
 };
 
-export const driverProcess = (child: Child): DriverProcess => {
+/**
+ * What the CLI started, without the console Windows gives every program that has none (`conhost.exe`): it does no work of its
+ * own and lives as long as the CLI, so a session that counted it would never be seen at rest. A process counts until its name
+ * is known; ending the tree ends the console too.
+ */
+const workersOf = (child: Child, processes: () => Promise<readonly ProcessInfo[]>): (() => readonly ProcessIdentity[]) => {
+  const key = ({ pid, created }: ProcessIdentity): string => `${pid}:${created}`;
+  const asked = new Set<string>();
+  const consoles = new Set<string>();
+  const ask = async (unknown: readonly string[]): Promise<void> => {
+    for (const one of unknown) asked.add(one);
+    try {
+      for (const found of await processes()) if (found.name.toLowerCase() === 'conhost.exe' && asked.has(key(found))) consoles.add(key(found));
+    } catch {
+      for (const one of unknown) asked.delete(one);
+    }
+  };
+  return () => {
+    const all = child.tree.descendants();
+    const unknown = all.map(key).filter((one) => !asked.has(one));
+    if (unknown.length > 0 && process.platform === 'win32') void ask(unknown);
+    return all.filter((member) => !consoles.has(key(member)));
+  };
+};
+
+/** Without `processes` every descendant counts as work. */
+export const driverProcess = (child: Child, processes: () => Promise<readonly ProcessInfo[]> = async () => []): DriverProcess => {
+  const workers = workersOf(child, processes);
   let stderr = '';
   let gone = false;
   const lineListeners: ((line: string) => void)[] = [];
@@ -85,11 +120,16 @@ export const driverProcess = (child: Child): DriverProcess => {
       child.kill();
       child.stdin.destroy();
       gone = await child.tree.finish();
-      if (gone) child.close();
-      return gone;
+      if (!gone) return false;
+      // Closing the handle before the code arrived would lose why the CLI ended.
+      const waited = new AbortController();
+      await Promise.race([code, delay(CODE_MS, undefined, { signal: waited.signal }).catch(() => {})]);
+      waited.abort();
+      child.close();
+      return true;
     },
     ended: async () => ({ code: await code, stderr }),
-    descendants: () => (gone ? [] : child.tree.descendants()),
+    descendants: () => (gone ? [] : workers()),
     tree: child.tree,
   };
 };

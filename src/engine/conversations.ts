@@ -1,6 +1,466 @@
-// The conversations' records: open, change, save, list, search, archive, move, remove.
-// contract: a stub until its lane fills it. Keep the exported name and type.
-import type { ModuleFactory } from '../contract/ports.ts';
-import { notPorted } from './not_ported.ts';
+// The conversations in memory and their files. The one record of each lives here: everybody reads it, and changes it through
+// `edit`, `message`, `tool` and `append`, which also save it. What a change means belongs to the module that asked for it.
+//
+// A conversation is written from its first message on: one still being typed is only in memory, and goes with its session.
+import { mkdir, realpath, rm } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
+import { runState } from '../core/conversation_state.ts';
+import { cleanName, endedCurrent } from '../core/model.ts';
+import { VERSION } from '../drivers/persona.ts';
+import { coalesced } from '../lib/coalesce.ts';
+import { validId } from '../lib/ids.ts';
+import type { HandlersOf } from '../contract/handlers.ts';
+import type { Conversations, ModuleFactory } from '../contract/ports.ts';
+import type { LiveConversation, Read } from '../contract/state.ts';
+import { Fail } from '../shared/failure.ts';
+import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
+import { editable } from '../store/messages.ts';
+import { summary } from '../store/row.ts';
+import { afterReading, freezeTools } from './conversations/load.ts';
+import { rowsOf } from './conversations/rows.ts';
+import { typedTitle } from './conversations/title.ts';
+import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
+import { conclusionLine } from './turns/running.ts';
 
-export const conversations: ModuleFactory<'conversations'> = () => ({ port: notPorted('conversations') });
+const SAVE_AFTER = 100;
+/** What was read or written this recently is likely to be asked for again. */
+const RECENT = 15 * 60_000;
+const LET_GO_EVERY = 5 * 60_000;
+const CLOSING = 3_000;
+/** A save that failed is tried again by itself: until it goes through, only memory has the change. */
+const RETRY_AFTER = 5_000;
+
+interface Entry {
+  readonly record: LiveConversation;
+  holds: number;
+  /** It has a file, or is to have one: false while it is only being typed. */
+  kept: boolean;
+}
+
+const gone = (): Fail => new Fail('error.conversationGone');
+const isGone = (e: unknown): boolean => e instanceof Fail && e.key === 'error.conversationGone';
+const saveKey = (e: unknown): string => (e instanceof Fail && e.key === 'error.store.full' ? 'error.chat.saveFull' : 'error.chat.saveFailed');
+
+export const conversations: ModuleFactory<'conversations'> = (s) => {
+  const memory = new Map<string, Entry>();
+  const reading = new Map<string, Promise<Read>>();
+  /** The ones whose last save failed: the screen hears of the first, and of another only once all of them were saved. */
+  const failing = new Set<string>();
+  const retries = new Map<string, () => void>();
+  /** Deleted in this run. One that was being opened meanwhile must not come back without a file. */
+  const removed = new Set<string>();
+  const cleaning = new Set<Promise<void>>();
+  let onScreen: string | undefined;
+  let cancelLetGo = (): void => {};
+
+  const write = async (id: string): Promise<void> => {
+    const entry = memory.get(id);
+    if (!entry?.kept) return void failing.delete(id);
+    await s.store.conversations.write(entry.record);
+    failing.delete(id);
+    stopRetry(id);
+  };
+  const saveFailed = (id: string, error: unknown): void => {
+    const key = saveKey(error);
+    if (failing.size === 0) s.tell({ type: 'saveFailed', key });
+    if (!failing.has(id)) s.log(`a conversation could not be saved: ${key}`);
+    failing.add(id);
+    if (retries.has(id)) return;
+    const again = (): void => {
+      retries.delete(id);
+      if (memory.has(id)) saves.mark(id);
+    };
+    retries.set(id, s.clock.after(RETRY_AFTER, again));
+  };
+  const stopRetry = (id: string): void => {
+    retries.get(id)?.();
+    retries.delete(id);
+  };
+  const saves = coalesced(s.clock, SAVE_AFTER, write, saveFailed);
+  const touch = (entry: Entry): void => {
+    if (entry.record.messages.length > 0) entry.kept = true;
+    if (entry.kept) saves.mark(entry.record.id);
+  };
+  const saveNow = async (id: string): Promise<void> => {
+    const entry = memory.get(id);
+    if (!entry) return;
+    entry.kept = true;
+    saves.mark(id);
+    try {
+      await saves.flush(id);
+    } catch (e) {
+      saveFailed(id, e);
+      throw new Fail(saveKey(e));
+    }
+  };
+
+  let telling = false;
+  const listed = (id?: string): void => s.news.say('listed', id === undefined ? {} : { conversation: id });
+  s.news.on('listed', () => {
+    if (telling) return;
+    telling = true;
+    queueMicrotask(() => {
+      telling = false;
+      s.tell({ type: 'list' });
+    });
+  });
+
+  const read = async (id: string): Promise<Read> => {
+    const found = validId(id) ? await s.store.conversations.read(id) : null;
+    if (removed.has(id)) throw gone();
+    // Made or read by someone else while the disk answered: there is only ever one record.
+    const made = memory.get(id);
+    if (made) return made.record;
+    if (!found) throw gone();
+    const record: LiveConversation = afterReading(found.conversation, s.clock.now(), s.newId);
+    memory.set(id, { record, holds: 0, kept: true });
+    return record;
+  };
+
+  const change = (id: string, make: (entry: Entry) => boolean): boolean => {
+    const entry = memory.get(id);
+    if (!entry || !make(entry)) return false;
+    touch(entry);
+    return true;
+  };
+  const changeMessage = (id: string, message: string, make: (message: Message) => void): boolean =>
+    change(id, ({ record }) => {
+      const index = record.messages.findLastIndex((m) => m.id === message);
+      if (index < 0) return false;
+      make(editable(record, index));
+      return true;
+    });
+
+  const summaryOf = (record: LiveConversation): Summary => {
+    const { ended, state: _state, ...row } = summary(record);
+    const working = record.messages.length > 0 ? { state: runState(record, s.turns.busy(record.id)) } : {};
+    return { ...row, ...working, ...(ended && endedCurrent(ended, s.clock.now()) ? { ended } : {}) };
+  };
+  const list = (): Summary[] => {
+    const rows = new Map(s.store.conversations.list().map((row) => [row.id, row]));
+    for (const { record, kept } of memory.values()) {
+      if (!kept || record.temporary) rows.delete(record.id);
+      else rows.set(record.id, summaryOf(record));
+    }
+    return [...rows.values()]
+      .filter((row) => row.title !== '')
+      // Nothing runs a conversation that is not in memory.
+      .map((row) => (row.state === 'working' && !memory.has(row.id) ? { ...row, state: 'interrupted' as const } : row))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  };
+
+  /** The Chat's own folder, made when it is first needed. One that a link put there leads somewhere else is refused. */
+  const chatFolder = async (id: string): Promise<string> => {
+    const folder = join(s.chatDir, id);
+    try {
+      await mkdir(folder, { recursive: true });
+      const [root, real] = await Promise.all([realpath(s.chatDir), realpath(folder)]);
+      if (relative(root, real) !== id || relative(root, real).includes(sep)) throw gone();
+      return real;
+    } catch {
+      throw new Fail('error.workingFolder');
+    }
+  };
+
+  const forget = (id: string, deleted: boolean): void => {
+    memory.delete(id);
+    failing.delete(id);
+    stopRetry(id);
+    if (deleted) removed.add(id);
+    if (onScreen === id) onScreen = undefined;
+    s.news.say('gone', { conversation: id, removed: deleted });
+  };
+  /** Answers how to take it back, which leaves alone what else happened to the groups meanwhile. */
+  const leaveGroups = async (id: string): Promise<() => Promise<void>> => {
+    const places = new Map(s.store.groups.now().map((g) => [g.id, g.conversationIds.indexOf(id)] as const).filter(([, at]) => at >= 0));
+    if (!places.size) return async () => {};
+    await s.store.groups.change((all) => all.map((g) => (g.conversationIds.includes(id) ? { ...g, conversationIds: g.conversationIds.filter((c) => c !== id) } : g)));
+    return async () => {
+      await s.store.groups.change((all) =>
+        all.some((g) => g.conversationIds.includes(id))
+          ? all
+          : all.map((g) => (places.has(g.id) ? { ...g, conversationIds: g.conversationIds.toSpliced(places.get(g.id)!, 0, id) } : g)),
+      );
+    };
+  };
+  /** The steps that can fail come first, so a deletion that stops leaves the conversation whole. */
+  const remove = async (id: string): Promise<void> => {
+    if (!validId(id)) return;
+    const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
+    if (head?.copy) throw new Fail('error.host.notPorted', 'remove with a copy of the project');
+    let putBack = async (): Promise<void> => {};
+    try {
+      putBack = await leaveGroups(id);
+      // Its process goes first: a turn still running would write the record again.
+      s.sessions.retire(id, true);
+      await saves.drop(id);
+      await s.store.conversations.remove(id);
+    } catch (e) {
+      if (e instanceof Fail && e.key === 'error.host.notPorted') throw e;
+      await putBack().catch(() => {});
+      // What was not saved yet when its mark was dropped still has to be.
+      const entry = memory.get(id);
+      if (entry) touch(entry);
+      listed(id);
+      throw new Fail('error.chat.deleteFailed');
+    }
+    forget(id, true);
+    const clean = rm(join(s.chatDir, id), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }).catch(() => s.log('the folder of a deleted conversation stayed'));
+    cleaning.add(clean);
+    void clean.then(() => cleaning.delete(clean));
+    listed(id);
+  };
+  const closeTemporary = async (id: string): Promise<void> => {
+    const known = memory.get(id)?.record ?? (validId(id) ? await s.store.conversations.head(id).catch(() => null) : null);
+    if (known?.temporary) await remove(id);
+  };
+  const closeOtherTemporary = async (keep?: string): Promise<void> => {
+    const others = [...memory.values()].filter((e) => e.record.temporary && e.record.id !== keep);
+    for (const { record } of others) await remove(record.id).catch((e: unknown) => s.tell({ type: 'saveFailed', key: e instanceof Fail ? e.key : 'error.chat.deleteFailed' }));
+  };
+
+  /** `needed`: at work, or the one that started a conversation still in memory, which reports to it. */
+  const unused = ({ record, holds, kept }: Entry, needed: ReadonlySet<string>): boolean => {
+    const { id, messages, queued, keepGoing, compacting } = record;
+    if (holds > 0 || id === onScreen || needed.has(id) || queued?.length || keepGoing || compacting || record.temporary) return false;
+    const asked = messages.findLast((m) => m.role === 'user' && !m.wake);
+    return !kept || !asked || s.clock.now() - asked.at >= RECENT;
+  };
+  /** A conversation holds every step it ever took, so one nobody uses goes back to its file. */
+  const letGo = async (): Promise<void> => {
+    const needed = () => new Set([...s.turns.running().items.map((item) => item.conversationId), ...[...memory.values()].flatMap(({ record }) => record.startedBy ?? [])]);
+    for (const entry of [...memory.values()].filter((e) => unused(e, needed()))) {
+      const { id } = entry.record;
+      if (!(await saves.flush(id).then(() => true, () => false))) continue;
+      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, needed())) forget(id, false);
+    }
+  };
+  const letGoLater = (): void => {
+    cancelLetGo = s.clock.after(LET_GO_EVERY, () => {
+      void letGo();
+      letGoLater();
+    });
+  };
+
+  const port: Conversations = {
+    get: (id) => memory.get(id)?.record,
+    async open(id) {
+      const held = memory.get(id);
+      if (held) return held.record;
+      const under = reading.get(id) ?? read(id).finally(() => reading.delete(id));
+      reading.set(id, under);
+      return under;
+    },
+    *loaded() {
+      for (const { record } of memory.values()) yield record;
+    },
+    listed: list,
+    hold(id) {
+      const entry = memory.get(id);
+      if (!entry) throw gone();
+      entry.holds++;
+      let held = true;
+      return () => {
+        if (held) entry.holds--;
+        held = false;
+      };
+    },
+    edit: (id, _owner, make) =>
+      change(id, ({ record }) => {
+        make(record as never);
+        return true;
+      }),
+    message: changeMessage,
+    tool: (id, call, make) => {
+      const message = memory.get(id)?.record.messages.findLast((m) => m.tools?.some((t) => t.id === call));
+      if (!message) return false;
+      return changeMessage(id, message.id, (m) => {
+        m.tools = (m.tools ?? []).map((tool) => {
+          if (tool.id !== call) return tool;
+          const next: ToolUse = { ...tool };
+          make(next);
+          return Object.freeze(next);
+        });
+      });
+    },
+    append: (id, messages) =>
+      void change(id, ({ record }) => {
+        record.messages.push(...messages.map(freezeTools));
+        // Writing to an archived conversation brings it back.
+        if (messages.some((m) => m.role === 'user')) delete record.archivedAt;
+        return true;
+      }),
+    async appendSaved(id, messages) {
+      const entry = memory.get(id);
+      if (!entry) throw gone();
+      const { kept, record } = entry;
+      const { archivedAt } = record;
+      port.append(id, messages);
+      try {
+        await saveNow(id);
+      } catch (e) {
+        const mine = new Set(messages);
+        record.messages = record.messages.filter((m) => !mine.has(m));
+        if (archivedAt !== undefined) record.archivedAt = archivedAt;
+        entry.kept = kept;
+        throw e;
+      }
+    },
+    saved: saveNow,
+    create(first) {
+      const now = s.clock.now();
+      const userName = cleanName(s.store.settings.now().userName ?? '');
+      const record: LiveConversation = {
+        title: '',
+        ...(first.area === 'project' ? { projectStartPending: true } : {}),
+        sessions: {},
+        ...(userName === null ? {} : { userName }),
+        personaVersion: VERSION,
+        createdAt: now,
+        updatedAt: now,
+        messages: [],
+        ...first,
+        id: first.id ?? s.newId(),
+      };
+      const entry = { record, holds: 0, kept: false };
+      memory.set(record.id, entry);
+      touch(entry);
+      return record;
+    },
+    remove,
+    archive: async () => {
+      throw new Fail('error.host.notPorted', 'conversations.archive');
+    },
+    async folder(id) {
+      const { area, workingFolder, copy, projectId } = await port.open(id);
+      if (area === 'chat' && workingFolder === undefined) return chatFolder(id);
+      // A folder the person chose is checked against the permission rules, which are not here yet.
+      if (area === 'chat' || copy) throw new Fail('error.host.notPorted', 'conversations.folder');
+      if (projectId === undefined) throw new Fail('error.projectGone');
+      return s.projects.folder(projectId);
+    },
+    title(id, title, why) {
+      const record = memory.get(id)?.record;
+      if (!record || title === record.title || (why !== 'first' && !record.titledByFaber)) return;
+      change(id, () => {
+        record.title = title;
+        record.titledByFaber = true;
+        return true;
+      });
+      listed(id);
+    },
+    state: (id): RunState | null => s.turns.running().items.find((item) => item.conversationId === id)?.state ?? null,
+  };
+
+  const show = async (id: string): Promise<Conversation | null> => {
+    const record = await port.open(id).catch((e: unknown) => {
+      if (isGone(e)) return undefined;
+      throw e;
+    });
+    if (!record) return null;
+    await closeOtherTemporary(id);
+    onScreen = id;
+    void letGo();
+    // Nothing waits between this copy and its answer, so no update of the reply can come in between.
+    return memory.get(id)?.record === record ? shownConversation(record, PAGE, port.state(id) === 'needsYou') : null;
+  };
+  const handlers: HandlersOf<'conversations'> = {
+    open: ({ id }) => show(id),
+    async messages_before({ id, messageId }) {
+      const record = await port.open(id).catch(() => undefined);
+      const at = record?.messages.findIndex((m) => m.id === messageId) ?? -1;
+      return at < 0 ? null : (record?.messages.slice(Math.max(0, at - PAGE), at).map(shownMessage) ?? null);
+    },
+    conversations: (filter) => rowsOf(list(), new Map(s.turns.running().items.map((item) => [item.conversationId, item.state])), filter),
+    async start_temporary_chat() {
+      const { id } = port.create({ area: 'chat', temporary: true });
+      try {
+        await saveNow(id);
+      } catch (e) {
+        forget(id, true);
+        throw e;
+      }
+      await closeOtherTemporary(id);
+      onScreen = id;
+      return id;
+    },
+    close_chat: ({ id }) => closeTemporary(id),
+    async rename({ id, title }) {
+      if (!(await port.open(id).catch(() => undefined))) return;
+      const typed = typedTitle(title);
+      change(id, ({ record }) => {
+        if (typed === '') return true;
+        record.title = typed;
+        delete record.titledByFaber;
+        return true;
+      });
+      listed(id);
+    },
+    async pin({ id, on, by }) {
+      if (by && !on) throw new Fail('error.host.notPorted', 'pin');
+      const { pinnedAt, archivedAt } = await port.open(id);
+      if (on === (pinnedAt !== undefined) || (on && archivedAt !== undefined)) return;
+      change(id, ({ record }) => {
+        if (on) record.pinnedAt = s.clock.now();
+        else delete record.pinnedAt;
+        return true;
+      });
+      listed(id);
+    },
+    remove: ({ id }) => remove(id),
+    async seen({ id }) {
+      if (!(await port.open(id)).ended) return;
+      port.edit(id, 'turns', (c) => delete c.ended);
+      listed(id);
+    },
+  };
+
+  /** Everything is on the disk, or was tried for a while: a file held by another program often lets go. */
+  const saveAll = async (): Promise<void> => {
+    const until = s.clock.steady() + CLOSING;
+    for (;;) {
+      if (await saves.flushAll().then(() => true, () => false)) return;
+      if (s.clock.steady() >= until) return s.log('some conversations could not be saved while closing');
+      await new Promise<void>((again) => s.clock.after(100, again));
+    }
+  };
+  /**
+   * A row that still says it works, or was cut, when Faber opens: the close left its reply unfinished. Its mark says so
+   * again, as the first engine did at every start.
+   * contract-request: the first engine then sent `wake.resumed` for it (`resume_interrupted`), which is `waits`' part.
+   */
+  const markCut = async (): Promise<void> => {
+    const open = ['working', 'interrupted', 'stuck'];
+    for (const row of s.store.conversations.list()) {
+      if (!row.state || !open.includes(row.state) || row.archived || row.keepGoing) continue;
+      const loaded = memory.has(row.id);
+      const record = await port.open(row.id).catch(() => undefined);
+      const last = record?.messages.at(-1);
+      if (!last?.closed || last.role !== 'assistant') continue;
+      const line = conclusionLine(record!);
+      port.edit(row.id, 'turns', (c) => void (c.ended = { at: s.clock.now(), kind: 'interrupted', workMs: 0, ...(line === null ? {} : { line }) }));
+      const saved = await saveNow(row.id).then(() => true, () => false);
+      if (saved && !loaded) forget(row.id, false);
+    }
+  };
+
+  return {
+    port,
+    handlers,
+    async start() {
+      letGoLater();
+      // The previous run ended before it could remove them.
+      for (const id of await s.store.conversations.temporaryIds()) await closeTemporary(id).catch(() => {});
+      await markCut();
+    },
+    async stop() {
+      cancelLetGo();
+      for (const id of retries.keys()) stopRetry(id);
+      await closeOtherTemporary();
+      await saveAll();
+      await Promise.all(cleaning);
+      await s.store.conversations.keepList(true);
+      await s.store.settled();
+    },
+  };
+};

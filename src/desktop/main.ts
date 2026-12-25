@@ -5,7 +5,6 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
 import { awakePolicy, keepInStep } from '../host/awake.ts';
-import type { PaneCalls } from '../contract/pane.ts';
 import type { PickFilter, ShellCalls } from '../contract/events.ts';
 import type { Settings } from '../shared/model.ts';
 import { brief } from '../host/tray/decide.ts';
@@ -15,6 +14,9 @@ import { type EngineProcess, startEngine } from './engine.ts';
 import { importOldProfile, legacyDrafts } from './legacy-profile.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
 import { frontReads } from './native.ts';
+import { isolatedData } from './pane/app-rules.ts';
+import { createAppView } from './pane/app-view.ts';
+import { createViews } from './pane/views.ts';
 import * as refusal from './refusal.ts';
 import { answerTo, dataFolder, frameColor, isScreen, PROFILE } from './rules.ts';
 import { installScreen, registerSchemes } from './screen.ts';
@@ -99,6 +101,8 @@ const window = createFaberWindow({
   seen: () => engine?.link.note('attention', { visible: true, focused: true }),
   left: () => engine?.link.note('mediaClear', null),
   closed: () => {
+    appView.close();
+    views.windowClosed();
     if (quitting !== 'no') return;
     // The screen is gone: the quota is read at the slower pace until the window comes back.
     engine?.link.note('attention', { visible: false, focused: false });
@@ -111,6 +115,26 @@ const window = createFaberWindow({
     await dialog.showMessageBox({ type: 'error', title: 'Faber', message: said.window ?? '', buttons: [said.close ?? ''], noLink: true });
   }),
   made: () => {},
+});
+
+const screenFolder = testmode.screenFolder(path.join(root, 'dist'));
+const appView = createAppView({
+  window: () => window.current(),
+  screen: screenFolder,
+  testing: testmode.testing,
+  refused: () => {
+    const apart = !testmode.hidden || (path.isAbsolute(process.env.FABER_DATA_DIR ?? '') && isolatedData(dataDir, dataFolder({}, app.getPath('appData'))));
+    return apart ? null : 'test app requires its own explicit data directory and browser profile';
+  },
+  command: (conversation, command, args) => engine?.link.call('agentCommand', { conversation, command, args }) ?? Promise.reject(new Error('error.host.stopped')),
+  watch: (port) => engine?.watch(port),
+});
+const views = createViews({
+  window: () => window.current(),
+  dataDir,
+  news: (news) => engine?.link.note('paneNews', news),
+  appControl: (params) => appView.act(params),
+  testing: testmode.testing,
 });
 
 /** Only the screen itself speaks to the shell: its window, its top frame, its own address. */
@@ -197,7 +221,8 @@ function loadedTexts() {
 }
 
 /** What the engine asks of this process (`ShellCalls`). */
-const shellHandlers: HandlersOf<Omit<ShellCalls, keyof PaneCalls>> = {
+const shellHandlers: HandlersOf<ShellCalls> = {
+  ...views.handlers,
   ready: () => {},
   refused: (why) => {
     quitting = 'done';
@@ -269,6 +294,7 @@ if (testmode.testing) windowCommands.set('visual_policy', () => engine?.link.cal
 function listenToScreen(): void {
   // The answer travels as `{ok}` or `{err}`: a failure is an ordinary answer the screen reads, not an error Electron logs.
   ipcMain.handle('faber:invoke', async (event, command: unknown, given: unknown) => {
+    if (appView.owns(event.sender)) return appView.invoke(event, command);
     if (!fromScreen(event)) return { err: 'error.host.notScreen' };
     const own = typeof command === 'string' ? windowCommands.get(command) : undefined;
     if (!own || typeof given !== 'object' || given === null || Array.isArray(given)) return { err: 'error.host.badRequest' };
@@ -279,6 +305,7 @@ function listenToScreen(): void {
     }
   });
   ipcMain.on('faber:connect', (event) => {
+    if (appView.owns(event.sender)) return appView.connected(event);
     if (!fromScreen(event) || !engine) return;
     const { port1, port2 } = new MessageChannelMain();
     engine.connect(port1);
@@ -318,7 +345,7 @@ app.on('before-quit', (event) => {
 });
 
 void app.whenReady().then(async () => {
-  installScreen(testmode.screenFolder(path.join(root, 'dist')), pages, (token, range) =>
+  installScreen(screenFolder, pages, (token, range) =>
     engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });
   listenToScreen();

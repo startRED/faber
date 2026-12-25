@@ -7,25 +7,23 @@ import { constants, statSync } from 'node:fs';
 import { copyFile, lstat, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Clock } from '../lib/clock.ts';
-import { missing, readJson, retryBusy, writeFault } from '../lib/files.ts';
+import { missing, readJson, retryBusy, temporaryBeside, writeFault } from '../lib/files.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { encode } from '../shared/codec/json.ts';
 import { listFile } from '../shared/codec/store.ts';
 import type { Conversation, Summary } from '../shared/model.ts';
 import type { ListRow } from '../shared/store.ts';
 import { fault, plainId } from './fault.ts';
+import { type Stamp, stampFrom } from './plain.ts';
 import { type Indexed, indexOf } from './row.ts';
 
 /** How often a busy list writes `conversation-list.json` again at most; closing writes it too. */
 const KEEP_EVERY_MS = 30_000;
 const DAY_MS = 86_400_000;
 
-/** A file's length and last change in nanoseconds: the same pair means the file was not written since. */
-export type Stamp = `${number}:${bigint}`;
 export const stampOf = async (path: string): Promise<Stamp | undefined> => {
   try {
-    const { size, mtimeNs } = await stat(path, { bigint: true });
-    return `${Number(size)}:${mtimeNs}`;
+    return stampFrom(await stat(path, { bigint: true }));
   } catch {
     return undefined;
   }
@@ -48,13 +46,21 @@ const ownBuild = (): string => {
 };
 
 export interface Rows {
-  /** The rows of every conversation, newest first. */
+  /** The rows of every conversation, the newest first, after a look at every file: only those that changed are read. */
   list(): Promise<Summary[]>;
+  /** The same from memory alone: what the last look and the saves since then know. */
+  now(): Summary[];
+  /** Whether a file is known under `id`, readable or not. */
+  has(id: string): boolean;
   /** The row of `id` if its file is still the one it was made from. */
   current(id: string): Promise<Row | undefined>;
   /** The row as last known, whatever happened to the file since. */
   known(id: string): Row | undefined;
   set(id: string, row: Row): void;
+  /** Whether a file could not be read, only once so far. */
+  unsure(): boolean;
+  /** The file is gone. */
+  forget(id: string): void;
   /** The file was read or written well: failures before that no longer count. */
   readable(id: string): void;
   /** Reads the kept rows, once. */
@@ -81,13 +87,13 @@ export interface RowsOptions {
 export const rowsOf = ({ directory, file, clock, build = ownBuild(), read }: RowsOptions): Rows => {
   const rows = new Map<string, Row>();
   /** The files whose last reading failed, and whether the person dismissed that exact file for this run. */
-  const unreadable = new Map<string, { stamp: Stamp; dismissed: boolean }>();
+  const unreadable = new Map<string, { stamp: Stamp; dismissed: boolean; row?: Summary }>();
   const path = (id: string): string => join(directory, `${id}.json`);
   let loaded: Promise<void> | undefined;
   let dirty = false;
   let keptAt = -Infinity;
   const locks = keyedMutex();
-  /** One at a time: two lists would read the same files, and two writes share one temporary file. */
+  /** One at a time: two lists would read the same files. */
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => locks.run('list', work);
   /** A whole conversation in memory at a time, whatever the length of the list. */
   const alone = <T>(work: () => Promise<T>): Promise<T> => locks.run('read', work);
@@ -116,7 +122,7 @@ export const rowsOf = ({ directory, file, clock, build = ownBuild(), read }: Row
       return { file: `${id}.json`, len: lengthOf(stamp), modified: [Number(at / 1_000_000_000n), Number(at % 1_000_000_000n)], temporary, index };
     });
     // Only a help for the next start: a write that fails leaves that start to read the files.
-    const temporary = `${file}.tmp`;
+    const temporary = temporaryBeside(file);
     try {
       await writeFile(temporary, encode(listFile, { build, rows: kept }));
       await rename(temporary, file);
@@ -139,7 +145,9 @@ export const rowsOf = ({ directory, file, clock, build = ownBuild(), read }: Row
     }
     if (!plainId(id)) return undefined;
     await preserve(path(id), `${path(id)}.damaged`);
-    return { id, title: id, reason: 'reason.conversation_damaged', area: 'chat', updatedAt: Number(timeOf(stamp) / 1_000_000n) };
+    const row: Summary = { id, title: id, reason: 'reason.conversation_damaged', area: 'chat', updatedAt: Number(timeOf(stamp) / 1_000_000n) };
+    if (unreadable.has(id)) unreadable.set(id, { stamp, dismissed: false, row });
+    return row;
   };
   const fresh = async (id: string): Promise<Summary | undefined> => {
     const stamp = await stampOf(path(id));
@@ -170,7 +178,7 @@ export const rowsOf = ({ directory, file, clock, build = ownBuild(), read }: Row
     await ready();
     const all = await ids();
     const there = new Set(all);
-    for (const id of rows.keys()) if (!there.has(id)) dirty = rows.delete(id);
+    for (const id of rows.keys()) if (!there.has(id)) dirty = rows.delete(id) || dirty;
     for (const id of unreadable.keys()) if (!there.has(id)) unreadable.delete(id);
     const answer: Summary[] = [];
     // Most cost one look at the file.
@@ -181,6 +189,16 @@ export const rowsOf = ({ directory, file, clock, build = ownBuild(), read }: Row
   };
 
   return {
+    now() {
+      const seen = [...rows.values()].map(shown).concat([...unreadable].map(([id, u]) => (rows.has(id) ? undefined : u.row)));
+      return seen.filter((row) => row !== undefined).sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+    has: (id) => rows.has(id) || unreadable.has(id),
+    unsure: () => [...unreadable.values()].some((u) => !u.row && !u.dismissed),
+    forget(id) {
+      dirty = rows.delete(id) || dirty;
+      unreadable.delete(id);
+    },
     list: () =>
       inTurn(async () => {
         const answer = await listed();

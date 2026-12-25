@@ -1,6 +1,275 @@
 // Auto, the quota windows, the ledger and moving work to another vendor.
-// contract: a stub until its lane fills it. Keep the exported name and type.
-import type { ModuleFactory } from '../contract/ports.ts';
-import { notPorted } from './not_ported.ts';
+import type { Choice, Message, QuotaReading, Vendor } from '../shared/model.ts';
+import type { Built, Routing, Services } from '../contract/ports.ts';
+import type { HandlersOf } from '../contract/handlers.ts';
+import type { ModelInfo } from '../shared/engine.ts';
+import { type AccountStatus, accountStatus } from '../drivers/account.ts';
+import { pick as pickOf, type Asked } from '../core/route.ts';
+import type { EngineEvent } from '../contract/driver.ts';
+import { VENDOR_ORDER } from '../core/model.ts';
+import { byteOrder } from '../shared/codec/codec.ts';
+import { autoOf } from './auto.ts';
+import { clarifyOf } from './clarify.ts';
+import { expiringQuota } from './expiring_quota.ts';
+import { overloadOf } from './overload.ts';
+import { type Stronger, strongerOf } from './stronger.ts';
+import { cleanTitle } from './turns/naming.ts';
+import type { QueuedReads } from './auto/queued.ts';
+import type { TurnRef } from '../contract/state.ts';
+import { guesses as guessesOf } from './auto/guess.ts';
+import { busyOf } from './auto/held.ts';
+import { learning } from './auto/learned.ts';
+import { routerOf } from './auto/turn.ts';
+import { quotaWatch } from './quota_watch.ts';
+import { recoveryOf } from './recovery.ts';
+import { type AccountParts, accountsOf } from './routing/books.ts';
+import { antigravityOf } from './routing/antigravity.ts';
+import { mayRunOf } from './routing/may_run.ts';
+import { paidStop } from './routing/paid.ts';
+import { unbounded } from './unbounded.ts';
+import { usageOf } from './usage_view.ts';
 
-export const routing: ModuleFactory<'routing'> = () => ({ port: notPorted('routing') });
+/** How long the person waits for "is it signed in?". */
+const SIGN_IN_LIMIT = 20_000;
+
+/** contract-request: these belong in the port. Until then a caller narrows `services.routing` to this. */
+export interface RoutingPlus extends Routing {
+  /** Reads the accounts again (after a sign-in). */
+  checkPlans(): Promise<void>;
+  /** The reply of a plan limit waits in its place until the quota is back. */
+  waitForReset(conversation: string, reply: string): Promise<void>;
+  /** Asks the CLI whether it is signed in, and learns its plan on the way. For the setup's own check. */
+  account(vendor: Vendor): Promise<AccountStatus>;
+  /** The models Antigravity listed at its last check. */
+  antigravityModels(): readonly ModelInfo[] | undefined;
+  /** An answer was asked again (`again`: the first request, word for word) on this choice. */
+  redone(answer: Readonly<Message>, again: boolean, choice: Choice): void;
+  /** The turn ended for `why` (`reason.fail.*`). True: it rests and goes on by itself in the same session and reply. */
+  overloaded(turn: TurnRef, why: string | undefined): boolean;
+  /** Nobody waits for that any more. True while it rested: the caller ends the reply, for no CLI is at work. */
+  stopRest(conversation: string): boolean;
+  /** The text that goes to the CLI, with what the read of a first request adds after the person's words. */
+  noted(conversation: string, reply: string, text: string): string;
+  /** What was read of the messages that wait. `sent`: right after one was added. */
+  readonly queued: Pick<QueuedReads, 'sent' | 'newSubject' | 'apart' | 'tidy'>;
+  /** Counts the end of a handed-out conversation's turn; answers the line its report adds, or null. */
+  emptyEnd: Stronger['emptyEnd'];
+}
+
+/** Letters kept of a plan's name the person typed. */
+const PLAN_NAME = 40;
+type Handlers = Pick<HandlersOf<'routing'>, 'quota' | 'quota_attention' | 'answer_plan' | 'approve_credits' | 'move_turn' | 'forget_auto_learned' | 'route_draft'>;
+
+export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & { readonly port: RoutingPlus; readonly handlers: Handlers } => {
+  const accounts = accountsOf(s, parts);
+  const auto = autoOf(s, accounts);
+  let models: readonly ModelInfo[] = [];
+  let closing = false;
+  /** The latest reading of each window, as its CLI said it. */
+  const readings = new Map<string, QuotaReading>();
+
+  const usage: Routing['usage'] = () => {
+    // A confirmed Antigravity plan shows before its CLI was looked for again.
+    const shown = new Set([...auto.vendors(), ...(accounts.account('gemini').live.planSeenAt === null ? [] : (['gemini'] as const))]);
+    return [...shown].map((v) => usageOf(v, accounts.account(v), accounts.snap(v), accounts.gate(v, null, { userTurn: { byHand: false } }) !== null, accounts.now(), accounts.offset()));
+  };
+  const tellUsage = (): void => s.tell({ type: 'usage', vendors: [...usage()] });
+  /** What an account can do now is different: the screen and whoever waits hear of it. */
+  const changed = (vendor: Vendor): void => {
+    tellUsage();
+    s.news.say('quota', { vendor });
+  };
+  const listed = (model: string): boolean => models.some((m) => m.id === model);
+  const mayAsk = (vendor: Vendor, model: string): boolean =>
+    s.launcher.cli(vendor) !== undefined && (vendor !== 'codex' || listed(model)) && accounts.whyNot(vendor, model, 'router') === null;
+
+  const guesses = guessesOf(s, auto, mayAsk);
+  const clarify = clarifyOf(s, mayAsk);
+  const titled = (id: string, title: string | null): void => {
+    const c = s.conversations.get(id);
+    const name = cleanTitle(title ?? '');
+    if (!c || name === '' || c.messages.length !== 2 || c.branchOf !== undefined || c.startedBy !== undefined) return;
+    if (!s.switches.off('title') && s.switches.automatic('title')) s.conversations.title(id, name, 'router');
+  };
+  const router = routerOf(s, auto, guesses, busyOf(s), {
+    unread: clarify.ask,
+    read(id, reply, text, read) {
+      clarify.read(id, reply, text, read.clarify);
+      titled(id, read.title);
+    },
+  });
+  const recovery = recoveryOf(s, { accounts, auto, mayRun: mayRunOf(s, auto.guarded), mayAsk, confidence: (id) => router.lastRead(id)?.asked.confidence });
+  const stopPaid = paidStop(s, accounts, recovery);
+  const overload = overloadOf(s, {
+    accounts,
+    approved: recovery.approved,
+    paying: (id, vendor) => flight.begin(id, s.turns.current(id)?.reply ?? '', vendor),
+  });
+  const expiring = expiringQuota(s, { accounts, vendors: auto.vendors });
+
+  const spent: Routing['spent'] = (work) => {
+    if (work.part === 'main') flight.settled(work.vendor, work.startedAt);
+    accounts.spent(work);
+    tellUsage();
+  };
+  const flight = unbounded(s, accounts, (vendor, at, model) => spent({ part: 'main', vendor, model, startedAt: at, incomplete: true }));
+
+  const quota: Routing['quota'] = (vendor, reading) => {
+    if (!accounts.quota(vendor, reading)) return;
+    readings.set(`${vendor} ${reading.window}`, { vendor, window: reading.window, used: reading.used, resetsAt: reading.resetsAt });
+    s.tell({ type: 'quota', vendor, window: reading.window, used: reading.used, resetsAt: reading.resetsAt });
+    stopPaid(vendor, false);
+    changed(vendor);
+  };
+  const signals: Routing['signals'] = (vendor, said) => {
+    if (vendor === 'local') return;
+    stopPaid(vendor, accounts.signals(vendor, said));
+    accounts.save(false);
+    changed(vendor);
+  };
+  const heard = (vendor: Vendor, events: readonly EngineEvent[]): void => {
+    for (const event of events) {
+      if (event.type === 'quota') quota(vendor, event);
+      if (event.type === 'signals') signals(vendor, event.signals);
+    }
+  };
+
+  /** The other windows of this account are not there any more. */
+  const keepWindows = (vendor: Vendor, windows: ReadonlySet<string>): void => {
+    for (const [key, held] of readings) if (held.vendor === vendor && !windows.has(held.window)) readings.delete(key);
+    const { saved } = accounts.account(vendor);
+    for (const held of [saved.readings, saved.zero_turn_readings]) for (const window of Object.keys(held)) if (!windows.has(window)) delete held[window];
+  };
+  const watch = quotaWatch(s, {
+    accounts, heard,
+    vendors: auto.vendors,
+    running: accounts.running,
+    changed(vendor) {
+      stopPaid(vendor, false);
+      changed(vendor);
+    },
+    keepWindows,
+    ticks: [recovery.due, expiring.tick],
+  });
+
+  const learned = learning(s);
+  const antigravity = antigravityOf(s, accounts, () => keepWindows('gemini', new Set()), () => {
+    changed('gemini');
+    s.tell({ type: 'list' });
+  });
+
+  const readModels = async (): Promise<void> => {
+    if (!s.launcher.cli('codex')) models = [];
+    else models = (await s.drivers.codex.models?.()) ?? models;
+    if (!closing) s.tell({ type: 'list' });
+  };
+  /** One account that does not answer never keeps the others from being read. */
+  const check = async (vendors: readonly Vendor[]): Promise<void> => {
+    const jobs = [...(vendors.includes('claude') ? [() => watch.checkClaude(true)] : []), ...(vendors.includes('codex') ? [watch.checkCodex, readModels] : [])];
+    for (const end of await Promise.allSettled(jobs.map((job) => job()))) {
+      if (end.status === 'rejected') s.log(`an account was not read: ${end.reason instanceof Error ? end.reason.message : 'unknown'}`);
+    }
+  };
+
+  const port: RoutingPlus = {
+    route: (request) => router.route(request),
+    fallback: (choice, area, project) => auto.fallback(choice, area, project),
+    given: router.given,
+    pickFor(asked: Asked, { only, project }) {
+      const routed = auto.table(asked, { only, project });
+      return routed && pickOf(routed);
+    },
+    whyNot(vendor, model, byHand, purpose, reply) {
+      const turn = purpose === 'turn';
+      const why = accounts.whyNot(vendor, model ?? null, turn ? { userTurn: { byHand } } : 'summary', turn && recovery.allowed(vendor, reply?.reply));
+      if (why !== null) return why;
+      // What the person picked is asked of the CLI as it is. Until the list was read only a background question waits for it.
+      const unlisted = vendor === 'codex' && model !== undefined && !listed(model) && (purpose === 'background' || (!byHand && models.length > 0));
+      return unlisted ? 'error.noSubscription' : null;
+    },
+    snap: accounts.snap,
+    usage,
+    vendors: auto.vendors,
+    codexModels: () => models,
+    quota,
+    signals,
+    limited(vendor, words) {
+      accounts.limited(vendor, words);
+      changed(vendor);
+    },
+    recover: recovery.recover,
+    waitForReset: recovery.waitForReset,
+    spent,
+    checkPlans: () => check(['claude', 'codex']),
+    async account(vendor) {
+      if (vendor === 'gemini') return antigravity.check(SIGN_IN_LIMIT);
+      const cli = s.launcher.cli(vendor);
+      return cli ? accountStatus(vendor, { programs: s.programs, cli, cwd: s.dataDir, withinMs: SIGN_IN_LIMIT }) : 'unknown';
+    },
+    antigravityModels: antigravity.models,
+    redone: learned.redone,
+    overloaded: overload.again,
+    stopRest: overload.stop,
+    noted: clarify.noted,
+    queued: router.queued,
+    emptyEnd: strongerOf(s).emptyEnd,
+  };
+
+  s.news.on('gone', ({ conversation }) => {
+    router.forget(conversation);
+    clarify.forget(conversation);
+  });
+  s.news.on('clis', ({ vendors }) => void check(vendors));
+  const handlers: Handlers = {
+    async approve_credits({ id, turnId, vendor }) {
+      await s.conversations.open(id);
+      await recovery.approve(id, turnId, vendor);
+    },
+    async move_turn({ id, turnId }) {
+      await s.conversations.open(id);
+      recovery.move(id, turnId);
+    },
+    quota: () => ({ quotas: [...readings.values()].toSorted((a, b) => VENDOR_ORDER.indexOf(a.vendor) - VENDOR_ORDER.indexOf(b.vendor) || byteOrder(a.window, b.window)), usage: [...usage()] }),
+    quota_attention: ({ visible, focused }) => watch.attention(visible, focused),
+    /** It never changes how the sign-in is billed, and a plan the CLI names later takes its place. */
+    answer_plan({ vendor, plan }) {
+      const name = plan.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, PLAN_NAME);
+      if (name === '') return;
+      accounts.account(vendor).saved.typed_plan = name;
+      accounts.save(true);
+      tellUsage();
+    },
+    forget_auto_learned: learned.forget,
+    /** While the person types in Auto: the answer comes sooner when the read is over before Send. */
+    async route_draft({ req, text }) {
+      if (req.choice.vendor !== 'auto' || text.trim() === '' || !s.switches.automatic('readDraft')) return;
+      const id = req.conversationId ?? undefined;
+      const c = id === undefined ? undefined : await s.conversations.open(id).catch(() => undefined);
+      const { area, projectId } = c ?? req;
+      // A project whose folder is gone, or leads elsewhere, starts nothing.
+      if (area === 'project' && (!projectId || !(await s.projects.folder(projectId).then(() => true, () => false)))) return;
+      const next = c ? router.next(c.id) : null;
+      if (next !== undefined) guesses.typing(c?.id ?? `new:${area}:${projectId ?? ''}`, text, next?.vendor);
+    },
+  };
+  return {
+    port,
+    handlers,
+    async start() {
+      await accounts.open();
+      // Nobody waits for the CLIs: until an account answered, Auto does not spend on it.
+      watch.start();
+      void readModels().catch((e: unknown) => s.log(`the models of an account were not read: ${e instanceof Error ? e.message : 'unknown'}`));
+    },
+    async stop() {
+      closing = true;
+      guesses.close();
+      recovery.close();
+      overload.close();
+      expiring.close();
+      watch.stop();
+      await accounts.close();
+    },
+  };
+};
+export const routing = routingWith();

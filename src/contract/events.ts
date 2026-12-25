@@ -58,6 +58,13 @@ export interface EngineStart {
 export interface EngineScreen {
   k: 'screen';
 }
+/**
+ * One more that hears the events, on `ports[0]`, and nothing else: it never replaces the screen, and what it posts is never
+ * read. It hears every conversation: the main process passes on only what its agent may see.
+ */
+export interface EngineWatch {
+  k: 'watch';
+}
 
 /** The kind of file a dialog offers: its name and the extensions, without the dot. */
 export interface PickFilter {
@@ -112,6 +119,15 @@ export type EngineCalls = {
   paneNews: { args: PaneNews; answer: void };
   /** Save and stop; the process ends by itself after answering. */
   shutDown: { args: null; answer: void };
+  /**
+   * Closes the engine for an install: nothing new starts until `installRelease`. False when it refuses, because work runs or
+   * waits or another install is under way. `stopping`: the restart the person asked for, which cuts work that runs.
+   */
+  installAdmit: { args: { stopping: boolean }; answer: boolean };
+  /** The install did not happen: work may start again. Nothing when none is held. */
+  installRelease: { args: null; answer: void };
+  /** Right before the restart the person asked for: writes down what it cuts, to go on at the next start. */
+  installNoteResume: { args: null; answer: void };
   mediaRead: { args: { token: string; range: string | null }; answer: MediaRead };
   mediaClear: { args: null; answer: void };
   attention: { args: { visible: boolean; focused: boolean }; answer: void };
