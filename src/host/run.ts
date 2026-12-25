@@ -10,6 +10,7 @@ import { drivers } from '../drivers/index.ts';
 import type { ClaudeParts } from '../drivers/claude/open.ts';
 import * as persona from '../drivers/persona.ts';
 import { buildEngine, type Engine, type World } from '../engine/build.ts';
+import { installGate } from '../engine/install_gate.ts';
 import { notPorted } from '../engine/not_ported.ts';
 import { eventBus } from '../lib/bus.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
@@ -23,6 +24,7 @@ import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { askBook } from './asks.ts';
 import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
+import { type InstallCalls, installCalls } from './install.ts';
 import { gitService } from './git.ts';
 import { familyRoot } from './reach.ts';
 import { hostStore } from './store.ts';
@@ -53,6 +55,7 @@ export interface Outside {
 export interface Host {
   readonly dispatch: Dispatch;
   readonly engine: Engine;
+  readonly install: InstallCalls;
   stop(): Promise<void>;
 }
 
@@ -136,8 +139,13 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     await close().catch(() => log('the engine that could not start did not close well'));
     throw e;
   }
+  const { services } = engine;
+  const gate = installGate(services, (id) => services.waits.resumeQueued(id));
+  // What the last update cut is worth a try, never a Faber that does not open.
+  await gate.resumeAfterUpdate().catch(() => log('the work an update cut could not be read'));
   return {
     engine,
+    install: installCalls(gate),
     // The screen takes a whole conversation or the whole state: every reply under way goes whole once more after it.
     dispatch: async (caller, command, args, sending) => {
       const answer = await run(caller, command, args, sending);

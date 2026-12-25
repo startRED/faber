@@ -31,6 +31,9 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
     attention: () => {},
     mediaClear: () => {},
     paneNews: async (news) => (await engine()).engine.services.browser.heard(news),
+    installAdmit: async ({ stopping }) => (await engine()).install.admit(stopping),
+    installRelease: async () => (await engine()).install.release(),
+    installNoteResume: async () => (await engine()).install.noteResume(),
     mediaRead: () => ({ error: 'error.host.notPorted', length: null }),
     // Drawn pages stay off the network until the settings of the library module answer.
     visualNetwork: () => false,

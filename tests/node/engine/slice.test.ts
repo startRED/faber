@@ -193,3 +193,11 @@ test('a session the CLI no longer has is said to be lost, and the next message s
   assert.equal(last?.args.includes('--resume'), false);
   assert.ok(JSON.stringify(last?.sent).includes(ASKED), 'the history went along');
 });
+
+test('the list of what an update cut is taken once, as the engine starts', async (t) => {
+  const world = worldOf('updated');
+  const list = join(world, 'data/resume-after-update.json');
+  writeFileSync(list, JSON.stringify([['gone', 'm1']]));
+  await started(world, t.after.bind(t));
+  assert.deepEqual(JSON.parse(readFileSync(list, 'utf8')), []);
+});
