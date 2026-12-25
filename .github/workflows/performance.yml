@@ -8,14 +8,10 @@ permissions:
   contents: read
 
 jobs:
-  memory:
-    name: Memory on the shared tip (${{ matrix.run }})
+  feel:
+    name: Collector settings, by turns on one machine
     runs-on: windows-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [1, 2, 3]
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,11 +24,30 @@ jobs:
       - run: node node_modules/electron/install.js
       - shell: bash
         run: node scripts/native-build.mjs --check || node scripts/native-build.mjs
-      - run: node node_modules/vite/bin/vite.js build --mode test --outDir ../dist-test --logLevel warn
+      - run: node node_modules/vite/bin/vite.js build --logLevel warn
+      - shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - shell: bash
         run: |
-          rm -rf tests/screen && cp -r memtests/tests/screen tests/screen
-          for v in all engine windowold window8; do
-            git checkout -q -- src; node variants.mjs . $v; git diff --stat -- src
-            for name in "long session" "streaming: a long reply into" "a long answer streaming hundreds" "warm" "a thousand messages"; do echo "@@ $v"; node tests/screen/run.ts "$name" || true; done
+          all=(before all windowold)
+          for v in "${all[@]}"; do cp -r "$PWD" "$RUNNER_TEMP/$v"; (cd "$RUNNER_TEMP/$v" && node variants.mjs . $v && echo "== $v" && git status --short -- src); done
+          bad=0
+          for i in 0 1 2 3 4 5; do
+            for n in 0 1 2; do
+              v=${all[$(((n * (i % 2 ? 2 : 1) + i) % 3))]}
+              node scripts/measure/feel.mjs --try "$RUNNER_TEMP/$v" --full --rounds 20 --out "$RUNNER_TEMP/ab/$v-$i" > "$RUNNER_TEMP/$v-$i.log" 2>&1 || { echo "$v-$i failed"; head -12 "$RUNNER_TEMP/$v-$i.log"; bad=$((bad + 1)); [ $bad -lt 4 ] || exit 1; }
+              date -u +"%H:%M $v-$i"
+            done
           done
+          [ $bad = 0 ]
+      - if: always()
+        shell: bash
+        run: node table.mjs "$RUNNER_TEMP/ab" before all windowold
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ab
+          path: |
+            ${{ runner.temp }}/ab/*/feel.*
+            ${{ runner.temp }}/ab/*/failed*
+            ${{ runner.temp }}/*.log
