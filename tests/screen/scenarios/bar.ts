@@ -65,8 +65,9 @@ export async function overTheBar(ctx: Ctx, press: (mouse: Mouse, x: number, y: n
 
     // The model list and a dialog reach the bar in a low window: here they are only moved or grown to it.
     await page.click(css('.composer .model-chip'));
-    await page.eval("document.head.insertAdjacentHTML('beforeend', '<style id=low>.model-menu { top: 8px !important } dialog { height: 100dvh }</style>')");
     await page.waitVisible(css('.model-menu'));
+    await agrees(page, mouse, 'the list of models under it');
+    await page.eval("document.head.insertAdjacentHTML('beforeend', '<style id=low>.model-menu { top: 8px !important } dialog { height: 100dvh }</style>')");
     await agrees(page, mouse, 'the list of models', '.model-menu');
     await page.press('Escape');
     await page.waitGone(css('.model-menu'));

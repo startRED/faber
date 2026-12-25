@@ -5,9 +5,11 @@ import type { BrowserWindow } from 'electron';
 /** What drags the window. The first rule gives the bar's own buttons their clicks. The second does it for whatever opens above
  * the bar: everything in the top layer (a dialog, a popover) and the right-click menu, which is the only one with a layer of its
  * own up there (tests/node/desktop/bar.test.ts holds ui/ to that). What lies under the bar, a picture seen whole for one, is not
- * named here: it would take the drag away from a bar that is in sight. */
+ * named here: it would take the drag away from a bar that is in sight. The third keeps that for the unseen sheet the browser lays
+ * over the whole window behind a dialog or a popover, which would inherit theirs. */
 export const BAR_STYLE = '[data-tauri-drag-region]{-webkit-app-region:drag}'
-  + '[data-tauri-drag-region] :not([data-tauri-drag-region]),dialog,[popover],.cmenu{-webkit-app-region:no-drag}';
+  + '[data-tauri-drag-region] :not([data-tauri-drag-region]),dialog,[popover],.cmenu{-webkit-app-region:no-drag}'
+  + '::backdrop{-webkit-app-region:initial}';
 
 /** Windows' word for a press on the title bar: the left, right and middle button (WM_NC*BUTTONDOWN). */
 const PRESSES = [0xa1, 0xa4, 0xa7];
