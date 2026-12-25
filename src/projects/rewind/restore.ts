@@ -581,36 +581,57 @@ export class Restorer extends Store {
       // The second time counts by itself: what the first one kept may all be back after it.
       Object.assign(journal, { partial: journal.partial && !journal.redo, redo: true, files_done: false, conversation_done: false });
       await this.#commit(journal);
-      return this.#redoFiles(root, journal, request.savedVersions);
+      // What the person had written in the files they choose to give back can be had again, as after a restore.
+      const saved = taken(journal.before);
+      const theirs: Journal = {
+        ...journal, id: newId(), mode: 'files', at, expires: at + RETENTION, operations: [], before: saved, after: saved, files_done: true, conversation_done: true, redo: false, retained: [], partial: false,
+      };
+      return this.#redoFiles(root, journal, request.savedVersions, theirs);
     };
     return journal.operations.length ? this.#inFolder(journal, work) : work(null);
   }
-  async #redoFiles(root: ProtectedRoot | null, journal: Journal, chosen: readonly string[]): Promise<Restored> {
+  async #redoFiles(root: ProtectedRoot | null, journal: Journal, chosen: readonly string[], offer: Journal | null = null): Promise<Restored> {
     const result: RewindResult = { id: journal.id, restored: [], kept: [], failed: [], partial: false, recovery: false, notice: SAVED_MESSAGES };
     const order = journal.operations.map((_operation, index) => index).reverse();
-    if (root) for (const { index } of foldersLast(journal.root, order.map((index) => ({ index, path: (journal.operations[index] as FileOperation).path })))) await this.#redoFile(root, journal, result, index, chosen);
+    if (root) for (const { index } of foldersLast(journal.root, order.map((index) => ({ index, path: (journal.operations[index] as FileOperation).path })))) await this.#redoFile(root, journal, result, index, chosen, offer);
+    if (offer && offer.operations.length > 0) {
+      offer.operations = offer.operations.filter(({ applied }) => applied);
+      if (offer.operations.length === 0) offer.expires = 0;
+      await this.#commit(offer).catch(() => {});
+    }
     return this.#finish(journal, result);
   }
-  async #redoFile(root: ProtectedRoot, journal: Journal, result: RewindResult, index: number, chosen: readonly string[]): Promise<void> {
+  async #redoFile(root: ProtectedRoot, journal: Journal, result: RewindResult, index: number, chosen: readonly string[], offer: Journal | null): Promise<void> {
     const operation = journal.operations[index] as FileOperation;
     const { path, before } = operation;
     if (!operation.applied) return;
+    let theirs: FileOperation | undefined;
     const name = `.faber-rewind-${journal.id}-redo-${index}`;
     try {
       if (!allowed(journal.root, path)) throw new Fail('error.rewind.path');
       const emptied = before !== null && (await this.#emptied(root, journal, path));
       const now = emptied ? null : await this.#toReplace(root, path);
-      if (this.#changedSince(operation, now) && !chosen.includes(path)) return void result.kept.push(path);
+      const changed = this.#changedSince(operation, now);
+      if (changed && !chosen.includes(path)) return void result.kept.push(path);
       if (emptied) clearFolder(journal.root, path);
       // Also a version nobody expected is saved before it is replaced or removed.
-      if (now) journal.retained.push([path, await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity)]);
+      const saved = now && (await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity));
+      if (saved) journal.retained.push([path, saved]);
+      if (saved && changed && offer) {
+        // On the disk before the file goes: a cut must not lose it either.
+        theirs = { path, before: saved, after: before, applied: true, after_identity: null, temporary: null, displaced: null, installing: false };
+        offer.operations.push(theirs);
+        await this.#commit(offer);
+      }
       await this.#commit(journal);
       const desired = await this.#desired(journal.folder, before);
       Object.assign(operation, { temporary: before && { path: swapPaths(path, name).prepared, identity: null }, displaced: null, installing: false });
       await this.#commit(journal);
       await root.mutate(asOnDisk(root, path), expectedOf(now), desired, name, (stage, file) => this.#recordSwap(journal, index, name, stage, file));
       if (now?.readOnly && desired) await this.#lock(root, path);
+      if (theirs) theirs.after_identity = (await this.current(root, path).catch(() => null))?.identity ?? null;
     } catch {
+      if (theirs) theirs.applied = false;
       return void result.failed.push(path);
     }
     operation.applied = false;

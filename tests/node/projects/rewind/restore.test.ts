@@ -658,3 +658,22 @@ test('a file whose place an empty folder took comes back when chosen, and the fo
   mkdirSync(again.path('file'));
   assert.deepEqual([(await again.redo(id, 4, ['file'])).restored, again.read('file')], [['file'], 'after']);
 });
+
+test('what the person wrote in a file they chose to give back in a redo can be had again', async () => {
+  const s = await changed();
+  const { id } = await s.restore('m1', 'both', 3);
+  await s.history.acknowledge(id);
+  s.write('file', 'of the person');
+  await s.redo(id, 4, ['file']);
+  assert.equal(s.read('file'), 'after');
+  await s.history.acknowledge(id);
+  await s.reopen(5);
+  const offers = s.history.redos(s.conversation, 5);
+  assert.deepEqual(offers.map(({ messageId, mode, recovery }) => [messageId, mode, recovery]), [['m1', 'files', false]]);
+  const next = offers[0]?.id ?? '';
+  assert.deepEqual((await s.history.previewRedo({ conversationId: CONVERSATION, id: next, savedVersions: [] }, s.conversation, 5)).files, [{ path: 'file', action: 'replace', conflict: false, unavailable: false }]);
+  assert.deepEqual([(await s.redo(next, 6)).restored, s.read('file')], [['file'], 'of the person']);
+  await s.history.acknowledge(next);
+  // Nobody wrote anything since, so there is nothing more to offer.
+  assert.deepEqual(s.history.redos(s.conversation, 7), []);
+});
