@@ -1,6 +1,6 @@
 type Result = { name: string; ok: boolean; message: string; ms: number };
 export function options(argv: string[]): { filter: string | undefined; shards: number; parts: number[]; jobs: number; app: string; build: boolean; out: string };
-export function pageFilter(filter: string | undefined, part: number, shards: number): string | undefined;
+export function pageFilter(filter: string | undefined, part: number, shards: number, files?: string): string | undefined;
 export function parseReport(text: string): Result[];
 export function quarantine(text: string): Set<string>;
 export function tolerated(env: Record<string, string | undefined>): boolean;
