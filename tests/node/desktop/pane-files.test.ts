@@ -29,9 +29,15 @@ test('an extension folder needs a manifest v2 or v3 with a name and version', as
   await refused(extension('{ not json'), 'error.extension.badManifest');
   await refused(extension('{"manifest_version": 1, "name": "Old", "version": "1"}'), 'error.extension.badManifest');
   await refused(extension('{"manifest_version": 3, "version": "1"}'), 'error.extension.badManifest');
-  assert.deepEqual(await readManifest(extension('\ufeff{"manifest_version": 3, "name": " Tab Tidy ", "version": "0.3"}')), { name: 'Tab Tidy', version: '0.3' });
+  assert.deepEqual(await readManifest(extension('\ufeff{"manifest_version": 3, "name": " Tab Tidy ", "version": "0.3"}')), { name: 'Tab Tidy', version: '0.3', missing: [] });
   const v2 = extension('{"manifest_version": 2, "name": "__MSG_appName__", "version": "2.1.0"}');
-  assert.deepEqual(await readManifest(v2), { name: path.basename(v2), version: '2.1.0' });
+  assert.deepEqual(await readManifest(v2), { name: path.basename(v2), version: '2.1.0', missing: [] });
+});
+
+test('what an extension asks for and this browser has not is named once, and the rest is not', async () => {
+  const asks = { manifest_version: 3, name: 'A', version: '1', permissions: ['tabs', 'cookies', 'contextMenus', 'storage', 7], optional_permissions: ['cookies', 'history'], commands: {} };
+  assert.deepEqual((await readManifest(extension(JSON.stringify(asks)))).missing, ['cookies', 'contextMenus', 'history', 'commands']);
+  assert.deepEqual((await readManifest(extension(JSON.stringify({ ...asks, permissions: 'cookies', optional_permissions: null, commands: undefined })))).missing, []);
 });
 
 test('a folder with dot dot, a relative path, a share, a device or a manifest that is a folder is refused', async () => {
