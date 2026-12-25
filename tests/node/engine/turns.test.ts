@@ -8,6 +8,7 @@ import type { ModuleFactory, Routing, Services } from '../../../src/contract/por
 import { contextMessages, newMessage } from '../../../src/core/model.ts';
 import { notPorted } from '../../../src/engine/not_ported.ts';
 import { overloadOf } from '../../../src/engine/overload.ts';
+import type { WithMoves } from '../../../src/engine/move_chat.ts';
 import { BOUND } from '../../../src/engine/silence.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { unheard } from '../../../src/engine/turns/history.ts';
@@ -168,6 +169,12 @@ test('a reply names the model it asked for only while another one answers', asyn
   const says = (model: string) => (desk.says(id, { type: 'started', sessionId: 's', model } as never), desk.lastOf(id));
   assert.equal(says('claude-opus-5-6').askedModel, 'claude-sonnet-5-6');
   assert.equal('askedModel' in says('claude-sonnet-5-6'), false, 'Antigravity says its own model first');
+  says('claude-opus-5-6');
+  ends(desk, id);
+  await settled();
+  Object.assign(desk.s.sessions.live(id) ?? {}, { model: 'claude-opus-5-6' });
+  await desk.s.turns.send(asks('And now?', { conversationId: id, choice: { vendor: 'claude', model: 'claude-sonnet-5-6' } }));
+  assert.deepEqual([desk.lastOf(id).model, desk.lastOf(id).askedModel], ['claude-opus-5-6', undefined], 'a session at work says its model once');
 });
 
 test('an account hears what a model on this PC answered since its own last turn, and nothing it already knows', () => {
@@ -705,4 +712,53 @@ test('a chat whose agent waits for something does not move to a project', async 
   desk.s.conversations.edit(id, 'waits', (c) => void delete c.waitingOn);
   desk.s.news.say('work', { conversation: id });
   await assert.rejects(async () => move(), { key: 'error.projectGone' });
+});
+
+test('a new session hears why it gets the history: another AI answered, or Faber left the session it had', async (t) => {
+  for (const [more, temporary, intro] of [
+    [{}, false, 'Earlier in this conversation, with another assistant:'],
+    [{ reset: true }, false, "Earlier in this conversation, before this session's project context or catalog tool servers changed:"],
+    [{ reset: true }, true, 'Earlier in this temporary conversation:'],
+  ] as const) {
+    const desk = await deskOf(t);
+    const { id } = await desk.working('chat', temporary ? { temporary } : {});
+    desk.says(id, { type: 'text', text: 'It is open.' });
+    ends(desk, id);
+    await settled();
+    const { start } = desk.s.sessions;
+    Object.assign(desk.s.sessions, { start: async (...asked: Parameters<typeof start>) => ({ ...(await start(...asked)), fresh: true, ...more }) });
+    await desk.s.turns.send(asks('And tomorrow?', { conversationId: id }));
+    const words = sent(desk).at(-1) ?? '';
+    assert.ok(words.startsWith(`${intro}\n\n`) && words.includes('It is open.') && words.endsWith('And tomorrow?'), words);
+  }
+});
+
+test('what is sent while a chat moves to a project waits for it, and its file is saved where a project keeps them', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working('chat');
+  ends(desk, id);
+  await settled();
+  const over = (desk.s.turns as unknown as WithMoves).moving(id);
+  assert.equal(desk.s.turns.busy(id), true);
+  const sending = desk.s.turns.send(asks('And this?', { conversationId: id, files: [{ name: 'a.txt', base64: 'YQ==' }] }));
+  await settled();
+  assert.equal(desk.s.conversations.get(id)?.messages.some((m) => m.text === 'And this?'), false);
+  desk.s.conversations.edit(id, 'conversations', (c) => void Object.assign(c, { area: 'project', projectId: 'p' }));
+  over();
+  await sending;
+  await until(() => desk.s.conversations.get(id)?.messages.some((m) => m.text === 'And this?'));
+  assert.ok(existsSync(join(desk.s.dataDir, 'attachments', id, 'a.txt')));
+  assert.equal(desk.s.turns.current(id) !== undefined, true, 'its turn is under way');
+});
+
+test('the point a CLI can go back to is kept with the reply: one it can really use, and never of a temporary chat', async (t) => {
+  const [session, entry] = ['0f0f0f0f-1111-4222-8333-444444444444', '1f0f0f0f-1111-4222-8333-444444444444'];
+  const desk = await deskOf(t);
+  for (const [temporary, said, kept] of [[false, entry, { session, cursor: { entry, turn: null } }], [false, 'not-an-id', undefined], [true, entry, undefined]] as const) {
+    const { id } = await desk.working('chat', { sessions: { claude: session }, ...(temporary ? { temporary } : {}) });
+    desk.says(id, { type: 'cursor', entry: said });
+    ends(desk, id);
+    await settled();
+    assert.deepEqual(desk.lastOf(id).nativePoint, kept);
+  }
 });

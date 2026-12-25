@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
 import { type Backend, clampSize, EVENT_MAX, eventPieces, REPLAY_BYTES, resolveShell, Ring, shellEnv, type Sink, stripQueries, terminalRegistry, WRITE_MAX } from '../../../src/engine/terminals.ts';
-import { isSafe, ownSessionEnv, shellWord, windowsArgs } from '../../../src/host/terminal.ts';
+import { isSafe, ownSessionEnv, shellWord, windowsLine } from '../../../src/host/terminal.ts';
 import { testClock } from '../../../src/lib/clock.ts';
 import type { AppEvent } from '../../../src/shared/screen.ts';
 
@@ -117,8 +117,8 @@ test('the shell is chosen by the setting and never one found inside the project'
 test('the shell inherits neither a session nor Faber switches, and a terminal line refuses shell characters', () => {
   assert.deepEqual(shellEnv(['FABER_DATA_DIR', 'ClaudeCode', 'PATH']), { FABER_DATA_DIR: null, ClaudeCode: null, TERM: 'xterm-256color', COLORTERM: 'truecolor' });
   assert.deepEqual(ownSessionEnv(['CLAUDECODE', 'PATH']), { CLAUDECODE: null });
-  assert.deepEqual(windowsArgs({ command: 'C:\\a b\\claude.exe', args: ['--resume', 'x'], cwd: 'C:\\' }), ['/c', 'start', 'Faber ', 'C:\\a b\\claude.exe', '--resume', 'x']);
-  assert.throws(() => windowsArgs({ command: 'C:\\a,b\\claude.exe', args: [], cwd: 'C:\\' }));
+  assert.equal(windowsLine({ command: 'C:\\Users\\ana(1)\\codex.exe', args: ['login', 'C:\\a b\\'], cwd: 'C:\\' }), '/c start "Faber" "C:\\Users\\ana(1)\\codex.exe" "login" "C:\\a b\\\\"');
+  assert.throws(() => windowsLine({ command: 'C:\\a&b\\claude.exe', args: [], cwd: 'C:\\' }));
   assert.equal(isSafe({ command: 'C:\\a (x)\\claude.exe', args: ['--resume', 'ab-1'], cwd: 'C:\\João' }), true);
   for (const bad of ['a&b', 'a|b', 'a%b%', 'a"b', 'a\nb', 'a$b']) assert.equal(isSafe({ command: 'c', args: [bad], cwd: '/' }), false, bad);
   assert.equal(shellWord("a'b\\"), "'a'\\''b\\'");

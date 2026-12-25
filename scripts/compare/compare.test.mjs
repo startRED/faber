@@ -110,6 +110,9 @@ test('every settings event counts but for the switch the reference turns late, a
   assert.equal(differences(settings(off, on, next), settings(off, on, off, next)).length, 0);
   assert.notEqual(differences(settings(off, next), settings(next)).length, 0);
   assert.notEqual(differences(settings(off, next), settings(next, off)).length, 0);
+  const ran = (vendor, state) => alike({ says: { chat: [{ kind: 'background <id 9>', item: { vendor, state } }, { kind: 'running', item: null }] } });
+  assert.deepEqual(ran('codex', 'done'), alike({ says: { chat: [{ kind: 'running', item: null }] } }), 'whether the list was drawn in time is chance');
+  assert.notDeepEqual(ran('claude', 'done'), ran('claude', 'running'));
   const usage = (conversations, copies = 0) => alike({ steps: [{ command: 'storage_usage', ok: { byKind: { conversations, copies } } }] });
   assert.equal(differences(usage(3395), usage(3677)).length, 0);
   assert.equal(differences(usage(3395), usage(0)).length, 1);
@@ -212,4 +215,10 @@ test('an accepted difference covers its place alone', () => {
   const accepted = [{ name: /^chats/, place: /^\/steps\/1\//, used: 0 }];
   assert.deepEqual(unexplained('chats/a', [{ where: '/steps/1/ok' }, { where: '/steps/2/ok' }], accepted), [{ where: '/steps/2/ok' }]);
   assert.equal(unexplained('turns/a', [{ where: '/steps/1/ok' }], accepted).length, 1);
+});
+
+test('a folder number is left out on a disk whose number is short, and a date is not one', () => {
+  const rules = new Normal("F:/w/world", Date.now());
+  assert.equal(rules.text('{"root":"cc43b5e-40000-2908"}'), '{"root":"<folder number>"}');
+  assert.equal(rules.text('{"day":"2026-12-25"}'), '{"day":"2026-12-25"}');
 });

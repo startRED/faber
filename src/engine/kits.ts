@@ -9,7 +9,7 @@ import { resumable } from '../core/model.ts';
 import { byteLength } from '../lib/text.ts';
 import { joined } from '../projects/own_launch.ts';
 import { agentOverrides, COMPUTER, isClaude, type Kits, launchName, resources, serves } from '../projects/tools/kits.ts';
-import type { Conversation, KitReport, Vendor } from '../shared/model.ts';
+import type { Conversation, FaberAct, KitReport, Vendor } from '../shared/model.ts';
 import type { CatalogKit, KitAsked, SavedServers } from './mcp_servers.ts';
 
 type Read = NonNullable<ReturnType<Services['conversations']['get']>>;
@@ -128,6 +128,9 @@ function previousIds(record: Read, vendor: Vendor): readonly string[] {
   return record.messages.findLast((m) => m.vendor === vendor && m.toolKit != null)?.toolKit?.ids ?? [];
 }
 
+/** "Faber got these tools ready", on the reply they came with. */
+const toolsAct = (ids: readonly string[]): FaberAct => ({ kind: 'kit', actor: { who: 'faber' }, what: 'act.kit.chose', params: { ids: ids.join(', ') }, change: 'toolKit' });
+
 /** Computer use (src/engine/computer.ts). Without it its server is never delivered: without the file that says whose turn it is, nothing would
  * hold it. */
 export interface ComputerUse {
@@ -157,7 +160,11 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
     // The hint is shown once in the life of this data, whatever conversation it came in.
     if (suggested != null && (await writeFile(join(s.dataDir, 'catalog-hint-seen'), '', { flag: 'wx' }).then(() => true, () => false))) kit.suggested = suggested;
     if (kit.ids.length === 0 && kit.suggested == null && kit.error == null) return;
-    if (s.conversations.message(conversation, reply, (m) => void (m.toolKit = kit))) s.turns.show(conversation, reply);
+    const written = s.conversations.message(conversation, reply, (m) => {
+      m.toolKit = kit;
+      if (kit.ids.length > 0) m.acts = [...(m.acts ?? []), toolsAct(kit.ids)];
+    });
+    if (written) s.turns.show(conversation, reply);
   };
   const report = async (conversation: string, kit: KitReport): Promise<void> => {
     const turn = s.turns.current(conversation);
