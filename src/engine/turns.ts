@@ -36,7 +36,7 @@ import { DELIVERY_UNKNOWN, SHARED_STOPPED, SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
 import type { WithDraft } from './sessions/warm.ts';
-import { hasTakenBack, lookedAt, widerThanNow } from './sessions/level.ts';
+import { hasTakenBack, widerThanNow } from './sessions/level.ts';
 import { reopen } from './archive.ts';
 import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
@@ -99,7 +99,7 @@ interface Turn extends Stream {
   stopWaiting?: () => void;
   /** A step ended while the message that would have joined there was still being saved. */
   passed?: boolean;
-  /** Messages that were to go into it at once while its session was looked at (`lookedAt`): they go when that is over. */
+  /** Messages that were to go into it at once while its session was looked at (`hasTakenBack`): they go when nothing was. */
   readonly pressed: Set<string>;
   /** What was said ahead of its words about files the person took back. */
   undone?: string;
@@ -1235,7 +1235,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const live = s.sessions.live(conversation);
       const next = c && firstToJoin(c);
       if (!c || !live || !next || turn.openTools.size > 0 || live.sid !== turn.sid || c.stopped || replyOf(turn)?.finishedAt !== undefined) break;
-      if (lookedAt(live)) {
+      // The turn may go on for hours with what the person took back. When it is only being looked at, `looked` asks again.
+      if (hasTakenBack(live)) {
         if (passed || !onlyAgents) turn.passed = true;
         break;
       }
@@ -1537,8 +1538,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const press = (turn: Turn, item: QueuedTurn): void => {
     const live = s.sessions.live(turn.conversation);
     if (live?.sid !== turn.sid || !s.conversations.get(turn.conversation) || item.wake?.why === 'wake.wait' || researchQuestion(item.text) !== undefined || ![live.vendor, 'auto'].includes(item.choice.vendor)) return;
-    if (lookedAt(live)) turn.pressed.add(item.id);
-    else if (!hasTakenBack(live)) steer(turn, live, item);
+    if (hasTakenBack(live)) turn.pressed.add(item.id);
+    else steer(turn, live, item);
   };
 
   // ---- What others ask ----

@@ -31,8 +31,6 @@ export const levelOf = (s: Services, conversation: string, at: (mode: Permission
 
 /** It has a path or a tool server the person took back, or may have: whether it does is being looked at. */
 export const hasTakenBack = (live: LiveSession & { readonly narrowed?: boolean; readonly looks?: number }): boolean => live.narrowed === true || (live.looks ?? 0) > 0;
-/** Only the second: the end of the look says so to the turns (`looked`). */
-export const lookedAt = (live: LiveSession & { readonly narrowed?: boolean }): boolean => hasTakenBack(live) && live.narrowed !== true;
 
 /**
  * The person narrowed something since this session opened (its level, publishing, the web, their hooks, the project itself): no
