@@ -5,7 +5,7 @@ import type { Commands } from '../core/commands.ts';
 import { tuningOf } from '../core/model.ts';
 import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
-import { type CatalogKit, mcpServers, NO_CATALOG } from './mcp_servers.ts';
+import { type CatalogKit, mcpServers, NO_CATALOG, type WithStanding } from './mcp_servers.ts';
 import { catalogKit, type ComputerUse } from './kits.ts';
 import { mcpApps } from './mcp_apps.ts';
 import { ownServers } from './own_servers.ts';
@@ -76,8 +76,17 @@ export function buildTools(s: Services, { shop: opened, computer, commands, setu
     if (projectId === undefined) return { ...own, projectSettings: loads };
     return { ...own, projectSettings: loads, protected: await s.projects.neverTouch(projectId, folder), publishApproval: s.projects.asksToPublish(projectId) };
   };
+  const port: Tools & WithStanding = {
+    delivery: servers.delivery,
+    standing: servers.standing,
+    tuning,
+    servers: servers.servers,
+    busy: () => box?.busy() ?? false,
+    working: drawn.working,
+    app: (conversation, event) => void drawn.keep(conversation, event).catch(() => s.log('an app could not be kept with its step')),
+  };
   return {
-    port: { delivery: servers.delivery, tuning, servers: servers.servers, busy: () => box?.busy() ?? false, working: drawn.working, app: (conversation, event) => void drawn.keep(conversation, event).catch(() => s.log('an app could not be kept with its step')) },
+    port,
     handlers: { ...toolLists(s, shop, reader, search), ...(shop ? catalogCommands(s, shop, log, computer) : {}), ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
     ...(commands ? { calls: { faberCall: faberCall(s, commands) } } : {}),
     tools: { ...limitsAndOffers(s), ...box?.tools },
