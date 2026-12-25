@@ -29,6 +29,7 @@ import { hearSessionEnd } from './session-end.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
 import { createTray, type FaberTray } from './tray.ts';
+import { fetchUpdate } from './update/session.ts';
 import { desktopUpdates } from './updates.ts';
 import { type AppCsp, createPages } from './visual-page.ts';
 import { createFaberWindow } from './window.ts';
@@ -152,8 +153,7 @@ const updates = desktopUpdates({
   packaged: app.isPackaged,
   hidden: testmode.hidden,
   customData: !!process.env.FABER_DATA_DIR,
-  // In a session of its own: the screen's lets nothing but a drawn page reach the network (screen.ts).
-  fetch: (url, init) => session.fromPartition('faber-updates').fetch(url, init),
+  fetch: fetchUpdate,
   previews: () => settings.previews === true,
   engine: () => engine?.link ?? null,
   window: () => {
