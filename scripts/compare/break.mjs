@@ -1,11 +1,11 @@
 // Breaks conversations as a person and a PC would, with the whole engine (`src/host/main.ts`) and the fake CLIs: Faber killed at
 // every moment of an answer, a CLI that dies, hangs or speaks rubbish, a full disk, a queue cut by Stop. After each it opens the
-// folder again and asks the same of all: no message was given to an AI twice, none is lost without a word, no process is left,
-// and the Rust program still opens the folder and reads the same.
+// folder again and asks the same of all: no message was given to an AI twice, none is lost without a word and no process
+// is left.
 //
-//   node scripts/compare/break.mjs [--cases <texts, with semicolons>] [--workers 2] [--shard 1/4] [--no-rust] [--keep] [--report <file>]
+//   node scripts/compare/break.mjs [--cases <texts, with semicolons>] [--workers 2] [--shard 1/4] [--keep] [--report <file>]
 //
-// Needs the reference program (`FABER_REFERENCE`), or `--no-rust`. Exit 1 when something broke.
+// Exit 1 when something broke.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -30,11 +30,10 @@ const commandOf = (pid) => {
   return spawnSync(program, args, { encoding: 'utf8', windowsHide: true }).stdout ?? '';
 };
 
-const opts = { cases: '', workers: 2, rust: true, keep: false, report: '' };
+const opts = { cases: '', workers: 2, keep: false, report: '' };
 for (let i = 2; i < process.argv.length; i += 1) {
   const arg = process.argv[i];
-  if (arg === '--no-rust') opts.rust = false;
-  else if (arg === '--keep') opts.keep = true;
+  if (arg === '--keep') opts.keep = true;
   else if (['--cases', '--workers', '--shard', '--report'].includes(arg)) opts[arg.slice(2)] = process.argv[++i];
   else throw new Error(`unknown argument ${arg}`);
 }
@@ -175,30 +174,6 @@ class World {
     return views;
   }
 
-  /** The Rust program on a copy of the folder as it lies now: it opens every conversation and shows the same words. */
-  async rust(views, when) {
-    // What a rewind left half done is put right in the project's real folder: only one program may do that.
-    if (!opts.rust || (this.site && this.saved)) return;
-    const copy = Object.assign(Object.create(World.prototype), { folder: `${this.folder}-rust`, clis: [], broken: this.broken, pids: this.pids });
-    rmSync(copy.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    for (const dir of ['home', 'tmp', 'fake']) mkdirSync(path.join(copy.folder, dir), { recursive: true });
-    cpSync(this.saved ?? path.join(this.folder, 'data'), path.join(copy.folder, 'data'), { recursive: true });
-    // It names the disk's own number of the folder the chats work in, which a copy does not have.
-    rmSync(path.join(copy.folder, 'data/chat-workspace.json'), { force: true });
-    try {
-      await copy.start({ kind: 'rust' });
-      const theirs = await copy.shown();
-      const line = ({ id, title, messages, queued }) => JSON.stringify([id, title, messages.map((m) => [m.id, m.role, m.text, m.status, m.error]), (queued ?? []).map((q) => q.text)]);
-      const [a, b] = [views, theirs].map((all) => all.map(line).sort());
-      this.ok(JSON.stringify(a) === JSON.stringify(b), `${when}: Rust reads something else\n      ours   ${a.filter((one) => !b.includes(one)).join('\n             ').slice(0, 900)}\n      Rust's ${b.filter((one) => !a.includes(one)).join('\n             ').slice(0, 900)}`);
-      await copy.engine.stop();
-    } catch (error) {
-      this.broken.push(`${when}: Rust does not open it: ${error.message.slice(0, 400)}`);
-      copy.engine?.child.kill();
-    }
-    rmSync(copy.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  }
-
   /** The folder as an end by force left it, before anybody opens it again. */
   keep() {
     this.saved = `${this.folder}-cut`;
@@ -227,8 +202,6 @@ class World {
     this.step('started again');
     const views = await this.check(rules);
     this.step('checked');
-    await this.rust(views, 'right after the end by force');
-    this.step('Rust');
     this.saved = undefined;
     rmSync(`${this.folder}-cut`, { recursive: true, force: true });
     if (on) await this.goesOn(views[0]?.id);
@@ -255,7 +228,6 @@ class World {
     const views = await this.check(rules);
     await this.stop();
     await this.nobody('after closing');
-    await this.rust(views, 'after closing');
   }
 }
 

@@ -4,7 +4,7 @@
 //
 //   node scripts/shown-texts.mjs
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /** The keys of the English texts: each entry starts a line, indented by two spaces and quoted either way. */
@@ -52,13 +52,11 @@ export function unshown(english, code) {
 }
 
 const root = resolve(import.meta.dirname, '..');
-// The Rust folders count while they are in the repository.
-const FOLDERS = ['ui', 'src', 'engine/src', 'engine-core/src', 'engine-drivers/src', 'engine-projects/src', 'engine-store/src', 'src-tauri/src', 'host/src', 'channel/src', 'cli/src'];
+const FOLDERS = ['ui', 'src'];
 
 function sources() {
-  const files = FOLDERS.filter((folder) => existsSync(join(root, folder)))
-    .flatMap((folder) => readdirSync(join(root, folder), { recursive: true }).map((name) => join(root, folder, name)))
-    .filter((file) => /\.(tsx?|c?js|rs)$/.test(file) && !/[\\/]ui[\\/]locales[\\/]/.test(file));
+  const files = FOLDERS.flatMap((folder) => readdirSync(join(root, folder), { recursive: true }).map((name) => join(root, folder, name)))
+    .filter((file) => /\.(tsx?|c?js)$/.test(file) && !/[\\/]ui[\\/]locales[\\/]/.test(file));
   // The standalone demo stages its texts outside the app.
   return [...files, join(root, 'scripts', 'stageshow.mjs')].map((file) => readFileSync(file, 'utf8'));
 }

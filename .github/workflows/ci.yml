@@ -254,12 +254,10 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
-      # The last two proofs compare with the old Rust engine, an artifact of another run: they go when it expires.
-      actions: read
     steps:
       # A job's `env` cannot read `runner`: a step says it.
       - run: |
-          "FABER_PROOF_DIR=$env:RUNNER_TEMP\proof", "FABER_REFERENCE=$env:RUNNER_TEMP\reference\reference.exe", "TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "FABER_PROOF_DIR=$env:RUNNER_TEMP\proof", "TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -271,12 +269,6 @@ jobs:
       - run: node node_modules/electron/install.js
       # window.proof.mjs opens the built screen.
       - run: npm run build
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: reference
-          path: ${{ runner.temp }}/reference
-          run-id: 51727389144
-          github-token: ${{ github.token }}
       - run: node tests/node/desktop/crashes.proof.mjs
         if: ${{ !cancelled() }}
         timeout-minutes: 10
