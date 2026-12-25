@@ -1,12 +1,14 @@
 ; Each phase change is one rename. While saving, only old can have moved. While publishing,
 ; all the originals are safe in old, and an absent file in new has already gone out.
 Var Txn
+Var Slot
+Var NextTxn
 Var Lock
 Var Phase
 Var Action
 Var Manifest
 Var Base
-Var PreviousOnce
+Var RetryName
 Var Incomplete
 Var Legacy
 
@@ -28,23 +30,78 @@ Var Legacy
 
 !macro Transaction un
 Function ${un}LockFolder
-  ; CREATE_NEW and DELETE_ON_CLOSE give aliases and other Windows sessions the same lock, even after a crash.
-  System::Call 'kernel32::CreateFileW(w "$INSTDIR\.faber-install.lock", i 0x10000, i 0, p 0, i 1, i 0x04000000, p 0) p .r0'
-  ${If} $0 P= -1
+  ; OPEN_ALWAYS accepts a power-cut remnant. Mark for deletion only after ruling out a link.
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\.faber-install.lock", i 0x10080, i 0, p 0, i 4, i 0x00200000, p 0) p .r0'
+  ${If} $0 P<> -1
+    System::Alloc 52
+    Pop $1
+    System::Call 'kernel32::GetFileInformationByHandle(p r0, p r1) i .r2'
+    ${If} $2 <> 0
+      System::Call '*$1(i .r2)'
+      IntOp $2 $2 & 0x410
+      ${If} $2 = 0
+        System::Call 'kernel32::SetFileInformationByHandle(p r0, i 4, *i 1, i 1) i .r2'
+        ${If} $2 <> 0
+          StrCpy $Lock $0
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    System::Free $1
+    ${If} $Lock == ""
+      System::Call 'kernel32::CloseHandle(p r0)'
+    ${EndIf}
+  ${EndIf}
+  ${If} $Lock == ""
     MessageBox MB_ICONSTOP "$(alreadyInstalling)" /SD IDOK
     SetErrorLevel ${EXIT_BUSY}
     Abort
   ${EndIf}
-  StrCpy $Lock $0
-  StrCpy $Txn "$INSTDIR\.faber-transaction"
-  StrCpy $New "$Txn\new"
-  StrCpy $Old "$Txn\old"
   SetOutPath $TEMP
-  Call ${un}Recover
-  ${If} $Blocked = 1
-    SetErrorLevel ${EXIT_RUNNING}
-    Abort
-  ${EndIf}
+  !if "${un}" == ""
+    ; Windows can delete the value that launched us after we exit.
+    ReadRegStr $0 HKCU "${ONCEKEY}" "${ONCE}"
+    StrCpy $RetryName "${ONCE}"
+    ${If} $0 != ""
+      StrCpy $RetryName "${ONCE}-2"
+    ${EndIf}
+    ClearErrors
+  !endif
+  StrCpy $Slot 0
+  ${Do}
+    StrCpy $Txn "$INSTDIR\.faber-transaction"
+    ${If} $Slot > 0
+      StrCpy $Txn "$Txn-$Slot"
+    ${EndIf}
+    StrCpy $New "$Txn\new"
+    StrCpy $Old "$Txn\old"
+    ${IfNot} ${FileExists} "$Txn"
+      ${Break}
+    ${EndIf}
+    IntOp $0 $Slot + 1
+    StrCpy $NextTxn "$INSTDIR\.faber-transaction-$0"
+    Call ${un}Recover
+    ${If} $Blocked = 1
+      !if "${un}" == ""
+        ${If} $Incomplete = 1
+        ${AndIf} $Phase != ""
+        ${AndIf} ${FileExists} "$Txn\after.txt"
+          Call ScheduleRetry
+        ${EndIf}
+      !endif
+      SetErrorLevel ${EXIT_RUNNING}
+      Abort
+    ${EndIf}
+    ${If} ${FileExists} "$Txn\${PRODUCT}.preparing"
+      IntOp $Slot $Slot + 1
+    ${ElseIf} ${FileExists} "$Txn"
+      SetErrorLevel ${EXIT_RUNNING}
+      Abort
+    ${ElseIf} $Slot > 0
+      IntOp $Slot $Slot - 1
+    ${Else}
+      ${Break}
+    ${EndIf}
+  ${Loop}
 FunctionEnd
 
 Function ${un}Prepare
@@ -158,6 +215,10 @@ Function ${un}Move
     ${EndIf}
     Sleep 200
   ${Next}
+  Call ${un}FileHeld
+FunctionEnd
+
+Function ${un}FileHeld
   StrCpy $Held $R3
   Push $Held
   Call ${un}HolderOf
@@ -166,16 +227,19 @@ Function ${un}Move
 FunctionEnd
 
 Function ${un}Flush
-  System::Call 'kernel32::CreateFileW(w "$R3", i 0x40000000, i 7, p 0, i 3, i 0, p 0) p .r0'
-  ${If} $0 P= -1
-    StrCpy $Blocked 1
-    Return
-  ${EndIf}
-  System::Call 'kernel32::FlushFileBuffers(p r0) i .r1'
-  System::Call 'kernel32::CloseHandle(p r0)'
-  ${If} $1 = 0
-    StrCpy $Blocked 1
-  ${EndIf}
+  ${For} $1 1 10
+    System::Call 'kernel32::CreateFileW(w "$R3", i 0x40000000, i 7, p 0, i 3, i 0x00200000, p 0) p .r0'
+    ${If} $0 P<> -1
+      System::Call 'kernel32::FlushFileBuffers(p r0) i .r2'
+      System::Call 'kernel32::CloseHandle(p r0)'
+      ${If} $2 = 0
+        StrCpy $Blocked 1
+      ${EndIf}
+      Return
+    ${EndIf}
+    Sleep 100
+  ${Next}
+  Call ${un}FileHeld
 FunctionEnd
 
 Function ${un}OneFile
@@ -335,11 +399,10 @@ Function ${un}Walk
   FileClose $R0
 FunctionEnd
 
-Function ${un}Save
+Function ${un}FlushMetadata
   ${IfNot} ${FileExists} "$Txn\empty"
     StrCpy $R3 "$Txn\before.txt"
     Call ${un}Flush
-    !insertmacro Walk "${un}" inspect before "$INSTDIR"
     ${If} $Blocked = 1
       Return
     ${EndIf}
@@ -347,12 +410,27 @@ Function ${un}Save
   !if "${un}" == ""
     StrCpy $R3 "$Txn\after.txt"
     Call Flush
+    ${If} $Blocked = 1
+      Return
+    ${EndIf}
     StrCpy $R3 "$Txn\package.ini"
     Call Flush
+  !endif
+FunctionEnd
+
+Function ${un}Save
+  !if "${un}" == "un."
+    Call un.FlushMetadata
     ${If} $Blocked = 1
       Return
     ${EndIf}
   !endif
+  ${IfNot} ${FileExists} "$Txn\empty"
+    !insertmacro Walk "${un}" inspect before "$INSTDIR"
+    ${If} $Blocked = 1
+      Return
+    ${EndIf}
+  ${EndIf}
   !insertmacro PhaseChange preparing saving
   StrCpy $Incomplete 1
   ${IfNot} ${FileExists} "$Txn\empty"
@@ -379,8 +457,15 @@ Function ${un}Rollback
     ${EndIf}
     !insertmacro PhaseChange saving preparing
   ${EndIf}
-  StrCpy $Incomplete ""
+  Call ${un}ClearRetry
   Call ${un}Clean
+FunctionEnd
+
+Function ${un}ClearRetry
+  DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
+  DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}-2"
+  StrCpy $Incomplete ""
+  ClearErrors
 FunctionEnd
 
 Function ${un}Clean
@@ -400,8 +485,13 @@ Function ${un}Clean
     Delete "$Txn\after.txt"
     RMDir "$Txn\empty"
     Delete "$Txn\package.ini"
-    RMDir "$Txn\${PRODUCT}.preparing"
-    RMDir "$Txn"
+    ${IfNot} ${FileExists} "$Txn\before.txt"
+    ${AndIfNot} ${FileExists} "$Txn\after.txt"
+    ${AndIfNot} ${FileExists} "$Txn\empty"
+    ${AndIfNot} ${FileExists} "$Txn\package.ini"
+      RMDir "$Txn\${PRODUCT}.preparing"
+      RMDir "$Txn"
+    ${EndIf}
   ${EndIf}
   StrCpy $Phase ""
   StrCpy $Blocked ""
@@ -445,16 +535,12 @@ Function ${un}Finish
     DeleteRegKey HKCU "${UNINSTKEY}"
     !insertmacro PhaseChange removed preparing
   ${EndIf}
-  DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
-  StrCpy $Incomplete ""
+  Call ${un}ClearRetry
   Call ${un}Clean
 FunctionEnd
 
 Function ${un}Recover
   StrCpy $Blocked ""
-  ${IfNot} ${FileExists} "$Txn"
-    Return
-  ${EndIf}
   StrCpy $Incomplete 1
   System::Call 'kernel32::GetFileAttributesW(w "$Txn") i .r0'
   IntOp $0 $0 & 0x410
@@ -475,9 +561,20 @@ Function ${un}Recover
   ${ElseIf} ${FileExists} "$Txn\${PRODUCT}.saving"
     StrCpy $Phase "saving"
   ${ElseIf} ${FileExists} "$Txn\${PRODUCT}.preparing"
+    ; A held child can prevent even a directory rename. Keep slots contiguous until the last one is clean.
+    ${If} ${FileExists} "$NextTxn"
+      StrCpy $Incomplete ""
+      Return
+    ${EndIf}
     StrCpy $Phase "preparing"
   ${Else}
-    StrCpy $Blocked 1
+    ClearErrors
+    RMDir "$Txn"
+    ${If} ${Errors}
+      StrCpy $Blocked 1
+      Return
+    ${EndIf}
+    StrCpy $Incomplete ""
     Return
   ${EndIf}
   Call ${un}Rollback

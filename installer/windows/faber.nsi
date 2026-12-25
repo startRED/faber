@@ -339,16 +339,6 @@ Function PreviousFiles
       Abort
     ${EndIf}
     StrCpy $2 1
-    ${If} ${FileExists} "$INSTDIR\resources\faber-sidecar.exe"
-      ; A mapped executable refuses write access even when it can be renamed.
-      System::Call 'kernel32::CreateFileW(w "$INSTDIR\resources\faber-sidecar.exe", i 0x40000000, i 7, p 0, i 3, i 0x00200000, p 0) p .r0'
-      ${If} $0 P= -1
-        StrCpy $Held "$INSTDIR\resources\faber-sidecar.exe"
-        SetErrorLevel ${EXIT_FOLDER}
-        Abort
-      ${EndIf}
-      System::Call 'kernel32::CloseHandle(p r0)'
-    ${EndIf}
     File "/oname=$Txn\before.txt" "${APPDIR}\..\one.txt"
   ${Else}
     ReadRegStr $0 HKCU "${PLACEKEY}" ""
@@ -377,13 +367,22 @@ Function PreviousFiles
   ${EndIf}
 FunctionEnd
 
-Function SwapIn
-  ReadRegStr $PreviousOnce HKCU "${ONCEKEY}" "${ONCE}"
+Function ScheduleRetry
   ClearErrors
-  WriteRegStr HKCU "${ONCEKEY}" "${ONCE}" '"$EXEPATH" /S /UPDATE /D=$INSTDIR'
+  WriteRegStr HKCU "${ONCEKEY}" "$RetryName" '"$EXEPATH" /S /UPDATE /D=$INSTDIR'
   ${If} ${Errors}
     Abort
   ${EndIf}
+  ${If} $RetryName == "${ONCE}"
+    DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}-2"
+  ${Else}
+    DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+Function SwapIn
+  Call ScheduleRetry
   StrCpy $Swapping 1
   Call Save
   ${If} $Blocked = 1
@@ -474,6 +473,13 @@ Section Install
   Call Prepare
   Call PreviousFiles
   File "/oname=$Txn\after.txt" "${APPDIR}\${LIST}"
+  ${If} ${Errors}
+    Abort
+  ${EndIf}
+  Call FlushMetadata
+  ${If} $Blocked = 1
+    Abort
+  ${EndIf}
   SetOutPath $New
   File /r "${APPDIR}\*.*"
   WriteUninstaller "$New\uninstall.exe"
@@ -481,10 +487,23 @@ Section Install
   ${If} ${Errors}
     Abort
   ${EndIf}
+  !if "${PRODUCT}" == "FaberProbe"
+    ${For} $0 1 200
+      ${IfNot} ${FileExists} "$INSTDIR\wait-for-holder"
+        ${Break}
+      ${EndIf}
+      Sleep 100
+    ${Next}
+  !endif
   !insertmacro Walk "" check after "$New"
   ${If} $Blocked = 1
     StrCpy $Reason "blocked"
-    MessageBox MB_ICONSTOP "$(otherFolder)" /SD IDOK
+    ${If} $Held == ""
+      MessageBox MB_ICONSTOP "$(otherFolder)" /SD IDOK
+    ${Else}
+      Push "install-failed a staged file could not be opened: $Held; open in: $Holder"
+      Call Note
+    ${EndIf}
     Abort
   ${EndIf}
 
@@ -496,6 +515,17 @@ Section Install
       SetErrorLevel ${EXIT_RUNNING}
       Abort
     ${EndIf}
+  ${EndIf}
+  ${If} $Legacy != ""
+  ${AndIf} ${FileExists} "$INSTDIR\resources\faber-sidecar.exe"
+    ; A mapped executable refuses write access even when it can be renamed.
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\resources\faber-sidecar.exe", i 0x40000000, i 7, p 0, i 3, i 0x00200000, p 0) p .r0'
+    ${If} $0 P= -1
+      StrCpy $Held "$INSTDIR\resources\faber-sidecar.exe"
+      SetErrorLevel ${EXIT_FOLDER}
+      Abort
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r0)'
   ${EndIf}
   Call SwapIn
   ${If} $Blocked = 1
@@ -540,11 +570,6 @@ Function .onInstFailed
       Push "install-undone not every file came back: $Held; open in: $Holder; the install goes on at the next sign-in"
       StrCpy $Held ""
     ${Else}
-      ${If} $PreviousOnce != ""
-        WriteRegStr HKCU "${ONCEKEY}" "${ONCE}" "$PreviousOnce"
-      ${Else}
-        DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
-      ${EndIf}
       Push "install-undone the failed install was undone; the same version opens"
     ${EndIf}
     Call Note

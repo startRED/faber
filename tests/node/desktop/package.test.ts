@@ -54,7 +54,8 @@ test('a blocked rollback leaves the journal, both trees and the next sign-in int
   assert.match(rollback, /withdraw after[\s\S]*?\$Blocked = 1\s+Return[\s\S]*?publishing saving[\s\S]*?restore before[\s\S]*?\$Blocked = 1\s+Return[\s\S]*?saving preparing[\s\S]*?Clean/);
   assert.doesNotMatch(rollback, /Delete|RMDir/);
   assert.match(installer, /Function OpenAgain\s+\$\{If\} \$Incomplete = 1[\s\S]*?Return[\s\S]*?Exec /);
-  assert.match(installer, /Call Rollback\s+\$\{If\} \$Incomplete = 1[\s\S]*?\$\{Else\}[\s\S]*?DeleteRegValue/);
+  assert.match(installer, /Call Rollback\s+\$\{If\} \$Incomplete = 1[\s\S]*?\$\{Else\}[\s\S]*?install-undone the failed install was undone/);
+  assert.match(rollback, /saving preparing\s+\$\{EndIf\}\s+Call \$\{un\}ClearRetry\s+Call \$\{un\}Clean/);
 });
 
 test('the old transaction is recovered before the disk check or any new staging', () => {
@@ -90,14 +91,57 @@ test('uninstall stages the whole list before committing removal, including the e
 test('both operations hold one exclusive, delete-on-close file in the destination', () => {
   assert.match(installer, /Section Install[\s\S]*?Call LockFolder/);
   assert.match(uninstall, /Section Uninstall\s+Call un\.LockFolder/);
-  assert.match(body('LockFolder'), /CreateFileW\(w "\$INSTDIR\\\.faber-install\.lock", i 0x10000, i 0, p 0, i 1, i 0x04000000[\s\S]*?EXIT_BUSY/);
+  assert.match(body('LockFolder'), /CreateFileW\(w "\$INSTDIR\\\.faber-install\.lock", i 0x10080, i 0, p 0, i 4, i 0x00200000[\s\S]*?SetFileInformationByHandle\(p r0, i 4, \*i 1, i 1\)[\s\S]*?EXIT_BUSY/);
 });
 
-test('the proof waits for reader exits and runs the command still registered after failure', () => {
+test('a stale lock is reopened without following or deleting a link', () => {
+  assert.match(body('LockFolder'), /P<> -1[\s\S]*?GetFileInformationByHandle[\s\S]*?\$2 <> 0[\s\S]*?& 0x410\s+\$\{If\} \$2 = 0\s+System::Call 'kernel32::SetFileInformationByHandle[\s\S]*?\$2 <> 0\s+StrCpy \$Lock \$0/);
+});
+
+test('only completed cleanup can yield its folder to another transaction', () => {
+  assert.match(body('LockFolder'), /Call \$\{un\}Recover\s+\$\{If\} \$Blocked = 1[\s\S]*?EXIT_RUNNING\}\s+Abort[\s\S]*?\.preparing"\s+IntOp \$Slot \$Slot \+ 1[\s\S]*?IntOp \$Slot \$Slot - 1/);
+  assert.match(body('Recover'), /\.preparing"[\s\S]*?FileExists\} "\$NextTxn"[\s\S]*?Return[\s\S]*?Call \$\{un\}Rollback/);
+  assert.match(body('Clean'), /FileExists\} "\$Txn\\before\.txt"\s+\$\{AndIfNot\} \$\{FileExists\} "\$Txn\\after\.txt"[\s\S]*?RMDir .*\.preparing"/);
+});
+
+test('extraction waits for both lists and registration to reach disk', () => {
+  assert.match(installer, /File "\/oname=\$Txn\\after\.txt".*\s+\$\{If\} \$\{Errors\}\s+Abort\s+\$\{EndIf\}\s+Call FlushMetadata\s+\$\{If\} \$Blocked = 1\s+Abort\s+\$\{EndIf\}\s+SetOutPath \$New\s+File \/r/);
+  assert.match(body('FlushMetadata'), /before\.txt"\s+Call \$\{un\}Flush[\s\S]*?after\.txt"\s+Call Flush[\s\S]*?package\.ini"\s+Call Flush/);
+  assert.match(body('Save'), /Call un\.FlushMetadata[\s\S]*?Return[\s\S]*?PhaseChange preparing saving/);
+});
+
+test('recovery accepts only an empty unmarked journal after checking its attributes', () => {
+  assert.match(body('Recover'), /0x410[\s\S]*?\.preparing"[\s\S]*?\$\{Else\}\s+ClearErrors\s+RMDir "\$Txn"\s+\$\{If\} \$\{Errors\}\s+StrCpy \$Blocked 1\s+Return/);
+});
+
+test('a blocked sign-in retries under the other name with the current installer', () => {
+  assert.match(body('LockFolder'), /ReadRegStr .*"\$\{ONCE\}"\s+StrCpy \$RetryName "\$\{ONCE\}"\s+\$\{If\} \$0 != ""\s+StrCpy \$RetryName "\$\{ONCE\}-2"/);
+  assert.match(body('LockFolder'), /Recover\s+\$\{If\} \$Blocked = 1[\s\S]*?\$Incomplete = 1[\s\S]*?after\.txt"\s+Call ScheduleRetry/);
+  assert.match(installer, /Function ScheduleRetry[\s\S]*?WriteRegStr HKCU "\$\{ONCEKEY\}" "\$RetryName" '"\$EXEPATH" \/S \/UPDATE \/D=\$INSTDIR'[\s\S]*?DeleteRegValue .*"\$\{ONCE\}-2"[\s\S]*?DeleteRegValue .*"\$\{ONCE\}"/);
+});
+
+test('completed rollback and registration retire both retries without restoring a previous installer', () => {
+  assert.doesNotMatch(installer + transaction, /PreviousOnce/);
+  assert.match(body('ClearRetry'), /DeleteRegValue HKCU "\$\{ONCEKEY\}" "\$\{ONCE\}"\s+DeleteRegValue HKCU "\$\{ONCEKEY\}" "\$\{ONCE\}-2"\s+StrCpy \$Incomplete ""/);
+  for (const name of ['Rollback', 'Finish']) assert.match(body(name), /Call \$\{un\}ClearRetry\s+Call \$\{un\}Clean/);
+});
+
+test('the 1.0 sidecar is checked only after the desktop has had a chance to close', () => {
+  assert.doesNotMatch(installer.slice(0, installer.indexOf('Section Install')), /faber-sidecar\.exe/);
+  assert.match(installer, /Section Install[\s\S]*?CloseProgram "" "\$INSTDIR\\faber\.exe" 1[\s\S]*?\$Legacy != ""[\s\S]*?faber-sidecar\.exe[\s\S]*?Call SwapIn/);
+});
+
+test('a staged write lock gets a bounded retry and the existing held-file message', () => {
+  assert.match(body('Flush'), /\$\{For\} \$1 1 10\s+.*CreateFileW[\s\S]*?FlushFileBuffers[\s\S]*?Return[\s\S]*?Sleep 100\s+\$\{Next\}\s+Call \$\{un\}FileHeld/);
+  assert.match(body('FileHeld'), /StrCpy \$Held \$R3[\s\S]*?HolderOf\s+Pop \$Holder\s+StrCpy \$Blocked 1/);
+  assert.match(installer, /check after "\$New"[\s\S]*?\$Held == ""\s+MessageBox .*\$\(otherFolder\)[\s\S]*?Function \.onInstFailed[\s\S]*?!insertmacro TellHeld/);
+});
+
+test('the proof waits for reader exits and runs only a newly pending recovery after rollback', () => {
   const proof = readFileSync(path.resolve(import.meta.dirname, '../../../scripts/prove-install.mjs'), 'utf8');
   assert.match(proof, /await pause\(500\);\s+assert\.ok\(lives\(reader\)/);
   assert.match(proof, /reader\.send\('read'[\s\S]*?assert\.ok\(sizeRead > 0/);
-  assert.match(proof, /asset\(BAD\)[\s\S]*?const retry = reg\(ONCE, '!Faber-install'\)[\s\S]*?retry\.slice/);
+  assert.match(proof, /asset\(BAD\)[\s\S]*?reg\(ONCE, '!Faber-install'\), undefined[\s\S]*?reg\(ONCE, '!Faber-install-2'\), undefined[\s\S]*?die-once[\s\S]*?const retry = reg\(ONCE, '!Faber-install'\)[\s\S]*?retry\.slice/);
 });
 
 test('only Faber can inherit 1.0, in place and after the sidecar is closed', () => {

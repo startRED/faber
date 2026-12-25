@@ -26,10 +26,12 @@ The new files are written beside the old ones and renamed into place. `bin\faber
 last, right after `faber.exe`: the command line starts the `faber.exe` above it, and a new one beside the 2.0 program opened 2.0
 as an app in the middle of its own update. A call made during those seconds finds no command line. A failure puts every old file
 back before Faber opens. An install and an uninstall take the same exclusive file lock in the destination, across
-Windows sessions. Both first recover any journal in `.faber-transaction`, before checking free space or staging files.
+Windows sessions. A leftover lock file can be reopened. Both operations recover the journal before checking free space or
+staging files. If only cleanup remains and a file is still held or a list is incomplete, the next transaction uses a numbered
+sibling of `.faber-transaction`. Cleanup retries in reverse order and never guesses which unlisted files to delete.
 The previous manifest names every file to set aside, the new manifest every file to publish. A missing old file needs
 no backup. An existing file outside the previous manifest stops the install. For 2.0 the list is the three programs
-above. For 1.0 the installer checks the old registration, requires that folder and refuses a running sidecar.
+above. For 1.0 the installer checks the old registration, requires that folder and checks the sidecar after closing the app.
 
 A rename records each phase. During saving, recovery puts back only files moved to `old`. During publication it first
 moves the published files back to `new`. A lock that prevents rollback leaves both lists, both trees and the retry
@@ -55,7 +57,9 @@ when another install runs.
 `app.asar` because Electron holds the archive open, and a tool server left open would then stop every update.
 
 An installer that is ended half way, by a power cut or an antivirus, would leave files of two versions. While it swaps them it
-names itself in the user's `RunOnce` key, so Windows runs it again at the next sign-in.
+names itself in the user's `RunOnce` key, so Windows runs it again at the next sign-in. If recovery stays blocked,
+the latest installer switches to the other value name because Windows can remove the first after it exits.
+Completed rollback and registration clear both names.
 
 ## The window's profile
 

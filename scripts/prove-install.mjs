@@ -312,14 +312,20 @@ async function prove() {
       }
       assert.equal(install(setup, `/S /UPDATE /D=${other}`).code, 81);
       assert.ok(!existsSync(other));
+      const legacyApp = path.join(standard, 'faber.exe');
+      copyFileSync(process.execPath, legacyApp);
+      const desktop = spawn(legacyApp, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
       const host = spawn(sidecar, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
       try {
+        await eventually('1.0 did not start', () => processesOf(legacyApp).some((item) => item.pid === desktop.pid));
         await eventually('sidecar did not start', () => processesOf(sidecar).some((item) => item.pid === host.pid));
         assert.equal(install(setup, `/S /UPDATE /D=${standard}`).code, 81);
+        assert.ok(!processesOf(legacyApp).some((item) => item.pid === desktop.pid), '1.0 was closed before checking its sidecar');
         assert.ok(processesOf(sidecar).some((item) => item.pid === host.pid));
         assert.equal(readFileSync(uninstaller, 'utf8'), '1.0');
         assert.equal(reg(old, 'InstallLocation'), standard);
       } finally {
+        desktop.kill();
         host.kill();
         await eventually('sidecar did not close', () => host.exitCode !== null || host.signalCode !== null);
       }
@@ -911,14 +917,20 @@ async function prove() {
     assert.ok(!existsSync(commandLine), 'half way there is no command line');
     const command = reg(ONCE, '!Faber-install');
     assert.equal(command, `"${path.join(made, asset(NEXT))}" /S /UPDATE /D=${place}`);
+    assert.equal(reg(ONCE, '!Faber-install-2'), undefined);
     assert.notEqual(install(path.join(made, asset(BAD)), `/S /UPDATE /D=${place}`).code, 0);
     assert.equal(digest(commandLine), commandWas, 'the command line is back after the undo');
     assert.deepEqual(walk(place).map((name) => [name, digest(path.join(place, name))]), beforeCut);
     registered(GOOD, place);
+    assert.equal(reg(ONCE, '!Faber-install'), undefined, 'a complete rollback retired the interrupted installer');
+    assert.equal(reg(ONCE, '!Faber-install-2'), undefined);
+    writeFileSync(path.join(place, 'die-once'), '');
+    assert.equal(install(path.join(made, asset(NEXT)), `/S /UPDATE /D=${place}`).code, 9);
     const retry = reg(ONCE, '!Faber-install');
-    assert.equal(retry, command, 'the failed installer preserved the pending recovery');
+    assert.equal(retry, command, 'a new interruption registered its own recovery');
     assert.equal(install(path.join(made, asset(NEXT)), retry.slice(retry.indexOf('/S'))).code, 0);
     assert.equal(reg(ONCE, '!Faber-install'), undefined);
+    assert.equal(reg(ONCE, '!Faber-install-2'), undefined);
     assert.ok(!readdirSync(place).some((name) => name.startsWith('.faber-')));
     registered(NEXT, place);
     open(['--autostart']);
