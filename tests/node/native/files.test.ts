@@ -418,6 +418,31 @@ test('a tree goes whole, a link given as the tree goes alone, and inexact paths 
   assert.deepEqual(readdirSync(outside), ['kept']);
 });
 
+test('removeTreeNow does its work on a thread in background mode, before it returns', { skip: !windows }, async (t) => {
+  const outer = folder(t);
+  const trees = ['whole', 'kept'].map((name) => path.join(outer, name));
+  for (const tree of trees) {
+    mkdirSync(path.join(tree, 'a', 'b'), { recursive: true });
+    writeFileSync(path.join(tree, 'a', 'b', 'file'), 'x');
+  }
+  const worker = new Worker(`
+    const { parentPort, workerData: [whole, kept] } = require('node:worker_threads');
+    const { existsSync, readdirSync } = require('node:fs');
+    import(${JSON.stringify(new URL('../../../src/native/index.ts', import.meta.url).href)}).then((native) => {
+      const normal = native.threadPriority();
+      native.backgroundThread();
+      const background = native.threadPriority();
+      native.removeTreeNow(whole);
+      native.removeTreeNow(kept, { keepRoot: true });
+      let code;
+      try { native.removeTreeNow(whole); } catch (error) { code = error.code; }
+      parentPort.postMessage({ lower: background < normal, same: native.threadPriority() === background, whole: existsSync(whole), kept: readdirSync(kept), code });
+    });`, { eval: true, workerData: trees });
+  atEnd(t, async () => { await worker.terminate(); });
+  const said = await new Promise((resolve, reject) => { worker.once('message', resolve).once('error', reject); });
+  assert.deepEqual(said, { lower: true, same: true, whole: false, kept: [], code: 'NotFound' });
+});
+
 test('a locked file is held by one at a time, until it is closed or its process ends', async (t) => {
   const file = path.join(folder(t), 'start.lock');
   writeFileSync(file, 'kept');
