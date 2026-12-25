@@ -55,7 +55,8 @@ const NARROWS: Readonly<Record<string, Change>> = {
 const KEEPS: Readonly<Record<string, Change>> = {
   'nothing changed': { make: () => {} },
   'a looser level': { before: (w) => settings(w, { permissions: 'ask' }), make: (w, id) => w.d.call('set_access', { id, level: 'dontAsk' } as never) },
-  'more of the web': { before: (w) => settings(w, { webSearch: 'off' }), make: (w) => picks(w, { webSearch: 'live' }) },
+  'a looser level, where their hooks always run': { before: (w) => settings(w, { permissions: 'ask', userHooks: true }), make: (w, id) => w.d.call('set_access', { id, level: 'dontAsk' } as never) },
+  'more of the web': { before: (w) => ((w.settings.now = { web: 'off' }), settings(w, { webSearch: 'off' })), make: (w) => picks(w, { webSearch: 'live' }) },
   'how it writes': { make: (w) => picks(w, { showAssumptions: true }) },
   'another tool server is off': { make: (w, id) => (given(w, id, 'files'), takenBack(w).serverGone('mail'), takenBack(w).serverGone('files', 'other')) },
   'fewer paths nobody may touch': { before: (w) => void (w.settings.now = { protected: ['F:/one', 'F:/two'] }), make: (w) => forbids(w, async () => ['F:/one']) },
