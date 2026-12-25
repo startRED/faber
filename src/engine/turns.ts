@@ -336,13 +336,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // A model on this PC fills the memory by itself, and would wait for what only it can free.
     if (pick.vendor !== 'local' && !turn.admitted && unattended(now, reply)) return waitForRoom(turn, work);
     const { area } = now;
+    // The message is kept and may run: the screen is answered now, as a copy of a big project or a look through its files takes
+    // seconds. Nothing was waited for since this turn took the conversation, so it is this message that is answered for.
+    if (!now.temporary) accepted.get(conversation)?.();
     // Its own copy of the project is made before anything runs or is looked at there.
     if (area === 'project') await s.copies.ready(conversation, reply);
     // The last turn's temporary files go before this one makes its own.
     if (cleaning) await cleaning;
     s.conversations.edit(conversation, 'turns', (c) => delete c.projectStartPending);
-    // The message is kept and may run: the screen is answered now, as looking through a big project's files takes seconds.
-    if (!now.temporary) accepted.get(conversation)?.();
     // The files as they are before the turn writes: the person counts on taking the changes back.
     await s.changes.capture(refOf(turn));
     if (!stands(turn)) return;
