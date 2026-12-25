@@ -13,7 +13,7 @@ import { isDir } from '../store/permissions/disk.ts';
 import { WINDOWS, join } from '../store/permissions/path.ts';
 import { NONE, given, type CopyNeeds } from './copies/needs.ts';
 import { storageOf } from './copies/storage.ts';
-import { type CopyState, sweepAll } from './copies/sweep.ts';
+import { type CopyState, sealingIn, sweepAll } from './copies/sweep.ts';
 
 /** A CLI just closed may hold its files for a moment, so a removal is tried again a few times. */
 const TRIES = 10;
@@ -71,7 +71,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     const data = storage.of(id, copy);
     if (data === null || !storage.available(data) || s.git.missing()) return;
     const attempt = (left: number): void => {
-      remove(s.git, data, id, copy).catch((e: unknown) => {
+      remove(s.git, data, id, copy, () => sealingIn(s, copy.path)).catch((e: unknown) => {
         if (left > 1) s.clock.after(TRY_AFTER, () => attempt(left - 1));
         else s.log(`a conversation's copy stays (${e instanceof Fail ? e.key : 'error.copy.failed'})`);
       });
@@ -148,7 +148,10 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
 
   /** What deleting the conversation would lose for good, as the refusal the screen asks the person about. */
   const whyKept = async (id: string, { copy, busy }: CopyState): Promise<Fail | null> => {
-    const git = s.git.missing() ? null : s.git;
+    // On a drive that is away, a folder nobody can look at is not an empty one.
+    const root = storage.of(id, copy);
+    const there = root !== null && storage.available(root) && (isDir(copy.path) || sameFolder(copy.path, join(home(root), id)));
+    const git = s.git.missing() || !there ? null : s.git;
     const lost = git && (await unsaved(git, copy));
     const only = !lost || hasAny(lost);
     // Which look kept the copy: the person only sees "Delete it all?".

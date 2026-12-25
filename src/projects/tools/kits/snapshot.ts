@@ -9,8 +9,8 @@ import { encode } from '../../../shared/codec/json.ts';
 import { kitSnapshotState } from '../../../shared/codec/projects.ts';
 import type { PluginDefinition, ToolItem } from '../../../shared/projects.ts';
 import { byCodePoint } from '../../../lib/text.ts';
-import { plain, plainFile, plainFolder } from '../../tool_inventory.ts';
-import { copyChecked, folderDigest, holdsExactly, inUse, keep, MARKER, plainWay, type Room, smallFile, sweepCopies, temporaryCopy } from './files.ts';
+import { plainFile, plainFolder } from '../../tool_inventory.ts';
+import { copyChecked, folderDigest, holdsExactly, inUse, keep, MARKER, markFree, plainWay, type Room, smallFile, sweepCopies, temporaryCopy } from './files.ts';
 import { type AgentPart, hasNativeParts, isComputer, launchName, ownerOf, type ToolStore } from './store.ts';
 
 const SNAPSHOT_LIMIT = 256 * 1024 * 1024;
@@ -200,8 +200,7 @@ export async function sweep(store: ToolStore, wanted: Wanted | undefined): Promi
     const root = join(parent, name);
     if (!UUID.test(name) || inUse(root) || !(await plainFolder(root))) continue;
     if (state !== undefined && (await smallFile(join(root, STATE)))?.toString('utf8') === state) continue;
-    // A mark that is not a file was planted: such a folder is left for the person.
-    const mark = await plain(join(root, MARKER));
-    if (mark?.isFile() || (await lstat(join(root, MARKER)).then(() => false, missing))) await rm(root, { recursive: true, force: true }).catch(() => {});
+    // Its mark is locked while a session of another Faber reads it.
+    if (await markFree(join(root, MARKER))) await rm(root, { recursive: true, force: true }).catch(() => {});
   }
 }

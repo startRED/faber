@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import path from 'node:path';
 import { Engine, ROOT, environment } from '../../../scripts/compare/engine.mjs';
 import { commits } from '../../../src/engine/commits.ts';
-import { copies } from '../../../src/engine/copies.ts';
+import { copiesWith } from '../../../src/engine/copies.ts';
 import { gitService } from '../../../src/host/git.ts';
 import { draftInput, pending, recoverySnapshot, save } from '../../../src/projects/changes.ts';
 import { cleanup, make, merged, remove, setAside, unsaved } from '../../../src/projects/project/copy.ts';
@@ -95,7 +95,7 @@ const placed = (real, value) => {
 const here = (w) => {
   const s = world(w.data, serviceIn(w.real));
   for (const project of JSON.parse(readFileSync(path.join(w.data, 'projects.json'), 'utf8'))) s.projects.set(project.id, project);
-  const built = copies(s.services);
+  const built = copiesWith(() => ({}))(s.services);
   const { handlers } = commits(s.services);
   const load = (id) => s.records.get(id) ?? s.records.set(id, JSON.parse(readFileSync(path.join(w.data, 'conversations', `${id}.json`), 'utf8'))).get(id);
   return {

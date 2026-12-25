@@ -15,7 +15,7 @@ export const excludedPart = (part: string, allowClaude: boolean): boolean => {
 };
 
 const NOTES = ['decisions', 'decisions-old', 'taste', 'plans', 'recipes', 'learning', 'memory', 'rules', 'lessons', 'tasks', 'notes'];
-const kindOf = (part: string): string => part.replace(/(?:\.md)+$/, '');
+const kindOf = (part: string): string => part.replace(/(?<!\.md)(?:\.md)+$/, '');
 
 /** Whose note a path of the project is; undefined for any other file. */
 export const source = (path: string): MemoryFile['source'] | undefined => {

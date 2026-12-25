@@ -3917,6 +3917,7 @@ export const es: Messages = {
   'error.storage.moveSpace': "Se acabó el espacio en el disco de la carpeta elegida. Las demás herramientas se quedaron donde estaban.",
   'error.storage.moveTarget': "No se hizo el traslado: la carpeta elegida cambió o ya no se puede usar.",
   'error.storage.moveInterrupted': "El último traslado se interrumpió. Las herramientas que no terminó volvieron a donde estaban.",
+  'error.storage.moveUnrecovered': "Faber no pudo terminar de deshacer un traslado interrumpido. No se borró nada; las herramientas que había apartado siguen en la carpeta storage-move y lo intentará de nuevo en el próximo inicio.",
   'error.storage.moveNothing': "No quedan herramientas por mover.",
   'error.storage.move': "Faber no pudo ver qué herramientas se pueden mover.",
   'error.storage.moveRemove': "Faber no pudo quitar todas las copias antiguas. Inténtalo de nuevo.",

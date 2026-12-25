@@ -2,6 +2,7 @@
 // `store/install` writes what it finds; a tool's archive is refused whole for one bad entry.
 import { type FileHandle, open } from 'node:fs/promises';
 import { Readable } from 'node:stream';
+import { setImmediate as breathe } from 'node:timers/promises';
 import { crc32, createInflateRaw } from 'node:zlib';
 
 export interface ZipEntry {
@@ -31,6 +32,8 @@ const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
 /** The list of files of the largest archive a tool may be is far below this. */
 const LIST_LIMIT = 64 * 1024 * 1024;
+/** A repository's archive lists all its files, whatever part of it a tool is. */
+const ENTRIES = 200_000;
 const damaged = (why: string): Error => new Error(`Not a ZIP archive: ${why}`);
 /** The letters past ASCII of a name that does not say it is UTF-8. */
 const CP437 = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0';
@@ -68,9 +71,17 @@ async function listOf(file: FileHandle): Promise<{ list: Buffer; count: number }
   return { list: await bytesAt(file, at, length), count };
 }
 
-function entriesOf(list: Buffer, count: number): Placed[] {
+/** The engine answers others after so much of the list. */
+const STEP = { entries: 500, bytes: 256 * 1024 };
+async function entriesOf(list: Buffer, count: number): Promise<Placed[]> {
+  if (count > ENTRIES) throw damaged('it holds too many files');
   const entries: Placed[] = [];
+  let paused = 0;
   for (let at = 0; entries.length < count; ) {
+    if (entries.length % STEP.entries === STEP.entries - 1 || at - paused > STEP.bytes) {
+      paused = at;
+      await breathe();
+    }
     if (at + 46 > list.length || list.readUInt32LE(at) !== CENTRAL) throw damaged('its list of files is not one');
     const [names, extras, comment] = [list.readUInt16LE(at + 28), list.readUInt16LE(at + 30), list.readUInt16LE(at + 32)];
     const next = at + 46 + names + extras + comment;
@@ -141,7 +152,7 @@ export async function openZip(path: string): Promise<Zip> {
   const file = await open(path, 'r');
   try {
     const { list, count } = await listOf(file);
-    const entries = entriesOf(list, count);
+    const entries = await entriesOf(list, count);
     return { entries, pieces: (entry) => piecesOf(file, entry as Placed), close: () => file.close() };
   } catch (e) {
     await file.close();

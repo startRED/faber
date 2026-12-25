@@ -12,7 +12,7 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rm, stat } from 'node:
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { replaceForeign } from '../lib/files.ts';
 import { revision } from '../lib/ids.ts';
-import { byteLength, lines, trim, words } from '../lib/text.ts';
+import { byteLength, lines, trim, withoutLast, words } from '../lib/text.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
 
 /** Together, what a session gets; about 16,000 tokens. The rest is named, for the AI to read when it needs it. */
@@ -56,7 +56,7 @@ function scoped(text: string): boolean {
 function imported(word: string): string | undefined {
   const mark = word.replace(/^[(*_"]+/, '');
   if (!mark.startsWith('@')) return undefined;
-  const path = mark.slice(1).replace(/[.,;:)*_"!?]+$/, '');
+  const path = withoutLast(mark.slice(1), '.,;:)*_"!?');
   return /\.(?:md|mdx|txt)$/i.test(path) && !/^[~/\\]/.test(path) && !path.includes(':') ? path : undefined;
 }
 
