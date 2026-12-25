@@ -36,15 +36,15 @@ const kindOf = async (folder: string): Promise<ProtectedRoot> => {
 const kind = await kindOf(newFolder('kind'));
 /** A record of the history without the wait until the disk has it, which only a power cut could tell from the real one. */
 const quickly = async (root: ProtectedRoot, ...[name, , { bytes }]: Parameters<ProtectedRoot['replaceOwned']>): Promise<void> => writeFileSync(join(root.path, name), bytes);
-/** The process ends once this step of the first swap has its word in the journal. Answers what starts the next one. */
-const endsAt = (t: TestContext, at: SwapStage): (() => void) => {
+/** The process ends once this step of the first swap, or of the file's, has its word in the journal. Answers what starts the next one. */
+const endsAt = (t: TestContext, at: SwapStage, of?: string): (() => void) => {
   let ended = false;
   const { mutate } = kind;
   const mocks = [
     t.mock.method(kind, 'mutate', function (this: ProtectedRoot, ...[path, expected, desired, name, said]: Parameters<ProtectedRoot['mutate']>) {
       return ended ? Promise.reject(new Error('the process ended')) : mutate.call(this, path, expected, desired, name, async (stage: SwapStage, file: HeldFile) => {
         await said(stage, file);
-        if (stage !== at) return;
+        if (stage !== at || (of !== undefined && of !== path)) return;
         ended = true;
         throw new Error('the process ended');
       });
@@ -511,4 +511,113 @@ test('a cut redo that is finished whole says nothing of a file that the restore 
   assert.equal(s.history.recoveryFor(CONVERSATION), true);
   assert.equal(await s.recover(), false);
   assert.deepEqual([s.read('mine'), s.read('file')], ['of the person', 'after']);
+});
+
+test('a file that was back and then saved over, or held, before the restore ends stays offered to be undone', async (t) => {
+  for (const how of ['saved', 'held', 'saved after a cut', 'made anew after a cut'] as const) {
+    const s = await Desk.start();
+    for (const name of ['a', 'b']) s.write(name, 'before');
+    s.git.names = ['a', 'b'];
+    await s.capture('m1', 1);
+    for (const name of ['a', 'b']) s.write(name, 'after');
+    await s.seal(2);
+    const theirs = 'of the person';
+    let id: string;
+    if (how === 'saved' || how === 'held') {
+      const { mutate, openFile } = kind;
+      let held = false;
+      const mocks = [
+        t.mock.method(kind, 'mutate', async function (this: ProtectedRoot, ...asked: Parameters<ProtectedRoot['mutate']>) {
+          await mutate.apply(this, asked);
+          if (asked[0] !== 'b') return;
+          if (how === 'saved') s.write('a', theirs);
+          else held = true;
+        }),
+        t.mock.method(kind, 'openFile', function (this: ProtectedRoot, path: string) {
+          return held && path === 'a' ? Promise.reject(Object.assign(new Error('held by another program'), { code: 'WouldBlock' })) : openFile.call(this, path);
+        }),
+      ];
+      const result = await s.restore('m1', 'both', 3);
+      for (const mock of mocks) mock.mock.restore();
+      assert.deepEqual([result.restored, result.partial, result.recovery], [['a', 'b'], how === 'held', false]);
+      ({ id } = result);
+    } else {
+      const undo = endsAt(t, how === 'saved after a cut' ? 'prepared' : 'beforeInstall', how === 'saved after a cut' ? 'b' : 'a');
+      await s.restore('m1', 'both', 3).catch(() => {});
+      undo();
+      s.write('a', theirs);
+      await s.reopen(4);
+      assert.equal(await s.recover(), true);
+      id = s.history.pending(CONVERSATION)[0]?.id ?? '';
+    }
+    await s.history.acknowledge(id);
+    const { files } = await s.history.previewRedo({ conversationId: CONVERSATION, id, savedVersions: [] }, s.conversation, 5);
+    const now = s.read('a');
+    assert.deepEqual(files.find(({ path }) => path === 'a'), { path: 'a', action: 'replace', conflict: how !== 'held', unavailable: false }, how);
+    // It never goes back unasked over what the person wrote, and does when chosen.
+    if (how !== 'held') {
+      assert.deepEqual((await s.redo(id, 6)).kept, ['a']);
+      assert.equal(s.read('a'), now);
+      await s.history.acknowledge(id);
+    }
+    assert.deepEqual((await s.redo(id, 7, ['a'])).restored.includes('a'), true, how);
+    assert.equal(s.read('a'), 'after');
+  }
+});
+
+test('of a conversation that is gone, a version left aside goes only where the restore\'s own file is in its place', async (t) => {
+  const texts = { 'made by the person': ['of the person', 'after'], nothing: ['after'], 'the restored file': ['before'] };
+  for (const [there, expected] of Object.entries(texts)) {
+    const s = await Desk.start();
+    for (const name of ['a', 'b']) s.write(name, 'before');
+    s.git.names = ['a', 'b'];
+    await s.capture('m1', 1);
+    for (const name of ['a', 'b']) s.write(name, 'after');
+    await s.seal(2);
+    const undo = endsAt(t, 'beforeInstall', 'a');
+    await s.restore('m1', 'both', 3).catch(() => {});
+    undo();
+    if (there === 'made by the person') s.write('a', 'of the person');
+    if (there === 'the restored file') s.write('a', 'before');
+    await s.reopen(4);
+    await s.history.setApart(CONVERSATION);
+    s.git.names = readdirSync(s.folder);
+    await s.capture('m2', 5);
+    const late = 3 + 2 * RETENTION;
+    await s.reopen(late);
+    await s.capture('m3', late);
+    const now = readdirSync(s.folder).filter((name) => name !== 'b').map((name) => s.read(name)).sort();
+    assert.deepEqual(now, [...expected].sort(), there);
+    if (there !== 'made by the person') {
+      assert.deepEqual(readdirSync(s.folder), ['a', 'b'], there);
+      continue;
+    }
+    // Once the name is free again it goes back to it.
+    renameSync(s.path('a'), s.path('kept'));
+    await s.capture('m4', late + 1);
+    assert.deepEqual([readdirSync(s.folder), s.read('a'), s.read('kept')], [['a', 'b', 'kept'], 'after', 'of the person']);
+  }
+});
+
+test('a cut restore that is finished after a month can still be undone for a month', async (t) => {
+  const s = await Desk.start();
+  for (const name of ['a', 'b']) s.write(name, 'before');
+  s.git.names = ['a', 'b'];
+  await s.capture('m1', 1);
+  for (const name of ['a', 'b']) s.write(name, 'after');
+  await s.seal(2);
+  const undo = endsAt(t, 'prepared', 'b');
+  await s.restore('m1', 'both', 3).catch(() => {});
+  undo();
+  const late = 3 + RETENTION + 1;
+  await s.reopen(late);
+  assert.equal(await s.recover(late), true);
+  const id = s.history.pending(CONVERSATION)[0]?.id ?? '';
+  await s.history.acknowledge(id);
+  const last = late + RETENTION - 1;
+  await s.reopen(last);
+  assert.deepEqual(s.history.redos(s.conversation, last).map((redo) => redo.id), [id]);
+  // Nobody noted which file it became, so it has to be chosen.
+  assert.equal((await s.redo(id, last, ['a'])).recovery, false);
+  assert.deepEqual([s.read('a'), s.read('b')], ['after', 'after']);
 });

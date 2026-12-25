@@ -103,7 +103,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
     const release = s.conversations.hold(id);
     try {
       const before = [...c.messages] as Message[];
-      const { conversation, mixed } = await now.call('recover', id, await handOver(c));
+      const { conversation, mixed } = await now.call('recover', id, await handOver(c), s.clock.now());
       if (conversation) apply(id, await takeBack(conversation, before));
       if (mixed) s.conversations.edit(id, 'changes', (record) => void (record.rewindNotice = 'note.rewind.half'));
       await s.conversations.saved(id);
