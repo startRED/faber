@@ -105,7 +105,8 @@ async function main() {
   }
   const accepted = explanations(path.join(ROOT, 'scripts/compare/explained.json'));
   const begun = Date.now();
-  const run = path.join(WORLDS, String(process.pid));
+  // Of one length whatever the process: sizes on disk count the paths written there.
+  const run = path.join(WORLDS, String(process.pid).padStart(6, '0'));
   const texts = new Map();
   const results = [];
   // The slowest first, so no long case is left alone at the end.
@@ -146,7 +147,7 @@ async function main() {
       for (const name of readdirSync(GOLDEN)) if (name.endsWith('.json') && !named.has(name)) rmSync(path.join(GOLDEN, name));
     }
   }
-  if (!opts.keep) rmSync(run, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  if (!opts.keep) rmSync(run, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   else console.log(`worlds kept in ${run}`);
   const failed = results.filter((one) => one.failed).length;
   if (!opts.cases) for (const entry of accepted.filter((one) => !one.used)) console.log(`never needed in explained.json: ${entry.where}`);

@@ -80,6 +80,14 @@ function listed(world) {
 
 function files(found, normal) {
   const out = {};
+  // The folders of saved points are named by a digest of this run's path: told apart by the points they hold.
+  const groups = new Map();
+  for (const [name] of found) {
+    const [, digest, rest] = /^data\/rewind\/([0-9a-f]{64})\/(.+)$/.exec(name) ?? [];
+    if (digest) groups.set(digest, [...(groups.get(digest) ?? []), normal.text(rest)].sort());
+  }
+  for (const [digest] of [...groups].sort(([, a], [, b]) => a.join().localeCompare(b.join(), 'en', { numeric: true }))) normal.text(digest);
+
   for (const [name, bytes] of found) {
     const text = bytes.toString('utf8');
     out[normal.text(name)] = bytes.includes(0) || !Buffer.from(text).equals(bytes) ? `bytes ${bytes.length} ${createHash('sha256').update(bytes).digest('hex')}` : normal.file(name, text);
@@ -101,8 +109,9 @@ function repository(world, repo, normal) {
 function started(world, normal, stops) {
   // An engine that ends says goodbye to its processes and ends them: whether one still reads that is a race.
   const ending = (at) => stops.some(([from, to]) => at >= from && at <= to);
-  return calls(world).map(({ vendor, args, cwd, env, sent: lines, mismatches }) => {
+  return calls(world).map(({ vendor, args, cwd, env, sent: lines, mismatches: wrong }) => {
     const sent = lines.filter((line) => !ending(line.at)).map((line) => line.in);
+    const mismatches = wrong.filter((line) => !ending(line.at)).map((line) => line.mismatch);
     const kept = Object.fromEntries(Object.entries(env).filter(([name]) => !/^FABER_(CLI|DATA_DIR|HIDDEN|SETUP_SOURCE)/.test(name) && name !== 'CODEX_HOME'));
     // Settings travel as JSON inside an argument.
     const words = args.map((arg) => (/^[[{]/.test(arg) ? (() => { try { return normal.value(JSON.parse(arg)); } catch { return normal.text(arg); } })() : normal.text(arg)));
@@ -119,6 +128,8 @@ export async function play(test, kind, world, { keep = false } = {}) {
   seed(world, test.seed ?? {});
   const clis = test.clis ?? [];
   const saved = { world, data: path.join(world, 'data'), home: path.join(world, 'home'), site: path.join(world, 'site'), missing: '00000000-0000-4000-8000-00000000dead', ...test.vars };
+  // A CLI that ends a turn may start a small job, which takes a moment to be seen.
+  const quiet = test.quiet ?? (clis.length ? 400 : 250);
   const steps = [];
   const problems = [];
   const said = [];
@@ -135,7 +146,7 @@ export async function play(test, kind, world, { keep = false } = {}) {
   };
   try {
     await engine.started();
-    await engine.idle(test.quiet);
+    await engine.idle(quiet);
     for (const step of typeof test.steps === 'function' ? test.steps(saved) : test.steps) {
       const label = step.cmd ?? Object.keys(step)[0];
       const t = Date.now();
@@ -156,33 +167,44 @@ export async function play(test, kind, world, { keep = false } = {}) {
           if (saved[name] === undefined) problems.push(`${step.cmd} has no ${where} to save as ${name}: ${JSON.stringify(answer).slice(0, 300)}`);
         }
         steps.push({ command: step.cmd, ...(step.by ? { by } : {}), ...(step.skip ? { answered: step.skip } : answer) });
-      } else if ('idle' in step) await engine.idle(typeof step.idle === 'number' ? step.idle : test.quiet);
+      } else if ('idle' in step) await engine.idle(typeof step.idle === 'number' ? step.idle : quiet);
       else if (step.wait) {
         const heard = await engine.heard(filled(step.wait, saved), step.fromStart ? 0 : from);
         for (const [name, where] of Object.entries(step.save ?? {})) saved[name] = at(heard, where);
-      } else if (step.use) {
+      } else if (step.asked) {
+        // The turn waits for the person: its ids are saved as `turn` and `request`.
+        const id = filled(step.asked, saved);
+        const item = await engine.when(() => engine.running.find((one) => one.conversationId === id && one.permissions?.length && one.permissions[0].requestId !== saved.request), 'a question to the person');
+        Object.assign(saved, { turn: item.turnId, request: item.permissions[0].requestId });
+      } else if (step.held) {
+        // A recording stops at its `faber_hold`, and the engine has said all that came before it.
+        await engine.when(() => existsSync(path.join(world, 'fake/held')) && Date.now() - engine.last > 300, 'the CLI to be held');
+      }
+      else if (step.use) {
         const file = path.join(world, 'fake', 'use.json');
         writeFileSync(file, JSON.stringify({ ...(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}), ...step.use }));
       } else if (step.release) writeFileSync(path.join(world, 'fake', 'release'), '');
       else if (step.write) for (const [name, content] of Object.entries(filled(step.write, saved))) write(world, name, content);
       else if (step.append) for (const [name, content] of Object.entries(filled(step.append, saved))) appendFileSync(path.join(world, name), content);
       else if (step.remove) rmSync(path.join(world, filled(step.remove, saved)), { recursive: true, force: true });
+      // A copy is taken apart in the background.
+      else if (step.gone) await engine.when(() => !existsSync(path.join(world, filled(step.gone, saved))), `${step.gone} to be gone`);
       else if (step.git) git(world, path.join(world, step.in ?? 'site'), filled(step.git, saved));
       else if (step.read) steps.push({ file: step.read, text: readFileSync(path.join(world, filled(step.read, saved)), 'utf8') });
       else if (step.kill) {
-        const found = calls(world).filter((call) => call.vendor === step.kill).at(-1);
-        try { process.kill(found.pid); } catch { problems.push(`no ${step.kill} to end`); }
+        writeFileSync(path.join(world, 'fake', `die-${step.kill}`), '');
+        await new Promise((done) => setTimeout(done, 150));
       } else if (step.restart) {
         await end();
         const next = step.engine === 'other' ? (engine.kind === 'rust' ? 'ts' : 'rust') : engine.kind;
         engine = new Engine(test.alone ? kind : next, world, clis);
         from = 0;
         await engine.started();
-        await engine.idle(test.quiet);
+        await engine.idle(quiet);
       } else throw new Error(`unknown step ${JSON.stringify(step)}`);
-      if (Date.now() - t > 1500) trace.push(`${label} ${Date.now() - t} ms`);
+      if (Date.now() - t > (process.env.FABER_COMPARE_SLOW ?? 1500)) trace.push(`${label} ${Date.now() - t} ms`);
     }
-    await engine.idle(test.quiet);
+    await engine.idle(quiet);
   } catch (error) {
     problems.push(error.message);
   }
@@ -197,6 +219,7 @@ export async function play(test, kind, world, { keep = false } = {}) {
   for (const name of Object.keys(says ?? {}).sort((a, b) => normal.text(a).localeCompare(normal.text(b), 'en', { numeric: true }))) speech[normal.text(name)] = normal.value(says[name]);
   const transcript = { steps: answers, says: speech, calls: started(world, normal, stops), files: files(found, normal) };
   if (test.seed?.repos?.length) transcript.repos = Object.fromEntries(test.seed.repos.map((repo) => [repo, repository(world, repo, normal)]));
-  if (!keep) rmSync(world, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  // A CLI that is still ending may hold the folder; the run clears what is left.
+  if (!keep) try { rmSync(world, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* cleared with the run */ }
   return { transcript: JSON.parse(JSON.stringify(transcript)), problems, ms: Date.now() - begun, trace };
 }

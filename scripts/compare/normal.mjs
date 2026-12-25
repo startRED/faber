@@ -47,6 +47,7 @@ const HELD = [
   [/"sessionGuideDigests":\{[^}]*\}/g, 'the instructions of a session, which name files by their path'],
   [/"folder":"[0-9a-f]{64}"/g, 'the folder of a saved point, by its path and disk number'],
   [/"(grantsEpoch|permissionsRevision)":\s*"[0-9a-f]{64}"/g, 'a random mark made at every change of a permission'],
+  [/"modeRevision":\s*"[0-9a-f]{64}"/g, 'the same, of the question about a plan'],
   [/"epoch":\s*"[0-9a-f]{64}",\s*"revision":\s*"[0-9a-f]{64}"/g, 'the same, of one conversation'],
 ];
 /** Lists in a file whose order is a matter of time. */
@@ -106,7 +107,10 @@ export class Normal {
     return text
       .replace(moving, (_, name) => `"${name}":<${name}>`)
       .replace(random, (_, name) => `"${name}":<${name}>`)
-      .replace(/"[0-9a-f]{8}-[0-9a-f]{1,8}-[0-9a-f]{1,8}"/g, '"<folder number>"')
+      .replace(/(^|")[0-9a-f]{8}-[0-9a-f]{1,8}-[0-9a-f]{1,8}(?=[":]|$)/g, '$1<folder number>')
+      .replace(/"(\w*identity)":\[[\d,]*\]/g, '"$1":<folder number>')
+      .replace(/process-tree:\d+/g, 'process-tree:<pid>')
+      .replace(/local-[0-9a-f]{12}(?![0-9a-f])/g, (id) => this.named('model', id))
       .replace(/"build":"[^"]*"/g, '"build":"<the program>"')
       // A file's time with its nanoseconds.
       .replace(/\[(\d{10}),\d{1,9}\]/g, (all, digits) => (this.near(digits) ? '<time>' : all))
@@ -123,6 +127,8 @@ export class Normal {
   value(value, field = '') {
     // A request to the person has a short random id.
     if ((field === 'request' || field === 'id') && typeof value === 'string' && /^[0-9a-f]{8}$/.test(value)) return this.named('request', value);
+    // A commit Faber makes carries the time it was made.
+    if (field === 'commit' && typeof value === 'string' && /^[0-9a-f]{7,40}$/.test(value)) return this.named('commit', value);
     if (field in RANDOM && value) return `<${field}>`;
     if (field in MOVING && typeof value === 'number') return `<${field}>`;
     if (field === 'sessionGuideDigests') for (const digest of Object.values(value ?? {})) this.digests.add(digest);
@@ -131,8 +137,11 @@ export class Normal {
     // A file's time: its seconds and nanoseconds.
     if (Array.isArray(value) && value.length === 2 && value.every(Number.isInteger) && String(value[0]).length === 10 && this.near(String(value[0]))) return '<time>';
     if (Array.isArray(value)) return value.map((item) => this.value(item));
+    // The loopback server an Antigravity session gets: its port and its secret, as a list of arguments and variables.
+    if (value?.name === 'FABER_AGY_MCP_SECRET') return { name: value.name, value: '<random>' };
+    if (value?.args?.[0] === '--faber-conversation-mcp' && value.args[1] !== '<port>') return this.value({ ...value, args: [value.args[0], '<port>', ...value.args.slice(2)] });
     if (value && typeof value === 'object') {
-      const marks = [value.grantsEpoch, value.permissionsRevision, ...(value.epoch ? [value.epoch, value.revision] : [])];
+      const marks = [value.grantsEpoch, value.permissionsRevision, value.modeRevision, ...(value.epoch ? [value.epoch, value.revision] : [])];
       for (const mark of marks) if (/^[0-9a-f]{64}$/.test(mark ?? '')) this.digests.add(mark);
       return Object.fromEntries(Object.keys(value).sort().map((name) => [this.text(name), this.value(value[name], name)]));
     }
@@ -165,8 +174,8 @@ function whole(before, now) {
 }
 
 const LAST_ONLY = new Set(['usage', 'context', 'list', 'catalog', 'commands', 'sitePictures']);
-/** What a row of the running list says that moves with the clock and not with the work. */
-const PASSING = ['now', 'since', 'settled', 'model', 'effort'];
+/** What a row of the running list says that moves with the clock and not with the work; a title comes from another job. */
+const PASSING = ['now', 'since', 'settled', 'model', 'effort', 'title'];
 
 /**
  * Events by conversation, in order. Updates of one reply are folded to what the screen ends up with, since how many there are
@@ -217,7 +226,11 @@ export function folded(said) {
     else if (LAST_ONLY.has(type)) last(list, type, rest);
     else unlessSame(list, type, rest);
   }
-  // The lists of the whole app come whenever something changes anywhere; which came first is a matter of time.
-  byPlace.everywhere?.sort((a, b) => (LAST_ONLY.has(a.kind) || a.kind.startsWith('quota') ? 0 : 1) - (LAST_ONLY.has(b.kind) || b.kind.startsWith('quota') ? 0 : 1) || (LAST_ONLY.has(a.kind) || a.kind.startsWith('quota') ? a.kind.localeCompare(b.kind) : 0));
+  // Lists sent whole and the running list come from other threads than the replies: their place among those is a matter of
+  // time, so each kind keeps its own order and stands apart.
+  const apart = ({ kind }) => LAST_ONLY.has(kind) || kind === 'running' || /^(quota|background) /.test(kind);
+  for (const [name, list] of Object.entries(byPlace)) {
+    byPlace[name] = [...list.filter(apart).sort((a, b) => a.kind.localeCompare(b.kind)), ...list.filter((entry) => !apart(entry))];
+  }
   return byPlace;
 }

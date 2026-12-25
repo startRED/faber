@@ -1,6 +1,6 @@
 // One engine as a child process, spoken to in lines: what it answers, says and asks, kept in order.
 import { spawn } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -29,7 +29,7 @@ export function environment(world, clis) {
     FABER_DATA_DIR: path.join(world, 'data'), FABER_HIDDEN: '1',
     // A loopback address nothing listens on: a download that slips through goes nowhere.
     FABER_SETUP_SOURCE: 'http://127.0.0.1:1', HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1',
-    GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
+    GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z',
     PROCESSOR_ARCHITECTURE: process.env.PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS: '8',
   };
   for (const vendor of VENDORS) {
@@ -129,9 +129,9 @@ export class Engine {
     return this.when(() => this.said.slice(from).find((said) => matches(said, part)), JSON.stringify(part));
   }
 
-  /** No turn at work and nothing said for a moment: what follows a turn (the wrap-up, the save) is over. */
+  /** No turn at work, though one may wait for the person, and nothing said for a moment: what follows a turn is over. */
   async idle(quiet = 250) {
-    await this.when(() => Date.now() - this.last >= quiet && !this.running.some((item) => item.state !== 'waiting' || item.permissions?.length), 'no turn at work');
+    await this.when(() => Date.now() - this.last >= quiet && !this.running.some((item) => item.state === 'working') && resting(this.world, quiet), 'no turn at work');
   }
 
   async stop() {
@@ -143,6 +143,19 @@ export class Engine {
   }
 }
 
+/** No fake CLI is at work, a small job after a turn included; one that just started may still be spoken to. */
+function resting(world, quiet) {
+  const folder = path.join(world, 'fake', 'calls');
+  let names = [];
+  try { names = readdirSync(folder); } catch { return true; }
+  return names.every((name) => {
+    const file = path.join(folder, name);
+    const age = Date.now() - statSync(file).mtimeMs;
+    const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
+    return age >= quiet && (lines.at(-1) === '{"rests":true}' || (lines.length === 1 && age > 1500));
+  });
+}
+
 /** Every start of a fake CLI, with what it was sent. */
 export function calls(world) {
   const folder = path.join(world, 'fake', 'calls');
@@ -150,6 +163,6 @@ export function calls(world) {
   try { names = readdirSync(folder); } catch { return []; }
   return names.sort().map((name) => {
     const [start, ...rest] = readFileSync(path.join(folder, name), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
-    return { ...start, sent: rest.filter((line) => 'in' in line), mismatches: rest.filter((line) => line.mismatch).map((line) => line.mismatch) };
+    return { ...start, sent: rest.filter((line) => 'in' in line), mismatches: rest.filter((line) => line.mismatch) };
   });
 }

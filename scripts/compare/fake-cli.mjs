@@ -9,7 +9,7 @@
 //
 // `<world>/fake/use.json` names the recording of the next process of each vendor: `{"claude":"claude/chat.jsonl"}`, or
 // `{"claude":{"file":"claude/chat.jsonl","any":true}}` to answer any words with that recording, again and again.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -159,7 +159,7 @@ function* antigravity(entries) {
     if (entry.dir === 'in') {
       let msg = yield reply;
       reply = [];
-      if (msg.method === 'session/set_mode' && entry.msg.method !== 'session/set_mode') {
+      if (['session/set_mode', 'session/set_config_option'].includes(msg.method) && entry.msg.method !== msg.method) {
         reply = [{ jsonrpc: '2.0', id: msg.id, result: {} }];
         continue;
       }
@@ -190,6 +190,7 @@ async function main([world, vendor, ...args]) {
   const note = (record) => appendFileSync(log, `${JSON.stringify(record)}\n`);
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(FABER_|CLAUDE|CODEX|ANTHROPIC|OPENAI|GEMINI|DISABLE_|MCP_|MAX_)/i.test(name)));
   note({ vendor, pid: process.pid, args, cwd: process.cwd(), env });
+  process.on('exit', () => note({ rests: true }));
   const say = (value) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value)}\n`);
   const is = (...expected) => args.length === expected.length && expected.every((arg, i) => args[i] === arg);
   const leave = (code) => { process.exitCode = code; };
@@ -214,12 +215,18 @@ async function main([world, vendor, ...args]) {
   const acp = vendor === 'gemini' && entries.length ? antigravity(entries) : undefined;
   acp?.next();
 
+  // A case ends it by a file, never by its process id, which may be another program's by then.
+  const began = Date.now();
+  setInterval(() => { if (statSync(path.join(folder, `die-${vendor}`), { throwIfNoEntry: false })?.mtimeMs > began) process.exit(1); }, 40).unref();
+
   for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue;
     const msg = JSON.parse(line);
     note({ in: msg, at: Date.now() });
     let out;
     try {
+      // The process that only reads the plan's limits.
+      if (msg.request_id === 'limits-init') replay = new Replay(load('claude/usage-control.jsonl'));
       if (msg.method === 'thread/start' && !job && (job = jobFor(msg.params?.baseInstructions))) {
         const at = replay.at;
         replay = new Replay(load(chat), true);
@@ -229,10 +236,10 @@ async function main([world, vendor, ...args]) {
       else out = (vendor === 'codex' && codexAccount(msg, entries)) || replay.feed(msg);
       if (job && isTurn(msg)) out = reworded(out, job);
     } catch (error) {
-      note({ mismatch: String(error.message) });
+      note({ mismatch: String(error.message), at: Date.now() });
       return leave(1);
     }
-    for (const mismatch of replay.mismatches.splice(0)) note({ mismatch });
+    for (const mismatch of replay.mismatches.splice(0)) note({ mismatch, at: Date.now() });
     for (const answer of out) {
       if ('faber_hold' in answer) {
         writeFileSync(path.join(folder, 'held'), '');
@@ -240,6 +247,8 @@ async function main([world, vendor, ...args]) {
       } else if ('faber_pause' in answer) await sleep(Number(answer.faber_pause) || 0);
       else say(answer);
     }
+    // Everything asked so far is answered: the comparator waits for this before it looks.
+    note({ rests: true });
   }
 }
 
