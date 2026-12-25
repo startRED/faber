@@ -35,3 +35,9 @@ test('a hostile title, user name or attachment name is literal text in the expor
   const kinds = new Set(read(out).map((t) => t.type));
   for (const markup of ['html', 'image', 'link', 'strong']) assert.ok(!kinds.has(markup), `${markup} in ${out}`);
 });
+
+test("the last page kept for a conversation never appears in its export: its address may carry secrets", async () => {
+  const tabs = { front: 't', tabs: [{ id: 't', url: 'https://docs.example.org/start?q=secret-word', title: 'Getting started' }] };
+  const out = await markdown(exported({ browser: tabs as never }), { you: 'You', auto: 'Auto', attachments: 'A', files: 'F', view: '{name}' }, new Paths('', '', true), () => 0);
+  assert.ok(!out.includes('secret-word') && !out.includes('docs.example.org') && !out.includes('Getting started'), out);
+});
