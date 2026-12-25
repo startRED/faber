@@ -79,12 +79,12 @@ export const runningApps = (s: Services, parts: RunAppParts = {}): RunningApps =
   const mine = (id: string): Run | undefined => runs.findLast((run) => run.owner === id);
   const same = (a: string, b: string): boolean => pathWithin(a, b) && pathWithin(b, a);
 
-  const launch = async (owner: string, project: string, folder: string, found: Declaration, cli: Cli): Promise<Run> => {
+  const launch = async (owner: string, project: string, folder: string, real: string, found: Declaration, cli: Cli): Promise<Run> => {
     const shared = budget();
     try {
       // npm starts a shell of its own for a script, inside the same tree.
       const child = await spawn({ file: cli.command, args: [...cli.prefix, 'run', found.script], cwd: folder, env: markedEnv({ budget: shared.env }) });
-      return follow(child, s.clock, { owner, project, folder: await realpath(folder).catch(() => folder), command: commandOf(found) }, shared.release);
+      return follow(child, s.clock, { owner, project, folder: real, command: commandOf(found) }, shared.release);
     } catch (e) {
       shared.release();
       throw e;
@@ -130,7 +130,7 @@ export const runningApps = (s: Services, parts: RunAppParts = {}): RunningApps =
     if (!cli) return notice('reason.runApp.managerMissing');
     let run: Run;
     try {
-      run = await launch(id, project.id, folder, found, cli);
+      run = await launch(id, project.id, folder, real, found, cli);
     } catch (e) {
       s.log(`the project's app did not start: ${e instanceof Error ? e.name : 'unknown'}`);
       return notice(LAUNCH);

@@ -77,6 +77,21 @@ test('a terminal whose shell starts while its conversation is deleted is ended w
   assert.deepEqual([terminalsOf(b.s)?.holds(id), shell.ended], [false, true]);
 });
 
+test('a shell exit keeps the job open through the last tree query', async () => {
+  const { pty } = program();
+  let closed = false;
+  pty.close = () => void (closed = true);
+  pty.tree.finish = async () => {
+    await pty.exited;
+    return !closed;
+  };
+  const registry = terminalRegistry({ clock: testClock(), tell: () => {} }, nativeBackend({ native: { openPty: async () => pty } } as unknown as Services));
+  await registry.open('a', { program: 'sh', args: [], cwd: '.', cols: 80, rows: 24 }, 'sh');
+  await registry.close('a');
+  assert.equal(closed, true);
+  assert.equal(registry.isOpen('a'), false);
+});
+
 test('a shell that floods is made to wait for the screen, and every byte arrives in order', async () => {
   const shell = program();
   const output = shell.pty.output as unknown as PassThrough;

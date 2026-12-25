@@ -8,7 +8,7 @@ import { testClock } from '../../../src/lib/clock.ts';
 import { budgetTokens, onBudget, wantsBudget } from '../../../src/projects/verify/budget.ts';
 import { KEEP, KEEP_FOR, ledger, proofKey } from '../../../src/projects/verify/ledger.ts';
 import { createLog, KEPT_LOGS, logKind, noLog, openLog } from '../../../src/projects/verify/log.ts';
-import { Capture, check, checkEnv, confirmTree, programFor, type Runner, type Started } from '../../../src/projects/verify/run.ts';
+import { Capture, check, checkEnv, confirmTree, programFor, realRunner, type Runner, type Started } from '../../../src/projects/verify/run.ts';
 import { shorten } from '../../../src/projects/verify/shorten.ts';
 import { Stopped } from '../../../src/projects/verify/waiting.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -57,6 +57,18 @@ test('a stop ends the check at once and lets its process go, and one that cannot
   assert.deepEqual([absent.refused, absent.exit], ['x is not on the PATH', null]);
 });
 
+test('a deadline stops the check before a slow log drains', async () => {
+  const clock = testClock();
+  const drain = Promise.withResolvers<void>();
+  let stopped = false;
+  const runner = started({ stdout: printed('output\n'), exit: new Promise(() => {}), stop: () => void (stopped = true) });
+  const running = check(runner, SPEC, { ...noLog, write: () => drain.promise }, { deadline: 1000, clock, stop: never });
+  await pass(clock, 1000);
+  drain.resolve();
+  assert.equal(stopped, true);
+  assert.equal((await running).timedOut, true);
+});
+
 test('a check retains its tree after a failed query and asks again without spinning', async () => {
   const clock = testClock();
   let empty = false;
@@ -100,6 +112,19 @@ test('a long output in tiny pieces costs no list of them', () => {
   const start = performance.now();
   for (let n = 0; n < 2_000_000; n++) capture.push(bytes.subarray(n % 1000, (n % 1000) + 1));
   assert.ok(performance.now() - start < 10_000);
+});
+
+test('a check resolves its program on the worker with its own PATH', async () => {
+  const cwd = folder();
+  const clock = testClock();
+  const jobs = {
+    async run(...args: unknown[]): Promise<never> {
+      assert.deepEqual(args, ['programFor', 'x', cwd]);
+      throw new Error('worker refused lookup');
+    },
+  };
+  const ran = await check(realRunner(clock), { ...SPEC, cwd, env: [['Path', cwd]] }, noLog, { deadline: 1000, clock, stop: never, jobs });
+  assert.equal(ran.refused, 'worker refused lookup');
 });
 
 test('a program is found by name on the PATH, and a shell or a script of one never runs', () => {
