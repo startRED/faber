@@ -1,0 +1,44 @@
+# Throwaway: how long three ordinary changes took to prove while the engine was in Rust.
+name: rust change
+on:
+  push:
+    branches: ['check/rust-change-*']
+permissions:
+  contents: read
+jobs:
+  change:
+    name: Change ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: a queue rule, file: engine/src/engine/keep_going.rs }
+          - { name: a driver parse, file: engine-drivers/src/codex.rs }
+          - { name: a shared type, file: engine-core/src/model.rs }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - run: npm ci --no-audit --no-fund
+      - name: Everything built and warm, as on a PC that works on Faber every day
+        shell: bash
+        run: |
+          npm run -s build
+          echo "// warm" >> "${{ matrix.file }}"
+          cargo t || true
+          git checkout -- "${{ matrix.file }}"
+          cargo t --claims || true
+      - name: The change and its proof, twice
+        shell: bash
+        run: |
+          for i in 1 2; do
+            printf '\npub fn measured_%s() -> u32 { %s }\n' "$i" "$i" >> "${{ matrix.file }}"
+            s=$(date +%s); cargo t; code=$?; e=$(date +%s)
+            echo "MEASURED ${{ matrix.name }} round $i: $((e-s)) s, exit $code"
+          done || true
