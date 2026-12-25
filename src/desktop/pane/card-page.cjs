@@ -1,6 +1,10 @@
 // The page of a card (card.ts): runs in a view of Faber's own, over a page of the browser. Every word is set as text, never as
 // markup, since a site wrote some of them. `faberCard.show` draws it and answers its height; `next` waits for what the person does.
 (() => {
+  // With no doctype a page stretches its body to the view, one pixel high while this is measured.
+  document.open();
+  document.write('<!doctype html><html><head></head><body></body></html>');
+  document.close();
   const style = document.createElement('style');
   style.textContent = `
     :root { color-scheme: light; --ink: #1c1c1e; --soft: #5d5d62; --line: rgba(0,0,0,.2); --field: rgba(0,0,0,.05); }
