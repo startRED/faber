@@ -159,6 +159,9 @@ accident. `tests/ui/grammar.check.ts` reads the real stylesheet and fails on a b
   box that holds an icon and an input. The composer and the edit box of a sent message sit inside their own bubbles.
 - **No `:has()` on the shell or the page:** once it has matched, each block of a streamed answer restyles the whole
   sidebar. A state of the window is a class from `ui/App.tsx`, as `home-menu` is while a composer menu is open.
+- **No "anything after anything":** a line between the rows of a list is `.list > :where(:not(:first-child))`, never
+  `.list > * + *`. The browser reads the second as "when an element comes, restyle all those after it and everything
+  inside them", in the whole window and not only in the list. `tests/node/style_rules.test.ts` fails when one comes back.
 - **Hover:** a row or a button changes its background or its colour on hover and never its brightness.
 - **Blur:** a panel that is at least 94 % opaque draws no backdrop blur; only the scrim has one.
 
