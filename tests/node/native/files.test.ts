@@ -7,10 +7,10 @@ import { type TestContext, test } from 'node:test';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import {
-  createCloned, openCatalogFile, openMemoryDirectory, openPlainFile, openRegular, openRoot, privateDir, renameNew, swapPaths, unlinked, writeUserOnly,
+  createCloned, lockFile, openCatalogFile, openMemoryDirectory, openPlainFile, openRegular, openRoot, privateDir, removeTree, renameNew, swapPaths, unlinked, writeUserOnly,
 } from '../../../src/native/index.ts';
 import type { ExpectedFile, ProtectedRoot, SwapStage } from '../../../src/native/types.ts';
-import { atEnd, eventually, folder, pause, windows } from './helpers.ts';
+import { atEnd, eventually, folder, node, pause, until, windows } from './helpers.ts';
 
 const run = promisify(execFile);
 
@@ -327,4 +327,117 @@ test('a zero byte never cuts a name short', async (t) => {
   await assert.rejects(renameNew(at('a\0x'), at('b')), { code: 'InvalidInput' });
   await assert.rejects(writeUserOnly(at('c\0x'), Buffer.from('c')), { code: 'InvalidInput' });
   assert.deepEqual(readdirSync(dir), ['a']);
+});
+
+// Exchanges each folder of the tree for a junction as soon as its removal began, when its files are listed and partly gone.
+const exchanging = `
+  const fs = require('node:fs'), path = require('node:path');
+  const { workerData: { dir, away, outside, last }, parentPort } = require('node:worker_threads');
+  parentPort.once('message', () => {
+    const until = performance.now() + 500;
+    let done = 0;
+    for (const name of ['c0', 'c1', 'c2', 'c3']) {
+      const at = path.join(dir, name);
+      while (performance.now() < until && fs.existsSync(path.join(at, 'f0')) && fs.existsSync(path.join(at, last)));
+      for (let tries = 0; tries < 200; tries++) {
+        try {
+          fs.renameSync(at, path.join(away, name));
+          fs.symlinkSync(outside, at, 'junction');
+          done++;
+          break;
+        } catch (error) { if (error.code === 'ENOENT') break; }
+      }
+    }
+    parentPort.postMessage(done);
+  });
+  parentPort.postMessage('ready');`;
+
+test('a tree is removed without going through a link that appears while it runs', { skip: !windows }, async (t) => {
+  const outer = folder(t);
+  const names = Array.from({ length: 200 }, (_, i) => `f${i}`);
+  let exchanged = 0;
+  for (let round = 0; round < 6; round++) {
+    const [outside, dir, away] = ['outside', 'tree', 'away'].map((name) => path.join(outer, `${name}${round}`)) as [string, string, string];
+    mkdirSync(away);
+    // The same names on both sides: a name read in the tree must not be removed through the link.
+    for (const place of [outside, ...['c0', 'c1', 'c2', 'c3'].map((name) => path.join(dir, name))]) {
+      mkdirSync(place, { recursive: true });
+      for (const name of names) writeFileSync(path.join(place, name), 'x');
+    }
+    const worker = new Worker(exchanging, { eval: true, workerData: { dir, away, outside, last: names.at(-1) } });
+    const next = (): Promise<unknown> => new Promise((resolve, reject) => { worker.once('message', resolve).once('error', reject); });
+    await next();
+    const done = next();
+    worker.postMessage('go');
+    const keepRoot = round % 2 === 1;
+    // The exchange may get in the way of the removal; what counts is what it never reaches.
+    await removeTree(dir, { keepRoot }).catch(() => {});
+    exchanged += Number(await done);
+    await worker.terminate();
+    assert.equal(readdirSync(outside).length, names.length, `round ${round}`);
+    await removeTree(dir, { keepRoot }).catch((error: { code: string }) => { assert.equal(error.code, 'NotFound'); });
+    assert.equal(readdirSync(outside).length, names.length, `round ${round}`);
+    assert.equal(existsSync(dir) && readdirSync(dir).length > 0, false);
+  }
+  assert.ok(exchanged >= 6, `${exchanged} folders were exchanged`);
+});
+
+test('a tree goes whole, a link given as the tree goes alone, and inexact paths are refused', { skip: !windows }, async (t) => {
+  const outer = folder(t);
+  const outside = path.join(outer, 'outside');
+  mkdirSync(outside);
+  writeFileSync(path.join(outside, 'kept'), 'x');
+  const link = path.join(outer, 'link');
+  symlinkSync(outside, link, 'junction');
+  await assert.rejects(removeTree(link, { keepRoot: true }), { code: 'NotADirectory' });
+  await removeTree(link);
+  assert.equal(existsSync(link), false);
+
+  for (const keepRoot of [true, false]) {
+    const dir = path.join(outer, 'tree');
+    mkdirSync(path.join(dir, 'a', 'b'), { recursive: true });
+    writeFileSync(path.join(dir, 'a', 'b', 'read-only'), 'x');
+    chmodSync(path.join(dir, 'a', 'b', 'read-only'), 0o444);
+    writeFileSync(path.join(dir, 'file'), 'x');
+    symlinkSync(outside, path.join(dir, 'a', 'link'), 'junction');
+    symlinkSync(outside, path.join(dir, 'link'), 'junction');
+    await removeTree(dir, { keepRoot });
+    assert.deepEqual(readdirSync(outer).sort(), keepRoot ? ['outside', 'tree'] : ['outside']);
+    if (keepRoot) assert.deepEqual(readdirSync(dir), []);
+  }
+  await assert.rejects(removeTree(path.join(outer, 'nothing')), { code: 'NotFound' });
+  await assert.rejects(removeTree(path.join(outside, 'kept')), { code: 'NotADirectory' });
+  // Windows reads each of these as `outside`, or as a whole drive.
+  for (const inexact of [`${outside}.`, `${outside} `, `${outer}\\x\\..\\outside`, 'outside', path.parse(outer).root, `${outside}\0x`]) {
+    for (const keepRoot of [true, false]) await assert.rejects(removeTree(inexact, { keepRoot }), { code: 'InvalidInput' }, JSON.stringify(inexact));
+  }
+  assert.deepEqual(readdirSync(outside), ['kept']);
+});
+
+test('a locked file is held by one at a time, until it is closed or its process ends', async (t) => {
+  const file = path.join(folder(t), 'start.lock');
+  writeFileSync(file, 'kept');
+  const holder = await node(t, `
+    import(${JSON.stringify(new URL('../../../src/native/index.ts', import.meta.url).href)}).then(async ({ lockFile }) => {
+      await lockFile(${JSON.stringify(file)});
+      require('node:v8').setFlagsFromString('--expose-gc');
+      for (let i = 0; i < 5; i++) { require('node:vm').runInNewContext('gc')(); await new Promise((r) => setTimeout(r, 10)); }
+      console.log('held');
+      setInterval(() => {}, 1000);
+    });`);
+  await until(holder.stdout, 'held');
+  assert.equal(await lockFile(file), null);
+  holder.kill();
+  await holder.exited;
+  let mine: Awaited<ReturnType<typeof lockFile>> = null;
+  for (let i = 0; i < 100 && !mine; i++) { mine = await lockFile(file); if (!mine) await pause(20); }
+  assert.ok(mine);
+  assert.equal(await lockFile(file), null);
+  mine.close();
+  {
+    using again = await lockFile(file);
+    assert.ok(again);
+  }
+  assert.equal(readFileSync(file, 'utf8'), 'kept');
+  await assert.rejects(lockFile(path.join(file, 'x')), { code: 'NotFound' });
 });
