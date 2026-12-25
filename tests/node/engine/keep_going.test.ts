@@ -162,6 +162,37 @@ test('a turn that ends well after failures starts the count again', async () => 
   assert.deepEqual([keep(d, id)?.failed, keep(d, id)?.lastError, keep(d, id)?.work], [0, undefined, 1]);
 });
 
+test('a message on its way when the shared process went is not sent again by itself: it may have arrived', async () => {
+  for (const stage of ['at work', 'already done']) {
+    const d = await desk({ vendor: 'codex' });
+    const id = await started(d);
+    await d.s.turns.send({ conversationId: id, area: 'project', projectId: null, text: 'Then update the docs', images: [], files: [], choice: { vendor: 'codex' } } as never);
+    await d.s.turns.sendByItself(id, 'The part is done.', { why: 'wake.childDone' });
+    const queued = () => d.s.conversations.get(id)?.queued ?? [];
+    for (const { id: turnId } of queued()) await d.call('send_queued', { id, turnId, cut: false });
+    assert.deepEqual(queued().map((q) => q.sending), [true, true]);
+    const { sid } = d.live.get(id) as { sid: number };
+    if (stage === 'already done') d.s.conversations.message(id, d.lastOf(id).id, (m) => void (m.status = 'done'));
+    d.live.delete(id);
+    d.says(id, { type: 'error', message: 'reason.sharedServiceStopped', fatal: true }, sid);
+    await settled();
+    await passes(d, 3600);
+    const last = d.lastOf(id);
+    assert.deepEqual([last.status, last.error, last.halt], ['error', 'reason.sharedServiceDeliveryUnknown', 'reason.keepGoing.deliveryUnknown'], stage);
+    assert.deepEqual([keep(d, id), messages(d, id).length, queued().map((q) => q.sending)], [undefined, 2, [undefined, undefined]], stage);
+  }
+});
+
+test('the shared process went with nothing on its way: it says so, and Keep going tries again', async () => {
+  const d = await desk({ vendor: 'codex' });
+  const id = await started(d);
+  const { sid } = d.live.get(id) as { sid: number };
+  d.live.delete(id);
+  d.says(id, { type: 'error', message: 'reason.sharedServiceStopped', fatal: true }, sid);
+  await settled();
+  assert.deepEqual([d.lastOf(id).error, keep(d, id)?.waiting?.why], ['reason.sharedServiceStopped', 'retry']);
+});
+
 test("the person's Stop ends it without a notice, and drops what Faber had queued", async () => {
   const d = await desk();
   const id = await started(d);

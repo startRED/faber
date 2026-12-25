@@ -72,7 +72,7 @@ const failureOf = (e: unknown): unknown => (e instanceof Fail ? failureOnWire(e)
 
 /** The pane's commands that move or read its views: with no window there are none, as the first engine answered. */
 const PANE = Object.entries(COMMANDS)
-  .filter(([name, spec]) => spec.kind === 'window' && spec.module === 'browser' && name !== 'site_errors' && name !== 'site_extensions')
+  .filter(([name, spec]) => (spec.kind === 'window' && spec.module === 'browser' && name !== 'site_errors' && name !== 'site_extensions') || name === 'test_site_probe' || name === 'test_site_refuse_once')
   .map(([name]) => name);
 const noWindow = (): never => {
   throw new Fail('error.host.noWindow');

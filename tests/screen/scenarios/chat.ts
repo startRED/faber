@@ -30,6 +30,8 @@ export const scenarios: Scenario[] = [
       // A first send nobody routed while typing asks the router (R567); this fake router gives no verdict, so the everyday
       // row answers and both the header and the Faber row say why.
       const reason = await page.textOf('reason.autoImmediate');
+      // The finished row can show before the CLI's result, which carries the cost, has arrived.
+      await page.waitVisible(css('article.ai .actions .cost'));
       const tips = await page.eval<{ header?: string; cost?: string }>("(() => ({ header: document.querySelector('article.ai .model')?.title, cost: document.querySelector('article.ai .actions .cost')?.title }))()");
       ensure(tips.header?.includes(reason), `the header's tooltip should say why Auto chose it: ${JSON.stringify(tips)}`);
       ensure(tips.cost?.includes('in API value'), `the cost's tooltip should show the price note: ${JSON.stringify(tips)}`);
