@@ -1,7 +1,7 @@
 # What Windows makes of the mouse over one process's window. The DevTools mouse goes around Windows, so it never meets the title
 # bar, the window's edges or the system menu. One command a line, in the page's own pixels; one answer a line.
 #   hit X Y ...          what Windows takes each point for (1 the page, 2 the title bar), and moves no mouse
-#   middle X Y           a press of the middle button as Windows tells a window of one on its title bar, with no mouse
+#   middle X Y           Windows' notice to the window of a press of the middle button there, with no mouse
 #   move|left|right|double X Y, drag X Y X2 Y2   the real mouse of this PC: only for a machine nobody uses
 #   escape, menu         the real keys
 #   type WORDS           small letters and spaces, by the real keyboard
@@ -51,10 +51,10 @@ public static class Mouse {
     if (own == IntPtr.Zero) throw new Exception("that process shows no window");
   }
   static string Named(IntPtr window) { var name = new StringBuilder(99); GetClassNameW(window, name, 99); return name.ToString(); }
-  static Point At(string x, string y) {
+  static Point At(string x, string y) { var at = Inside(x, y); ClientToScreen(own, ref at); return at; }
+  static Point Inside(string x, string y) {
     double scale = GetDpiForWindow(own) / 96.0;
     var at = new Point { X = (int)Math.Round(double.Parse(x, System.Globalization.CultureInfo.InvariantCulture) * scale), Y = (int)Math.Round(double.Parse(y, System.Globalization.CultureInfo.InvariantCulture) * scale) };
-    ClientToScreen(own, ref at);
     return at;
   }
   static IntPtr Pack(Point at) { return (IntPtr)(((at.Y & 0xffff) << 16) | (at.X & 0xffff)); }
@@ -84,7 +84,7 @@ public static class Mouse {
           all.Add(answer.ToString());
         }
         return string.Join(" ", all);
-      case "middle": PostMessageW(own, 0xa7, (IntPtr)2, Pack(At(word[1], word[2]))); return "ok";
+      case "middle": PostMessageW(own, 0x210, (IntPtr)0x207, Pack(Inside(word[1], word[2]))); return "ok";
       case "move": Move(At(word[1], word[2])); return "ok";
       case "left": Move(At(word[1], word[2])); Click(2, 4); return "ok";
       case "right": Move(At(word[1], word[2])); Click(8, 16); return "ok";

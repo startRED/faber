@@ -26,7 +26,7 @@ interface ElectronShell {
     close(): void;
     isMaximized(): Promise<boolean>;
     onResized(listener: () => void): Unlisten;
-    onBarPressed(listener: () => void): void;
+    onPressed(listener: (x: number, y: number) => void): void;
   };
 }
 
@@ -157,7 +157,7 @@ export interface ShellWindow {
 }
 
 /** Electron only: Tauri's title bar is part of the page, which sees the press itself. */
-export const onBarPressed = (listener: () => void): void => electron?.window.onBarPressed(listener);
+export const onPressed = (listener: (x: number, y: number) => void): void => electron?.window.onPressed(listener);
 
 /** Electron only: Windows' speller, told by the main process. */
 export const spelling = electron?.spelling;

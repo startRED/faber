@@ -4,7 +4,7 @@ import './fonts.css';
 import './styles.css';
 import { type AppEvent, api, type StorageMoveProgress } from './api.ts';
 import { App } from './App.tsx';
-import { barPressed } from './bar.ts';
+import { pressed } from './bar.ts';
 import { ContextMenuHost } from './ContextMenu.tsx';
 import { installContextMenu } from './contextmenu.ts';
 import { applyLook } from './appearance.ts';
@@ -13,7 +13,7 @@ import { createInbox } from './inbox.ts';
 import { MovingTools } from './MovingTools.tsx';
 import { createHold, onQuiet, watchGames } from './quiet.ts';
 import { store } from './running.ts';
-import { invoke, onBarPressed } from './shell.ts';
+import { invoke, onPressed } from './shell.ts';
 import { importLegacyDrafts, type LegacyDraftExport } from './unsent.ts';
 
 const checksOnBoot = import.meta.env.MODE === 'test' && new URLSearchParams(location.search).has('checks');
@@ -102,7 +102,7 @@ if (!checksOnBoot) {
 
 // Right-click is Faber's own (ui/contextmenu.ts): the browser's menu and its reload and print shortcuts never reach the person.
 installContextMenu();
-onBarPressed(barPressed);
+onPressed(pressed);
 
 render(
   () => (

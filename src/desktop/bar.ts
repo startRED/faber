@@ -11,19 +11,18 @@ export const BAR_STYLE = '[data-tauri-drag-region]{-webkit-app-region:drag}'
   + '[data-tauri-drag-region] :not([data-tauri-drag-region]),dialog,[popover],.cmenu{-webkit-app-region:no-drag}'
   + '::backdrop{-webkit-app-region:initial}';
 
-/** Windows' word for a press on the title bar: the left, right and middle button (WM_NC*BUTTONDOWN). */
-const PRESSES = [0xa1, 0xa4, 0xa7];
-const HTCAPTION = 2;
+const WM_PARENTNOTIFY = 0x210;
+/** The left, right and middle button, as that message names them. */
+const PRESSES = new Set([0x201, 0x204, 0x207]);
 
-/** Tells the page of a press on its bar, which it closes menus on as on any press outside them. Windows still does all it does
- * with that press: this only listens. */
+/** Tells the page where each press falls, and the page closes menus on one that falls on its bar (ui/bar.ts). A press on a caption
+ * reaches the page's own window inside this one, where Electron hears nothing; what this window gets of it is Windows' notice to
+ * the parent. Windows still does all it does with that press: this only listens. */
 export function hearBar(window: BrowserWindow): void {
   if (process.platform !== 'win32') return;
-  for (const press of PRESSES) {
-    window.hookWindowMessage(press, (where) => {
-      if (where.readUInt32LE(0) === HTCAPTION && !window.webContents.isDestroyed()) window.webContents.send('faber:bar-pressed');
-    });
-  }
+  window.hookWindowMessage(WM_PARENTNOTIFY, (what, where) => {
+    if (PRESSES.has(what.readUInt16LE(0)) && !window.webContents.isDestroyed()) window.webContents.send('faber:pressed', where.readInt16LE(0), where.readInt16LE(2));
+  });
 }
 
 /** Keeps a site from passing for the title bar: Electron hears the same style from the page of a view, and a click there would
