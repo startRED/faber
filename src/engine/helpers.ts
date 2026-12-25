@@ -40,7 +40,13 @@ export interface WithAsking {
   asking(conversation: string): boolean;
 }
 
-export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking } => {
+/** contract-request: `Helpers.close`. `stop` with a reason lets a helper report first, up to ten seconds. */
+export interface WithClose {
+  /** Every helper of the conversation ends at once, with this on its call. */
+  close(conversation: string, why: string): void;
+}
+
+export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking & WithClose } => {
   const record = records(s);
   const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), closing: false };
   const { runs, starting, ending } = crew;
@@ -284,6 +290,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     port: {
       running,
       stop: (conversation, why) => why === undefined && cutForReport(conversation) ? settle(conversation) : stopAll(conversation, why === undefined, why ?? (crew.closing ? 'the engine is shutting down' : CLOSING)),
+      close: (conversation, why) => stopAll(conversation, true, why),
       settle,
       released(conversation, call) {
         if (runs.get(call)?.conversation === conversation || starting.get(call)?.conversation === conversation || ending.get(call)?.conversation === conversation) return true;
