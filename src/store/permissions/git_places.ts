@@ -104,10 +104,16 @@ export function gitPlaces(folder: string | null, spell: Spell, read: Var): GitPl
   };
   const homes = new Set([read('HOME'), read('USERPROFILE')].flatMap((dir) => (dir === null ? [] : unified(dir))));
   const config = read('XDG_CONFIG_HOME');
+  const starts = [...[...homes].map((dir) => `${dir}/.config`), ...(config === null ? [] : [config])].flatMap((dir) => placesOf(`${dir}/husky/init.sh`, null)).map(normal);
   const own = settingsOf(
     [read('GIT_CONFIG_GLOBAL') ?? '', ...[...homes].flatMap((dir) => [`${dir}/.gitconfig`, `${dir}/.config/git/config`]), config === null ? '' : `${config}/git/config`].flatMap((path) => placesOf(path, null)),
   );
-  const closedBy = ({ files, hooks }: Settings, from: string | null): string[] => [...files, ...hooks.flatMap((path) => placesOf(path, from))].map(normal);
+  /** Husky points git at a folder `_` of its own, whose hooks run the file of the same name beside it, and first its own start file. */
+  const husky = (hooks: string): string[] => (hooks.endsWith('/_') ? [hooks.slice(0, -2), ...starts] : []);
+  const closedBy = ({ files, hooks }: Settings, from: string | null): string[] => {
+    const folders = hooks.flatMap((path) => placesOf(path, from)).map(normal);
+    return [...files.map(normal), ...folders, ...folders.flatMap(husky)];
+  };
   const everywhere = closedBy(own, null);
 
   /** What is closed because of this one folder: all of it when it is a repository's own, or what the repository worked on in it uses. */

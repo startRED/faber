@@ -98,6 +98,15 @@ export function folded(path: string): string {
   return resolve(base, tail);
 }
 
+/** `/a` as a program working in `folder` reads it on Windows: on the drive of that folder, or in its share, which may not be
+ * this process's own: that one counts only when the folder is not known. Any other path stays as it is. */
+export function onDriveOf(folder: string | null, path: string): string {
+  if (!path.startsWith('/') || path.startsWith('//')) return path;
+  const start = /^(?:[a-z]:|\/\/[^/]+\/[^/]+)/i.exec(unified(folder ?? process.cwd()))?.[0] ?? '';
+  // A `..` never leaves the share.
+  return start + (start.startsWith('/') ? folded(path) : path);
+}
+
 /** Variables that name a place of the person's or of the system, in either shell. */
 const PLACES: ReadonlySet<string> = new Set([
   'home', 'userprofile', 'homepath', 'homedrive', 'appdata', 'localappdata', 'programdata', 'programfiles', 'public', 'onedrive', 'temp', 'tmp',
