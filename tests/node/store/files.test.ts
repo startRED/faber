@@ -160,7 +160,7 @@ describe('the store of the contract', () => {
     const store = await opened(dir);
     await store.writeJson('drafts/one.json', { size: 1 });
     assert.deepEqual(await store.readJson('drafts/one.json'), { size: 1 });
-    assert.equal(await store.readJson('none.json'), undefined);
+    assert.equal(await store.readJson('none.json'), null);
     for (const name of ['../out.json', 'a/../../out.json', 'C:/out.json', '/out.json', 'a\\b.json', '', 'a//b', '.hidden', 'file:stream']) {
       await rejects(store.writeJson(name, {}), 'error.store.read');
       await rejects(store.readJson(name), 'error.store.read');

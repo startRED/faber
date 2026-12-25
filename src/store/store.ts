@@ -245,7 +245,7 @@ export const openStore = async (dataDir: string, { parts, disk = realDisk, clock
         return id;
       },
       logCacheHealth: (line) => locks.run('cache health', () => appendBounded(inside('cache-health.jsonl'), CACHE_HEALTH_MAX, line)),
-      readJson: async (name) => readKept(named(name), json),
+      readJson: async (name) => (await readKept(named(name), json)) ?? null,
       writeJson: async (name, value) => {
         const path = named(name);
         await locks.run(path, () => writeKept(disk, path, json, value));
