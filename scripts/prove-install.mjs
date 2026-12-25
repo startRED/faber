@@ -460,7 +460,7 @@ async function prove() {
     const quit = (args) => new Promise((resolve, reject) => {
       const [main2] = older.processes();
       const child = spawn(path.join(SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-        '-File', path.join(root, 'scripts/quit-older.ps1'), '-Process', String(main2.pid), '-Quit', 'Sair do Faber', ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        '-File', path.join(root, 'scripts/quit-older.ps1'), '-Process', String(main2.pid), ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       let [out, err, ended] = ['', '', false];
       child.stdout.on('data', (text) => { out += text; });
       child.stderr.on('data', (text) => { err += text; });
