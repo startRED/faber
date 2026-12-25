@@ -1,0 +1,104 @@
+// The only good copy of a tool is never deleted: a fault the first engine has too, fixed here.
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { plan, recover, removeOld, run } from '../../../src/projects/tools/moving.ts';
+import { fresh, open, put, read, shelf, skill } from '../projects/support/tool_depot.ts';
+
+const NOTES = 'plugin/skills/careful';
+const disk = { free: async () => Infinity, flush: async () => {} };
+
+/** An installed skill and a drive's storage, chosen for this data folder. */
+async function installed() {
+  const made = await shelf();
+  const target = join(fresh(), 'Faber-storage');
+  put(join(target, '.faber-owner'), made.data);
+  const store = (): ReturnType<typeof open> => open(made.data, { items: [made.item], newStorage: target });
+  return { ...made, target, store, copy: join(target, 'tools', NOTES), original: join(made.root, NOTES) };
+}
+
+test('a list that is gone, with more than one tool on the shelves, deletes nothing', async () => {
+  const { data, root, item } = await installed();
+  const { item: other, sources } = await skill(join(data, 'two'), { id: 'other' });
+  const store = open(data, { items: [item, other] });
+  await store.installFrom(other, sources);
+  rmSync(join(root, 'installed.json'));
+  assert.equal(await store.prune(), undefined);
+  assert.deepEqual([existsSync(join(root, NOTES)), existsSync(join(root, 'plugin/skills/other'))], [true, true]);
+});
+
+test('a moved tool whose record was lost keeps its copy and gets the record back, and a wrong one stays too', async () => {
+  const f = await installed();
+  await run(f.data, f.target, undefined, disk);
+  rmSync(join(f.root, 'locations/careful.json'));
+  assert.deepEqual([...(await f.store().prune())!], ['careful']);
+  assert.ok(existsSync(join(f.copy, 'SKILL.md')) && existsSync(join(f.root, 'locations/careful.json')));
+  rmSync(join(f.root, 'locations/careful.json'));
+  writeFileSync(join(f.copy, 'SKILL.md'), 'changed');
+  await f.store().prune();
+  assert.equal(read(f.copy, 'SKILL.md'), 'changed');
+});
+
+test('an original that cannot go back to its place costs no copy', async () => {
+  const f = await installed();
+  await assert.rejects(run(f.data, f.target, (step) => {
+    if (step.at === 'retired') throw new Error('crash');
+  }, disk), /crash/);
+  mkdirSync(f.original, { recursive: true });
+  const outcome = await recover(f.data, disk);
+  assert.equal(outcome?.stopped, 'error.storage.moveUnrecovered');
+  assert.ok(existsSync(join(f.copy, 'SKILL.md')), 'the copy on the drive stays');
+  assert.ok(existsSync(join(f.data, 'storage-move/journal.json')), 'and nothing may remove the original');
+  await assert.rejects(removeOld(f.data));
+  rmSync(f.original, { recursive: true });
+  await recover(f.data, disk);
+  assert.ok(existsSync(join(f.original, 'SKILL.md')));
+});
+
+test('a copy left off on the drive keeps the tool from being moved over it', async () => {
+  const f = await installed();
+  put(join(f.target, 'tools/disabled/careful/SKILL.md'), 'forgotten');
+  assert.deepEqual(await plan(f.data, f.target), []);
+});
+
+test('old copies stay while the drive of a moved tool is away', async () => {
+  const f = await installed();
+  await run(f.data, f.target, undefined, disk);
+  renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+  await assert.rejects(removeOld(f.data));
+  renameSync(`${dirname(f.target)}.away`, dirname(f.target));
+  await removeOld(f.data);
+});
+
+test('a tool updated once moves as any other', async () => {
+  const f = await installed();
+  const { item, sources } = await skill(join(f.data, 'next'), { commit: '4567' }, 'newer');
+  const store = open(f.data, { items: [item] });
+  await store.replaceFrom(await store.capture('careful'), sources);
+  assert.deepEqual((await plan(f.data, f.target)).map((p) => p.id), ['careful']);
+});
+
+test('a tool that wrote in its own folder during an update goes back to its place', async () => {
+  const f = await installed();
+  const { item, sources } = await skill(join(f.data, 'next'), { commit: '4567' }, 'newer');
+  const store = open(f.data, {
+    items: [item],
+    fault: (step) => {
+      if (step === 'journal') put(join(f.original, 'run.log'), 'written while it was updated');
+    },
+  });
+  await assert.rejects(store.replaceFrom(await store.capture('careful'), sources));
+  assert.ok(existsSync(join(f.original, 'run.log')));
+  assert.deepEqual([...(await store.recover())], []);
+});
+
+test('a leftover settled on a drive leaves the staging another journal reads', async () => {
+  const f = await installed();
+  put(join(f.target, 'move-staging/careful/SKILL.md'), 'staged');
+  put(join(f.copy, 'SKILL.md'), 'somebody else');
+  put(join(f.data, 'storage-move/leftovers.json'), JSON.stringify([{ id: 'gone', target: join(f.target, 'tools'), folder: 'plugin/skills/gone' }]));
+  put(join(f.data, 'storage-move/journal.json'), JSON.stringify({ attempt: 'a'.repeat(32), target: join(f.target, 'tools'), items: [{ id: 'careful', folder: NOTES, published: false, publishing: true }] }));
+  await recover(f.data, disk);
+  assert.equal(read(f.copy, 'SKILL.md'), 'somebody else');
+});

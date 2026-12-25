@@ -37,6 +37,8 @@ export interface Planned {
   /** Null when what changed needs a new native session, which gets Faber's history. */
   readonly resume: string | null;
   readonly tools: ToolDelivery;
+  /** Faber itself leaves the conversation's session, so the new one hears why it gets the history. */
+  readonly reset: boolean;
 }
 
 const isServers = (identity: string | null | undefined): boolean => identity?.startsWith('servers:') ?? false;
@@ -53,7 +55,8 @@ export const sessionKit = ({ vendor, record, delivery, resume, mode }: Asked): P
   const known = vendor !== 'codex' || delivery.catalogReady || revoked;
   const identity = known ? delivery.kit?.identity : (mine?.[2] ?? undefined);
   const otherServers = !compacting && vendor === 'codex' && known && isServers(mine?.[2]) && mine?.[2] !== identity;
-  const goesOn = resume !== null && !(record.temporary && earlier) && !reset && !otherServers;
+  const leaves = (record.temporary === true && earlier) || reset || (resume !== null && otherServers);
+  const goesOn = resume !== null && !leaves;
   const session = goesOn ? native : undefined;
 
   const digests = record.sessionResourceDigests?.[vendor];
@@ -68,6 +71,7 @@ export const sessionKit = ({ vendor, record, delivery, resume, mode }: Asked): P
   const { startCard: _card, ...tools } = delivery;
   return {
     resume: goesOn ? resume : null,
+    reset: leaves,
     tools: { ...tools, ...(card === undefined ? {} : { startCard: card }) },
     kit: {
       vendor,

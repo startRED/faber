@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { HandlersOf } from '../../contract/handlers.ts';
 import type { Services } from '../../contract/ports.ts';
 import type { AccountStatus } from '../../shared/engine.ts';
+import { markedEnv } from '../../core/proc.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { ToolBreak, Vendor } from '../../shared/model.ts';
 import { installWindows, type InstallPorts } from '../../store/install.ts';
@@ -111,7 +112,8 @@ export function setup(s: Services, { accounts, breaks, terminal, install, window
           // A test never touches the person's PATH.
           register: source === undefined ? install.register : async () => {},
           async run(program, args, cwd, stop) {
-            const ran = await s.programs.run({ file: program, args, cwd, withinMs: PROGRAM_LIMIT, ...(stop ? { stop } : {}) });
+            // Faber may have been opened from an AI's session: its marks and tokens are not for an installer.
+            const ran = await s.programs.run({ file: program, args, cwd, env: markedEnv(), withinMs: PROGRAM_LIMIT, ...(stop ? { stop } : {}) });
             const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
             return { code: ran.code, stdout: text(ran.stdout), stderr: text(ran.stderr) };
           },

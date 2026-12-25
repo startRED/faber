@@ -7,6 +7,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Project, ProjectLimits } from '../shared/model.ts';
 import { stale } from './approvals/cards.ts';
 import { stopTurn } from './approvals/stop.ts';
+import type { WithClose } from './helpers.ts';
 
 export { publicationMode } from './approvals/access.ts';
 
@@ -81,7 +82,8 @@ export const projectLimits = (s: Services) => {
         // Work is held as with Stop. A turn whose effect outside may already have happened is never played again.
         if (s.turns.busy(id)) {
           s.turns.interrupt(id, true);
-          s.helpers.stop(id, PROTECTED);
+          // At once: one that outlived its lead's reply still has the rights it was opened with.
+          (s.helpers as unknown as WithClose).close(id, PROTECTED);
         }
         stopTurn(s, id);
         s.sessions.retire(id, true);

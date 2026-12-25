@@ -145,6 +145,15 @@ test('what was read before the PC slept is old, and the jump after it is nobody\
   assert.equal(d.port.usage()[0]?.foreignUse, false);
 });
 
+test('the first question to Codex names its models and its account, and one that told nothing counts for no failure', async () => {
+  for (const events of [[], [{ type: 'signals', signals: { billing: 'subscription', plan: 'plus' } }]] as EngineEvent[][]) {
+    const d = await routingDesk({ installed: ['codex'], codexSays: events });
+    await settle();
+    const of = d.port.usage().find((u) => u.vendor === 'codex');
+    assert.deepEqual([of?.plan ?? null, d.port.codexModels().length > 0], [events.length > 0 ? 'plus' : null, true]);
+  }
+});
+
 test('Codex is read by its server; three failures in a row ask for the plan, but not three in a minute', async () => {
   let says: readonly EngineEvent[] = [];
   const d = await routingDesk({ installed: ['codex'], codexAccount: async () => says });
