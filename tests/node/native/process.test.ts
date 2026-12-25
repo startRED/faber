@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createDesktop, processes, residentBytes, spawn, spawnDetached } from '../../../src/native/index.ts';
 import {
-  alive, all, atEnd, batchFolder, eventually, folder, garbageCollector, kidOf, node, noneLeft, ownChildren, parent, pause, until, windows, withBrokenSocket,
+  alive, all, atEnd, batchFolder, cmd, eventually, folder, garbageCollector, kidOf, node, noneLeft, ownChildren, parent, pause, until, windows, withBrokenSocket,
 } from './helpers.ts';
 
 const hash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
@@ -211,4 +211,17 @@ test('no way of naming a batch file runs one', { skip: !windows }, async (t) => 
   }
   await pause(100);
   assert.equal(existsSync(path.join(dir, 'ran')), false);
+});
+
+test('a detached program gets a command line exactly as written, on one line', { skip: !windows }, async (t) => {
+  const dir = folder(t);
+  const out = path.join(dir, 'out');
+  const line = `/d /s /c "echo a "b  c" ^& d,e;f=g> "${out}""`;
+  await spawnDetached({ file: cmd, verbatim: line, cwd: dir });
+  await eventually(() => existsSync(out) && readFileSync(out, 'utf8').endsWith('\n'), 'the line runs');
+  assert.equal(readFileSync(out, 'utf8'), 'a "b  c" & d,e;f=g\r\n');
+  for (const bad of ['/c echo\0x', '/c echo a\r', '/c echo a\nb']) {
+    await assert.rejects(spawnDetached({ file: cmd, verbatim: bad }), { code: 'InvalidInput' }, JSON.stringify(bad));
+  }
+  await assert.rejects(spawnDetached({ file: cmd, args: ['/c'], verbatim: 'echo' }), { code: 'InvalidInput' });
 });
