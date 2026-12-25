@@ -17,7 +17,7 @@ import { checkRelease, decodePublicKey, decodeSignature } from '../src/desktop/u
 import { PREVIEW_FEED, RELEASE_KEY, STABLE_FEED, releaseOf } from '../src/desktop/update/release.ts';
 import { parse } from './channel.mjs';
 import { manifest } from './latest-json.mjs';
-import { eventually, faber, powershell } from './package-run.mjs';
+import { calling, eventually, faber, powershell } from './package-run.mjs';
 
 const TWO = { version: '2.0.0', sha256: '5e80e47bdea8e55f14f8cd7f5c8ddea22d6a195d8970f9f406f0639fa1dc8142' };
 const REPO = 'startRED/faber';
@@ -56,10 +56,11 @@ async function prove(folder, version, two, trial) {
     writeFileSync(here.exe, bytes);
   }
   const previews = parse(`v${version}`).preview !== null;
+  const said = [{ id: 'a', role: 'user', text: 'Keep me', at: 1 }, { id: 'b', role: 'assistant', text: 'Kept, to the last word', at: 1, status: 'done' }];
   const chat = path.join(data, 'conversations', '11111111-1111-4111-8111-111111111111.json');
   mkdirSync(path.dirname(chat), { recursive: true });
   writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ language: 'en', setup: 'done', tutorialDone: true, previews }));
-  writeFileSync(chat, JSON.stringify({ id: path.basename(chat, '.json'), area: 'chat', title: 'Kept', createdAt: 1, updatedAt: 1, queued: [], messages: [{ id: 'a', role: 'user', text: 'Keep me', at: 1 }] }));
+  writeFileSync(chat, JSON.stringify({ id: path.basename(chat, '.json'), area: 'chat', title: 'Kept', createdAt: 1, updatedAt: 1, queued: [], messages: said }));
 
   // ---- github.com on this machine only, with the release's own addresses and a certificate it trusts
   const pfx = path.join(RUNNER_TEMP, 'feed.pfx');
@@ -84,18 +85,22 @@ async function prove(folder, version, two, trial) {
   appendFileSync(hosts, '\r\n127.0.0.1 github.com\r\n');
   run('ipconfig.exe', ['/flushdns']);
 
+  // Scripts and other programs call the command line all through the swap: none of them may open 2.0 in the middle of it.
+  const callers = calling(path.join(path.dirname(here.exe), 'bin/faber.exe'), ['--json', '--no-start', '--data', data, 'status'], process.env);
+  const texts = (messages) => messages.map(({ role, text }) => [role, text]);
   try {
     spawn(here.exe, ['--autostart'], { detached: true, stdio: 'ignore' }).unref();
-    await eventually(`2.0.0 did not become ${version}`, () => here.ask('status').version === version, 300_000);
+    await eventually(`2.0.0 did not become ${version}`, () => here.ask('status').version === version, 180_000);
+    const { calls, missing } = await callers.stop();
     assert.equal(installed(), version);
-    assert.deepEqual(JSON.parse(readFileSync(chat, 'utf8')).messages.map(({ text }) => text), ['Keep me']);
-    assert.equal(here.ask('call', 'conversation', JSON.stringify({ id: path.basename(chat, '.json') })).messages.length, 1);
-    console.log(`ok  the public 2.0.0 updated itself to ${version} from the ${previews ? 'preview' : 'stable'} feed and kept its conversation`);
+    assert.deepEqual(texts(JSON.parse(readFileSync(chat, 'utf8')).messages), texts(said));
+    assert.deepEqual(texts(here.ask('call', 'conversation', JSON.stringify({ id: path.basename(chat, '.json') })).messages), texts(said));
+    console.log(`ok  the public 2.0.0 updated itself to ${version} from the ${previews ? 'preview' : 'stable'} feed and kept its conversation to the last message; ${calls} calls meanwhile, ${missing} found no command line`);
   } catch (error) {
     const tail = (name) => { try { return readFileSync(path.join(data, name), 'utf8').split('\n').slice(-20); } catch { return null; } };
     const seen = (source) => { try { return powershell(source).split(/\r?\n/); } catch (why) { return String(why); } };
     console.log(JSON.stringify({
-      installed: installed(), asked, data: readdirSync(data), update: tail('update.log'), startup: tail('startup.log'), crashes: tail('crashes.jsonl'),
+      installed: installed(), conversation: tail(path.relative(data, chat)), asked, data: readdirSync(data), update: tail('update.log'), startup: tail('startup.log'), crashes: tail('crashes.jsonl'),
       processes: seen(`Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*faber*' -or $_.Name -eq 'WerFault.exe' } | ForEach-Object { "$($_.ProcessId) of $($_.ParentProcessId), $($_.CreationDate.ToString('HH:mm:ss.fff')) [$($_.ExecutablePath)] $($_.CommandLine)" }`),
       windows: seen("Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { \"$($_.Id) $($_.ProcessName): $($_.MainWindowTitle)\" }"),
       now: new Date().toISOString(),
@@ -103,6 +108,7 @@ async function prove(folder, version, two, trial) {
     }, null, 2));
     throw error;
   } finally {
+    await callers.stop();
     writeFileSync(hosts, before);
     server.closeAllConnections();
     server.close();
