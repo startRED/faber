@@ -12,6 +12,7 @@ import { validId } from '../lib/ids.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
 import type { SiblingsPlus } from './siblings.ts';
+import type { WithInputs } from './turns.ts';
 import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
 import type { Changes, Conversations, ModuleFactory } from '../contract/ports.ts';
@@ -51,6 +52,12 @@ const isGone = (e: unknown): boolean => e instanceof Fail && e.key === 'error.co
 /** Why a deletion was refused, when the screen has something to say or ask about it. */
 const KEPT_WHY = new Set(['error.copy.unsaved', 'reason.runApp.stopFailed', 'error.host.notPorted']);
 const saveKey = (e: unknown): string => (e instanceof Fail && e.key === 'error.store.full' ? 'error.chat.saveFull' : 'error.chat.saveFailed');
+
+// contract-request: `Conversations.closeOtherTemporary`.
+export interface WithTemporary {
+  /** Closes the temporary chats but this one. One that cannot be deleted stays, and the screen is told. */
+  closeOtherTemporary(keep?: string): Promise<void>;
+}
 
 export const conversations: ModuleFactory<'conversations'> = (s) => {
   const memory = new Map<string, Entry>();
@@ -250,7 +257,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const known = memory.get(id)?.record ?? (validId(id) ? await s.store.conversations.head(id).catch(() => null) : null);
     if (known?.temporary) await remove(id);
   };
-  const closeOtherTemporary = async (keep?: string): Promise<void> => {
+  const closeOtherTemporary: WithTemporary['closeOtherTemporary'] = async (keep?: string): Promise<void> => {
     const others = [...memory.values()].filter((e) => e.record.temporary && e.record.id !== keep);
     for (const { record } of others) await remove(record.id).catch((e: unknown) => s.tell({ type: 'saveFailed', key: e instanceof Fail ? e.key : 'error.chat.deleteFailed' }));
   };
@@ -278,7 +285,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     });
   };
 
-  const port: Conversations = {
+  const port: Conversations & WithTemporary = {
+    closeOtherTemporary,
     get: (id) => memory.get(id)?.record,
     async open(id) {
       const held = memory.get(id);
@@ -400,6 +408,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     // One that was closed may wait for the person since before: the running list takes it now.
     s.news.say('work', { conversation: id });
     void letGo();
+    (s.turns as Partial<WithInputs>).shrink?.(id);
     // Nothing waits between this copy and its answer, so no update of the reply can come in between.
     return memory.get(id)?.record === record ? shownConversation(record, PAGE, needsYou(id)) : null;
   };
