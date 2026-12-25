@@ -326,6 +326,17 @@ function holdsSignIn(folder: unknown, here: string | null, moved: readonly strin
     return real === null || [place, full(normal(real))].some((way) => pieceName(way.split('/').at(-1) ?? '') === '.codex' || homes.some((dir) => inside(dir, way)));
   });
 }
+/** The folders a request for more permissions names to write in. The whole disk and a form nobody knows are `''`, which holds anything. */
+function leaveToWrite(asked: unknown): unknown[] {
+  const files = field(asked, 'fileSystem');
+  const listed = (key: string): unknown[] => {
+    const value = field(files, key);
+    return value === null ? [] : Array.isArray(value) ? value : [''];
+  };
+  const writes = listed('entries').filter((entry) => field(entry, 'access') !== 'read' && field(entry, 'access') !== 'none').map((entry) => field(entry, 'path'));
+  const own = (place: unknown): boolean => field(place, 'type') === 'special' && field(field(place, 'value'), 'kind') !== 'root';
+  return [...listed('write'), ...writes.filter((place) => !own(place)).map((place) => (field(place, 'type') === 'path' ? (field(place, 'path') ?? '') : ''))];
+}
 /** What the paths of a request really are, or null when nobody can tell, or when it searches the texts of a sign-in folder: that
  * reads the sign-in without naming it. Any other use of those folders is the person's to allow (R564). */
 function plainPlaces(tool: string, input: unknown, here: string | null, moved: readonly string[], read: Var): string[] | null {
@@ -368,7 +379,7 @@ export function touchesSignIn(input: unknown, cwd: string | null, read: Var, too
   const here = worked === null ? null : full(normal(worked));
   const moved = relocatedSignIns(read).map(normal).filter(Boolean);
   const places = plainPlaces(tool, input, here, moved, read);
-  if (places === null || holdsSignIn(field(input, 'grantRoot'), here, moved, read)) return true;
+  if (places === null || [field(input, 'grantRoot'), ...leaveToWrite(field(input, 'permissions'))].some((folder) => holdsSignIn(folder, here, moved, read))) return true;
   const texts = [...actedOn(input).flatMap(readings), ...places];
   if (here?.split('/').some(recordPiece) || texts.some(namesRecord)) return true;
   // A moved sign-in folder named in a text, ending where a path piece ends: `cred` is not `credits`, and Windows drops a

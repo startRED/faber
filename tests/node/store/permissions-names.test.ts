@@ -144,6 +144,14 @@ test('full access gives no leave to write in a folder that holds a sign-in', win
   const codex = path.join(me, '.codex');
   for (const at of [codex, `${codex}\\`, codex.toUpperCase(), `${codex}.`, `\\??\\${codex}`, ` ${codex}`, path.join(codex, 'skills', '..'), '~/.codex', '.codex', 'way', path.join(me, '.claude'), path.join(me, '.gemini'), moved, me, root, path.parse(root).root, '/', 3]) assert.ok(asks(at), String(at));
   for (const at of [undefined, null, work, 'src', 'docs', path.join(me, 'docs'), path.join(codex, 'skills'), `${codex}x`, '//nas/share']) assert.ok(!asks(at), String(at));
+  // The same through a request for more permissions, in each form it has.
+  const wants = (fileSystem: unknown): boolean => touchesSignIn({ permissions: { fileSystem }, reason: 'r' }, work, read, 'permissions');
+  const entry = (place: unknown, access = 'write') => ({ entries: [{ path: place, access }] });
+  const named = (at: string) => ({ type: 'path', path: at });
+  for (const at of [codex, path.join(work, 'way'), path.join(me, '.claude'), moved, me]) assert.ok(wants({ write: [work, at] }) && wants(entry(named(at))), at);
+  assert.ok(wants(entry({ type: 'special', value: { kind: 'root' } })) && wants(entry({ type: 'glob_pattern', pattern: `${codex}/**` })));
+  for (const at of [work, path.join(me, 'docs')]) assert.ok(!wants({ write: [at] }) && !wants(entry(named(at))), at);
+  assert.ok(!wants(null) && !wants({ read: [codex], write: null }) && !wants(entry(named(codex), 'read')) && !wants(entry({ type: 'special', value: { kind: 'tmpdir' } })));
 });
 
 test('Faber\'s records are refused by name in every mode', () => {

@@ -489,6 +489,13 @@ test('Full access takes a patch of many files, and still finds the sign-in among
   assert.deepEqual(d.answers(), ['many:yes', 'one:no', 'folder:yes', 'closed:no', 'itself:no', 'few:no']);
 });
 
+test('Full access gives Codex no more permissions over a folder that holds a sign-in', async () => {
+  const d = await desk({ vendor: 'codex', settings: { permissions: 'dontAsk' } });
+  const { id } = await d.working('chat');
+  for (const [name, at] of [['plain', join(root, 'src')], ['closed', join(root, '.codex')]] as const) await d.asks(id, name, 'permissions', { permissions: { fileSystem: { write: [at] } } });
+  assert.deepEqual(d.answers(), ['plain:yes', 'closed:no']);
+});
+
 test('a patch that asks for a folder is the person\'s every time', async () => {
   const d = await desk();
   const { id } = await d.working('chat', { allowAlways: ['fileChange'] });
