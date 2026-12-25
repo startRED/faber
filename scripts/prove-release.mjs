@@ -92,9 +92,15 @@ async function prove(folder, version, two, trial) {
     assert.equal(here.ask('call', 'conversation', JSON.stringify({ id: path.basename(chat, '.json') })).messages.length, 1);
     console.log(`ok  the public 2.0.0 updated itself to ${version} from the ${previews ? 'preview' : 'stable'} feed and kept its conversation`);
   } catch (error) {
-    let log = '';
-    try { log = readFileSync(path.join(data, 'update.log'), 'utf8'); } catch { /* It wrote none. */ }
-    console.log(JSON.stringify({ installed: installed(), asked, log: log.split('\n').slice(-20) }, null, 2));
+    const tail = (name) => { try { return readFileSync(path.join(data, name), 'utf8').split('\n').slice(-20); } catch { return null; } };
+    const seen = (source) => { try { return powershell(source).split(/\r?\n/); } catch (why) { return String(why); } };
+    console.log(JSON.stringify({
+      installed: installed(), asked, data: readdirSync(data), update: tail('update.log'), startup: tail('startup.log'), crashes: tail('crashes.jsonl'),
+      processes: seen(`Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*faber*' -or $_.Name -eq 'WerFault.exe' } | ForEach-Object { "$($_.ProcessId) of $($_.ParentProcessId), $($_.CreationDate.ToString('HH:mm:ss.fff')) [$($_.ExecutablePath)] $($_.CommandLine)" }`),
+      windows: seen("Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { \"$($_.Id) $($_.ProcessName): $($_.MainWindowTitle)\" }"),
+      now: new Date().toISOString(),
+      events: seen(`Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1,2; StartTime = (Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue | Select-Object -First 5 | ForEach-Object { "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName): $($_.Message)" }`),
+    }, null, 2));
     throw error;
   } finally {
     writeFileSync(hosts, before);
