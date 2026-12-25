@@ -43,6 +43,12 @@ export interface ToolsParts {
   readonly lessons?: LessonSkills;
 }
 
+// contract-request: belongs in `Services`.
+export interface WithWindow {
+  /** Faber runs with no window: there is no browser of its own to offer. */
+  readonly windowless?: boolean;
+}
+
 /** The one that turns can tell of, and not only what a test hands to a start. */
 const isWhole = (computer: ComputerUse | undefined): computer is Computer => computer !== undefined && 'turn' in computer;
 
@@ -85,7 +91,8 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
     if (projectId === undefined) return { ...own, projectSettings: loads };
     return { ...own, projectSettings: loads, protected: await s.projects.neverTouch(projectId, folder), publishApproval: s.projects.asksToPublish(projectId) };
   };
-  const port: Tools & WithStanding & WithComputer & WithRuntime = {
+  const port: Tools & WithStanding & WithComputer & WithRuntime & WithWindow = {
+    windowless: windowsPid === undefined,
     ...(isWhole(computer) ? { computer } : {}),
     ...(shop && 'open' in shop ? { runtime: ownRuntime(shop) } : {}),
     delivery: servers.delivery,

@@ -23,10 +23,12 @@ import { compaction, type CompactHooks, type WithContext, type WithHooks } from 
 import type { KitDelivery } from './mcp_servers.ts';
 import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
+import type { WithWindow } from './tools.ts';
 import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
+import { warming, type WithDraft } from './sessions/warm.ts';
 import type { WaitsPlus } from './waits.ts';
 import { type MemoryParts, type WithWorkWaits, workerMemory } from './worker_memory.ts';
 import { type BackgroundWork, backgroundWork } from './waits/background.ts';
@@ -394,7 +396,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
       ...(research === undefined ? {} : { research }),
-      browse: !local && project && full,
+      browse: !local && project && full && !(s.tools as WithWindow).windowless,
       conversations: !local && project,
       leads: !local && project && record.startedBy === undefined && record.goalFix === undefined,
       verify: project && full,
@@ -547,8 +549,11 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   });
 
   const waiting = notPorted<Sessions>('sessions');
-  const asides = asker(s, known, memory.owns);
-  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits = {
+  const asides = asker(s, known, memory.owns, IDLE);
+  const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
+  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits & WithDraft = {
+    takeDraft: warmth.takeDraft,
+    dropDraft: warmth.dropDraft,
     live: (conversation) => open.get(conversation),
     first(conversation, text, images) {
       const held = open.get(conversation);
@@ -605,22 +610,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     ...background.handlers,
     compact_now: ({ id }) => context.now(id),
     context_parts: ({ id }) => context.parts(id),
-    /** The person started to type: the CLI starts now, so the first words come sooner. It never fails the typing. */
-    async warm({ req }) {
-      const { area, projectId, choice, conversationId } = req;
-      if (choice.vendor === 'auto' || area === 'project' || projectId) return;
-      const id = conversationId ?? undefined;
-      if (id === undefined || s.turns.busy(id)) return;
-      const record = await s.conversations.open(id).catch(() => undefined);
-      if (!record) return;
-      try {
-        const pick = s.routing.fallback(choice, record.area, record.projectId);
-        // Gigabytes of memory wait for a message, not for a choice in the list.
-        if (pick.vendor !== 'local') await port.start(id, pick, 'prepare');
-      } catch (e) {
-        s.log(`a session could not be prepared: ${e instanceof Fail ? e.key : 'unknown'}`);
-      }
-    },
+    warm: ({ req }) => warmth.warm(req),
   };
   return {
     port,
@@ -631,6 +621,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     },
     async stop() {
       closing = true;
+      warmth.close();
       memory.close();
       context.stop();
       asides.close();

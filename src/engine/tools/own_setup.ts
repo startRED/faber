@@ -4,13 +4,15 @@ import type { Services } from '../../contract/ports.ts';
 import { broken } from '../../core/sentinels.ts';
 import { loginArgs } from '../../drivers/account.ts';
 import { openTerminalWindow } from '../../host/terminal.ts';
-import { defaultDownload, defaultFetch, type Reach } from '../../store/install.ts';
+import { defaultDownload, defaultFetch, type Reach, registerPath } from '../../store/install.ts';
 import type { Store as WholeStore } from '../../store/store.ts';
 import type { RoutingPlus } from '../routing.ts';
 import type { SetupParts } from './setup.ts';
 
 /** Short on purpose: the screen waits for this answer to show Connected, and a plan missed here is read again later. */
 const PLAN_LIMIT = 5000;
+/** The key of the person's own environment, under `HKEY_CURRENT_USER`. */
+const PERSON = 'Environment';
 
 /** `openTerminal`: for a test. */
 export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = openTerminalWindow): SetupParts {
@@ -41,8 +43,7 @@ export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = ope
       ...(source === undefined ? {} : { source }),
       fetch: (url) => defaultFetch(url, reach),
       download: (url, dest) => defaultDownload(url, dest, reach),
-      // contract-request: src/native reads and writes the person's PATH (`UserPath`, src/store/install/user_path.ts).
-      register: () => Promise.reject(new Error('this version cannot change the PATH yet')),
+      register: (dir) => registerPath(dir, { read: () => s.native.readUserPath(PERSON), write: (value) => s.native.writeUserPath(PERSON, value) }),
     },
   };
 }
