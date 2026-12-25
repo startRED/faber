@@ -226,6 +226,30 @@ describe('the index', () => {
     assert.deepEqual(ids(await search.query('old', 'chat')), []);
   });
 
+  test('reads the words of a conversation once it is quiet, and searches its file until then', async () => {
+    const { directory, store } = fresh();
+    const c = chat('c', ['before']);
+    await store.saveChecked(c);
+    let read = 0;
+    const heard = Promise.withResolvers<void>();
+    const search = searchOf(directory, { ...STORE_JOBS, wordsOf: (...asked) => (read++, read > 1 && heard.resolve(), STORE_JOBS.wordsOf(...asked)) }, 1000);
+    await search.start();
+    c.messages[0]!.text = 'latest';
+    await store.saveChecked(c);
+    for (let i = 0; i < 8; i++) {
+      search.saved(c, false);
+      await new Promise((done) => setTimeout(done, 5));
+    }
+    assert.equal(read, 1, 'no reading while it is being saved');
+    assert.deepEqual(ids(await search.query('latest', 'chat')), ['c']);
+    // The index's own timer never keeps the process up.
+    const up = setTimeout(() => heard.reject(new Error('its words were never read')), 10_000);
+    await heard.promise;
+    clearTimeout(up);
+    search.stop();
+    await search.settled();
+  });
+
   test('reads a conversation saved many times over once, and a failed save changes nothing', async () => {
     const { root, directory, store } = fresh();
     let read = 0;
