@@ -269,7 +269,7 @@ test('closing Faber waits for the note being marked, and not for the look at the
   await other.closed();
 });
 
-test("a project's notes are read and changed off the engine's loop, and changes at once are all kept", windows, async (t) => {
+test("a project's notes are read and changed off the engine's loop", windows, async (t) => {
   const w = await memoryWorld();
   put(w, DECISIONS, '- One [by AI]\n- Two [by AI]\n');
   put(w, '.faber/taste.md', '- First.\n');
@@ -279,9 +279,23 @@ test("a project's notes are read and changed off the engine's loop, and changes 
     jobs.add(String(asked[0]));
     return run(...asked);
   });
-  await Promise.all([editEntry(w, '.faber/taste.md', 0, { text: '- Changed.' }), ...['A.', 'B.', 'C.'].map((line) => appendApproved(w.folder, 'lessons', line, false))]);
+  await editEntry(w, '.faber/taste.md', 0, { text: '- Changed.' });
   const caller = w.finished('the caller', []);
   await search(w, caller, 'one');
   assert.deepEqual([...jobs].filter((job) => /note|edit|review/i.test(job)).toSorted(), ['applyEdit', 'projectNotes', 'removedReview', 'searchNotes']);
-  assert.deepEqual([text(w, '.faber/taste.md'), (await fileOf(w, '.faber/lessons.md')).entries.length], ['- Changed.\n', 3]);
+  assert.equal(text(w, '.faber/taste.md'), '- Changed.\n');
+});
+
+test('an edit in the worker and a line approved meanwhile take turns', windows, async (t) => {
+  const w = await memoryWorld();
+  put(w, '.faber/taste.md', '- First.\n');
+  let approved: Promise<unknown> | undefined;
+  const before = async (): Promise<void> => {
+    approved = appendApproved(w.folder, 'taste', 'Second.', false);
+    await new Promise((next) => setTimeout(next, 60));
+  };
+  around(t, w, 'applyEdit', { before });
+  await editEntry(w, '.faber/taste.md', 0, { text: '- Changed.' });
+  await approved;
+  assert.equal(text(w, '.faber/taste.md'), '- Changed.\n\n- Second.\n');
 });

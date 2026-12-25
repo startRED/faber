@@ -607,8 +607,8 @@ test('approving a plan names the card that was clicked, and starts the work in t
   assert.equal(d.s.store.settings.now().permissions, 'plan', 'the default does not move');
   assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), STALE, 'once');
   d.done(id);
-  await settled();
-  await settled();
+  // The turn that ended has its temporary files removed from the disk before the next one starts.
+  await until(() => d.live.get(id));
   const texts = d.s.conversations.get(id)?.messages.map((m) => m.text) ?? [];
   assert.equal(texts[2], 'Go ahead with the plan.');
   assert.equal(d.live.get(id)?.permissions, 'ask', 'the work runs in the approved mode');

@@ -1,6 +1,6 @@
 // A repository git would answer about, without git: whether the copy has changes, and which refs hold its branch's tip.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { type Says, type Scripted, scripted } from './git_support.ts';
 
 export const HEAD = '1'.repeat(40);
@@ -25,13 +25,13 @@ export interface Repo extends Scripted {
   left: string;
   /** Git cannot read the copy. */
   unreadable: boolean;
-  /** A program uses the copy: git forgets the folder, fails to delete it and leaves the rest. */
-  busy: boolean;
   /** Each runs once, at that moment of git's work. */
   onAdd?: (() => unknown) | undefined;
   onStatus?: (() => unknown) | undefined;
   beforeBranchDelete?: (() => unknown) | undefined;
   onBranchLookup?: (() => unknown) | undefined;
+  /** The work trees git knows, there or not: path, then branch. */
+  readonly trees: Map<string, string>;
   /** Every call's arguments joined by a space. */
   said(): string[];
 }
@@ -51,6 +51,7 @@ export const repository = (root: string): Repo => {
     }
   };
   const branches = new Set<string>();
+  const trees = new Map<string, string>();
   const answer = async (args: readonly string[], cwd: string): Promise<Says> => {
     const line = args.join(' ');
     const last = args.at(-1) ?? '';
@@ -69,7 +70,12 @@ export const repository = (root: string): Repo => {
       const [path = '', branch = ''] = rest[0] === '-b' ? [rest[3], rest[1]] : [rest[1], rest[2]];
       mkdirSync(path, { recursive: true });
       writeFileSync(join(path, '.branch'), branch);
+      const own = join(repo.root, '.git/worktrees', basename(path));
+      mkdirSync(own, { recursive: true });
+      writeFileSync(join(own, 'index'), '');
+      writeFileSync(join(path, '.git'), `gitdir: ${own.replaceAll('\\', '/')}\n`);
       branches.add(branch);
+      trees.set(path, branch);
       await once('onAdd');
       return '';
     }
@@ -82,22 +88,22 @@ export const repository = (root: string): Repo => {
     if (line.startsWith('for-each-ref --format=%(upstream)')) return '\n';
     if (line.startsWith('merge-base --is-ancestor')) return repo.merged && '';
     if (args[0] === 'merge-base' || args[0] === 'diff') return false;
-    if (line.startsWith('worktree remove --force --')) {
-      rmSync(repo.busy ? join(last, '.branch') : last, { recursive: true, force: true });
-      return !repo.busy && '';
+    if (line === 'worktree list --porcelain -z') {
+      return [[repo.root, 'main'], ...trees].map(([at, branch]) => `worktree ${at}\0HEAD ${HEAD}\0branch refs/heads/${branch}\0\0`).join('');
     }
+    if (line.startsWith('worktree remove --force --force -- ')) return trees.delete(last) && '';
     if (line.startsWith('branch -D')) {
       await once('beforeBranchDelete');
       branches.delete(last);
       return '';
     }
-    if (line === 'worktree prune' || line.startsWith('worktree unlock') || args[0] === 'maintenance') return '';
+    if (args[0] === 'maintenance') return '';
     if (args[0] === 'ls-files') return repo.tracked;
     if (args[0] === 'check-ignore') return repo.ignored && '';
     throw new Error(`unexpected git command: ${line}`);
   };
   const repo: Repo = {
-    ...scripted(answer), root, dirty: false, held: false, related: false, merged: false, detached: false, tracked: '', ignored: false, hidden: '', left: '', unreadable: false, busy: false,
+    ...scripted(answer), root, dirty: false, held: false, related: false, merged: false, detached: false, tracked: '', ignored: false, hidden: '', left: '', unreadable: false, trees,
     said: () => repo.calls.map(({ args }) => args.join(' ')),
   };
   return repo;
