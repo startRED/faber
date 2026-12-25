@@ -308,11 +308,9 @@ test('a copy whose files a rewind point is reading goes when that ends, and a sw
   const release = await s.port.release('one', true);
   release.stands();
   s.records.delete('one');
+  rmSync(join(s.data, 'conversations/one.json'));
   release.drop();
-  for (let tries = 0; tries < 12; tries++) {
-    await new Promise((done) => setTimeout(done, 10));
-    s.clock.tick(500);
-  }
+  await until(() => (s.clock.tick(500), s.logged.some((line) => line.startsWith("a conversation's copy stays"))));
   await s.swept();
   assert.ok(existsSync(copy.path));
   s.sealing.clear();
