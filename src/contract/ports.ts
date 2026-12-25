@@ -79,8 +79,8 @@ export interface Git extends Executor {
   asPerson(call: { readonly root: string; readonly args: readonly string[]; readonly withinMs?: number }): Promise<Finished>;
   /** Whether git is installed, as last looked for. */
   missing(): boolean;
-  /** Looks for git again at the next question: the person may have installed it meanwhile. */
-  refresh(): void;
+  /** Keeps the last answer while looking for a new installation. */
+  refresh(): void | Promise<void>;
 }
 /** A request over HTTPS to an address Faber itself names. No redirect leaves the hosts allowed. */
 export interface Net {
@@ -121,9 +121,9 @@ export interface Conversations {
   /**
    * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
    * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
-   * tried again by itself, and the screen hears of the first one.
+   * tried again by itself, and the screen hears of the first one. A draft needs the failure too, to keep the editor open.
    */
-  savedBy<T>(work: () => Promise<T>): Promise<T>;
+  savedBy<T>(work: () => Promise<T>, draft?: boolean): Promise<T>;
   create(first: { readonly area: Area; readonly projectId?: string; readonly id?: string } & Partial<Conversation>): Read;
   remove(id: string): Promise<void>;
   /** Its deletion is past the last look, so nothing may begin in it that changes files. */

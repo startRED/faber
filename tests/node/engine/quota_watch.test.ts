@@ -295,6 +295,23 @@ test('a draft in Auto is read while it is typed; a model picked by hand, or a pr
   assert.equal(await draft('Write a parser for this file', {}), 1);
 });
 
+test('focus announces a Git change only after the lookup finishes', async () => {
+  const d = await routingDesk({});
+  const ready = Promise.withResolvers<void>();
+  d.git.seen = false;
+  d.s.git.refresh = async () => {
+    await ready.promise;
+    d.git.seen = true;
+  };
+  const lists = () => d.told.filter(({ type }) => type === 'list').length;
+  const before = lists();
+  await focus(d);
+  assert.equal(lists(), before);
+  ready.resolve();
+  await settle();
+  assert.equal(lists(), before + 1);
+});
+
 test('git installed meanwhile is found when the person comes back, and only then', async () => {
   const d = await routingDesk({});
   Object.assign(d.git, { installed: true, seen: false });

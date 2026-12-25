@@ -6,6 +6,7 @@
 // `{"id":1,"err":"error.key"}` with an optional `detail` and `data`, and an event `{"event":{...}}`. Two commands belong to the
 // channel itself and never to the command table: `hello` (who is asking, and what Faber offers) and `subscribe`.
 import { asText, isRecord } from '../lib/json.ts';
+import { rawJson } from '../shared/codec/codec.ts';
 
 /** The protocol level this build speaks. A newer Faber keeps answering older clients; a change that cannot raises it. */
 export const PROTOCOL = 1;
@@ -15,7 +16,7 @@ export const MAX_LINE = 64 * 1024 * 1024;
 export const MAX_REQUEST = 1024 * 1024;
 
 export interface Request {
-  readonly id: number;
+  readonly id: number | bigint;
   readonly cmd: string;
   readonly args: unknown;
 }
@@ -26,9 +27,20 @@ export interface WireError {
   readonly data?: unknown;
 }
 export type Answer = { readonly ok: unknown } | { readonly error: WireError };
-export type FromFaber = { readonly id: number; readonly answer: Answer } | { readonly event: unknown };
+export type FromFaber = { readonly id: Request['id']; readonly answer: Answer } | { readonly event: unknown };
 
-const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+const isId = (v: unknown): v is Request['id'] => typeof v === 'bigint' ? v >= 0n && v < 2n ** 64n : typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
+/** Only a large numeric id needs the slower reviver. Leave numbers inside arguments and results alone. */
+export const parseWithId = (line: string): unknown => {
+  const value: unknown = JSON.parse(line);
+  if (!isRecord(value) || typeof value.id !== 'number' || Math.abs(value.id) <= Number.MAX_SAFE_INTEGER) return value;
+  const exact = (JSON.parse as (s: string, read: (key: string, v: unknown, context: { source?: string }) => unknown) => Record<string, unknown>)(
+    line, (key, v, context) => key === 'id' && context?.source && /^-?\d{1,20}$/.test(context.source) ? BigInt(context.source) : v,
+  );
+  return { ...value, id: exact.id };
+};
+const wireId = (id: Request['id']): unknown => typeof id === 'bigint' ? rawJson(String(id)) : id;
 
 /** Objects and lists inside each other in one request, itself included. What reads it further on walks it step by step. */
 const MAX_DEPTH = 127;
@@ -63,9 +75,12 @@ const tooMuch = (line: string): boolean => {
 };
 
 /** The id of a line past those limits, to answer why: the first or the last thing it says, as Faber's own clients write it. */
-export const idPastLimits = (line: string): number | undefined => {
-  const id = /^\{"id":(\d{1,15}),/.exec(line.slice(0, 40)) ?? /,"id":(\d{1,15})\}$/.exec(line.slice(-40));
-  return id && tooMuch(line) ? Number(id[1]) : undefined;
+export const idPastLimits = (line: string): Request['id'] | undefined => {
+  const id = /^\{"id":(\d{1,20}),/.exec(line.slice(0, 40)) ?? /,"id":(\d{1,20})\}$/.exec(line.slice(-40));
+  if (!id || !tooMuch(line)) return undefined;
+  const n = Number(id[1]);
+  const exact = Number.isSafeInteger(n) ? n : BigInt(id[1]!);
+  return isId(exact) ? exact : undefined;
 };
 export const PAST_LIMITS: WireError = { key: 'error.host.badArgs', detail: `a request holds at most ${MAX_NAMED} names, ${MAX_COMMAS} commas and ${MAX_DEPTH} levels` };
 
@@ -74,16 +89,17 @@ export const parseRequest = (line: string): Request | undefined => {
   if (tooMuch(line)) return undefined;
   let value: unknown;
   try {
-    value = JSON.parse(line);
+    value = parseWithId(line);
   } catch {
     return undefined;
   }
   if (!isRecord(value) || !isId(value.id) || typeof value.cmd !== 'string') return undefined;
   return { id: value.id, cmd: value.cmd, args: value.args ?? null };
 };
-export const requestLine = (id: number, cmd: string, args: unknown): string => JSON.stringify({ id, cmd, args: args ?? null });
+export const requestLine = (id: Request['id'], cmd: string, args: unknown): string => JSON.stringify({ id: wireId(id), cmd, args: args ?? null });
 
-export const replyLine = (id: number, answer: Answer): string => {
+export const replyLine = (requestId: Request['id'], answer: Answer): string => {
+  const id = wireId(requestId);
   if ('ok' in answer) return JSON.stringify({ id, ok: answer.ok ?? null });
   const { key, detail, data } = answer.error;
   return JSON.stringify({ id, err: key, ...(detail === undefined ? {} : { detail }), ...(data === undefined ? {} : { data }) });
@@ -98,7 +114,7 @@ export const stateEvent = (event: unknown): boolean => isRecord(event) && (event
 export const parseFromFaber = (line: string): FromFaber | undefined => {
   let value: unknown;
   try {
-    value = JSON.parse(line);
+    value = parseWithId(line);
   } catch {
     return undefined;
   }

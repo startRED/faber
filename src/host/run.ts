@@ -48,6 +48,7 @@ import { feed } from './feed.ts';
 import { type InstallCalls, installCalls } from './install.ts';
 import { gitService } from './git.ts';
 import { publicNet } from './net.ts';
+import { LATE, within } from './pane/wait.ts';
 import { hostStore } from './store.ts';
 import { shortRun } from './tools.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
@@ -158,14 +159,23 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   const secret = freshSecret();
   let privateChat = (_id: string): boolean => false;
   let access: Access | undefined;
-  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), familyOf: (id) => access?.familyOf(id), feed: feed() });
+  let recovery: Promise<void> | undefined;
+  const recovered = async (): Promise<void> => {
+    if (recovery && (await within(systemClock, 10_000, recovery)) === LATE) throw new Fail('error.channel.busy');
+  };
+  const channel = channelHost({ version, testHooks: test, recovered, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), familyOf: (id) => access?.familyOf(id), feed: feed() });
   const tell = (event: AppEvent): void => {
     toShell(outside.shell, event);
     outside.tell(screen.shrink(event));
     outside.overheard?.(event);
     channel.tell(event);
   };
+  const git = gitService();
+  const findingGit = Promise.resolve(git.refresh()).catch(() => log('git could not be located'));
   const clis = await launcher({ standIns: test, changed: (vendors) => news.say('clis', { vendors }) });
+  if (git.missing()) void findingGit.then(() => {
+    if (!git.missing()) tell({ type: 'list' });
+  }).catch(() => log('git could not be located'));
   const newId = (): string => randomUUID();
   // The `app` module shows and answers the same requests the dispatcher records.
   const asks = askBook(() => systemClock.steady(), () => newId().slice(0, 8));
@@ -183,7 +193,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
     native,
     programs,
     launcher: clis,
-    git: gitService(),
+    git,
     net: publicNet(),
     shell: outside.shell,
     workers: pool,
@@ -238,18 +248,20 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   if (!test) await startRun(dataDir, version, commit);
   try {
     await engine.start();
-    await resumeAtStart(services, gate);
+    // Without it Faber works, only the command line and what the AIs send through it find nobody.
+    serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock, log }).catch((e: unknown) => {
+      const why = e instanceof Error ? e.message : 'unknown';
+      log(`the command line's channel did not open: ${why}`);
+      logTo(dataDir, STARTUP_LOG, 'channel', why);
+      return undefined;
+    });
+    recovery = resumeAtStart(services, gate);
+    await recovery;
+    recovery = undefined;
   } catch (e) {
     await close().catch(() => log('the engine that could not start did not close well'));
     throw e;
   }
-  // Without it Faber works, only the command line and what the AIs send through it find nobody.
-  serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock, log }).catch((e: unknown) => {
-    const why = e instanceof Error ? e.message : 'unknown';
-    log(`the command line's channel did not open: ${why}`);
-    logTo(dataDir, STARTUP_LOG, 'channel', why);
-    return undefined;
-  });
   return {
     engine,
     install: installCalls(gate),

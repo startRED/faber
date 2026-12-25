@@ -91,5 +91,5 @@ const AT_ONCE: ReadonlySet<string> = new Set<CommandName>(['interrupt']);
  */
 export const savedFirst = ({ conversations }: Pick<Services, 'conversations'>, dispatch: Dispatch): Dispatch => (caller, command, args, sending) => {
   const work = (): Promise<unknown> => dispatch(caller, command, args, sending);
-  return AT_ONCE.has(command) ? work() : conversations.savedBy(work);
+  return AT_ONCE.has(command) ? work() : conversations.savedBy(work, command === 'edit_queued');
 };

@@ -70,7 +70,7 @@ test('a conversation deleted while its old inputs are being paged leaves no page
       paged.resolve();
       return kept;
     } } } },
-    conversations: { get: () => record, hold: () => () => {}, message: () => assert.fail('a deleted conversation is not changed') },
+    conversations: { get: () => record, leaving: () => false, hold: () => () => {}, message: () => assert.fail('a deleted conversation is not changed') },
     turns: { current: () => undefined },
     log: (line: string) => assert.fail(line),
   } as unknown as Services);

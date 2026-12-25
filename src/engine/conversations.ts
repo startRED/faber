@@ -131,10 +131,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
   };
 
-  const savedBy: Conversations['savedBy'] = async (work) => {
+  const savedBy: Conversations['savedBy'] = async (work, draft) => {
     const mine = new Set<string>();
     const answer = await changedBy.run(mine, work);
-    await Promise.all([...mine].map((id) => saves.flush(id).catch((e: unknown) => saveFailed(id, e))));
+    await Promise.all([...mine].map((id) => draft ? saveNow(id) : saves.flush(id).catch((e: unknown) => saveFailed(id, e))));
     return answer;
   };
 
