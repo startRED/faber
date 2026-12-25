@@ -40,8 +40,9 @@ const folder = (t: TestContext): string => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 };
+/** Every file under a folder but the lock an install leaves, empty. */
 const tree = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(dir, path.join(e.parentPath, e.name)).replaceAll('\\', '/')).sort() : [];
+  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name !== '.faber-install.lock').map((e) => path.relative(dir, path.join(e.parentPath, e.name)).replaceAll('\\', '/')).sort() : [];
 
 /** A ZIP as releases publish it. `bend` spoils the record of one file. */
 function zipOf(files: [name: string, bytes: string][], bend: (central: Buffer, local: Buffer) => void = () => {}): Buffer {

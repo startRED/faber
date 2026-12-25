@@ -27,7 +27,7 @@ test('a running program is replaced with the files beside it, and comes back whe
     await assert.rejects(place([...files, { from: at('missing'), to: at('other') }], { root: folder, replace: true }));
     await assert.rejects(place([...files, { from: at('from.exe'), to: folder }], { root: folder, replace: true }), /is a folder/);
     assert.ok(readFileSync(program).equals(old));
-    assert.deepEqual([readFileSync(helper, 'utf8'), readdirSync(folder).sort()], ['old', ['from.exe', 'helper.txt', 'tool.exe']]);
+    assert.deepEqual([readFileSync(helper, 'utf8'), seen(folder)], ['old', ['from.exe', 'helper.txt', 'tool.exe']]);
     await assert.rejects(place(files, { root: folder, replace: false }), { code: 'AlreadyExists' });
     await place(files, { root: folder, replace: true });
     assert.deepEqual([readFileSync(program, 'utf8'), readFileSync(helper, 'utf8')], ['new', 'new']);
@@ -37,8 +37,12 @@ test('a running program is replaced with the files beside it, and comes back whe
     await ended;
   }
   await place([{ from: at('from.exe'), to: program }], { root: folder, replace: true });
-  assert.deepEqual(readdirSync(folder).sort(), ['from.exe', 'helper.txt', 'tool.exe'], 'the next install takes it away');
+  assert.deepEqual(seen(folder), ['from.exe', 'helper.txt', 'tool.exe'], 'the next install takes it away');
 });
+
+const LOCK = '.faber-install.lock';
+/** What a person would see there; the lock stays, empty. */
+const seen = (folder: string): string[] => readdirSync(folder).filter((name) => name !== LOCK).sort();
 
 /** libuv's `UV_FS_O_EXLOCK`: shares the file with nobody, as a scanner may. */
 const ALONE = 0x1000_0000;
@@ -64,7 +68,7 @@ test('a scanner that holds the old program or the new copy for a second does not
     await place([{ from: at('from.exe'), to: at('tool.exe') }], { root: folder, replace: true });
     await scanning;
     assert.equal(readFileSync(at('tool.exe')).length, 4 * 1024 * 1024);
-    assert.deepEqual(readdirSync(folder).sort(), ['from.exe', 'tool.exe']);
+    assert.deepEqual(seen(folder), ['from.exe', 'tool.exe']);
   }
 });
 
@@ -78,7 +82,7 @@ function installed() {
   for (const name of names) writeFileSync(path.join(from, name), NEW);
   for (const name of ['helper.exe', 'tool.exe']) writeFileSync(path.join(root, name), 'old');
   const files = names.map((name) => ({ from: path.join(from, name), to: path.join(root, name) }));
-  const now = (): Record<string, string> => Object.fromEntries(readdirSync(root).sort().map((name) => [name, readFileSync(path.join(root, name), 'utf8')]));
+  const now = (): Record<string, string> => Object.fromEntries(seen(root).map((name) => [name, readFileSync(path.join(root, name), 'utf8')]));
   return { root, files, now };
 }
 const OLD = { 'helper.exe': 'old', 'tool.exe': 'old' };
@@ -136,6 +140,16 @@ test('two files held at once leave a mix only until the next look', { skip: !win
   assert.equal(now()['helper.exe'], NEW, 'it could not go back');
   await putBackCut(root);
   assert.deepEqual(now(), OLD);
+});
+
+test('the lock of a folder is one file for good, whoever opened it when', { skip: !windows }, async () => {
+  const { root, files } = installed();
+  await place(files, { root, replace: true });
+  const early = await open(path.join(root, LOCK));
+  const { ino } = await early.stat();
+  await early.close();
+  await place(files, { root, replace: true });
+  assert.equal(statSync(path.join(root, LOCK)).ino, ino);
 });
 
 test('two installs at once to one folder both end, with one of them whole', { skip: !windows }, async () => {

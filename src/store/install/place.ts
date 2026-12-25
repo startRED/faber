@@ -78,24 +78,21 @@ async function undo(root: string, { id, files }: Swap, waits?: number): Promise<
   for (const { fresh } of seen) await drop(fresh);
 }
 
+/** Stays there, empty: once deleted, a Faber that had just opened it would hold a lock nobody else sees. */
 const LOCK = '.faber-install.lock';
 /** Runs `work` while no other Faber installs to this folder; undefined when one still does after `wait`. */
 async function alone<T>(root: string, wait: number, work: () => Promise<T>): Promise<{ readonly done: T } | undefined> {
   const file = join(root, LOCK);
   const until = performance.now() + wait;
-  // Refused for an instant while whoever had it takes the file away.
-  const ask = (): ReturnType<typeof lockFile> => retryBusy(() => lockFile(file));
-  let lock = await ask();
+  let lock = await lockFile(file);
   while (!lock) {
     if (performance.now() >= until) return undefined;
     await sleep(100);
-    lock = await ask();
+    lock = await lockFile(file);
   }
   try {
     return { done: await work() };
   } finally {
-    // Before it is let go: whoever comes next makes a new one.
-    await drop(file);
     lock.close();
   }
 }
