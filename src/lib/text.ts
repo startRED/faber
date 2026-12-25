@@ -1,0 +1,84 @@
+// Text as Rust saw it. JavaScript counts UTF-16 units and its `trim` disagrees on two characters; limits and hashes made by
+// the first engine depend on the difference, so code that ports a limit uses these.
+
+/** Rust's `char::is_whitespace`: unlike `\s`, it has U+0085 and not U+FEFF. */
+const SPACE = '[\\t-\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]';
+const START = new RegExp(`^${SPACE}+`);
+const END = new RegExp(`${SPACE}$`);
+const SPACES = new RegExp(`${SPACE}+`);
+
+export const trimStart = (s: string): string => s.replace(START, '');
+/** A loop, since a pattern for spaces at the end takes quadratic time on a long run of them in the middle. */
+export const trimEnd = (s: string): string => {
+  let end = s.length;
+  while (end > 0 && END.test(s[end - 1]!)) end--;
+  return s.slice(0, end);
+};
+export const trim = (s: string): string => trimEnd(trimStart(s));
+export const isBlank = (s: string): boolean => trimStart(s) === '';
+/** `split_whitespace`: the words, never an empty one. */
+export const words = (s: string): string[] => s.split(SPACES).filter((w) => w !== '');
+/** `lines`: split at `\n`, without a `\r` before it, and with no last empty line. */
+export const lines = (s: string): string[] => {
+  const all = s.split('\n');
+  const last = all.pop();
+  const out = all.map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));
+  if (last) out.push(last);
+  return out;
+};
+
+/** `str::len`: bytes of UTF-8. */
+export const byteLength = (s: string): number => Buffer.byteLength(s);
+/** `chars().count()`. */
+export const charCount = (s: string): number => {
+  let n = 0;
+  for (const _ of s) n++;
+  return n;
+};
+const lowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
+/** `chars().take(n)`. */
+export const takeChars = (s: string, n: number): string => {
+  if (s.length <= n) return s;
+  let at = 0;
+  for (let left = n; left > 0 && at < s.length; left--) at += s.codePointAt(at)! > 0xffff ? 2 : 1;
+  return s.slice(0, at);
+};
+/** The last `n` characters. */
+export const lastChars = (s: string, n: number): string => {
+  let at = s.length;
+  for (let left = n; left > 0 && at > 0; left--) at -= at > 1 && lowSurrogate(s.charCodeAt(at - 1)) ? 2 : 1;
+  return s.slice(at);
+};
+const unitBytes = (point: number): number => (point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4);
+/** The longest start of `s` that fits in `max` bytes of UTF-8, never half a character. */
+export const cutBytes = (s: string, max: number): string => {
+  if (s.length * 3 <= max) return s;
+  let at = 0;
+  for (let used = 0; at < s.length; ) {
+    const point = s.codePointAt(at)!;
+    used += unitBytes(point);
+    if (used > max) break;
+    at += point > 0xffff ? 2 : 1;
+  }
+  return s.slice(0, at);
+};
+/** The longest end of `s` that fits in `max` bytes of UTF-8. */
+export const lastBytes = (s: string, max: number): string => {
+  if (s.length * 3 <= max) return s;
+  let at = s.length;
+  for (let used = 0; at > 0; ) {
+    const step = at > 1 && lowSurrogate(s.charCodeAt(at - 1)) ? 2 : 1;
+    used += unitBytes(s.codePointAt(at - step)!);
+    if (used > max) break;
+    at -= step;
+  }
+  return s.slice(at);
+};
+/** A cut in UTF-16 units, as the screen counts, that never splits a pair. */
+export const cutUnits = (s: string, max: number): string => (s.length <= max ? s : s.slice(0, lowSurrogate(s.charCodeAt(max)) && max > 0 ? max - 1 : max));
+
+/** `char::is_alphanumeric`. */
+export const isAlphanumeric = (c: string): boolean => /^[\p{Alphabetic}\p{N}]$/u.test(c);
+/** `to_ascii_lowercase`: leaves every other letter alone. */
+export const asciiLower = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerCase());
+export const equalsIgnoringAsciiCase = (a: string, b: string): boolean => a.length === b.length && asciiLower(a) === asciiLower(b);

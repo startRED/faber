@@ -275,7 +275,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (!list || loadingMoreChanges()) return;
     setLoadingMoreChanges(true);
     try {
-      const page = await api.changes(list.key.split('\0')[0]!, list.next);
+      const page = await api.changes(list.key.split('\0')[0]!, list.next ?? undefined);
       if (list.key !== changesKey()) return;
       const files = [...new Map([...list.files, ...page.files].map((file) => [file.path, file])).values()];
       setChanges({ ...page, files, key: list.key });
