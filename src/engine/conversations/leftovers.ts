@@ -270,8 +270,7 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
       else if (now === 'later') {
         there.push(kind);
         if (state) seen[kind] = state;
-      }
-      else if (!(await absent(folderOf(id, kind)))) log('a folder of a deleted conversation stays: somebody works there');
+      } else if (!(await absent(folderOf(id, kind)))) log('a folder of a deleted conversation stays: somebody works there');
     }
     // Before anything in it goes: a half empty folder no longer says what was done in it.
     if (aside.length > note.aside.length) await write(id, { ...note, there, aside, seen });

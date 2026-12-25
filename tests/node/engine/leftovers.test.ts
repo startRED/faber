@@ -357,8 +357,8 @@ test('what is put at the old place while the folder goes is never touched', asyn
   }
   const leftovers = run();
   await remove(leftovers, 'one');
-  await until(() => !existsSync(join(chatDir, 'one')), 'it kept its name');
-  const page = put('chats', 'one', 'd1', 'page.txt');
+  await until(() => Array.from({ length: 30 }, (_, i) => join(chatDir, 'one', `d${i}`)).some((folder) => !existsSync(folder)), 'nothing went');
+  const page = put('chats', 'one', 'page.txt');
   await until(() => notes().length === 0, 'the removal did not end');
   await leftovers.stop();
   assert.deepEqual([existsSync(page), readdirSync(chatDir)], [true, ['one']]);
