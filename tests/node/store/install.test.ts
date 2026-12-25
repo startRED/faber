@@ -323,7 +323,7 @@ test('a Codex that an earlier Faber was killed over is back before anything is d
   const program = path.join(r.destination, 'codex.exe');
   writeFileSync(`${program}.${id}.faber-old`, 'old');
   writeFileSync(`${program}.${id}.faber-new`, 'new');
-  writeFileSync(path.join(r.destination, '.faber-swap.json'), JSON.stringify({ id, files: [{ name: 'codex.exe', had: true }] }));
+  writeFileSync(path.join(r.destination, '.faber-swap.json'), JSON.stringify({ id, files: [{ name: 'codex.exe', had: true, sha256: sha(Buffer.from('new')) }] }));
   delete r.responses[RELEASE];
   await r.failing();
   assert.deepEqual([tree(r.destination), readFileSync(program, 'utf8')], [['codex.exe'], 'old']);

@@ -36,14 +36,14 @@ const asideOf = (to: string, id: string): string => `${to}.${id}.faber-old`;
 // ---- A swap that was cut ----
 
 const NOTE = '.faber-swap.json';
-/** The files of one install, by their names under its folder, and whether something was in each place. */
+/** The files of one install, by their names under its folder: whether something was in each place, and what the new one is. */
 interface Swap {
   readonly id: string;
-  readonly files: readonly { readonly name: string; readonly had: boolean }[];
+  readonly files: readonly { readonly name: string; readonly had: boolean; readonly sha256: string }[];
 }
 const isSwap = (value: unknown): value is Swap =>
   isRecord(value) && typeof value.id === 'string' && /^[0-9a-f]{12}$/.test(value.id) && Array.isArray(value.files)
-  && value.files.every((file: unknown) => isRecord(file) && typeof file.name === 'string' && typeof file.had === 'boolean' && !isAbsolute(file.name) && !file.name.split(/[\\/]/).includes('..'));
+  && value.files.every((file: unknown) => isRecord(file) && typeof file.name === 'string' && typeof file.had === 'boolean' && typeof file.sha256 === 'string' && !isAbsolute(file.name) && !file.name.split(/[\\/]/).includes('..'));
 /** Undefined only when there is none. Rejects for one that cannot be read now: what it says must not be lost. */
 async function noted(root: string, waits?: number): Promise<Swap | 'damaged' | undefined> {
   const text = await patiently(() => readFile(join(root, NOTE), 'utf8'), waits).catch((error: unknown) => {
@@ -59,21 +59,29 @@ async function noted(root: string, waits?: number): Promise<Swap | 'damaged' | u
   }
 }
 
-/** Puts back what a swap moved, from what the disk shows of it: after a failure and after a kill alike. Throws while a file
- * cannot go back; the note and the copies stay then, for the next one to go on. */
+/** Whether the very file an install made stands there, and not one of the same name. */
+async function isMade(to: string, sha256: string, waits?: number): Promise<boolean> {
+  const own = await lstat(to).catch(() => null);
+  return own !== null && own.isFile() && (await patiently(() => digestOf(to), waits)) === sha256;
+}
+/** Puts right what a swap left, from what the disk shows of it: after a failure and after a kill alike. The old files go back,
+ * unless every new one is in its place already, or another installer has been there since: what it put is never touched.
+ * Throws while a file cannot be read or moved; the note and the copies stay then, for the next one to go on. */
 async function undo(root: string, { id, files }: Swap, waits?: number): Promise<void> {
-  const seen = await Promise.all(files.map(async ({ name, had }) => {
+  const seen = await Promise.all(files.map(async ({ name, had, sha256 }) => {
     const to = join(root, name);
     const [fresh, aside] = [freshOf(to, id), asideOf(to, id)];
-    return { to, fresh, aside, had, placed: await there(to), copied: await there(fresh), kept: await there(aside) };
+    return { to, fresh, aside, had, placed: await there(to), made: await isMade(to, sha256, waits), copied: await there(fresh), kept: await there(aside) };
   }));
-  // One program put aside, its copy never placed and yet something there: another installer came since, and what it put stays.
-  const foreign = seen.some(({ placed, copied, kept }) => placed && copied && kept);
+  const finished = seen.every(({ made }) => made);
+  // What this swap never touched has its copy still waiting; what it placed is the copy, which then waits no more.
+  const others = seen.some(({ placed, made, had, copied, kept }) => placed && (kept ? !made || copied : !made && !(had && copied)));
+  const settled = finished || others;
   let failed: { readonly error: unknown } | undefined;
-  for (const { to, fresh, aside, had, placed, copied, kept } of foreign ? [] : seen.reverse()) {
+  for (const { to, fresh, aside, had, placed, made, copied, kept } of seen.toReversed()) {
     try {
-      if (placed && !copied && (kept || !had)) await move(to, fresh, waits);
-      if (kept) await move(aside, to, waits);
+      if (!settled && made && !copied && (kept || !had)) await move(to, fresh, waits);
+      if (kept && !(settled && placed)) await move(aside, to, waits);
     } catch (error) {
       // One that cannot go back must not keep the others from it.
       failed = { error };
@@ -81,7 +89,7 @@ async function undo(root: string, { id, files }: Swap, waits?: number): Promise<
   }
   if (failed) throw failed.error;
   await rm(join(root, NOTE), { force: true });
-  for (const { fresh } of seen) await drop(fresh);
+  for (const { fresh, aside } of seen) await Promise.all([drop(fresh), settled && drop(aside)]);
 }
 
 /** Undoes a swap whose note says nothing: every program put aside goes back to its place where that is empty. */
@@ -136,12 +144,14 @@ async function sweep(to: string, kind: 'new' | 'old'): Promise<void> {
   for (const name of await readdir(folder).catch(() => [])) if (ours(name)) await drop(join(folder, name));
 }
 
-/** Copies `from` whole to a new file, on the disk and read back before it counts. */
-async function copyWhole(from: string, copy: string): Promise<void> {
+/** Copies `from` whole to a new file, on the disk and read back before it counts. Answers its SHA-256. */
+async function copyWhole(from: string, copy: string): Promise<string> {
   await copyFile(from, copy, constants.COPYFILE_EXCL);
   const file = await patiently(() => open(copy, 'r+'));
   await file.sync().finally(() => file.close());
-  if ((await patiently(() => digestOf(copy))) !== (await digestOf(from))) throw new Error(`${basename(copy)} was not copied whole`);
+  const digest = await digestOf(from);
+  if ((await patiently(() => digestOf(copy))) !== digest) throw new Error(`${basename(copy)} was not copied whole`);
+  return digest;
 }
 
 /** Another Faber's install copies hundreds of megabytes at most. */
@@ -158,25 +168,24 @@ async function placeAlone(files: readonly Placed[], { root, replace, moved }: Pl
   // Never a note over one that still says how to undo another swap.
   await undoCut(root);
   const id = randomBytes(6).toString('hex');
-  const had: boolean[] = [];
+  const made: Swap['files'][number][] = [];
   try {
     for (const { from, to } of files) {
       const old = replace ? await lstat(to).catch(() => null) : null;
       if (old?.isDirectory()) throw new Error(`${to} is a folder`);
-      had.push(old !== null);
       await mkdir(dirname(to), { recursive: true });
       await sweep(to, 'new');
-      await copyWhole(from, freshOf(to, id));
+      made.push({ name: relative(root, to), had: old !== null, sha256: await copyWhole(from, freshOf(to, id)) });
     }
   } catch (error) {
     for (const { to } of files) await drop(freshOf(to, id));
     throw error;
   }
-  const swap: Swap = { id, files: files.map(({ to }, i) => ({ name: relative(root, to), had: had[i]! })) };
+  const swap: Swap = { id, files: made };
   try {
     await replaceFile(realDisk, join(root, NOTE), JSON.stringify(swap));
     for (const [i, { to }] of files.entries()) {
-      if (had[i]) {
+      if (made[i]!.had) {
         await move(to, asideOf(to, id));
         moved?.();
       }

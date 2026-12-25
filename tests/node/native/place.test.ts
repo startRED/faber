@@ -73,19 +73,19 @@ test('a scanner that holds the old program or the new copy for a second does not
 });
 
 const NEW = 'the new one';
-/** A folder with an old program and an old helper, and the three files of a new install beside it. */
-function installed() {
+const OLD: Readonly<Record<string, string>> = { 'helper.exe': 'old', 'tool.exe': 'old' };
+/** A folder with what was there `before`, and the three files of a new install beside it. */
+function installed(before: Readonly<Record<string, string>> = OLD) {
   const base = temporaryFolder('place');
   const [root, from] = [path.join(base, 'bin'), path.join(base, 'from')];
   for (const dir of [root, from]) mkdirSync(dir);
   const names = ['helper.exe', 'added.dll', 'tool.exe'];
   for (const name of names) writeFileSync(path.join(from, name), NEW);
-  for (const name of ['helper.exe', 'tool.exe']) writeFileSync(path.join(root, name), 'old');
+  for (const [name, text] of Object.entries(before)) writeFileSync(path.join(root, name), text);
   const files = names.map((name) => ({ from: path.join(from, name), to: path.join(root, name) }));
   const now = (): Record<string, string> => Object.fromEntries(seen(root).map((name) => [name, readFileSync(path.join(root, name), 'utf8')]));
   return { root, files, now };
 }
-const OLD = { 'helper.exe': 'old', 'tool.exe': 'old' };
 const WHOLE = { 'added.dll': NEW, 'helper.exe': NEW, 'tool.exe': NEW };
 /** An install ended by the system after so many renames, as when Faber is killed. */
 async function killed(after: number, { root, files }: ReturnType<typeof installed>): Promise<void> {
@@ -103,7 +103,7 @@ test('an install killed after any of its renames is undone by the next look, or 
     await killed(after, looked);
     assert.notDeepEqual(looked.now(), OLD);
     await putBackCut(looked.root);
-    assert.deepEqual(looked.now(), OLD, `cut after ${after}`);
+    assert.deepEqual(looked.now(), after === 5 ? WHOLE : OLD, `cut after ${after}`);
     const again = installed();
     await killed(after, again);
     await place(again.files, { root: again.root, replace: true });
@@ -111,15 +111,27 @@ test('an install killed after any of its renames is undone by the next look, or 
   }
 });
 
-test('what another installer put there after the cut stays', { skip: !windows }, async () => {
+test('what another installer put there after the cut stays, whenever it was', { skip: !windows }, async () => {
+  for (const before of [OLD, {}]) {
+    for (const theirs of ['theirs', NEW]) {
+      for (let after = 1; after <= (before === OLD ? 5 : 3); after++) {
+        const cut = installed(before);
+        await killed(after, cut);
+        for (const { to } of cut.files) writeFileSync(to, theirs);
+        await putBackCut(cut.root);
+        assert.deepEqual(cut.now(), Object.fromEntries(Object.keys(WHOLE).map((name) => [name, theirs])), `${Object.keys(before).length} before, cut after ${after}, ${theirs}`);
+      }
+    }
+  }
+});
+
+test('one that put only some of the files keeps them, and no place stays empty', { skip: !windows }, async () => {
   const cut = installed();
-  // The program is aside and its new copy not yet in its place.
+  // The program is aside.
   await killed(4, cut);
-  writeFileSync(path.join(cut.root, 'tool.exe'), 'theirs');
+  writeFileSync(path.join(cut.root, 'helper.exe'), 'theirs');
   await putBackCut(cut.root);
-  const { 'tool.exe': tool, ...rest } = cut.now();
-  assert.equal(tool, 'theirs');
-  assert.deepEqual(Object.keys(rest).filter((name) => name.endsWith('.faber-new') || name.endsWith('.json') || name.endsWith('.lock')), []);
+  assert.deepEqual(cut.now(), { 'added.dll': NEW, 'helper.exe': 'theirs', 'tool.exe': 'old' });
 });
 
 test('a look leaves an install that is running alone', { skip: !windows }, async () => {
