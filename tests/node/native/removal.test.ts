@@ -13,7 +13,7 @@ import { agyFolder } from '../../../src/drivers/agy/folders.ts';
 import type { Session } from '../../../src/drivers/contract.ts';
 import { connectStoreRoots } from '../../../src/store/permissions.ts';
 import { openMemoryDirectory, openRemoval, removeTree, spawn } from '../../../src/native/index.ts';
-import { allowRemovals, endRemovals, removeFolder, removeWithin } from '../../../src/store/removal.ts';
+import { allowRemovals, endRemovals, removeFolder, removeWithin, removing } from '../../../src/store/removal.ts';
 import { folder, server } from '../drivers/agy_support.ts';
 import { identityOf, launcherOf, launchOf } from '../drivers/open_support.ts';
 import { FakeProcess, Heard, TEMPORARY } from '../drivers/replay.ts';
@@ -131,6 +131,26 @@ test('closing waits for no quiet removal, and what it left goes later, with noth
   // The part under way when Faber closed may still hold what it is at.
   await removeFolder(tree, 5_000, true);
   assert.deepEqual([existsSync(tree), readFileSync(kept, 'utf8'), readFileSync(beside, 'utf8')], [false, 'words', 'words']);
+});
+
+test('what is asked before each part ends the removal there, and its own words come out', async () => {
+  let [asked, parts] = [0, 0];
+  const endless = { attempt: async () => { parts += 1; throw Object.assign(new Error('more is left'), { code: 'TimedOut' }); }, close: () => {}, [Symbol.dispose]: () => {} };
+  // Also one that sounds like a folder that is gone, which counts as removed.
+  const back = Object.assign(new Error('the chat is back'), { code: 'ENOENT' });
+  await assert.rejects(removing(async () => endless, 60_000, false, async () => { if (++asked === 3) throw back; }), (error) => error === back);
+  assert.deepEqual([asked, parts], [3, 2]);
+});
+
+test('closing waits a second for a removal, however long its part takes', async (t) => {
+  t.after(allowRemovals);
+  // Far longer than the part was given, as on a slow disk.
+  const slow = { attempt: () => new Promise<void>((resolve) => setTimeout(resolve, 5_000)), close: () => {}, [Symbol.dispose]: () => {} };
+  const going = removing(async () => slow, 60_000).then(() => 'gone', (error: { code?: string }) => error.code);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const spent = await took((endRemovals(), going));
+  assert.equal(await going, 'TimedOut');
+  assert.ok(spent > 800 && spent < 2_000, `${spent} ms`);
 });
 
 test('a link Windows does not let go is never gone through', { skip: !windows }, async (t) => {
