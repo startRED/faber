@@ -16,6 +16,7 @@ import { mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
+import { removeFolder } from '../store/removal.ts';
 import { decodePublicKey, type PublicKey } from './update/minisign.ts';
 import {
   type Failed, type Reason, failedInstall, forgetFailed, forgetTried, installFailed, log, noteFailed, noteTried, reasonOf, wasTried,
@@ -29,6 +30,8 @@ import { isUpgrade } from './update/version.ts';
 
 /** The temporary folders of installs start with this, those of Faber 2.0 too. */
 const FOLDER = 'faber-update-';
+/** The whole name both give one, version and six random characters: the temporary folder is everybody's. */
+const OURS = /^faber-update-\d[\w.-]*-[A-Za-z0-9]{6}$/;
 const INSTALLER = 'Faber-setup.exe';
 
 /** The update as the screen reads it: where it is now, and the last install that failed. */
@@ -100,10 +103,10 @@ async function free(file: string): Promise<boolean> {
 /** Removes what earlier installs left in the temporary folder, 2.0's too. A folder whose installer still runs is left whole. */
 export async function sweep(temp: string = tmpdir()): Promise<void> {
   for (const name of await readdir(temp).catch(() => [] as string[])) {
-    if (!name.startsWith(FOLDER)) continue;
+    if (!OURS.test(name)) continue;
     const folder = path.join(temp, name);
     if (await free(path.join(folder, INSTALLER)) && await free(path.join(folder, 'faber-update.exe'))) {
-      await rm(folder, { recursive: true, force: true }).catch(() => {});
+      await removeFolder(folder, 0).catch(() => {});
     }
   }
 }

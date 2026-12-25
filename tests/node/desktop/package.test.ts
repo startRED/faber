@@ -1,10 +1,10 @@
 // The package holds every file the app opens (scripts/package-files.mjs): a missing one would only show on a person's PC.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, CLI, packedFor, stageApp } from '../../../scripts/dist.mjs';
+import { APP, CLI, fileList, packedFor, stageApp } from '../../../scripts/dist.mjs';
 import { needsOf, readsOf } from '../../../scripts/package-files.mjs';
 
 const folder = mkdtempSync(path.join(tmpdir(), 'faber-package-'));
@@ -31,6 +31,19 @@ test('the package holds everything the app and the command line open', () => {
   }
   const cli = packedFor([CLI], staged);
   assert.ok(cli.length < app.length / 2, `the command line carries ${cli.length} files`);
+});
+
+test('the installer puts the command line in place after the program it starts, and that one after all else', () => {
+  assert.deepEqual(fileList(['faber.exe', 'bin/faber.exe', 'resources/app.asar', 'a.dll']).slice(-3), ['uninstall.exe', 'faber.exe', 'bin\\faber.exe']);
+  assert.throws(() => fileList(['faber.exe']), /bin/);
+});
+
+// NSIS's own `RMDir /r` goes through a junction and empties the folder it leads to.
+test('the uninstaller removes whole folders without going through a link in them', () => {
+  const script = readFileSync(path.resolve(import.meta.dirname, '../../../installer/windows/faber.nsi'), 'utf8');
+  const uninstall = script.slice(script.indexOf('Section Uninstall'));
+  assert.doesNotMatch(uninstall, /RMDir \/r/);
+  assert.equal(uninstall.match(/Call un\.RemoveTree/g)?.length, 3);
 });
 
 test('a file that is not packed is named, whatever opens it', () => {

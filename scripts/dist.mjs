@@ -55,14 +55,16 @@ export function plainScript(source) {
   return stripTypeScriptTypes(source).replace(/(['"`])(\.{1,2}\/[^'"`\n]+)\.ts\1/g, '$1$2.js$1');
 }
 
-/** The installer's list of files, by their Windows paths. `faber.exe` comes last: the installer puts it in place once all
- * the rest is there. */
+/** The installer's list of files, by their Windows paths. `faber.exe` comes once all the rest is there,
+ * and after it the command line that starts it: beside an older `faber.exe` it would open that one as an app. */
 export function fileList(files) {
   const all = [...new Set([...files, 'uninstall.exe', LIST])].map((file) => file.replaceAll('/', '\\'));
   const bad = all.find((file) => !/^[\x20-\x7e]+$/.test(file) || /[:"$]|\.\./.test(file));
   if (bad) throw new Error(`The installer cannot name this file: ${bad}`);
-  if (!all.includes('faber.exe')) throw new Error('There is no faber.exe to install');
-  return [...all.filter((file) => file !== 'faber.exe').sort(), 'faber.exe'];
+  const last = ['faber.exe', 'bin\\faber.exe'];
+  const missing = last.find((file) => !all.includes(file));
+  if (missing) throw new Error(`There is no ${missing} to install`);
+  return [...all.filter((file) => !last.includes(file)).sort(), ...last];
 }
 
 /** The uninstaller's lines: each file by name, then the folders that can be empty now, the deepest first. */

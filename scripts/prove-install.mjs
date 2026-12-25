@@ -11,14 +11,14 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { cpSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { freemem } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { folderHeld, programsNamed } from '../src/native/index.ts';
 import { dist } from './dist.mjs';
-import { eventually, faber, powershell, standIn } from './package-run.mjs';
+import { calling, closeWindow, consoles, eventually, faber, powershell, processesOf, standIn } from './package-run.mjs';
 
 assert.equal(process.platform, 'win32');
 const root = path.resolve(import.meta.dirname, '..');
@@ -63,6 +63,9 @@ const said = (step, detail) => {
 };
 
 const run = (file, args, options = {}) => spawnSync(file, args, { windowsHide: true, encoding: 'utf8', timeout: 180_000, ...options });
+/** Ends every Faber and 2.0's browser, by name. Never `/T`: a child is found by its parent's number, and Windows gives the number
+ * of a program that ended to a new one, so a Faber could pass for the parent of this machine's own agent. */
+const endFabers = () => run('taskkill.exe', ['/F', '/IM', 'faber.exe', '/IM', 'msedgewebview2.exe']);
 async function prove() {
   assert.ok(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted', 'Only on a fresh GitHub-hosted Windows');
   const { APPDATA, LOCALAPPDATA, RUNNER_TEMP, SystemRoot } = process.env;
@@ -91,7 +94,7 @@ async function prove() {
   /** A copy of the public 2.0.0 that stays when the update replaces the installed one. */
   const older = faber({ folder: path.join(RUNNER_TEMP, 'two', 'Faber'), env: process.env, data });
   const stop = async () => {
-    run('taskkill.exe', ['/F', '/T', '/IM', 'faber.exe']);
+    endFabers();
     await eventually('Faber did not end', () => processes().length === 0, 30_000);
   };
   const install = (file, line) => {
@@ -170,6 +173,12 @@ async function prove() {
   };
   const hosts = path.join(SystemRoot, 'System32/drivers/etc/hosts');
   const hostsBefore = readFileSync(hosts);
+  /** Whether github.com is the feed of this proof. The machine itself needs the real one, so it never lasts longer than a case.
+   * Out there no Faber finds an update it could install: each trusts this proof's key alone. */
+  const feeding = (on) => {
+    writeFileSync(hosts, on ? Buffer.concat([hostsBefore, Buffer.from('\r\n127.0.0.1 github.com\r\n')]) : hostsBefore);
+    run('ipconfig.exe', ['/flushdns']);
+  };
   const pfx = path.join(work, 'feed.pfx');
   const thumbprint = powershell(`
     $cert = New-SelfSignedCertificate -DnsName 'github.com' -Type SSLServerAuthentication -CertStoreLocation 'Cert:\\LocalMachine\\My'
@@ -247,11 +256,10 @@ async function prove() {
 
   try {
     await new Promise((resolve, reject) => { feed.once('error', reject); feed.listen(443, '127.0.0.1', resolve); });
-    writeFileSync(hosts, Buffer.concat([hostsBefore, Buffer.from('\r\n127.0.0.1 github.com\r\n')]));
-    powershell('Clear-DnsClientCache');
+    feeding(true);
 
     // ==== from nothing
-    keep({ now: 'from nothing' });
+    keep({ now: 'from nothing', pid: process.pid });
     assert.ok(!existsSync(data) && reg(UNINSTALL, 'DisplayName') === undefined, 'a runner without Faber');
     standIn(path.join(APPDATA, 'npm'), world);
     const standard = path.join(LOCALAPPDATA, 'Faber');
@@ -358,8 +366,14 @@ async function prove() {
     const linksBefore = links.map((link) => existsSync(link) && digest(link));
     offer = { version: GOOD, file: path.join(made, asset(GOOD)) };
     const layout = await page(`localStorage.getItem('faber.layout')`);
+    // Others call the command line all through the swap: none of them may open 2.0 through the new one.
+    const refusals = () => { const log = path.join(data, 'startup.log'); return existsSync(log) ? readFileSync(log, 'utf8').split(' refused ').length : 1; };
+    const refusedBefore = refusals();
+    const callers = calling(path.join(place, 'bin/faber.exe'), ['--json', '--no-start', '--data', data, 'status'], process.env);
     await pressRestart();
     await answers(GOOD);
+    report.callsDuringUpdate = await callers.stop();
+    assert.equal(refusals(), refusedBefore, 'the new Faber found no other one');
     const [updated] = here.processes().filter((row) => !row.line.includes('--type='));
     assert.ok(!updated.line.includes('--autostart'), 'it came back with its window');
     await eventually('The window did not show', () => windows(updated.pid).length > 0, 60_000);
@@ -402,6 +416,7 @@ async function prove() {
     assert.deepEqual(sums(), old, "2.0's own profile was only read");
     said("2.0's profile is only read", { files: Object.keys(old).length });
     said('the new Faber opens', await measured(here));
+    feeding(false);
 
     // ==== the new Faber open, then 2.0: 2.0 hands over and ends, and writes nothing
     keep({ now: 'the new Faber open, then 2.0' });
@@ -522,10 +537,17 @@ async function prove() {
 
     // ==== the same, with 2.0 stopped in the middle of closing: the person reads why nothing opens yet
     keep({ now: 'the same, with 2.0 stopped in the middle of closing' });
-    older.open();
-    await answers(TWO.version, older);
-    await begin(older, 'F old');
-    const frozen = await quit(['-Asked', '-Freeze']);
+    let frozen;
+    // 2.0 can be through before it is stopped: then once more.
+    for (let i = 0; i < 5 && !(frozen?.aliveThen && lives(frozen.pid)); i += 1) {
+      older.open();
+      await answers(TWO.version, older);
+      // A whole message first: right after its start 2.0 may not count the running reply yet, and then it quits without asking.
+      await older.say(`F${i} old`, both);
+      expected.push(`F${i} old`);
+      await begin(older, `F${i}H old`);
+      frozen = await quit(['-Asked', '-Freeze']);
+    }
     assert.ok(lives(frozen.pid) && frozen.aliveThen, '2.0 is stopped after giving its place back');
     const stoppedAt = contents();
     const waits = here.open();
@@ -544,6 +566,8 @@ async function prove() {
     keep({ now: '2.0 quit, opened again at once, quit, and then the new Faber' });
     older.open();
     await answers(TWO.version, older);
+    await older.say('R0 old', both);
+    expected.push('R0 old');
     await begin(older, 'R1 old');
     const twice = [await quit(['-Asked', '-Then', older.exe])];
     await answers(TWO.version, older);
@@ -664,8 +688,9 @@ async function prove() {
       expected.push(`C${wait} new`);
       await begin(quiet, `H${wait} new`);
       // One program closes the one and opens the other, so nothing else stands between them.
-      const { newAfter } = JSON.parse(powershell(`$new = Get-Process -Id ${run1.pid}; [void]$new.CloseMainWindow(); Start-Sleep -Milliseconds ${wait};
-        $gone = $new.HasExited; Start-Process -FilePath '${older.exe}'; ConvertTo-Json -Compress @{ newAfter = -not $gone }`));
+      const { stillClosing, asked } = JSON.parse(powershell(`${closeWindow(run1.pid)}; Start-Sleep -Milliseconds ${wait};
+        $gone = $window.HasExited; Start-Process -FilePath '${older.exe}'; ConvertTo-Json -Compress @{ stillClosing = -not $gone; asked = $asked }`));
+      keep({ closing: { wait, stillClosing, asked, pid: run1.pid } });
       let still = 0;
       const outcome = await eventually('Neither Faber came to rest', () => {
         const [olds, news] = [older.processes(), here.processes()];
@@ -682,7 +707,7 @@ async function prove() {
         await older.say(`T${wait} old`, both);
         expected.push(`T${wait} old`);
       }
-      closing.push({ wait, stillClosing: newAfter, outcome });
+      closing.push({ wait, stillClosing, asked, outcome });
       await stop();
       assert.deepEqual(saved(both).filter((text) => / (new|old)$/.test(text)), expected, `after ${wait} ms`);
     }
@@ -711,6 +736,7 @@ async function prove() {
 
     // ==== this Faber's own updater: a failed install, then a good one with a tool server still running
     keep({ now: "this Faber's own updater" });
+    feeding(true);
     offer = { version: '2.1.1', file: path.join(made, asset(BAD)) };
     const own = walk(place);
     open(['--autostart']);
@@ -725,11 +751,17 @@ async function prove() {
     // ==== an installer ended half way, as by a power cut: Windows runs it again at the next sign-in
     keep({ now: 'an installer ended half way, as by a power cut' });
     const ONCE = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce';
+    const commandWas = digest(path.join(place, 'bin/faber.exe'));
     writeFileSync(path.join(place, 'die-once'), '');
     assert.equal(install(path.join(made, asset(NEXT)), `/S /UPDATE /D=${place}`).code, 9);
     assert.ok(readdirSync(place).some((name) => name.startsWith('.faber-old')), 'it was half way');
+    // No command line beside files of two versions; and the next install that fails gives the old one back.
+    const commandLine = path.join(place, 'bin/faber.exe');
+    assert.ok(!existsSync(commandLine), 'half way there is no command line');
     const command = reg(ONCE, '!Faber-install');
     assert.equal(command, `"${path.join(made, asset(NEXT))}" /S /UPDATE /D=${place}`);
+    assert.notEqual(install(path.join(made, asset(BAD)), `/S /UPDATE /D=${place}`).code, 0);
+    assert.equal(digest(commandLine), commandWas, 'the command line is back after the undo');
     assert.equal(install(path.join(made, asset(NEXT)), command.slice(command.indexOf('/S'))).code, 0);
     assert.equal(reg(ONCE, '!Faber-install'), undefined);
     assert.ok(!readdirSync(place).some((name) => name.startsWith('.faber-')));
@@ -740,15 +772,29 @@ async function prove() {
     assert.equal(install(path.join(made, asset(GOOD)), `/S /UPDATE /D=${place}`).code, 0);
     said('an installer ended half way is run again by Windows, and Faber opens');
 
+    // An AI's tool server: it starts while Faber is open, and stays when Faber closes.
+    keep({ now: 'an update with a tool server open' });
+    offer = { version: GOOD, file: path.join(made, asset(GOOD)) };
+    // A hidden Faber ends with its window; the person's would stay in the tray.
+    quiet.open();
+    await answers(GOOD, quiet);
     const line = spawn(path.join(place, 'bin/faber.exe'), ['mcp'], { stdio: ['pipe', 'pipe', 'ignore'] });
     let lineEnded = false;
     line.once('exit', () => { lineEnded = true; });
-    await pause(3000);
+    let heard = '';
+    line.stdout.on('data', (chunk) => { heard += chunk; });
+    line.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n`);
+    await eventually('The tool server did not answer', () => heard.includes('"serverInfo"'), 30_000);
+    const apps = () => here.processes().filter((row) => !row.line.includes('main.js'));
+    here.closeWindow(apps().find((row) => !row.line.includes('--type=')).pid);
+    await eventually('Faber did not end', () => apps().length === 0, 30_000);
+    await pause(1000);
     assert.ok(!lineEnded, 'the tool server runs');
     offer = { version: NEXT, file: path.join(made, asset(NEXT)) };
+    const callers2 = calling(path.join(place, 'bin/faber.exe'), ['--json', '--no-start', '--data', data, 'status'], process.env, 2);
     open(['--autostart']);
     await answers(NEXT);
-    said('the new Faber updated itself with a tool server open', { serverStillRuns: !lineEnded });
+    said('the new Faber updated itself with a tool server open and others calling its command line', { serverStillRuns: !lineEnded, calls: await callers2.stop() });
     line.kill();
     registered(NEXT, place);
     assert.equal(failed(), null);
@@ -785,6 +831,25 @@ async function prove() {
     assert.equal(install(two, `/S /D=${place}`).code, 0);
     await again('after the uninstall');
 
+    // ==== words typed in the 2.0 the person went back to, and then the update again
+    keep({ now: 'words typed in the 2.0 the person went back to, and then the update again' });
+    open();
+    await answers(TWO.version);
+    await page(`localStorage.setItem('faber.unsent.back', 'typed after going back')`);
+    await pause(8000);
+    await stop();
+    assert.equal(install(path.join(made, asset(NEXT)), `/S /UPDATE /D=${place}`).code, 0);
+    const third = here.open();
+    await answers(NEXT);
+    await eventually('The window did not show', () => windows(third.pid).length > 0, 60_000);
+    here.closeWindow(third.pid);
+    await pause(8000);
+    await stop();
+    const backDrafts = drafts3();
+    assert.deepEqual([backDrafts.local['faber.unsent.back'], backDrafts.local['faber.unsent.chat']], ['typed after going back', TEXT]);
+    assert.equal(install(two, `/S /D=${place}`).code, 0);
+    said('words typed in 2.0 after going back to it came along at the second update, beside the earlier ones');
+
     // ==== with no draft and its window closed, 2.0 updates with nobody asking
     keep({ now: 'with no draft and its window closed, 2.0 updates with nobody asking' });
     patchTwo();
@@ -802,6 +867,35 @@ async function prove() {
     registered(NEXT, place);
     kept();
     said('2.0 in the tray updated by itself and came back in the tray');
+
+    // ==== a message to Antigravity, whose tool server is the packed command line: no console window may show up
+    keep({ now: 'a message to Antigravity' });
+    feeding(false);
+    await stop();
+    // Consoles in the old host, whose window is there at once: the look of run 13 did not see one
+    // that this machine opened in Windows Terminal.
+    for (const name of ['DelegationConsole', 'DelegationTerminal']) {
+      assert.equal(run('reg.exe', ['add', 'HKCU\\Console\\%%Startup', '/v', name, '/d', '{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}', '/f']).status, 0);
+    }
+    let look = await consoles();
+    run('cmd.exe', ['/d', '/c', 'start "" cmd.exe /d /c ping -n 3 127.0.0.1']);
+    await pause(5000);
+    assert.notEqual((await look.seen()).length, 0, 'the look sees a console window');
+    here.open();
+    await answers(NEXT);
+    look = await consoles();
+    const { tools: given, said: toolSaid } = await here.tool('site');
+    await here.say('A console must not show for this either');
+    assert.ok(given.includes('faber') && /rename/.test(toolSaid), toolSaid);
+    const servers = readFileSync(path.join(world, 'servers.txt'), 'utf8').trim().split('\n').map(Number);
+    assert.ok(processesOf(path.join(place, 'bin/faber.exe')).some((row) => servers.includes(row.pid)), 'the tool server is the packed command line');
+    const main4 = here.processes().find((row) => !row.line.includes('--type=') && !row.line.includes('main.js'));
+    const serverEndedMs = { afterItsCli: await here.serverEnds('site', world, (cli) => process.kill(cli)) };
+    serverEndedMs.afterFaberKilled = await here.serverEnds('site', world, () => process.kill(main4.pid, 'SIGKILL'));
+    await pause(1000);
+    assert.deepEqual(await look.seen(), []);
+    await stop();
+    said('Antigravity answered with one of the tools of the installed Faber, whose tool server ended with its owner though nobody read it, and no console window showed', { tools: given, serverEndedMs });
     report.pass = true;
   } catch (error) {
     report.error = error.stack ?? String(error);
@@ -821,20 +915,37 @@ async function prove() {
     const log = path.join(data, 'update.log');
     if (existsSync(log)) report.log = readFileSync(log, 'utf8').split('\n');
     report.requests = requests;
-    writeFileSync(hosts, hostsBefore);
+    feeding(false);
     feed.closeAllConnections();
     feed.close();
-    run('taskkill.exe', ['/F', '/T', '/IM', 'faber.exe']);
+    endFabers();
     if (/^[0-9A-F]{40}$/i.test(thumbprint)) powershell(`Remove-Item 'Cert:\\LocalMachine\\Root\\${thumbprint}','Cert:\\LocalMachine\\My\\${thumbprint}' -ErrorAction SilentlyContinue`);
     keep({ done: true });
     if (!report.pass) console.log(JSON.stringify(report, null, 2));
   }
 }
 
-/** Waits up to `minutes` for a proof that runs by itself; answers its report. */
+/** Waits up to `minutes` for a proof that runs by itself; answers its report. Notes the machine's health meanwhile, and ends
+ * the proof before it takes the machine with it. */
 async function follow(minutes) {
   const read = () => { try { return JSON.parse(readFileSync(reportFile, 'utf8')); } catch { return {}; } };
-  for (const end = Date.now() + minutes * 60_000; Date.now() < end && !read().done;) await pause(5000);
+  const health = path.join(path.dirname(reportFile), 'health.log');
+  for (const end = Date.now() + minutes * 60_000; Date.now() < end && !read().done;) {
+    const listed = run('tasklist.exe', ['/fo', 'csv', '/nh'], { timeout: 20_000 }).stdout ?? '';
+    const [all, fabers] = [listed.split('\n').length, listed.split('"faber.exe"').length - 1];
+    const freeMB = Math.round(freemem() / 1e6);
+    const { now, pid } = read();
+    appendFileSync(health, `${new Date().toISOString()} free=${freeMB}MB processes=${all} faber=${fabers} ${now ?? ''}\n`);
+    if (pid && (freeMB < 700 || fabers > 60)) {
+      writeFileSync(reportFile, JSON.stringify({ ...read(), done: true, error: `ended from outside: ${freeMB} MB free, ${fabers} processes of Faber` }, null, 2));
+      process.kill(pid);
+      const hosts = path.join(process.env.SystemRoot, 'System32/drivers/etc/hosts');
+      writeFileSync(hosts, readFileSync(hosts, 'latin1').replace('127.0.0.1 github.com\r\n', ''), 'latin1');
+      endFabers();
+      appendFileSync(health, listed);
+    }
+    await pause(5000);
+  }
   const { steps = [], now, minutes: at, done, pass, error } = read();
   console.log(JSON.stringify({ passed: steps.length, now, at, done, pass, error }, null, 2));
   return pass;
@@ -844,6 +955,6 @@ if (process.argv.includes('--build')) await build();
 else if (process.argv.includes('--start')) {
   const log = openSync(path.join(path.dirname(reportFile), 'proof.log'), 'w');
   spawn(process.execPath, [import.meta.filename], { detached: true, stdio: ['ignore', log, log] }).unref();
-} else if (process.argv.includes('--follow')) await follow(8);
+} else if (process.argv.includes('--follow')) await follow(2);
 else if (process.argv.includes('--end')) process.exitCode = (await follow(0)) ? 0 : 1;
 else await prove();
