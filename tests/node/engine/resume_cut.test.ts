@@ -167,6 +167,30 @@ test('a saved return in the queue is the only continuation, and one cut while it
   assert.deepEqual(next.s.conversations.get(id)?.queued ?? [], []);
 });
 
+for (const how of ['killed', 'closed'] as const) {
+  test(`a saved return that waited behind a question stays for the person once Faber was ${how}, whatever they write next`, async () => {
+    const d = await desk();
+    const { id } = await d.working('project');
+    await d.asks(id, 'r1', 'AskUserQuestion', { questions: [{ question: 'Which one?', header: 'One', options: [{ label: 'A', description: '' }, { label: 'B', description: '' }], multiSelect: false }] });
+    assert.deepEqual(d.waiting(id), ['r1']);
+    d.s.conversations.edit(id, 'turns', (c) => void (c.queued = [{ id: 'wait-1-2', text: 'Look.', choice: { vendor: 'auto' }, at: 1, wake: { why: 'wake.wait' } } as QueuedTurn]));
+    await d.s.conversations.saved(id);
+    if (how === 'closed') await d.engine.stop();
+    const cutReply = d.lastOf(id).id;
+    const next = await desk({ disk: d.disk, start: d.clock.now() });
+    assert.deepEqual(await goes(next, id), []);
+    await next.s.turns.send({ conversationId: id, area: 'project', projectId: 'p', text: 'Never mind, what time is it?', images: [], files: [], choice: { vendor: 'claude' } } as never);
+    await settled();
+    next.done(id);
+    for (let n = 0; n < 6; n += 1) await settled();
+    assert.deepEqual(next.s.conversations.get(id)?.queued?.map((q) => [q.id, q.wake?.waitRestart]), [['wait-1-2', { needsSend: { after: cutReply } }]]);
+    assert.equal(next.s.turns.current(id), undefined);
+    await next.call('send_queued', { id, turnId: 'wait-1-2', cut: false });
+    await settled();
+    assert.equal(next.s.conversations.get(id)?.messages.at(-2)?.id, 'wait-1-2');
+  });
+}
+
 test('one that cannot be read, or refuses its turn, keeps nobody else from going on', async () => {
   const d = await desk();
   const [bad, good] = [await d.working('project'), await d.working('project')];
