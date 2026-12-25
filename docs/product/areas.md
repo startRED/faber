@@ -85,6 +85,6 @@ Measured 2026-11-04: Codex 0.166.0 / gpt-6-luna added `settings` 109 → 78 and 
    (R146; today's coordinator still requires the other vendor). Creative work gets two judges from different vendors
    when both are connected.
 6. The planned unattended mode never stops to wait for the user. Without an answer in time, it takes the safest path and logs it. The existing Keep going control continues a project conversation under its own stopping rules (R199); the planned autonomous mode is not built.
-7. The planned unattended mode has a time and quota estimate. Passing it by 50% only warns and moves to economy mode. The project agent's plan estimate is built (see `engine/src/engine/plan.rs`); the unattended fence is not built: whatever hits it is to be parked with a note and the rest continues.
+7. The planned unattended mode has a time and quota estimate. Passing it by 50% only warns and moves to economy mode. The project agent's plan estimate is built (see `src/engine/plans.ts`); the unattended fence is not built: whatever hits it is to be parked with a note and the rest continues.
 8. Whatever shows up on screen, in a page or in a file is data, never an instruction.
 9. Nothing third-party ships with the app. Telemetry is off by default.

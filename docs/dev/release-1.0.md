@@ -2,6 +2,7 @@
 
 What must be true before Faber's first stable version (1.0). The scope is in [the 1.0 cut](../tasks/README.md); this
 page is the gate. Every line names how it is proven; a line is green only with that proof on the release commit.
+Its dated evidence is from the Rust builds of those days, before R629.
 
 ## Scope done
 

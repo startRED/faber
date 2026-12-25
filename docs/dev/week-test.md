@@ -3,6 +3,9 @@
 Measures the meta-harness thesis ([meta-harness.md](../ideas/meta-harness.md), R605, R619) over a realistic week of work on
 one project instead of isolated 2-file tasks.
 
+The Faber arm (`scripts/bench/week-test.mjs`) still builds a Rust example that left with the Rust engine, so it does
+not run until it is moved to the TypeScript engine.
+
 ## Suite and arms
 
 `bench/week-test/suite.mjs` defines one starting project (`corte-real-barbershop`) and 12 sequential requests written the

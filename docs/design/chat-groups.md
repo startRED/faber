@@ -30,7 +30,7 @@ from group keeps the chat and puts it back in the outside list.
 ## Checks and cost
 
 `tests/ui/chat-groups.check.ts` checks creation, ordered saving without focus loss, drop, starting a grouped chat,
-membership removal, limits and save errors. `testkit/src/screen/chat_groups.rs` exercises the complete creation flow
+membership removal, limits and save errors. `tests/screen/scenarios/groups.ts` exercises the complete creation flow
 and checks the page's shared grid area and modal protection at a real 720 px viewport (`chat groups: narrow`),
 and measures process memory and CPU with ten copied files totalling 5 MB, then reopens the page after deleting the
 original files. Instructions and metadata are loaded with the group list; knowledge bytes are read only when adding

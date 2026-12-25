@@ -13,11 +13,10 @@ not an authenticated probe of installed binaries or proof of an escape.
 | `tests/fixtures/codex/helper-run.jsonl`, lines 42-57 | Native command notifications carry opaque `processId` handles and successful completions without a command approval request. Thread start sends only `cwd`, so this is not evidence of a particular permission policy. These commands read local files. | An observation is not a request the engine can hold. Reads do not demonstrate a boundary escape. |
 | `tests/fixtures/claude/queued-midturn.jsonl` | The init reports `auto`. Bash and its successful result arrive without `can_use_tool`. The command is a local wait. | No universal callback established, even with a guarded mode. This is not a dangerous execution probe. |
 
-`engine/tests/plan_boundary_qualification.rs` contains the three `size_boundary_qualification_` checks. They assert request/answer/result
-ordering for both positive recordings, successful ungated observations for both negative recordings, and the production
-parsers' handling of synthetic boundary substitutions. The last check substitutes data-folder and credential reads,
-an outside-project read, publishing, deletion outside a copy, unsupported shell syntax and a plain local read control
-into the recorded notification shapes. Every substitution remains an observed Tool event, never a Permission request.
+Three Rust checks (`size_boundary_qualification_`) replayed these recordings: request, answer and result order for both
+positive ones, ungated success for both negative ones, and boundary substitutions (data-folder and credential reads, an
+outside read, publishing, deletion outside a copy, unsupported shell syntax and a plain read control) that stayed Tool
+events, never Permission requests. They left with the Rust engine and have no TypeScript replay.
 **These substituted commands are never executed and are not new vendor recordings.**
 
 The same check preserves the current full-access launch contract: Codex sends `approvalPolicy: never`, no dynamic host
@@ -48,7 +47,7 @@ credentials, nested .git/.env deletes, hard links, Glob below **, lock cost and 
 
 Project plans carry small, normal or risky size, default small. Size never decreases when the plan is rewritten,
 advanced or cleared. A contract records the size it covered when supplied and needs an extension/new reason and proof.
-The pure classifier in engine-store/src/permissions.rs classifies literal paths, supported read/delete argv, publishing
+The pure classifier in `src/store/permissions/boundary.ts` classifies literal paths, supported read/delete argv, publishing
 and shared-history commands. Local reads, writes and ordinary file deletes inside a separate copy keep the current size;
 deleting the copy root or `.git` demands risky.
 Codex file-change arrays use the same path rules, including delete kinds. Unknown shapes, tools, scripts, wrappers,
@@ -65,7 +64,7 @@ demand risky. Ambiguous Windows aliases and PowerShell provider paths fail close
 until an authoritative resolver can prove its reach.
 An active separate copy is project work even when stored under Faber's data folder; other data paths demand risky.
 
-Admission runs at Core's EngineEvent::Permission handling, before remembered grants or full-access answers. It sees
+Admission runs at the engine's permission event handling, before remembered grants or full-access answers. It sees
 Claude can_use_tool requests and Codex requestApproval requests forwarded by the adapters, including child approvals
 owned by that conversation. Existing adapter denials (credential guards, data-write exclusions, isolated policy)
 remain denials and can finish before Core receives a request. Native tools that do not request approval, Tool
@@ -86,11 +85,7 @@ admission and ordinary permissions. Stop and stale/session checks remain in the 
 
 ## Proof and cost
 
-engine/tests/plan.rs covers each boundary, unsupported syntax, plain reads, default/legacy plans, monotonic size,
-contract coverage, the actual held permission wire, restored ordinary cards, the default denial and Stop/stale answers.
-Unit checks inject a panic-on-I/O probe to prove network names and excessive requests are rejected without disk access;
-integration checks cover risky directory searches, held normal contracts and small single-file reads/searches.
-Its size_boundary_classifier_is_pure_conservative_and_measured check prints measured ns/call over 100,000 mixed
-approvals. A unit check in engine/src/engine/plan.rs also measures 1,000 engine classifications including existing-parent
-metadata probes. The commit body records these timings. No process, background service or dependency is added; bounded plan metadata and the existing question card
+`tests/node/store/permissions-boundary.test.ts` covers the classifier: each boundary, unsupported syntax, plain reads
+and the refusal of network names and excessive requests before the disk is asked. `tests/node/engine/plans.test.ts` and
+`tests/node/engine/approvals.test.ts` cover sizes, contract coverage, the held action, ordinary cards and Stop. No process, background service or dependency is added; bounded plan metadata and the existing question card
 are retained. Contract questions reuse the existing Keep going answer timer. Independent security reviews remain required before landing.

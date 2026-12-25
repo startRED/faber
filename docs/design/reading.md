@@ -82,15 +82,17 @@ belongs to the file on screen and is not remembered.
 
 ## Verification
 
-The hidden Chat and Projects screen scenarios in `testkit/src/screen/reading.rs` each use 160 synthetic messages and no AI. Each closes the
+The hidden Chat and Projects screen scenarios in `tests/screen/scenarios/reading.ts` each use 160 synthetic messages and no AI. Each closes the
 first app and requires its process tree, including WebView2, to exit before enlarging an earlier saved message and
 relaunching the same profile. It checks the real message id and viewport offset, native wheel scrolling, the latest
 message and forgotten tail position, the unchanged conversation file, and screenshots at 1280 and 720 px.
 
-The existing tree memory limit remains 400 MB. Report this fixture's sampled tree memory and CPU over its measured
+The tree memory limit is 500 MB (R630; 400 MB at the measurements below). Report this fixture's sampled tree memory and CPU over its measured
 post-launch flow intervals; these are not isolated anchor overhead, broad latency results or a zero-cost claim.
 
 ### Measured fixture (Windows, 2026-10-23)
+
+Measured on the Tauri app with WebView2, before R629; not repeated on Electron.
 
 The original Chat 160-message scenario passed with motion set to none and no AI. The first app and WebView2 tree ended before
 the same profile reopened in another native process; a larger earlier message preserved message 7 at its -24 px offset.
@@ -98,7 +100,7 @@ The 1280 and 720 px captures, native wheel gesture, one-click jump to message 15
 
 | Measurement | Result |
 | :--- | :--- |
-| Sampled app and WebView2 tree peak | 165.9 MB, below the unchanged 400 MB limit |
+| Sampled app and WebView2 tree peak | 165.9 MB, below the 400 MB limit of the time |
 | CPU across the two post-launch scripted intervals | 2,141 ms over 2,094 ms, 102.2% of one core |
 | Whole native scenario, including launches and shutdown | 20.5 s |
 
@@ -127,11 +129,11 @@ other operating systems, smooth motion or a screen reader. This verification-onl
 
 ### Paged delivery fixture (Windows, 2026-11-01)
 
-The 300-message replay in `engine/tests/big_conversation.rs`, with 50 KB of text per message, compares the old full
+A 300-message replay on the Rust engine, gone with it, with 50 KB of text per message, compared the old full
 screen payload with the newest 40 on the same loaded engine. Fastest of three clone-and-serialize runs: 15,014,748 bytes
 in 493.0531 ms for all 300, versus 2,002,110 bytes in 65.0025 ms for 40 (86.7% fewer bytes, about 7.6 times shorter
 engine delivery). The cold newest-window engine opening took 84.4745 ms. Older pages walked back to message 5 without
-gaps. The test leaves its measurement in `target/faber-300-message-delivery.txt` because passing output is captured.
+gaps. These are that run's figures, not the TypeScript engine's.
 
 These are synthetic engine delivery wall times, not a whole-app opening or isolated CPU measurement. Full-app memory,
 CPU, visible scrolling and the 300-message screen check remain CI proofs under R125; W10 runs no UI/screen suite locally.

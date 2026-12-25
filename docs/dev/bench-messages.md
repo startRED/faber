@@ -3,6 +3,8 @@
 Part of the [light benchmark](benchmark.md): requests that go on after the first answer, runs that accept a missing price, and
 how to read the tables they add.
 
+The runner was an example of the Rust engine and left with it ([benchmark](benchmark.md)); this page says what it did.
+
 ## Later messages
 
 A request file may hold one or more `then:` lines, each a message the person sends after the answer before it:
@@ -55,7 +57,7 @@ runs that used the same flag.
 
 ## Tables
 
-`tables.md` ends with two more sections (`bench/turns.rs`):
+`tables.md` ends with two more sections:
 
 - **Per message**: model and effort, Auto's reason, first-time tokens, cache reads, seconds and dollars of every message on both sides, and what it
   found of the CLI session: `new`, `still open` (the same process), `resumed` (a new process with the same session, so the CLI's

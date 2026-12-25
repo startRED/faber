@@ -3,7 +3,7 @@
 What Faber is, its principles and goals, and the order of work. Each part of the plan has its own page in this folder;
 [docs/README.md](../README.md) says which page answers what.
 
-Status: Faber 2.0, the first beta, came out on 2026-12-23. It has the engine, the Tauri shell, Chat, Projects with the
+Status: Faber 2.0, the first beta, came out on 2026-12-23. It has the engine and the app (on Rust and Tauri then; TypeScript on Electron since R629), Chat, Projects with the
 lead agent, Auto, the [command line](cli.md), five languages and the updater, and the first pieces of later phases:
 dictation, models on the person's own PC and, on Windows, computer control. The README's
 [table](../../README.md#what-20-has-and-what-is-missing) says what is missing. What these pages describe beyond 2.0 is
@@ -58,13 +58,11 @@ Creative results are judged blind, shown as "A" and "B", and the answer is revea
 | Quota and tokens | tokens per approved task, priced at API rates (input, output, cache) | ≤ 70% of the plain CLI's cost for the same task |
 | Speed | time to first token with a warm session | ≤ 2 s |
 | Precision | corrections the user asks for after "done" | half of the plain CLI |
-| Efficiency | idle RAM without a CLI open; installer size; sessions broken by CLI updates | under 500 MB (the test fails above 400 MB, R125); ≤ 120 MB; 0 |
+| Efficiency | idle RAM without a CLI open; installer size; sessions broken by CLI updates | under 625 MB (the test fails above 500 MB, R630); ≤ 120 MB; 0 |
 
-`engine/tests/first_word_cost.rs` caps Faber's own warm-session share at 400 ms for the fastest of 20 sends per vendor,
-from public `Engine::send` to the first reply-text `AppEvent`, with an immediate fake CLI and Auto off. It also reports
-the median and uncapped cold send. The generous cap allows shared CI contention but rejects a fixed 500 ms delay before
-send. Model latency still needs a manual measurement with a live account; screen
-handling and rendering are outside this engine budget.
+The Rust engine had a replay that capped Faber's own warm-session share at 400 ms from send to the first reply text,
+with an immediate fake CLI. It left with that engine, and no TypeScript check holds the cap yet. Model latency still
+needs a manual measurement with a live account.
 
 ### Measuring without burning the user's quota
 

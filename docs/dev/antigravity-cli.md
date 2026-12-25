@@ -3,7 +3,7 @@
 What `agy` 1.4.10 did on Windows 11 on 2026-10-30, recorded with the real CLI on the owner's subscription so a driver can be
 built from facts. The recordings are in `tests/fixtures/agy/`, one scenario per file, in the format of the other recordings: one
 `{"dir": ..., "msg": ...}` object per line, where `dir` is `out` (a JSON line agy printed), `in` (a line written to its stdin),
-`stdout` or `stderr` (plain text) or `exit` (the exit code). The fake CLI (`testkit/src/fake.rs`) replays a file of that folder
+`stdout` or `stderr` (plain text) or `exit` (the exit code). The fake CLI of the screen scenarios (`tests/screen/driver/fake-cli.ts`) replays a file of that folder
 as `agy -p` printed it.
 
 Every run used `--model gemini-3.8-flash-low --effort low --print-timeout 120s` in an empty scratch folder, except where a
@@ -178,7 +178,7 @@ answers `sessionId`, `models` (23 ids such as `gemini-3.8-flash-low`; `currentMo
 
 ### The reader
 
-`AcpReader::read` and `sent` pair messages and produce the engine's reply, tool and permission events. A rejection marks
+`AcpReader` (`src/drivers/agy/reader.ts`): its `read` and `sent` pair messages and produce the engine's reply, tool and permission events. A rejection marks
 the tool declined. Prompt answers report usage and complete the turn. Errors and interrupted turns provide existing
 reason keys. The reader drops history replayed during `session/load` and closes unfinished tool calls at turn end.
 

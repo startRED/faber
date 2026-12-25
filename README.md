@@ -204,31 +204,32 @@ project's own pages.
 
 ## Install
 
-Open [the latest version](https://github.com/startRED/faber/releases/latest), find **Assets** at the bottom (click it
-if it is folded) and download the one file for your computer (`<version>` is the number on that page). Skip the
-other files: they serve updates and download checks.
+**Windows** gets the new versions. Open [the latest version](https://github.com/startRED/faber/releases/latest), find
+**Assets** at the bottom (click it if it is folded) and download `Faber_<version>_x64-setup.exe` (`<version>` is the
+number on that page). Skip the other files: they serve updates and download checks.
+
+**macOS and Linux stay on 2.0.0 for now.** Newer versions are built for Windows only. Get your file from
+[Faber 2.0.0](https://github.com/startRED/faber/releases/tag/v2.0.0):
 
 | Computer | File |
 | :--- | :--- |
-| Windows | `Faber_<version>_x64-setup.exe` |
-| Mac with Apple silicon (Apple menu > About This Mac says "Chip") | `Faber_<version>_aarch64.dmg` |
-| Mac with an Intel processor (About This Mac says "Processor") | `Faber_<version>_x64.dmg` |
-| Linux | `Faber_<version>_amd64.AppImage`, or `Faber_<version>_amd64.deb` on Debian and Ubuntu |
+| Mac with Apple silicon (Apple menu > About This Mac says "Chip") | [`Faber_2.0.0_aarch64.dmg`](https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_aarch64.dmg) |
+| Mac with an Intel processor (About This Mac says "Processor") | [`Faber_2.0.0_x64.dmg`](https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_x64.dmg) |
+| Linux | [`Faber_2.0.0_amd64.AppImage`](https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_amd64.AppImage), or [`Faber_2.0.0_amd64.deb`](https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_amd64.deb) on Debian and Ubuntu |
 
 - **Windows:** run the `.exe`. Faber is not code-signed yet, so Windows may say "Windows protected your PC": click
   **More info**, then **Run anyway**.
 - **Mac:** open the `.dmg` and drag Faber into **Applications**. Faber is not notarized by Apple yet: if the Mac says
   it cannot check the app, open **System Settings > Privacy & Security**, click **Open Anyway** next to Faber, and
-  open it again. A release can come out without the Mac files: take
-  [the newest one](https://github.com/startRED/faber/releases) that has them.
+  open it again.
 - **Linux:** Ubuntu 22.04, Debian 12 or anything newer. Mark the `.AppImage` as executable and open it, or install
   the `.deb`.
 - **First start:** connect one of your plans: Claude Pro or Max for Claude Code, ChatGPT Plus or Pro for Codex, or
   Google AI Pro or Ultra for Antigravity (its free plan works too, with a smaller weekly limit). If a tool is
   missing, **Install** downloads the official program and checks it is the original; **Sign in** opens that tool's
-  own sign-in. Faber updates itself after that; the `.deb` does not yet, so download the new one by hand.
+  own sign-in. On Windows, Faber updates itself after that.
 
-Windows is the best tested system. The macOS and Linux files open on clean machines, but have seen less use.
+Windows is the best tested system. The macOS and Linux files of 2.0.0 open on clean machines, but have seen less use.
 Keep a backup of your projects (git, or a copy). Every release carries build provenance:
 `gh attestation verify <file> --repo startRED/faber`.
 

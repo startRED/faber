@@ -38,27 +38,19 @@ controls; these rules extend the large-page and drawing viewer, never add anothe
   admits the visual origin only in frame-src, and the media origin only in img-src and
   media-src. The screen blocks external reply resources. With Live web access, the host may fetch reply pictures,
   audio and video through the scoped media origin. Live visual pages allow public HTTPS resources.
-  Their CSP blocks HTTP and Faber's asset, IPC and visual origins; the native filters block private HTTPS destinations.
-  Wry may overwrite a later WebView2 denial for its own custom protocols, so asset/IPC isolation relies on CSP and the
-  opaque sandbox, never that handler's 403. Child navigation cannot leave the visual origin or exact about:blank.
-  WebView2 shares Wry's filters with the Windows callback; it leaves every non-HTTPS response untouched,
-  including visual, asset and IPC protocols. macOS blocks visual URLs at the top frame, allowing only the pane's child.
-  Linux uses GTK's response policy to reject visual top documents while retaining offline child viewing; its
-  navigation readiness never grants network access. On macOS and Linux preparation waits up to five seconds for the guard, without polling; a failed installation shows the
-  existing page-opening failure instead of issuing a URL whose navigation would leave a blank frame.
-  WebSocket, WebSocketStream and WebTransport are unavailable on supported desktops because they bypass HTTPS resource interception.
+  Their CSP blocks HTTP and Faber's screen, media and visual origins; the screen session's request filter
+  (`src/desktop/screen.ts`) lets a drawn page reach only public HTTPS hosts and cancels everything else on this PC or
+  its network. Child navigation cannot leave the visual origin or exact about:blank, and nested navigation is always
+  cancelled (`navigationAllowed`, `src/desktop/rules.ts`).
+  WebRTC, WebSocket, WebSocketStream and WebTransport are removed by the frame guard (`src/desktop/visual-guard.cjs`)
+  because they bypass HTTPS resource interception.
   These are not a DNS
   firewall: a public name resolving privately is a platform limit ([map](../product-map.md#screens-and-surfaces)).
   The shell also permits the exact empty disposal address.
   Escape inside the page, including a focused input, closes the pane. Right-click never opens the browser's menu.
-  Visual documents explicitly deny child frames and workers in CSP. WebView2 follows FrameCreated at every depth:
-  only the first child may navigate to a visual URL or about:blank, after its descendant guard installs; nested
-  navigation is always cancelled. This needs Frame7 support and fails closed without it. macOS blocks every other
-  child document in its compiled rule list. GTK rejects srcdoc, data/blob and external navigations, retaining shell resources
-  and its visual-top response guard. A GTK response policy may cover subresources, so it cannot safely refuse every
-  non-main response. These APIs expose
-  no ancestry for initial empty realms, so their exception is only the single-use visual URL, not arbitrary documents.
-  Native navigation APIs cannot prevent initial empty contexts, which can share the visual frame's opaque origin.
+  Visual documents explicitly deny child frames and workers in CSP. The guard is a preload registered for every frame,
+  so it runs before the page's own scripts. Navigation checks cannot prevent initial empty contexts, which can share
+  the visual frame's opaque origin.
   The visual frame itself locks iframe/frame contentWindow and contentDocument to null and window.open to null,
   including existing named targets. ElementInternals.shadowRoot cleans a closed root before returning it. These
   protections do not depend on child initialization. A fixed parser fixture bypasses cleaning and upgrades its
@@ -83,8 +75,8 @@ controls; these rules extend the large-page and drawing viewer, never add anothe
   links), reparse points, devices and traversal. Only a safe media replacement can be read again.
 - Players clear their source and call `media_release({ lease, url })` on unload. Every load gets a new URL,
   including after scrolling off screen. An old URL could still have bytes in Chromium's in-memory cache.
-- Only the screen's media subresources use this transport. Tauri uses
-  `faber-media://localhost` or its Windows alias `http://faber-media.localhost`. Each screen CSP has only its own
+- Only the screen's media subresources use this transport. Electron serves it as
+  `faber-media://localhost/<token>` (`src/desktop/media.ts`). Each screen CSP has only its own
   origin for images and audio/video. SVG uses an image content type and an offline sandbox response policy.
   Responses have a fixed media type, no sniffing, no CORS grant and no caching. The visual pane keeps its own CSP.
 - GET supports one bounded range, including open-ended and suffix ranges. A 206 includes Content-Range and
@@ -176,19 +168,15 @@ controls; these rules extend the large-page and drawing viewer, never add anothe
 - Download measured on 2026-10-21: 2,811,424 raw bytes, 752,820 bytes with gzip. One isolated Node V8 compilation
   took 67.5 ms and added 7,450,048 heap bytes. This is a compilation probe, not a browser runtime/R125 measurement.
   This probe is separate from the native pane measurement below.
-- Lead Windows WebView2 screen run on 2026-10-21, with FABER_LIVE_CDN=1: 27 passed, zero failed, including the real
+- Measured before R629, on Tauri: lead Windows WebView2 screen run on 2026-10-21, with FABER_LIVE_CDN=1: 27 passed, zero failed, including the real
   integrity-checked Mermaid renderer producing SVG. App and WebView2 together measured 122.1 MB before opening,
-  167.2 MB after rendering and 126.4 MB at the 10.4 s post-close sample, below the 400 MB cap and 15 MiB retained margin.
+  167.2 MB after rendering and 126.4 MB at the 10.4 s post-close sample, below the 400 MB cap of the time and 15 MiB retained margin.
   The pane's extra WebView2 process exited within about 10 s; no frame references remained after collection.
   Opening/rendering used 625 ms CPU over 638 ms including download. Idle processor use of one core measured 0.0%
   before, 3.9% with the drawing open and 0.0% after closing. These are that run's measurements, not a cross-platform guarantee.
-- engine/tests/visual_files.rs replays both CLI fixtures: written versus read, rejected paths and oversize, Mermaid,
-  saved versions after deletion, literal names, file/title identity, links, root substitution, Unix backslash and non-Unicode names
-  and conversation caps. Real engine dispatch covers native absolute Claude Write paths and relative Codex paths in
-  Chat and Projects. Windows regressions refuse normalized verbatim folder aliases, non-Unicode roots and case-different
-  folder prefixes, while allowing a different drive-letter case.
-  The engine’s streamed-reply regression checks 300 message events, open and move responses
-  contain no captured bytes while saved versions remain intact.
+- `tests/node/projects/visual.test.ts` covers both CLIs' written files against read ones, bounds, links, closed
+  diagrams, saved versions after deletion, literal paths, title collisions and the conversation limit;
+  `tests/node/engine/turn_records.test.ts` covers what a turn keeps on its reply.
 - tests/ui/visual-answers.check.ts extends the real App at 720 px and reduced motion to file and Mermaid cards,
   earlier versions and pane exclusion; a file page runs the same real-frame isolation probe. Mermaid checks cover
   source escaping, pinned integrity, the existing loader and offline code fallback. Native Windows rendering and
@@ -197,7 +185,7 @@ controls; these rules extend the large-page and drawing viewer, never add anothe
   and hidden code/fallback through a scoped DevTools session, measures opening CPU and idle CPU before/open/closed,
   and applies the same memory cap and 15 MiB post-close margin after collection. The separate visual_answers_memory
   scenario allows 25 MiB over the cold baseline for the first close after twenty switches (browser cache warm-up), then
-  5 MiB over that warmed reading for the 720 px reopen, twenty more switches and Escape; the 400 MB cap and frame/process checks stay.
+  5 MiB over that warmed reading for the 720 px reopen, twenty more switches and Escape; the 500 MB cap (R630) and frame/process checks stay.
   Only FABER_LIVE_CDN=1 enables this
   real-CDN step; otherwise it prints that Mermaid Live was not measured. Offline HTML always runs. The opted-in
   check requires internet and fails if drawing falls back to code. Task 310 is complete and parity M1 is implemented.

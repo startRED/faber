@@ -19,5 +19,5 @@ What a reply's text may put on the screen, and how a link says where it goes. Pa
 - Right-click on a link offers **Copy link address**, before Copy, which copies the whole answer.
 
 Proof: `tests/ui/calm.check.ts` (`cannot restyle the window`, `says where it really goes`), and in the real window
-`testkit/src/screen/visual_network.rs` (`reply_network`): a reply's style asks for no picture, sheet or font of another
+`tests/screen/scenarios/visual_network.ts`: a reply's style asks for no picture, sheet or font of another
 computer, and Faber's own content policy blocks the same style when it is put in the page without a reply.
