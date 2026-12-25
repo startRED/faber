@@ -335,7 +335,7 @@ export interface Routing {
    */
   paying?(vendor: Vendor): () => void;
   /** Counts work in the ledger. `conversation`: whose turn it was, for the turns of its own session. */
-  spent(work: { readonly conversation?: string; readonly part: UsagePart; readonly vendor: Vendor; readonly model: string; readonly startedAt: number; readonly costUsd?: number; readonly incomplete: boolean }): void;
+  spent(work: { readonly conversation?: string; readonly part: UsagePart; readonly vendor: Vendor; readonly model: string; readonly startedAt: number; readonly costUsd?: number; readonly incomplete: boolean; /** The price of a call that was counted when it was stopped: only the money is added. */ readonly late?: boolean }): void;
 }
 export type UsagePart = 'main' | 'router' | 'clarify' | 'title' | 'plan' | 'compact' | 'review' | 'helper' | 'secondOpinion' | 'aside' | 'creativeJudge' | 'recovery' | 'lesson' | 'watcher';
 

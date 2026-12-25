@@ -190,7 +190,7 @@ test('Codex gets only its server ready, the one of the level it will run at, and
 
 test('a question of Faber’s own is in flight from its sending until its cost is counted, however it ends', both(async (w) => {
   const said: string[] = [];
-  Object.assign(w.d.s.routing, { whyNot: () => null, paying: (vendor: Vendor) => (said.push(`asked ${vendor}`), () => said.push('over')), spent: ({ part }: { part: string }) => said.push(part) });
+  Object.assign(w.d.s.routing, { whyNot: () => null, paying: (vendor: Vendor) => (said.push(`asked ${vendor}`), () => said.push('over')), spent: ({ part, late }: { part: string; late?: boolean }) => said.push(late ? `late ${part}` : part) });
   const question = { vendor: 'claude', model: 'claude-haiku-5-5', effort: 'low', instructions: 'Name it.', text: 'x', part: 'title', withinMs: 10_000 } as const;
   for (const end of ['done', 'late', 'dead'] as const) {
     said.length = 0;
@@ -203,6 +203,9 @@ test('a question of Faber’s own is in flight from its sending until its cost i
     else w.agents.at(-1)?.exit();
     await answer;
     assert.deepEqual(said, ['asked claude', 'title', 'over'], end);
+    if (end !== 'late') continue;
+    w.agents.at(-1)?.say({ type: 'system', subtype: 'init', session_id: SID, model: 'm', tools: [] }, { type: 'result', subtype: 'success', is_error: false, result: 'Hi', session_id: SID, total_cost_usd: 0.01, usage: { input_tokens: 1, output_tokens: 1 } });
+    await until('the price of the call that was cut still counts', () => said.at(-1) === 'late title');
   }
 }, CLAUDE));
 

@@ -200,6 +200,16 @@ test('what is asked on the side is in flight until its cost is counted, whatever
   assert.equal(inFlight(), 0);
 });
 
+test('a price that comes after its call was cut adds the money, and no second call', async () => {
+  const d = await routingDesk();
+  d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 2, incomplete: true });
+  d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 2, costUsd: 0.5, incomplete: false, late: true });
+  await settle();
+  const { saved } = of(newBooks(d.disk.ledger), 'claude');
+  assert.equal(d.port.usage().find((u) => u.vendor === 'claude')?.ownSpendUsd, 0.5);
+  assert.deepEqual([saved.spans.length, saved.unmetered], [1, { [Math.floor(NOW / DAY)]: 1 }]);
+});
+
 test('a turn that ends without a price counts as one of unknown cost', async () => {
   const d = await routingDesk();
   d.sent('c', 'Fix it.');

@@ -84,7 +84,7 @@ export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Pr
         counted = true;
         s.routing.spent({ part, vendor, model, startedAt, ...(cost === null ? {} : { costUsd: cost }), incomplete });
         paid();
-      }
+      } else if (cost !== null) s.routing.spent({ part, vendor, model, startedAt, costUsd: cost, incomplete, late: true });
       if (conversation !== undefined && cost !== null && s.conversations.get(conversation)) unlessMissing(() => s.plans.spend(conversation, cost), undefined);
     };
     let over = false;
