@@ -515,6 +515,8 @@ test('a new save at every look makes no start fail, and all of them together kee
   const more = [takenBack(at).neverTouch('p', () => next.promise)];
   let ready = false;
   const late = at.start().then(() => (ready = true));
+  // The per-conversation queue starts the save timer on its next turn.
+  await settle();
   for (const [ms, done] of [[6_000, false], [3_999, false], [1, true]] as const) {
     at.pass(ms);
     const { resolve } = next;
@@ -788,6 +790,19 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
   return { error: await start(rules.first), opened, starts, left, start, record, say, services, delivered: () => delivered, kept: () => delivered - released, held: () => held };
 };
 
+for (const vendor of ['claude', 'codex'] as const) {
+  test(`${vendor} saves the delivered start card with its native session`, async () => {
+    const startCard = '```faber-start-card\n- Keep the colours warm.\n```';
+    const { opened, say, record } = await starting(vendor, { delivery: { startCard } });
+    assert.equal(opened[0]?.tools.startCard, startCard);
+    say({ type: 'started', sessionId: 's1', model: 'm' });
+    say({ type: 'text', text: 'hi' });
+    assert.deepEqual(record.sessionStartCards?.[vendor], ['s1', startCard]);
+    const resumed = await starting(vendor, { delivery: { startCard }, record });
+    assert.equal(resumed.opened[0]?.resume, 's1');
+  });
+}
+
 test('a session left for its new start card says so once the turn needs it, and the reply tells of the saved messages', async () => {
   const card = (facts: string): string => `\`\`\`faber-start-card\n${facts}\n\`\`\``;
   const messages = ['q', 'a', 'q2', 'a2'].map((id, at) => ({ id, role: at % 2 ? 'assistant' : 'user', text: id, at, ...(at === 1 ? { vendor: 'claude', status: 'done' } : {}) }));
@@ -1019,6 +1034,18 @@ test('a session is told of the guide and the catalog once, and saves that only a
   assert.match(first(other.services, 'hello'), /new words\n\nhello$/);
   assert.doesNotMatch(first(other.services, 'hello'), /the guide/);
 });
+
+for (const previous of ['a', 'b']) {
+  test(`Codex resumes with changed skill text once (${previous} to a)`, async () => {
+    const { opened, services } = await starting('codex', {
+      delivery: told,
+      record: { sessions: { codex: 't1' }, sessionKits: { codex: ['t1', [previous], 'one'] }, sessionResourceDigests: { codex: 'old' } },
+    });
+    assert.equal(opened[0]?.resume, 't1');
+    assert.match(first(services, 'hello'), /skill words\n\nhello$/);
+    assert.equal(first(services, 'again'), 'again');
+  });
+}
 
 test('after a compaction the next message carries them again', async () => {
   const { services, say, record } = await starting('claude', { delivery: told });

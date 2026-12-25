@@ -44,6 +44,7 @@ test('every program the settings name is switched off, and what is not understoo
     '-c', 'filter.trap.process=', '-c', 'filter.trap.required=false', '-c', 'hook.lint.enabled=false', '-c', 'hook.ref.enabled=false',
   ]);
   assert.deepEqual(configOverrides(''), []);
+  assert.deepEqual(configOverrides('hook.unsafe name.command'), ['-c', 'hook.unsafe name.enabled=false']);
   // Names with a space are as good as any: nothing here passes through a shell. How many hooks run at once starts nothing.
   assert.deepEqual(configOverrides('filter.my crypt.clean\nhook.run tests.command\nhook.jobs\n'), ['-c', 'filter.my crypt.clean=', '-c', 'hook.run tests.enabled=false']);
   for (const bad of ['hook..command', 'hook.x.command\nremote.x.url', 'filter.a=b.clean', 'hook.a\tb.command', 'filter.a.clean\n\n']) {

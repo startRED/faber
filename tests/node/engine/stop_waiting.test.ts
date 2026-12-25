@@ -78,8 +78,11 @@ test('Stop ends a reply that waits for its quota: nothing goes at the reset, and
   const ended: string[] = [];
   d.s.news.on('turnEnded', (e) => void ended.push(`${e.reply}:${e.stopped}`));
   const reply = d.lastOf(id).id;
+  d.s.conversations.message(id, reply, (m) => void (m.openingSession = true));
+  const before = d.told.length;
   await d.call('interrupt', { id });
   assert.deepEqual(left(d.lastOf(id)), STOPPED);
+  assert.ok(d.told.slice(before).some((e) => e.type === 'message' && e.conversationId === id && e.message.id === reply && !e.message.openingSession));
   assert.deepEqual(ended, [`${reply}:true`]);
   assert.equal(d.s.turns.running().items.some((item) => item.conversationId === id), false);
   await back(d, 2 * HOUR * 1000);

@@ -196,6 +196,8 @@ test('go', () => {
   const more = 'ok  \texample.com/demo/more\t0.1s\n'.repeat(50);
   assert.equal(summary('go test ./...', more + fixture('go-crash.txt'), 1, ROOT, LOG), undefined);
   assert.equal(summary('go test ./...', more + fixture('go-panic.txt'), 1, ROOT, LOG), undefined);
+  const fatal = fixture('go-fail-verbose.txt') + 'fatal error: concurrent map writes\n\ngoroutine 7 [running]:\nexample.com/demo/store.Put(...)\n\tC:/work/demo/store/store.go:9\nFAIL\texample.com/demo/store\t0.01s\nFAIL\n';
+  assert.equal(summary('go test -v ./...', fatal, 1, ROOT, LOG), undefined);
   const passes = Array.from({ length: 40 }, (_, n) => `=== RUN   TestOk${n}\n--- PASS: TestOk${n} (0.00s)\n`).join('');
   const same =
     `${passes}=== RUN   TestAdd\n    calc_test.go:10: first package\n--- FAIL: TestAdd (0.00s)\nFAIL\nFAIL\texample.com/demo/a\t0.01s\n` +

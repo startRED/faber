@@ -11,7 +11,7 @@ import type { Projects } from '../../../src/contract/ports.ts';
 import { workers as workersOf } from '../../../src/lib/workers.ts';
 import { keptDecisionOf } from '../../../src/core/model.ts';
 import { Fail } from '../../../src/shared/failure.ts';
-import { list } from '../../../src/store/project_memory.ts';
+import { list, revision } from '../../../src/store/project_memory.ts';
 import { projectsBench, refusal, type ProjectsBench } from './support/projects.ts';
 
 const DAMAGED = '[{"id": "p", "limits"';
@@ -108,6 +108,17 @@ test('a chat gets the folder it is given, and its own back', async () => {
   assert.equal(b.s.conversations.get(id)?.workingFolder, b.base);
   b.projects.workIn(id, null);
   assert.equal('workingFolder' in b.s.conversations.get(id)!, false);
+});
+
+test('only approved taste reaches the project start card', async () => {
+  const b = await projectsBench();
+  const kept = '- Keep the colours warm.';
+  const path = b.folder('site', { '.faber/taste.md': `- Unreviewed [by person]\n${kept}\n` });
+  const { id } = await b.projects.openFolder(path);
+  await b.store.keepLearning(id, 'taste', revision(kept));
+  const card = await b.projects.startCard(inProject(b, id));
+  assert.ok(card.text?.includes(kept));
+  assert.doesNotMatch(card.text ?? '', /Unreviewed/);
 });
 
 test('a session starts with the facts of the project and what the person kept, and its rules file is made again', async () => {

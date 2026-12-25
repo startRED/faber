@@ -70,6 +70,8 @@ test('a step tells its words, a damaged conversation can be removed, and the rec
   await w.store.refresh();
   await w.store.refresh();
   const copy = join(w.dataDir, 'conversations', 'bad.json.damaged');
+  for (const command of ['show_damaged_conversation', 'remove_damaged_conversation'] as const)
+    await assert.rejects(w.run(command, { id: '../x' }));
   assert.ok(existsSync(copy));
   await w.run('remove_damaged_conversation', { id: 'bad' });
   assert.ok(!existsSync(copy) && existsSync(join(w.dataDir, 'conversations', 'bad.json')), 'the original stays untouched');
