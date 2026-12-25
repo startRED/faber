@@ -1,5 +1,5 @@
 // `<install>\bin\faber.exe`: Faber's command line keeps the path it always had, which people's scripts and the tool settings
-// of other programs name. The command line itself is TypeScript inside the app; this starts the installed Electron as plain
+// of other programs name. The command line itself is TypeScript beside the app; this starts the installed Electron as plain
 // Node on it, with the same arguments, console and exit code, and nothing else: no window, no shell, no engine.
 //
 // Built once and kept beside this file (`faber.exe`), so packaging needs no C compiler:
@@ -9,7 +9,9 @@
 #include <windows.h>
 
 #define ROOM 32768
-#define SCRIPT L"\\resources\\app.asar\\src\\cli\\main.js"
+// Plain files, not `app.asar`: Electron holds the archive open while it runs from it, and a command line that stays open (a
+// tool server) would then stop every update.
+#define SCRIPT L"\\resources\\cli\\src\\cli\\main.js"
 
 static WCHAR root[ROOM], line[ROOM * 2];
 

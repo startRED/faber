@@ -179,6 +179,10 @@ export async function dist({ smoke = false, version, product = 'Faber', extra, d
   mkdirSync(path.join(app, 'resources'), { recursive: true });
   // Windows cannot load a native module from inside the archive.
   await asar.createPackageWithOptions(staged, path.join(app, 'resources/app.asar'), { unpack: '*.{node,exe,dll}' });
+  // The command line runs from plain files (installer/cli/faber.c says why): the same scripts, without the screen.
+  const cli = path.join(app, 'resources/cli');
+  cpSync(path.join(staged, 'src'), path.join(cli, 'src'), { recursive: true });
+  copyFileSync(path.join(staged, 'package.json'), path.join(cli, 'package.json'));
   if (extra) cpSync(extra, path.join(app, 'resources'), { recursive: true });
   mkdirSync(path.join(app, 'bin'));
   copyFileSync(path.join(root, 'installer/cli/faber.exe'), path.join(app, 'bin/faber.exe'));
