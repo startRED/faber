@@ -2,6 +2,7 @@
 // Only the rules: `src/native` starts processes and owns their trees, `src/drivers/process.ts` is the line stream a driver
 // reads, and `src/drivers/turn_watch.ts` follows an interrupted turn.
 
+import { delimiter, dirname } from 'node:path';
 import type { EnvChanges } from '../native/types.ts';
 import { CLAUDE_SESSION_VARS } from './signals.ts';
 
@@ -13,14 +14,17 @@ export interface ChildEnv {
   readonly budget?: EnvChanges;
   /** The conversation the child speaks as; without a token it gets no identity. */
   readonly identity?: { readonly id: string; readonly token?: string };
-  /** The shipped command line: its path, its folder, the PATH to put that folder in front of, and the PATH separator. */
-  readonly cli?: { readonly file: string; readonly folder: string; readonly path?: string; readonly delimiter: string };
   /** What this one start changes, on top of everything else. */
   readonly changes?: EnvChanges;
 }
 
+let shipped: string | undefined;
+/** Names the command line shipped with this Faber, once and before anything starts: every child then finds it as `faber`. */
+export const setCli = (file: string): void => void (shipped ??= file);
+export const cliBinary = (): string | undefined => shipped;
+
 /** The environment changes of one child; `null` removes a variable. */
-export function markedEnv({ budget, identity, cli, changes }: ChildEnv = {}): EnvChanges {
+export function markedEnv({ budget, identity, changes }: ChildEnv = {}): EnvChanges {
   const env: Record<string, string | null> = {
     [AGENT_MARK]: '1',
     FABER_AGENT_TOKEN: null,
@@ -35,9 +39,10 @@ export function markedEnv({ budget, identity, cli, changes }: ChildEnv = {}): En
     env['FABER_AGENT_AUTH'] = identity.token;
     env['FABER_CONVERSATION'] = identity.id;
   }
-  if (cli !== undefined) {
-    env['FABER_CLI'] = cli.file;
-    env['PATH'] = cli.path === undefined ? cli.folder : `${cli.folder}${cli.delimiter}${cli.path}`;
+  if (shipped !== undefined) {
+    const path = process.env['PATH'];
+    env['FABER_CLI'] = shipped;
+    env['PATH'] = path === undefined ? dirname(shipped) : `${dirname(shipped)}${delimiter}${path}`;
   }
   return { ...env, ...changes };
 }
