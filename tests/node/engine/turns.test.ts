@@ -139,6 +139,19 @@ test('a report joins the running turn only while a turn nobody sent by hand may 
   }
 });
 
+test('a report with no money left is dropped with a word on the last reply, and what the person wrote behind it goes out', async (t) => {
+  const { desk, id, stepEnds, queued } = await reported(t);
+  desk.around.capped = true;
+  stepEnds();
+  await desk.s.turns.send(asks('My own message', { conversationId: id, area: 'project', projectId: 'p' }));
+  const reply = desk.lastOf(id).id;
+  assert.deepEqual(queued(), ['The part is done.', 'My own message']);
+  ends(desk, id);
+  await settled();
+  assert.deepEqual([queued(), sent(desk).at(-1)?.includes('My own message')], [[], true]);
+  assert.equal(desk.s.conversations.get(id)?.messages.find((m) => m.id === reply)?.halt, 'reason.goal.cap');
+});
+
 test('a paused project starts nothing by itself', async (t) => {
   const desk = await deskOf(t);
   const { id } = await desk.working('project');

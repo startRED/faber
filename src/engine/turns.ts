@@ -38,6 +38,7 @@ import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
 import { partsOf } from './parts.ts';
 import { ownCli } from './pick_up.ts';
+import type { GoalsPlus } from './goals.ts';
 import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
 import type { SiblingsPlus } from './siblings.ts';
@@ -1368,8 +1369,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       });
     } catch (e) {
       over();
-      // What Faber wrote for a goal with no money left is dropped: kept, it would come back at every end of a turn.
-      if (keyOf(e) === 'reason.goal.cap' && s.conversations.get(id)) inQueue(id, (queued) => queued.filter((q) => q.id !== asked.id));
+      // What Faber wrote for a goal with no money left is dropped: kept, it would come back at every end of a turn. The last reply
+      // says why, and what the person wrote behind it goes out.
+      if (keyOf(e) === 'reason.goal.cap' && s.conversations.get(id)) {
+        inQueue(id, (queued) => queued.filter((q) => q.id !== asked.id));
+        soft('goals.capped', () => (s.goals as Partial<GoalsPlus>).capped?.(id), undefined);
+        drain(id);
+      }
       goOn();
       throw e;
     }
