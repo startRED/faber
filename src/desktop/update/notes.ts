@@ -120,11 +120,18 @@ function newerFailure(failed: Failed | null, running: string): Failed | null {
   return failed && tried && now && compareVersions(tried, now) > 0 ? failed : null;
 }
 
-export async function installNotes(dataDir: string, running: string, signal: AbortSignal): Promise<{ failed: Failed | null; tried: string }> {
-  const load = (name: string) => readFile(path.join(dataDir, name), { encoding: 'utf8', signal }).catch(() => '');
-  const [failed, tried] = await Promise.all([load(FAILED), load(TRIED)]);
+export async function loadFailure(dataDir: string, running: string, signal: AbortSignal): Promise<Failed | null> {
+  const text = await readFile(path.join(dataDir, FAILED), { encoding: 'utf8', signal }).catch(() => '');
   signal.throwIfAborted();
-  return { failed: newerFailure(parseFailed(failed), running), tried };
+  return newerFailure(parseFailed(text), running);
+}
+
+export async function installNotes(dataDir: string, running: string, signal: AbortSignal): Promise<{ failed: Failed | null; tried: string }> {
+  const [failed, tried] = await Promise.all([
+    loadFailure(dataDir, running, signal), readFile(path.join(dataDir, TRIED), { encoding: 'utf8', signal }).catch(() => ''),
+  ]);
+  signal.throwIfAborted();
+  return { failed, tried };
 }
 
 /** Why a file or a program could not be written or started. */

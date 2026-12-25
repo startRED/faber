@@ -20,7 +20,7 @@ import { removeFolder } from '../store/removal.ts';
 import { savedSettings } from './rules.ts';
 import { decodePublicKey, type PublicKey } from './update/minisign.ts';
 import {
-  type Failed, type Reason, forgetFailed, forgetTried, installNotes, log, noteFailed, noteTried, nowSecs, reasonOf, triedRecently,
+  type Failed, type Reason, forgetFailed, forgetTried, installNotes, loadFailure, log, noteFailed, noteTried, nowSecs, reasonOf, triedRecently,
 } from './update/notes.ts';
 import { type Fetch, type Release, RELEASE_KEY, download, feedOf, holdUnchanged, readFeed } from './update/release.ts';
 import {
@@ -134,7 +134,7 @@ export function createUpdater(host: UpdateHost): Updater {
   let kept: Kept | null = null;
   let stage: Status = { phase: 'none' };
   let looking = false;
-  let failed: Failed | null = null;
+  let failed: Failed | null | undefined;
   let tried = '';
 
   const status = (): Shown => {
@@ -145,6 +145,14 @@ export function createUpdater(host: UpdateHost): Updater {
     stage = next;
     host.announce(status());
   };
+  const startup = new AbortController();
+  const deadline = setTimeout(() => startup.abort(), START_CHECK);
+  void loadFailure(host.dataDir, host.version, startup.signal).then((saved) => {
+    if (failed === undefined && saved) {
+      failed = saved;
+      host.announce(status());
+    }
+  }).catch(() => {}).finally(() => clearTimeout(deadline));
   const drop = (gone: Kept | null) => {
     if (gone) void rm(gone.folder, { recursive: true, force: true }).catch(() => {});
   };
@@ -199,7 +207,7 @@ export function createUpdater(host: UpdateHost): Updater {
       late.reject(new Error('update check timed out'));
     }, START_CHECK);
     try {
-      const present = previous ? access(path.join(previous.folder, INSTALLER)).then(() => true, () => false) : true;
+      const present = previous ? access(path.join(previous.folder, INSTALLER)).then(() => true, (error: NodeJS.ErrnoException) => error.code !== 'ENOENT') : true;
       const [notes, exists] = await Promise.race([Promise.all([installNotes(host.dataDir, host.version, controller.signal), present]), late.promise]);
       ({ failed, tried } = notes);
       if (!exists && previous === kept && !gate.installing) {
@@ -249,14 +257,51 @@ export function createUpdater(host: UpdateHost): Updater {
     const command = await line(who === 'owner' ? 'window' : 'tray');
     if (!chosen || !command || chosen !== kept || gate.installing || gate.setups) return false;
     const { version } = chosen.release;
-    const checking = holdUnchanged(chosen.folder, INSTALLER, chosen.sha256).catch(() => null);
-    const late = Promise.withResolvers<null>();
-    const timer = setTimeout(() => late.resolve(null), LATER_DOWNLOAD);
-    const held = await Promise.race([checking, late.promise]);
-    clearTimeout(timer);
-    if (!held) {
-      void checking.then((file) => file?.close());
-      if (chosen === kept && !gate.installing) {
+    const busy = () => who === 'later' && (host.windowVisible() || host.draftDirty());
+    if (busy()) return false;
+    let invalid = false;
+    let closeFile: (() => void) | undefined;
+    const admitted = await admit(gate, who, {
+      close: async () => {
+        const late = Promise.withResolvers<null>();
+        let timer = setTimeout(() => late.resolve(null), START_CHECK);
+        let reopen: (() => void) | null = null;
+        try {
+          // A missing download should not interrupt work on a manual restart.
+          if (who === 'owner' && await Promise.race([access(path.join(chosen.folder, INSTALLER)), late.promise]) === null) return null;
+          const closing = host.closeAdmission(who === 'owner').catch(() => null);
+          reopen = await Promise.race([closing, late.promise]);
+          if (!reopen) {
+            void closing.then((release) => release?.()).catch(() => {});
+            return null;
+          }
+          if (busy() || chosen !== kept) return null;
+          clearTimeout(timer);
+          timer = setTimeout(() => late.resolve(null), LATER_DOWNLOAD);
+          const checking = holdUnchanged(chosen.folder, INSTALLER, chosen.sha256);
+          const held = await Promise.race([checking, late.promise]);
+          if (!held) {
+            void checking.then((file) => file.close()).catch(() => {});
+            return null;
+          }
+          closeFile = () => held.close();
+          return reopen;
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          invalid = code === 'Changed' || code === 'NotFound' || code === 'ENOENT';
+          return null;
+        } finally {
+          clearTimeout(timer);
+          if (!closeFile) reopen?.();
+        }
+      },
+      editing: busy,
+      mark: () => noteTried(host.dataDir, version),
+      unmark: () => forgetTried(host.dataDir),
+    });
+    if (!admitted) {
+      closeFile?.();
+      if (invalid && chosen === kept && !gate.installing) {
         kept = null;
         drop(chosen);
         show({ phase: 'none' });
@@ -266,14 +311,6 @@ export function createUpdater(host: UpdateHost): Updater {
       return false;
     }
     try {
-      if (chosen !== kept || (who === 'later' && host.windowVisible())) return false;
-      const admitted = await admit(gate, who, {
-        close: () => host.closeAdmission(who === 'owner'),
-        editing: host.draftDirty,
-        mark: () => noteTried(host.dataDir, version),
-        unmark: () => forgetTried(host.dataDir),
-      });
-      if (!admitted) return false;
       if (who === 'owner') await host.noteResume();
       await host.shutDown();
       await launch(path.join(chosen.folder, INSTALLER), (host.wanted() && (await line('window'))) || command);
@@ -285,7 +322,7 @@ export function createUpdater(host: UpdateHost): Updater {
       noteFailed(host.dataDir, version, reason);
       host.relaunch(who === 'later' && !host.wanted());
     } finally {
-      held.close();
+      closeFile?.();
     }
     return true;
   };

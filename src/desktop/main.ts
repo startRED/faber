@@ -596,6 +596,5 @@ void app.whenReady().then(async () => {
   updates.keep();
   if (process.platform === 'win32' && app.isPackaged && !testmode.sandboxed && !edition) await adoptAutostart(process.execPath).catch(() => {});
 }).catch((error: unknown) => {
-  if (refused) return app.exit(1);
-  return startupFailed(error, windDown, (detail) => giveUp({ why: null, path: null, detail }, false));
+  return startupFailed(error, windDown, (detail) => giveUp({ why: null, path: null, detail }, false), refused);
 }).catch(() => app.exit(1));
