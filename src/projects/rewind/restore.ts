@@ -83,6 +83,22 @@ const copyOf = (journal: Journal): Journal => ({
   retained: [...journal.retained],
 });
 
+/** Somebody changed the file after one turn had ended and before the next began, and it did not come back to what the first left.
+ * Points that were closed together say nothing of the time between them: what they left is the same. */
+const changedBetween = (points: readonly Point[], path: string): boolean =>
+  points.some(({ after }, at) => {
+    const next = points[at + 1];
+    const left = after ? known(after, path) : undefined;
+    if (!next || left === undefined) return false;
+    return ![next.before, next.after].some((snapshot) => {
+      const seen = snapshot ? known(snapshot, path) : undefined;
+      return seen !== undefined && sameBytes(left, seen);
+    });
+  });
+/** A redo that ended with files it could not give back, or that the person had changed: it can be asked for again. */
+const unfinished = (journal: Journal): boolean => journal.redo && journal.conversation_done && journal.operations.some((operation) => operation.applied);
+const offered = (journal: Journal, at: number): boolean => (!journal.redo || unfinished(journal)) && journal.files_done && journal.expires > at;
+
 export class Restorer extends Store {
   // --------------------------------------------------------------------------------------------------------------- files
 
@@ -179,7 +195,7 @@ export class Restorer extends Store {
       let post: Image | null | undefined;
       for (const { after } of later) if (after) post = known(after, path);
       if (post !== undefined && sameBytes(target, post)) continue;
-      changes.set(path, { target, post: post ?? null, unknown: unknown || post === undefined });
+      changes.set(path, { target, post: post ?? null, unknown: unknown || post === undefined || changedBetween(later, path) });
     }
     return WINDOWS ? joinRenamed(changes) : changes;
   }
@@ -189,7 +205,7 @@ export class Restorer extends Store {
   }
 
   async previewRestore({ conversationId, messageId, mode }: RewindRequest): Promise<RewindPreview> {
-    const expires = [...this.journals.values()].filter((journal) => journal.conversation === conversationId && !journal.redo).map((journal) => journal.expires);
+    const expires = [...this.journals.values()].filter((journal) => journal.conversation === conversationId && (!journal.redo || unfinished(journal))).map((journal) => journal.expires);
     const preview = emptyPreview({ redoExpiresAt: expires.length ? Math.max(...expires) : null, recovery: this.recoveryFor(conversationId) });
     if (mode === 'conversation') return preview;
     const point = this.pointOf(conversationId, messageId);
@@ -222,16 +238,18 @@ export class Restorer extends Store {
   /** The restores of the conversation that can be undone now, those to finish first. */
   redos({ id, saved }: Conversing, at: number): RewindRedoInfo[] {
     return [...this.journals.values()]
-      .filter((journal) => journal.conversation === id && (!journal.conversation_done || (!journal.redo && journal.files_done && journal.expires > at && sameMessages(journal.after.messages, saved.messages))))
+      .filter((journal) => journal.conversation === id && (!journal.conversation_done || (offered(journal, at) && (journal.redo || sameMessages(journal.after.messages, saved.messages)))))
       .sort((a, b) => Number(a.conversation_done) - Number(b.conversation_done) || b.at - a.at)
       .map((journal) => {
         const { before, after, operations } = journal;
         const guessed = sameMessages(before.messages, after.messages) ? 'files' : operations.length === 0 ? 'conversation' : 'both';
+        // The messages are back already, and only files are left.
+        const rest = journal.conversation_done && !sameMessages(after.messages, saved.messages);
         return {
           id: journal.id,
           // Journals of earlier versions named neither.
           messageId: journal.message_id ?? (journal.point === null ? undefined : this.points.get(journal.point)?.info.messageId) ?? before.messages[after.messages.length]?.id ?? '',
-          mode: journal.mode ?? guessed,
+          mode: rest ? 'files' : (journal.mode ?? guessed),
           expiresAt: journal.expires,
           recovery: !journal.conversation_done,
         };
@@ -241,10 +259,11 @@ export class Restorer extends Store {
     const journal = this.journals.get(id);
     if (!journal || journal.conversation !== conversationId) throw new Fail('error.rewind.unavailable');
     if (!journal.conversation_done) return emptyPreview({ recovery: true, coverage: wholeCoverage({ incomplete: true }), redoExpiresAt: journal.expires });
-    if (journal.redo || journal.expires <= at || !journal.files_done) throw new Fail('error.rewind.unavailable');
-    if (!sameMessages(saved.messages, journal.after.messages)) throw new Fail('error.rewind.conversationChanged');
+    if (!offered(journal, at)) throw new Fail('error.rewind.unavailable');
+    const same = sameMessages(saved.messages, journal.after.messages);
+    if (!same && !journal.redo) throw new Fail('error.rewind.conversationChanged');
     const preview = emptyPreview({
-      messages: Math.max(0, journal.before.messages.length - journal.after.messages.length),
+      messages: same ? Math.max(0, journal.before.messages.length - journal.after.messages.length) : 0,
       coverage: wholeCoverage({ incomplete: journal.partial }), redoExpiresAt: journal.expires, recovery: this.recoveryFor(conversationId),
     });
     if (journal.operations.length === 0) return preview;
@@ -384,20 +403,28 @@ export class Restorer extends Store {
     await this.#commit({ ...journal, conversation_done: true });
   }
 
-  /** Never sends a turn or runs a command again. */
+  /** Never sends a turn or runs a command again. What could not go back this time can be asked for again. */
   async redo(request: RewindRedoRequest, conversation: Conversing, at: number): Promise<Restored> {
     const found = this.journals.get(request.id);
-    if (!found || found.conversation !== request.conversationId || found.redo || found.expires <= at || !found.files_done) throw new Fail('error.rewind.unavailable');
+    if (!found || found.conversation !== request.conversationId || !offered(found, at)) throw new Fail('error.rewind.unavailable');
     const journal = copyOf(found);
     const work = async (root: ProtectedRoot | null): Promise<Restored> => {
-      if (!sameMessages(conversation.saved.messages, journal.after.messages)) throw new Fail('error.rewind.conversationChanged');
-      const result: RewindResult = { id: journal.id, restored: [], kept: [], failed: [], partial: false, recovery: false, notice: SAVED_MESSAGES };
-      Object.assign(journal, { redo: true, files_done: false, conversation_done: false });
+      if (!sameMessages(conversation.saved.messages, journal.after.messages)) {
+        if (!journal.redo) throw new Fail('error.rewind.conversationChanged');
+        // The messages went back the first time, and the conversation may have gone on: only files are left to undo.
+        journal.before = journal.after = conversation.saved;
+      }
+      // The second time counts by itself: what the first one kept may all be back after it.
+      Object.assign(journal, { partial: journal.partial && !journal.redo, redo: true, files_done: false, conversation_done: false });
       await this.#commit(journal);
-      if (root) for (let index = journal.operations.length - 1; index >= 0; index--) await this.#redoFile(root, journal, result, index, request.savedVersions);
-      return this.#finish(journal, result);
+      return this.#redoFiles(root, journal, request.savedVersions);
     };
     return journal.operations.length ? this.#inFolder(journal, work) : work(null);
+  }
+  async #redoFiles(root: ProtectedRoot | null, journal: Journal, chosen: readonly string[]): Promise<Restored> {
+    const result: RewindResult = { id: journal.id, restored: [], kept: [], failed: [], partial: false, recovery: false, notice: SAVED_MESSAGES };
+    if (root) for (let index = journal.operations.length - 1; index >= 0; index--) await this.#redoFile(root, journal, result, index, chosen);
+    return this.#finish(journal, result);
   }
   async #redoFile(root: ProtectedRoot, journal: Journal, result: RewindResult, index: number, chosen: readonly string[]): Promise<void> {
     const operation = journal.operations[index] as FileOperation;
@@ -458,6 +485,16 @@ export class Restorer extends Store {
       // The cut can be between a file's step and the journal's word of it, so the disk is asked. A version nobody expected
       // is kept, never replaced here.
       if (journal.operations.length) await this.#inFolder(journal, (root) => this.#classify(root, journal));
+      if (journal.redo && !journal.files_done) {
+        // The person asked for all of it, so what the cut left undone goes back now.
+        const current = changed ?? saved;
+        if (!sameMessages(current.messages, journal.after.messages)) journal.before = journal.after = taken(current);
+        const resume = (root: ProtectedRoot | null): Promise<Restored> => this.#redoFiles(root, journal, []);
+        const { conversation } = await (journal.operations.length ? this.#inFolder(journal, resume) : resume(null));
+        if (!conversation) throw new Fail('error.rewind.recovery');
+        changed = conversation;
+        continue;
+      }
       if (journal.files_done) changed = journal.redo ? journal.before : journal.after;
       // Half of the files moved: the messages stay, and what was saved remains there to be undone.
       else journal.after = changed ? taken(changed) : saved;
@@ -470,6 +507,10 @@ export class Restorer extends Store {
     for (const operation of journal.operations) {
       if (!allowed(journal.root, operation.path)) throw new Fail('error.rewind.path');
       const now = await this.current(root, operation.path).catch(() => undefined);
+      if (journal.redo) {
+        operation.applied &&= this.#toUndo(operation, now);
+        continue;
+      }
       if (now === undefined) {
         journal.partial = true;
         operation.applied = false;
@@ -480,6 +521,10 @@ export class Restorer extends Store {
       // Nobody noted which file it became, so undoing asks before it touches it.
       if (!journal.files_done) operation.after_identity = null;
     }
+  }
+  /** A redo still has this file to give back; one that cannot be read, or that somebody changed, stays asked for. */
+  #toUndo(operation: FileOperation, now: Current | null | undefined): boolean {
+    return now === undefined || this.#differs(now, operation.before);
   }
   /** Clears what the swaps of a restore left beside the files: each version there is saved, or goes back to its name. */
   async #recoverTemporaries(journal: Journal): Promise<void> {
@@ -499,6 +544,7 @@ export class Restorer extends Store {
     const name = `.faber-rewind-${journal.id}-${journal.redo ? 'redo-' : ''}${index}`;
     const places = swapPaths(path, name);
     const desired = journal.redo ? operation.before : operation.after;
+    const moved = operation.displaced !== null;
     await root.validateSwap(path, name).catch((error: unknown) => {
       if (!notFound(error)) throw error;
     });
@@ -511,7 +557,12 @@ export class Restorer extends Store {
     }
     const now = await this.current(root, path).catch(() => undefined);
     if (now === undefined) journal.partial = true;
-    operation.applied = now !== undefined && !this.#differs(now, operation.after);
+    if (!journal.redo) operation.applied = now !== undefined && !this.#differs(now, operation.after);
+    else {
+      operation.applied &&= this.#toUndo(operation, now);
+      // The swap had this very version aside: back under its name it is still the one that the redo replaces.
+      if (moved && now && !this.#differs(now, operation.after)) operation.after_identity = now.identity;
+    }
     if (!operation.temporary) return root.finishSwap(path, name);
     const { temporary } = operation;
     if (temporary.path !== places.prepared || !allowed(journal.root, temporary.path)) throw new Fail('error.rewind.path');

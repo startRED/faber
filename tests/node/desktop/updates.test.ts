@@ -61,7 +61,7 @@ test("a list of cut work that cannot be written does not stop the person's own r
 });
 
 test('the desktop starts the real updater, and it looks for updates from the first moment', () => {
-  const main = readFileSync('src/desktop/main.ts', 'utf8');
+  const main = readFileSync('src/desktop/main.ts', 'utf8').replaceAll('\r\n', '\n');
   assert.match(main, /const updates = desktopUpdates\(\{/);
   assert.match(main, /\n {2}updates\.keep\(\);\n/);
   assert.match(main, /packaged: app\.isPackaged/);

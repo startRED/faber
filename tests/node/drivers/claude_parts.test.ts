@@ -319,6 +319,17 @@ test("a child's chunks become lines, and its end comes once after the last of th
   assert.deepEqual([code, stderr.length, stderr.endsWith('why')], ['3', 2_000, true]);
 });
 
+test('the console Windows gives the CLI is no work of its own; another program under its name is', async () => {
+  const plain = child(new PassThrough(), () => true);
+  const [console, job, fake] = [{ pid: 2, created: 1n }, { pid: 3, created: 1n }, { pid: 4, created: 1n }];
+  const native: Child = { ...plain, tree: { ...plain.tree, root: { pid: 1, created: 1n }, descendants: () => [console, job, fake] } as Partial<ProcessTree> as ProcessTree };
+  const listed = [{ ...console, parent: 1, name: 'conhost.exe' }, { ...job, parent: 1, name: 'node.exe' }, { ...fake, parent: 3, name: 'conhost.exe' }];
+  const process = driverProcess(native, async () => listed.map((one) => ({ ...one, cpu: 0, privateBytes: 0 })));
+  assert.deepEqual(process.descendants?.(), [console, job, fake], 'until its name is known it counts');
+  await settle();
+  assert.deepEqual(process.descendants?.(), globalThis.process.platform === 'win32' ? [job, fake] : [console, job, fake]);
+});
+
 test('output that is no text ends the reading', async () => {
   const native = child(new PassThrough(), () => true);
   const process = driverProcess(native);

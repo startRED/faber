@@ -1,5 +1,6 @@
 // The notes a project keeps for its AIs: `.faber/*.md` and the instruction files of the CLIs, read and edited entry by entry.
 // No profile of a CLI, no import and no link inside a project is ever followed. The parts are in project_memory/.
+import { withoutLast } from '../lib/text.ts';
 import { Project, holdsFile, orNone, plainRelative } from './project_memory/folder.ts';
 
 export { revision } from '../lib/ids.ts';
@@ -19,7 +20,7 @@ export { writeFaberFile, writing } from './project_memory/write.ts';
  * leaves the project is a no: a lesson may cite only what is there.
  */
 export const existsInside = async (path: string, relative: string): Promise<boolean> => {
-  const name = relative.replace(/\/+$/, '');
+  const name = withoutLast(relative, '/');
   using project = await orNone(Project.open(path));
   if (!project || !plainRelative(name)) return false;
   if (await holdsFile(project, name)) return true;

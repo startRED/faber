@@ -13,8 +13,7 @@ import type { HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
 import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
-import type { RewindPort } from './rewind.ts';
-import type { Conversations, ModuleFactory } from '../contract/ports.ts';
+import type { Changes, Conversations, ModuleFactory } from '../contract/ports.ts';
 import type { LiveConversation, Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
@@ -210,9 +209,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const remove = async (id: string, discard = false): Promise<void> => {
     if (!validId(id)) return;
     const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
-    // contract-request: `Changes.mayRemove`.
-    await (s.changes as Partial<RewindPort>).mayRemove?.(id);
-    if (s.changes.blocked(id)) throw new Fail('error.rewind.busy');
+    // contract-request: `Changes.mayRemove`. A restore of it that was cut has to be finished first: only its record says how.
+    const changes: Changes & { mayRemove?(conversation: string): Promise<void> } = s.changes;
+    await unlessMissing(() => changes.mayRemove?.(id), undefined);
     // Work found nowhere else but in its copy is never deleted without the person's word.
     const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};

@@ -1,11 +1,11 @@
 // A server's npm packages, pinned ahead of time: the install never resolves a version and never runs a package's script. Each
 // package is brought from the registry itself, checked against its SHA-512 and unpacked where the pinned tree says.
-import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, open, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Fail } from '../../shared/failure.ts';
 import type { NpmPackage, ToolServer } from '../../shared/projects.ts';
 import { DownloadError, digestOf, IDLE_TIMEOUT, type Reach, userAgent, validVersion } from '../../store/install.ts';
+import { type TemporaryCopy, temporaryCopy } from './kits/files.ts';
 import { portableName, portablePath } from './names.ts';
 import { parsedJson } from './npm/file.ts';
 import { ARCHIVE_LIMIT, extractPackage, SERVER_LIMIT } from './unpack.ts';
@@ -117,7 +117,7 @@ async function bring(url: string, path: string, reach: Reach, room: number): Pro
 }
 export interface TreeFiles {
   /** Every file made, so its caller deletes them whatever happens. */
-  readonly files: string[];
+  readonly files: TemporaryCopy[];
   readonly packages: Map<string, string>;
 }
 /** Downloads every package of the tree beside each other in `folder`. The first file is the server's own package. */
@@ -127,13 +127,13 @@ export async function downloadTree(server: ToolServer, folder: string, reach: Re
   let room = SERVER_LIMIT;
   for (const one of server.tree ?? []) {
     const { href, pathname } = registryUrl(one.url);
-    const path = join(folder, `.download-${randomUUID()}`);
-    files.push(path);
-    room -= await bring(reach.loopback ? `${reach.loopback}${pathname}` : href, path, reach, room);
-    if (one.path !== '') packages.set(one.path, path);
+    const file = await temporaryCopy(folder, '.download-');
+    files.push(file);
+    room -= await bring(reach.loopback ? `${reach.loopback}${pathname}` : href, file.path, reach, room);
+    if (one.path !== '') packages.set(one.path, file.path);
   }
 }
 /** Deletes downloaded files, as far as the system lets it. */
-export const dropFiles = async (files: readonly string[]): Promise<void> => {
-  for (const path of files) await rm(path, { force: true }).catch(() => {});
+export const dropFiles = async (files: readonly TemporaryCopy[]): Promise<void> => {
+  for (const file of files) await file.done();
 };

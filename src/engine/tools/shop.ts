@@ -23,7 +23,7 @@ function onChosenDrive(s: Services, options: Partial<StoreOptions>, place: typeo
     data: s.dataDir,
     reach: { version: s.version },
     // A test names its own source; the store refuses one that is not this computer.
-    source: process.env['FABER_SETUP_SOURCE']?.replace(/\/+$/, ''),
+    source: process.env['FABER_SETUP_SOURCE']?.replace(/(?<!\/)\/+$/, ''),
     ...options,
   };
   const first = tools(base);

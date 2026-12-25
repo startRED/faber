@@ -60,20 +60,18 @@ const FIRST_USER_BLOCKED = new Set(
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** `by` is the conversation of an AI Faber started, and is dropped for anyone else: no caller acts in another's name. */
-const withBy = (caller: Caller, args: unknown): unknown => {
-  const given = args ?? {};
-  if (!isObject(given)) return given;
-  const { by: _, ...rest } = given;
-  return caller.kind === 'agent' && caller.conversation ? { ...rest, by: caller.conversation } : rest;
-};
-
-const readArgs = (spec: CommandSpec, args: unknown): Json => {
+/**
+ * The arguments the command names, and nothing else of what came. `by` is the conversation of an AI Faber started, whatever
+ * the caller says: nobody acts in another's name.
+ */
+const readArgs = (spec: CommandSpec, given: unknown, by: string | undefined): Json => {
+  const args = given ?? {};
   if (!isObject(args)) throw new Fail('error.host.badArgs');
   const out: Json = {};
   try {
     for (const [name, arg] of Object.entries(spec.args)) {
-      const value = arg.field.read(Object.hasOwn(args, name) ? args[name] : undefined, name);
+      const said = name === 'by' ? by : Object.hasOwn(args, name) ? args[name] : undefined;
+      const value = arg.field.read(said, name);
       if (value !== undefined) out[name] = value;
     }
   } catch (e) {
@@ -110,12 +108,12 @@ export const dispatcher = ({ handlers, access, asks, announce, testHooks, firstU
     return undefined;
   };
 
-  const run = async (spec: CommandSpec, command: string, args: unknown, call: Call): Promise<unknown> => {
+  const run = async (spec: CommandSpec, command: string, args: unknown, by: string | undefined, call: Call): Promise<unknown> => {
     if (firstUser && FIRST_USER_BLOCKED.has(command)) {
       firstUser.blocked(command);
       throw new Fail('error.host.firstUserBlocked');
     }
-    const given = readArgs(spec, args);
+    const given = readArgs(spec, args, by);
     const handler = (handlers as Record<string, ((args: Json, call: Call) => unknown) | undefined>)[command];
     if (!handler) throw new Fail('error.host.notPorted', command);
     call.checkRevoked();
@@ -152,7 +150,7 @@ export const dispatcher = ({ handlers, access, asks, announce, testHooks, firstU
 
     let ok = false;
     try {
-      let answer = await run(spec, command, withBy(caller, args), { outside, checkRevoked });
+      let answer = await run(spec, command, args, agent, { outside, checkRevoked });
       if (command === 'background_commands' && caller.kind === 'agent') answer = ownFamily(answer as BackgroundList, agent, access);
       const wire = onWire(spec, command, answer);
       ok = true;

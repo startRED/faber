@@ -248,7 +248,7 @@ function settings(lines: readonly string[], at: number, push: Push): void {
     if (trimmed.startsWith('}')) return;
     const args = stripped(trimmed, '#[serde(');
     if (args !== null) {
-      for (const arg of args.replace(/(\)\])+$/, '').split(',').map(trim)) {
+      for (const arg of args.replace(/(?<!\)\])(\)\])+$/, '').split(',').map(trim)) {
         skipped ||= arg === 'skip' || arg === 'skip_serializing';
         const rename = stripped(arg, 'rename');
         const value = rename === null ? null : stripped(trimStart(rename), '=');

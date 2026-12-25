@@ -18,12 +18,20 @@ export const trimEnd = (s: string): string => {
   while (end > 0 && END.test(s[end - 1]!)) end--;
   return s.slice(0, end);
 };
-/** Without the line breaks it ends with. A pattern would try each break in the middle of the text again. */
-export const withoutLineEnd = (s: string): string => {
+/** Without the characters of `drop` it ends with. A pattern such as `/ +$/` would try every run in the middle of the text again,
+ * which takes quadratic time: 85 s were measured for 256 KB of quotes. `tests/node/slow_patterns.test.ts` refuses one in `src`. */
+export const withoutLast = (s: string, drop: string): string => {
   let end = s.length;
-  while (end > 0 && (s[end - 1] === '\n' || s[end - 1] === '\r')) end--;
+  while (end > 0 && drop.includes(s[end - 1]!)) end--;
   return s.slice(0, end);
 };
+/** The same at both ends. */
+export const withoutEnds = (s: string, drop: string): string => {
+  let from = 0;
+  while (from < s.length && drop.includes(s[from]!)) from++;
+  return withoutLast(s.slice(from), drop);
+};
+export const withoutLineEnd = (s: string): string => withoutLast(s, '\r\n');
 export const trim = (s: string): string => trimEnd(trimStart(s));
 export const isBlank = (s: string): boolean => trimStart(s) === '';
 /** `split_whitespace`: the words, never an empty one. */

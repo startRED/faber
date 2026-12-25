@@ -13,7 +13,7 @@
 import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { missing } from '../lib/files.ts';
-import { lines } from '../lib/text.ts';
+import { lines, withoutEnds } from '../lib/text.ts';
 import { nativePath } from './project/git.ts';
 import { linked } from './tool_inventory.ts';
 
@@ -81,7 +81,7 @@ export const originalSkill = (name: string): Promise<string> => read(`skills/${n
 export const skillBody = async (name: string): Promise<string> => {
   const text = await originalSkill(name);
   const end = text.startsWith('---') ? text.indexOf('\n---', 3) : -1;
-  return (end < 0 ? text : text.slice(end + 4)).replace(/^[ \t\n\f\r]+|[ \t\n\f\r]+$/g, '');
+  return withoutEnds(end < 0 ? text : text.slice(end + 4), ' \t\n\f\r');
 };
 
 /** The guide for one screen language: the prose, then the table with the English words and the words of that language. */

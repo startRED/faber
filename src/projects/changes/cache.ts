@@ -73,7 +73,7 @@ const ANSWER = 32 * 1024;
 export async function unchanged(request: Request, root: string, path: string, index: Buffer, tree: Buffer): Promise<boolean> {
   const expected = identity(index, path, false);
   if (expected === null || !same(identity(tree, path, true), expected)) return false;
-  const place = textOf((await whole(request, root, ['rev-parse', '--git-path', 'index'], ANSWER)) ?? Buffer.alloc(0))?.replace(/[\r\n]+$/, '');
+  const place = textOf((await whole(request, root, ['rev-parse', '--git-path', 'index'], ANSWER)) ?? Buffer.alloc(0))?.replace(/(?<![\r\n])[\r\n]+$/, '');
   if (!place) return false;
   try {
     const indexPath = join(root, place);
