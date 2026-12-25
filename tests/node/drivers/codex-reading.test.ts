@@ -143,6 +143,9 @@ test('a card keeps the reason and folder, and the guards read the action alone',
   assert.deepEqual(approvalAction(params), params.command);
   const change = approvalDetails('item/fileChange/requestApproval', { changes: { 'app.ts': {} }, reason: 'Add' });
   assert.deepEqual(change, { tool: 'fileChange', input: { changes: { 'app.ts': {} }, reason: 'Add' } });
+  assert.deepEqual(approvalAction({ changes: { 'link.txt': { add: { content: 'x' } } }, itemId: 'x' }), [{ change: { add: {} }, path: 'link.txt' }]);
+  const listed = [{ path: 'a.txt', kind: { type: 'add' }, diff: 'x' }];
+  assert.deepEqual(approvalAction({ changes: listed, grantRoot: 'C:/all' }), { changes: [{ path: 'a.txt', kind: { type: 'add' } }], grantRoot: 'C:/all' });
   const network = { host: 'upload.example.com', protocol: 'https' };
   assert.deepEqual(approvalDetails(COMMAND, { command: null, networkApprovalContext: network }).input, { networkApprovalContext: network });
   assert.deepEqual(approvalDetails(PERMISSIONS, { permissions: { a: 1 }, itemId: 'x' }), { tool: 'permissions', input: { permissions: { a: 1 } } });

@@ -1,6 +1,6 @@
 //! Held files, protected roots and Faber's own folders: `winproc`'s handle-based calls, one Promise each.
 
-use crate::{Later, Notify, Slot, closed, fail, later};
+use crate::{Later, Notify, Slot, apart, closed, fail, later};
 use faber_winproc::rewind::{self, Root, SwapStage};
 use napi::bindgen_prelude::*;
 use napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking;
@@ -496,53 +496,65 @@ fn exact(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Empties a folder that keeps its place. It is held open meanwhile, so neither it nor a folder above it can be exchanged, and
-/// what is in it is reached through the path of the held folder, where no link is left to change.
 #[cfg(windows)]
-fn empty(path: &Path) -> io::Result<()> {
-    use std::os::windows::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
-    const LIST_AND_READ_ATTRIBUTES: u32 = 0x81;
-    const SHARE_READ_WRITE: u32 = 3;
-    const BACKUP_SEMANTICS_AND_OPEN_REPARSE_POINT: u32 = 0x0220_0000;
-    const REPARSE_POINT: u32 = 0x400;
-    let mut open = File::options();
-    open.access_mode(LIST_AND_READ_ATTRIBUTES).share_mode(SHARE_READ_WRITE).custom_flags(BACKUP_SEMANTICS_AND_OPEN_REPARSE_POINT);
-    let held = open.open(path)?;
-    let meta = held.metadata()?;
-    if !meta.is_dir() || meta.file_attributes() & REPARSE_POINT != 0 {
-        return Err(io::ErrorKind::NotADirectory.into());
-    }
-    let real = rewind::resolved_path(&held)?.ok_or(io::ErrorKind::NotFound)?;
-    for entry in std::fs::read_dir(real)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        // Each of these removes a link itself, whatever took the entry's place since it was listed.
-        let removed = if kind.is_dir() {
-            std::fs::remove_dir_all(entry.path())
-        } else if kind.is_symlink_dir() {
-            std::fs::remove_dir(entry.path())
-        } else {
-            std::fs::remove_file(entry.path())
-        };
-        match removed {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
-    }
-    Ok(())
-}
+use faber_winproc::removal::{Removal, empty};
 #[cfg(unix)]
 fn empty(_: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
+/// Elsewhere an open file keeps no folder from going, so a try is the standard library's own. It finds the folder by its path.
+#[cfg(unix)]
+struct Removal(PathBuf);
+#[cfg(unix)]
+impl Removal {
+    fn open(path: &Path) -> io::Result<Self> {
+        Ok(Self(path.into()))
+    }
+    fn attempt(&self, _: Duration) -> io::Result<()> {
+        std::fs::remove_dir_all(&self.0)
+    }
+}
+
+/// A folder being removed in more than one try.
+#[napi]
+pub struct RawRemoval {
+    tree: Slot<Removal>,
+}
 
 #[napi]
-pub fn remove_tree(path: String, keep_root: bool) -> Later<()> {
+impl RawRemoval {
+    #[napi]
+    pub fn attempt<'env>(&self, env: &'env Env, limit_ms: u32) -> Result<Object<'env>> {
+        let tree = self.tree.get()?;
+        apart(env, move || tree.attempt(Duration::from_millis(limit_ms.into())))
+    }
+    #[napi]
+    pub fn close(&self) {
+        self.tree.close();
+    }
+}
+
+#[napi]
+pub fn open_removal(path: String) -> Later<RawRemoval> {
     later(move || {
         let path = Path::new(&path);
         exact(path)?;
-        if keep_root { empty(path) } else { std::fs::remove_dir_all(path) }
+        Ok(RawRemoval { tree: Slot::new(Removal::open(path)?) })
     })
+}
+
+fn remove(path: &Path, keep_root: bool) -> io::Result<()> {
+    exact(path)?;
+    if keep_root { empty(path) } else { std::fs::remove_dir_all(path) }
+}
+#[napi]
+pub fn remove_tree(env: &Env, path: String, keep_root: bool) -> Result<Object<'_>> {
+    apart(env, move || remove(Path::new(&path), keep_root))
+}
+/// On the calling thread, which may be one Windows runs in background mode: a thread made here is not.
+#[napi]
+pub fn remove_tree_now(path: String, keep_root: bool) -> Result<()> {
+    remove(Path::new(&path), keep_root).map_err(fail)
 }
 
 /// A lock file held by this process: closing the file, or the process ending, lets it go.

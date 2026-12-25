@@ -1,5 +1,6 @@
 // What the Antigravity tests share: its recordings, a played connection and the parts other lanes own, stubbed.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { AgyWords } from '../../../src/drivers/agy/first_turn.ts';
@@ -26,7 +27,8 @@ export const recordings = (): string[] =>
 export const folder = (t: TestContext): string => {
   mkdirSync(TEMPORARY, { recursive: true });
   const dir = mkdtempSync(join(TEMPORARY, 'agy-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  // Not `rmSync`: a removal of Faber's own that still runs holds the folder until its next turn.
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 20 }));
   return dir;
 };
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, ftruncateSync, mkdirSync, openSync, closeSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { type ProtectedRoot, openRoot } from '../../../../src/native/index.ts';
+import { during } from './cuts.ts';
 import { Budget, FOLDER_LIMIT, RECOVERY_RESERVE, RETENTION, TOTAL_LIMIT } from '../../../../src/projects/rewind/budget.ts';
 import { hexName, uuidName } from '../../../../src/projects/rewind/store.ts';
 import type { Journal, Point } from '../../../../src/projects/rewind/records.ts';
@@ -98,21 +98,15 @@ test('another folder loses a point only when the room of the whole history is wh
   assert.deepEqual(others.map((id) => s.history.points.has(id)), [false, true, true, true, true, true]);
 });
 
-test('a record that is let go loses its name before its versions, so a cut in between never brings the point back', async (t) => {
+test('a record that is let go loses its name before its versions, so a cut in between never brings the point back', async () => {
   const s = await Desk.start();
   s.write('file', 'before');
   s.git.names = ['file'];
   const { id } = await s.capture('m1', 1);
   await s.seal(2);
   const [store, packs] = [s.store, s.packs()];
-  const root = await openRoot(store);
-  const kind = Object.getPrototypeOf(root) as ProtectedRoot;
-  root.close();
-  const cut = t.mock.method(kind, 'removeOwned', async () => {
-    throw new Error('the process ended');
-  });
-  await assert.rejects(s.history.cleanup(RETENTION + 10));
-  cut.mock.restore();
+  const over = (): Promise<never> => Promise.reject(new Error('the process ended'));
+  await assert.rejects(during((name, real, asked) => (name === 'removeOwned' ? over() : real(...asked)), () => s.history.cleanup(RETENTION + 10)));
   assert.equal(existsSync(join(store, 'points', `${id}.json`)), false);
   assert.deepEqual(s.packs(), packs, 'the versions were not reached');
   await s.reopen(RETENTION + 11);

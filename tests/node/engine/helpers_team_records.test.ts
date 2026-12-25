@@ -126,3 +126,43 @@ test('a late echo of a team question leaves the message the person sent meanwhil
     assert.deepEqual(sending(), before, vendor);
   }
 });
+
+test('the AI that already helped still counts in the request’s team after it left, and a new message of the person starts over', async (t) => {
+  for (const [vendor, other] of [['claude', 'codex'], ['codex', 'claude']] as const) {
+    const d = await crewDesk(t, { vendor, on: other });
+    d.around.vendors = ['claude', 'codex'];
+    const { id } = await d.working('project');
+    const piece = { job: 'read', title: 'Piece', brief: BRIEF, difficulty: 'easy' };
+    const hired: string[] = [];
+    const hire = async (call: string): Promise<void> => {
+      const helper = await d.hire(id, call, piece);
+      hired.push(helper.vendor);
+      helper.report();
+      await settled();
+      d.echo(id, call, 'Reported.');
+      d.done(id);
+      await settled();
+    };
+    await hire('h0');
+    await d.s.turns.sendByItself(id, 'Continue', { why: 'wake.keepGoing' });
+    await settled();
+    await hire('h1');
+    await d.call('send', { req: { conversationId: id, area: 'project', projectId: 'p', text: 'Next task', images: [], files: [], choice: { vendor } } } as never);
+    await settled();
+    await hire('h2');
+    assert.deepEqual(hired, [other, 'codex', other], vendor);
+  }
+});
+
+test('a helper works in its lead’s folder, its copy open to it, under every path the lead may never touch', async (t) => {
+  const d = await crewDesk(t, { vendor: 'codex', on: 'claude' });
+  const guard = { branches: ['faber/kit'] };
+  Object.assign(d.s, { copies: { ...d.s.copies, guarded: () => guard } });
+  const { id } = await d.working('project');
+  // What the lead started with, whatever its copy's own list says by now.
+  Object.assign(d.live.get(id) as object, { tuning: { protected: ['legacy'] } });
+  const { start } = await d.hire(id, 'h0', { job: 'build', title: 'Piece', brief: BRIEF, difficulty: 'easy' });
+  assert.equal(start.launch.cwd, d.live.get(id)?.folder);
+  assert.deepEqual(start.launch.tuning.protected, ['legacy']);
+  assert.equal((start as { copy?: unknown }).copy, guard);
+});

@@ -60,6 +60,8 @@ export interface Accounts {
   /** Answers whether paid credit was spent since it last said how much is left. */
   signals(vendor: Vendor, signals: Signals): boolean;
   limited(vendor: Vendor, words: string): void;
+  /** A limit nobody gave an end to is only known to be over by trying: the flag goes, and the next turn finds out. */
+  retry(vendors: readonly Vendor[]): void;
   spent(work: Work): void;
   /** What a check of the Claude account said; null when it failed. */
   claudePlan(found: Signals | null): void;
@@ -201,6 +203,14 @@ export const accountsOf = (s: Services, { env = () => Object.entries(process.env
       save(true);
     },
     signals,
+    retry(vendors) {
+      for (const vendor of vendors) {
+        const { live } = account(vendor);
+        if (live.reach === 'clear' || live.reach.out !== null) continue;
+        live.reach = 'clear';
+        save(true);
+      }
+    },
     limited(vendor, words) {
       const held = account(vendor);
       const { live, saved } = held;

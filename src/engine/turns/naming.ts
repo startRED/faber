@@ -19,10 +19,13 @@ export interface Naming {
   /** The first message was sent: `title` is what its words gave. */
   watch(conversation: string, title: string): void;
   answered(conversation: string, ok: boolean): void;
-  forget(conversation: string): void;
+  /** It left memory. `removed`: for good, so a question under way ends with it. */
+  forget(conversation: string, removed: boolean): void;
 }
 export const naming = (s: Services): Naming => {
   const expected = new Map<string, string>();
+  /** What is being asked now. */
+  const asking = new Map<string, AbortController>();
   const ask = async (id: string, title: string): Promise<void> => {
     const c = s.conversations.get(id);
     if (!c || c.title !== title || c.messages[1]?.status !== 'done' || onThisPc(c as Conversation) || !s.switches.automatic('title')) return;
@@ -31,6 +34,8 @@ export const naming = (s: Services): Naming => {
       .sort((a, b) => a.cost - b.cost)[0];
     if (!profile) return;
     const exchange = c.messages.slice(0, 2).map((m) => takeChars(m.text, 4000));
+    const stop = new AbortController();
+    asking.set(id, stop);
     const answer = await s.sessions.ask({
       vendor: profile.vendor,
       model: profile.model,
@@ -40,7 +45,8 @@ export const naming = (s: Services): Naming => {
       part: 'title',
       withinMs: WITHIN,
       conversation: id,
-    });
+      stop: stop.signal,
+    }).finally(() => asking.delete(id));
     const named = cleanTitle(answer ?? '');
     if (named !== '' && s.conversations.get(id)?.title === title) s.conversations.title(id, named, 'router');
   };
@@ -55,6 +61,9 @@ export const naming = (s: Services): Naming => {
       if (title === undefined || !ok) return;
       ask(id, title).catch((e: unknown) => s.log(`a conversation kept its first title: ${e instanceof Error ? e.message : 'unknown'}`));
     },
-    forget: (id) => void expected.delete(id),
+    forget(id, removed) {
+      expected.delete(id);
+      if (removed) asking.get(id)?.abort();
+    },
   };
 };
