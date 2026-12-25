@@ -1,0 +1,62 @@
+name: measure-index
+
+on:
+  push:
+    branches: ['check/ts-modules-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-index-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  feel:
+    name: The index behind everything else, before and after by turns on one machine
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Two checkouts, each with its own screen
+        shell: bash
+        run: |
+          set -e
+          git worktree add --detach "$RUNNER_TEMP/before" 362d94662
+          git worktree add --detach "$RUNNER_TEMP/after" 37cba8427
+          for v in before after; do
+            cd "$RUNNER_TEMP/$v"
+            npm ci
+            node node_modules/electron/install.js
+            node scripts/native-build.mjs --check || node scripts/native-build.mjs
+            node node_modules/vite/bin/vite.js build --logLevel warn
+            echo "== $v $(git rev-parse --short HEAD)"
+          done
+      - shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Three runs each, the machine at rest
+        shell: bash
+        run: node scripts/measure/feel-index.mjs --before "$RUNNER_TEMP/before" --after "$RUNNER_TEMP/after" --out "$RUNNER_TEMP/feel" --runs 3 && mkdir "$RUNNER_TEMP/numbers" && cp "$RUNNER_TEMP"/feel/feel-index.* "$RUNNER_TEMP/numbers/"
+      - name: Three runs each, every processor busy
+        shell: bash
+        run: |
+          node scripts/measure/feel-index.mjs --before "$RUNNER_TEMP/before" --after "$RUNNER_TEMP/after" --out "$RUNNER_TEMP/feel" --runs 3 --busy "$(nproc)"
+          cp "$RUNNER_TEMP/feel/feel-index.md" "$RUNNER_TEMP/numbers/busy.md"; cp "$RUNNER_TEMP/feel/feel-index.json" "$RUNNER_TEMP/numbers/busy.json"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: index
+          path: ${{ runner.temp }}/feel/feel-index.*
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: numbers
+          path: ${{ runner.temp }}/numbers
+          if-no-files-found: ignore
