@@ -6,6 +6,7 @@ import type { LiveSession } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { QueuedTurn } from '../../shared/model.ts';
+import { DELIVERY_UNKNOWN } from '../silence.ts';
 import { researchQuestion } from './research.ts';
 
 export const MAX_QUEUED = 10;
@@ -19,7 +20,7 @@ export const nextQueued = (c: Read): number => {
   const queued = c.queued ?? [];
   // None at all: the first message of the conversation was not kept, and this one came right behind it.
   if (!last || last.status === 'done') return queued.findIndex((q) => !q.held && !needsSend(q));
-  if (last?.status === 'error' && !c.keepGoing) return queued.findIndex((q) => q.wake !== undefined && !needsSend(q));
+  if (last.status === 'error' && !c.keepGoing && last.error !== DELIVERY_UNKNOWN) return queued.findIndex((q) => q.wake !== undefined && !needsSend(q));
   return -1;
 };
 /** What joins the running turn without a turn of its own. */

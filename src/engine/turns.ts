@@ -30,7 +30,7 @@ import { withLanguageNote } from './reply_language.ts';
 import { around, sentTexts } from './sent.ts';
 import { TURN_START_FAILURE } from '../drivers/codex.ts';
 import { interrupted, reasonHeard } from './agy.ts';
-import { SILENT, saidOf } from './silence.ts';
+import { DELIVERY_UNKNOWN, SHARED_STOPPED, SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
 import type { WithDraft } from './sessions/warm.ts';
@@ -757,11 +757,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       change(turn, (m) => void (m.error = event.message));
       return show(turn);
     }
-    const words = watch.silenced(conversation, turn.reply) ? saidOf(event.message) : event.message;
+    // Its message may be in Codex's history already: only the person sends it again.
+    const unsure = event.message === SHARED_STOPPED && (s.conversations.get(conversation)?.queued?.some((q) => q.sending) ?? false);
+    const words = unsure ? DELIVERY_UNKNOWN : watch.silenced(conversation, turn.reply) ? saidOf(event.message) : event.message;
     watch.over(conversation, turn.reply);
     const reply = replyOf(turn);
     // The counters of a turn that had ended never came: missing ones are not shown as zero.
-    if (reply?.status === 'done') {
+    if (reply?.status === 'done' && !unsure) {
       change(turn, (m) => void (m.incomplete = true));
       return finish(turn);
     }
