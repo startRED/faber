@@ -26,6 +26,8 @@ export interface Purse {
   unpaid(project: string): number;
   spent(project: string, usd: number): void;
   outOfMoney(conversation: string): boolean;
+  /** Every change asked so far has ended, also those behind another. */
+  settled(): Promise<void>;
 }
 
 const owned = (project: Project): Owned[] => {
@@ -40,6 +42,7 @@ const owned = (project: Project): Owned[] => {
 export function purseOf(s: Services, offset: (ms: number) => number): Purse {
   const owed = new Map<string, number>();
   const one = keyedMutex();
+  const changing = new Set<Promise<unknown>>();
   const unpaid = (project: string): number => owed.get(project) ?? 0;
   const today = (): number => Math.floor((s.clock.now() / 1000 + offset(s.clock.now())) / 86_400);
 
@@ -49,8 +52,8 @@ export function purseOf(s: Services, offset: (ms: number) => number): Purse {
     all: () => (readable(s) ?? []).flatMap(owned),
     of: (id) => (readable(s) ?? []).filter((p) => p.id === id).flatMap(owned)[0],
     // One at a time: a cost paid by a write that is still on its way must not be paid by the next one too.
-    change: (id, edit) =>
-      one.run(id, async () => {
+    change(id, edit) {
+      const mine = one.run(id, async () => {
         let paid = 0;
         const answer: { value?: ReturnType<typeof edit> } = {};
         await changeProject(s, id, (project) => {
@@ -64,7 +67,15 @@ export function purseOf(s: Services, offset: (ms: number) => number): Purse {
         if (left > NOTHING) owed.set(id, left);
         else owed.delete(id);
         return answer.value as ReturnType<typeof edit>;
-      }),
+      });
+      changing.add(mine);
+      const over = (): void => void changing.delete(mine);
+      mine.then(over, over);
+      return mine;
+    },
+    async settled() {
+      while (changing.size > 0) await Promise.allSettled(changing);
+    },
     spent(id, usd) {
       owed.set(id, unpaid(id) + usd);
       purse.change(id, () => {}).catch(() => s.log("a fix's cost was not written: it still counts today and goes with the next write"));
