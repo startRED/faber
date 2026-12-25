@@ -23,6 +23,8 @@ test('a shim of npm is followed to the real program', () => {
   assert.deepEqual(resolveCli('codex', at, windows), { command: 'C:\\codex\\codex.exe', prefix: [] });
   assert.deepEqual(resolveCli('gemini', at, windows), { command: 'C:\\node\\node.exe', prefix: ['C:\\npm\\node_modules\\@google\\gemini-cli\\dist\\index.js'] });
   assert.equal(resolveCli('missing', at, windows), null);
+  const beside: Computer = { ...windows, exists: () => true, read: () => '' };
+  assert.equal(resolveCli('claude', '.;bin;C:;%NONE%', beside), null, 'no program of the current folder');
   assert.equal(resolveCli('odd', at, windows), null, 'a shim is never started itself');
   assert.deepEqual(resolveCli('claude', '/usr/bin', { ...windows, windows: false, exists: (p) => p === '/usr/bin/claude' }), { command: '/usr/bin/claude', prefix: [] });
 });

@@ -8,7 +8,7 @@ import { MAYBE_READ } from '../../../src/engine/turns.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
 import type { FakeServer, Message as Line } from '../drivers/codex-wire.ts';
-import { flush, greet, openAs, turnStarted } from '../drivers/codex-wire.ts';
+import { flush, greet, openAs, turnEnded, turnStarted } from '../drivers/codex-wire.ts';
 import { keyOf, settled } from './support/desk.ts';
 import { until } from './support/local_desk.ts';
 import { both, held, LOADED, said, type World } from './support/start_world.ts';
@@ -104,7 +104,8 @@ test('a Codex reply ends when its server dies before it took a second message in
 }, CODEX));
 
 for (const resumed of [false, true]) {
-  test(`Stop while ${resumed ? 'a saved' : 'a new'} Codex thread opens: the next message says what the thread was never told, and that it was stopped`, both(async (w, _desk, vendor) => {
+  test(`Stop while ${resumed ? 'a saved' : 'a new'} Codex thread opens on a server that stays: the next message says what the thread was never told, and that it was stopped`, both(async (w, _desk, vendor) => {
+    w.servers.trees = false;
     await w.d.s.conversations.appendSaved(w.id, said(vendor));
     if (resumed) w.d.s.conversations.edit(w.id, 'sessions', (c) => void (c.sessions = { codex: 'thread' }));
     void w.send('DELETE THE OLD FOLDER');
@@ -131,6 +132,55 @@ for (const resumed of [false, true]) {
     assert.deepEqual(['my name is Ana', 'DELETE THE OLD FOLDER', STOPPED_REQUEST, 'what is the weather?'].map(count), [resumed ? 0 : 1, 1, 1, 1], words);
   }, CODEX));
 }
+
+for (const [when, wait] of [['once the server ended', true], ['before the server ended', false]] as const) {
+  test(`Stop while a Codex thread opens ends a server nobody else uses, and a message sent ${when} goes to a new one`, both(async (w, _desk, vendor) => {
+    await w.d.s.conversations.appendSaved(w.id, said(vendor));
+    void w.send('DELETE THE OLD FOLDER');
+    const server = await wire(w);
+    await greet(server);
+    await server.expect('thread/start');
+    await until('it was sent', () => (w.d.s.turns.current(w.id)?.sid ?? 0) > 0);
+    await w.d.call('interrupt', { id: w.id });
+    if (wait) {
+      await until('the server ends', () => server.kills > 0);
+      await settled();
+    }
+    void w.send('what is the weather?');
+    const next = await wire(w, 1);
+    await greet(next);
+    await openAs(next, 'other');
+    const words = wordsOf(await next.expect('turn/start'));
+    for (const part of ['my name is Ana', 'DELETE THE OLD FOLDER', STOPPED_REQUEST, 'what is the weather?']) assert.ok(words.includes(JSON.stringify(part).slice(1, -1)), words);
+    assert.equal(w.last().status, 'streaming');
+  }, CODEX));
+}
+
+test('Stop on a Codex conversation at rest ends the server of another one at rest too, whose next message goes to a new server', both(async (w) => {
+  const { d } = w;
+  const other = d.s.conversations.create({ area: 'chat', choice: { vendor: 'codex', model: w.model } }).id;
+  const ask = (id: string, text: string) => void keyOf(d.s.turns.send({ conversationId: id, area: 'chat', text, images: [], files: [], choice: { vendor: 'codex', model: w.model } } as never));
+  let greeted = false;
+  for (const [id, thread] of [[w.id, 'one'], [other, 'two']] as const) {
+    ask(id, `hello ${thread}`);
+    const server = await wire(w);
+    if (!greeted) await greet(server);
+    greeted = true;
+    await openAs(server, thread);
+    server.reply(await server.expect('turn/start'), { turn: { id: 'turn' } });
+    server.emit(turnStarted(thread, 'turn'));
+    server.emit(turnEnded(thread, 'turn'));
+    await until('the reply ends', () => d.s.turns.current(id) === undefined);
+  }
+  await d.call('interrupt', { id: other });
+  await until('the server ends', () => w.wires[0]!.kills > 0);
+  await settled();
+  ask(w.id, 'and now?');
+  const next = await wire(w, 1);
+  await greet(next);
+  assert.equal((await openAs(next, 'one', 'thread/resume'))['params'].threadId, 'one');
+  assert.ok(wordsOf(await next.expect('turn/start')).includes('and now?'));
+}, CODEX));
 
 /** The conversation goes on from the agent's own session. */
 const known = async (w: World, vendor: Vendor): Promise<void> => {

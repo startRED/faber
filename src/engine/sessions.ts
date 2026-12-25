@@ -17,6 +17,7 @@ import type { ChatGroup } from '../shared/store.ts';
 import { groupFiles } from './groups.ts';
 import { isCliCommand, withAttachments } from './turns/history.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
+import { BRIDGE_CLOSED } from '../drivers/agy/driver.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
 import { compaction, type CompactHooks, type WithContext, type WithHooks } from './compact.ts';
@@ -49,6 +50,7 @@ interface Held extends LiveSession {
   readonly tuning: Tuning;
   /** The CLI it was started with: an updated one replaces it at the next turn. */
   readonly cli: string;
+  /** What the chat's group says and the files it has: another file is another session, which is told of it. */
   readonly group: string;
   /** The files of the chat's group, until the first message took them along. */
   files?: GroupFiles;
@@ -113,7 +115,7 @@ export interface WithFirst {
 // contract-request: `Sessions.commands`.
 export interface WithCommands {
   /** The commands and tasks the CLIs left running: for the screen, the end of a turn, and the agent that may read a result. */
-  readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver']: BackgroundWork[N] };
+  readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver' | 'helper']: BackgroundWork[N] };
 }
 
 // contract-request: `Sessions.holdGoal` and `rearmGoal`.
@@ -343,6 +345,19 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (session && !gone) background.heard(conversation, sid, vendor, session, update);
     else background.late(conversation, sid, update);
   };
+  /** The process of the open session went: nothing more goes to it. Its driver says why at once, where it knows. */
+  const processGone = (conversation: string, held: Held): void => {
+    held.retiring = true;
+    queueMicrotask(() => {
+      if (closing || open.get(conversation) !== held) return;
+      const record = s.conversations.get(conversation);
+      if (s.turns.current(conversation)?.sid !== held.sid && !record?.compacting) return rest(conversation);
+      // A Stop may end a server while the next message is on its way to it: that message was never read.
+      const stopped = record?.stopped ?? false;
+      if (!stopped && !record?.compacting && (s.turns as Partial<WithAgain>).startAgain?.(conversation)) return;
+      held.sink({ type: 'error', message: stopped ? 'error.cli.interruptTimeout' : 'error.driverStopped', fatal: true });
+    });
+  };
   const hear = (conversation: string, from: Process, event: EngineEvent): void => {
     const { sid } = from;
     // What a CLI said it loaded is about the CLI, whichever process said it.
@@ -360,6 +375,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       return rest(conversation);
     }
     if (event.type === 'writerExit') {
+      const live = open.get(conversation);
+      if (live?.sid === sid) processGone(conversation, live);
       if (!event.confirmed) return;
       from.gone = true;
       replaced.delete(sid);
@@ -370,6 +387,11 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const held = open.get(conversation);
     if (held?.sid !== sid) return;
     if (forkLost(conversation, held, event) || cutHeard(conversation, held, event)) return;
+    // Antigravity lost Faber's tools: the answer under way may end, and the next message takes a new process.
+    if (event.type === 'reason' && event.key === BRIDGE_CLOSED) {
+      held.retiring = true;
+      return rest(conversation);
+    }
     if (event.type === 'unsent') {
       held.giveBack?.();
       held.unsent = true;
@@ -521,7 +543,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const runs = s.drivers[vendor].runs(permissions);
     const group = groupOf(conversation, record);
     const goal = nativeGoalOf(record, vendor);
-    const wanted = { vendor, goalHeld: goal === 'checkStopped', effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group?.instructions ?? '', research: researchPhase(record.messages, permissions), own: before.own };
+    const wanted = { vendor, goalHeld: goal === 'checkStopped', effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group ? JSON.stringify([group.instructions, group.files.map((f) => f.id)]) : '', research: researchPhase(record.messages, permissions), own: before.own };
     const held = open.get(conversation);
     const same = held !== undefined && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning);
     const reused = (live: Held): Started => {
@@ -650,8 +672,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
     start(conversation, pick, mode, stands = () => true) {
-      // What is only got ready never replaces a process at work. A turn with no session yet (0) waits for this very start.
-      const free = (): boolean => mode !== 'prepare' || !s.turns.busy(conversation) || s.turns.current(conversation)?.sid === 0;
+      // What is only got ready never replaces a process at work, and never holds back a message: that one starts its own.
+      const free = (): boolean => mode !== 'prepare' || !s.turns.busy(conversation);
       // Given up once is given up: the next start may be under way already.
       let over = false;
       const wanted = (): boolean => !(over ||= closing || !stands() || !free());

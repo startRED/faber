@@ -196,6 +196,7 @@ export function LocalModelsSection() {
                 <Segmented bare id={`local-pace-${id}`} label={t('local.pace')} value={model().context} options={paces(id).map(([context, key]) => [context, t(key)])} onPick={(context) => save(id, { context })} />
               </Opt>
             </Show>
+            <Toggle id={`local-request-${id}`} label={t('local.request')} hint={t('local.request.line')} checked={!model().briefOnly} onChange={(send) => save(id, { briefOnly: !send })} />
             <Fold id="local-advanced" title={t('local.advanced')} hint={t('local.advanced.line')}>
               <For each={SPEED}>{(field) => number(model, field)}</For>
               <Show when={read()?.about[id]?.experts}>

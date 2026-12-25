@@ -6,6 +6,7 @@ import { kits } from '../../projects/tools/kits.ts';
 import { nodeOnPath } from '../../projects/tools/node.ts';
 import { type StoreOptions, tools, type Tools } from '../../projects/tools.ts';
 import type { Shop } from '../toolbox.ts';
+import { testSource } from './test_source.ts';
 
 export interface OwnShop extends Shop {
   readonly installer: Tools;
@@ -23,7 +24,7 @@ function onChosenDrive(s: Services, options: Partial<StoreOptions>, place: typeo
     data: s.dataDir,
     reach: { version: s.version },
     // A test names its own source; the store refuses one that is not this computer.
-    source: process.env['FABER_SETUP_SOURCE']?.replace(/(?<!\/)\/+$/, ''),
+    source: testSource(s),
     ...options,
   };
   const first = tools(base);

@@ -123,7 +123,8 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     if (files.length === 0) return asked.text;
     return `${asked.text}\n\nAttached files${c.area === 'chat' ? ' (in your working folder)' : ''}:\n${files.map((file) => `- ${placeOf(c)(file)}`).join('\n')}`;
   };
-  const transferOf = (id: string, reply: string): Transfer | undefined => {
+  /** `saved`: the reply comes from an earlier run of Faber. An older file says nothing of who chose the model: then the person did. */
+  const transferOf = (id: string, reply: string, saved = false): Transfer | undefined => {
     const held = transfers.get(id);
     if (held?.reply === reply) return held;
     const c = s.conversations.get(id);
@@ -131,21 +132,22 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     const asked = c && questionOf(c, reply);
     if (!c || m?.id !== reply || m.vendor === undefined || !asked) return undefined;
     const sized = m.acts?.findLast((a) => a.kind === 'route')?.params;
-    const saved = m.recovery;
+    const kept = m.recovery;
     const made: Transfer = {
       reply,
-      pick: saved?.pick ?? { vendor: m.vendor, model: m.askedModel ?? m.model ?? null, effort: m.effort ?? 'medium', reason: m.reason ?? 'reason.chosen', pace: m.pace ?? null },
+      pick: kept?.pick ?? { vendor: m.vendor, model: m.askedModel ?? m.model ?? null, effort: m.effort ?? 'medium', reason: m.reason ?? 'reason.chosen', pace: m.pace ?? null },
       request: requestOf(c, asked),
-      byHand: saved?.by_hand ?? chosen({ conversation: id, reply }),
-      retried: saved?.retried ?? false,
+      byHand: kept?.by_hand ?? (saved || chosen({ conversation: id, reply })),
+      retried: kept?.retried ?? false,
       moving: false,
-      check: oneOf(CHECKS, saved?.check ?? sized?.check, 'glance'),
-      scope: oneOf([...SCOPES, ...BEST_SCOPES], saved?.scope ?? sized?.scope, 'tight'),
-      confidence: saved?.confidence ?? confidence(id) ?? 0.95,
+      check: oneOf(CHECKS, kept?.check ?? sized?.check, 'glance'),
+      scope: oneOf([...SCOPES, ...BEST_SCOPES], kept?.scope ?? sized?.scope, 'tight'),
+      confidence: kept?.confidence ?? confidence(id) ?? 0.95,
     };
     transfers.set(id, made);
     return made;
   };
+  const kept = (t: Transfer): Recovery => ({ pick: t.pick, text: t.request, by_hand: t.byHand, retried: t.retried, check: t.check, scope: t.scope, confidence: t.confidence });
   const verdictOf = (t: Transfer): Asked => {
     const said = t.pick.reason.split('.');
     return { kind: KINDS.find((k) => said.includes(k)) ?? 'chat', difficulty: LEVELS.find((l) => said.includes(l)) ?? 'medium', check: t.check, scope: t.scope, confidence: t.confidence };
@@ -161,7 +163,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
   const pending = (id: string, reply: string): Transfer => {
     const last = lastOf(id);
     const running = s.turns.current(id);
-    const t = last?.id === reply && limited(last) && (running === undefined || (running.reply === reply && !s.sessions.live(id))) ? transferOf(id, reply) : undefined;
+    const t = last?.id === reply && limited(last) && (running === undefined || (running.reply === reply && !s.sessions.live(id))) ? transferOf(id, reply, last.status === 'error') : undefined;
     if (!t) throw new Fail('error.permission.stale');
     return t;
   };
@@ -219,14 +221,15 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     const from = lastOf(id)?.vendor;
     t.moving = true;
     // An account not confirmed yet is not one that bills: it keeps the words about quota.
-    const billed = from !== undefined && accounts.billing(from) === 'usageBilled';
+    const reason = `reason.moved.${from !== undefined && accounts.billing(from) === 'usageBilled' ? 'billed.' : ''}${carried}`;
     s.conversations.message(id, t.reply, (m) => {
       if (m.vendor !== undefined) m.movedFrom = m.vendor;
       if (m.model !== undefined) m.movedFromModel = m.model;
+      m.reason = reason;
       m.acts = [...(m.acts ?? []), recoveryAct(MOVED, pick.vendor)];
     });
     try {
-      await start(id, t, { ...pick, reason: `reason.moved.${billed ? 'billed.' : ''}${carried}`, pace: null }, text, false, whole);
+      await start(id, t, { ...pick, reason, pace: null }, text, false, whole);
     } catch (e) {
       s.log(`a turn did not start on the AI it moved to: ${keyOf(e)}`);
       if (active(id, t.reply)) moveFailed(id, t);
@@ -262,26 +265,40 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
 
   // ---- Waiting for the quota ----
 
+  /** The reply is as it was, whether it runs or had ended: nobody stopped it, sent it again or answered for it meanwhile. */
+  const unchanged = (id: string, t: Transfer): (() => boolean) => {
+    const status = lastOf(id)?.status;
+    return () => !closing && transfers.get(id) === t && lastOf(id)?.id === t.reply && lastOf(id)?.status === status;
+  };
   const queue = async (id: string, t: Transfer): Promise<void> => {
+    const same = unchanged(id, t);
     const own = t.byHand && !keepsGoing(id);
     const now = accounts.now();
     const among: Vendor[] = [];
     for (const v of auto.vendors()) if (accounts.billing(v) === 'subscription' && (v === t.pick.vendor || (!own && (await mayRun(id, v))))) among.push(v);
-    if (!active(id, t.reply)) return;
+    if (!same()) return;
     const back = own
       ? [recoveryFor(accounts.snap(t.pick.vendor), t.pick.model === null ? null : familyOf(t.pick.model), now)]
       : candidates(among, auto.codexIds()).map((p) => recoveryFor(accounts.snap(p.vendor), familyOf(p.model), now));
     const at = back.reduce<number | null>((min, one) => (one === null || (min !== null && min <= one) ? min : one), null);
     const queued = at !== null && at - now <= QUEUE_SECS;
+    // One that had ended goes on being over: no turn ends a second time.
+    const over = !queued && lastOf(id)?.status === 'error' && !keepsGoing(id);
     change(id, t.reply, (m) => {
+      m.status = over ? 'error' : 'streaming';
+      if (over) m.error = 'error.quotaWait';
+      else delete m.error;
+      if (over) m.recovery = kept(t);
+      else delete m.recovery;
       if (at === null) delete m.waitUntil;
       else m.waitUntil = at;
       m.reason = 'reason.waiting';
       m.acts = [...(m.acts ?? []), recoveryAct('act.recovery.waited', null)];
       delete m.permissions;
     });
-    if (!queued) return fail(id, t.reply, 'error.quotaWait');
+    if (!queued && !over) return fail(id, t.reply, 'error.quotaWait');
     s.news.say('listed', { conversation: id });
+    if (!queued) return;
     timers.get(id)?.();
     timers.set(id, s.clock.after(Math.max(1, (at - now) * 1000), () => void wake(id, t.reply, at)));
   };
@@ -320,11 +337,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     const unattended = keepsGoing(id);
     if (t.byHand && !explicit && !unattended) return fail(id, reply, 'error.quotaOut'), true;
     if (t.retried && !(unattended && soft(() => moves.anotherMove?.(id) ?? false, false))) return moveFailed(id, t), true;
-    change(id, reply, (m) => {
-      m.status = 'streaming';
-      for (const field of ['finishedAt', 'error', 'permissions', 'waitUntil', 'recovery'] as const) delete m[field];
-      if (m.reason === 'reason.waiting') m.reason = t.pick.reason;
-    });
+    const same = unchanged(id, t);
     const project = s.conversations.get(id)?.area === 'project';
     const verdict = verdictOf(t);
     let routed = auto.table(verdict, { only: t.pick.vendor, project });
@@ -333,9 +346,14 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
       const row = auto.table(verdict, { only: vendor, project });
       if (row && (await mayRun(id, vendor))) routed = row;
     }
-    if (!active(id, reply)) return true;
+    if (!same()) return true;
     if (!routed) return await queue(id, t), true;
     const pick = pickOf(routed);
+    change(id, reply, (m) => {
+      m.status = 'streaming';
+      for (const field of ['finishedAt', 'error', 'permissions', 'waitUntil', 'recovery'] as const) delete m[field];
+      if (m.reason === 'reason.waiting') m.reason = t.pick.reason;
+    });
     t.retried = true;
     if (s.sessions.live(id)) s.sessions.retire(id, true);
     if (pick.vendor === t.pick.vendor) return await again(id, t, pick), true;
@@ -367,8 +385,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     // The buttons on it still work after Faber was closed.
     const t = transferOf(conversation, reply);
     if (!t) return;
-    const kept: Recovery = { pick: t.pick, text: t.request, by_hand: t.byHand, retried: t.retried, check: t.check, scope: t.scope, confidence: t.confidence };
-    s.conversations.message(conversation, reply, (m) => void (m.recovery = kept));
+    s.conversations.message(conversation, reply, (m) => void (m.recovery = kept(t)));
   });
   const forget = (id: string): void => {
     timers.get(id)?.();
@@ -384,13 +401,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
       inBackground(id, reply, true);
     },
     async waitForReset(id, reply) {
-      const t = pending(id, reply);
-      change(id, reply, (m) => {
-        m.status = 'streaming';
-        delete m.error;
-        delete m.recovery;
-      });
-      await queue(id, t);
+      await queue(id, pending(id, reply));
     },
     async approve(id, reply, vendor) {
       const t = pending(id, reply);

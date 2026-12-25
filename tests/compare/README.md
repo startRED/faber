@@ -48,4 +48,7 @@ A difference is a defect of the new engine until shown otherwise. What must diff
 `scripts/compare/normal.mjs`, each rule with its reason. A difference that is accepted goes to
 `scripts/compare/explained.json` as `{ "case", "where", "reason" }`. Nothing else is let through.
 
+One is accepted everywhere: two numbers equal to 14 digits (`near` in `differ.mjs`). Rust reads a long cost from JSON with
+its last digit off, and the new engine keeps the number the CLI wrote.
+
 `commands.json` lists every command the app ships with, and why some are not covered.

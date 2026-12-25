@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import type { AllHandlers, Handler } from '../../../src/contract/handlers.ts';
 import type { CommandArgs } from '../../../src/contract/commands.ts';
@@ -8,6 +9,7 @@ import type { Launcher, Net, Services } from '../../../src/contract/ports.ts';
 import { installError, installOrigins } from '../../../src/engine/tools/commands.ts';
 import { whileInstalling } from '../../../src/engine/tools/install_hold.ts';
 import { ownSetup } from '../../../src/engine/tools/own_setup.ts';
+import { testSource } from '../../../src/engine/tools/test_source.ts';
 import { type SetupParts, type TerminalCommand, vendorOf } from '../../../src/engine/tools/setup.ts';
 import { InstallRefused } from '../../../src/projects/tools/kits.ts';
 import { Fail } from '../../../src/shared/failure.ts';
@@ -177,7 +179,7 @@ test('the record names the conversation and Full access, a later removal clears 
 
 // ---- The setup guide ----
 
-const guided = async ({ installed = true, account = 'signedIn' as 'signedIn' | 'signedOut', windows = true, net = async (): Promise<Uint8Array> => Promise.reject(new Error('offline')) } = {}) => {
+const guided = async ({ installed = true, account = 'signedIn' as 'signedIn' | 'signedOut', windows = true, net = async (_url: string): Promise<Uint8Array> => Promise.reject(new Error('offline')), download = async (_url: string, _dest: string): Promise<string> => '', programs = undefined as Services['programs'] | undefined } = {}) => {
   const did: string[] = [];
   const opened: TerminalCommand[] = [];
   const parts: SetupParts = {
@@ -187,12 +189,12 @@ const guided = async ({ installed = true, account = 'signedIn' as 'signedIn' | '
       if (command.command.includes('&')) throw new Error('a shell character');
       opened.push(command);
     },
-    install: { fetch: net, download: async () => '', register: async () => void did.push('PATH') },
+    install: { fetch: net, download, register: async () => void did.push('PATH') },
     windows,
   };
   const { held, shell } = holding();
   const launcher: Partial<Launcher> = { cli: (vendor) => (installed ? { command: vendor === 'codex' ? 'a & b' : `C:\\cli\\${vendor}.exe`, prefix: ['run'] } : undefined), refresh: async () => void did.push('look') };
-  const bench = await toolsBench({ setup: parts }, {}, { shell, launcher: launcher as Launcher });
+  const bench = await toolsBench({ setup: parts }, {}, { shell, launcher: launcher as Launcher, ...(programs && { programs }) });
   return { ...bench, did, opened, held, call: caller(bench.engine.handlers) };
 };
 
@@ -228,6 +230,39 @@ test('an install says how it goes, holds off an update, and a failure keeps its 
   assert.equal(await keyOf(a.call('setup_install', { vendor: 'other' })), 'error.setup.unsupported');
 });
 
+test('an installer gets none of the marks and tokens of the AI session Faber was opened from', async (t) => {
+  const marks = ['CLAUDECODE', 'FABER_AGENT_TOKEN', 'FABER_CONVERSATION'];
+  for (const name of marks) process.env[name] = 'made up';
+  t.after(() => marks.forEach((name) => delete process.env[name]));
+  const bytes = Buffer.from('abc');
+  const checksum = createHash('sha256').update(bytes).digest('hex');
+  let env: Readonly<Record<string, string | null | undefined>> | undefined;
+  const programs: Services['programs'] = {
+    async run(asked) {
+      env = asked.env;
+      const bin = join(process.env['USERPROFILE']!, '.local', 'bin');
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(join(bin, 'claude.exe'), bytes);
+      return { code: 0, stdout: new Uint8Array(), stderr: new Uint8Array(), cut: false };
+    },
+  };
+  const a = await guided({
+    programs, net: async (url) => Buffer.from(url.endsWith('/latest') ? '2.1.89' : JSON.stringify({ platforms: { 'win32-x64': { checksum }, 'win32-arm64': { checksum } } })),
+    download: async (_url, dest) => (writeFileSync(dest, bytes), checksum),
+  });
+  await a.call('setup_install', { vendor: 'claude' });
+  assert.deepEqual(marks.map((name) => env?.[name]), [null, null, null]);
+  assert.equal(env?.['FABER_AGENT_DEPTH'], '1');
+});
+
+test('only a test run takes its programs from the server FABER_SETUP_SOURCE names', (t) => {
+  process.env['FABER_SETUP_SOURCE'] = 'http://127.0.0.1:9/';
+  t.after(() => delete process.env['FABER_SETUP_SOURCE']);
+  assert.deepEqual([testSource({ test: true }), testSource({ test: false })], ['http://127.0.0.1:9', undefined]);
+  const own = (test: boolean) => ownSetup({ test, version: '1' } as unknown as Services).install.source;
+  assert.deepEqual([own(true), own(false)], ['http://127.0.0.1:9', undefined]);
+});
+
 test('with no window nothing is held for an install, and any other refusal of the desktop stops it', async () => {
   const asked: string[] = [];
   const refusing = (key: string) => ({ log: () => assert.fail('nothing to say'), shell: (async (name: string) => { asked.push(name); throw new Fail(key); }) as unknown as Services['shell'] });
@@ -239,15 +274,21 @@ test('with no window nothing is held for an install, and any other refusal of th
 test('the running app asks the routing of an account, and its plan only while the billing is not known', async () => {
   const did: string[] = [];
   let billing = 'unknown';
-  const routing = { account: async (vendor: string) => (did.push(`account ${vendor}`), 'signedIn'), checkPlans: () => (did.push('plans'), new Promise<void>(() => {})), snap: () => ({ billing }) };
+  let connected: string[] = [];
+  const routing = { account: async (vendor: string) => (did.push(`account ${vendor}`), 'signedIn'), checkPlans: () => (did.push('plans'), new Promise<void>(() => {})), snap: () => ({ billing }), vendors: () => connected, antigravityModels: () => undefined };
   const checks = { now: () => ({ tools: { claude: { version: '2.1.401', fail: { guide: { version: '2.1.401', saw: 'not listed' } }, pass: {} } } }) };
   let fired: (() => void) | undefined;
   const clock = { after: (ms: number, then: () => void) => (did.push(`${ms} ms`), (fired = then), () => void did.push('timer off')) };
   const keys: unknown[] = [];
-  const native = { readUserPath: async (key: string) => (keys.push(key), { text: '%USERPROFILE%\\bin', kind: 'expand' }), writeUserPath: async (key: string, value: unknown) => void keys.push(key, value) };
+  let path = { text: '%USERPROFILE%\\bin', kind: 'expand' };
+  const native = {
+    readUserPath: async (key: string) => (keys.push(key), path),
+    writeUserPath: async (key: string, value: typeof path) => void keys.push(key, (path = value)),
+    lockFile: async (file: string) => (keys.push(basename(file)), { close: () => void keys.push('let go') }),
+  };
   const { accounts, breaks, install } = ownSetup({ routing, clock, version: '1', native, store: { toolChecks: checks } } as unknown as Services);
   await install.register('C:\\new');
-  assert.deepEqual(keys, ['Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }]);
+  assert.deepEqual(keys, ['faber-user-path.lock', 'Environment', 'Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }, 'Environment', 'let go']);
   assert.equal(await accounts.check('codex', 1), 'signedIn');
   const waited = accounts.signedIn('codex');
   fired!();
@@ -260,7 +301,11 @@ test('the running app asks the routing of an account, and its plan only while th
   accounts.gone('claude');
   assert.deepEqual(did, []);
   accounts.gone('gemini');
-  assert.deepEqual(did, ['account gemini']);
+  accounts.gone('gemini');
+  assert.deepEqual(did, ['account gemini'], 'the screen is not told again of what did not change');
+  connected = ['gemini'];
+  accounts.gone('gemini');
+  assert.deepEqual(did, ['account gemini', 'account gemini']);
   assert.deepEqual(breaks('claude').map(({ kind, saw }) => [kind, saw]), [['guide', 'not listed']]);
   assert.deepEqual(breaks('codex'), []);
 });

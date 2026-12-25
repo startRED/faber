@@ -113,16 +113,16 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   const overload = overloadOf(s, {
     accounts,
     approved: recovery.approved,
-    paying: (id, vendor) => flight.begin(id, s.turns.current(id)?.reply ?? '', vendor),
+    paying: (id, vendor) => flight.begin(id, vendor),
   });
   const expiring = expiringQuota(s, { accounts, vendors: auto.vendors });
 
   const spent: Routing['spent'] = (work) => {
-    if (work.part === 'main') flight.settled(work.vendor, work.startedAt);
-    accounts.spent(work);
+    const began = work.part === 'main' && work.conversation !== undefined ? flight.settled(work.vendor, work.conversation) : undefined;
+    accounts.spent({ ...work, startedAt: began ?? work.startedAt });
     tellUsage();
   };
-  const flight = unbounded(s, accounts, (vendor, at, model) => spent({ part: 'main', vendor, model, startedAt: at, incomplete: true }));
+  const flight = unbounded(s, accounts, (vendor, at, model, conversation) => spent({ part: 'main', conversation, vendor, model, startedAt: at, incomplete: true }));
 
   const quota: Routing['quota'] = (vendor, reading) => {
     if (!accounts.quota(vendor, reading)) return;
@@ -171,7 +171,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
 
   const readModels = async (): Promise<void> => {
     if (!s.launcher.cli('codex')) models = [];
-    else models = (await s.drivers.codex.models?.()) ?? models;
+    else models = (await s.drivers.codex.models?.(watch.codexSaid)) ?? models;
     if (!closing) s.tell({ type: 'list' });
   };
   /** One account that does not answer never keeps the others from being read. */
@@ -277,8 +277,8 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     async start() {
       await accounts.open();
       // Nobody waits for the CLIs: until an account answered, Auto does not spend on it.
-      watch.start();
       void readModels().catch((e: unknown) => s.log(`the models of an account were not read: ${e instanceof Error ? e.message : 'unknown'}`));
+      watch.start();
     },
     async stop() {
       closing = true;
