@@ -59,7 +59,7 @@ interface HookAnswered {
   readonly id: unknown;
   readonly answer: Record<string, unknown>;
 }
-type Later = Prepared | HookAnswered;
+type Later = Prepared | HookAnswered | { readonly kind: 'tree' };
 /** A line not echoed back yet: the tag of one the person wrote while a turn ran, none for a turn's own. */
 interface Unread {
   readonly tag?: string;
@@ -132,7 +132,12 @@ export class ClaudeDriver implements Machine<Later> {
     return all.length > 0 ? Math.min(...all) : undefined;
   }
 
-  *start(): Steps {
+  *start(put: (input: Input<Later>) => void): Steps {
+    const named = this.#parts.named;
+    if (named) this.#recheck = async () => {
+      await named();
+      put({ kind: 'later', result: { kind: 'tree' } });
+    };
     if (this.#parts.shorten) yield* this.#wire.write(initialize());
     this.#tellWriters();
   }
@@ -153,7 +158,10 @@ export class ClaudeDriver implements Machine<Later> {
         yield* this.#tick();
         break;
       case 'later':
-        if (input.result.kind === 'hook') yield* this.#answerHook(input.result.id, input.result.answer);
+        if (input.result.kind === 'tree') {
+          this.#checkTree();
+          this.#tellWriters();
+        } else if (input.result.kind === 'hook') yield* this.#answerHook(input.result.id, input.result.answer);
         else yield* this.#approvals.prepared(input.result, this.#takesAnswers);
         break;
       case 'command':
@@ -168,15 +176,10 @@ export class ClaudeDriver implements Machine<Later> {
   }
 
   #tellWriters(): void {
-    const recheck = this.#writers.treePending && this.#parts.named ? this.#recheck : undefined;
+    const recheck = this.#writers.treePending ? this.#recheck : undefined;
     this.#emit(this.#writers.snapshot(recheck));
   }
-  readonly #recheck = async (): Promise<void> => {
-    await this.#parts.named?.();
-    if (this.#ended) return;
-    this.#checkTree();
-    this.#tellWriters();
-  };
+  #recheck: (() => Promise<void>) | undefined;
   get #takesAnswers(): boolean {
     return this.#watch.active && !this.#stopping && !this.#retiring && !this.#closed;
   }

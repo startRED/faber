@@ -15,7 +15,7 @@ export type Input<Later> =
   | { readonly kind: 'later'; readonly result: Later };
 
 export interface Machine<Later> {
-  start(): Steps;
+  start(put: (input: Input<Later>) => void): Steps;
   handle(input: Input<Later>): Steps;
   /** When the machine wants a `tick`, on the clock's `now`. */
   readonly deadline: number | undefined;
@@ -134,6 +134,6 @@ export const run = <Later>(
 
   process.onLine((line) => put({ kind: 'line', line }));
   process.onExit(() => put({ kind: 'exit' }));
-  carryOut(machine.start()).then(drain).catch(crash);
+  carryOut(machine.start(put)).then(drain).catch(crash);
   return (command) => put({ kind: 'command', command });
 };

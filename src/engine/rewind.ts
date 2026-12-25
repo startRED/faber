@@ -415,8 +415,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       if (why) throw why;
       if (lost) apart.add(id);
     },
-    writers(conversation, sid, active, unknown, recheck) {
-      writers.reported(conversation, sid, active, unknown, recheck);
+    writers(conversation, sid, active, unknown, recheck, folder) {
+      writers.reported(conversation, sid, active, unknown, recheck, folder);
       seal(conversation);
     },
     writing: writers.writing,

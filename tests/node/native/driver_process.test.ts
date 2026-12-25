@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { driverProcess } from '../../../src/drivers/native_process.ts';
 import { type DriverProcess, WriteError } from '../../../src/drivers/process.ts';
-import { processes } from '../../../src/native/index.ts';
+import { processes, programsNamed } from '../../../src/native/index.ts';
 import { alive, eventually, kidOf, node, parent } from './helpers.ts';
 
 /** The lines heard so far, and the end of the output. */
@@ -14,7 +14,7 @@ const heard = (process: DriverProcess): { lines: string[]; over: Promise<void> }
   process.onExit(resolve);
   return { lines, over: promise };
 };
-const started = async (t: TestContext, script: string): Promise<DriverProcess> => driverProcess(await node(t, script), processes);
+const started = async (t: TestContext, script: string): Promise<DriverProcess> => driverProcess(await node(t, script), processes, programsNamed);
 
 test('lines cross both ways whole, also one of several megabytes and a last one without an end', async (t) => {
   const process = await started(t, `
@@ -63,12 +63,28 @@ test('output that is no text ends the reading instead of the program', async (t)
 });
 
 test('the console Windows gives a CLI is no work of its own, and what it starts is', async (t) => {
-  const quiet = await started(t, 'setInterval(() => {}, 1000);');
-  await eventually(() => quiet.descendants?.().length === 0, 'a CLI at rest');
+  // Keep the real tree and process list. The addon's path list otherwise depends on every other Windows session.
+  let readable = true;
+  const launch = async (script: string) => {
+    let consoles = 0;
+    return driverProcess(await node(t, script), async () => {
+      const listed = await processes();
+      consoles = listed.filter((one) => one.name.toLowerCase() === 'conhost.exe').length;
+      return listed;
+    }, async (name) => Array<string>(consoles).fill(readable ? `${process.env['SystemRoot']}\\System32\\${name}` : ''));
+  };
+  const quiet = await launch("process.stdout.write('ready\\n'); setInterval(() => {}, 1000);");
+  const ready = heard(quiet);
+  await eventually(() => ready.lines.includes('ready') && quiet.descendants?.().length === 0, 'a CLI at rest');
   await quiet.kill();
-  const busy = await started(t, parent('setInterval(() => {}, 1000);'));
+  readable = false;
+  const busy = await launch(parent('setInterval(() => {}, 1000);'));
   const { lines } = heard(busy);
-  await eventually(() => lines.some((line) => line.startsWith('kid ')) && busy.descendants?.().length === 1, 'its worker alone');
+  await eventually(() => lines.some((line) => line.startsWith('kid ')), 'its worker');
+  await busy.named?.();
+  assert.deepEqual(busy.descendants?.(), busy.tree?.descendants(), 'every unverified child counts');
+  readable = true;
+  await eventually(() => busy.descendants?.().length === 1, 'its worker alone');
   assert.equal(busy.descendants?.()[0]?.pid, kidOf(lines.find((line) => line.startsWith('kid ')) ?? ''));
   await busy.kill();
 });

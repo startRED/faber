@@ -14,8 +14,6 @@ export type Child = Pick<NativeChild, 'stdin' | 'stdout' | 'stderr' | 'exited' |
 const LF = 10;
 /** How long an ended process has to say its code. */
 const CODE_MS = 1_000;
-/** The program that keeps a copy of itself for file searches. Codex starts itself too, to change files: that one is work. */
-const SEARCHES_ITSELF = 'claude.exe';
 const CONSOLE = 'conhost.exe';
 type Processes = () => Promise<readonly ProcessInfo[]>;
 type ProgramsNamed = (name: string) => Promise<readonly string[]>;
@@ -83,16 +81,14 @@ const workersOf = (child: Child, processes: Processes, programsNamed: ProgramsNa
       const listed = await processes();
       if (pending?.keys !== keys) return;
       const root = child.tree.root;
-      // Claude's direct copy serves read-only file searches. Codex also starts itself, but to edit files.
-      const searches = listed.some((one) => key(one) === key(root) && one.name.toLowerCase() === SEARCHES_ITSELF);
       const found = listed.filter((one) => keys.has(key(one)));
       const verified = found.some((one) => one.parent === root.pid && one.name.toLowerCase() === CONSOLE) && await systemConsoles(listed, programsNamed);
       if (pending?.keys !== keys) return;
       for (const one of found) {
-        const name = one.name.toLowerCase();
-        const idle = one.parent === root.pid && ((name === CONSOLE && verified) || (searches && name === SEARCHES_ITSELF));
-        known.set(key(one), idle ? 'idle' : 'writer');
         keys.delete(key(one));
+        const console = one.parent === root.pid && one.name.toLowerCase() === CONSOLE;
+        if (console && !verified) continue;
+        known.set(key(one), console ? 'idle' : 'writer');
       }
       if (!keys.size) return;
     }
@@ -103,7 +99,10 @@ const workersOf = (child: Child, processes: Processes, programsNamed: ProgramsNa
     const keys = new Set(all.map(key));
     for (const id of known.keys()) if (!keys.delete(id)) known.delete(id);
     if (!keys.size) pending = undefined;
-    else if (!pending || keys.size !== pending.keys.size || !keys.isSubsetOf(pending.keys)) {
+    else if (pending && !keys.isDisjointFrom(pending.keys)) {
+      for (const id of pending.keys) if (!keys.has(id)) pending.keys.delete(id);
+      for (const id of keys) pending.keys.add(id);
+    } else {
       const done = within(lookup(keys), 1_000, undefined, timers).catch(() => {}).finally(() => {
         if (pending?.keys === keys) pending = undefined;
       });

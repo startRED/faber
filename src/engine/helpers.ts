@@ -137,7 +137,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
       ready: vendor !== 'codex',
       early: [], questionTimed: false, sent: 0, timers: new Set(),
     };
-    unlessMissing(() => s.changes.writers(conversation, hsid, ['admission'], true), undefined);
+    unlessMissing(() => s.changes.writers(conversation, hsid, ['admission'], true, undefined, folder), undefined);
     const key = keyOf(run);
     runs.get(key)?.session.close();
     runs.set(key, run);

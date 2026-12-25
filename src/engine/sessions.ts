@@ -705,7 +705,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   };
   /** `stands`: whoever asked still wants it. It is asked again after every wait: a stopped reply loads no model and opens nothing.
    * `opens`: no open session goes on, so what the project's files say is read at once. */
-  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0, opens = !open.has(conversation), patience = new Patience(s.clock, SAVING)): Promise<Started> => {
+  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, patience: Patience, rounds = 0, opens = !open.has(conversation)): Promise<Started> => {
     if (rounds > MAX_AGAIN) {
       s.log('a session did not start: its settings changed at every look');
       throw new Fail('error.driverStopped');
@@ -713,7 +713,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const projectNow = (): string | undefined => s.conversations.get(conversation)?.projectId;
     const saving = (of: string | undefined): Promise<void> | undefined => (patience.over ? undefined : takings.saving(of));
     // The wait for a save is a pace of its own: however many come, they are no settings that never rest.
-    const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, saving(projectNow()) ? rounds : rounds + 1, undefined, patience);
+    const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, patience, saving(projectNow()) ? rounds : rounds + 1);
     // Rules read before the end of the save would hold for the whole turn.
     for (let save; (save = saving(projectNow())) !== undefined; ) {
       await patience.wait(save);
@@ -773,7 +773,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     // Switched on in Catalog since: the control of the computer comes only with a new process.
     const has = !due || (held?.computer ?? false);
     if (same && !again && has) return reused(held);
-    if (!('all' in before)) return begin(conversation, asked, mode, stands, rounds, true, patience);
+    if (!('all' in before)) return begin(conversation, asked, mode, stands, patience, rounds, true);
     if (held && (!again || vendor === 'codex')) {
       // A saved thread of Codex works in one process at a time: only closing lets go of it on the old one.
       retire(conversation, held.vendor === 'codex' && !leftAtWork(conversation, held));
@@ -916,6 +916,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       // Given up once is given up: the next start may be under way already.
       let over = false;
       const wanted = (): boolean => !(over ||= closing || !stands() || !free());
+      const patience = new Patience(s.clock, SAVING);
+      if (takings.saving(s.conversations.get(conversation)?.projectId)) patience.start();
       return starts.run(conversation, async () => {
         if (!wanted()) return null;
         // A start given up while it waits for something that never answers holds back nobody: it opens nothing any more.
@@ -923,7 +925,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         const off = s.news.on('work', (e) => {
           if (e.conversation === conversation && !wanted()) gone.resolve(null);
         });
-        return Promise.race([begin(conversation, pick, mode, wanted), gone.promise]).finally(off);
+        return Promise.race([begin(conversation, pick, mode, wanted, patience), gone.promise]).finally(off);
       });
     },
     died(conversation, sid, why) {

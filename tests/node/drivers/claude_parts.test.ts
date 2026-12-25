@@ -373,6 +373,35 @@ test('a direct child called conhost counts unless every path identifies the Wind
   }
 });
 
+test('an unverified console is checked again', windowsOnly, async () => {
+  let readable = false;
+  const cli = driverProcess(consoleChild(() => [host]), async () => [listedHost], async () => [readable ? systemConsole : '']);
+  await cli.named?.();
+  assert.deepEqual(cli.descendants?.(), [host]);
+  await settle();
+  readable = true;
+  await cli.named?.();
+  assert.deepEqual(cli.descendants?.(), []);
+});
+
+test('child churn shares the pending console lookup', windowsOnly, async () => {
+  const paths = Promise.withResolvers<string[]>();
+  let extra = true;
+  let calls = 0;
+  const cli = driverProcess(consoleChild(() => extra ? [host, { pid: 3, created: 1n }] : [host]), async () => {
+    calls++;
+    return [listedHost, { ...listedHost, pid: 3, name: 'node.exe' }];
+  }, () => paths.promise);
+  cli.descendants?.();
+  await settle();
+  extra = false;
+  const naming = cli.named?.();
+  paths.resolve([systemConsole]);
+  await naming;
+  assert.equal(calls, 1);
+  assert.deepEqual(cli.descendants?.(), []);
+});
+
 test('a stalled lookup expires or is dropped immediately when the PID is reused', windowsOnly, async () => {
   for (const replaced of [true, false]) {
     const clock = heldClock();
@@ -411,7 +440,7 @@ test('a pending list that missed the console is retried before naming finishes',
   assert.deepEqual(cli.descendants?.(), []);
 });
 
-test("Claude Code's own search server is no work, what it starts is, and Codex under itself stays work", async () => {
+test('a matching name cannot prove a search server, and descendants still count', async () => {
   const [root, server, below] = [{ pid: 1, created: 1n }, { pid: 2, created: 1n }, { pid: 3, created: 1n }];
   const counted = async (name: string): Promise<readonly number[] | undefined> => {
     const plain = child(new PassThrough(), () => true);
@@ -422,7 +451,7 @@ test("Claude Code's own search server is no work, what it starts is, and Codex u
     await settle();
     return process.descendants?.()?.map(({ pid }) => pid);
   };
-  assert.deepEqual(await counted('claude.exe'), globalThis.process.platform === 'win32' ? [3] : [2, 3]);
+  assert.deepEqual(await counted('claude.exe'), [2, 3]);
   assert.deepEqual(await counted('codex.exe'), [2, 3]);
 });
 

@@ -16,13 +16,17 @@ export class Patience {
     this.#clock = clock;
     this.#ms = ms;
   }
-  /** Until this save is over, or the start has waited long enough. */
-  async wait(save: Promise<void>): Promise<void> {
-    if (!this.#begun) this.#clock.after(this.#ms, () => {
+  start(): void {
+    if (this.#begun) return;
+    this.#begun = true;
+    this.#clock.after(this.#ms, () => {
       this.over = true;
       this.#end.resolve();
     });
-    this.#begun = true;
+  }
+  /** Until this save is over, or the start has waited long enough. */
+  async wait(save: Promise<void>): Promise<void> {
+    this.start();
     await Promise.race([save, this.#end.promise]);
   }
 }

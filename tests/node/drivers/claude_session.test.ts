@@ -777,6 +777,34 @@ test('checking the writers after a turn waits for the name and counts only the r
   }
 });
 
+test('a late recheck restarts the tree timer', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard, clock } = played;
+  const naming = Promise.withResolvers<void>();
+  let pid = 7;
+  process.descendants = () => pid ? [{ pid, created: 1n }] : [];
+  process.named = () => naming.promise;
+  await registered(played);
+  session.send({ text: 'search' });
+  await process.read();
+  process.say(result({}));
+  await settle();
+  const recheck = heard.of('writers').at(-1)?.recheck;
+  assert.ok(recheck);
+  const checked = recheck();
+  pid = 0;
+  await clock.advance(1_000);
+  assert.deepEqual(heard.of('writers').at(-1)?.active, []);
+  pid = 8;
+  naming.resolve();
+  await checked;
+  await settle();
+  assert.deepEqual(heard.of('writers').at(-1)?.active, ['process-tree:8']);
+  pid = 0;
+  await clock.advance(1_000);
+  assert.deepEqual(heard.of('writers').at(-1)?.active, []);
+});
+
 test('a name that never comes still counts as a writer after a second', async () => {
   const played = play(launch('project'));
   const { process, session, heard, clock } = played;

@@ -124,9 +124,16 @@ test('a blank chat given up while its process starts opens none, and one already
   assert.equal(w.agents.length, 0);
   await type(w);
   assert.equal(open(w), 1);
+  const [draft] = blanks(w);
+  assert.ok(draft);
+  let removed = false;
+  const off = w.d.s.news.on('gone', (event) => {
+    if (event.conversation === draft) removed = event.removed;
+  });
   // It was begun with the old name.
   w.d.s.news.say('settings', { before: {}, after: { userName: 'Ana' }, picked: ['userName'] });
-  await until('it closes', () => open(w) === 0);
+  await until('it closes and the draft is removed', () => open(w) === 0 && removed);
+  off();
   assert.deepEqual(blanks(w), []);
 }, CLAUDE));
 

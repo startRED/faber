@@ -38,10 +38,10 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
 
   const keyOf = (conversation: string, sid: number): string => `${sid} ${conversation}`;
   const ownSessions = (id: string): Session[] => [...sessions.values()].filter((session) => session.conversation === id);
-  const sessionOf = (conversation: string, sid: number): Session => {
+  const sessionOf = (conversation: string, sid: number, folder?: string): Session => {
     const key = keyOf(conversation, sid);
     const live = s.sessions.live(conversation);
-    const session = sessions.get(key) ?? { conversation, sid, folder: live?.sid === sid ? live.folder : null, active: [], unknown: false, closing: false, ended: false };
+    const session = sessions.get(key) ?? { conversation, sid, folder: folder ?? (live?.sid === sid ? live.folder : null), active: [], unknown: false, closing: false, ended: false };
     sessions.set(key, session);
     return session;
   };
@@ -169,8 +169,8 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
       sessionOf(conversation, sid);
       observe(conversation);
     },
-    reported(conversation: string, sid: number, active: readonly string[], unknown: boolean, recheck?: () => Promise<void>): void {
-      const session = sessionOf(conversation, sid);
+    reported(conversation: string, sid: number, active: readonly string[], unknown: boolean, recheck?: () => Promise<void>, folder?: string): void {
+      const session = sessionOf(conversation, sid, folder);
       session.active = [...active];
       session.unknown = unknown;
       if (recheck) session.recheck = recheck;

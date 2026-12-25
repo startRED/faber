@@ -217,6 +217,19 @@ test("a turn that begins beside a process the AI left behind says that the files
   assert.deepEqual(suspected, [false, true]);
 });
 
+test('a helper in another folder is not asked for names', async () => {
+  const suspected: boolean[] = [];
+  const desk = await recordingAuthors(suspected);
+  const { id } = await worked(desk);
+  let asked = false;
+  desk.port.writers('helper-owner', 7, ['admission'], true, undefined, newFolder('other'));
+  desk.port.writers('helper-owner', 7, ['process-tree:7'], true, async () => { asked = true; });
+  await desk.s.turns.sendByItself(id, 'More work.', { why: 'wake.asked' });
+  await until(() => suspected.length === 2);
+  assert.equal(asked, false);
+  assert.equal(suspected[1], false);
+});
+
 test('all outstanding names share one second before the author is recorded', async () => {
   for (const stalled of [false, true]) {
     const suspected: boolean[] = [];
@@ -768,12 +781,24 @@ test('a conversation whose cut restore lost its folder for good can be deleted, 
   const away = `${desk.project}-moved`;
   renameSync(desk.project, away);
   fails = false;
-  const next = await bench({ folder, disk });
+  // On Windows even a reader polling the journal can prevent its atomic replacement.
+  let setApart = false;
+  const next = await bench({
+    folder, disk,
+    open: around(async (name, run) => {
+      const result = await run();
+      if (name === 'setApart') setApart = true;
+      return result;
+    }),
+  });
   await next.port.mayRemove(id);
   await next.s.conversations.remove(id);
   assert.equal(next.s.conversations.get(id), undefined);
-  await until(() => record().conversation_done);
-  assert.deepEqual([record().files_done, record().operations.length], [false, cut.operations.length], 'what it saved is still named');
+  await until(() => setApart || next.logged.some((line) => line.includes('a restore was not set apart')));
+  assert.ok(setApart, next.logged.join('\n'));
+  const kept = record();
+  assert.equal(kept.conversation_done, true);
+  assert.deepEqual([kept.files_done, kept.operations], [false, cut.operations], 'what it saved is still named');
   const { id: other } = next.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
   assert.equal(next.port.blocked(other), false, 'the new folder of that name waits for nothing');
   await next.engine.stop();
@@ -782,7 +807,7 @@ test('a conversation whose cut restore lost its folder for good can be deleted, 
   renameSync(away, next.project);
   const last = await bench({ folder, disk });
   assert.equal(last.port.blocked(id), false);
-  await until(() => record().files_done);
+  assert.equal(record().files_done, true);
   assert.equal(last.read('a.txt'), 'before');
 });
 
