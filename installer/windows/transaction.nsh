@@ -31,7 +31,19 @@ Var Legacy
 !macro Transaction un
 Function ${un}LockFolder
   ; OPEN_ALWAYS accepts a power-cut remnant. Mark for deletion only after ruling out a link.
-  System::Call 'kernel32::CreateFileW(w "$INSTDIR\.faber-install.lock", i 0x10080, i 0, p 0, i 4, i 0x00200000, p 0) p .r0'
+  ${For} $2 0 20
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\.faber-install.lock", i 0x10080, i 0, p 0, i 4, i 0x00200000, p 0) p .r0 ? e'
+    Pop $1
+    ${If} $0 P<> -1
+    ${OrIf} $1 <> 32 ; ERROR_SHARING_VIOLATION
+    ${OrIf} $2 = 20
+      ${Break}
+    ${EndIf}
+    !if "${PRODUCT}" == "FaberProbe"
+      Delete "$INSTDIR\wait-for-lock"
+    !endif
+    Sleep 100
+  ${Next}
   ${If} $0 P<> -1
     System::Alloc 52
     Pop $1
@@ -232,6 +244,11 @@ Function ${un}Flush
     ${If} $0 P<> -1
       System::Call 'kernel32::FlushFileBuffers(p r0) i .r2'
       System::Call 'kernel32::CloseHandle(p r0)'
+      !if "${PRODUCT}" == "FaberProbe"
+        ${If} ${FileExists} "$INSTDIR\fail-flush"
+          StrCpy $2 0
+        ${EndIf}
+      !endif
       ${If} $2 = 0
         StrCpy $Blocked 1
       ${EndIf}

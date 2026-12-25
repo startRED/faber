@@ -108,6 +108,48 @@ export async function exerciseInstall({ setup, version, folder, work, product, e
   const collision = at('ffmpeg.dll');
   const list = readFileSync(manifest, 'utf8');
   if (product === 'FaberProbe') {
+    const state = `/S /UPDATE /STATE="${folder}" /D=${folder}`;
+    const legacy = { ...env, FABER_PROBE_LEGACY: '1' };
+    const releaseOnRetry = async (file, marker) => {
+      const wait = at(marker);
+      writeFileSync(wait, '');
+      let installing;
+      try {
+        await withHeld(file, async () => {
+          installing = start(setup, state, legacy);
+          await until(installing, marker, () => !existsSync(wait));
+        });
+        assert.equal(await installing.exit, 0, marker);
+      } finally {
+        if (installing?.child.exitCode === null) installing.child.kill();
+        await installing?.exit;
+      }
+      whole();
+    };
+    const lock = at('.faber-install.lock');
+    writeFileSync(lock, '');
+    await releaseOnRetry(lock, 'wait-for-lock');
+    assert.ok(!existsSync(lock));
+
+    const sidecar = at('resources/faber-sidecar.exe');
+    writeFileSync(sidecar, 'legacy');
+    await withHeld(sidecar, async () => {
+      assert.equal(await start(setup, state, legacy).exit, 81, 'busy sidecar');
+      assert.match(readFileSync(at('update.log'), 'utf8'), /sidecar is busy: .*\\faber-sidecar\.exe; open in:/);
+      whole();
+    });
+    await releaseOnRetry(sidecar, 'wait-for-sidecar');
+    rmSync(sidecar);
+
+    writeFileSync(at('fail-flush'), '');
+    assert.equal(await run(setup, state), 2, 'metadata flush failure');
+    assert.match(readFileSync(at('update.log'), 'utf8'), /could not flush metadata: .*\\before\.txt/);
+    assert.equal(JSON.parse(readFileSync(at('update-failed'), 'utf8')).reason, 'blocked');
+    whole();
+    rmSync(at('fail-flush'));
+    rmSync(at('update.log'));
+    rmSync(at('update-failed'));
+
     for (const tree of ['old', 'new']) {
       const files = journal(tree === 'old' ? 'before.txt' : 'after.txt');
       const leftover = journal(tree, 'bin/faber.exe');

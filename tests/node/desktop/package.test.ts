@@ -105,9 +105,22 @@ test('only completed cleanup can yield its folder to another transaction', () =>
 });
 
 test('extraction waits for both lists and registration to reach disk', () => {
-  assert.match(installer, /File "\/oname=\$Txn\\after\.txt".*\s+\$\{If\} \$\{Errors\}\s+Abort\s+\$\{EndIf\}\s+Call FlushMetadata\s+\$\{If\} \$Blocked = 1\s+Abort\s+\$\{EndIf\}\s+SetOutPath \$New\s+File \/r/);
+  assert.match(installer, /File "\/oname=\$Txn\\after\.txt".*\s+\$\{If\} \$\{Errors\}\s+Abort\s+\$\{EndIf\}\s+Call FlushMetadata\s+\$\{If\} \$Blocked = 1\s+\$\{If\} \$Held == ""\s+StrCpy \$Reason "blocked"\s+Push ".*"\s+Call Note\s+MessageBox .*\s+\$\{EndIf\}\s+Abort\s+\$\{EndIf\}\s+SetOutPath \$New\s+File \/r/);
   assert.match(body('FlushMetadata'), /before\.txt"\s+Call \$\{un\}Flush[\s\S]*?after\.txt"\s+Call Flush[\s\S]*?package\.ini"\s+Call Flush/);
   assert.match(body('Save'), /Call un\.FlushMetadata[\s\S]*?Return[\s\S]*?PhaseChange preparing saving/);
+});
+
+test('only a sharing violation retries the exclusive lock, for at most two seconds', () => {
+  assert.match(body('LockFolder'), /\$\{For\} \$2 0 20\s+.*CreateFileW.*\.faber-install\.lock.*p \.r0 \? e'\s+Pop \$1\s+\$\{If\} \$0 P<> -1\s+\$\{OrIf\} \$1 <> 32.*\s+\$\{OrIf\} \$2 = 20\s+\$\{Break\}\s+\$\{EndIf\}[\s\S]*?Sleep 100\s+\$\{Next\}/);
+});
+
+test('a failed metadata flush reports the file once before extraction', () => {
+  assert.match(body('Flush'), /FlushFileBuffers.*i \.r2[\s\S]*?\$\{If\} \$2 = 0\s+StrCpy \$Blocked 1\s+\$\{EndIf\}\s+Return/);
+  assert.match(installer, /Call FlushMetadata\s+\$\{If\} \$Blocked = 1\s+\$\{If\} \$Held == ""\s+StrCpy \$Reason "blocked"\s+Push "install-failed could not flush metadata: \$R3"\s+Call Note\s+MessageBox MB_ICONSTOP "\$\(otherFolder\)" \/SD IDOK\s+\$\{EndIf\}\s+Abort/);
+});
+
+test('the legacy sidecar gets a bounded retry and a holder lookup before exit 81', () => {
+  assert.match(installer, /faber-sidecar\.exe"\s+;.*\s+\$\{For\} \$1 0 10\s+.*CreateFileW.*faber-sidecar\.exe.*\s+\$\{If\} \$0 P<> -1\s+\$\{OrIf\} \$1 = 10\s+\$\{Break\}[\s\S]*?Sleep 100\s+\$\{Next\}\s+\$\{If\} \$0 P= -1\s+StrCpy \$R3 "\$INSTDIR\\resources\\faber-sidecar\.exe"\s+Call FileHeld\s+Push .*open in: \$Holder"\s+Call Note\s+SetErrorLevel \$\{EXIT_FOLDER\}\s+Abort/);
 });
 
 test('recovery accepts only an empty unmarked journal after checking its attributes', () => {

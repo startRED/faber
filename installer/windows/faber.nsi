@@ -478,6 +478,12 @@ Section Install
   ${EndIf}
   Call FlushMetadata
   ${If} $Blocked = 1
+    ${If} $Held == ""
+      StrCpy $Reason "blocked"
+      Push "install-failed could not flush metadata: $R3"
+      Call Note
+      MessageBox MB_ICONSTOP "$(otherFolder)" /SD IDOK
+    ${EndIf}
     Abort
   ${EndIf}
   SetOutPath $New
@@ -516,12 +522,29 @@ Section Install
       Abort
     ${EndIf}
   ${EndIf}
+  !if "${PRODUCT}" == "FaberProbe"
+    ReadEnvStr $Legacy "FABER_PROBE_LEGACY"
+    ClearErrors
+  !endif
   ${If} $Legacy != ""
   ${AndIf} ${FileExists} "$INSTDIR\resources\faber-sidecar.exe"
     ; A mapped executable refuses write access even when it can be renamed.
-    System::Call 'kernel32::CreateFileW(w "$INSTDIR\resources\faber-sidecar.exe", i 0x40000000, i 7, p 0, i 3, i 0x00200000, p 0) p .r0'
+    ${For} $1 0 10
+      System::Call 'kernel32::CreateFileW(w "$INSTDIR\resources\faber-sidecar.exe", i 0x40000000, i 7, p 0, i 3, i 0x00200000, p 0) p .r0'
+      ${If} $0 P<> -1
+      ${OrIf} $1 = 10
+        ${Break}
+      ${EndIf}
+      !if "${PRODUCT}" == "FaberProbe"
+        Delete "$INSTDIR\wait-for-sidecar"
+      !endif
+      Sleep 100
+    ${Next}
     ${If} $0 P= -1
-      StrCpy $Held "$INSTDIR\resources\faber-sidecar.exe"
+      StrCpy $R3 "$INSTDIR\resources\faber-sidecar.exe"
+      Call FileHeld
+      Push "install-failed sidecar is busy: $Held; open in: $Holder"
+      Call Note
       SetErrorLevel ${EXIT_FOLDER}
       Abort
     ${EndIf}
