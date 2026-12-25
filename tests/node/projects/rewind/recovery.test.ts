@@ -5,9 +5,9 @@ import { closeSync, ftruncateSync, openSync, readFileSync, readdirSync, renameSy
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { type HeldFile, type ProtectedRoot, type SwapStage, openRoot, swapPaths } from '../../../../src/native/index.ts';
-import { FILE_LIMIT, FOLDER_LIMIT } from '../../../../src/projects/rewind/budget.ts';
+import { FILE_LIMIT, FOLDER_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
 import type { RewindSavedConversation } from '../../../../src/shared/projects.ts';
-import { CONVERSATION, Desk, json, message } from './support.ts';
+import { CONVERSATION, Desk, json, message, newFolder } from './support.ts';
 
 const blob = (bytes: string): string => createHash('sha256').update(`blob ${bytes.length}\0${bytes}`).digest('hex');
 const identityOf = async (s: Desk, name: string): Promise<number[]> => {
@@ -26,6 +26,37 @@ const start = async (): Promise<Desk> => {
   s.write('file', 'after');
   await s.seal(2);
   return s;
+};
+const kindOf = async (folder: string): Promise<ProtectedRoot> => {
+  const root = await openRoot(folder);
+  root.close();
+  return Object.getPrototypeOf(root) as ProtectedRoot;
+};
+const kind = await kindOf(newFolder('kind'));
+/** The process ends once this step of the first swap has its word in the journal. Answers what starts the next one. */
+const endsAt = (t: TestContext, at: SwapStage): (() => void) => {
+  let ended = false;
+  const { mutate } = kind;
+  const mocks = [
+    t.mock.method(kind, 'mutate', function (this: ProtectedRoot, ...[path, expected, desired, name, said]: Parameters<ProtectedRoot['mutate']>) {
+      return ended ? Promise.reject(new Error('the process ended')) : mutate.call(this, path, expected, desired, name, async (stage: SwapStage, file: HeldFile) => {
+        await said(stage, file);
+        if (stage !== at) return;
+        ended = true;
+        throw new Error('the process ended');
+      });
+    }),
+    ...(['replaceOwned', 'openRemovable', 'renameNew', 'removePreserved', 'finishSwap'] as const).map((name) => {
+      const real = kind[name] as (...args: unknown[]) => Promise<unknown>;
+      return t.mock.method(kind, name, function (this: ProtectedRoot, ...args: unknown[]) {
+        return ended ? Promise.reject(new Error('the process ended')) : real.apply(this, args);
+      } as never);
+    }),
+  ];
+  return () => {
+    for (const mock of mocks) mock.mock.restore();
+    assert.ok(ended);
+  };
 };
 const leftovers = (s: Desk): string[] => readdirSync(s.folder).filter((name) => name.startsWith('.faber-rewind-'));
 
@@ -406,33 +437,10 @@ test('a file that took the name of a folder after the cut does not keep the rest
     await s.capture('m1', 1);
     s.write('d/x', 'after');
     await s.seal(2);
-    const root = await openRoot(s.folder);
-    const kind = Object.getPrototypeOf(root) as ProtectedRoot;
-    root.close();
-    // The process ends once the step has its word in the journal.
-    let ended = false;
-    const { mutate } = kind;
-    const mocks = [
-      t.mock.method(kind, 'mutate', function (this: ProtectedRoot, ...[path, expected, desired, name, said]: Parameters<ProtectedRoot['mutate']>) {
-        return mutate.call(this, path, expected, desired, name, async (stage: SwapStage, file: HeldFile) => {
-          await said(stage, file);
-          if (stage === at) {
-            ended = true;
-            throw new Error('the process ended');
-          }
-        });
-      }),
-      ...(['openRemovable', 'renameNew', 'removePreserved', 'finishSwap'] as const).map((name) => {
-        const real = kind[name] as (...args: unknown[]) => Promise<unknown>;
-        return t.mock.method(kind, name, function (this: ProtectedRoot, ...args: unknown[]) {
-          return ended ? Promise.reject(new Error('the process ended')) : real.apply(this, args);
-        } as never);
-      }),
-    ];
+    const undo = endsAt(t, at);
     const saved = structuredClone(s.saved);
     await s.restore('m1', 'both', 3).catch(() => {});
-    for (const mock of mocks) mock.mock.restore();
-    assert.ok(ended);
+    undo();
     s.saved = saved;
     rmSync(s.path('d'), { recursive: true });
     s.write('d', 'of the person');
@@ -442,5 +450,41 @@ test('a file that took the name of a folder after the cut does not keep the rest
     for (const journal of s.history.pending(CONVERSATION)) await s.history.acknowledge(journal.id);
     assert.equal(s.history.recoveryFor(CONVERSATION), false);
     assert.deepEqual([readdirSync(s.folder), s.read('d')], [['d'], 'of the person']);
+  }
+});
+
+test('a file that a cut left under another name is put right however late its folder returns, by a start or by the next message', async (t) => {
+  for (const by of ['start', 'message'] as const) {
+    const s = await Desk.start();
+    for (const name of ['one', 'two']) s.write(name, 'before');
+    s.git.names = ['one', 'two'];
+    await s.capture('m1', 1);
+    for (const name of ['one', 'two']) s.write(name, 'after');
+    await s.seal(2);
+    const undo = endsAt(t, 'beforeInstall');
+    await s.restore('m1', 'both', 3).catch(() => {});
+    undo();
+    assert.deepEqual([s.has('one'), leftovers(s).length > 0], [false, true]);
+    const away = `${s.folder}-away`;
+    s.history.close();
+    renameSync(s.folder, away);
+    await s.reopen(4);
+    assert.equal(await s.history.lostFolder(CONVERSATION), true);
+    await s.history.setApart(CONVERSATION);
+    const late = 3 + 2 * RETENTION;
+    if (by === 'start') {
+      await s.reopen(late);
+      renameSync(away, s.folder);
+      await s.history.cleanupProject(s.folder);
+    } else {
+      renameSync(away, s.folder);
+      s.git.names = ['one', 'two'];
+      const point = await s.capture('m2', 5);
+      assert.equal(point.coverage.saved, 2, 'the point has the file under its own name');
+    }
+    assert.deepEqual([s.read('one'), s.read('two'), leftovers(s)], ['after', 'after', []], by);
+    // Put right, it goes like any other.
+    await s.reopen(late + 1);
+    assert.equal([...s.history.journals.values()].length, 0);
   }
 });

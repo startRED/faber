@@ -87,6 +87,8 @@ export class History extends Reviewer {
       const folder = this.folderId(root, identity);
       await this.admit(folder, CAPTURE_ROOM);
       await this.prepareFolder(folder);
+      // The folder came back while Faber was open: a file that a cut left under another name belongs in this point.
+      await this.finishApart(root, identity).catch(() => {});
       const before = await this.#snapshot(root, folder, reader);
       const previous = this.#newestIn(folder);
       const info: RewindPoint = { id: newId(), messageId: message, turnId: turn, at, coverage: coverageOf(before), sealed: false, cursor: { entry: null, turn: null } };

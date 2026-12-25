@@ -816,28 +816,34 @@ export class Restorer extends Store {
   cleanupRoots(): string[] {
     return [...new Set([...this.points.values(), ...this.journals.values()].map(({ root }) => root))].sort();
   }
-  /** Every restore of it that is not finished moved files in a folder that is no longer there: it can never be finished. */
+  /** Every unfinished restore of it that moved files did so in a folder that is no longer there: it can never be finished. */
   async lostFolder(conversation: string): Promise<boolean> {
-    const pending = this.pending(conversation);
-    for (const journal of pending) {
-      if (journal.operations.length === 0) return false;
+    const moved = this.pending(conversation).filter((journal) => journal.operations.length > 0);
+    for (const journal of moved) {
       if (!(await this.#inFolder(journal, async () => false).catch((error: unknown) => isKey(error, 'folderChanged')))) return false;
     }
-    return pending.length > 0;
+    return moved.length > 0;
   }
   /** The conversation is gone, so nothing waits for these restores any more. What they saved stays as long as that of any other,
    * and `cleanupProject` puts the files right if the folder comes back: only they are not done. */
   async setApart(conversation: string): Promise<void> {
     for (const journal of this.pending(conversation)) await this.#commit({ ...copyOf(journal), conversation_done: true });
   }
-  async #finishApart(path: string, identity: Bytes): Promise<void> {
+  protected async finishApart(path: string, identity: Bytes): Promise<void> {
+    let failed: unknown;
     for (const one of [...this.journals.values()]) {
       if (!one.conversation_done || one.files_done || one.root !== path || one.root_identity !== identity) continue;
       const journal = copyOf(one);
-      await this.#recoverTemporaries(journal);
-      journal.files_done = true;
-      await this.#commit(journal);
+      try {
+        await this.#recoverTemporaries(journal);
+        journal.files_done = true;
+        await this.#commit(journal);
+      } catch (error) {
+        // The next one may still go.
+        failed ??= error;
+      }
     }
+    if (failed) throw failed;
   }
   /** Only once nobody writes in the folder. */
   async cleanupProject(path: string): Promise<void> {
@@ -845,7 +851,7 @@ export class Restorer extends Store {
     if (!root) return;
     try {
       const identity = bytesOf(root.identity);
-      await this.#finishApart(path, identity);
+      await this.finishApart(path, identity);
       if ([...this.points.values(), ...this.journals.values()].some((one) => one.root === path && one.root_identity === identity)) await root.recoverCleanupTree();
     } finally {
       root.close();
