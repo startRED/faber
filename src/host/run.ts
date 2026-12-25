@@ -41,6 +41,7 @@ import { feed } from './feed.ts';
 import { type InstallCalls, installCalls } from './install.ts';
 import { gitService } from './git.ts';
 import { hostStore } from './store.ts';
+import { shortRun } from './tools.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
 
 /** What this run is asked to be. */
@@ -57,7 +58,7 @@ export interface HostStart {
 /** What the engine needs from outside, and what a test puts in the place of a module. */
 export interface HostParts {
   /** The parts of the Claude driver that other modules bring: the words of its tools and the short form of a test run. */
-  readonly claude: Pick<ClaudeParts, 'shorten'> & { readonly definitions: ClaudeParts['server']['definitions'] };
+  readonly claude: Partial<Pick<ClaudeParts, 'shorten'>> & { readonly definitions: ClaudeParts['server']['definitions'] };
   readonly replaced?: { readonly [N in PortName]?: ModuleFactory<N> };
   readonly handlers?: (engine: Engine) => AllHandlers;
 }
@@ -149,7 +150,7 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
       programs,
       words,
       server: { definitions: parts.claude.definitions, version, freshId: newId },
-      shorten: parts.claude.shorten,
+      shorten: parts.claude.shorten ?? shortRun(pool),
       // Every open data folder and what was moved to another drive, not only this one.
       dataRoots: () => storeRoots().dataRoots(),
       dataDir,
