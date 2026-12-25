@@ -109,8 +109,11 @@ test('a move runs at a start, once, only for the folder still chosen and outside
   assert.deepEqual([moved, (await lastOutcome(data))?.moved, shown[0]?.total, shown.at(-1)?.done], [[target], ['notes'], 1, true]);
   await requestMove(data, choice, true, fakeMover(moved));
   await atStart(data, choice, shell, held, fakeMover(moved, { recover: async () => Promise.reject(new Error('cut')) }));
-  assert.equal(await atStart(data, choice, shell, async () => undefined, fakeMover(moved)), undefined, 'without the lock nothing is touched');
   assert.deepEqual([moved.length, (await lastOutcome(data))?.stopped], [1, 'error.storage.moveInterrupted']);
+  const before = moved.length;
+  await requestMove(data, choice, true, fakeMover(moved));
+  (await atStart(data, choice, shell, async () => undefined, fakeMover(moved))).close();
+  assert.deepEqual([moved.length, existsSync(request)], [before, true], 'without the lock nothing is touched');
 });
 
 test('a shell that shows no move offers none, and nothing to move is refused', async () => {

@@ -12,6 +12,8 @@ import { Fail } from '../../shared/failure.ts';
 import type { StorageMove, StorageMoveProgress } from '../../shared/host.ts';
 import type { StorageMoveOutcome } from '../../shared/projects.ts';
 import { insideAProject, validate, type Choice } from '../storage_choice.ts';
+import { type Hold, holdLater } from './hold.ts';
+export type { Hold } from './hold.ts';
 
 /** `moving::FOLDER`. */
 export const FOLDER = 'storage-move';
@@ -36,10 +38,6 @@ export interface Mover {
 }
 /** The first engine's own steps (src/projects/tools/moving.ts). */
 export const realMover: Mover = { plan, recover, run, oldBytes, removeOld: removeOriginals };
-
-/** Held by each engine for its whole life, so no start moves while another Faber still runs on the folder. Undefined when
- * another one did not let go within `withinMs`. */
-export type Hold = (lockFile: string, withinMs: number) => Promise<{ close(): void } | undefined>;
 
 /** What shows a move as it happens. */
 export interface MoveShell {
@@ -166,14 +164,20 @@ async function startMove(data: string, choice: Choice, shell: MoveShell | undefi
   await saveResult(data, root !== undefined && asked === root ? await runMove(data, root, shell, mover) : stopped(TARGET));
 }
 
-/** Before the engine opens. Answers the lock the host keeps for its life; with none, nothing was recovered or moved. */
-export async function atStart(data: string, choice: Choice, shell: MoveShell | undefined, hold: Hold, mover: Mover = realMover): Promise<{ close(): void } | undefined> {
+/** Before the engine opens. Answers the lock the host keeps for its life. Without it at start nothing was recovered or moved,
+ * and it is asked for again while the engine runs. */
+export async function atStart(data: string, choice: Choice, shell: MoveShell | undefined, hold: Hold, mover: Mover = realMover): Promise<{ close(): void }> {
   await realPath(folder(data));
   await mkdir(folder(data), { recursive: true });
   const pending = (await Promise.all(PENDING.map((name) => exists(join(folder(data), name))))).some(Boolean);
   // Nothing to recover or move: no reason to make the start wait for another Faber.
-  const held = await hold(join(folder(data), LOCK), pending ? WAIT_MS : 0).catch(() => undefined);
-  if (held) await startMove(data, choice, shell, mover);
+  const lock = join(folder(data), LOCK);
+  const held = await hold(lock, pending ? WAIT_MS : 0).catch(() => undefined);
+  if (!held) return holdLater(hold, lock);
+  await startMove(data, choice, shell, mover).catch((e: unknown) => {
+    held.close();
+    throw e;
+  });
   return held;
 }
 
