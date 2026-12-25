@@ -77,6 +77,11 @@ export class Replay {
       if (msg.method === 'thread/unsubscribe') return [{ id: msg.id, result: { status: 'notLoaded' } }];
     }
     if (this.any && isTurn(msg)) return this.anyTurn(msg);
+    // The recording opens a thread; a conversation that goes on takes its own up again, and is answered the same.
+    if (this.any && msg.method === 'thread/resume' && recorded?.method === 'thread/start') {
+      this.at += 1;
+      return this.outputs().map((out) => (out.id === recorded.id && !out.method ? { ...out, id: msg.id } : out));
+    }
     const wanted = recorded?._faberReportContains;
     const report = msg.result?.contentItems?.[0]?.text ?? msg.response?.response?.mcp_response?.result?.content?.[0]?.text;
     if (wanted && !report?.includes(wanted)) this.mismatches.push('helper report did not contain the recorded text');
