@@ -84,7 +84,7 @@ test('nothing starts while an update holds new work or a rewind has the folder',
 });
 
 test('a goal with no money left goes on only with a plan the person approved', async (t) => {
-  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { outOfMoney: () => true, spent: () => {} } }) } });
+  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => true, spent: () => {} } }) } });
   const { id } = desk.s.conversations.create({ area: 'project', projectId: 'p', goalFix: 'p', choice: { vendor: 'claude' } });
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Fix it.', { why: 'wake.asked' })), 'reason.goal.cap');
   assert.equal(desk.commands.length, 0);
@@ -149,7 +149,7 @@ test('a draft whose first message could not be saved takes its title from the on
 });
 
 test('while a turn runs, what may not start is refused and never waits in the queue', async (t) => {
-  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { outOfMoney: (id) => desk.s.conversations.get(id)?.messages.length !== 0, spent: () => {} } }) } });
+  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: (id) => desk.s.conversations.get(id)?.messages.length !== 0, spent: () => {} } }) } });
   const { id } = await desk.working('project', { goalFix: 'p' });
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Fix more.', { why: 'wake.keepGoing' })), 'reason.goal.cap');
   assert.equal(await keyOf(desk.s.turns.send(asks('/research ', { conversationId: id }))), 'error.research.question');

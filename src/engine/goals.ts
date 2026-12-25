@@ -37,10 +37,6 @@ export interface GoalNeeds {
 }
 /** contract-request: these belong in the port. Until then a caller narrows `services.goals` to this. */
 export interface GoalsPlus extends GoalsPort {
-  /** A project with a goal on, not paused, with nobody and nothing at work in it, while no goal's check runs; or null. */
-  watched(): string | null;
-  /** One more review today by expiring quota. */
-  reviewed(project: string): void;
   /** A goal's check runs somewhere: it counts as work, so an update and the copies' sweep wait. */
   goalRunning(): boolean;
   /** The commit a crash fix's copy starts at. */
