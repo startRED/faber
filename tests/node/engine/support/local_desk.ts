@@ -35,6 +35,8 @@ export const gguf = (fields: Readonly<Record<string, string | number>> = {}): Bu
   return Buffer.concat([Buffer.from('GGUF'), u32(3), u64(0), u64(all.length), ...all.flatMap(([key, v]) => [words(key), ...(typeof v === 'number' ? [u32(4), u32(v)] : [u32(8), words(v)])])]);
 };
 
+/** The process of the engine. */
+export const PID = 4242;
 export interface Start {
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string | null>>;
@@ -119,6 +121,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
           dies: end,
         };
         const tree = {
+          members: () => (start.ended ? [] : [{ pid: PID, created: 1n }]),
           terminate: () => {
             start.ended = true;
             end();
@@ -127,7 +130,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
         };
         await script.starts?.(start);
         starts.push(start);
-        return { pid: 4242, tree, stdin, stdout, stderr, exited: new Promise(() => {}), kill: end, close: () => {} };
+        return { pid: PID, tree, stdin, stdout, stderr, exited: new Promise(() => {}), kill: end, close: () => {} };
       },
     },
   };
@@ -136,7 +139,9 @@ export const localDesk = async (options: DeskOptions = {}) => {
     pc: async () => ({ memory: 0, graphics: 0, cuda: false }),
     ask: async () => Promise.reject(new Error('nobody answers')),
     freePort: async () => 40_000 + starts.length,
+    holders: async () => [PID],
     env: () => undefined,
+    names: () => [],
     reach: { version: '9.9.9', request: async () => Promise.reject(new Error('no network in this test')) },
     tries: 2,
     wait: async () => {},
