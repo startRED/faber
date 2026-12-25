@@ -2,37 +2,14 @@
 // question. What to show and when to notify is decided by plain functions in `src/host/tray`; this file hands those answers
 // to the system.
 import { app, type BrowserWindow, dialog, Menu, nativeImage, type NativeImage, Notification, screen, Tray } from 'electron';
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { glyph, traySide, withBadge } from '../host/tray/badge.ts';
-import { type Brief, type Counts, createWatch, delivery, ENGLISH, shellTexts, type ShellTexts, type Spoken, spoken, stoppedText, tooltip } from '../host/tray/decide.ts';
+import { type Brief, type Counts, createWatch, delivery, type Halted, haltedNotice, shellTexts, type ShellTexts, type Spoken, spoken, tooltip } from '../host/tray/decide.ts';
 import { attention } from '../host/tray/front.ts';
+import { loadTexts, saveTexts } from '../host/tray/texts.ts';
 import { chimeWav } from './chime.ts';
 import { frontReads } from './native.ts';
 import type { ShellSettings } from './wire.ts';
-
-const TEXTS = 'shell-texts.json';
-
-/** The words the screen sent last, so a Faber started with the system speaks the person's language. */
-export function loadTexts(dataDir: string): ShellTexts {
-  try {
-    return shellTexts(JSON.parse(readFileSync(path.join(dataDir, TEXTS), 'utf8'))) ?? ENGLISH;
-  } catch {
-    return ENGLISH;
-  }
-}
-
-export function saveTexts(dataDir: string, texts: ShellTexts): void {
-  const file = path.join(dataDir, TEXTS);
-  const part = `${file}.tmp`;
-  try {
-    writeFileSync(part, JSON.stringify(texts), { flush: true });
-    renameSync(part, file);
-  } catch (error) {
-    rmSync(part, { force: true });
-    throw error;
-  }
-}
 
 export type TrayHost = {
   dataDir: string;
@@ -45,7 +22,7 @@ export type TrayHost = {
 
 export interface FaberTray {
   running(revision: number, items: readonly Brief[]): void;
-  halted(title: string, why: string, ai: string | null): void;
+  halted(notice: Halted): void;
   /** The window closed: while something runs, one short note that Faber stays and the work goes on. */
   windowClosed(): void;
   setTexts(value: unknown): void;
@@ -138,7 +115,7 @@ export function createTray(host: TrayHost): FaberTray {
       }
       void deliver(spoken(texts, update));
     },
-    halted: (title, why, ai) => void deliver([{ text: stoppedText(texts, title, why, ai), conversationId: null }]),
+    halted: (notice) => void deliver([haltedNotice(texts, notice)]),
     windowClosed: () => void (now.running > 0 && deliver([{ text: texts.closedNote, conversationId: null }])),
     setTexts(value) {
       const sent = shellTexts(value);

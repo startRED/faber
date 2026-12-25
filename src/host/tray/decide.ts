@@ -268,3 +268,10 @@ export function spoken(texts: ShellTexts, update: Update): Spoken[] {
     ...update.parkedNotices.map(({ conversationId, title, n }) => ({ text: parkedNoticeText(texts, title, n), conversationId })),
   ];
 }
+
+/** "Keep going" that stopped by itself in a conversation (R199); the id is empty when it belongs to none. */
+export type Halted = { conversationId: string; title: string; why: string; ai: string | null };
+
+export function haltedNotice(texts: ShellTexts, { conversationId, title, why, ai }: Halted): Spoken {
+  return { text: stoppedText(texts, title, why, ai), conversationId: conversationId || null };
+}

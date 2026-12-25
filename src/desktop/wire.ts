@@ -2,6 +2,7 @@
 // browser) and the engine's process. The screen and the engine speak over a port of their own (`ScreenRequest`,
 // `ScreenMessage`); the main process hands that port over and never sees what passes.
 // contract-request: these shapes belong in `src/contract` once wave C fixes the limits between the processes.
+import type { Halted } from '../host/tray/decide.ts';
 import type { Calls } from './link.ts';
 
 /** The screen's side of its port. `id` pairs an answer with its request. */
@@ -62,7 +63,7 @@ export type ShellCalls = Calls & {
   /** The engine refuses to open over these folders, or could not start. */
   refused: { args: { why: string | null; path: string | null; detail: string }; answer: void };
   running: { args: { revision: number; items: RunningBrief[] }; answer: void };
-  halted: { args: { title: string; why: string; vendor: string | null }; answer: void };
+  halted: { args: Halted; answer: void };
   settings: { args: ShellSettings; answer: void };
   autostartRegistered: { args: null; answer: boolean };
   autostartSet: { args: { on: boolean }; answer: void };

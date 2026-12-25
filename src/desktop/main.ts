@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
 import { awakePolicy, keepInStep } from '../host/awake.ts';
+import type { Halted } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { windowsAutostart } from './autostart.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
@@ -205,7 +206,7 @@ const shellHandlers = {
     awake.syncRuns(items.map((item) => item.turnId));
     tray?.running(revision, items);
   },
-  halted: ({ title, why, vendor }: { title: string; why: string; vendor: string | null }) => tray?.halted(title, why, vendor),
+  halted: (notice: Halted) => tray?.halted(notice),
   settings: (now: ShellSettings) => {
     settings = now;
     awake.setEnabled(now.keepAwake !== false);
