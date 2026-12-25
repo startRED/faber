@@ -81,6 +81,12 @@ test('leave to write in a folder around a closed place is refused', windows, (t)
   for (const place of wide) assert.ok(grant({ write: [place] }) && grant({ entries: [{ path: { type: 'path', path: place }, access: 'write' }] }), String(place));
   assert.ok(grant({ entries: [disk] }), 'the whole disk by its name');
   assert.ok(!grant({ entries: [{ ...disk, access: 'read' }], read: [root], write: [path.join(work, 'src')] }), 'reading, and a folder beside it');
+  const drive = `\\\\127.0.0.2\\${root.charAt(0)}$`;
+  for (const place of [drive, `${drive}${root.slice(2)}`, `${drive}${data.slice(2)}\\x`]) assert.ok(grant({ write: [place] }), place);
+  for (const place of ['\\\\nas\\share\\docs', '//nas/share']) {
+    assert.ok(!grant({ write: [place] }), `${place} is the person's to allow`);
+    assert.ok(namesProtected('item/permissions/requestApproval', { permissions: { fileSystem: { write: [place] } } }, work, [work]), 'a kept rule refuses what nobody can tell');
+  }
   const never = [path.join(work, 'keep')];
   for (const place of [work, root]) assert.ok(namesProtected(tool, asked(place), work, never), place);
   for (const place of [null, path.join(work, 'src')]) assert.ok(!namesProtected(tool, asked(place), work, never), String(place));

@@ -97,12 +97,17 @@ function names(value: unknown, cwd: string | null, roots: readonly string[], fie
 }
 
 /** Whether leave to write in this folder would reach one of these paths: the path itself, a folder inside or around it, or
- * a place nobody can tell. */
-const opensTo = (cwd: string | null, roots: readonly string[]) => (value: unknown): boolean => {
+ * a place nobody can tell. `away` is the answer for a network folder that names none of them. */
+const opensTo = (cwd: string | null, roots: readonly string[], away: boolean = true) => (value: unknown): boolean => {
   const path = typeof value === 'string' ? unified(value) : '';
   if (!absolute(path)) return true;
   // Only the disk says what a place is, and nobody asks a network host for an AI, but for where the person's work is.
-  if (path.startsWith('//') && !(cwd !== null && inside(normal(`/${folded(path)}`), normal(cwd)))) return true;
+  if (path.startsWith('//') && !(cwd !== null && inside(normal(`/${folded(path)}`), normal(cwd)))) {
+    if (away) return true;
+    const here = onThisPc(`/${folded(path)}`);
+    if (!here.startsWith('//')) return opensTo(cwd, roots, away)(here);
+    return roots.some((root) => inside(root, normal(here))) || names(here, cwd, roots);
+  }
   const real = realPlace(String(value));
   if (real === null) return true;
   // A `..` in a path that does not exist cannot be resolved, so nobody knows what it opens.
@@ -195,7 +200,8 @@ export function deniesDataWrite(mode: Permissions, tool: string, input: unknown,
   if (here === false) return true;
   if (SHELLS.includes(tool) && here !== null && insideAny(normal(here), roots)) return true;
   if (tool === PATCH && asksAround(input, here, roots)) return true;
-  if (GRANTS.includes(tool) && foldersOf(field(input, 'permissions')).some(opensTo(here, roots))) return true;
+  // A folder on a network is the person's to allow: Faber's data is known there by its name alone.
+  if (GRANTS.includes(tool) && foldersOf(field(input, 'permissions')).some(opensTo(here, roots, false))) return true;
   return names(input, here, roots);
 }
 
