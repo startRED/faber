@@ -1,0 +1,55 @@
+name: send-speed
+
+# Thrown-away branch: from send to the CLI having the message, in the public 2.0.0 and in this tree, on one hosted Windows.
+on:
+  push:
+    branches: ['check/send-speed-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: send-speed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: This tree, and a copy of it with time marks
+        shell: bash
+        run: |
+          npm ci
+          node node_modules/electron/install.js
+          node scripts/native-build.mjs --check || node scripts/native-build.mjs
+          npx vite build
+          git worktree add --detach "$RUNNER_TEMP/traced" HEAD
+          cd "$RUNNER_TEMP/traced"
+          npm ci
+          node node_modules/electron/install.js
+          node scripts/native-build.mjs --check || node scripts/native-build.mjs
+          npx vite build
+          node "$GITHUB_WORKSPACE/scripts/measure/trace.mjs" . "$RUNNER_TEMP/speed/trace.log"
+      - name: The public 2.0.0
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\Faber_2.0.0_x64-setup.exe"
+          Invoke-WebRequest -Uri 'https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_x64-setup.exe' -OutFile $file
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne '5E80E47BDEA8E55F14F8CD7F5C8DDEA22D6A195D8970F9F406F0639FA1DC8142') { throw 'not the public 2.0.0' }
+          Start-Process -Wait -FilePath $file -ArgumentList "/S /D=$env:RUNNER_TEMP\two"
+          reg.exe add 'HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' /v faber.exe /d '--remote-debugging-port=9333 --remote-allow-origins=*' /f
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 github.com`r`n127.0.0.1 api.github.com"
+      - shell: bash
+        run: node scripts/measure/send-speed.mjs "$RUNNER_TEMP/two/faber.exe" "$RUNNER_TEMP/traced"
+      - if: always()
+        shell: pwsh
+        run: Set-Content "$env:SystemRoot\System32\drivers\etc\hosts" '127.0.0.1 localhost'
