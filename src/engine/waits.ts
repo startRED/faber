@@ -138,7 +138,10 @@ export const waits: ModuleFactory<'waits'> = (s) => {
     commands.drop(conversation);
     if (!s.conversations.get(conversation)?.waitingOn) saved.cancel(conversation);
   });
-  s.news.on('turnEnded', ({ conversation, reply, ok }) => void (!ok && keep.failed(conversation, reply)));
+  s.news.on('turnEnded', ({ conversation, reply, ok }) => {
+    others.dry.clear(conversation);
+    if (!ok) keep.failed(conversation, reply);
+  });
   s.news.on('work', ({ conversation }) => commandsMoved(conversation, tells(conversation)));
   const accounts = (): void => {
     if (t.closing()) return;
