@@ -4,8 +4,9 @@ import titles from '../../../ui/locales/conversation-titles.json' with { type: '
 
 const LONGEST = 120;
 const FROM_REQUEST = 60;
-// Characters nobody sees, which could make one title look like another.
-const UNSEEN = /[\p{Cc}\u{AD}\u{34F}\u{61C}\u{180E}\u{200B}-\u{200F}\u{202A}-\u{202E}\u{2060}-\u{206F}\u{FEFF}\u{FFF9}-\u{FFFB}]/gu;
+// Characters nobody sees, which could make one title look like another. The joiners U+200C and U+200D stay: Persian, Indic and
+// emoji text is spelled with them.
+const UNSEEN = /[\p{Cc}\u{AD}\u{61C}\u{180E}\u{200B}\u{200E}\u{200F}\u{2028}-\u{202E}\u{2060}-\u{206F}\u{FEFF}\u{FFF9}-\u{FFFB}]/gu;
 const seen = (text: string): string => text.replace(UNSEEN, '');
 
 const hostOf = (text: string): string | undefined => {

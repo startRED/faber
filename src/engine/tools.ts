@@ -9,6 +9,7 @@ import { type Computer, computerUse, type WithComputer } from './computer.ts';
 import { type CatalogKit, mcpServers, NO_CATALOG, type WithStanding } from './mcp_servers.ts';
 import { catalogKit, type ComputerUse } from './kits.ts';
 import { mcpApps } from './mcp_apps.ts';
+import type { WithInstalled } from './plans/batch.ts';
 import { ownServers } from './own_servers.ts';
 import { projectSettings } from './project_settings.ts';
 import { type LessonSkills, projectSkills } from './project_skills.ts';
@@ -91,10 +92,11 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
     if (projectId === undefined) return { ...own, projectSettings: loads };
     return { ...own, projectSettings: loads, protected: await s.projects.neverTouch(projectId, folder), publishApproval: s.projects.asksToPublish(projectId) };
   };
-  const port: Tools & WithStanding & WithComputer & WithRuntime & WithWindow = {
+  const port: Tools & Partial<WithInstalled> & WithStanding & WithComputer & WithRuntime & WithWindow = {
     windowless: windowsPid === undefined,
     ...(isWhole(computer) ? { computer } : {}),
     ...(shop && 'open' in shop ? { runtime: ownRuntime(shop) } : {}),
+    ...(shop && { installed: async () => [...(await shop.kits.installed()).keys()] }),
     delivery: servers.delivery,
     standing: servers.standing,
     own: servers.own,

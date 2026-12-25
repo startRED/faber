@@ -94,7 +94,9 @@ function waitingAsRust(a, b) {
 /** What the fake CLI notes of a stop that found it idle, between two turns. */
 const IDLE = 'sent control_request interrupt, recorded (no input expected)';
 /**
- * A stop while the AI only waits: Rust takes its console for work under way and sends it an interrupt. Null when that is not the
+ * A session let go while the AI only waits: Rust takes its console for work under way and sends it an interrupt before it ends
+ * it. Seen on 2026-12-25 with the reference program: it is the title's session, let go once its answer was taken in, or one a
+ * case ends with; `conhost.exe` was the only thing under each CLI. Null when that is not the
  * one thing more that Rust sent.
  */
 function idleAsRust(a, b) {
@@ -120,6 +122,14 @@ export function openAsRust(a, b) {
   if (a.sealed !== false || typeof b.sealed !== 'boolean' || !a.cursor || !b.cursor) return out;
   // Read and about to be closed: it knows where the AI was already, which Rust's never learns while that console counts.
   return b.sealed || Object.values(a.cursor).every((place) => place === null) ? { ...out, sealed: false, cursor: a.cursor } : out;
+}
+/**
+ * Both sides as Rust leaves its points, `a` being the play Rust began. In a case that goes on with the other engine each side
+ * holds points of both, so there one that is open in either may be Rust's: after the change `a` is ours.
+ */
+export function openAlike(a, b, changes) {
+  const other = openAsRust(a, b);
+  return [changes ? openAsRust(other, a) : a, other];
 }
 
 /** Said of a command nobody wrote yet: as of a name that does not exist, or that a piece it needs is still to come. */

@@ -154,16 +154,20 @@ test('a line written while an answer streams waits for the result and is a turn 
 });
 
 test('a reply waits for the subagents it left running in the background', async () => {
-  const entries = fixture('claude', 'background');
-  const results = entries.map((e) => e.msg).filter((m) => m.type === 'result');
+  const recorded = fixture('claude', 'background');
+  const results = recorded.map((e) => e.msg).filter((m) => m.type === 'result');
   assert.equal(results.length, 3, 'the turn, then one result per subagent');
-  const { heard, process } = await drive(launch('chat'), entries, entries[0]?.msg.message.content, isDone);
-  assert.deepEqual(process.mismatches, []);
-  assert.ok(heard.text.includes('`route.rs` is the'), heard.text);
-  const [done] = heard.of('done');
-  assert.ok(done?.ok);
-  assert.equal(done.costTotalUsd, results[2].total_cost_usd);
-  assert.equal(done.outputTokens, results.reduce((sum, r) => sum + r.usage.output_tokens, 0));
+  const [question, ...rest] = recorded as [Entry, ...Entry[]];
+  // As recorded, with no echo; and with one in other words than the line, as a command of the CLI's has.
+  for (const entries of [recorded, [question, { dir: 'out', msg: echo('<command-name>') } as Entry, ...rest]]) {
+    const { heard, process } = await drive(launch('chat'), entries, question.msg.message.content, isDone);
+    assert.deepEqual(process.mismatches, []);
+    assert.ok(heard.text.includes('`route.rs` is the'), heard.text);
+    const [done] = heard.of('done');
+    assert.ok(done?.ok);
+    assert.equal(done.costTotalUsd, results[2].total_cost_usd);
+    assert.equal(done.outputTokens, results.reduce((sum, r) => sum + r.usage.output_tokens, 0));
+  }
 });
 
 test('a turn without a quota notice says nothing of the billing', async () => {
@@ -482,8 +486,32 @@ const word = (text: string): Loose => ({ type: 'stream_event', parent_tool_use_i
 const ends = { type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', delta: { stop_reason: 'end_turn' } } };
 const echo = (content: string): Loose => ({ type: 'user', isReplay: true, message: { content } });
 
+/** A session whose first message was answered. `echoes`: the CLI said when it took it in. */
+const answered = async (echoes = true) => {
+  const at = play(launch('chat'));
+  at.session.send({ text: 'Build it' });
+  await at.process.read();
+  at.process.say(...(echoes ? [echo('Build it')] : []), begins, ends, result());
+  await settle();
+  assert.equal(at.heard.of('done').length, 1);
+  at.heard.all.length = 0;
+  return at;
+};
+
+test('a reply always ends with a CLI that never says which lines it took in', async () => {
+  const { process, session, heard } = await answered(false);
+  for (const kinds of [[OWN_END], [{}], [OWN_END, {}]]) {
+    heard.all.length = 0;
+    session.send({ text: 'And the tests?' });
+    await process.read();
+    process.say(begins, word('Fine.'), ends, ...kinds.map((kind) => result(kind)));
+    await settle();
+    assert.deepEqual(heard.of('done').slice(0, 1).map((e) => e.ok), [true], JSON.stringify(kinds));
+  }
+});
+
 test('an answer to an ended command that crosses with a message is not the end of the reply to that message', async () => {
-  const { process, session, heard } = play(launch('chat'));
+  const { process, session, heard } = await answered();
   session.send({ text: 'And the tests?' });
   await process.read();
   process.say(begins, word('The build passed.'), ends, result({ ...OWN_END, total_cost_usd: 1, usage: { output_tokens: 2 } }));
@@ -503,7 +531,7 @@ test('an answer to an ended command that crosses with a message is not the end o
 });
 
 test('a stop during such an answer also stops the message that waits behind it, and the next one goes after both', async () => {
-  const { process, session, heard, clock } = play(launch('chat'));
+  const { process, session, heard, clock } = await answered();
   session.send({ text: 'And the tests?' });
   await process.read();
   process.say(begins, word('The build passed.'));

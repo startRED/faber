@@ -27,6 +27,8 @@ export interface QueuedReads {
    * keeps a turn of its own, and nothing of the person's overtakes it. `ours`: those whose mark the person did not choose.
    */
   apart(conversation: string, ours: ReadonlySet<string>): readonly string[];
+  /** Its words changed: what was read of them says nothing any more. */
+  drop(message: string): void;
   /** Forgets the messages that wait no more. */
   tidy(conversation: string): void;
 }
@@ -74,6 +76,7 @@ export const queuedReads = (s: Services, auto: Auto, guesses: Guesses, next: Nex
       }
       return changed;
     },
+    drop: (message) => void reads.delete(message),
     tidy(id) {
       const waits = new Set(s.conversations.get(id)?.queued?.map((q) => q.id));
       for (const [message, read] of reads) if (read.conversation === id && !waits.has(message)) reads.delete(message);

@@ -12,7 +12,7 @@ import { type BackgroundUpdate, type EngineEvent, type Given, type Permissions, 
 import type { LiveSession, ModuleFactory, Sessions, StartMode } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Area, Conversation, Image, Pick, Vendor } from '../shared/model.ts';
+import type { AdvertisedCommand, Area, Conversation, Image, Pick, Vendor } from '../shared/model.ts';
 import type { ChatGroup } from '../shared/store.ts';
 import { stamp } from '../store/cli.ts';
 import { groupFiles } from './groups.ts';
@@ -132,6 +132,12 @@ export interface WithCommands {
   readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver' | 'helper']: BackgroundWork[N] };
 }
 
+// contract-request: `Sessions.advertised`.
+export interface WithAdvertised {
+  /** What each AI last said its commands are, in any conversation: a new one offers them before its own session opens. */
+  readonly advertised: ReadonlyMap<Vendor, readonly AdvertisedCommand[]>;
+}
+
 // contract-request: `Sessions.holdGoal` and `rearmGoal`.
 export interface WithGoal {
   /** The person pressed Stop: the goal the CLI keeps for its thread may not go on by itself when that is opened again. */
@@ -176,12 +182,14 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const from = cli ? stamp(cli) : '';
     const last = probed.get(vendor);
     if (last?.from === from) return last.read;
+    if (last) outdated(vendor);
     const read = s.drivers[vendor].probe();
     probed.set(vendor, { from, read });
     return read;
   };
 
   const background = backgroundWork(s);
+  const advertised = new Map<Vendor, readonly AdvertisedCommand[]>();
   /** What it started still runs and nobody gave up on it: closing its process would cut that. */
   const leftAtWork = (id: string, held: Held): boolean =>
     (held.writing || background.work(id) !== null) && !unlessMissing(() => (s.waits as Partial<WaitsPlus>).ceiled?.(id) ?? false, false);
@@ -242,6 +250,15 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     delete held.cancelIdle;
     if (held.retiring) return void (atRest(conversation, held) && retire(conversation, true));
     if (held.vendor === 'codex' ? idleThread(conversation, held) !== undefined : atRest(conversation, held)) waitIdle(conversation, held, IDLE, true);
+  };
+  /** What only got ready before its CLI was updated in place still is the old version, and has no work to lose. */
+  const outdated = (vendor: Vendor): void => {
+    if (vendorDriver(vendor) !== 'claude') return;
+    for (const [id, held] of open) {
+      if (!held.prepared || vendorDriver(held.vendor) !== 'claude') continue;
+      held.retiring = true;
+      rest(id);
+    }
   };
   /** Codex's threads share their processes, so closing one frees next to nothing. */
   const makeRoom = (keep: string): void => {
@@ -374,6 +391,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         s.tell({ type: 'contextParts', conversationId: conversation, parts: [...event.parts] });
         return true;
       case 'commands':
+        advertised.set(vendor, event.commands);
         s.conversations.edit(conversation, 'sessions', (c) => void (c.commands = { ...c.commands, [vendor]: event.commands.map((command) => ({ ...command })) }));
         s.tell({ type: 'commands', conversationId: conversation, vendor });
         return true;
@@ -408,7 +426,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     queueMicrotask(() => {
       if (closing || open.get(conversation) !== held) return;
       const record = s.conversations.get(conversation);
-      if (s.turns.current(conversation)?.sid !== held.sid && !record?.compacting) return rest(conversation);
+      // Nobody waits for its answer. One whose end nobody confirms holds back no message either: the next takes a new process.
+      if (s.turns.current(conversation)?.sid !== held.sid && !record?.compacting) return retire(conversation, true);
       // A Stop may end a server while the next message is on its way to it: that message was never read.
       const stopped = record?.stopped ?? false;
       if (!stopped && !record?.compacting && (s.turns as Partial<WithAgain>).startAgain?.(conversation)) return;
@@ -737,7 +756,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known, memory.owns, IDLE);
   const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
-  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
+  const port: Sessions & WithContext & WithFirst & WithCommands & WithAdvertised & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
     takeDraft: warmth.takeDraft,
     dropDraft: warmth.dropDraft,
     live: (conversation) => open.get(conversation),
@@ -820,6 +839,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     ask: asides.ask,
     background: background.work,
     commands: background,
+    advertised,
     openApart: (apart) => waiting.openApart(apart),
     room: memory.room,
     workWaits: memory.waiting,
