@@ -37,7 +37,6 @@ interface Asked {
   deniesDataWrite: [mode: Permissions, tool: string, input: unknown];
   touchesCredentials: [input: unknown];
   touchesSignIn: [input: unknown, tool: string];
-  leadsToLoaded: [paths: readonly string[]];
 }
 export type Check = keyof Asked;
 /** The characters judged at once, some ten milliseconds of work at worst: every check asks the disk about the paths. */
@@ -58,8 +57,6 @@ function judged({ check, asked, place }: Question): boolean {
       return names.touchesCredentials(asked[0], cwd, read);
     case 'touchesSignIn':
       return names.touchesSignIn(asked[0], cwd, read, asked[1]);
-    case 'leadsToLoaded':
-      return names.leadsToLoaded(asked[0], cwd);
   }
 }
 /** The job of the thread, which knows no Store of its own. */
@@ -70,12 +67,12 @@ export function judgeRequest(question: Question): boolean {
 }
 
 let thread: Workers | null = null;
-/** Every check answers true for what must be refused, or asked, and so does a request nobody could read whole. */
+/** Every check answers true for what must be refused, and so does a request nobody could read whole. */
 async function ask(input: unknown, question: Question): Promise<boolean> {
   // Only the check of credentials reads what a request writes.
   const long = size(input, LONGEST, question.check === 'touchesCredentials');
   if (long > LONGEST) return true;
-  if (long <= SHORT && names.pathTexts(input, question.check === 'leadsToLoaded').length <= AT_ONCE) return judged(question);
+  if (long <= SHORT && names.pathTexts(input, false).length <= AT_ONCE) return judged(question);
   thread ??= workers();
   return thread.run('judgeRequest', question);
 }
@@ -101,5 +98,9 @@ export const touchesCredentials = (input: unknown, cwd: string | null, read: Var
 /** `names.touchesSignIn`, without holding the main loop. */
 export const touchesSignIn = (input: unknown, cwd: string | null, read: Var, tool: string = ''): Promise<boolean> =>
   ask(input, { check: 'touchesSignIn', asked: [input, tool], place: placeOf(cwd, read) });
-/** `names.leadsToLoaded`, without holding the main loop. */
-export const leadsToLoaded = (paths: readonly string[], cwd: string | null): Promise<boolean> => ask(paths, { check: 'leadsToLoaded', asked: [paths], place: placeOf(cwd) });
+/** `names.landing`, without holding the main loop. */
+export const landing = async (paths: readonly string[], cwd: string | null): Promise<names.Landing> => {
+  if (paths.length <= AT_ONCE && size(paths, SHORT, true) <= SHORT) return names.landing(paths, cwd);
+  thread ??= workers();
+  return thread.run('landing', paths, cwd);
+};

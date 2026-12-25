@@ -1,5 +1,6 @@
 // Which requests name a place nobody may touch: a credential, one of Faber's records, a Store, a path of the person's "never
 // touch" rules. Best effort for a command line: a shell can build a name from pieces that no reading of the text can follow.
+import { createHash } from 'node:crypto';
 import { trim, trimStart } from '../../lib/text.ts';
 import { canonicalize, realOr } from './disk.ts';
 import { lander, misread, onNetwork, realPlace, throughParents } from './links.ts';
@@ -265,14 +266,21 @@ export function pathTexts(value: unknown, isPath: boolean): string[] {
   if (Array.isArray(value)) return value.flatMap((inner) => pathTexts(inner, isPath));
   return isObject(value) ? Object.entries(value).flatMap(([key, inner]) => (CONTENTS.includes(key) ? [] : pathTexts(inner, isPath || isPathKey(key)))) : [];
 }
-/** Whether a file is one a CLI loads by itself, by its name or by where its links lead: Claude Code reads these again while it
- * runs. So is one nobody can tell the place of. */
+/** Where the files of an edit lead, as its card was judged. */
+export interface Landing {
+  /** One of them is a file a CLI loads by itself, by its name or by where its links lead: Claude Code reads these again while it
+   * runs. So is one nobody can tell the place of. */
+  readonly loaded: boolean;
+  /** The digest of all their places: another one means that a link on the way changed. */
+  readonly at: string;
+}
 const LOADED: readonly string[] = ['.claude', '.mcp.json', '.codex', '.agents'];
-export function leadsToLoaded(paths: readonly string[], cwd: string | null): boolean {
+export function landing(paths: readonly string[], cwd: string | null): Landing {
   // Windows opens `.Claude`, `.claude.` and `.claude::$INDEX_ALLOCATION` as the same folder.
   const loaded = (path: string): boolean => path.split(/[/\\:]/).some((part) => LOADED.includes(trimEndOf(part, '. ').toLowerCase()));
-  const land = lander(cwd);
-  return paths.some(loaded) || paths.some((path) => loaded(land(path) ?? '.claude'));
+  const places = paths.map(lander(cwd));
+  const at = createHash('sha256').update(JSON.stringify(places.map((place) => place && normal(place)))).digest('hex');
+  return { loaded: paths.some(loaded) || places.some((place) => loaded(place ?? '.claude')), at };
 }
 /** The paths one request may name in its fields; a request that names more is not looked through. */
 const MOST_PATHS = 256;

@@ -4,15 +4,15 @@
 // Left out: the ones on the running list's revision and on commit receipts, conclusions and steering in that file (they are of
 // lane turn), `the_engine_is_not_blocked…` (there is no lock), `r160_explicit_send_…` and `r160_stop_holds…` (the queue's own).
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { mkdirSync, rmdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Delivery } from '../../../src/contract/driver.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { realDisk } from '../../../src/lib/files.ts';
-import { askedEveryTime, editsLoaded, outsideSandbox } from '../../../src/engine/approvals/every_time.ts';
+import { askedEveryTime, landingOf, outsideSandbox } from '../../../src/engine/approvals/every_time.ts';
 /** Whether no Always answers it, once the disk was asked where its files are. */
-const everyTime = async (tool: string, input: unknown, folder: string | null): Promise<boolean> => askedEveryTime(tool, input, await editsLoaded(tool, input, folder));
+const everyTime = async (tool: string, input: unknown, folder: string | null): Promise<boolean> => askedEveryTime(tool, input, (await landingOf(tool, input, folder)).loaded);
 import { snap } from '../../../src/core/budget.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { PermissionMode, Settings, Vendor } from '../../../src/shared/model.ts';
@@ -487,6 +487,29 @@ test('a file is known by where its name leads, also past an Always', { skip: pro
   }
   for (const path of ['a.md', 'src/a.md', 'src/new/a.md', 'nope/../src/a.md']) assert.ok(!(await everyTime('fileChange', patch(path), place)), path);
   assert.ok(await everyTime('Edit', { file_path: 'a.md' }, null), 'a name with no folder to count from');
+});
+
+test('a yes is only for where the files led when the card was drawn: a folder that became a link since is asked anew', { skip: process.platform !== 'win32' }, async () => {
+  for (const [to, then] of [['other', 'card'], ['.ssh', 'no'], [undefined, 'yes']] as const) {
+    const d = await desk();
+    const { id, turn } = await d.working('chat');
+    const place = await d.s.conversations.folder(id);
+    for (const name of ['conf', 'other', '.ssh']) mkdirSync(join(place, name), { recursive: true });
+    await d.asks(id, 'one', 'fileChange', patch('conf/a.md'));
+    await d.asks(id, 'two', 'fileChange', patch('conf/b.md'));
+    await d.asks(id, 'plain', 'fileChange', patch('c.md'));
+    if (to !== undefined) {
+      rmdirSync(join(place, 'conf'));
+      symlinkSync(join(place, to), join(place, 'conf'), 'junction');
+    }
+    assert.equal(await answer(d, id, turn.reply, 'one'), then === 'yes' ? 'ok' : STALE);
+    await until(() => (then === 'card' ? d.waiting(id).includes('one') : d.answers().length === 1));
+    assert.deepEqual(d.answers(), then === 'card' ? [] : [`one:${then}`], String(to));
+    // An Always on another card does not answer for it either.
+    assert.equal(await answer(d, id, turn.reply, 'plain', true, true), 'ok');
+    assert.equal(d.waiting(id).includes('two'), to !== undefined);
+    if (then === 'card') assert.ok(d.answers().includes('one:yes'), 'the new card is answered as any other');
+  }
 });
 
 test('a patch of many files, and an Always over many such cards, hold nothing else in Faber', async (t) => {

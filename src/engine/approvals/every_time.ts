@@ -1,7 +1,7 @@
 // Requests no "Always allow" ever answers, because the tool's name does not say what it asks for.
 import { asText, field, isRecord } from '../../lib/json.ts';
 import { FORM_TOOL } from '../../contract/driver.ts';
-import { leadsToLoaded } from '../../store/permissions.ts';
+import { landing, type Landing } from '../../store/permissions.ts';
 
 /** A command Codex wants to repeat without its sandbox. The tool is checked too: another tool may have an argument of that name. */
 export const outsideSandbox = (tool: string, input: unknown): boolean => tool === 'command' && field(input, 'outsideSandbox') === true;
@@ -27,13 +27,15 @@ export const unnamedFiles = (tool: string, input: unknown): boolean => {
 };
 /** Leave to write in a whole folder for the rest of the session is more than one edit. */
 const asksFolder = (tool: string, input: unknown): boolean => tool === 'fileChange' && (field(input, 'grantRoot') ?? null) !== null;
-/** An edit of what a CLI loads by itself: Claude Code reads these files again while it runs. */
-export const editsLoaded = async (tool: string, input: unknown, folder: string | null): Promise<boolean> => {
+/** Where the files a request edits lead now. An edit of what a CLI loads by itself, or of more files than that, is `loaded`. */
+export const landingOf = async (tool: string, input: unknown, folder: string | null): Promise<Landing> => {
   const paths = [...new Set(pathsOf(tool, input).flatMap((path) => asText(path) || []))];
+  if (paths.length === 0) return { loaded: false, at: '' };
   // A look that fails leaves it to the person.
-  return paths.length > MOST_FILES || (paths.length > 0 && (await leadsToLoaded(paths, folder).catch(() => true)));
+  const { loaded, at } = await landing(paths, folder).catch(() => ({ loaded: true, at: 'unknown' }));
+  return { loaded: loaded || paths.length > MOST_FILES, at };
 };
 
-/** `loaded` is what `editsLoaded` found. A command outside the sandbox, a patch of files nobody named or that asks for a folder, more permissions for Codex (any path, any host), a server's own yes or no. */
+/** `loaded` is what `landingOf` found. A command outside the sandbox, a patch of files nobody named or that asks for a folder, more permissions for Codex (any path, any host), a server's own yes or no. */
 export const askedEveryTime = (tool: string, input: unknown, loaded: boolean): boolean =>
   outsideSandbox(tool, input) || unnamedFiles(tool, input) || asksFolder(tool, input) || tool === 'permissions' || tool.endsWith(FORM_TOOL) || loaded;
