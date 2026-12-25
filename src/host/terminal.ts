@@ -3,6 +3,7 @@
 import { chmod, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { IDENTITY_VARS } from '../core/proc.ts';
 import { CLAUDE_SESSION_VARS } from '../core/signals.ts';
 import { withoutLast } from '../lib/text.ts';
 import { spawn, spawnDetached, type NativeChild } from '../native/index.ts';
@@ -18,9 +19,10 @@ export interface TerminalCommand {
 const UNSAFE = /["%&|<>^`$!\r\n]/;
 export const isSafe = (cmd: TerminalCommand): boolean => ![cmd.command, ...cmd.args, cmd.cwd].some((part) => UNSAFE.test(part));
 
-/** A CLI opened in a terminal is its own session, never part of the Claude Code session Faber may have been opened from. */
+const OTHERS = new Set([...IDENTITY_VARS, ...CLAUDE_SESSION_VARS].map((name) => name.toLowerCase()));
+/** A CLI opened in a terminal is its own session, never part of the one Faber may have been opened from, nor able to speak as it. */
 export const ownSessionEnv = (names: readonly string[]): EnvChanges =>
-  Object.fromEntries(names.filter((name) => CLAUDE_SESSION_VARS.some((own) => own.toLowerCase() === name.toLowerCase())).map((name) => [name, null]));
+  Object.fromEntries(names.filter((name) => OTHERS.has(name.toLowerCase())).map((name) => [name, null]));
 
 /** One POSIX shell word for any text: inside single quotes nothing is special, and a quote is closed, escaped and reopened. */
 export const shellWord = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
