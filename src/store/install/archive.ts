@@ -201,19 +201,24 @@ function checkHeader(header: Buffer): void {
   });
   if (sum !== numberOf(header.subarray(148, 156))) throw new Error('Failed to read tar entry: its checksum does not match');
 }
-/** The path a `pax` record gives the entry after it. */
-function paxPath(records: Buffer): string | null {
-  let path: string | null = null;
+/** What `pax` records say of the entry after them. npm repeats the size in every one it writes. */
+interface Pax {
+  path?: string;
+  size?: string;
+}
+function paxOf(records: Buffer): Pax {
+  const said: Pax = {};
   for (let at = 0; at < records.length; ) {
     const space = records.indexOf(32, at);
     const length = Number(records.subarray(at, space).toString());
     if (space < 0 || !Number.isSafeInteger(length) || length <= space - at) throw new Error('Failed to read tar entry: a record is not one');
     const record = records.subarray(space + 1, at + length - 1).toString('utf8');
-    if (record.startsWith('path=')) path = record.slice(5);
-    if (record.startsWith('size=') || record.startsWith('GNU.sparse')) throw new Error('Failed to read tar entry: this kind of file is not supported');
+    if (record.startsWith('path=')) said.path = record.slice(5);
+    if (record.startsWith('size=')) said.size = record.slice(5);
+    if (record.startsWith('GNU.sparse')) throw new Error('Failed to read tar entry: this kind of file is not supported');
     at += length;
   }
-  return path;
+  return said;
 }
 /** The long names no release needs are bounded, so an archive cannot fill memory. */
 const NAME_LIMIT = 1024 * 1024;
@@ -224,7 +229,7 @@ export async function extractTarGz(archive: string, dest: string): Promise<void>
   const flow = pipeline(source, unzipped).catch(() => {});
   try {
     const from = new Pieces(unzipped);
-    let named: string | null = null;
+    let named: Pax = {};
     for (;;) {
       const first = await from.some(BLOCK);
       if (first.length === 0) return;
@@ -237,14 +242,16 @@ export async function extractTarGz(archive: string, dest: string): Promise<void>
       if (kind === 'L' || kind === 'x' || kind === 'g' || kind === 'K') {
         if (size > NAME_LIMIT) throw new Error('Failed to read tar path: it is too long');
         const said = await from.whole(size);
-        if (kind === 'L') named = textOf(said);
-        if (kind === 'x') named = paxPath(said) ?? named;
+        if (kind === 'L') named = { ...named, path: textOf(said) };
+        if (kind === 'x') named = { ...named, ...paxOf(said) };
       } else {
         if (kind === 'S') throw new Error('Failed to read tar entry: this kind of file is not supported');
         const prefix = header.subarray(257, 263).toString('latin1') === 'ustar\0' ? textOf(header.subarray(345, 500)) : '';
         const own = textOf(header.subarray(0, 100));
-        const out = placeOf(dest, named ?? (prefix ? `${prefix}/${own}` : own));
-        named = null;
+        const out = placeOf(dest, named.path ?? (prefix ? `${prefix}/${own}` : own));
+        // Another size would let two readers see two archives in the same bytes.
+        if (named.size !== undefined && named.size !== String(size)) throw new Error('Failed to read tar entry: its two sizes differ');
+        named = {};
         if (kind === '5') {
           await mkdir(out, { recursive: true });
           await from.each(size, () => {});

@@ -17,8 +17,7 @@ import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { installGate } from '../engine/install_gate.ts';
 import { notPorted } from '../engine/not_ported.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
-import { buildTools } from '../engine/tools.ts';
-import { ownShop } from '../engine/tools/shop.ts';
+import { appTools } from '../engine/tools.ts';
 import { STARTUP_LOG } from '../desktop/startup.ts';
 import { logTo } from '../desktop/update/notes.ts';
 import { eventBus } from '../lib/bus.ts';
@@ -31,7 +30,7 @@ import type { AppEvent } from '../shared/screen.ts';
 import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { type AskBook, askBook } from './asks.ts';
-import { openChoice } from './storage_choice.ts';
+import { type Choice, openChoice } from './storage_choice.ts';
 import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
 import { codexParts } from './codex.ts';
@@ -50,6 +49,10 @@ export interface HostStart {
   /** A run with a data folder of its own, or without a window: it may name stand-ins for the CLIs. */
   readonly test: boolean;
   readonly version: string;
+  /** The process that owns Faber's windows. Without one no AI operates the computer: it could reach them. */
+  readonly windowsPid?: number;
+  /** `Services.installedDataDir`. A test gets null whatever is said here. */
+  readonly installedDataDir: string | null;
 }
 /** What the engine needs from outside, and what a test puts in the place of a module. */
 export interface HostParts {
@@ -65,6 +68,8 @@ export interface Outside {
   /** The same event whole, for whoever listens beside the screen. */
   readonly overheard?: (event: AppEvent) => void;
   readonly show: Services['show'];
+  /** Aborted when Faber is closing while it still starts: a storage move stops at its next step. */
+  readonly quit?: AbortSignal;
   /** Shows a storage move and takes its lock in a test; the desktop's own is used when absent. */
   readonly storage?: { readonly shell?: MoveShell; readonly hold?: Hold };
 }
@@ -76,17 +81,20 @@ export interface Host {
 }
 
 const words: ClaudeParts['words'] = persona.WORDS;
+/** The last word on it, where the world is made: a test never learns where the person's real data is. */
+export const installedOf = (test: boolean, folder: string | null): string | null => (test ? null : folder);
 
-export const startHost = async ({ dataDir, test, version }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
+export const startHost = async ({ dataDir, test, version, installedDataDir, windowsPid }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
+  // Looked at before anything is written: only an empty folder is a new person, who is asked where storage goes.
+  const choice = await openChoice(dataDir, test);
   await mkdir(dataDir, { recursive: true });
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
   const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
   // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
   const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;
-  const moving = await openChoice(dataDir, test)
-    .then((choice) => atStart(dataDir, choice, outside.storage?.shell ?? desktop, outside.storage?.hold ?? storageHold))
+  const moving = await atStart(dataDir, choice, outside.storage?.shell ?? desktop, outside.storage?.hold ?? storageHold, undefined, outside.quit)
     .catch((e: unknown) => {
       log(`the storage move was left for the next start: ${e instanceof Fail ? e.key : e instanceof Error ? e.message : 'unknown'}`);
       return undefined;
@@ -114,11 +122,13 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   const newId = (): string => randomUUID();
   // The `app` module shows and answers the same requests the dispatcher records.
   const asks = askBook(() => systemClock.steady(), () => newId().slice(0, 8));
-  const world: World & { readonly asks: AskBook } = {
+  const world: World & { readonly asks: AskBook; readonly storageChoice: Choice } = {
     asks,
+    storageChoice: choice,
     dataDir,
     chatDir,
     test,
+    installedDataDir: installedOf(test, installedDataDir),
     version,
     clock: systemClock,
     newId,
@@ -150,7 +160,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };
   const commands = agentCommands((...asked) => run(...asked), test);
-  const engine = buildEngine(world, { tools: (s) => buildTools(s, { shop: ownShop, commands }), ...parts.replaced });
+  const engine = buildEngine(world, { tools: appTools({ windowsPid, commands }), ...parts.replaced });
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
   const run = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));

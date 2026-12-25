@@ -39,25 +39,42 @@ const urlOn = (line: Uint8Array): string | null => {
   }
   return null;
 };
+const NONE = new Uint8Array();
+/** No address is shorter than `http://0`. */
+const SHORTEST = 8;
 /** One pipe's unfinished line, kept apart from the other's: reads cut inside an address, or mixed, cannot invent one. */
-class Line {
-  #kept = Buffer.alloc(0);
+export class Line {
+  #kept: Uint8Array = NONE;
+  /** Whether the line has what every address has, colors between or not: only then it is read as text. */
+  #colon = false;
+  #slashes = 0;
   /** The first local address on a line that these bytes end. */
   push(bytes: Buffer): string | null {
-    for (let from = 0; from < bytes.length; ) {
-      const end = bytes.subarray(from).findIndex((b) => b === 10 || b === 13);
-      const to = end < 0 ? bytes.length : from + end + 1;
-      this.#kept = Buffer.concat([this.#kept, bytes.subarray(from, to)]).subarray(-TAIL);
-      from = to;
-      if (end < 0) break;
-      const url = this.unfinished();
-      this.#kept = Buffer.alloc(0);
-      if (url !== null) return url;
+    let from = 0;
+    for (let at = 0; at < bytes.length; at++) {
+      const byte = bytes[at];
+      if (byte === 58) this.#colon = true;
+      else if (byte === 47) this.#slashes++;
+      else if (byte === 10 || byte === 13) {
+        const url = this.#worth() && this.#kept.length + at - from >= SHORTEST ? urlOn(this.#with(bytes.subarray(from, at))) : null;
+        from = at + 1;
+        this.#kept = NONE;
+        this.#colon = false;
+        this.#slashes = 0;
+        if (url !== null) return url;
+      }
     }
+    if (from < bytes.length) this.#kept = this.#with(bytes.subarray(from));
     return null;
   }
   unfinished(): string | null {
-    return urlOn(this.#kept);
+    return this.#worth() ? urlOn(this.#kept) : null;
+  }
+  #worth(): boolean {
+    return this.#colon && this.#slashes >= 2;
+  }
+  #with(more: Uint8Array): Uint8Array {
+    return Buffer.concat([this.#kept, more]).subarray(-TAIL);
   }
 }
 

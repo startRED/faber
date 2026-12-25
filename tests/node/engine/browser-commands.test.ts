@@ -241,9 +241,9 @@ test('test_app_control: only a run nobody sees has it', async (t) => {
   assert.deepEqual(w.calls, [], 'nothing was asked of a view');
   process.env.FABER_HIDDEN = '1';
   const app = { action: 'read', app: 'faber-test' };
-  w.answers.paneCall = (({ method, params }: { method: string; params: unknown }) => {
-    assert.equal(method, 'Faber.appControl');
-    return { text: `did ${JSON.stringify(params).includes('app-control-proof')}`, picture: Buffer.from('png').toString('base64') };
+  w.answers.paneAppControl = (({ conversation, input }: { conversation: string; input: unknown }) => {
+    assert.deepEqual(input, app);
+    return { title: 'Faber', text: `did ${conversation.includes('app-control-proof')}`, picture: Buffer.from('png').toString('base64') };
   }) as never;
   const did = (await w.ask('test_app_control', { input: app })) as { text: string };
   assert.match(did.text, /did true/);

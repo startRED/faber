@@ -10,12 +10,14 @@ import { Fail } from '../shared/failure.ts';
 import type { Project } from '../shared/model.ts';
 import { checkedFolder } from '../store/permissions.ts';
 import { environment, forgetEnvironment } from '../store/recents.ts';
+import { type Choice, choiceOf } from '../host/storage_choice.ts';
 import { projectLimits } from './project_guard.ts';
 import { answerPictures, projectRooms } from './projects/answers.ts';
 import { cards } from './projects/card.ts';
 import { folders } from './projects/folders.ts';
 import { changeRecents, remember, rules } from './projects/recents.ts';
 import { changeProject, notFound, projectsFile, readable } from './projects/records.ts';
+import { type Seeds, seedsOf } from './projects/seeds.ts';
 
 const PAUSED = 'reason.project.paused';
 const isFolder = (path: string): Promise<boolean> => stat(path).then((s) => s.isDirectory(), () => false);
@@ -34,6 +36,10 @@ export interface ProjectsPlus extends Projects {
   openFolders(paths: readonly string[]): Promise<Project[]>;
   /** Every project's folder is looked at again: at the start and whenever the window comes to the front. */
   refreshFolders(): Promise<void>;
+  /** The build folders of new copies, for the module copies. Cut when the engine stops. */
+  readonly seeds: Seeds;
+  /** The drive the person chose, for the module copies: null for the data folder, and every folder ever chosen. */
+  storage(): ReturnType<Choice['configuration']>;
 }
 const NONE: ProjectNeeds = { stopApps: async () => {}, endTerminals: () => {} };
 
@@ -141,7 +147,15 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     }
   };
 
+  const seeds = seedsOf(s);
+  let choice: Choice | undefined;
   const port: ProjectsPlus = {
+    seeds,
+    storage() {
+      // Never the data folder by default: a copy would go to a drive the person did not choose.
+      if (!choice) throw new Fail('error.storage.unreachable');
+      return choice.configuration();
+    },
     openFolders,
     refreshFolders: states.refresh,
     get(id) {
@@ -225,13 +239,15 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
       },
     },
     start: async () => {
+      // Before the copies start and before any message is sent.
+      choice = await choiceOf(s);
       // The disk may take long to answer for a folder on a network: nobody waits for it.
       look();
       quiet = s.news.on('focused', look);
     },
     stop: async () => {
       quiet();
-      await settled();
+      await Promise.all([settled(), seeds.close()]);
     },
   };
 };

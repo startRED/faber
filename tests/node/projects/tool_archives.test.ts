@@ -9,7 +9,7 @@ import { downloadTree, extractTree, type TreeFiles } from '../../../src/projects
 import { extractPackage, extractSkill, unpackTar, unpackZip } from '../../../src/projects/tools/unpack.ts';
 import type { ToolItem } from '../../../src/shared/projects.ts';
 import { temporaryFolder } from '../temp.ts';
-import { type Files, integrityOf, type Net, net, pinnedTree, repoZip, saved, SKILL, tarOf, zipOf } from './support/tool_files.ts';
+import { type Files, integrityOf, type Net, net, paxOf, pinnedTree, repoZip, saved, SKILL, tarOf, zipOf } from './support/tool_files.ts';
 
 const dir = realpathSync(temporaryFolder('archives'));
 const fresh = (): string => join(dir, randomUUID());
@@ -61,6 +61,17 @@ test('a package unpacks its plain files, and a link, another root or a repeated 
   for (const [why, files] of cases) await assert.rejects(extractPackage(saved(dir, tarOf(files)), fresh()), why);
 });
 
+test('a file npm gave a long name comes with its size twice, and two sizes refuse it', async () => {
+  const name = `package/lib/${'n'.repeat(120)}/é.js`;
+  const with_ = (size: number | string): string => saved(dir, tarOf([['PaxHeader/x', paxOf({ path: name, size, mtime: 1 }), 'x'], ['cut', 'some text'], ['package/b.js', 'b']]));
+  const dest = fresh();
+  await extractPackage(with_(9), dest);
+  assert.equal(readFileSync(join(dest, name.slice('package/'.length)), 'utf8'), 'some text');
+  assert.equal(readFileSync(join(dest, 'b.js'), 'utf8'), 'b', 'the record is of one entry only');
+  for (const size of [8, 10, '', '-9', '9x']) await assert.rejects(extractPackage(with_(size), fresh()), /two sizes/, String(size));
+  await assert.rejects(extractPackage(saved(dir, tarOf([['x', paxOf({ 'GNU.sparse.size': 9 }), 'x'], ['package/a', 'some text']])), fresh()), /not supported/);
+});
+
 test('a release archive writes only portable names, each once, and no link', async () => {
   const good: Files = [['bin/', ''], ['bin/run.exe', 'run'], ['LICENSE', 'text']];
   for (const [unpack, archive] of [[unpackZip, zipOf(good)], [unpackTar, tarOf([['bin/', '', '5'], ['bin/run.exe', 'run'], ['LICENSE', 'text']])]] as const) {
@@ -83,7 +94,7 @@ async function bring(item: ToolItem, reach: Net): Promise<string> {
   const got: TreeFiles = { files: [], packages: new Map() };
   const dest = fresh();
   await downloadTree(item.server!, dir, reach, got);
-  await extractTree(item.server!, got.files[0]!, got.packages, dest);
+  await extractTree(item.server!, got.files[0]!.path, got.packages, dest);
   return dest;
 }
 const refused = async (item: ToolItem, archives: Record<string, Buffer>, key: string): Promise<Net> => {

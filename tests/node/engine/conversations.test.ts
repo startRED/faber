@@ -28,12 +28,12 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
   const told: { type: string }[] = [];
   const engine = buildModules(
     {
-      dataDir, chatDir: `${dataDir}-chat`, test: true, version: '1', clock, newId, native, store,
+      dataDir, chatDir: `${dataDir}-chat`, installedDataDir: null, test: true, version: '1', clock, newId, native, store,
       news: eventBus<EngineNews>((name, error) => { throw new Error(`the news ${name}`, { cause: error }); }),
       tell: (event) => void told.push(event),
       log: () => {},
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), ...more },
+    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
   );
   t.after(async () => {
     await engine.stop();

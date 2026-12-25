@@ -23,7 +23,7 @@ const MEMBER: Readonly<Record<State, MemberState>> = {
 export const doerOf = (step: PlanStep): string | undefined => step.worker?.conversation ?? step.conversation;
 export const exists = (s: Services, id: string): boolean => s.conversations.get(id) !== undefined || s.store.conversations.exists(id);
 
-const waitsForCommand = (s: Services, c: Read): boolean =>
+export const waitsForCommand = (s: Services, c: Read): boolean =>
   unlessMissing(() => s.waits.waitingCommand(c.id), null) !== null ||
   (!c.stopped && c.archivedAt === undefined && c.keepGoing?.waiting?.why === 'command' && !c.messages.at(-1)?.permissions?.length);
 /** Where a conversation in memory stands: one that waits for its own background command is at work. */

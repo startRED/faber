@@ -23,6 +23,10 @@ async function unpack(depot: Depot, item: ToolItem, { archive, packages }: Sourc
   if (item.runtime) return extractRuntime(item, { archive, packages }, folder, depot.runtimes);
   if (item.server) return extractTree(item.server, archive, packages, folder);
   await extractSkill(archive, item.path, folder);
+}
+/** What a skill says of itself, read only once its bytes are the pinned ones. */
+async function checkSkill(depot: Depot, item: ToolItem, folder: string): Promise<void> {
+  if (item.runtime || item.server || pluginOf(depot, item.id)) return;
   const skill = await readFile(join(folder, 'SKILL.md')).then(strictText).catch(() => {
     throw new Error(`${item.id} has no SKILL.md`);
   });
@@ -41,6 +45,7 @@ export async function stage(depot: Depot, root: string, item: ToolItem, sources:
   try {
     await unpack(depot, item, sources, made.path);
     if (!(await verifyItem(depot, made.path, item))) throw new Error(`The files of ${item.id} do not match the catalog`);
+    await checkSkill(depot, item, made.path);
     return made;
   } catch (e) {
     await made.done();

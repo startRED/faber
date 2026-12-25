@@ -76,9 +76,8 @@ export const buildChecks = (make: (s: Services) => Verifier | null = real): Modu
     async stop() {
       for (const end of listening.splice(0)) end();
       pictures.close();
-      const over = gate.close();
-      v.stopAll();
-      await over;
+      gate.close();
+      await v.close();
     },
   };
 };

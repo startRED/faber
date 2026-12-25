@@ -439,6 +439,15 @@ test('a crash file that cannot be read is calm, and is looked at again later', a
   assert.ok(b.w.sent[0]?.text.includes('now readable'));
 });
 
+test("no crash goal is offered while the installed Faber's folder is not known", async () => {
+  for (const known of ['no', 'unsaid'] as const) {
+    const b = await goalsBench({ goal: 'none', known });
+    b.folder('repo', { 'engine/Cargo.toml': '[package]\nname = "faber-engine"\n', 'src-tauri/Cargo.toml': '[package]\nname = "faber"\n' });
+    assert.equal((await b.view()).canWatchCrashes, false);
+    assert.equal(await refusal(b.ask('project_goal_add_crashes', { projectId: b.project, words: 'x' })), 'reason.goal.crashes');
+  }
+});
+
 test("only Faber's own repository watches its crashes, with one goal", async () => {
   const other = await goalsBench();
   assert.equal((await other.view()).canWatchCrashes, false);

@@ -4,16 +4,16 @@ import { lstat } from 'node:fs/promises';
 import { guarded } from '../contract/driver.ts';
 import type { Copies, ModuleFactory, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
-import { hasAny, hasWork, branchFor, deletionsBegun, headOf, home, leaving, make, namesOf, recallRemovals, remove, unsaved } from '../projects/project/copy.ts';
+import { hasAny, hasWork, branchFor, deletionsBegun, headOf, home, inUse, leaving, make, namesOf, notYet, recallRemovals, remove, unsaved } from '../projects/project/copy.ts';
 import { sameFolder } from '../projects/project/git.ts';
 import { Sweeps } from '../projects/project/maintenance.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Project, WorkCopy } from '../shared/model.ts';
 import { isDir } from '../store/permissions/disk.ts';
 import { WINDOWS, join } from '../store/permissions/path.ts';
-import { NONE, type CopyNeeds } from './copies/needs.ts';
+import { NONE, given, type CopyNeeds } from './copies/needs.ts';
 import { storageOf } from './copies/storage.ts';
-import { type CopyState, sweepAll } from './copies/sweep.ts';
+import { type CopyState, sealingIn, sweepAll } from './copies/sweep.ts';
 
 /** A CLI just closed may hold its files for a moment, so a removal is tried again a few times. */
 const TRIES = 10;
@@ -22,13 +22,10 @@ const CLOSING = 3_000;
 /** A copy being made when Faber closes gets longer: cut short, it has to be made again. */
 const CLOSING_MADE = 10_000;
 
-// contract-request: these two belong to `Copies` once something calls them: `branch` (lane chats) `branched`, and a warm-up
-// in `sessions` that also serves projects `due`.
+// contract-request: this belongs to `Copies` once a warm-up in `sessions` also serves projects.
 export interface CopyPort extends Copies {
   /** It will get a copy at its first message: nothing may start in the project's folder before. */
   due(conversation: string): boolean;
-  /** A copy for the new conversation `id` from the source's branch, given to `create`. It goes again when that refuses. */
-  branched<T>(source: string, branch: { readonly id: string; readonly title: string }, create: (copy: WorkCopy | null) => Promise<T>): Promise<T>;
 }
 
 interface Making {
@@ -65,6 +62,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     if (!storage.available(plan.data)) throw new Fail('error.storage.unreachable');
     if (s.git.missing()) return null;
     const fresh = !(await lstat(join(home(plan.data), plan.id)).then(() => true, () => false));
+    notYet(plan.branch);
     const copy = await make(s.git, plan);
     if (fresh && copy) needs().seed.begin(plan.data, plan.id, copy);
     return copy;
@@ -73,7 +71,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     const data = storage.of(id, copy);
     if (data === null || !storage.available(data) || s.git.missing()) return;
     const attempt = (left: number): void => {
-      remove(s.git, data, id, copy).catch((e: unknown) => {
+      remove(s.git, data, id, copy, () => sealingIn(s, copy.path)).catch((e: unknown) => {
         if (left > 1) s.clock.after(TRY_AFTER, () => attempt(left - 1));
         else s.log(`a conversation's copy stays (${e instanceof Fail ? e.key : 'error.copy.failed'})`);
       });
@@ -135,6 +133,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       if (!now) throw new Fail('error.conversationGone');
       return now.copy ?? null;
     }
+    inUse(copy.branch);
     await setCopy(id, copy);
     if (plan.step) needs().stepStarted(id, { branch: copy.branch, base: base ?? '' });
     return copy;
@@ -231,7 +230,9 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       let copy: WorkCopy | null = null;
       try {
         copy = await makeOne(plan);
-        return await create(copy);
+        const created = await create(copy);
+        if (copy && s.conversations.get(id)) inUse(copy.branch);
+        return created;
       } finally {
         making.delete(id);
         settled.resolve(copy);
@@ -274,4 +275,4 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     },
   };
 };
-export const copies: ModuleFactory<'copies'> = copiesWith(() => ({}));
+export const copies: ModuleFactory<'copies'> = copiesWith(given);

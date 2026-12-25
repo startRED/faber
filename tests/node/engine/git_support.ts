@@ -23,6 +23,8 @@ export interface World {
   readonly working: Set<string>;
   readonly live: Set<string>;
   readonly rewinding: Set<string>;
+  /** Folders whose files a rewind point is reading as it closes. */
+  readonly sealing: Set<string>;
   readonly saved: string[];
   readonly logged: string[];
   readonly told: AppEvent[];
@@ -42,9 +44,9 @@ export const world = (dataDir: string, git: Executor): World => {
   const records = new Map<string, LiveConversation>();
   const asleep = new Map<string, LiveConversation>();
   const projects = new Map<string, Project>();
-  const [working, live, rewinding] = [new Set<string>(), new Set<string>(), new Set<string>()];
+  const [working, live, rewinding, sealing] = [new Set<string>(), new Set<string>(), new Set<string>(), new Set<string>()];
   const w: Omit<World, 'services'> = {
-    clock, records, asleep, projects, working, live, rewinding, saved: [], logged: [], told: [], shown: [], drained: [], questions: [], wakes: [],
+    clock, records, asleep, projects, working, live, rewinding, sealing, saved: [], logged: [], told: [], shown: [], drained: [], questions: [], wakes: [],
     quota: { windows: [], why: null, vendors: ['claude'] },
     state: { refuses: null, installing: false, gitMissing: false, settings: {}, answer: null, checking: false, helpers: [], folder: '' },
   };
@@ -81,7 +83,7 @@ export const world = (dataDir: string, git: Executor): World => {
   };
   const service: Git = { ...git, missing: () => w.state.gitMissing, refresh: () => {}, run: () => Promise.reject(new Error('run')), asPerson: () => Promise.reject(new Error('asPerson')) };
   const services = {
-    dataDir, clock, conversations, git: service,
+    dataDir, installedDataDir: null, clock, conversations, git: service,
     newId: (() => { let n = 0; return () => `new-${++n}`; })(),
     news: eventBus<EngineNews>((name, error) => { throw new Error(`${name}: ${String(error)}`); }),
     log: (line: string) => void w.logged.push(line),
@@ -111,7 +113,7 @@ export const world = (dataDir: string, git: Executor): World => {
       background: () => null,
       ask: async (question: SideQuestion) => { w.questions.push(question); return w.state.answer; },
     },
-    changes: { blocked: (id: string) => rewinding.has(id) },
+    changes: { blocked: (id: string) => rewinding.has(id), sealingIn: (folder: string) => sealing.has(folder) },
     checks: { running: () => w.state.checking },
     helpers: { running: () => w.state.helpers },
     tools: { busy: () => w.state.installing },

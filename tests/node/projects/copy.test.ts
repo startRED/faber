@@ -14,7 +14,7 @@ import { onlyHere, rebuilt } from '../../../src/projects/project/copy/unsaved.ts
 import { Fail } from '../../../src/shared/failure.ts';
 import { temporaryFolder } from '../temp.ts';
 import { exchanged } from './exchange.ts';
-import { scripted, workIn } from './git_support.ts';
+import { bare, scripted, workIn } from './git_support.ts';
 import { HEAD, LOOSE, repository, type Repo } from './repo.ts';
 
 const base = realpathSync.native(temporaryFolder('copy'));
@@ -156,14 +156,24 @@ test('a copy is a work tree of its own branch from the head the person has, and 
 
 test('a folder that git does not keep works in place, and an unsafe place is refused', async () => {
   const data = fresh();
-  const asks = (answers: Readonly<Record<string, string>>) => make(
-    scripted((args) => answers[args.join(' ')] ?? false), { folder: join(base, 'repo', 'app'), data, id: ID, branch: 'faber/a' },
-  );
+  // Under no repository: this checkout is one, and so is every folder in it.
+  const asks = (answers: Readonly<Record<string, string>>, folder = '/no-such-folder/app') => make(scripted((args) => answers[args.join(' ')] ?? false), { folder, data, id: ID, branch: 'faber/a' });
   const top = 'rev-parse --show-toplevel --show-prefix';
   const head = 'rev-parse --verify --quiet HEAD^{commit}';
   assert.equal(await asks({}), null, 'no repository');
-  assert.equal(await asks({ [top]: '/r\napp/\n' }), null, 'no commit');
-  assert.equal(await asks({ [top]: '/r\napp/\n', [head]: HEAD }), null, 'the repository does not hold this folder');
+  const [on, born, kept] = ['symbolic-ref --quiet HEAD', 'for-each-ref --format=%(refname) refs/heads/main', 'ls-tree --full-tree --name-only HEAD -- app'];
+  const main = { [on]: 'refs/heads/main' };
+  assert.equal(await asks({ [top]: '/r\napp/\n', ...main, [born]: '' }), null, 'no commit');
+  assert.equal(await asks({ [top]: '/r\napp/\n', [head]: HEAD, [kept]: '' }), null, 'the repository does not hold this folder');
+  // Silence is not a no: the agent would work on the person's own files.
+  for (const [why, answers] of Object.entries<Record<string, string>>({
+    'the branch is there and its commit was not read': { [top]: '/r\napp/\n', ...main, [born]: 'refs/heads/main' },
+    'nothing was read after the folder': { [top]: '/r\napp/\n' },
+    'the folder was not read': { [top]: '/r\napp/\n', [head]: HEAD },
+  })) await assert.rejects(asks(answers), failsWith('error.copy.failed'), why);
+  const project = fresh();
+  put(join(project, '.git'), 'gitdir: elsewhere');
+  await assert.rejects(asks({}, join(project, 'app')), failsWith('error.copy.failed'), 'git refuses a repository that is there');
   await assert.rejects(asks({ [top]: '/r\n../x/\n', [head]: HEAD }), failsWith('error.copy.failed'));
   await assert.rejects(asks({ [top]: '/r\n.git/x/\n', [head]: HEAD }), failsWith('error.copy.failed'));
   await assert.rejects(asks({ [top]: '/r\n\n', [head]: HEAD }), failsWith('error.copy.failed'), 'git could not make it');
@@ -205,6 +215,29 @@ test('what only the copy holds is told apart from what a branch, the project or 
   assert.equal((await unsaved(scripted(() => false), { ...copy, root: join(root, 'gone') })).other, true, 'the repository cannot be read');
 });
 
+test('commits only a submodule of the copy has are kept, wherever its git folder is', async () => {
+  const { root, git, copy } = await setup();
+  Object.assign(git, { held: true, merged: true });
+  const asked: string[] = [];
+  let only: string | false = '';
+  const wrapped = { ...git, execute: async (call: Parameters<Repo['execute']>[0]) => {
+    const args = bare(call.args);
+    if (!args[0]?.startsWith('--git-dir=')) return git.execute(call);
+    assert.equal(args.slice(1).join(' '), 'rev-list --max-count=1 HEAD --branches --glob=refs/stas[h] --not --remotes');
+    asked.push(args[0].slice('--git-dir='.length));
+    return { success: only !== false, stdout: Buffer.from(only || '') };
+  } };
+  const own = join(root, '.git/worktrees', ID, 'modules');
+  for (const place of [join(own, 'libs/a'), join(own, 'libs/a/modules/deep'), join(copy.path, 'vendor/b/.git')]) put(join(place, 'HEAD'));
+  git.tracked = `100644 ${HEAD} 0\tsrc/a\x00160000 ${HEAD} 0\tvendor/b\x00160000 ${HEAD} 0\tnot/there\0`;
+  assert.deepEqual([(await unsaved(wrapped, copy)).other, await merged(wrapped, copy)], [false, true]);
+  assert.deepEqual(asked.slice(0, 3), [join(own, 'libs', 'a'), join(own, 'libs', 'a', 'modules', 'deep'), join(copy.path, 'vendor/b/.git')]);
+  for (const answer of [`${LOOSE}\n`, false] as const) {
+    only = answer;
+    assert.deepEqual([(await unsaved(wrapped, copy)).other, await merged(wrapped, copy)], [true, false], String(answer));
+  }
+});
+
 test('a copy has landed only when nothing of it is anywhere else', async () => {
   const { git, copy } = await setup();
   assert.equal(await merged(git, copy), false);
@@ -229,8 +262,9 @@ test('a squash lands when each file the branch changed is the same in the person
     if (line.startsWith('for-each-ref')) return 'refs/remotes/origin/main\n';
     if (line.startsWith('merge-base --is')) return false;
     if (line.startsWith('merge-base')) return 'f0f0';
-    if (line.startsWith('diff --name-only -z --no-renames f0f0')) return files;
-    if (line.startsWith('diff --quiet')) return args[3] === same && args.slice(5).join() === '--,a,b' ? '' : false;
+    const full = '--no-renames --no-ext-diff --no-textconv --ignore-submodules=none';
+    if (line.startsWith(`diff --name-only -z ${full} f0f0`)) return files;
+    if (line.startsWith(`diff --quiet ${full}`)) return args[6] === same && args.slice(8).join() === '--,a,b' ? '' : false;
     return line.startsWith('status') ? '' : HEAD;
   });
   assert.equal(await merged(git('refs/heads/main', 'a\0b\0'), copy), true);
@@ -425,7 +459,7 @@ test('idle ignored build folders are removed, and the copy stays openable', asyn
   assert.equal(existsSync(join(copy.path, 'target')), false);
   assert.equal(existsSync(join(copy.path, '.faber-clean-target')), false);
   assert.equal(readFileSync(join(copy.path, 'source.rs'), 'utf8'), 'source');
-  assert.ok(git.said().includes('check-ignore --quiet -- target/'));
+  assert.ok(git.said().includes('--no-literal-pathspecs check-ignore --quiet -- ./target/'));
   const asked = git.calls.length;
   assert.deepEqual(await clean(), []);
   assert.equal(git.calls.length, asked, 'a copy already clean is never asked to git');
@@ -452,6 +486,15 @@ test('a tracked folder and one git does not ignore are kept', async () => {
   git.ignored = false;
   assert.deepEqual(await clean(), []);
   assert.ok(existsSync(join(copy.path, 'dist/app.js')));
+});
+
+test('a build folder with a repository in it is somebody’s work, and stays', async () => {
+  const { copy, clean } = stopped();
+  put(join(copy.path, 'dist/.git'), 'gitdir: the published pages');
+  put(join(copy.path, 'node_modules/cloned/.git/HEAD'));
+  put(join(copy.path, 'target/debug/cache'));
+  assert.deepEqual(await clean(), ['target']);
+  assert.ok(existsSync(join(copy.path, 'dist/.git')) && existsSync(join(copy.path, 'node_modules/cloned/.git/HEAD')));
 });
 
 test('a cleanup never leaves the copy, nor works in the project itself', async () => {

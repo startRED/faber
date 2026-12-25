@@ -8,7 +8,7 @@ import { linkStat, realOr } from './disk.ts';
 import { WINDOWS, besideIt, isAbsolute, join } from './path.ts';
 import { inside, normal, secret, unified } from './places.ts';
 import { CHOICE_FILE, storeRoots } from './ports.ts';
-import { unlinkedTree } from './scan.ts';
+import { readable, unlinkedTree } from './scan.ts';
 import { bare, isObject, sameAscii } from './text.ts';
 
 export type Table = Record<string, unknown>;
@@ -83,7 +83,8 @@ async function repositoriesIn(root: string, workspace: Places): Promise<boolean>
       return false;
     }
     for (const entry of entries) {
-      if (!entry.name.isWellFormed()) return false;
+      // Windows reads a rule for `dot./.git` as one for `dot/.git`.
+      if (!readable(entry.name) || (WINDOWS && bare(entry.name) !== entry.name)) return false;
       const path = join(dir.path, entry.name);
       const below = `${dir.below}${entry.name}`;
       if (sameAscii(bare(entry.name), '.git')) workspace[below] = 'read';

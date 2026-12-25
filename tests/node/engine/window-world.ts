@@ -37,7 +37,7 @@ export async function windowWorld(dataDir: string, { test = false, projects = {}
   const answers: WindowWorld['answers'] = {};
   const engine = buildModules(
     {
-      dataDir, chatDir: `${dataDir}-chat`, test, version: '1', clock: systemClock, newId, native, store,
+      dataDir, chatDir: `${dataDir}-chat`, installedDataDir: null, test, version: '1', clock: systemClock, newId, native, store,
       news: eventBus<EngineNews>((name, error) => { throw new Error(`the news ${name}`, { cause: error }); }),
       tell: (event) => void told.push(event as { type: string }),
       show: (name, payload) => void shown.push([name, payload]),
@@ -58,6 +58,7 @@ export async function windowWorld(dataDir: string, { test = false, projects = {}
       },
       turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }),
       sessions: fixed({ retire: (id: string) => void asked.push(['retired', id]), forgetAll: (id: string) => void engine.services.conversations.edit(id, 'sessions', (c) => void Object.assign(c, { sessions: {}, tentative: {}, costBase: {} })), live: () => undefined }),
+      changes: fixed({ mayRemove: async () => {}, blocked: () => false }),
       plans: fixed({ shown: (id: string) => engine.services.conversations.get(id)?.plan ?? null }),
     },
     [shell],

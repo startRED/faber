@@ -38,6 +38,19 @@ test('an install nobody asked for waits for all work, the restart of the person 
   assert.throws(() => gate.admit(), /activeOperations/, 'a message waits');
 });
 
+test('an install nobody asked for waits for the check of a goal, and for a conversation that goes on by itself', async () => {
+  const d = await desk();
+  const gate = installGate(d.s, none);
+  d.around.checkingGoal = true;
+  assert.throws(() => gate.admit(), /activeOperations/);
+  gate.admitStopping()();
+  d.around.checkingGoal = false;
+  const { id } = d.s.conversations.create({ area: 'chat', keepGoing: { turns: 0, work: 0, failed: 0, idle: 0, since: 0, switches: 0, answered: 0 } });
+  assert.throws(() => gate.admit(), /activeOperations/);
+  d.s.conversations.edit(id, 'waits', (c) => delete c.keepGoing);
+  gate.admit()();
+});
+
 test('the restart notes what it cuts, each goes on once, and Keep going is left to itself', async () => {
   const d = await desk();
   const gate = installGate(d.s, none);

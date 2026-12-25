@@ -57,7 +57,7 @@ export async function projectsBench({ seed, more = {}, around = {}, test = true,
   const row = (id: string) => ({ conversationId: id, projectId: engine.services.conversations.get(id)?.projectId });
   const engine: Engine = buildModules(
     {
-      dataDir: data, chatDir: `${data}-chat`, test, version: '1', clock, newId, native, store,
+      dataDir: data, chatDir: `${data}-chat`, installedDataDir: null, test, version: '1', clock, newId, native, store,
       news: eventBus<EngineNews>((name, error) => { throw new Error(`the news ${name}`, { cause: error }); }),
       tell: (event) => void told.push(event),
       log: () => {},
@@ -82,6 +82,7 @@ export async function projectsBench({ seed, more = {}, around = {}, test = true,
       }),
       sessions: fixed({ retire: (id: string, now: boolean) => void asked.push(`retire ${id} ${now}`), live: () => undefined }),
       helpers: fixed({ running: () => [], stop: (id: string) => void asked.push(`helpers ${id}`) }),
+      changes: fixed({ mayRemove: async () => {}, blocked: () => false }),
       ...more,
     },
   );

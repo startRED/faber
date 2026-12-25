@@ -15,14 +15,13 @@ import { wrapUp } from '../../drivers/progress.ts';
 import { takeChars, trimEnd } from '../../lib/text.ts';
 import { commandTokens } from '../../projects/project/checks.ts';
 import { ok, text } from '../../projects/verify.ts';
+import { neverRan } from '../../projects/verify/outcome.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Conversation, FailedCheck, Message, QueuedTurn, ToolUse } from '../../shared/model.ts';
 import type { VerifyLevel, VerifyOutcome } from '../../shared/projects.ts';
 import { type Job, needsYou, NO_CHECKS, orNull, plansOf, type Prepared, Refusal, type RefusedDone, STOPPED, unverified, type Verifying, verdictsOf } from '../verifying.ts';
 
 const HALT = 'reason.keepGoing.checks';
-/** How long a Faber that closes waits for the processes of its checks to end. */
-const CLOSING = 10_000;
 /** The short failures of one check shown under the reply. */
 const SHOWN = 6;
 
@@ -30,6 +29,7 @@ const failuresOf = (outcome: VerifyOutcome): FailedCheck[] =>
   outcome.checks
     .filter((c) => c.verdict === 'failed' || c.verdict === 'notFinished')
     .map(({ command, summary, failures = [] }) => ({ command, lines: [...(summary ? [summary] : []), ...failures.slice(0, SHOWN).map((f) => trimEnd(f))] }));
+/** What the agent is asked to fix; a check that cannot start here is nothing it can. */
 const repairText = (outcome: VerifyOutcome): string =>
   `${REFUSED}: Faber ran the project's checks and they failed.\n\n${text(outcome)}\n\nFix these failures, re-run the checks until they exit 0, then conclude again with the <|faber-wrap-up|> JSON block. After ${MAX_ASKS} failed attempts, Faber stops the task as needs_you (never done).`;
 /** A message of the person's, or a report, that goes out by itself once the turn is over. */
@@ -43,13 +43,13 @@ export interface Gate {
   holdsEnd(turn: TurnRef): boolean;
   /** Faber's own checks hold the end of this conversation's turn. */
   holds(conversation: string): boolean;
-  /** Faber closes: a done still waiting for its checks is marked as not verified now, before the last save. Ends once what the
-   * checks started has (the verifier is stopped by the caller), or after `CLOSING`. */
-  close(): Promise<void>;
+  /** Faber closes: a done still waiting for its checks is marked as not verified now, before the last save.
+   * The caller ends the checks and waits for them. */
+  close(): void;
 }
 
 export const doneGate = (s: Services, v: Verifying): Gate => {
-  const holding = new Map<string, { turn: TurnRef; over: Promise<void> }>();
+  const holding = new Map<string, TurnRef>();
   let closed = false;
   const get = (id: string): Read | undefined => s.conversations.get(id);
   const change = ({ conversation, reply }: TurnRef, make: (m: Message) => void): void => {
@@ -134,11 +134,13 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
     }
     const passed = verdictsOf(outcome).passed.length;
     if (ok(outcome)) return passed === 0 ? doubt(turn) : change(turn, (m) => void (m.checks = { state: 'passed', passed, failed: [] }));
-    const failed = failuresOf(outcome);
-    if (await repair(turn, outcome, passed, failed)) return;
+    // What never started stays out of what goes back to the agent: it would be sent to fix the same thing at every task.
+    const ran = { ...outcome, checks: outcome.checks.filter((c) => !neverRan(c)) };
+    const broken = !ok(ran);
+    if (broken && (await repair(turn, ran, passed, failuresOf(ran)))) return;
     change(turn, (m) => {
-      m.checks = { state: 'needsYou', passed, failed };
-      needsYou(m, { failed: true });
+      m.checks = { state: 'needsYou', passed, failed: failuresOf(outcome) };
+      needsYou(m, broken ? { failed: true } : {});
     });
     halt(turn);
   };
@@ -251,19 +253,20 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
       if (root === null || get(turn.conversation)?.messages.at(-1)?.checks) return false;
       const asked = named(turn, root);
       if (!asked && !unproven(turn, root)) return false;
+      if (closed) {
+        // No check starts any more, and what nothing proved is no plain done.
+        s.conversations.message(turn.conversation, turn.reply, unverified);
+        return false;
+      }
       // From here on the record says so: a Faber that ends before the checks did never leaves a plain done behind.
       if (!asked) underWay(turn);
-      holding.set(turn.conversation, { turn, over: settle(turn, root, asked, v.begin(turn.conversation)) });
+      holding.set(turn.conversation, turn);
+      void settle(turn, root, asked, v.begin(turn.conversation));
       return true;
     },
-    async close() {
-      const all = [...holding.values()];
-      for (const { turn } of all) change(turn, (m) => void (m.checks?.state === 'running' && unverified(m)));
+    close() {
+      for (const turn of holding.values()) change(turn, (m) => void (m.checks?.state === 'running' && unverified(m)));
       closed = true;
-      const late = Promise.withResolvers<void>();
-      const cancel = s.clock.after(CLOSING, late.resolve);
-      await Promise.race([Promise.all(all.map(({ over }) => over)), late.promise]);
-      cancel();
     },
   };
 };

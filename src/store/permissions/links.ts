@@ -8,9 +8,13 @@ import { bare, sameAscii } from './text.ts';
 /** What a place is a link to, or null: `linkTarget`, or a stand-in for it in a test. */
 export type Probe = (path: string) => Asked<string | null>;
 const MAX_LINKS = 40;
+/** The names one path may have. A project has no deeper place, and each is asked about on the main loop. */
+const MAX_DEPTH = 256;
+/** The places asked about for one path with all its links: links that lead to links can double them at every step. */
+const MAX_PLACES = 1_024;
 
 /** A path on a drive of this PC, or a relative one; never a stream. */
-function localPath(value: string): boolean {
+export function localPath(value: string): boolean {
   const first = parts(value)[0];
   if (first?.kind === 'root') return false;
   if (first?.kind !== 'prefix') return !value.includes(':');
@@ -18,7 +22,7 @@ function localPath(value: string): boolean {
 }
 
 /** Whether every link on the way to `path` stays on a drive of this PC, asked name by name so that no share is touched. */
-export function localLinks(path: string, probe: Probe = linkTarget, left: number = MAX_LINKS): boolean {
+export function localLinks(path: string, probe: Probe = linkTarget, left: number = MAX_LINKS, places: { left: number } = { left: MAX_PLACES }): boolean {
   if (left === 0 || !path.isWellFormed()) return false;
   const first = parts(path)[0];
   const text = first?.kind === 'prefix' && first.prefix.kind === 'verbatimDisk' ? path.slice(4) : path;
@@ -26,15 +30,16 @@ export function localLinks(path: string, probe: Probe = linkTarget, left: number
   const whole = fullPath(text);
   if (whole.length > MAX_PATH) return false;
   const list = parts(whole);
-  if (list[0]?.kind === 'prefix' && list[0].prefix.kind === 'device') return false;
+  if (list.length > MAX_DEPTH || (list[0]?.kind === 'prefix' && list[0].prefix.kind === 'device')) return false;
   for (let count = 2; count <= list.length; count++) {
+    if (places.left-- === 0) return false;
     const here = spelled(list.slice(0, count));
     const found = probe(here);
     // Below a missing folder there is no link.
     if (!found.ok) return found.why === 'missing';
     if (found.value === null) continue;
     if (parts(found.value).some((step) => step.kind === 'up')) return false;
-    if (!localLinks(isAbsolute(found.value) ? found.value : join(parent(here) ?? '', found.value), probe, left - 1)) return false;
+    if (!localLinks(isAbsolute(found.value) ? found.value : join(parent(here) ?? '', found.value), probe, left - 1, places)) return false;
   }
   return true;
 }
@@ -79,7 +84,7 @@ export function throughParents(path: string): string | null {
     // The whole path is asked as it is written: a `\` after a file's name opens nothing.
     const at = count === names.length ? path : spelled(list.slice(0, start.length + count));
     const found = canonicalize(at);
-    if (found.ok) return names.slice(count).reduce(join, found.value);
+    if (found.ok) return count === names.length ? found.value : join(found.value, names.slice(count).join(WINDOWS ? '\\' : '/'));
     // A dangling link must not be mistaken for a missing file.
     if (count === 0 || found.why === 'failed' || linkStat(at).ok) return null;
   }

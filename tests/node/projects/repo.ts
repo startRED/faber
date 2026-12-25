@@ -59,6 +59,7 @@ export const repository = (root: string): Repo => {
     if (line === 'rev-parse --verify --quiet HEAD^{commit}') return `${HEAD}\n`;
     if (line === 'symbolic-ref --quiet HEAD') return cwd === repo.root ? 'refs/heads/main\n' : !repo.detached && `refs/heads/${branchOf(cwd)}\n`;
     if (line === 'symbolic-ref --quiet --short HEAD') return branchOf(cwd);
+    if (line === 'rev-parse --absolute-git-dir') return `${join(repo.root, '.git/worktrees', basename(cwd))}\n`;
     if (line === 'rev-parse --path-format=absolute --git-common-dir') return `${join(repo.root, '.git')}\n`;
     if (line === 'rev-parse --verify --quiet HEAD') return `${repo.detached ? LOOSE : HEAD}\n`;
     if (line.startsWith('rev-parse --verify --quiet refs/heads/faber/')) {
@@ -99,7 +100,7 @@ export const repository = (root: string): Repo => {
     }
     if (args[0] === 'maintenance') return '';
     if (args[0] === 'ls-files') return repo.tracked;
-    if (args[0] === 'check-ignore') return repo.ignored && '';
+    if (line.startsWith('--no-literal-pathspecs check-ignore --quiet -- ./')) return repo.ignored && '';
     throw new Error(`unexpected git command: ${line}`);
   };
   const repo: Repo = {

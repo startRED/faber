@@ -1,7 +1,8 @@
 // What only a copy holds: the question asked before any copy goes. A question git cannot answer counts as unsaved.
-import { lstat, open, stat } from 'node:fs/promises';
+import { lstat, open, readdir, stat } from 'node:fs/promises';
 import type { WorkCopy } from '../../../shared/model.ts';
 import { lines } from '../../../lib/text.ts';
+import { exists } from '../../../store/permissions/disk.ts';
 import { join } from '../../../store/permissions/path.ts';
 import { ask, type Executor } from '../git.ts';
 import { isLeaving } from './leaving.ts';
@@ -96,6 +97,29 @@ async function held(git: Executor, root: string, tip: string, own: string): Prom
   return holders !== null && lines(holders).some((ref) => ref !== '' && ref !== own && !isLeaving(ref));
 }
 
+/** The git folders at or under `dir`: a submodule's name may have slashes, and it may have submodules of its own. */
+async function repositoriesIn(dir: string): Promise<string[]> {
+  if (exists(join(dir, 'HEAD'))) return [dir, ...(await repositoriesIn(join(dir, 'modules')))];
+  const inside = (await readdir(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory());
+  return (await Promise.all(inside.map((entry) => repositoriesIn(join(dir, entry.name))))).flat();
+}
+/** Whether a submodule of the copy has commits that none of its remotes had when last asked. They live in the copy's own part
+ * of the repository and go with it, also when the project's branch already points at them. No answer counts as yes. */
+async function submodulesHold(git: Executor, copy: WorkCopy): Promise<boolean> {
+  const own = await ask(git, copy.path, ['rev-parse', '--absolute-git-dir']);
+  const listed = await ask(git, copy.path, ['ls-files', '--stage', '-z']);
+  if (own === null || listed === null) return true;
+  // One cloned in place keeps its git folder in the copy's files.
+  const places = listed.split('\0').flatMap((entry) => (entry.startsWith('160000 ') ? [[...entry.slice(entry.indexOf('\t') + 1).split('/'), '.git'].reduce(join, copy.path)] : []));
+  const nested = await Promise.all(places.map(async (place) => ((await isFolder(place)) ? repositoriesIn(place) : [])));
+  for (const repository of [...(await repositoriesIn(join(own, 'modules'))), ...nested.flat()]) {
+    // Its HEAD, its branches and what was stashed in it (the pattern, since `--all` would also bring every tag).
+    const only = await ask(git, copy.path, [`--git-dir=${repository}`, 'rev-list', '--max-count=1', 'HEAD', '--branches', '--glob=refs/stas[h]', '--not', '--remotes']);
+    if (only !== '') return true;
+  }
+  return false;
+}
+
 /** What only the copy holds: its files, and commits that no other branch, local or remote, holds, on its branch or wherever
  * its HEAD is now (the agent may have detached it or moved to a branch of its own). */
 export async function unsaved(git: Executor, copy: WorkCopy): Promise<Unsaved> {
@@ -106,7 +130,7 @@ export async function unsaved(git: Executor, copy: WorkCopy): Promise<Unsaved> {
   if (await isFolder(copy.path)) {
     files = await onlyHere(git, copy);
     head = await commitOf(git, copy.path, 'HEAD');
-    other = files === null || head === null;
+    other = files === null || head === null || (await submodulesHold(git, copy));
   }
   const own = `refs/heads/${copy.branch}`;
   const tip = await commitOf(git, root, own);
@@ -117,16 +141,18 @@ export async function unsaved(git: Executor, copy: WorkCopy): Promise<Unsaved> {
 }
 
 const MOST_FILES = 200;
+/** Said in full: the repository's settings may start a program to compare files, trust what it says, or hide a submodule. */
+const COMPARE = ['--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none'];
 /** Whether every file the branch changed is the same in `target` as on the branch: so after a merge, a fast-forward and a
  * squash alike. One the person's side changed further is not. */
 async function landedIn(git: Executor, root: string, tip: string, target: string): Promise<boolean> {
   if ((await ask(git, root, ['merge-base', '--is-ancestor', tip, target])) !== null) return true;
   const fork = await ask(git, root, ['merge-base', tip, target]);
   if (fork === null) return false;
-  const names = await ask(git, root, ['diff', '--name-only', '-z', '--no-renames', fork, tip]);
+  const names = await ask(git, root, ['diff', '--name-only', '-z', ...COMPARE, fork, tip]);
   const files = names?.split('\0').filter(Boolean);
   if (!files || files.length > MOST_FILES) return false;
-  return (await ask(git, root, ['diff', '--quiet', '--no-renames', target, tip, '--', ...files])) !== null;
+  return (await ask(git, root, ['diff', '--quiet', ...COMPARE, target, tip, '--', ...files])) !== null;
 }
 
 /** The copy can go by itself: its HEAD is still on its own branch, that branch's work is in the person's branch or its
@@ -142,5 +168,5 @@ export async function merged(git: Executor, copy: WorkCopy): Promise<boolean> {
   const landed = (await landedIn(git, root, tip, copy.base)) || (!!upstream && (await landedIn(git, root, tip, upstream)));
   // Last, since it walks the whole copy: a sweep asks this of every idle copy, and most have not landed.
   const files = landed ? await onlyHere(git, copy) : null;
-  return files !== null && files.changed.length === 0 && files.ignored.length === 0;
+  return files !== null && files.changed.length === 0 && files.ignored.length === 0 && !(await submodulesHold(git, copy));
 }

@@ -7,7 +7,7 @@ import { found, imported, lmStudioModels, runnerFor } from '../../../src/engine/
 import type { LocalModel, LocalPc } from '../../../src/shared/store.ts';
 import type { Header } from '../../../src/store/local_models/gguf.ts';
 import { SERVER } from '../../../src/store/local_models/pc.ts';
-import { agentEnvironment, argumentsOf, arrived, checked, environment, filesOf, modelOf, partOf, placeOf, suited } from '../../../src/store/local_models.ts';
+import { agentEnvironment, argumentsOf, arrived, checked, environment, filesOf, leftOfAgent, modelOf, partOf, placeOf, suited } from '../../../src/store/local_models.ts';
 
 const folder = (run: (home: string) => void): void => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'local-'));
@@ -75,6 +75,29 @@ test('the key is never on the command line and the sign-in never leaves', () => 
   assert.equal(agent['NO_PROXY'], 'intranet,127.0.0.1');
   assert.equal(agentEnvironment(model, 4000, 'secret')['no_proxy'], '127.0.0.1');
   for (const name of ['CLAUDE_CODE_USE_GATEWAY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS']) assert.equal(agent[name], null, name);
+});
+
+test("flags and reports the person's own environment names never reach the two programs", () => {
+  const server = environment({ program: SERVER, libraries: [] }, 'secret', undefined, ['LLAMA_ARG_TOOLS', 'llama_arg_rpc', 'llama_api_key', 'LLAMA_ARG_HF_REPO', 'OLLAMA_HOST', 'TEMP']);
+  assert.deepEqual(Object.entries(server).filter(([, value]) => value === null).map(([name]) => name), ['LLAMA_ARG_TOOLS', 'llama_arg_rpc', 'llama_api_key', 'LLAMA_ARG_HF_REPO']);
+  assert.deepEqual([server['LLAMA_API_KEY'], Object.keys(server).at(-2)], ['secret', 'LLAMA_API_KEY'], 'the last of two spellings of a name counts');
+
+  const inherited = ['OTEL_LOG_USER_PROMPTS', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'otel_logs_exporter', 'CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH'];
+  const agent = agentEnvironment(modelOf('m.gguf', 'one'), 4000, 'secret', undefined, [...inherited, 'TEMP']);
+  for (const name of [...inherited, 'CLAUDE_CODE_ENABLE_TELEMETRY', 'BETA_TRACING_ENDPOINT', 'ENABLE_BETA_TRACING_DETAILED']) assert.equal(agent[name], null, name);
+  assert.ok(!('TEMP' in agent));
+});
+
+test('what an agent of a model on this PC was given is known when it starts a Faber of its own', () => {
+  const given = agentEnvironment(modelOf('m.gguf', 'one'), 4000, 'secret', 'intranet');
+  const env = { FABER_AGENT_DEPTH: '1', TEMP: 'x', ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== null)) } as Record<string, string>;
+  const left = leftOfAgent(env);
+  for (const name of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS']) assert.ok(left.includes(name), name);
+  assert.deepEqual(Object.keys(env).filter((name) => !left.includes(name)), ['FABER_AGENT_DEPTH', 'TEMP', 'NO_PROXY', 'no_proxy']);
+  // A gateway of the person's own is theirs, whoever started Faber.
+  assert.deepEqual(leftOfAgent({ ...env, ANTHROPIC_BASE_URL: 'https://gateway.example' }), []);
+  const { FABER_AGENT_DEPTH: _, ...byPerson } = env;
+  assert.deepEqual(leftOfAgent(byPerson), []);
 });
 
 /** What the agent's program keeps free before it sums a conversation up (measured on 2.1.357): the longest answer, and this. */

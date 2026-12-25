@@ -14,7 +14,7 @@ import { Engine, ROOT, environment } from '../../../scripts/compare/engine.mjs';
 import { commits } from '../../../src/engine/commits.ts';
 import { copies } from '../../../src/engine/copies.ts';
 import { gitService } from '../../../src/host/git.ts';
-import { pending, recoverySnapshot, save } from '../../../src/projects/changes.ts';
+import { draftInput, pending, recoverySnapshot, save } from '../../../src/projects/changes.ts';
 import { cleanup, make, merged, remove, setAside, unsaved } from '../../../src/projects/project/copy.ts';
 import { tidy } from '../../../src/projects/project/maintenance.ts';
 import { failureOnWire } from '../../../src/shared/failure.ts';
@@ -182,13 +182,58 @@ async function savesOnlyTheChosen() {
   run(site, 'config', 'filter.trap.clean', start);
   run(site, 'config', 'core.fsmonitor', start);
   put(path.join(site, '.git/info/attributes'), '* filter=trap\n');
-  assert.equal((await save(service, copy, ['b.txt', 'a.txt'], 'feat: a and b\n\nBecause.')).files, 2);
-  assert.ok(!existsSync(trap), 'a filter of the repository never starts');
+  // A difference from the first engine, which stored the content as it was, in clear when the filter encrypts.
+  await assert.rejects(save(service, copy, ['b.txt', 'a.txt'], 'feat: a and b'), { key: 'error.commit.filter', detail: 'a.txt, b.txt' });
   rmSync(path.join(site, '.git/info/attributes'));
+  assert.equal((await save(service, copy, ['b.txt', 'a.txt'], 'feat: a and b\n\nBecause.')).files, 2);
+  assert.ok(!existsSync(trap), 'a program of the repository’s settings never starts');
   assert.equal(run(site, 'log', '-1', '--format=%an %B').trim(), 'Ana feat: a and b\n\nBecause.');
   assert.equal(run(site, 'show', '--name-only', '--format=', 'HEAD').trim(), 'a.txt\nb.txt');
   assert.equal(status(), 'A  c.txt\n');
   assert.deepEqual(await pending(service, copy), ['c.txt'], 'committed files leave the list');
+}
+
+/** Differences from the first engine, each a save that did not do what the person's own `git commit` does. */
+async function savesAsThePersonWould() {
+  const { site, home, run, real } = worldAt('person');
+  const service = serviceIn(real);
+  const copy = { path: site, branch: 'main', root: site };
+  const slash = (file) => file.replaceAll('\\', '/');
+  // Their hook looks for its files by a pattern, and may ask for a password or fetch.
+  const hook = path.join(site, '.git/hooks/pre-commit');
+  writeFileSync(hook, `#!/bin/sh\ngit diff --cached --name-only -- '*.txt' > '${slash(path.join(home, 'seen'))}'\ngit config --show-scope --get-regexp '^(credential|protocol)' | grep ^command > '${slash(path.join(home, 'network'))}'\nexit 0\n`, { mode: 0o755 });
+  // Their own filter, from their own settings, and what they ignore everywhere.
+  run(home, 'config', '--global', 'filter.mark.clean', 'sed s/new/marked/');
+  put(path.join(home, '.config/git/ignore'), '*.swp\n');
+  put(path.join(site, '.git/info/attributes'), 'a.txt filter=mark\n');
+  for (const name of ['a.txt', '[b].txt', 'b.txt', 'draft.swp']) put(path.join(site, name), 'new\n');
+  assert.deepEqual(await pending(service, copy), ['[b].txt', 'a.txt', 'b.txt'], 'what they ignore everywhere is not offered');
+  await save(service, copy, ['a.txt', '[b].txt'], 'feat: two');
+  assert.equal(run(site, 'show', '--name-only', '--format=', 'HEAD').trim(), '[b].txt\na.txt', 'a name is never a pattern');
+  assert.equal(readFileSync(path.join(home, 'seen'), 'utf8').trim(), '[b].txt\na.txt', 'the hook sees the files');
+  assert.equal(readFileSync(path.join(home, 'network'), 'utf8'), '');
+  assert.equal(run(site, 'show', 'HEAD:a.txt'), 'marked\n', 'their filter ran');
+  // Taken out of git and left on the disk: that staging stays theirs.
+  run(site, 'rm', '-q', '--cached', 'README.md');
+  await assert.rejects(save(service, copy, ['README.md'], 'feat: x'), { key: 'error.commit.partial' });
+  assert.match(run(site, 'status', '--porcelain'), /^D {2}README\.md$/m);
+  // A signed commit in the log, and settings that name a program to check it.
+  const trap = path.join(home, 'verified');
+  writeFileSync(path.join(home, 'gpg.sh'), `#!/bin/sh\necho ran >> '${slash(trap)}'\n`, { mode: 0o755 });
+  const raw = run(site, 'cat-file', 'commit', 'HEAD').replace('\n\n', '\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n');
+  writeFileSync(path.join(home, 'commit'), raw);
+  run(site, 'update-ref', 'HEAD', run(site, 'hash-object', '-t', 'commit', '-w', path.join(home, 'commit')).trim());
+  run(site, 'config', 'gpg.program', slash(path.join(home, 'gpg.sh')));
+  run(site, 'config', 'log.showSignature', 'true');
+  assert.match((await draftInput(service, copy, ['b.txt'])).recent, /^feat: two\nfirst$/);
+  assert.ok(!existsSync(trap), 'reading the last subjects starts nothing');
+  // On no branch, a save would be lost at the next checkout.
+  run(site, 'checkout', '-q', '--detach');
+  await assert.rejects(save(service, copy, ['b.txt'], 'feat: b'), { key: 'error.commit.branch' });
+  // Settings with a space in a name, or about hooks in general, stop nothing.
+  run(site, 'config', 'filter.my crypt.clean', 'false');
+  run(site, 'config', 'hook.jobs', '2');
+  assert.ok((await pending(service, copy)).includes('b.txt'));
 }
 
 async function seesAnInterruptedMerge() {
@@ -254,11 +299,23 @@ async function keepsWhatOnlyACopyHas() {
   put(path.join(copy.path, 'build-notes/mine.txt'), 'ignored, and nowhere else\n');
   assert.equal(await merged(service, copy), false, 'an ignored file that is nobody else’s keeps it');
   rmSync(path.join(copy.path, 'build-notes'), { recursive: true });
-  put(path.join(copy.path, 'target/out.bin'), 'x'.repeat(1000));
-  // An old defect, kept as it was: `check-ignore` refuses the literal pathspecs every call of Faber asks for, so with the real
-  // git no build folder is ever cleared. When that is mended, this line and the sweep's `workTarget` turn round.
-  const freed = await cleanup(service, { data, id: 'one', copy, idle: 9 * 86_400_000, wait: 7 * 86_400_000, running: false, whileIdle: (act) => act() });
-  assert.deepEqual([freed, existsSync(path.join(copy.path, 'target/out.bin'))], [[], true]);
+  // Room is made of what git ignores and a build makes again, and of nothing else. The first engine never freed any: its
+  // `check-ignore` refused the literal paths every call asks for.
+  const files = {
+    'target/out.bin': false, 'node_modules/pkg/index.js': false, 'dist/page.html': true, 'build-notes/mine.txt': true, 'src/target/deep.bin': true, '.env': true, 'src/price.js': true,
+  };
+  for (const name of Object.keys(files)) if (name !== 'src/price.js') put(path.join(copy.path, name), 'x');
+  const clean = (idle) => cleanup(service, { data, id: 'one', copy, idle, wait: 7 * 86_400_000, running: false, whileIdle: (act) => act() });
+  assert.deepEqual(await clean(6 * 86_400_000), []);
+  assert.deepEqual(await clean(9 * 86_400_000), ['target', 'node_modules'], '`dist` is not ignored here');
+  assert.deepEqual(Object.fromEntries(Object.keys(files).map((name) => [name, existsSync(path.join(copy.path, name))])), files);
+  // An ignored `dist` that is the checkout of the published pages, with a commit of its own.
+  put(path.join(site, '.git/info/exclude'), 'dist/\n');
+  rmSync(path.join(copy.path, 'dist'), { recursive: true });
+  run(site, 'worktree', 'add', '-q', '--detach', path.join(copy.path, 'dist'));
+  assert.deepEqual(await clean(9 * 86_400_000), []);
+  assert.ok(existsSync(path.join(copy.path, 'dist/.git')));
+  run(site, 'worktree', 'remove', '--force', path.join(copy.path, 'dist'));
   await setAside(data, 'one', copy).finish(service);
   assert.ok(!existsSync(copy.path));
   assert.equal(run(site, 'for-each-ref', '--format=%(refname)').trim(), 'refs/heads/main');
@@ -337,6 +394,81 @@ async function leavesTheirWorkTreesAlone() {
   assert.notEqual(again.path, before.path);
 }
 
+/** A difference from the first engine: whatever git did not say read as "no repository", and the AI worked in the folder. */
+async function knowsSilenceFromNo() {
+  const w = worldAt('silence');
+  const { site, data, real, run } = w;
+  const service = serviceIn(real);
+  const plan = (folder) => ({ folder, data, id: 'one', branch: 'faber/work-one' });
+  const plain = path.join(real, 'plain');
+  mkdirSync(plain);
+  assert.equal(await make(service, plan(plain)), null, 'no repository: it works in the folder');
+  run(plain, 'init', '-q');
+  assert.equal(await make(service, plan(plain)), null, 'no commit yet');
+  mkdirSync(path.join(site, 'untracked'));
+  assert.equal(await make(service, plan(path.join(site, 'untracked'))), null, 'not in the repository');
+  put(path.join(plain, '.git/HEAD'), 'broken\n');
+  await assert.rejects(make(service, plan(plain)), { key: 'error.copy.failed' }, 'a repository git does not read');
+  run(site, 'config', 'filter.a=b.clean', 'cat');
+  await assert.rejects(make(service, plan(site)), { key: 'error.copy.failed' }, 'a setting Faber does not take');
+}
+
+/** Differences from the first engine, which took both for merged and deleted their branches in a sweep. */
+async function comparesByItself() {
+  const w = worldAt('compare');
+  const { site, home, run } = w;
+  const service = serviceIn(w.real);
+  const [one, two] = ['1', '2'].map((digit) => digit.repeat(40));
+  put(path.join(site, '.gitmodules'), '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n');
+  mkdirSync(path.join(site, 'lib'));
+  run(site, 'add', '.gitmodules');
+  run(site, 'update-index', '--add', '--cacheinfo', `160000,${one},lib`);
+  run(site, 'commit', '-q', '-m', 'a submodule');
+  const moved = w.past('moved', 'faber/moved-move', false);
+  run(moved.path, 'update-index', '--cacheinfo', `160000,${two},lib`);
+  run(moved.path, 'commit', '-q', '-m', 'the submodule moves');
+  assert.equal(await merged(service, moved), false, 'only the submodule moved, and only there');
+  const trap = path.join(home, 'compared');
+  run(site, 'config', 'diff.trap.command', `echo ran >> '${trap.replaceAll('\\', '/')}'; true`);
+  run(site, 'config', 'diff.trap.trustExitCode', 'true');
+  put(path.join(site, '.git/info/attributes'), '*.js diff=trap\n');
+  const dearer = w.past('dearer', 'faber/dearer-dear', false);
+  put(path.join(dearer.path, 'src/price.js'), 'export const price = 5;\n');
+  run(dearer.path, 'commit', '-q', '-am', 'dearer');
+  assert.equal(await merged(service, dearer), false, 'the program of the repository has no say');
+  assert.ok(!existsSync(trap), 'and never starts');
+}
+
+/** A difference from the first engine: it deleted the only place of the commit the project's branch points at. */
+async function keepsWhatASubmoduleHolds() {
+  const w = worldAt('submodule');
+  const { site, real, run } = w;
+  const service = serviceIn(real);
+  const [lib, work] = [path.join(real, 'lib.git'), path.join(real, 'lib')];
+  const local = ['-c', 'protocol.file.allow=always'];
+  run(real, 'init', '-q', work);
+  put(path.join(work, 'lib.js'), '1\n');
+  run(work, 'add', '-A');
+  run(work, 'commit', '-q', '-m', 'lib');
+  run(real, ...local, 'clone', '-q', '--bare', work, lib);
+  run(site, ...local, 'submodule', '--quiet', 'add', lib, 'vendor/lib');
+  run(site, 'commit', '-q', '-m', 'with lib');
+  const copy = w.past('sub', 'faber/sub-subs', false);
+  assert.deepEqual([await merged(service, copy), (await unsaved(service, copy)).other], [true, false], 'one not brought in holds nothing');
+  run(copy.path, ...local, 'submodule', '--quiet', 'update', '--init');
+  const inside = path.join(copy.path, 'vendor/lib');
+  assert.deepEqual([await merged(service, copy), (await unsaved(service, copy)).other], [true, false], 'all of it is on its remote');
+  put(path.join(inside, 'lib.js'), '2\n');
+  run(inside, 'commit', '-q', '-am', 'only in the submodule');
+  run(copy.path, 'commit', '-q', '-am', 'lib moves');
+  run(site, 'merge', '-q', copy.branch);
+  assert.deepEqual([await merged(service, copy), (await unsaved(service, copy)).other], [false, true], 'merged, but never pushed');
+  run(inside, ...local, 'push', '-q', 'origin', 'HEAD:refs/heads/more');
+  assert.deepEqual([await merged(service, copy), (await unsaved(service, copy)).other], [true, false]);
+  await setAside(w.data, 'sub', copy).finish(service);
+  assert.ok(!existsSync(copy.path));
+}
+
 // ---- Steps compared with the first engine ----
 
 const COPIED = 'copied';
@@ -388,12 +520,19 @@ const sweeps = () => both('sweep', {}, (w) => {
   w.run(loose.path, 'add', '-A');
   w.run(loose.path, 'commit', '-q', '-m', 'on no branch');
   w.past('orphan', 'faber/orphan-orph', false);
+  // Compared apart, below: the first engine deletes one whose conversation has no file, whatever it holds.
+  if (w.real.endsWith('-ts')) put(path.join(w.past('lost', 'faber/lost-lost', false).path, 'new.txt'), 'not saved\n');
   put(path.join(w.data, 'copies/theirs/notes.txt'), 'nobody knows whose\n');
 }, async (w, engine) => {
   await engine.sweep();
   const there = (...names) => existsSync(path.join(w.data, 'copies', ...names));
   await until(() => !there('merged') && !there('orphan') && !w.run(w.site, 'for-each-ref').includes('merged-merg'), 'the sweep to end');
   await new Promise((soon) => setTimeout(soon, 1500));
+  if (w.real.endsWith('-ts')) {
+    assert.ok(there('lost', 'new.txt'), 'a conversation file that was lost deletes no work');
+    w.run(w.site, 'worktree', 'remove', '--force', path.join(w.data, 'copies/lost'));
+    w.run(w.site, 'branch', '-qD', 'faber/lost-lost');
+  }
   const left = Object.fromEntries(['merged', 'work', 'dirty', 'kept', 'loose', 'orphan', 'theirs'].map((id) => [id, there(id)]));
   left.workTarget = there('work', 'target');
   assert.deepEqual(left, { merged: false, work: true, dirty: true, kept: true, loose: true, orphan: false, theirs: true, workTarget: true });
@@ -432,11 +571,15 @@ async function firstMessage() {
 clear();
 try {
   await step('a commit takes only the chosen files, after the repository’s own hook', savesOnlyTheChosen);
+  await step('a save does what the person’s own git would', savesAsThePersonWould);
   await step('an interrupted merge and rebase are seen in a linked worktree', seesAnInterruptedMerge);
   await step('a copy goes only when nothing is found in it alone', keepsWhatOnlyACopyHas);
   await step('two related copies deleted in a row never lose their work', keepsTheWorkOfRelatedCopies);
   await step('a copy git was ended in the middle of is made again, or goes whole', makesACutCopyAgain);
   await step('a work tree of theirs on a drive that is away stays theirs', leavesTheirWorkTreesAlone);
+  await step('git’s silence never sends the agent to the project’s own folder', knowsSilenceFromNo);
+  await step('what is merged is decided by git alone', comparesByItself);
+  await step('commits only a submodule has keep the copy', keepsWhatASubmoduleHolds);
   await step('the Changes tab, the commit box and a deletion', readsAndSaves);
   await step('the sweep', sweeps);
   if (!alone) await step('the copy of a first message', firstMessage);

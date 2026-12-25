@@ -437,6 +437,8 @@ test('a model on this PC gets only what Faber hands over', () => {
       const args = argsOf(launch(area, { permissions, tuning, flags: NEWER, model: 'claude-opus-5-6' }));
       assert.equal(count(args, '--strict-mcp-config'), 1, `${area} ${permissions}`);
       assert.deepEqual([after(args, '--setting-sources'), settingsOf(args).disableAllHooks], ['', true]);
+      assert.equal(settingsOf(args).skipWebFetchPreflight, true, 'the maker is not told which sites it reads');
+      assert.equal(settingsOf(argsOf(launch(area, { permissions, flags: NEWER }))).skipWebFetchPreflight, undefined, "the maker's own models keep its check");
       assert.equal(after(args, '--system-prompt'), `LOCAL ${area}`);
       assert.ok(!after(args, '--tools')?.includes('WebSearch'));
       for (const flag of ['--effort', '--autocompact', '--append-system-prompt', '--mcp-config']) assert.ok(!args.includes(flag), flag);

@@ -3,10 +3,11 @@
 import { existsSync } from 'node:fs';
 import type { Services } from '../../contract/ports.ts';
 import type { WorkCopy } from '../../shared/model.ts';
-import { BUILD_KEEP, accepted, cleanup, found, home, merged, orphan, remove, setAside } from '../../projects/project/copy.ts';
+import { BUILD_KEEP, accepted, cleanup, deletionsBegun, found, hasAny, home, merged, orphan, remove, setAside, unsaved } from '../../projects/project/copy.ts';
 import type { Executor } from '../../projects/project/git.ts';
 import { tidy } from '../../projects/project/maintenance.ts';
 import { WINDOWS, join } from '../../store/permissions/path.ts';
+import type { RewindPort } from '../rewind.ts';
 import type { CopyNeeds } from './needs.ts';
 import type { Storage } from './storage.ts';
 
@@ -61,12 +62,15 @@ interface Stopped {
 }
 type Outcome = 'retired' | 'unmerged' | 'busy' | null;
 
+/** A rewind point is being closed there: its files are being read. */
+export const sealingIn = ({ changes }: Pick<Services, 'changes'>, folder: string): boolean => (changes as Partial<RewindPort>).sealingIn?.(folder) ?? false;
+
 /** What the sweep knows of a copy kept in `data`. Everything that writes there counts, also outside the conversation's own
  * session. The conversation has to be in memory. */
 function stateIn({ s, needs, storage, state }: Sweeping, id: string, data: string): CopyState | null {
   const now = state(id);
   if (!now || storage.of(id, now.copy) !== data) return null;
-  const busy = now.busy || s.sessions.live(id) !== undefined || s.turns.busy(id) || s.changes.blocked(id) || needs.inUse(id, now.copy.path);
+  const busy = now.busy || s.sessions.live(id) !== undefined || s.turns.busy(id) || s.changes.blocked(id) || sealingIn(s, now.copy.path) || (needs.inUse?.(id, now.copy.path) ?? false);
   return { ...now, busy };
 }
 /** Does the work with the conversation in memory; null when it cannot be read. */
@@ -82,10 +86,14 @@ async function inMemory<T>({ s }: Sweeping, id: string, work: () => Promise<T>):
 
 /** A conversation is deleted only once its copy is saved or the person said so: what is left of it is removed. One a program
  * still used was left half removed, and only Faber's own note says whose it was: a folder with neither that note nor a
- * repository could be anybody's, and stays. */
-async function removeOrphan({ git, allowed }: Sweeping, data: string, id: string, known: () => boolean): Promise<void> {
-  const copy = (await accepted(data, id)) ?? (await orphan(git, data, id));
-  if (copy && allowed() && !known()) await remove(git, data, id, copy).catch(() => {});
+ * repository could be anybody's, and stays. Without the note nobody said so: the conversation's file may have been lost (an
+ * old backup, a sync tool), and what is found nowhere else keeps the copy. */
+async function removeOrphan({ s, git, allowed }: Sweeping, data: string, id: string, known: () => boolean): Promise<void> {
+  const agreed = await accepted(data, id);
+  const copy = agreed ?? (await orphan(git, data, id));
+  const begun = deletionsBegun();
+  if (!copy || (!agreed && (hasAny(await unsaved(git, copy)) || deletionsBegun() !== begun))) return;
+  if (allowed() && !known()) await remove(git, data, id, copy, () => sealingIn(s, copy.path)).catch(() => {});
 }
 
 /** One copy: it retires when its work is merged and nothing moved while git looked. */
@@ -112,6 +120,7 @@ async function sweepOne(sweeping: Sweeping, data: string, id: string, stopped: S
  * on a drive short of room give them up after an hour (R600). */
 async function makeRoom(sweeping: Sweeping, stopped: Stopped[]): Promise<void> {
   const { git, needs, allowed } = sweeping;
+  if (!needs.inUse) return;
   stopped.sort((a, b) => a.age - b.age);
   const rooms = new Map<string, boolean>();
   for (const { data } of stopped) if (!rooms.has(data)) rooms.set(data, ((await needs.room(data)) ?? 0) >= KEEP_FREE);
