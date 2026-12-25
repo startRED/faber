@@ -12,12 +12,14 @@ import { RESUME_WAIT } from '../install_gate.ts';
 import { editWorkerStep, liveState } from '../plans/members.ts';
 import { type Report, reportHolds } from '../report_hold.ts';
 import { strongerOf } from '../stronger.ts';
-import { MAX_QUEUED } from '../turns/queue.ts';
+import { MAX_QUEUED, nextQueued } from '../turns/queue.ts';
 import { conclusionLine } from '../turns/running.ts';
 import { delivered, lastReply, reportIdOf, reportsAgain } from './rules.ts';
 
 // contract-request: `Goals.capped(conversation)`: its latest reply says that the day's money is why nothing goes on.
 type Capped = { capped?(conversation: string): void };
+// contract-request: `later` on `Turns.sendByItself`: it waits in the queue until `drain`.
+type Sends = { sendByItself(...said: [...Required<Parameters<Services['turns']['sendByItself']>>, later: boolean]): Promise<void> };
 type Written = Omit<Report, 'lead'>;
 const wordsOf = (e: unknown): string => (e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? (e.stack ?? e.message) : 'unknown');
 
@@ -33,6 +35,10 @@ export const reports = (s: Services) => {
   const lines = new Map<string, Promise<void>>();
   const flushed = new Map<string, Report[]>();
   let quiet: ReadonlyMap<string, readonly string[]> = new Map();
+  /** As Faber opens, what is owed only takes its place in the queue: the person sees it, and no reply starts. */
+  let opening = false;
+  /** The accounts were read: a report left waiting may start a reply. */
+  let ready = false;
   let closing = false;
 
   const get = (id: string): Read | undefined => s.conversations.get(id);
@@ -99,7 +105,7 @@ export const reports = (s: Services) => {
     for (const { id } of fresh) going.add(id + lead);
     try {
       const text = rest.length === 0 ? first.text : finishedMany(first.text, false, rest.map((r) => r.text));
-      await s.turns.sendByItself(lead, text, { why: 'wake.childDone', ...(rest.length === 0 ? {} : { ids: rest.map((r) => r.id) }) }, first.id);
+      await (s.turns as Sends).sendByItself(lead, text, { why: 'wake.childDone', ...(rest.length === 0 ? {} : { ids: rest.map((r) => r.id) }) }, first.id, opening);
     } catch (e) {
       const key = e instanceof Fail ? e.key : '';
       if (key === 'error.queueFull') wait();
@@ -227,11 +233,18 @@ export const reports = (s: Services) => {
     }
   };
 
+  /** A report that a refused start left waiting goes out: only where one is next, so nothing the person queued goes by itself. */
+  const retry = (): void => {
+    if (closing || !ready) return;
+    for (const c of [...s.conversations.loaded()]) if (c.queued?.[nextQueued(c)]?.wake?.why === 'wake.childDone') s.turns.drain(c.id);
+  };
   const freed = ({ conversation }: { readonly conversation: string }): void => {
     if (owed.has(conversation)) refill(conversation).catch(lost);
   };
   s.news.on('turnStarted', freed);
   s.news.on('turnEnded', freed);
+  s.news.on('clis', retry);
+  s.news.on('held', ({ on }) => void (on || retry()));
   s.news.on('gone', ({ conversation }) => {
     holds.forget(conversation);
     told.delete(conversation);
@@ -243,9 +256,13 @@ export const reports = (s: Services) => {
     quietTeams: (): ReadonlyMap<string, readonly string[]> => quiet,
     async start(): Promise<void> {
       await readTeams();
+      opening = true;
+      for (const lead of [...owed.keys()]) await refill(lead).catch(lost);
+      opening = false;
       // Before the work the close cut goes on, and after the accounts were read.
       s.clock.after(RESUME_WAIT - 1000, () => {
-        for (const lead of owed.keys()) refill(lead).catch(lost);
+        ready = true;
+        retry();
       });
     },
     /** What works now is cut off with Faber: it owes its report, unless "Keep going" brings it back by itself. */

@@ -20,7 +20,7 @@ import type { DoneEvent, EngineEvent } from '../contract/driver.ts';
 import type { Dispatch, LiveSession, ModuleFactory, Turns } from '../contract/ports.ts';
 import type { Read, TurnRef } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, Vendor, Wake } from '../shared/model.ts';
+import type { Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, RunsOn, Vendor, Wake } from '../shared/model.ts';
 import { heldBy } from './auto/held.ts';
 import { commandWakeText } from './command_wait.ts';
 import { validPoint } from './native_fork.ts';
@@ -42,13 +42,14 @@ import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import { retainedFailureTail } from './siblings/masking.ts';
+import { stepRunsOn } from './helpers/subagents.ts';
 import { installHold } from './install_gate.ts';
 import { isCliCommand, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
 import { cleanTmp } from '../store/permissions.ts';
 import { newFiles } from '../store/workspace.ts';
 import { naming } from './turns/naming.ts';
 import { available } from './turns/pick.ts';
-import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, timed } from './turns/queue.ts';
+import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, reportsJoined, timed } from './turns/queue.ts';
 import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
@@ -902,8 +903,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       turn.trailer.begin(replyOf(turn)?.text.length ?? 0);
     } else if (event.type === 'settled' || event.type === 'mainIdle' || event.type === 'done') flush(turn, event.type !== 'done' || event.ok);
   };
-  /** Words and steps: the reply moves, and it is not over after all when the main thread goes on. */
-  const content = (turn: Turn, event: EngineEvent): void => {
+  /** Words and steps: the reply moves, and it is not over after all when the main thread goes on. `runsOn`: the model Faber
+   * set for the subagent this step starts. */
+  const content = (turn: Turn, event: EngineEvent, runsOn?: RunsOn): void => {
     if (event.type === 'tool' && event.name === 'Helper' && (event.input as { to?: unknown } | null)?.to !== undefined) return;
     const now = s.clock.now();
     change(turn, (m) => {
@@ -914,6 +916,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         if (event.type !== 'childWords' && !(event.type === 'tool' && event.parent !== undefined)) delete m.finishedAt;
       }
       take(m, turn, event, now);
+      if (runsOn && event.type === 'tool') changeTool(m, event.id, (tool) => ({ ...tool, runsOn }));
     });
     if (event.type === 'tool') watch.started(turn.conversation, event.id);
     if (event.type === 'settled') handOver(turn);
@@ -996,7 +999,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         pages.keep(conversation, event.parent, 'text', event.text);
         return content(turn, event);
       case 'tool':
-        content(turn, event);
+        content(turn, event, stepRunsOn(live, event));
         inputs.keep(conversation, turn.reply, event.id);
         return event.parent === undefined ? undefined : pages.keep(conversation, event.parent, 'tool', '', event.id);
       case 'thinking':
@@ -1082,7 +1085,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const roomInQueue = (c: Read | undefined): void => {
     if ((c?.queued?.length ?? 0) >= MAX_QUEUED) throw new Fail('error.queueFull');
   };
-  const enqueue = async (id: string, asked: Asked): Promise<void> => {
+  /** `later`: it waits there although nothing runs. */
+  const enqueue = async (id: string, asked: Asked, later = false): Promise<void> => {
     const c = s.conversations.get(id);
     roomInQueue(c);
     const { id: turnId, text, choice, images, attachments, wake } = asked;
@@ -1121,7 +1125,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // With only helpers left at work no step will end: it goes in now. And the turn may have ended while it was saved.
     if (turn && (turn.settled || turn.passed)) handOver(turn);
     else if (turn && coordinates(item)) handOver(turn, true);
-    else if (!taken(id) && !sendAsked(id)) drain(id);
+    else if (!later && !taken(id) && !sendAsked(id)) drain(id);
   };
   /** The agent's step ended: what waits at the head of the queue goes into its turn now. `onlyAgents`: just what they tell each other. */
   const handOver = (turn: Turn, onlyAgents = false): void => {
@@ -1350,7 +1354,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!item || c.stopped || soft('checks.running', () => s.checks.running(id), false)) return;
     if (c.projectId !== undefined && soft('projects.paused', () => s.projects.paused(c.projectId as string), true)) return;
     if (saving.has(item.id)) return;
-    startQueued(id, item)
+    // Five reports cost the lead one turn, not five.
+    const joined = reportsJoined(c.queued ?? [], c.queued?.indexOf(item) ?? 0, saving);
+    if (joined !== c.queued) inQueue(id, () => [...joined]);
+    startQueued(id, joined.find((q) => q.id === item.id) ?? item)
       .catch((e: unknown) => s.log(`a queued message did not start: ${keyOf(e)}`))
       .finally(() => showQueue(id));
   };
@@ -1569,7 +1576,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     },
     send: (req) => send(req),
     sendQueued,
-    async sendByItself(conversation, text, wake, id = s.newId()) {
+    // contract-request: `later`: it waits in the queue, on the screen, until `drain`: nothing starts for it now.
+    async sendByItself(conversation: string, text: string, wake: Wake, id = s.newId(), later = false) {
       // At once when it is in memory: whoever hears that the last turn ended must already see this one.
       const c = s.conversations.get(conversation) ?? (await s.conversations.open(conversation));
       // The same report twice is one report: it is already said, or already waits.
@@ -1582,8 +1590,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const goesOn = wake.why === 'wake.updated' || wake.why === 'wake.resumed';
       const behind = !goesOn && c.queued?.some((q) => !q.held && !needsSend(q));
       const stopped = c.stopped ?? false;
-      if (taken(conversation) || soft('checks.running', () => s.checks.running(conversation), false) || stopped || behind) {
-        await enqueue(conversation, { id, text, wake, choice });
+      if (later || taken(conversation) || soft('checks.running', () => s.checks.running(conversation), false) || stopped || behind) {
+        await enqueue(conversation, { id, text, wake, choice }, later);
         // The approval is the person's own send: it goes out after a Stop too.
         if (approved && stopped) await sendQueued(conversation, id);
         return;

@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { BackgroundUpdate, EngineEvent } from '../../../src/contract/driver.ts';
 import type { WithReleased } from '../../../src/engine/helpers.ts';
+import type { WithCommands } from '../../../src/engine/sessions.ts';
 import { toldNote } from '../../../src/drivers/helper.ts';
+import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { newMessage } from '../../../src/core/model.ts';
 import { snap } from '../../../src/core/budget.ts';
 import type { Settings, Vendor } from '../../../src/shared/model.ts';
@@ -294,6 +296,24 @@ for (const known of [true, false])
     assert.equal(d.lastOf(id).incomplete === true, !known && h0?.vendor !== 'claude');
   });
 
+forBoth('the commands of a helper are on the list of the conversation until its process is gone', 1, async (d, id, h0) => {
+  const list = () => (d.s.sessions as unknown as WithCommands).commands.list().items.map(({ conversationId, vendor, state }) => [conversationId, vendor, state]);
+  const row = (state: string) => [id, h0?.vendor, state];
+  h0?.says(start('check'));
+  h0?.says(start('server'));
+  h0?.says(ended('check'));
+  assert.deepEqual(list(), [row('done'), row('running')]);
+  await d.pass(SECOND);
+  assert.deepEqual((d.told.findLast((e) => e.type === 'background') as unknown as { items: unknown[] }).items.length, 2, 'the screen is told');
+  h0?.done();
+  assert.deepEqual(list(), [row('running')], 'its turn is over');
+  d.s.helpers.stop(id, 'an explicit stop request');
+  h0?.says(start('late'));
+  assert.deepEqual(list(), [row('running')], 'still there while its process is');
+  h0?.says({ type: 'writerExit', confirmed: true });
+  assert.deepEqual(list(), []);
+});
+
 forBoth('a stop while it waits for its command ends it, and nothing wakes it later', 1, async (d, id, h0) => {
   waited(d, id, h0);
   d.s.helpers.stop(id, 'an explicit stop request');
@@ -440,6 +460,33 @@ test('Faber closing keeps the long text of a helper, at work or with its report 
   assert.match(first?.output ?? '', /^What it found so far[^]*Failure reason: the engine is shutting down/);
   assert.ok((first?.output?.length ?? 0) > 3500, 'as much of it as the call keeps');
   assert.match(second?.output ?? '', /^What it found so far/);
+});
+
+test('the helpers and the side question of a deleted conversation end before its copy is judged', async (t) => {
+  const seen: unknown[] = [];
+  let folder = '';
+  const release = async () => {
+    seen.push(d.opened.map((one) => one.closed));
+    return { stands: () => true, drop: () => {} };
+  };
+  const d: CrewDesk = await crewDesk(t, { replaced: { copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => folder, storage: () => null, release, sweep: () => {} } as never }) } });
+  folder = await d.s.projects.folder('p');
+  const { id } = await d.crew(1, { copy: { path: 'x', branch: 'faber/x', root: 'r' } });
+  await d.call('ask_aside', { id, question: 'What is left?' });
+  assert.deepEqual(d.opened.map((one) => one.closed), [false, false]);
+  await d.s.conversations.remove(id);
+  assert.deepEqual(seen, [[true, true]]);
+});
+
+test('publishing that starts to wait for the person ends a helper at once, also one that outlived the reply', async (t) => {
+  const d = await crewDesk(t, { settings: { permissions: 'dontAsk' } as Settings });
+  const { id, team: [h0] } = await d.crew(1);
+  d.done(id);
+  await settled();
+  assert.deepEqual([h0?.closed, h0?.start.launch.permissions], [false, 'dontAsk']);
+  await projectLimits(d.s).setLimits('p', { requirePublishApproval: true });
+  assert.equal(h0?.closed, true);
+  assert.match(d.tool(id, 'h0')?.output ?? '', /the person enabled publication approval for this project/);
 });
 
 // ---- What it may be ----
