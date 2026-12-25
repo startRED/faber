@@ -287,6 +287,16 @@ test('Claude Code takes a plugin folder only when its own help says so, and noth
   assert.equal(driver.takesPlugins(), true, 'its help still says so');
 });
 
+test('only a help that ended well and came whole says what Claude Code takes', async () => {
+  const text = 'Options:\n  --plugin-dir <path>                    Load a plugin from a folder\n  --fork-session                         Fork\n';
+  for (const [code, cut, takes] of [[0, false, true], [1, false, undefined], [null, false, undefined], [0, true, undefined]] as const) {
+    const parts = { ...claudeParts(new FakeProcess()), programs: { run: async () => ({ code, stdout: new TextEncoder().encode(text), stderr: new Uint8Array(), cut }) } };
+    const driver = claudeDriver('claude', parts as never);
+    await driver.probe();
+    assert.deepEqual([driver.takesPlugins(), driver.canFork()], [takes, takes ?? false], `${code} ${cut}`);
+  }
+});
+
 test('a temporary chat of Antigravity is kept in a profile of its own, gone when the chat is left', async (t) => {
   const data = folder(t);
   const profileOf = ({ launcher }: ReturnType<typeof antigravity>): string => {
