@@ -5,6 +5,7 @@
 // Every doubt is a no: a reply that ended, a process that was replaced, a card that changed since it was drawn, a second
 // answer while the first one travels.
 import { strictness } from '../core/model.ts';
+import { patchAction } from '../core/patch.ts';
 import { asText, field, isRecord } from '../lib/json.ts';
 import type { Delivery, Receiver } from '../contract/driver.ts';
 import { FORM_TOOL, TOOL_CALL } from '../contract/driver.ts';
@@ -309,8 +310,8 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
   };
   /** A place nobody may touch: the credential folders, and in Full access the CLIs' own sign-ins and Faber's records. */
   const forbidden = async (tool: string, input: unknown, folder: string | null, full: boolean): Promise<boolean> => {
-    // A Codex card carries its explanation beside the action; only the action decides a refusal.
-    const action = tool === 'command' || tool === 'fileChange' ? (field(input, 'command') ?? field(input, 'changes') ?? input) : input;
+    // A Codex card carries its explanation and a patch its text beside the action; only the action decides a refusal.
+    const action = (tool === 'command' ? field(input, 'command') : tool === 'fileChange' ? patchAction(input) : undefined) ?? input;
     if (!full) return touchesCredentials(action, folder, environment);
     // A command that names its own working folder runs there.
     const own = asText(field(input, 'cwd'));

@@ -1,4 +1,5 @@
 // What a request for approval shows on its card, and what the guards read of it.
+import { patchAction } from '../../core/patch.ts';
 import { at, isObject, text } from '../json.ts';
 import { PERMISSIONS } from './replies.ts';
 
@@ -6,13 +7,10 @@ const picked = (params: unknown, names: readonly string[]): Record<string, unkno
   Object.fromEntries(names.map((name) => [name, at(params, name)]).filter(([, value]) => value !== null));
 
 /**
- * What the credential and data-folder guards read: the command, or the changes and the folder they ask for, never the
- * explanation beside them.
+ * What the credential and data-folder guards read: the command, or the places a patch writes and the folder it asks for,
+ * never what it writes there nor the explanation beside them.
  */
-export const approvalAction = (params: unknown): unknown => {
-  const [changes, grantRoot] = [at(params, 'changes'), at(params, 'grantRoot')];
-  return at(params, 'command') ?? (changes !== null && grantRoot !== null ? { changes, grantRoot } : changes) ?? params;
-};
+export const approvalAction = (params: unknown): unknown => at(params, 'command') ?? patchAction(params) ?? params;
 
 /**
  * Whether Codex asks to run again, without its sandbox, a command the sandbox stopped (0.179.0 on). The retry keeps the

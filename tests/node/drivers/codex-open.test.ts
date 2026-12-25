@@ -236,7 +236,7 @@ test('a request to apply a patch is judged and shown by the files its item start
     const answers = (await wire.unread()).filter((message) => message.id === id).map(({ result }) => result);
     return answers[0] ?? heard.of('permission').map(({ input }) => input);
   };
-  const change = (path: string) => [{ path, kind: { type: 'update', move_path: null }, diff: '-a\n+b' }];
+  const change = (path: string, diff = '-a\n+b') => [{ path, kind: { type: 'update', move_path: null }, diff }];
   const declined = { decision: 'decline' };
   for (const path of ['data-folder/projects.json', 'never/touch/a.txt', '.codex/auth.json']) {
     news('item/started', path, change(path));
@@ -244,6 +244,9 @@ test('a request to apply a patch is judged and shown by the files its item start
   }
   news('item/started', 'plain', change('a.txt'));
   assert.deepEqual(await asks('plain'), [{ changes: change('a.txt') }], 'the card says what is written');
+  const mentions = change('docs/a.md', '+Never commit `.codex/auth.json`, data-folder or never/touch');
+  news('item/started', 'mentions', mentions);
+  assert.deepEqual(await asks('mentions'), [{ changes: mentions }], 'what it writes there is no place');
   wire.emit({ method: 'item/fileChange/patchUpdated', params: { threadId: 'thread', turnId: 'turn', itemId: 'plain', changes: change('data-folder/x') } });
   assert.deepEqual(await asks('plain'), declined, 'the last list counts');
   news('item/started', 'plain', change('a.txt'));

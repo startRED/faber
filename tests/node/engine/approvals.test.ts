@@ -436,6 +436,21 @@ test('credentials are refused in every mode, with no card', async () => {
   }
 });
 
+const patch = (path: string, more: object = {}) => ({ changes: [{ path, kind: { type: 'update', move_path: null }, diff: '-a\n+b', ...more }] });
+
+test('a patch is judged by the places it writes, never by the text it writes there', async () => {
+  const diff = ' keep ~/.npmrc out\n+COPY .docker/nginx.conf\n+see `.codex/auth.json` and .claude/skills/x';
+  for (const settings of [{ permissions: 'ask' }, { permissions: 'dontAsk' }] as const) {
+    const d = await desk({ settings });
+    const { id } = await d.working('chat');
+    await d.asks(id, 'text', 'fileChange', patch('docs/a.md', { diff }));
+    await d.asks(id, 'place', 'fileChange', patch('.codex/auth.json'));
+    await d.asks(id, 'target', 'fileChange', patch('a.md', { kind: { type: 'update', move_path: '.codex/auth.json' } }));
+    const asked = settings.permissions === 'ask';
+    assert.deepEqual([d.waiting(id), d.answers()], asked ? [['text'], ['place:no', 'target:no']] : [[], ['text:yes', 'place:no', 'target:no']], settings.permissions);
+  }
+});
+
 test('a CLI cannot draw a card under a name of Faber, nor mark its own', async () => {
   const d = await desk();
   const { id } = await d.working();
