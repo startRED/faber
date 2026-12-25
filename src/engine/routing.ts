@@ -113,13 +113,13 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   const overload = overloadOf(s, {
     accounts,
     approved: recovery.approved,
-    paying: (id, vendor) => flight.begin(id, s.turns.current(id)?.reply ?? '', vendor),
+    paying: (id, vendor) => flight.begin(id, vendor),
   });
   const expiring = expiringQuota(s, { accounts, vendors: auto.vendors });
 
   const spent: Routing['spent'] = (work) => {
-    if (work.part === 'main' && work.conversation !== undefined) flight.settled(work.vendor, work.conversation);
-    accounts.spent(work);
+    const began = work.part === 'main' && work.conversation !== undefined ? flight.settled(work.vendor, work.conversation) : undefined;
+    accounts.spent({ ...work, startedAt: began ?? work.startedAt });
     tellUsage();
   };
   const flight = unbounded(s, accounts, (vendor, at, model, conversation) => spent({ part: 'main', conversation, vendor, model, startedAt: at, incomplete: true }));

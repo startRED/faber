@@ -161,6 +161,18 @@ test('what another conversation paid does not settle the answer that still runs'
   assert.equal(load(d.disk.ledger).unbounded.claude, 1);
 });
 
+test('what a turn cost counts from when it began, not from when its reply was asked for', async () => {
+  const d = await routingDesk();
+  d.sent('c', 'Fix it.');
+  d.clock.tick(3_600_000);
+  d.turn('c', 'claude');
+  const began = d.clock.now();
+  d.clock.tick(5000);
+  d.port.spent({ part: 'main', conversation: 'c', vendor: 'claude', model: 'claude-sonnet-5-6', startedAt: d.last('c').at, costUsd: 0.5, incomplete: false });
+  await settle();
+  assert.deepEqual(of(newBooks(d.disk.ledger), 'claude').saved.spans.map((span) => span.start), [began / 1000]);
+});
+
 test('a question on the side does not settle the answer that still runs', async () => {
   const d = await routingDesk();
   d.sent('c', 'Fix it.');
