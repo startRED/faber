@@ -58,7 +58,7 @@ interface Entry {
 const gone = (): Fail => new Fail('error.conversationGone');
 const isGone = (e: unknown): boolean => e instanceof Fail && e.key === 'error.conversationGone';
 /** Why a deletion was refused, when the screen has something to say or ask about it. */
-const KEPT_WHY = new Set(['error.copy.unsaved', 'reason.runApp.stopFailed', 'error.host.notPorted']);
+const KEPT_WHY = new Set(['error.copy.unsaved', 'error.rewind.deleteRecovery', 'reason.runApp.stopFailed', 'error.host.notPorted']);
 const saveKey = (e: unknown): string => (e instanceof Fail && e.key === 'error.store.full' ? 'error.chat.saveFull' : 'error.chat.saveFailed');
 
 // contract-request: `Conversations.closeOtherTemporary`.
@@ -250,7 +250,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
     // contract-request: `Changes.mayRemove`. A restore of it that was cut has to be finished first: only its record says how.
     const changes: Changes & { mayRemove?(conversation: string): Promise<void> } = s.changes;
-    await unlessMissing(() => changes.mayRemove?.(id), undefined);
+    const mayRemove = async (): Promise<void> => void (await unlessMissing(() => changes.mayRemove?.(id), undefined));
+    await mayRemove();
     // What still writes in its folder ends before that folder is judged.
     (s.helpers as unknown as WithClose).leave(id);
     // Work found nowhere else but in its copy is never deleted without the person's word.
@@ -260,6 +261,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
       await appsOf(s)?.end({ conversation: id, ...(head?.copy && { copy: head.copy.path }) });
+      // A restore may have begun while git looked and the app ended.
+      await mayRemove();
       if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
       // Its process goes first: a turn still running would write the record again.
       s.sessions.retire(id, true);
