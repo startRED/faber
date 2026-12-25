@@ -32,3 +32,6 @@ src-tauri/gen/
 /docs/tasks/proposed/
 
 /src-tauri/binaries/
+
+# scripts/dist.mjs: the packaged app and its Windows installer.
+/dist-installer/

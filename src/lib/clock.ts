@@ -34,13 +34,13 @@ export interface TestClock extends Clock {
 export const testClock = (start = 0): TestClock => {
   let at = start;
   let order = 0;
-  const waiting = new Map<number, { due: number; then: () => void }>();
+  const waiting = new Map<number, { due: number; run: () => void }>();
   return {
     now: () => at,
     steady: () => at,
     after: (ms, then) => {
       const key = order++;
-      waiting.set(key, { due: at + Math.max(ms, 0), then });
+      waiting.set(key, { due: at + Math.max(ms, 0), run: then });
       return () => void waiting.delete(key);
     },
     tick: (ms) => {
@@ -50,7 +50,7 @@ export const testClock = (start = 0): TestClock => {
         if (!next) break;
         waiting.delete(next[0]);
         at = Math.max(at, next[1].due);
-        next[1].then();
+        next[1].run();
       }
       at = end;
     },

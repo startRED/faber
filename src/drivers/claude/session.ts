@@ -1,9 +1,10 @@
 // Starts Claude Code for one conversation and connects its process to the driver. The process starts right away, so a
 // warmed-up session is already booting while the person types; what is sent meanwhile waits for it.
 import { realpath } from 'node:fs/promises';
-import { type ConversationIdentity, type EventSink, guarded, type NativePoint, type Session, type SessionCommand, sessionFrom } from '../contract.ts';
+import { type ConversationIdentity, type EventSink, guarded, type NativePoint, type Session } from '../contract.ts';
+import { lateSession } from '../late_session.ts';
 import type { DriverProcess } from '../process.ts';
-import { dropCommand, run, systemTimers, type Timers } from '../runner.ts';
+import { run, systemTimers, type Timers } from '../runner.ts';
 import type { GuardedCopy, PermissionChecks, SandboxCli } from './approvals.ts';
 import { claudeArgs, claudeForkArgs, leanEnv, type PointCheck, startAsked } from './args.ts';
 import { ClaudeDriver, type DriverParts } from './driver.ts';
@@ -66,8 +67,7 @@ const partsOf = (opts: ClaudeOptions, args: readonly string[], process: DriverPr
 
 const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[], copy?: GuardedCopy): Session => {
   const { launch, world, timers = systemTimers } = opts;
-  let waiting: SessionCommand[] | undefined = [];
-  let send = (command: SessionCommand): void => void waiting?.push(command);
+  const late = lateSession(opts.identity);
   const fail = (message: string, confirmed: boolean): void => {
     onEvent({ type: 'error', message, fatal: true });
     onEvent({ type: 'writerExit', confirmed });
@@ -79,8 +79,7 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[],
       process = await opts.spawn(opts.bin, config.args, opts.cwd, leanEnv(launch, (name) => world.env(name) !== undefined));
     } catch (error) {
       await config.remove();
-      send = dropCommand;
-      waiting?.splice(0).forEach(dropCommand);
+      late.giveUp();
       return fail(`Claude Code could not start: ${error instanceof Error ? error.message : String(error)}`, true);
     }
     const emit: EventSink = (event) => {
@@ -88,16 +87,15 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[],
       onEvent(event);
     };
     const driver = new ClaudeDriver(partsOf(opts, args, process, emit, copy));
-    send = run(process, driver, timers, (error, confirmed) => {
+    const send = run(process, driver, timers, (error, confirmed) => {
       void config.remove();
       console.error('faber: the Claude Code driver failed', error);
       fail('Claude Code stopped (driver failure).', confirmed);
     });
-    waiting?.splice(0).forEach(send);
-    waiting = undefined;
+    late.attach(send, process.tree);
   };
   void begin();
-  return sessionFrom((command) => send(command), opts.identity);
+  return late.session;
 };
 
 export const startClaude = (opts: ClaudeOptions, onEvent: EventSink): Session => start(opts, onEvent, argsOf(opts, undefined));

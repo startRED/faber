@@ -1,0 +1,346 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, test } from 'node:test';
+import { Fail } from '../../../src/shared/failure.ts';
+import { encode, encodePretty } from '../../../src/shared/codec/json.ts';
+import { conversation as codec } from '../../../src/shared/codec/model.ts';
+import { messagesBefore, snapshotOf, windowOf } from '../../../src/store/conversations.ts';
+import { editable, share } from '../../../src/store/messages.ts';
+import { SPLIT } from '../../../src/store/records.ts';
+import { openStore } from '../../../src/store/store.ts';
+import { temporaryFolder } from '../temp.ts';
+import { exported, failingDisk, long, partFiles, recorded, said } from './support.ts';
+
+const base = temporaryFolder('store-conversations');
+let folders = 0;
+const root = (): string => join(base, String(folders++));
+const mainOf = (dir: string, id = 'long'): string => join(dir, 'conversations', `${id}.json`);
+const rejects = (work: Promise<unknown>, key: string): Promise<void> => assert.rejects(work, (e) => e instanceof Fail && e.key === key);
+
+describe('a conversation on the disk', () => {
+  test('is created, listed, opened again and written compact', async () => {
+    const dir = root();
+    const c = recorded({ id: 'c1' });
+    // An empty list and none are one value: the file leaves both out.
+    delete c.queued;
+    const store = openStore(dir);
+    await store.saveChecked(c);
+    assert.equal(readFileSync(mainOf(dir, 'c1'), 'utf8'), encode(codec, c));
+    const again = openStore(dir);
+    assert.deepEqual(await again.get('c1'), c);
+    assert.deepEqual((await again.list()).map((r) => [r.id, r.title]), [['c1', c.title]]);
+    assert.equal(await again.get('../c1'), undefined);
+    assert.equal(await again.get('none'), undefined);
+  });
+
+  test('an old pretty file still loads and is compact after a save', async () => {
+    const dir = root();
+    const store = openStore(dir);
+    writeFileSync(mainOf(dir, 'c1'), encodePretty(codec, recorded({ id: 'c1', title: 'Old' })));
+    const c = (await store.get('c1'))!;
+    c.title = 'Saved';
+    await store.saveChecked(c);
+    assert.ok(!/\n|": /.test(readFileSync(mainOf(dir, 'c1'), 'utf8').slice(0, 300)));
+    assert.deepEqual(await store.get('c1'), c);
+  });
+
+  test('keeps the earlier messages of a long one in parts and reads back whole', async () => {
+    const dir = root();
+    const c = long(12);
+    await openStore(dir).saveChecked(c);
+    assert.ok(statSync(mainOf(dir)).size < SPLIT, 'the main file holds only the newest messages');
+    assert.ok(partFiles(dir).length > 1);
+    const store = openStore(dir);
+    assert.deepEqual(await store.get('long'), c);
+    assert.deepEqual((await store.head('long'))?.messages.map((m) => m.id), ['m10', 'm11']);
+    assert.deepEqual(await store.mentioning('m3'), ['long']);
+    c.messages.length = 1;
+    await store.saveChecked(c);
+    assert.ok(!existsSync(join(dir, 'conversations/long.parts')), 'a short conversation is one file again');
+    assert.deepEqual(await openStore(dir).get('long'), c);
+  });
+
+  test('a save writes only the parts whose messages changed', async () => {
+    const dir = root();
+    await openStore(dir).saveChecked(long(12));
+    const store = openStore(dir);
+    const c = (await store.get('long'))!;
+    const before = partFiles(dir);
+    editable(c, 11).text = 'changed';
+    c.messages.push(said('new', 'short', 99));
+    await store.saveChecked(c);
+    assert.deepEqual(partFiles(dir), before, 'earlier messages are not written again');
+    editable(c, 0).text = 'edited';
+    // A reading by someone else does not make the next save forget which parts are current.
+    const other = (await store.get('long'))!;
+    await store.saveChecked(c);
+    const after = partFiles(dir);
+    assert.equal(after.length, before.length);
+    assert.equal(after.filter((p) => before.includes(p)).length, before.length - 1, 'one part was replaced and none left over');
+    assert.deepEqual(await openStore(dir).get('long'), c);
+    // The copy read meanwhile has the old words: saving it says so, and is whole too.
+    await store.saveChecked(other);
+    assert.equal((await openStore(dir).get('long'))!.messages[0]!.text, other.messages[0]!.text);
+    c.messages.shift();
+    await store.saveChecked(c);
+    assert.deepEqual(await openStore(dir).get('long'), c);
+    await store.removeChecked('long');
+    assert.ok(!existsSync(join(dir, 'conversations/long.parts')));
+    assert.equal(await store.get('long'), undefined);
+  });
+
+  test('growing a message at a time never loses one, whatever goes to parts', async () => {
+    const dir = root();
+    const store = openStore(dir);
+    const c = long(1);
+    for (let n = 1; n <= 14; n++) {
+      c.messages.push(said(`m${n}`, `${n} ${'x'.repeat(700_000)}`, n));
+      editable(c, n - 1).text += ' and more';
+      await store.saveChecked(c);
+      assert.deepEqual(await openStore(dir).get('long'), c, `after message ${n}`);
+      const main = readFileSync(mainOf(dir), 'utf8');
+      assert.ok(partFiles(dir).every((p) => main.includes(p)), 'no part is left over');
+    }
+  });
+
+  test('a settled message cannot change without its save knowing', async () => {
+    const dir = root();
+    const store = openStore(dir);
+    const c = long(12);
+    await store.saveChecked(c);
+    assert.throws(() => (c.messages[0]!.text = 'silently'), TypeError);
+    // One still streaming stays free wherever it is, and its part is written again every time.
+    c.messages[3] = { ...c.messages[3]!, role: 'assistant', status: 'streaming' };
+    await store.saveChecked(c);
+    c.messages[3]!.text = 'goes on';
+    await store.saveChecked(c);
+    assert.equal((await openStore(dir).get('long'))!.messages[3]!.text, 'goes on');
+  });
+
+  test('a branch and its origin change the messages they share apart', async () => {
+    const dir = root();
+    const store = openStore(dir);
+    const c = long(8);
+    await store.saveChecked(c);
+    const branch = { ...c, id: 'branch', messages: share(c.messages) };
+    editable(branch, 7).text = 'the branch';
+    await store.saveChecked(branch);
+    await store.saveChecked(c);
+    assert.deepEqual(await openStore(dir).get('long'), c);
+    assert.deepEqual(await openStore(dir).get('branch'), branch);
+    assert.notEqual(c.messages[7]!.text, 'the branch');
+  });
+
+  test('is saved as it was at the call, however it changes meanwhile', async () => {
+    const dir = root();
+    const store = openStore(dir);
+    const c = long(8, { title: 'Before' });
+    const saving = store.saveChecked(c);
+    c.title = 'After';
+    editable(c, 7).text = 'after';
+    c.messages.push(said('later', 'later'));
+    await saving;
+    const read = (await openStore(dir).get('long'))!;
+    assert.deepEqual([read.title, read.messages.length, read.messages[7]!.text === 'after'], ['Before', 8, false]);
+  });
+
+  test('a delayed snapshot never replaces a newer one or brings a deleted conversation back', async () => {
+    const dir = root();
+    const store = openStore(dir);
+    const c = recorded({ id: 'c1', title: 'Old' });
+    const old = { generation: store.nextGeneration('c1'), snapshot: snapshotOf(c) };
+    c.title = 'New';
+    await store.saveChecked(c);
+    await store.savePrepared('c1', old.snapshot, old.generation);
+    assert.equal((await store.get('c1'))?.title, 'New');
+    const late = { generation: store.nextGeneration('c1'), snapshot: snapshotOf(c) };
+    await store.removeChecked('c1');
+    await store.savePrepared('c1', late.snapshot, late.generation);
+    assert.equal(existsSync(mainOf(dir, 'c1')), false);
+    await rejects(store.savePrepared('other', late.snapshot, 1), 'error.store.corrupt');
+    await rejects(store.saveChecked({ ...c, id: '../out' }), 'error.store.corrupt');
+  });
+
+  test('two saves at once leave the later one', async () => {
+    const dir = root();
+    const store = openStore(dir);
+    const c = long(8);
+    const first = store.saveChecked(c);
+    c.messages.push(said('m8', 'last'));
+    await Promise.all([first, store.saveChecked(c)]);
+    assert.deepEqual(await openStore(dir).get('long'), c);
+  });
+});
+
+describe('the window of an open conversation', () => {
+  test('holds the last forty and what came before them on request', () => {
+    const c = exported({ messages: Array.from({ length: 100 }, (_, n) => said(`m${n}`, 'x', n)) });
+    const window = windowOf(c);
+    assert.deepEqual([window.messages.length, window.earlier, window.messages[0]!.id], [40, 60, 'm60']);
+    assert.deepEqual(messagesBefore(c, 'm60')?.map((m) => m.id), Array.from({ length: 40 }, (_, n) => `m${n + 20}`));
+    assert.deepEqual(messagesBefore(c, 'm5')?.length, 5);
+    assert.deepEqual(messagesBefore(c, 'm0'), []);
+    assert.equal(messagesBefore(c, 'gone'), undefined);
+    assert.equal(windowOf(exported()).earlier, undefined);
+  });
+});
+
+describe('damage', () => {
+  test('a lost part is a damaged conversation and a strange name is never opened', async () => {
+    const dir = root();
+    await openStore(dir).saveChecked(long(12));
+    const name = partFiles(dir)[0]!;
+    renameSync(join(dir, 'conversations/long.parts', name), join(dir, 'kept.json'));
+    const store = openStore(dir);
+    assert.equal(await store.get('long'), undefined);
+    assert.deepEqual(await store.list(), [], 'one failed read may be a file being written');
+    assert.equal((await store.list())[0]?.reason, 'reason.conversation_damaged');
+    writeFileSync(mainOf(dir), readFileSync(mainOf(dir), 'utf8').replace(name, '../../kept.json'));
+    assert.equal(await openStore(dir).get('long'), undefined);
+  });
+
+  test('a main file with parts that someone else wrote again or cut is never a short conversation', async () => {
+    const dir = root();
+    await openStore(dir).saveChecked(long(12));
+    const main = readFileSync(mainOf(dir), 'utf8');
+    const cases = [JSON.stringify(JSON.parse(main), null, 2), main.slice(0, -1), main.replace(/"newest":\d+/, '"newest":5'), main.replace(/"count":\d+/, '"count":1')];
+    for (const text of cases) {
+      writeFileSync(mainOf(dir), text);
+      assert.equal(await openStore(dir).get('long'), undefined);
+    }
+    assert.ok(partFiles(dir).length > 0);
+    writeFileSync(mainOf(dir), main);
+    assert.equal((await openStore(dir).get('long'))?.messages.length, 12);
+  });
+
+  test('bytes that are not text are damage, in the main file and in a part', async () => {
+    const dir = root();
+    await openStore(dir).saveChecked(long(12));
+    const part = join(dir, 'conversations/long.parts', partFiles(dir)[0]!);
+    const bytes = readFileSync(part);
+    bytes[bytes.length - 100_001] = 0xff;
+    writeFileSync(part, bytes);
+    assert.equal(await openStore(dir).get('long'), undefined);
+  });
+
+  test('parts without their conversation are removed at the start', async () => {
+    const dir = root();
+    await openStore(dir).saveChecked(long(12));
+    await openStore(dir).startScan();
+    assert.ok(partFiles(dir).length > 0);
+    rmSync(mainOf(dir));
+    await openStore(dir).startScan();
+    assert.ok(!existsSync(join(dir, 'conversations/long.parts')));
+  });
+
+  test('a long conversation in one file, as an older Faber left it, is read a message at a time', async () => {
+    const dir = root();
+    const store = openStore(dir);
+    const c = long(12);
+    c.messages[3]!.text = 'quotes " and \\" and ends in \\';
+    c.messages[4]!.tools = [{ id: 't', name: 'X', input: { messages: [1, [2, { messages: ['"],[' ] }]] } }];
+    for (const text of [encode(codec, c), encodePretty(codec, c)]) {
+      writeFileSync(mainOf(dir), text);
+      assert.deepEqual(await store.get('long'), c);
+    }
+    const text = encode(codec, c);
+    for (const broken of [text.slice(0, -1), text.replace('"id":"m5"', '"id":5'), text.replace(',{"id":"m5"', ',,{"id":"m5"'), `${text}x`]) {
+      writeFileSync(mainOf(dir), broken);
+      assert.equal(await store.get('long'), undefined);
+    }
+  });
+});
+
+describe('a disk that fails', () => {
+  /** Every disk operation of one save (two parts and the main file) fails once, in turn. */
+  const everyStep = async (code: string, key: string): Promise<number> => {
+    let step = 1;
+    for (; ; step++) {
+      const dir = root();
+      const c = long(12);
+      await openStore(dir).saveChecked(c);
+      const files = readdirSync(join(dir, 'conversations'), { recursive: true }).sort();
+      const disk = failingDisk(step, code);
+      const store = openStore(dir, { disk });
+      const changed = (await store.get('long'))!;
+      for (const at of [0, 5]) editable(changed, at).text = 'edited';
+      changed.messages.push(said('new', 'y'.repeat(4_000_000)), said('newer', 'short'));
+      const failed = await store.saveChecked(changed).then(() => undefined, (e: unknown) => e);
+      if (disk.steps.length < step) {
+        assert.equal(failed, undefined);
+        return step - 1;
+      }
+      assert.ok(failed instanceof Fail);
+      assert.equal(failed.key, key);
+      const flushedMain = disk.steps[step - 1]!.startsWith('flush') && step === disk.steps.length && disk.steps[step - 2]!.endsWith('long.json');
+      // The last flush comes after the new file took its place: whole either way, never a mix.
+      assert.deepEqual(await openStore(dir).get('long'), flushedMain ? changed : c, `step ${step}: ${disk.steps[step - 1]}`);
+      if (!flushedMain) assert.deepEqual(readdirSync(join(dir, 'conversations'), { recursive: true }).sort(), files, 'a try that fails leaves nothing behind');
+      // The next one that works writes it all.
+      await store.saveChecked(changed);
+      assert.deepEqual(await openStore(dir).get('long'), changed);
+      const main = readFileSync(mainOf(dir), 'utf8');
+      assert.ok(partFiles(dir).every((p) => main.includes(p)));
+      rmSync(dir, { recursive: true });
+    }
+  };
+  test('full at any step leaves the conversation as it was and says the disk is full', async () => {
+    assert.equal(await everyStep('ENOSPC', 'error.store.full'), 9);
+  });
+  test('refused at any step leaves the conversation as it was and says it was not saved', async () => {
+    assert.equal(await everyStep('EIO', 'error.store.write'), 9);
+  });
+
+  test('cut off between any two steps, the conversation opens whole at the next start', async () => {
+    for (let step = 1; ; step++) {
+      const dir = root();
+      const c = long(12);
+      await openStore(dir).saveChecked(c);
+      // A process that dies runs nothing more: neither the later steps nor the cleaning up.
+      const disk = failingDisk(step, 'EIO', true);
+      const store = openStore(dir, { disk: { ...disk, remove: async () => {} } });
+      const changed = (await store.get('long'))!;
+      editable(changed, 0).text = 'edited';
+      await store.saveChecked(changed).catch(() => {});
+      const done = disk.steps.length < step;
+      const read = await openStore(dir).get('long');
+      const isNew = read?.messages[0]!.text === 'edited';
+      assert.deepEqual(read, isNew ? changed : c);
+      // What the cut left lying around is gone after one good save.
+      await openStore(dir).saveChecked(changed);
+      const main = readFileSync(mainOf(dir), 'utf8');
+      assert.ok(partFiles(dir).every((p) => main.includes(p)));
+      if (done) break;
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  test('a first save that fails leaves no conversation and no part', async () => {
+    const dir = root();
+    const store = openStore(dir, { disk: failingDisk(4) });
+    await rejects(store.saveChecked(long(12)), 'error.store.full');
+    assert.deepEqual(partFiles(dir), []);
+    assert.deepEqual(await store.list(), []);
+  });
+});
+
+describe('time', () => {
+  test('saving and opening a long conversation never holds the loop for long', async () => {
+    const dir = root();
+    const store = openStore(dir);
+    const steps = Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, name: 'Bash', input: { command: 'x' }, ok: true, output: 'line\n'.repeat(4_000) }));
+    const c = exported({ id: 'long', messages: Array.from({ length: 40 }, (_, n) => said(`m${n}`, 'words', n, { role: 'assistant', tools: structuredClone(steps) })) });
+    let longest = 0;
+    let last = performance.now();
+    const beat = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 1);
+    await store.saveChecked(c);
+    assert.deepEqual((await store.get('long'))!.messages.length, 40);
+    clearInterval(beat);
+    // 32 MB at once would take several hundred; the margin is for a busy machine.
+    assert.ok(longest < 200, `held for ${longest} ms`);
+  });
+});

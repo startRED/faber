@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto';
 export const JOBS = {
   /** SHA-256 of a file, in hexadecimal. */
   hashFile: async (path: string): Promise<string> => createHash('sha256').update(await readFile(path)).digest('hex'),
-  /** The text of a large JSON value; for a small one the copy across costs more than it saves. */
+  /** The text of a large JSON value; for a small one the copy across costs more than it saves. Never one
+   *  a codec wrote: its exact numbers do not survive the way across. */
   stringify: (value: unknown): string => JSON.stringify(value) ?? 'null',
 };
 export type Jobs = typeof JOBS;

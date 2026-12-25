@@ -1,6 +1,7 @@
 //! Questions about the PC that Node cannot ask.
 
 use crate::{Later, Slot, later};
+#[cfg(windows)]
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
