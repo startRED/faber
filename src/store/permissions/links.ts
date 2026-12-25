@@ -91,7 +91,7 @@ export function realPlace(path: string, trips: number = MAX_TRIPS): string | nul
     const here = onThisPc(away);
     return here === away ? away : realPlace(here, trips - 1);
   }
-  // Without a `\\\\?\\` it may be a share of this PC, which is no reason to ask the network.
+  // Without a `\\?\` it may be a share of this PC, which is no reason to ask the network.
   return unified(realOr(isVerbatim(path) && !/^.{4}UNC\\/i.test(path) ? path : unified(path)));
 }
 /** A name Windows reads as another: `lnk.` may be there beside `lnk`, and a program can open it. */
