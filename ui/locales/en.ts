@@ -1743,6 +1743,7 @@ export const en = {
   'error.rewind.storage': 'Faber could not read or save the file history. Try again.',
   'error.rewind.tooLarge': 'This file is too large to save a copy.',
   'error.rewind.unavailable': 'No saved file copy is available for this message.',
+  'note.rewind.half': 'Restore was interrupted: some files went back and others did not. Choose Redo to have the files as they were before it.',
   'note.rewind.oldHandle': 'Another app with a file already open may change it after the restore.',
   'note.rewind.recovery': 'Restore was interrupted',
   'note.rewind.savedMessages': 'The AI will continue from the saved messages',

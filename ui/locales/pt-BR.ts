@@ -1742,6 +1742,7 @@ export const ptBR: Messages = {
   'error.rewind.storage': 'Não foi possível ler ou salvar o histórico dos arquivos. Tente de novo.',
   'error.rewind.tooLarge': 'Este arquivo é grande demais pra salvar uma cópia.',
   'error.rewind.unavailable': 'A cópia dos arquivos desta mensagem está indisponível.',
+  'note.rewind.half': 'A restauração foi interrompida: alguns arquivos voltaram e outros não. Escolha Refazer para deixar os arquivos como estavam antes dela.',
   'note.rewind.oldHandle': 'Outro app com um arquivo já aberto pode alterá-lo depois da restauração.',
   'note.rewind.recovery': 'A restauração foi interrompida',
   'note.rewind.savedMessages': 'A IA vai continuar a partir das mensagens salvas',
