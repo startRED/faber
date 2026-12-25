@@ -13,6 +13,8 @@ const server = createServer((request, response) => {
   if (request.url === '/away') return response.writeHead(302, { Location: 'http://blocked.test/secret' }).end();
   if (request.url === '/file') return response.writeHead(200, { 'Content-Disposition': 'attachment; filename="x.txt"' }).end('file');
   if (request.url === '/missing.js') return response.writeHead(404).end();
+  // Says something only once it was drawn, as many pages do.
+  if (request.url === '/drawn') return response.end('<title>Drawn</title><h1>Not yet</h1><script>requestAnimationFrame(() => requestAnimationFrame(() => { document.querySelector("h1").textContent = "Drawn now"; }))</script>');
   response.writeHead(200, { 'Content-Type': 'text/html' }).end(request.url === '/two'
     ? '<title>Second</title><h1>Second page</h1>'
     : `<title>First</title><h1>First page</h1><a href="/two">Go on</a><button onclick="this.textContent='Pressed'">Press me</button>
@@ -116,6 +118,9 @@ try {
   const sizes = await agent({ kind: 'sizes', sizes: [{ width: 390, height: 844, scale: 3, screen: 'phone' }, { width: 1440, height: 900, scale: 1, screen: 'pc' }] });
   assert.equal(sizes.looks.length, 2);
 
+  at("A page nobody ever saw draws itself before it is read");
+  assert.match((await agent({ kind: 'open', url: `${base}/drawn` }, 'c4', 't1')).text, /Drawn now/);
+
   at("Another conversation gets a profile of its own");
   const other = await agent({ kind: 'open', url: `${base}/` }, 'c2', 't1');
   assert.equal(other.title, 'First');
@@ -134,7 +139,8 @@ try {
   assert.match((await agent({ kind: 'open', url: `${base}/two` }, 'c2', 't1')).text, /Second page/);
 
   at("Extension developer mode");
-  await ask('settings', { extensionDevMode: true, browserExtensions: [{ folder: path.join(root, 'tests', 'node', 'desktop', 'fixture-extension'), enabled: true }] });
+  const fixture = (enabled) => [{ folder: path.join(root, 'tests', 'node', 'desktop', 'fixture-extension'), enabled }];
+  await ask('settings', { extensionDevMode: true, browserExtensions: fixture(true) });
   await ask('site_open', { id: 'c3', url: `${base}/` });
   await until('the extension marked the page', async () => {
     const marked = await page(app, base).catch(() => null);
@@ -143,6 +149,15 @@ try {
     return said === 'on';
   });
   assert.equal((await ask('site_extensions'))[0].name, 'Fixture');
+  // Turned off with the pane closed: the profile is still there, and must not go on running it.
+  await ask('site_tab', { id: 'c3', step: 'close', tab: (await ask('tabs', { id: 'c3' })).tabs[0].id });
+  await ask('settings', { browserExtensions: fixture(false) });
+  await wait(500);
+  await ask('site_open', { id: 'c3', url: `${base}/` });
+  await wait(700);
+  const without = await page(app, base);
+  assert.equal(await without.run('document.documentElement.dataset.fixture ?? "none"'), 'none', 'an extension that is off never runs');
+  without.close();
   await ask('settings', { extensionDevMode: false });
   await wait(500);
   await ask('site_open', { id: 'c3', url: `${base}/` });

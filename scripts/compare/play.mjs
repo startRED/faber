@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { absent } from './differ.mjs';
 import { calls, Engine, ROOT } from './engine.mjs';
+import { TITLE } from './fake-cli.mjs';
 import { folded, LEFT_OUT, Normal } from './normal.mjs';
 import { standIn } from './stand-in.mjs';
 
@@ -208,6 +209,18 @@ export async function play(test, kind, world, { keep = false } = {}) {
         }
         steps.push({ command: step.cmd, ...(step.by ? { by } : {}), ...(step.skip && 'ok' in answer ? { ok: `<${step.skip}>` } : answer) });
       } else if ('idle' in step) await engine.idle(typeof step.idle === 'number' ? step.idle : quiet);
+      else if (step.titled) {
+        // The small job that names a chat may still be starting, which looks like rest, so the name itself is waited for.
+        await engine.idle(quiet);
+        const id = filled(step.titled, saved);
+        for (const deadline = Date.now() + 45_000; ;) {
+          const { ok } = await engine.call('open', { id });
+          if (ok?.title === TITLE) break;
+          if (Date.now() > deadline) { problems.push(`the title of ${step.titled} never came: ${JSON.stringify(ok?.title)}`); break; }
+          await new Promise((done) => setTimeout(done, 60));
+        }
+        await engine.idle(quiet);
+      }
       else if (step.wait) {
         const heard = await engine.heard(filled(step.wait, saved), step.fromStart ? 0 : from);
         for (const [name, where] of Object.entries(step.save ?? {})) saved[name] = at(heard, where);

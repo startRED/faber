@@ -12,10 +12,12 @@ import { installHold } from '../install_gate.ts';
 import { NO_TOOLS } from './ask.ts';
 import { levelOf } from './level.ts';
 
-/** contract-request: `Sessions.takeDraft` and `Sessions.dropDraft`. */
+/** contract-request: `Sessions.takeDraft`, `Sessions.returnDraft` and `Sessions.dropDraft`. */
 export interface WithDraft {
   /** The blank conversation started while the person typed, for the message that begins it. It is theirs from then on. */
   takeDraft(area: Area): string | undefined;
+  /** Its first message could not be saved: it waits for the next try, with its process. False when it cannot: it is the caller's to remove. */
+  returnDraft(id: string): boolean;
   /** The blank conversation goes, and the process started for it. */
   dropDraft(): void;
 }
@@ -62,6 +64,12 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
     letGo();
     return id;
   };
+  const returnDraft: WithDraft['returnDraft'] = (id) => {
+    const c = s.conversations.get(id);
+    if (closing || draft || !c || c.area !== 'chat' || c.messages.length > 0) return false;
+    draft = { id, letGo: s.conversations.hold(id) };
+    return true;
+  };
   const dropDraft = (): void => {
     if (!draft) return;
     const { id, letGo } = draft;
@@ -97,6 +105,8 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
     if (where === 'project') {
       if (project === undefined) return;
       await s.projects.folder(project);
+      // The history of changes opens now, not after the message is sent. contract-request: `Changes.ready`.
+      (s.changes as Partial<{ ready(): void }>).ready?.();
     }
     if (closing || held()) return;
     if (auto && !c?.messages.length) return readyRouter();
@@ -128,6 +138,7 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
   });
   return {
     takeDraft,
+    returnDraft,
     dropDraft,
     /** It never fails the typing. */
     warm: (req: WarmRequest): Promise<void> => warm(req).catch((e: unknown) => s.log(`a session could not be prepared: ${e instanceof Fail ? e.key : 'unknown'}`)),
