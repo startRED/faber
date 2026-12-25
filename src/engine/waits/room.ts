@@ -82,7 +82,8 @@ export const room = (s: Services) => {
     const some = s.routing.vendors().filter((v) => v !== 'claude' && mayRun(id, v));
     if (some.length === 0) return [];
     const why = nextTurn(id);
-    return why === QUOTA || nextTurn(id, some) !== why ? some : [];
+    // While all are out, it still decides whose reset ends the wait.
+    return nextTurn(id, some) !== why || (why === QUOTA && some.some((v) => whyNoRoom(v) === QUOTA)) ? some : [];
   };
 
   return {
