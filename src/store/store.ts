@@ -20,6 +20,7 @@ import { autoLearned, localModels, recents as recentsCodec } from '../shared/cod
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, OwnServer, Project, SentinelChecks, Settings } from '../shared/model.ts';
 import type { AutoLearned, ExportWords, Ledger, LocalModels, Recents } from '../shared/store.ts';
+import type { Newest } from './records.ts';
 import { type Archive, CONVERSATIONS_DIR, openArchive } from './archive.ts';
 import { sanitized as sanitizedLearned } from './auto_learned.ts';
 import { type LedgerFile, claimFolder, ledgerFile } from './budget.ts';
@@ -135,8 +136,9 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
   list: rows.now,
   keepList: rows.keep,
   exists: rows.has,
-  async read(id) {
-    const found = await saved.getAsOf(id);
+  // contract-request: `ConversationFiles.read` with `newest`.
+  async read(id: string, newest?: Newest) {
+    const found = await saved.getAsOf(id, newest);
     if (found) return { conversation: found.conversation, version: versionOf(found.version) };
     if (plainId(id) && (await saved.exists(id))) throw new Fail('error.conversationDamaged');
     return null;
