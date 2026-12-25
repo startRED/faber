@@ -33,8 +33,8 @@ const answer = (folder) => {
     $dialog = $none
     for ($i = 0; $i -lt 100 -and $dialog -eq $none; $i++) {
       Start-Sleep -Milliseconds 200
-      for ($one = [Faber.Win]::FindWindowEx($none, $none, '#32770', $null); $one -ne $none; $one = [Faber.Win]::FindWindowEx($none, $one, '#32770', $null)) {
-        $process = 0
+      for ($one = [Faber.Win]::FindWindowEx($none, $none, '#32770', [NullString]::Value); $one -ne $none; $one = [Faber.Win]::FindWindowEx($none, $one, '#32770', [NullString]::Value)) {
+        [uint32]$process = 0
         [void][Faber.Win]::GetWindowThreadProcessId($one, [ref]$process)
         if ($process -eq ${child.pid} -and [Faber.Win]::IsWindowVisible($one)) { $dialog = $one; break }
       }
