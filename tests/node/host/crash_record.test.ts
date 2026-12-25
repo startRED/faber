@@ -12,8 +12,10 @@ mkdirSync(join(root, 'home'));
 for (const name of ['USERPROFILE', 'APPDATA', 'HOME', 'LOCALAPPDATA']) process.env[name] = join(root, 'home');
 process.env['PATH'] = '';
 
+/** What the screen was told, in every run of this file. */
+const told: { readonly type: string }[] = [];
 const opened = (dataDir: string, isTest = false): Promise<Host> =>
-  startHost({ dataDir, test: isTest, version: '3.1.0', commit: 'abc123', installedDataDir: null }, { claude: { definitions: () => [], shorten: async () => undefined } }, { shell: (async () => false) as never, tell: () => {}, show: () => {} });
+  startHost({ dataDir, test: isTest, version: '3.1.0', commit: 'abc123', installedDataDir: null }, { claude: { definitions: () => [], shorten: async () => undefined } }, { shell: (async () => false) as never, tell: (event) => void told.push(event), show: () => {} });
 const asked = (host: Host, command: string, args: object = {}): Promise<unknown> => host.dispatch({ kind: 'screen' }, command, args as never);
 const exitOf = async (host: Host): Promise<unknown> => ((await asked(host, 'state')) as { uncleanExit?: unknown }).uncleanExit;
 
@@ -30,7 +32,10 @@ test('a run that did not close is told at the next start until dismissed, and on
   try {
     assert.equal(((await exitOf(host)) as { started: number }).started, 1000);
     assert.equal(JSON.parse(readFileSync(marker, 'utf8')).commit, 'abc123', 'this run has a marker of its own');
+    told.length = 0;
     await asked(host, 'dismiss_unclean_exit');
+    await asked(host, 'dismiss_unclean_exit');
+    assert.equal(told.filter(({ type }) => type === 'list').length, 1, 'the screen hears that the note is gone, once');
     assert.equal(await exitOf(host), undefined);
     const report = (await asked(host, 'problem_report', { language: 'en', crash: true })) as { environment: string };
     assert.match(report.environment, /Build commit: abc123/);

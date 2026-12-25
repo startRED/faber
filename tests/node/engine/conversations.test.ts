@@ -26,12 +26,14 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
   const store = await openStore(dataDir, { parts: { sanitizeLedger } });
   const clock = testClock(1_000_000);
   const told: { type: string }[] = [];
+  const shell: unknown[] = [];
   const engine = buildModules(
     {
       dataDir, chatDir: `${dataDir}-chat`, installedDataDir: null, test: true, version: '1', clock, newId, native, store,
       news: eventBus<EngineNews>((name, error) => { throw new Error(`the news ${name}`, { cause: error }); }),
       tell: (event) => void told.push(event),
       log: () => {},
+      shell: (async (name: string, args: unknown) => void shell.push([name, args])) as never,
     },
     { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
   );
@@ -40,7 +42,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
     await store.close();
   });
   const saved = (id: string): Conversation => JSON.parse(readFileSync(join(dataDir, 'conversations', `${id}.json`), 'utf8'));
-  return { engine, store, files: store.conversations as { -readonly [K in keyof typeof store.conversations]: (typeof store.conversations)[K] }, clock, told, port: engine.services.conversations, saved, dataDir };
+  return { engine, store, files: store.conversations as { -readonly [K in keyof typeof store.conversations]: (typeof store.conversations)[K] }, clock, told, shell, port: engine.services.conversations, saved, dataDir };
 };
 const says = (id: string): Message => ({ id, role: 'user', text: id, at: 1 });
 const busy = (): Promise<never> => Promise.reject(new Fail('error.store.write'));
@@ -288,4 +290,10 @@ test('a copy with work found nowhere else keeps its conversation until the perso
   stands = true;
   await port.remove(id);
   assert.deepEqual([port.get(id), dropped], [undefined, [id]]);
+});
+
+test('a conversation somebody outside the window names is brought to the front by the desktop', async (t) => {
+  const { engine, shell } = await opened(t);
+  await engine.handlers.show_conversation?.({ id: 'one' }, { outside: true, checkRevoked: () => {} });
+  assert.deepEqual(shell, [['showConversation', { id: 'one' }]]);
 });
