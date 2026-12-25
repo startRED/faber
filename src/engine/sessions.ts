@@ -261,14 +261,14 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         takings.notesChanged(project);
         over();
         // Beside the reads for the open conversations, never after them: a helper works on until it is told.
-        const told = helpersLose((helpers) => helpers.neverTouch(project));
+        const told = helpersLose((helpers) => helpers.neverTouch(project, deadline));
         // Also those that opened meanwhile, and after a change that failed: a part of it may be on the disk.
         const now = mark();
         for (const [, held] of before) unmark(held);
         await Promise.all(now.map(async ([id, held]) => {
           // Rules that cannot be read may forbid anything.
           const paths = await s.projects.neverTouch(project, held.folder, deadline).catch(() => undefined);
-          const more = paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
+          const more = s.clock.steady() >= deadline || paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
           if (more) narrow(id, held);
           unmark(held);
           s.turns.looked(id);

@@ -70,7 +70,7 @@ export function cards(s: Services): Cards {
     });
   };
 
-  const lookup = async (last: Known, id: string, folder: string, main: string, active: () => boolean): Promise<Rules> => {
+  const lookup = async (last: Known, id: string, folder: string, main: string, active: () => boolean): Promise<Rules | undefined> => {
     const current = (path: string) => {
       const entry = last.get(path);
       return entry?.current ? entry.rules : undefined;
@@ -85,8 +85,11 @@ export function cards(s: Services): Cards {
         if (!active()) throw e;
         return overDecisions(s, read, active);
       });
+      if (!active()) return undefined;
       lost = await store.decisionsLost();
+      if (!active()) return undefined;
     } catch (e) {
+      if (!active()) return undefined;
       const before = current(folder) ?? current(NOTHING);
       if (before) return before;
       if (await goneFrom(folder)) {
@@ -129,17 +132,24 @@ export function cards(s: Services): Cards {
     const main = mainOf(id) ?? folder;
     const fallback = () => {
       const last = known.get(id);
+      if (!last?.get(folder)?.current && !last?.get(main)?.current && !last?.get(NOTHING)?.current) return refuse('error.memory.rulesRead', undefined);
       const copy = last?.get(folder)?.rules;
       return together(copy, last?.get(main)?.rules ?? copy ?? last?.get(NOTHING)?.rules ?? refuse('error.memory.rulesRead', undefined));
     };
     if (deadline <= s.clock.steady()) return fallback();
     const late = Promise.withResolvers<undefined>();
-    const cancel = s.clock.after(deadline - s.clock.steady(), () => late.resolve(undefined));
+    let abandoned = false;
+    const active = () => !abandoned && s.clock.steady() < deadline;
+    const cancel = s.clock.after(deadline - s.clock.steady(), () => {
+      abandoned = true;
+      late.resolve(undefined);
+    });
     const read = async () => {
-      if (deadline <= s.clock.steady()) return undefined;
+      if (!active()) return undefined;
       const previous = known.get(id);
       const next = new Map(previous);
-      const rules = await Promise.race([lookup(next, id, folder, main, () => s.clock.steady() < deadline), late.promise]);
+      const rules = await Promise.race([lookup(next, id, folder, main, active), late.promise]);
+      if (!active()) return undefined;
       if (rules && known.get(id) === previous) known.set(id, next);
       return rules;
     };
@@ -185,9 +195,11 @@ export function cards(s: Services): Cards {
           const last = known.get(project);
           if (!last?.has(main) && !last?.has(NOTHING)) throw e;
         });
-        ready.resolve(done.resolve);
+        ready.resolve(() => {
+          for (const entry of known.get(project)?.values() ?? []) entry.current = false;
+          done.resolve();
+        });
         await done.promise;
-        for (const entry of known.get(project)?.values() ?? []) entry.current = false;
       }).catch(ready.reject);
       return ready.promise;
     },

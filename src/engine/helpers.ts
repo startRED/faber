@@ -21,7 +21,7 @@ import { working } from './helpers/working.ts';
 import { unlessMissing } from './not_ported.ts';
 import { reviews } from './review.ts';
 import type { QuotaNews } from './routing/paid.ts';
-import { Takings } from './sessions/taken_back.ts';
+import { RULE_WAIT, Takings } from './sessions/taken_back.ts';
 import { stages } from './stage.ts';
 
 const BY_PERSON = 'the person stopped this helper; go on without this piece and do not hand it out again unless they ask';
@@ -235,14 +235,15 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
   };
 
   const inProject = ({ conversation }: { readonly conversation: string }, project: string): boolean => s.conversations.get(conversation)?.projectId === project;
-  const neverTouch = async (project: string): Promise<void> => {
+  const neverTouch = async (project: string, deadline = s.clock.steady() + RULE_WAIT): Promise<void> => {
     crew.takings.notesChanged(project);
     const folders = [...runs.values()].filter((run) => inProject(run, project)).map((run) => run.folder);
     // One still getting ready reads the rules again by itself, but only here does its lead hear that they cannot be read.
     const startsIn = (start: Start): string | undefined => (inProject(start, project) ? s.sessions.live(start.conversation)?.folder : undefined);
     for (const start of starting.values()) folders.push(startsIn(start) ?? '');
     await Promise.all([...new Set(folders)].filter((folder) => folder !== '').map(async (folder) => {
-      const now = await s.projects.neverTouch(project, folder).catch(() => undefined);
+      const paths = await s.projects.neverTouch(project, folder, deadline).catch(() => undefined);
+      const now = s.clock.steady() < deadline ? paths : undefined;
       for (const start of starting.values()) {
         if (startsIn(start) !== folder) continue;
         if (now) delete start.refused;

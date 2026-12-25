@@ -659,6 +659,15 @@ describe('what the person approved', () => {
     }
   });
 
+  test('abandoned recovery stops before probing backup names', async () => {
+    const dir = root();
+    const store = await opened(dir);
+    writeFileSync(join(dir, 'decisions-kept.json'), '{');
+    let checks = 0;
+    assert.equal(await store.setDecisionsAside(() => ++checks === 1), false);
+    assert.equal(text(dir, 'decisions-kept.json'), '{');
+  });
+
   test('damage recovery stops on inspection errors and a full set of backup names', async (t) => {
     const dir = root();
     const store = await opened(dir);
