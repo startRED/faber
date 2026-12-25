@@ -9,13 +9,15 @@ import { checkShelves, type Depot, enabled, fetchItem, lacksNode, locked, tell, 
 import { type Downloaded, downloadRoot, occupied, type Sources } from './download.ts';
 import { type Installer, InstallRefused, type Refused } from './kits/installer.ts';
 import { isComputer } from './kits/store.ts';
-import { checkRoot, record, sourceRoot } from './location.ts';
+import { checkRoot, fileRoots, record, sourceRoot } from './location.ts';
 import { validId } from './names.ts';
-import { discard, move } from './plain.ts';
+import { move } from './plain.ts';
 import { recoverFor, replaceFrom } from './replacement.ts';
+import { fingerprint } from './replacement/fingerprint.ts';
 import { stage } from './stage.ts';
-import { folderAt, hasFiles, installed, ledger, pluginOf, present, removedCopy, writeLedger } from './stock.ts';
+import { folderAt, hasFiles, installed, ledger, pluginOf, present, removedCopy, SHELVES, writeLedger, writtenLedger } from './stock.ts';
 import { switches } from './switches.ts';
+import { forgottenOn, retire, setAside } from './fate.ts';
 
 /** Why an agent may not install it: Faber holds something of it. */
 export async function held(depot: Depot, item: ToolItem): Promise<Refused | undefined> {
@@ -35,9 +37,14 @@ async function admit(depot: Depot, item: ToolItem, agent: boolean): Promise<void
   await recoverFor(depot, item.id);
   const why = agent ? await held(depot, item) : undefined;
   if (why) throw new InstallRefused('held', why.text);
+  // A copy of one removed while its drive was away goes aside before the new one looks for its place.
+  for (const root of await fileRoots(depot)) {
+    if (!(await forgottenOn(depot, item.id, root))) continue;
+    for (const shelf of SHELVES) if (await present(join(root, shelf, item.id))) await setAside(root, join(root, shelf, item.id), item.id);
+  }
   if (await occupied(depot, item)) throw confirm();
 }
-async function publish(depot: Depot, item: ToolItem, root: string, made: string, agent: boolean): Promise<void> {
+async function publish(depot: Depot, item: ToolItem, root: string, made: string, agent: boolean, digest: string | undefined): Promise<void> {
   await admit(depot, item, agent);
   const saved = await ledger(depot);
   const { disabled } = await switches(depot);
@@ -58,9 +65,12 @@ async function publish(depot: Depot, item: ToolItem, root: string, made: string,
     throw new Error(`Could not publish catalog files: ${String(e)}`, { cause: e });
   });
   await writeLedger(depot, { ...saved, [item.id]: item.commit }).catch(async (e: unknown) => {
-    // The files go out again: nothing unlisted may be loaded. Files that cannot be taken back keep their drive, where a later
-    // install finds them.
-    if (await discard(root, dest).then(() => true, () => false)) await forget();
+    // A directory flush can fail after the ledger rename already published this install.
+    const still = first ? await writtenLedger(depot).catch(() => undefined) : undefined;
+    if (!still || !Object.hasOwn(still, item.id)) {
+      const retired = await retire(depot, item.id, root, dest, first && digest ? { digest } : undefined).then(() => true, () => false);
+      if (retired && still) await forget();
+    }
     throw new Error(`Could not publish the catalog ledger: ${String(e)}`, { cause: e });
   });
   await tell(depot, true);
@@ -75,7 +85,8 @@ export async function installFrom(depot: Depot, item: ToolItem, sources: Sources
   const root = await downloadRoot(depot, item);
   const made = await stage(depot, root, item, sources);
   try {
-    await locked(depot, () => publish(depot, item, root, made.path, agent));
+    const digest = await fingerprint(made.path).catch(() => undefined);
+    await locked(depot, () => publish(depot, item, root, made.path, agent, digest));
   } finally {
     await made.done();
   }

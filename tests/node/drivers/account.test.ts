@@ -129,6 +129,16 @@ test('the control answer is a reading only with no work in it and real windows',
   }
 });
 
+test('account checks start below normal priority', async () => {
+  const { talk } = talking(() => ['exit']);
+  let lowered = false;
+  await claudeLimits({ ...talk, launcher: { open: (start) => {
+    lowered = start.belowNormal === true;
+    return talk.launcher.open(start);
+  } } });
+  assert.ok(lowered);
+});
+
 test('the control session sends two requests and no message, and ends', async () => {
   const { process, started, talk } = talking(recorded('claude/usage-control.jsonl'));
   const events = await claudeLimits(talk);

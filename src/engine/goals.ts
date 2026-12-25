@@ -36,14 +36,8 @@ export interface GoalNeeds {
   /** The PC's distance from UTC at a moment, in seconds. */
   offset(ms: number): number;
 }
-/** contract-request: these belong in the port. Until then a caller narrows `services.goals` to this. */
+/** `idle` is for the tests: nobody else waits for a look to end. */
 export interface GoalsPlus extends GoalsPort {
-  /** A goal's check runs somewhere: it counts as work, so an update and the copies' sweep wait. */
-  goalRunning(): boolean;
-  /** The commit a crash fix's copy starts at. */
-  startAt(conversation: string): string | undefined;
-  /** A turn Faber would have sent was refused for lack of the day's money: the latest reply says so. */
-  capped(conversation: string): void;
   /** The look under way, at goals and at schedules, has ended. */
   idle(): Promise<void>;
 }
@@ -189,6 +183,7 @@ export const goalsWith = (more: (services: Services) => Partial<GoalNeeds>): Mod
     }
     // Also with nothing due: `watched` answers from it.
     if (!(await noGame())) return;
+    if (due.length && s.git.missing() === undefined) await s.git.refresh();
     due.sort((a, b) => a.at - b.at || (a.goal.id < b.goal.id ? -1 : 1));
     const open = ({ project }: (typeof due)[number]): boolean =>
       limits.admit(project.id, 'standingGoal') === null && !s.git.missing() && nobodyIn(project.id) && s.routing.vendors().some((v) => s.waits.whyNoRoom(v) === null);

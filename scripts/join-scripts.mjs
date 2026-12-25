@@ -19,10 +19,12 @@ export function replaced(text, at) {
 }
 
 /**
- * Joins what `entries` import, in the folder `staged` of plain scripts, and takes away the modules that are in the joined files
+ * Joins what `entries` import, in the folder `folder` of plain scripts, and takes away the modules that are in the joined files
  * now, but for those in `keep`. Answers the scripts that were written and the modules inside them.
  */
-export async function joinScripts(staged, entries, keep = []) {
+export async function joinScripts(folder, entries, keep = []) {
+  // An entry is looked for from `cwd`: a folder named from here would be looked for inside itself.
+  const staged = path.resolve(folder);
   const at = (id) => slashes(path.relative(staged, id));
   const bundle = await rolldown({
     input: Object.fromEntries(entries.map((entry) => [entry.replace(/\.js$/, ''), path.join(staged, entry)])),
@@ -43,6 +45,7 @@ export async function joinScripts(staged, entries, keep = []) {
   });
   const { output } = await bundle.generate({
     format: 'esm', entryFileNames: '[name].js', chunkFileNames: `${SHARED}/[name].js`, minify: false, keepNames: true,
+    charset: 'ascii', comments: { legal: true, annotation: false, jsdoc: false },
   });
   await bundle.close();
   const inside = new Set(output.flatMap((one) => (one.type === 'chunk' ? one.moduleIds.filter((id) => path.isAbsolute(id)).map(at) : [])));

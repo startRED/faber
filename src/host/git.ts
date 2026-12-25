@@ -12,11 +12,12 @@ import {
 } from '../projects/project/git.ts';
 import { maintenanceCall } from '../projects/project/maintenance.ts';
 import { confirmTree } from '../projects/verify/run.ts';
-import { findCli, resolveCli, type Cli, type Computer } from '../store/cli.ts';
+import { findCli, findCliSoon, resolveCli, type Cli, type Computer } from '../store/cli.ts';
 import { WINDOWS, isAbsolute } from '../store/permissions/path.ts';
 import { exists, isFile } from '../store/permissions/disk.ts';
+import { LATE, within } from './pane/wait.ts';
 
-export type GitService = Git;
+export type GitService = Git & { readonly looking: Promise<void> | undefined };
 
 const COMMAND_TIME = 10_000;
 const MAINTENANCE_TIME = 60_000;
@@ -94,6 +95,7 @@ function tailOf(stream: NodeJS.ReadableStream): () => Buffer {
 }
 
 interface Run {
+  readonly stdin?: string | undefined;
   readonly options: SpawnOptions;
   /** On `performance.now()`'s clock; none means as long as it takes. */
   readonly deadline: number | undefined;
@@ -105,7 +107,7 @@ interface Run {
 type Ending = { readonly how: 'ended'; readonly code: number } | { readonly how: 'enough' } | { readonly how: 'late' };
 
 /** Runs one program to its end, or ends its whole tree. */
-async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>, { options, deadline, read, whole }: Run): Promise<Ending> {
+async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>, { options, deadline, read, whole, stdin }: Run): Promise<Ending> {
   if (past(deadline)) return { how: 'late' };
   const child = await spawn(options).catch(() => {
     throw new GitError('process');
@@ -121,7 +123,11 @@ async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>
     const over = Promise.all([child.stdout, child.stderr].map((stream) => new Promise<void>((done) => stream.once('close', done))));
     for (const stream of [child.stdout, child.stderr]) stream.on('error', () => {});
     read(child, () => stop('enough'));
-    child.stdin.end();
+    if (stdin === undefined) child.stdin.end();
+    else {
+      child.stdin.on('error', () => stop('enough'));
+      child.stdin.end(stdin);
+    }
     const code = await child.exited;
     if (!stopped) await over;
     if (whole) await confirmTree(child.tree, clock);
@@ -135,18 +141,29 @@ async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>
   }
 }
 
-export function gitService({ spawn = nativeSpawn, find = locate, env = process.env, housekeeping = MAINTENANCE_TIME, clock = systemClock }: GitParts = {}): GitService {
+export function gitService({ spawn = nativeSpawn, find, env = process.env, housekeeping = MAINTENANCE_TIME, clock = systemClock }: GitParts = {}): GitService {
   const pc = { spawn, clock };
   // A git that is not there is remembered too, until `refresh`.
   let known: string | null | undefined;
-  const look = (): string | null => {
-    if (known === undefined) known = find();
-    return known;
+  let looking: Promise<void> | undefined;
+  const refresh = (ms = COMMAND_TIME): void | Promise<void> => {
+    if (find) {
+      known = find();
+      return;
+    }
+    if (!looking) {
+      const dirs = installDirs(WINDOWS, (name) => env[name]);
+      looking = findCliSoon('git', undefined, dirs).then((cli) => {
+        known = cli && locate(() => cli);
+      }).finally(() => (looking = undefined));
+    }
+    return within(clock, ms, looking).then((answer) => {
+      if (answer === LATE && known === undefined) throw new GitError('command');
+    });
   };
   const program = (): string => {
-    const found = look();
-    if (found === null) throw new GitError('process');
-    return found;
+    if (!known) throw new GitError('process');
+    return known;
   };
   const own = onlyThese(env, NAMES, OWN_ENV);
   const person = onlyThese(env, PERSON_NAMES, PERSON_ENV);
@@ -165,6 +182,7 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
   };
   /** Asked before every call, about the same repository the call names. Without an answer nothing runs. */
   const overrides = async ({ cwd, args }: Invocation, deadline: number): Promise<string[]> => {
+    if (service.missing() === undefined) await refresh(deadline - performance.now());
     const { code, stdout } = await window(cwd, [...repositoryOptions(args), ...CONFIG_QUERY], 0, QUERY_LIMIT, deadline);
     if ((code !== 0 && code !== 1) || stdout.length > QUERY_LIMIT || !isUtf8(stdout)) throw new GitError('command');
     return configOverrides(stdout.toString());
@@ -192,10 +210,10 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
       const args = [...(await overrides(call, soon())), ...call.args];
       let said: (() => Buffer)[] = [];
       const ending = await run(pc, {
-        options: { file: program(), args, cwd: call.cwd, env: person }, deadline: call.deadline, whole: true,
+        options: { file: program(), args, cwd: call.cwd, env: person }, deadline: call.deadline, whole: true, stdin: call.stdin,
         read: (child) => { said = [tailOf(child.stdout), tailOf(child.stderr)]; },
       });
-      if (ending.how !== 'ended') throw new GitError('timeout');
+      if (ending.how !== 'ended') throw new GitError(ending.how === 'late' ? 'timeout' : 'process');
       return { success: ending.code === 0, stdout: Buffer.concat(said.map((tail) => tail())) };
     },
     async maintain(root) {
@@ -224,10 +242,12 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
       const { success, stdout } = await service.executePerson(personInvocation(root, bare, performance.now() + withinMs));
       return finished(success, stdout, false);
     },
-    missing: () => look() === null,
-    refresh() {
-      known = undefined;
+    get looking() { return looking; },
+    missing() {
+      if (known === undefined && find) known = find();
+      return known === undefined ? undefined : known === null;
     },
+    refresh,
   };
   return service;
 }

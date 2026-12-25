@@ -2,7 +2,12 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LABEL, SCREENS, affected, index, keep, pick, pngSize, statusPaths } from './shots.mjs';
+import { join } from 'node:path';
+import { CRITIQUE, LABEL, SCREENS, affected, index, keep, pick, pngSize, statusPaths } from './shots.mjs';
+
+test('critique photos live under local verification', () => {
+  assert.equal(CRITIQUE, join(import.meta.dirname, '..', '.faber', 'verify', 'critique'));
+});
 
 test('a change to one screen photographs that screen, a shared file photographs them all, the engine none', () => {
   assert.deepEqual(affected(['ui/Settings.tsx']), ['settings']);

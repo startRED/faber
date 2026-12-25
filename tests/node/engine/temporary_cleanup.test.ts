@@ -19,6 +19,7 @@ import type { Message } from '../../../src/shared/model.ts';
 import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { openStore } from '../../../src/store/store.ts';
 import { temporaryFolder } from '../temp.ts';
+import { quietChanges, quietSessions } from './support/quiet.ts';
 
 const root = temporaryFolder('temporary-cleanup');
 let worlds = 0;
@@ -34,7 +35,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${(worlds += 1)}`),
       tell: (event) => void told.push(event),
       log: () => {},
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false, current: () => undefined }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ mayRemove: async () => {}, blocked: () => false, writing: () => false }), ...more },
+    { conversations, turns: fixed({ shrink: () => {}, busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false, current: () => undefined }), sessions: fixed({ ...quietSessions, retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ ...quietChanges, mayRemove: async () => {}, blocked: () => false, writing: () => false }), ...more },
   );
   let open = true;
   const stop = async (): Promise<void> => {
@@ -55,6 +56,54 @@ const temporaryChat = async (w: World, more: Record<string, unknown> = {}) => {
 const says = (id: string): Message => ({ id, role: 'user', text: id, at: 1 });
 const record = (w: World, id: string) => join(w.dataDir, 'conversations', `${id}.json`);
 const NOTE = { name: 'private.txt', base64: Buffer.from('private').toString('base64') };
+
+test('a refused attachment keeps earlier files and writable transcripts', async (t) => {
+  const w = await opened(t);
+  const id = await temporaryChat(w);
+  await saveAttachments(w.engine.services, id, [NOTE]);
+  const own = w.port.get(id)!.temporaryAttachments![0]!;
+  const pages = w.store.archive.transcripts;
+  await pages.appendDetail(id, 'call', 'private');
+  w.port.edit(id, 'conversations', (c) => void (c.temporaryAttachments = [own, record(w, id)]));
+  await assert.rejects(w.port.remove(id), { key: 'error.chat.deleteFailed' });
+  assert.equal(readFileSync(own, 'utf8'), 'private');
+  assert.equal(await pages.readDetail(id, 'call', 1, 7), 'private');
+  await pages.appendDetail(id, 'next', 'more');
+});
+
+test('a refused startup sweep never opens the temporary chat', async (t) => {
+  const first = await opened(t);
+  const id = await temporaryChat(first);
+  await saveAttachments(first.engine.services, id, [NOTE]);
+  const own = first.port.get(id)!.temporaryAttachments![0]!;
+  const saved = readFileSync(record(first, id));
+  await first.stop();
+  writeFileSync(record(first, id), saved);
+  mkdirSync(own);
+  const next = await opened(t, first.dataDir);
+  await next.engine.start();
+  assert.ok(existsSync(record(next, id)));
+  assert.equal(next.port.get(id), undefined);
+});
+
+test('a replaced temporary record keeps its attachments and transcripts', async (t) => {
+  const w = await opened(t);
+  const id = await temporaryChat(w);
+  const [name] = await saveAttachments(w.engine.services, id, [NOTE]);
+  const own = join(await w.port.folder(id), 'attachments', name as string);
+  const pages = join(w.dataDir, 'child-transcripts', id);
+  mkdirSync(pages, { recursive: true });
+  const remove = w.files.remove;
+  w.files.remove = async (...args) => {
+    w.files.remove = remove;
+    writeFileSync(record(w, id), '{');
+    await remove(...args);
+  };
+  await assert.rejects(w.engine.handlers.close_chat?.({ id }, { outside: false, checkRevoked: () => {} }) as Promise<unknown>, { key: 'error.chat.deleteFailed' });
+  await w.stop();
+  assert.deepEqual([own, pages].map(existsSync), [true, true]);
+  assert.equal(readFileSync(record(w, id), 'utf8'), '{');
+});
 
 test('a temporary chat whose transcripts cannot be cleared keeps its record, and the next start tries again', async (t) => {
   const w = await opened(t);

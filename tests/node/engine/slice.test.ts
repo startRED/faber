@@ -124,7 +124,12 @@ test('a process started while the person types still hears what was said before'
   const told = await engine.when(() => talks(world).flatMap(({ sent }) => sent.map((line) => JSON.stringify(line))).find((line) => line.includes('And at sunset?')), 'the message in the CLI');
   assert.ok(told.includes(ASKED), 'the history went along');
   assert.equal(talks(world).length, 2, 'the warm process answered: one start for each engine');
-  const added = (await lastOf(engine, id)).sent.find((part: { kind: string }) => part.kind === 'before');
+  // What was sent is saved beside the turn, which does not wait for it.
+  let added: { text: string } | undefined;
+  for (let left = 200; !(added = (await lastOf(engine, id)).sent?.find((part: { kind: string }) => part.kind === 'before')); left -= 1) {
+    assert.ok(left > 0, 'what was sent was never saved');
+    await new Promise((over) => setTimeout(over, 50));
+  }
   assert.ok((await engine.call('sent_text', { id, text: added.text })).ok.includes(ASKED), 'and the reply shows that it did');
 
   // A research that asks nothing starts nothing.
@@ -284,17 +289,20 @@ for (const vendor of ['claude', 'codex']) {
     // Work that was cut would go on by itself 20 seconds after a start.
     writeFileSync(join(world, 'data/settings.json'), JSON.stringify({ resumeInterrupted: false }));
     let engine = await started(world, t.after.bind(t), [vendor]);
+    /** Until its own reply has words: only then does the AI have the message, and only then may its files change. */
     const says = async (projectId: string, conversationId?: string): Promise<string> => {
+      const earlier = new Set(engine.said.map(({ event }) => event?.message?.id));
       const { ok, error } = await engine.call('send', { req: { ...request(ASKED, conversationId).req, area: 'project', projectId, choice: { vendor } } });
       assert.equal(error, undefined);
-      await streaming(engine, ok);
+      await engine.when(() => messagesOf(engine.said, ok, 'assistant').find((m) => !earlier.has(m.id) && m.text !== ''), 'the first words');
       return ok;
     };
     /** Where the AI was told to work: Codex runs every thread's process in one place and names the folder. */
     const folderOf = (words: string): string => {
-      const call = calls(world).findLast(({ sent }) => sent.some((line) => JSON.stringify(line).includes(words)));
-      const thread = call?.sent.findLast(({ in: { method } }) => method === 'thread/start' || method === 'thread/resume')?.in.params.cwd;
-      return (thread ?? call?.cwd) as string;
+      const folders = calls(world).filter(({ sent }) => sent.some((line) => JSON.stringify(line).includes(words))).map(({ cwd, sent }) =>
+        (sent.findLast(({ in: { method } }) => method === 'thread/start' || method === 'thread/resume')?.in.params.cwd ?? cwd) as string);
+      // The small job that names a conversation reads its words too, in Faber's own folder.
+      return folders.findLast((folder) => folder.toLowerCase() !== join(world, 'data').toLowerCase()) ?? assert.fail('no AI has the message');
     };
     /** What the turn writes, from its own folder. */
     const writes = (): string => {

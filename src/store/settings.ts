@@ -68,7 +68,11 @@ export const settingsFile = (dataDir: string, disk: Disk, locks: KeyedMutex): Pr
       last ??= { permissions: 'ask' };
       return inForce({ permissions: 'ask' });
     },
-    meanwhile: cautious,
+    meanwhile(settings) {
+      if (settings.permissions === 'ask' || settings.permissions === 'plan') return undefined;
+      const epoch = newEpoch();
+      return { ...cautious(settings), grantsEpoch: epoch, permissionsRevision: epoch, seeOtherWindows: false, faberTrust: false };
+    },
     // The person's own words: names, blocked sites. A copy for each time the file was damaged, by the time it was written.
     overDamage: async () => setAside(disk, path, `${path}.${Math.floor((await stat(path)).mtimeMs)}.damaged`),
     async write(settings) {

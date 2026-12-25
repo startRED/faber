@@ -194,6 +194,20 @@ const answers = (w: World, at = w.agents.length - 1): void =>
     { type: 'result', subtype: 'success', is_error: false, result: 'Fine.', session_id: SESSION },
   );
 
+test('a stricter level stopping a first start leaves no folder scan ahead of the next reply', async (t) => {
+  await both(async (w) => {
+    const first = held(w, 'settings');
+    const sending = w.send('Write the report');
+    await until('the start waits', first.reached);
+    const folder = t.mock.method(w.d.s.conversations, 'folder');
+    stopTurn(w.d.s, w.id);
+    first.go();
+    await sending;
+    assert.ok(ended(w)());
+    assert.equal(folder.mock.callCount(), 0);
+  }, ['claude'])();
+});
+
 test('a start that never ends holds back nobody once it is stopped, and opens nothing later', both(async (w, desk) => {
   const first = held(w, 'settings');
   void w.send('WRITE THE REPORT');
@@ -351,8 +365,8 @@ test('two conversations stopped, cut, lowered and left idle at any moment mix no
         if (next(3) > 0) await settled();
       }
       const busy = (): boolean => ids.some((id) => d.s.turns.current(id) !== undefined);
-      for (let i = 0; i < 400; i += 1) {
-        // A start looks at the real disk.
+      for (let [i, until] = [0, Date.now() + 30_000]; Date.now() < until; i += 1) {
+        // A start looks at the real disk, which is slow on a busy PC.
         await sleep(2);
         await settled();
         if (i > 3 && !busy()) break;

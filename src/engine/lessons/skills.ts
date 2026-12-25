@@ -18,7 +18,6 @@ import { Fail } from '../../shared/failure.ts';
 import type { ProjectSkill } from '../../shared/projects.ts';
 import type { Lesson, LessonSkill } from '../../shared/store.ts';
 import { SKILL_NOTE, carried, refused, rememberWritten, skillName, skills } from '../../store/lessons.ts';
-import { trusted } from '../memory/trusted.ts';
 
 /** One lesson skill as the record has it. */
 interface Topic {
@@ -77,7 +76,7 @@ export interface LessonSkills {
 }
 
 export function lessonSkills(s: Services): LessonSkills {
-  const store = trusted(s);
+  const { store } = s;
   const listed: LessonSkills['listed'] = async ({ id, path }) => {
     const { skills: found } = await list(path, await store.keptSkills(id));
     return new Map(found.map((skill) => [skill.name, skill]));

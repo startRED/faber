@@ -11,11 +11,11 @@ export interface EngineProcess {
   connect(port: MessagePortMain): void;
   /** Gives the engine a port that only hears its events, beside the screen's. */
   watch(port: MessagePortMain): void;
-  /** Saves and stops. Resolves once the process is gone, ended by force after `withinMs`. */
-  stop(withinMs: number): Promise<void>;
+  /** Saves and stops, by force after `withinMs`. Once the process is gone, answers what went wrong, for the log. */
+  stop(withinMs: number): Promise<string | null>;
   /** Saves and stops with this whole process held still: Windows ends Faber as soon as it is answered, and gives a few
-   * seconds. Answers whether the engine ended by itself; after `withinMs` it is ended by force. */
-  stopNow(withinMs: number): boolean;
+   * seconds. Reports only what was observed before the deadline. */
+  stopNow(withinMs: number): string;
   /** Ends it at once, for a session of the system that is ending or an install that takes over. */
   kill(): void;
   readonly pid: number | undefined;
@@ -47,9 +47,11 @@ export function startEngine({ entry, start, handlers, ended }: EngineOptions): E
   };
   let gone = false;
   let broke = '';
+  let code = 0;
   const exited = new Promise<void>((resolve) => {
-    child.once('exit', (code) => {
+    child.once('exit', (now) => {
       gone = true;
+      code = now;
       link.closed('error.host.stopped');
       resolve();
       if (!stopping) ended(`engine ${exitWords(code)}${broke && ` ${broke}`}`);
@@ -80,19 +82,26 @@ export function startEngine({ entry, start, handlers, ended }: EngineOptions): E
     },
     async stop(withinMs) {
       ask();
-      if (gone) return;
-      const late = setTimeout(() => child.kill(), withinMs);
+      if (gone) return null;
+      let forced = false;
+      const late = setTimeout(() => {
+        forced = true;
+        child.kill();
+      }, withinMs);
       await exited;
       clearTimeout(late);
+      if (forced) return `the engine was still saving after ${withinMs} ms`;
+      return code === 0 ? null : `the engine did not stop well: ${exitWords(code)}`;
     },
     stopNow(withinMs) {
       const { pid } = child;
       ask();
-      if (gone || pid === undefined) return true;
-      // The question left with `ask`; nothing else of this process runs until the engine is gone.
-      if (goneWithin(() => runs(pid), withinMs)) return true;
+      if (gone) return code === 0 ? 'saved' : `the engine did not stop well: ${exitWords(code)}`;
+      if (pid === undefined) return 'engine status unknown';
+      // Blocking this thread also blocks the exit event that would tell us the result.
+      if (goneWithin(() => runs(pid), withinMs)) return 'stopped, saved state unverified';
       child.kill();
-      return false;
+      return 'the engine was still saving';
     },
     kill() {
       stopping = true;

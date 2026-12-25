@@ -2,13 +2,12 @@
 // of the installed Faber's conversations. The answer is written down, so it is asked once; a start that is cut asks again.
 import { app, dialog } from 'electron';
 import { existsSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import catalog from '../../../ui/locales/test-edition.json' with { type: 'json' };
+import { begin, type Edition, InstalledData, markOf } from '../../edition.ts';
 import { BUNDLE } from '../legacy_drafts.ts';
 import { holdPlace, olderGone } from '../older.ts';
 import type { Words } from '../refusal.ts';
-import { bring, clean, NoRoom } from './bring.ts';
 
 /** The edition's own sentences in `language`: the same language whatever its region, else English. */
 export function editionWords(language: string): Words {
@@ -19,7 +18,7 @@ export function editionWords(language: string): Words {
 export const filled = (text: string | undefined, values: Words): string => (text ?? '').replace(/\{(\w+)\}/g, (hole, name: string) => values[name] ?? hole);
 
 export interface FirstStart {
-  readonly name: string;
+  readonly edition: Edition;
   readonly data: string;
   /** The installed Faber's data folder, and everything that is its. */
   readonly from: string;
@@ -33,12 +32,16 @@ export interface FirstStart {
 type Outcome = { said: string | null; brought: boolean };
 
 /** Answers false when the person closed the question: this Faber then ends, and asks again the next time. */
-export async function firstStart({ name, data, from, installed, words, hidden, log }: FirstStart): Promise<boolean> {
-  const mark = `${data}-started.json`;
-  if (existsSync(mark)) return true;
-  const answered = (brought: boolean) => writeFile(mark, JSON.stringify({ brought, at: new Date().toISOString() }));
-  await clean(data);
-  if (hidden) return answered(false).then(() => true);
+export async function firstStart({ edition, data, from, installed, words, hidden, log }: FirstStart): Promise<boolean> {
+  if (markOf(data)?.started) return true;
+  const { name } = edition;
+  const answered = (brought: boolean): true => {
+    begin(edition, data, brought);
+    return true;
+  };
+  const { bring, clean, NoRoom } = await import('./bring.ts');
+  await clean(edition, data);
+  if (hidden) return answered(false);
 
   const values = { name, from };
   const say = (text: string | undefined, buttons: string[], signal?: AbortSignal) =>
@@ -50,10 +53,10 @@ export async function firstStart({ name, data, from, installed, words, hidden, l
     const buttons = nothingToBring ? [empty, close] : [copy, empty, close];
     const { response } = await say(message, buttons);
     const chosen = buttons[response];
-    if (chosen === empty) return answered(false).then(() => true);
+    if (chosen === empty) return answered(false);
     if (chosen !== copy) return false;
     const { said, brought } = await tryCopy();
-    if (brought) return answered(true).then(() => true);
+    if (brought) return answered(true);
     message = said ?? '';
   }
 
@@ -67,12 +70,12 @@ export async function firstStart({ name, data, from, installed, words, hidden, l
     try {
       // One that is closing gave its place back already and still saves.
       await olderGone({ dataDir: from, exe: process.execPath, waiting: () => log('waiting', 'the installed Faber is still closing') });
-      const { conversations, leftOut } = await bring({ from, data, installed });
+      const { conversations, leftOut } = await bring({ from, data, installed, edition });
       log('brought', `${conversations} conversations, ${leftOut} left out`);
       return { said: null, brought: true };
     } catch (error) {
       log('not-brought', error instanceof Error ? error.message : String(error));
-      await clean(data).catch(() => {});
+      await clean(edition, data).catch(() => {});
       if (error instanceof NoRoom) return { said: filled(words.room, { gb: String(Math.ceil(error.needed / 1e9)) }), brought: false };
       return { said: filled(words.failed, { detail: error instanceof Error ? error.message : String(error) }), brought: false };
     } finally {
@@ -82,8 +85,10 @@ export async function firstStart({ name, data, from, installed, words, hidden, l
   }
 }
 
-/** This edition will not open: it would have touched the installed Faber's data. Shown before the app is ready. */
-export function refuseInstalled(name: string, folder: string, language: string): void {
-  dialog.showErrorBox(name, filled(editionWords(language).refused, { name, folder }));
+/** This edition will not open: its folder leads to the installed Faber's, or nothing says any more that it is its own. Nobody
+ * clears it: the person is told to rename `home`. Shown before the app is ready. */
+export function refuseFolder(name: string, home: string, error: unknown, language: string): void {
+  const words = editionWords(language);
+  dialog.showErrorBox(name, error instanceof InstalledData ? filled(words.refused, { name, folder: error.folder }) : filled(words.foreign, { name, folder: home }));
   app.exit(1);
 }

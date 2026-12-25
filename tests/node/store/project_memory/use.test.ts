@@ -195,6 +195,7 @@ test('only the kept "never touch" rules of the person protect paths, and only pa
   assert.deepEqual(await keptProtected(root, kept), ['config/prod.toml', 'legacy']);
   rmSync(join(root, 'config/prod.toml'));
   assert.deepEqual(await keptProtected(root, kept), ['legacy']);
+  assert.deepEqual(await keptProtected(root, [], true), ['docs', 'legacy'], 'nobody knows what was kept: all the person wrote counts, and nothing of an agent');
   const pattern = join(temporaryFolder('pattern'), 'a (b)');
   put(pattern, DECISIONS, '- Never touch `src/`. [by person]\n');
   put(pattern, 'src/a', '');
@@ -314,6 +315,21 @@ test('the protected paths have a limit, and none is one that a permission rule r
   // How many fit in the command line also hangs on how long the project's own path is.
   assert.ok(found.length > 0 && found.length <= 32);
   assert.deepEqual(found, names.slice(0, found.length));
+});
+
+test('rebuilt approvals come first under both protected path limits', async () => {
+  for (const length of [1, 110]) {
+    const names = Array.from({ length: 32 }, (_, i) => 'a'.repeat(length) + i);
+    const rule = '- Never touch `secret`.';
+    const root = project({
+      [DECISIONS]: [rule, ...names.map((name) => `- Never touch \`${name}\`.`)].map((line) => `${line} [by person]\n`).join(''),
+      secret: '', ...Object.fromEntries(names.map((name) => [name, ''])),
+    });
+    const found = await keptProtected(root, [keptOf(rule)], true);
+    assert.equal(found[0], 'secret');
+    assert.ok(found.length > 1 && found.length <= 32);
+    assert.ok(found.reduce((size, name) => size + root.length + 1 + name.length, 0) <= 2048);
+  }
 });
 
 test('the marks of a closing stop between two notes, and nobody waits for the look at the files', async () => {

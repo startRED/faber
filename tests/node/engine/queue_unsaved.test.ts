@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
+import { savedFirst } from '../../../src/host/access.ts';
 import type { SendRequest } from '../../../src/shared/engine.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
@@ -21,6 +22,29 @@ const waiting = async (d: Desk, text = 'saved words') => {
   await settled();
   return { id, turnId: queue(d, id)[0]?.id ?? '' };
 };
+
+test('a refused editor draft stays out of memory, the screen and the next save', async () => {
+  const d = await deskOf();
+  const { id, turnId } = await waiting(d);
+  const before = structuredClone(queue(d, id));
+  const told = d.told.length;
+  const args = { id, turnId, text: 'rejected draft' };
+  const run = savedFirst(d.s, () => d.call('edit_queued', args));
+  const { write } = d.s.store.conversations;
+  let during: typeof before | undefined;
+  d.s.store.conversations.write = async () => {
+    during = structuredClone(queue(d, id));
+    throw new Error('disk full');
+  };
+  await assert.rejects(run({ kind: 'screen' }, 'edit_queued', args), { key: 'error.chat.saveFailed' });
+  assert.deepEqual(during, before);
+  assert.deepEqual(queue(d, id), before);
+  assert.ok(!d.told.slice(told).some((e) => e.type === 'queue'));
+  d.s.store.conversations.write = write;
+  d.s.conversations.edit(id, 'conversations', (c) => void (c.pinnedAt = 1));
+  await d.s.conversations.saved(id);
+  assert.deepEqual(d.disk.get(id)?.queued, before);
+});
 
 test('a queued message edited while the disk refuses is not sent at the end of the turn, and goes out once when the disk is back', async (t: TestContext) => {
   const d = await deskOf();
@@ -148,4 +172,20 @@ test('a queued send that the disk refuses keeps the count of routers read for it
   d.failing.saves = false;
   await d.s.turns.send(asks('accepted', id));
   assert.equal(counted.length, before + 1);
+});
+
+test('Send now reserves the words during the save', async () => {
+  const d = await deskOf();
+  const { id, turnId } = await waiting(d);
+  const save = Promise.withResolvers<void>();
+  d.s.conversations.saved = () => save.promise;
+  const sending = d.call('send_queued', { id, turnId, cut: false });
+  await settled();
+  try {
+    assert.equal(await keyOf(d.call('edit_queued', { id, turnId, text: 'changed' })), 'error.queueChanged');
+  } finally {
+    save.resolve();
+    await sending;
+  }
+  assert.match(given(d).at(-1) ?? '', /saved words/);
 });

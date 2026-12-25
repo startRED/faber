@@ -2,6 +2,7 @@
 // its output streamed to the run's log on disk. Only a bounded head and tail of the output stay in memory, for the readers of
 // its failures, and they go when the check ends.
 import type { Clock } from '../../lib/clock.ts';
+import { workers } from '../../lib/workers.ts';
 import { asciiLower } from '../../lib/text.ts';
 import { IDENTITY_VARS } from '../../core/proc.ts';
 import { CLAUDE_SESSION_VARS } from '../../core/signals.ts';
@@ -14,7 +15,7 @@ import { nodeTool } from '../own_launch.ts';
 import { readFileSync } from 'node:fs';
 import { holdBudget } from './budget.ts';
 import type { Log } from './log.ts';
-import { Cleaner, type RunJobs } from './clean.ts';
+import { Cleaner, limited, type RunJobs } from './clean.ts';
 import { pause, Stopped, until } from './waiting.ts';
 
 /** One command to start: the program by its bare name (found on the `PATH` of `env`), its arguments, where it runs and what it
@@ -54,7 +55,7 @@ export const GUARD_EVERY = 5000;
 /** Starts checks. Tests give one that starts nothing. */
 export interface Runner {
   /** Rejects with why it could not start, in words. */
-  start(spec: Spec): Promise<Started>;
+  start(spec: Spec, jobs?: RunJobs, stop?: AbortSignal): Promise<Started>;
 }
 
 // ----- The real runner -----
@@ -138,9 +139,11 @@ export const checkEnv = (budget: EnvChanges, own: readonly (readonly [string, st
 });
 
 export const realRunner = (clock: Clock): Runner => ({
-  async start({ program, args, cwd, env, memory }) {
+  async start({ program, args, cwd, env, memory }, jobs = limited(workers(), clock), stop) {
     const path = env.find(([name]) => asciiLower(name) === 'path')?.[1] ?? process.env.PATH ?? '';
-    const { command, prefix } = programFor(program, path);
+    const lookup = jobs.run('programFor', program, path);
+    const { command, prefix } = await (stop ? until(lookup, stop) : lookup);
+    stop?.throwIfAborted();
     const budget = holdBudget();
     try {
       const child = await spawn({
@@ -244,8 +247,9 @@ export async function check(runner: Runner, spec: Spec, log: Log, { deadline, cl
   const took = (): number => Math.floor(clock.steady() - began);
   let started: Started;
   try {
-    started = await runner.start(spec);
+    started = await runner.start(spec, jobs, stop);
   } catch (e) {
+    if (stop.aborted) throw new Stopped();
     const refused = e instanceof Error ? e.message : String(e);
     await log.line(`could not start: ${refused}`);
     return { exit: null, output: '', millis: took(), refused, timedOut: false };
@@ -300,6 +304,7 @@ export async function check(runner: Runner, spec: Spec, log: Log, { deadline, cl
   try {
     if (guard && started.throttle) unheard(hold(guard, (game) => started.throttle?.(game) ?? false));
     const code = await until(Promise.race([unheard(work()), unheard(expiry())]), stop);
+    if (code === 'late') started.stop();
     const peak = started.peak?.();
     // A pipe something still holds, or a check out of time: what it printed by now counts, its unfinished line too.
     await until(Promise.all(pipes.map(({ to }) => to.end())), stop);

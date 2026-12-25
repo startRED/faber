@@ -89,6 +89,13 @@ test('what a check writes itself is no change of the work', () => {
   assert.deepEqual(moved([], work.map((path) => [path, '1'] as const)), work);
 });
 
+test('the journal recognizes 2.0 content keys', () => {
+  const check = { command: 'git status', tokens: ['git', 'status'], watch: 'all', heavy: false } as const;
+  const local = { env: [['A', 'a'], ['B', 'b']], path: ['D:\\Tools', 'bin'] } as const;
+  const text = 'base\ngit status\nLocal { env: {"A": "a", "B": "b"}, path: ["D:\\\\Tools", "bin"] }\na.txt\0hash\n';
+  assert.equal(inputKey(check, local, { base: 'base', files: [['a.txt', 'hash']] }), createHash('sha256').update(text).digest('hex'));
+});
+
 test('a pass is of the .env files and the installed packages too, which git ignores', async () => {
   const dir = join(base, 'ignored');
   mkdirSync(join(dir, 'node_modules'), { recursive: true });

@@ -7,6 +7,7 @@ import type { TurnRef } from './state.ts';
 export interface EngineNews {
   /** The conversation left memory or was removed: every module drops what it holds for it. */
   gone: { conversation: string; removed: boolean };
+  titled: { conversation: string };
   /** A row of the list changed (title, pin, archive, a new one). The screen's `list` event follows, coalesced. */
   listed: { conversation?: string };
   /** The project changed or went (`removed`), or its folder's state was read again. No id: any of them. */
@@ -26,6 +27,7 @@ export interface EngineNews {
   /** Every process of that session is known to have stopped. */
   writersGone: { conversation: string; sid: number };
 
+  answerKept: { reason: string };
   turnStarted: TurnRef & { vendor: Vendor };
   /** Every step after the turn was decided and nothing went on by itself. `end` is null when a new turn already waits. */
   turnEnded: TurnRef & { ok: boolean; stopped: boolean; end: EndKind | null };
@@ -37,6 +39,7 @@ export interface EngineNews {
    * `turns` reads the running list again, `sessions` its idle clocks, `changes` its rewind points.
    */
   work: { conversation: string };
+  queueChanged: { conversation: string };
   /** The running list differs from the last one. `moved`: the conversations that entered, left or changed. */
   running: { items: readonly RunningItem[]; moved: readonly string[] };
 

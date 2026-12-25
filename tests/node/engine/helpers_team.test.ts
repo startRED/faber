@@ -4,6 +4,9 @@ import { test, type TestContext } from 'node:test';
 import { NO_ANSWER, workerPrompt } from '../../../src/drivers/helper.ts';
 import { framed } from '../../../src/engine/helpers/team.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
+import { helperTeam } from '../../../src/shared/codec/model.ts';
+import type { HelperTeam } from '../../../src/shared/model.ts';
+import { later, laterKept } from '../later.ts';
 import { settled, until } from './support/desk.ts';
 import { type CrewDesk, crewDesk, type Helper } from './support/helpers.ts';
 
@@ -150,6 +153,15 @@ const end = (d: CrewDesk, id: string, h0: H | undefined, how: (typeof ENDS)[numb
   else d.done(id);
 };
 for (const how of ENDS) {
+  forBoth(`a pending wait:true fails once when ${how}`, 2, async (d, id, h0, h1) => {
+    h1?.team('ask', { do: 'ask', text: 'Which?' });
+    d.control(id, 'control', { to: 'Piece 0', wait: true });
+    const answers = () => d.replies().filter(([call]) => call === 'control').map(([, ok]) => ok);
+    assert.deepEqual(answers(), []);
+    end(d, id, h0, how);
+    if (how === 'stop') h0?.done(0.01, false, 'interrupted');
+    assert.deepEqual(answers(), [false]);
+  });
   forBoth(`whoever waits is answered when ${how}`, 2, async (d, id, h0) => {
     h0?.team('ask1', { do: 'ask', text: 'Which field?' });
     d.control(id, 'wait1', { to: 'Piece 1', wait: true });
@@ -212,6 +224,16 @@ for (const [vendor, on] of LEADS)
     assert.ok(h1?.notes[0]?.[1].startsWith('Message from helper Piece 0, not from the person;'));
     assert.doesNotMatch(h1?.notes[0]?.[1] ?? '', /person following/);
   });
+
+test('what a later Faber wrote with a helper stays when its team speaks', async (t) => {
+  const d = await crewDesk(t);
+  const { id, team: [h0] } = await d.crew(2);
+  d.s.conversations.tool(id, 'h0', (tool) => void (tool.team = later(helperTeam, tool.team as HelperTeam)));
+  h0?.team('tell', { do: 'tell', to: 'Piece 1', text: 'Use bar.' });
+  const team = d.tool(id, 'h0')?.team as HelperTeam;
+  assert.equal(team.messages?.length, 1);
+  assert.equal(laterKept(helperTeam, team), 1);
+});
 
 test('a form the lead got wrong is refused in plain words', async (t) => {
   const d = await crewDesk(t);

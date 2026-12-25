@@ -47,6 +47,13 @@ test('invalid files leave nothing behind, and only shared picture types pass as 
   await assert.rejects(w.run('add_chat_group_files', { id, files: five }), { key: 'error.groupFiles' });
 });
 
+test('group pictures use the final extension', async () => {
+  const w = await libraryWorld();
+  const { id } = await w.run('create_chat_group', { name: 'Work' });
+  const added = await w.run('add_chat_group_files', { id, files: [file('photo..png', Uint8Array.of(0xff))] });
+  assert.equal(added.files[0]?.mime, 'image/png');
+});
+
 test('a failed save keeps the files, the membership and the instructions', async () => {
   const w = await libraryWorld();
   const { id } = await w.run('create_chat_group', { name: 'Work' });

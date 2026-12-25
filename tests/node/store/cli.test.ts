@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs, { existsSync, rmSync, writeFileSync } from 'node:fs';
+import promises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import path, { join } from 'node:path';
 import { mock, test } from 'node:test';
@@ -51,6 +52,52 @@ test('an updated program has another stamp', (t) => {
   assert.equal(stamp({ command: at, prefix: [] }), before);
   writeFileSync(at, 'longer');
   assert.notEqual(stamp({ command: at, prefix: [] }), before);
+});
+
+test('a match stops the asynchronous PATH search', async (t) => {
+  const root = temporaryFolder('path-first');
+  const file = join(root, process.platform === 'win32' ? 'first.exe' : 'first');
+  writeFileSync(file, '');
+  const asked: string[] = [];
+  const stat = promises.stat;
+  t.mock.method(promises, 'stat', async (name: string) => {
+    asked.push(name);
+    return name === file ? stat(file) : Promise.reject(new Error('unexpected lookup'));
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  assert.deepEqual(await findCliSoon('first', root), { command: file, prefix: [] });
+  assert.deepEqual(asked, [file]);
+});
+
+test('PATH probes overlap and a later slow folder cannot hold a match', async (t) => {
+  const root = temporaryFolder('path-overlap');
+  const before = process.env.PATH;
+  const file = join(root, process.platform === 'win32' ? 'tool.exe' : 'tool');
+  writeFileSync(file, '');
+  const stat = promises.stat;
+  const slow = Promise.withResolvers<void>();
+  const asked: string[] = [];
+  process.env.PATH = [join(root, 'empty'), root, join(root, 'slow')].join(path.delimiter);
+  const probe = t.mock.method(promises, 'stat', async (name: string) => {
+    asked.push(name);
+    if (name === file) return stat(file);
+    if (name.startsWith(join(root, 'slow'))) await slow.promise;
+    throw new Error('missing');
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    slow.resolve();
+    process.env.PATH = before;
+    probe.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const result = findCliSoon('tool');
+  assert.ok(asked.includes(file));
+  assert.deepEqual(await result, { command: file, prefix: [] });
 });
 
 test('a long PATH is asked without holding the main loop, and the answer is the same', async () => {

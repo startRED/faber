@@ -37,7 +37,10 @@ export function clockProblem(frames: number[], ended: boolean): string | undefin
 
 /** One frame of a surface: `[time, present, x, y, width, height, opacity]`, all effective (parents counted). */
 export type Sample = number[];
-export type Trace = { elapsed?: number; settled?: boolean; animations?: Anim[]; samples: Record<string, Sample[]>; holding?: string[]; elsewhere?: string[] };
+export type Trace = {
+  elapsed?: number; settled?: boolean; animations?: Anim[]; samples: Record<string, Sample[]>; holding?: string[]; elsewhere?: string[];
+  longTasks?: { at: number; ms: number }[]; longTasksSupported?: boolean; milestones?: Record<string, number>;
+};
 
 /** A good calibration clock cannot excuse an empty, stalled or cut-short interaction trace. */
 export function coverageProblem(out: Trace | null, names: string[]): string | undefined {

@@ -21,6 +21,8 @@ export class DecodeError extends Error {
 /** What a write is for: `text` when it becomes JSON text (floats and map order then need care), or a value sent as it is. */
 export interface Writing {
   readonly text: boolean;
+  /** Fields this Faber does not know are written too (`keepingUnknown`). */
+  more?: boolean;
   /** Set when a map has keys JavaScript would reorder: the text then goes through the slower ordered writer. */
   ordered: boolean;
   /** Rust went through `serde_json::Value` (`encodeSorted`, `toWire`), which holds an f32 as the double nearest to it. */
@@ -170,7 +172,7 @@ export const shortestF32 = (v: number): number => {
   return single;
 };
 
-const rawJson = (text: string): unknown => (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON(text);
+export const rawJson = (text: string): unknown => (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON(text);
 /** Only a float whose text differs from JavaScript's own needs the raw form. */
 const floatOut = (v: number, to: Writing): unknown => {
   if (typeof v !== 'number') throw new TypeError(`expected a number to write, got ${kindOf(v)}`);
@@ -401,6 +403,49 @@ interface Shape {
   extra?: boolean;
 }
 
+/**
+ * What a later Faber wrote in an object of a kept record, under a symbol: a copy made with `{ ...value }` takes it along (a
+ * deep one is `cloned`), and the screen, an agent or a check of the fields never sees it.
+ */
+const MORE = Symbol('fields of a later Faber');
+type Kept = Json & { [MORE]?: Json };
+let keeping = false;
+/** The same record as a file keeps it: fields this Faber does not know stay, at every level, and are written back. */
+export const keepingUnknown = <T>(c: Codec<T>): Codec<T> => ({
+  ...c,
+  read: (v, at) => {
+    const before = keeping;
+    keeping = true;
+    try {
+      return c.read(v, at);
+    } finally {
+      keeping = before;
+    }
+  },
+  write: (v, to) => {
+    const before = to.more;
+    to.more = true;
+    try {
+      return c.write(v, to);
+    } finally {
+      to.more = before;
+    }
+  },
+});
+/** A deep copy of a part of a record. `structuredClone` would lose what a later Faber wrote in it. */
+export const cloned = <T>(value: T): T => {
+  if (typeof value !== 'object' || value === null) return value;
+  const out: Kept | unknown[] = Array.isArray(value) ? value.map(cloned) : {};
+  if (!Array.isArray(out)) {
+    for (const [name, inner] of Object.entries(value)) put(out, name, cloned(inner));
+    const more = (value as Kept)[MORE];
+    if (more) out[MORE] = cloned(more);
+  }
+  const own = spelled.get(value);
+  if (own) spelled.set(out, own);
+  return out as T;
+};
+
 export const struct = <T extends object>(fields: Fields<T>, shape: Shape = {}): Codec<T> => {
   const known = Object.entries(fields) as [string, Field<unknown>][];
   const names = new Set(known.map(([name]) => name));
@@ -408,10 +453,18 @@ export const struct = <T extends object>(fields: Fields<T>, shape: Shape = {}): 
     read: (v, at) => {
       if (!isObject(v)) return bad(at, 'an object', v);
       const own = spelled.get(v);
-      const out: Json = {};
+      const out: Kept = {};
+      let found = 0;
       for (const [name, field] of known) {
-        const inner = part(own, name, out, field.read, v[name], at ? `${at}.${name}` : name);
+        const given = v[name];
+        if (given !== undefined) found++;
+        const inner = part(own, name, out, field.read, given, at ? `${at}.${name}` : name);
         if (inner !== undefined) out[name] = inner;
+      }
+      if (keeping && !shape.strict && !shape.extra && Object.keys(v).length > found) {
+        const more: Json = {};
+        for (const name of Object.keys(v)) if (!names.has(name)) put(more, name, part(own, name, more, json.read, v[name], at));
+        if (Object.keys(more).length) out[MORE] = more;
       }
       if (shape.strict || shape.extra) {
         for (const name of Object.keys(v)) {
@@ -435,9 +488,12 @@ export const struct = <T extends object>(fields: Fields<T>, shape: Shape = {}): 
         }
         if (inner !== undefined) out[name] = inner;
       }
-      if (shape.extra) {
-        const rest = Object.keys(from).filter((name) => !names.has(name) && from[name] !== undefined).sort(byteOrder);
-        const more = rest.map((name): [string, unknown] => [name, asSpelled(own, name, json.write(from[name], to))]);
+      const kept = to.more ? (from as Kept)[MORE] : undefined;
+      if (shape.extra || kept) {
+        const others = kept ?? from;
+        const spelling = kept ? (to.text ? spelled.get(kept) : undefined) : own;
+        const rest = Object.keys(others).filter((name) => !names.has(name) && others[name] !== undefined).sort(byteOrder);
+        const more = rest.map((name): [string, unknown] => [name, asSpelled(spelling, name, json.write(others[name], to))]);
         // JavaScript would put a field named like an index before the known ones.
         if (to.text && rest.some((name) => INDEX_KEY.test(name))) {
           to.ordered = true;

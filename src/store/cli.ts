@@ -33,8 +33,9 @@ function behindShim(dir: string, shim: string, dirs: readonly string[], { exists
   const program = targets.findLast((target) => lower(target).endsWith('.exe') && !lower(target).endsWith('node.exe'));
   if (program !== undefined && exists(program)) return { command: program, prefix: [] };
   const script = targets.findLast((target) => /\.[cm]?js$/.test(lower(target)));
+  if (script === undefined) return null;
   const node = [dir, ...dirs].map((folder) => at(folder, 'node.exe')).find(exists);
-  return script !== undefined && node !== undefined ? { command: node, prefix: [script] } : null;
+  return node !== undefined ? { command: node, prefix: [script] } : null;
 }
 
 /** Finds a CLI on PATH without a shell. On Windows, npm installs `.cmd` shims, which cannot be started without a shell, so
@@ -101,23 +102,37 @@ const findOn = (name: string, computer: Computer, first?: string): Cli | null =>
 export const findCli = (name: string): Cli | null => findOn(name, thisComputer);
 
 const isFile = (path: string): Promise<boolean> => stat(path).then((own) => own.isFile(), () => false);
-/** The same without holding the main loop: PATH is often long, and every place on it is asked of the disk at once. `first` is a
- * folder looked in before it. */
-export async function findCliSoon(name: string, first?: string): Promise<Cli | null> {
+/** Probe ahead in PATH order, without waiting for anything beyond a match. */
+export async function findCliSoon(name: string, first?: string, last = ''): Promise<Cli | null> {
   const [found, texts] = [new Map<string, boolean>(), new Map<string, string>()];
-  // Each round asks at once for all the last one missed. An npm shim takes three: it is there, it is read, and what it names is found.
+  const probes = new Map<string, Promise<boolean>>();
   for (;;) {
-    const [places, shims] = [new Set<string>(), new Set<string>()];
-    const cli = findOn(name, {
+    const pending = new Set<Promise<boolean>>();
+    const limit = first !== undefined && !found.size ? 1 : 32;
+    let reading: Promise<unknown> | undefined;
+    const computer: Computer = {
       ...thisComputer,
-      exists: (path) => found.get(path) ?? (places.add(path), false),
-      read: (path) => texts.get(path) ?? (shims.add(path), ''),
-    }, first);
-    if (places.size === 0 && shims.size === 0) return cli;
-    await Promise.all([
-      ...[...places].map(async (path) => void found.set(path, await isFile(path))),
-      ...[...shims].map(async (path) => void texts.set(path, textOf(await readFile(path).catch(() => Buffer.of())))),
-    ]);
+      exists(path) {
+        if (found.has(path)) return found.get(path)!;
+        if (reading || pending.size >= limit) return true;
+        const probe = probes.get(path) ?? isFile(path).then((there) => {
+          found.set(path, there);
+          return there;
+        });
+        probes.set(path, probe);
+        pending.add(probe);
+        return pending.size >= limit;
+      },
+      read(path) {
+        if (texts.has(path)) return texts.get(path)!;
+        if (found.get(path)) reading ??= readFile(path).then((bytes) => texts.set(path, textOf(bytes)), () => texts.set(path, ''));
+        return '';
+      },
+    };
+    const cli = findOn(name, computer, first) ?? resolveCli(name, last, computer);
+    if (reading) await reading;
+    else if (!pending.size) return cli;
+    else for (const probe of pending) if (await probe) break;
   }
 }
 /** Where a program is, remembered while it stays there. One that is missing is looked for each time: the person may just have

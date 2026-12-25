@@ -47,7 +47,8 @@ export const openArchive = (dataDir: string, { disk = realDisk, clock = systemCl
     read: async (id) => (await load(directory, id, paced()).catch(() => undefined))?.conversation,
   });
   const search = searchOf(directory, jobs);
-  const { before = async () => {}, removeSideChat = async () => {} } = around;
+  const before = around.before ?? (async () => {});
+  const removeSideChat: Around['removeSideChat'] = around.removeSideChat ?? (async (_id, together) => { await together?.(); });
   const saved = conversations({ directory, disk, locks, rows, transcripts, around: { before, removeSideChat, saved: search.saved, removed: search.removed } });
   return { ...saved, rows, list: rows.list, damaged: rows.damaged, removeDamaged: rows.removeDamaged, keepList: rows.keep, transcripts, search };
 };

@@ -6,13 +6,13 @@
 // It belongs to the reply and is never saved.
 import { needsConclusion, outcomeOf } from '../core/conversation_state.ts';
 import { endsByItself } from '../core/nudge.ts';
-import type { Services } from '../contract/ports.ts';
+import type { BackgroundWork, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import type { Conversation, WrapUp } from '../shared/model.ts';
 import { trim } from '../lib/text.ts';
 import { hasOpenPermission } from './wait/rules.ts';
 import { COMMAND_GRACE, COMMAND_OWN } from './waits/next.ts';
-import type { Others, Running, Work } from './waits/others.ts';
+import type { Others } from './waits/others.ts';
 import type { Tools } from './waits/tools.ts';
 
 /**
@@ -32,12 +32,12 @@ export const serves = (line: string): boolean => {
 };
 /** Whether a closing box leaves nothing for a command to finish: nothing is left undone, or the agent is blocked. */
 export const closes = (box: WrapUp): boolean => outcomeOf(box) === 'blocked' || trim(box.summary?.notDone ?? '') === '';
-const ending = (work: Work | null): { readonly ending: readonly Running[]; readonly agents: boolean; readonly tracked: boolean } => {
+const ending = (work: BackgroundWork | null): { readonly ending: NonNullable<BackgroundWork['running']>; readonly agents: boolean; readonly tracked: boolean } => {
   const rows = work?.running ?? (work && work.commands > 0 ? [{ command: work.label, started: work.since }] : []);
   return { ending: rows.filter((row) => !serves(row.command)), agents: (work?.agents ?? 0) > 0, tracked: work?.tracked ?? false };
 };
 /** Work whose end a new process would not hear: helper agents, and a command that ends by itself. */
-export const wouldLose = (work: Work | null, box: WrapUp | undefined, now: number): boolean => {
+export const wouldLose = (work: BackgroundWork | null, box: WrapUp | undefined, now: number): boolean => {
   const found = ending(work);
   // One still on after "done" was left on, whatever its name.
   const left = box !== undefined && closes(box);

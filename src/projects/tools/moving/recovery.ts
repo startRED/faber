@@ -10,11 +10,12 @@ import { storageLeftover, storageMoveJournal } from '../../../shared/codec/proje
 import type { StorageLeftover, StorageMoveJournal, StorageMoveOutcome, StorageMoving } from '../../../shared/projects.ts';
 import { plainFile } from '../../tool_inventory.ts';
 import { smallFile } from '../kits/files.ts';
-import { external, type Place, recordOf } from '../location.ts';
+import { external, forgottenOf, type Place, recordOf } from '../location.ts';
 import { validId } from '../names.ts';
 import { listed } from '../plain.ts';
-import { writtenLedger, strictText } from '../stock.ts';
+import { listedIds, strictText } from '../stock.ts';
 import { exists, makeDirs, type MoveDisk, moveDisk, mustBePlainRoot, readTree, removeDurable, removeTree, sameTree, writeDurable } from './tree.ts';
+import { ASIDE, retire, setAside } from '../fate.ts';
 
 /** Faber's own folder for moves, inside its data folder. */
 export const FOLDER = 'storage-move';
@@ -81,23 +82,20 @@ async function readList<T>(path: string, codec: Codec<T[]>): Promise<T[]> {
     return [];
   }
 }
-/** Deletes a copy a move made, so that a power cut does not bring it back. */
-async function deleteCopy(copy: string, disk: MoveDisk): Promise<void> {
-  await removeTree(copy);
-  if (await exists(dirname(copy))) await disk.flush(dirname(copy));
-}
-/** Whether a leftover is settled: deleted now, or the tool's own folder since. */
+/** Whether a leftover is settled or has since become the tool's own folder. */
 async function settle(place: Place, { id, target, folder }: StorageLeftover, disk: MoveDisk): Promise<boolean> {
   if (!itemFolder(id, folder) || !isTools(target)) return true;
   if (!(await usable(place, target))) return false;
   const record = await recorded(place, id);
   if (record === 'unclear') return false;
   if (names(record, target)) return true;
-  // A listed tool with no copy at home: this may be the only one in use.
-  const listed = await listedIds(place);
-  if ((!listed || listed(id)) && !(await onAnyShelf(place.root, id))) return false;
   // The staging copies stay: a journal reads its own before anything takes them.
-  await deleteCopy(join(target, folder), disk);
+  const copy = join(target, folder);
+  if (!(await exists(copy))) return true;
+  if (await unnoted(place, target, { id, folder })) {
+    await disk.flush(dirname(join(place.root, folder)));
+    await retire(place, id, target, copy, 'move');
+  } else await setAside(target, copy, id);
   return true;
 }
 /** Deletes, where the drive is back, a copy nobody noted: only once it proves to be the move's own, byte for byte. */
@@ -113,7 +111,7 @@ async function sweepUnnoted(place: Place, disk: MoveDisk): Promise<void> {
       continue;
     }
     const own = unswitched(await recorded(place, id)) && (await unnoted(place, target, left));
-    if (own && !(await deleteCopy(join(target, folder), disk).then(() => true, () => false))) kept.push(left);
+    if (own && !(await retire(place, id, target, join(target, folder), 'move').then(() => true, () => false))) kept.push(left);
   }
   if (kept.length === found.length) return;
   await (kept.length === 0 ? removeDurable(path, disk) : writeDurable(path, encode(leftoverList, kept), disk));
@@ -144,12 +142,6 @@ async function childrenOf(folder: string): Promise<string[]> {
   return found.sort();
 }
 
-/** The ids the list names; nothing when there is no list, and then no tool is taken for gone. */
-const listedIds = async (place: Place): Promise<((id: string) => boolean) | undefined> => {
-  if (!(await exists(join(place.root, 'installed.json')))) return undefined;
-  const said = await writtenLedger(place);
-  return (id) => Object.hasOwn(said, id);
-};
 const onAnyShelf = async (tools: string, id: string): Promise<boolean> => (await Promise.all(PAYLOADS.map((parent) => exists(join(tools, parent, id))))).some(Boolean);
 /** Whether the record names a drive where the tool's copy stands now, on any shelf: one switched off there counts. */
 const livesElsewhere = async (record: Awaited<ReturnType<typeof recorded>>, id: string): Promise<boolean> => record !== 'unclear' && record.at !== undefined && onAnyShelf(record.at, id);
@@ -165,11 +157,16 @@ async function setApart(place: Place, attempts: readonly string[], disk: MoveDis
       for (const id of await childrenOf(from)) {
         if (!validId(id) || (listed && !listed(id)) || (await livesElsewhere(await recorded(place, id), id))) continue;
         const to = join(place.data, FOLDER, HELD, parent, id);
-        // One held already keeps its place; this one stays among the old copies of its own attempt, held by the journal.
-        if (await exists(to)) throw new Error('An original is already held for this tool');
-        await makeDirs(dirname(to), disk);
-        await retryBusy(() => rename(join(from, id), to));
-        await disk.flush(dirname(to));
+        if (await exists(to)) {
+          await makeDirs(join(place.root, ASIDE), disk);
+          await setAside(place.root, join(from, id), id);
+          await disk.flush(join(place.root, ASIDE));
+        } else {
+          await makeDirs(dirname(to), disk);
+          await retryBusy(() => rename(join(from, id), to));
+          await disk.flush(dirname(to));
+        }
+        await disk.flush(from);
         held = true;
       }
     }
@@ -185,6 +182,7 @@ async function releaseHeld(place: Place, disk: MoveDisk): Promise<void> {
   for (const parent of PAYLOADS) {
     for (const id of await childrenOf(join(held, parent))) {
       if (!validId(id)) continue;
+      if (listed && !listed(id) && (await exists(forgottenOf(place, id)))) continue;
       const [from, home] = [join(held, parent, id), join(place.root, parent, id)];
       const record = await recorded(place, id);
       if ((listed && !listed(id)) || (await livesElsewhere(record, id))) {
@@ -274,14 +272,21 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
       const aside = join(place.data, FOLDER, OLD, attempt, folder);
       await putBack(aside, original, disk);
       if (!(await exists(aside)) && (await exists(original))) await removeDurable(recordOf(place, id), disk);
-    } else if (unswitched(record) && (published || (reachable && (await unnoted(place, target, item))))) {
+    } else if (unswitched(record)) {
       // Looked at before the drive: with the original still set aside, the copy there is never to be deleted.
       if (await exists(join(place.data, FOLDER, OLD, attempt, folder))) continue;
-      if (!reachable) waiting.push({ id, target, folder });
-      else if (await exists(original)) {
-        // The original's way back is flushed first: the flush of a rollback may have failed.
-        await disk.flush(dirname(original));
-        await deleteCopy(copy, disk);
+      if (!published && !(reachable && (await unnoted(place, target, item)))) continue;
+      const left = { id, target, folder };
+      try {
+        if (published) {
+          if (!reachable || !(await settle(place, left, disk))) waiting.push(left);
+        } else {
+          // The original's way back is flushed first: the flush of a rollback may have failed.
+          await disk.flush(dirname(original));
+          await retire(place, id, target, copy, 'move');
+        }
+      } catch {
+        waiting.push(left);
       }
     }
   }

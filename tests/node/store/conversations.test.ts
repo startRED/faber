@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { Worker } from 'node:worker_threads';
@@ -9,7 +11,7 @@ import { encode, encodePretty } from '../../../src/shared/codec/json.ts';
 import { conversation as codec } from '../../../src/shared/codec/model.ts';
 import { messagesBefore, snapshotOf, windowOf } from '../../../src/store/conversations.ts';
 import { editable, share } from '../../../src/store/messages.ts';
-import { freezeRecord, guard, nothingKnown, prepare, SPLIT } from '../../../src/store/records.ts';
+import { freezeRecord, guard, loadMain, nothingKnown, prepare, SPLIT } from '../../../src/store/records.ts';
 import { openArchive } from '../../../src/store/archive.ts';
 import { realDisk } from '../../../src/lib/files.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -22,6 +24,42 @@ const mainOf = (dir: string, id = 'long'): string => join(dir, 'conversations', 
 const rejects = (work: Promise<unknown>, key: string): Promise<void> => assert.rejects(work, (e) => e instanceof Fail && e.key === key);
 
 describe('a conversation on the disk', () => {
+  test('an attachment made read-only during cleanup keeps the private pages', { skip: process.platform !== 'win32' }, async (t) => {
+    const dir = root();
+    const store = openArchive(dir);
+    await store.saveChecked({ id: 'chat', temporary: true, area: 'chat', title: 'Private', createdAt: 0, updatedAt: 1, sessions: {}, messages: [] });
+    await store.transcripts.appendDetail('chat', 'call', 'private');
+    const file = join(dir, 'attachment');
+    writeFileSync(file, 'private');
+    const real = fs.lstat;
+    t.mock.method(fs, 'lstat', (async (name: string, options: never) => {
+      const found = await real(name, options);
+      if (name === file) chmodSync(file, 0o444);
+      return found;
+    }) as never);
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(store.removeTemporaryChecked('chat', async () => [file]));
+      assert.equal(await store.transcripts.readDetail('chat', 'call', 1, 7), 'private');
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      chmodSync(file, 0o644);
+    }
+  });
+
+  test('a split head paces the newest tool list', async () => {
+    const dir = root();
+    const tools = Array.from({ length: 5 }, (_, n) => step(String(n), { output: 'x'.repeat(1 << 20) }));
+    const messages = [said('a', 'first'), said('b', 'next'), said('c', '', 2, { role: 'assistant', tools })];
+    await openArchive(dir).saveChecked(recorded({ id: 'long', messages }));
+    assert.ok(partFiles(dir).length);
+    let checks = 0;
+    const head = await loadMain(join(dir, 'conversations'), 'long', () => void checks++);
+    assert.ok(checks >= tools.length);
+    assert.deepEqual(head?.messages.at(-1)?.tools, tools);
+  });
+
   test('is created, listed, opened again and written compact', async () => {
     const dir = root();
     const c = recorded({ id: 'c1' });
@@ -81,6 +119,8 @@ describe('a conversation on the disk', () => {
     const worker = new Worker(
       `(async () => {
         const [{ openArchive }, { recorded, said, step }] = await Promise.all([import(${source('../../../src/store/archive.ts')}), import(${source('./support.ts')})]);
+        const { guard } = await import(${source('../../../src/store/records.ts')});
+        guard.steps = true;
         const store = openArchive(${JSON.stringify(root())});
         const tools = Array.from({ length: 10 }, (_, i) => Object.freeze(step('s' + i, { input: { at: i } })));
         const c = recorded({ id: 'c1' });
@@ -274,6 +314,15 @@ describe('the window of an open conversation', () => {
 });
 
 describe('damage', () => {
+  test('a large part rejects trailing bytes', async () => {
+    const dir = root();
+    const messages = Array.from({ length: 5 }, (_, n) => said(String(n), 'x'.repeat(1 << 20), n));
+    await openArchive(dir).saveChecked({ id: 'long', title: '', area: 'chat', sessions: {}, createdAt: 0, updatedAt: 4, messages });
+    const part = join(dir, 'conversations/long.parts', partFiles(dir)[0]!);
+    writeFileSync(part, readFileSync(part, 'utf8') + 'junk');
+    assert.equal(await openArchive(dir).get('long'), undefined);
+  });
+
   test('a lost part is a damaged conversation and a strange name is never opened', async () => {
     const dir = root();
     await openArchive(dir).saveChecked(long(12));

@@ -68,5 +68,5 @@ export const unheard = (said: readonly Message[], vendor: Vendor, reached: Reach
   return here && since.some((m) => m.role === 'assistant' && m.vendor !== undefined && m.vendor !== vendor) ? since : [];
 };
 /** This CLI already answered here and has no session to go on from: the reply says that the history was sent again. */
-export const sessionWasLost = (c: Read, vendor: Vendor): boolean =>
-  !c.temporary && resumable(c as Conversation, vendor) === null && contextMessages(c as Conversation).some((m) => m.role === 'assistant' && m.vendor === vendor);
+export const sessionWasLost = (c: Read, vendor: Vendor, pending?: string): boolean =>
+  !c.temporary && resumable(c as Conversation, vendor) === null && contextMessages(c as Conversation).some((m) => m.id !== pending && m.role === 'assistant' && m.vendor === vendor);

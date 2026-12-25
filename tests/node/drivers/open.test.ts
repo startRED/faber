@@ -32,6 +32,12 @@ test('a Stop before the process runs drops the messages that waited for it, and 
   const sent: string[] = [];
   late.attach(({ kind }) => void sent.push(kind), undefined);
   assert.deepEqual([stops, sent], [1, ['compact']]);
+  const gone = lateSession(undefined, () => void (stops += 1));
+  gone.session.send({ text: 'In Lisbon' });
+  gone.session.interrupt();
+  gone.session.close();
+  await settle();
+  assert.equal(stops, 1, 'nobody is there to hear of one that is closed');
 });
 
 const envOf = ({ starts }: PlayedLauncher): EnvChanges => starts[0]?.env ?? assert.fail('nothing started');
@@ -227,6 +233,22 @@ test('Claude Code starts with the rules that open its own copy and nothing else 
   }
 });
 
+test('usage alone keeps the smaller reported context window', async () => {
+  const [process, heard] = [new FakeProcess(), new Heard()];
+  const stdout = new TextEncoder().encode('Options:\n  --autocompact <auto|tokens>            Compact at that size\n');
+  const driver = claudeDriver('claude', { ...claudeParts(process), timers: heldClock(), programs: { run: async () => ({ code: 0, stdout, stderr: new Uint8Array(), cut: false }) } });
+  await driver.probe();
+  const session = driver.open({ launch: launchOf({ area: 'chat', helper: 'off', model: 'sonnet' }), sink: heard.sink });
+  session.send({ text: 'first' });
+  await settle();
+  process.say({ type: 'result', subtype: 'success', modelUsage: { sonnet: { contextWindow: 200_000 } } });
+  session.send({ text: 'next' });
+  process.say({ type: 'assistant', message: { usage: { input_tokens: 42 } } });
+  await settle();
+  assert.deepEqual(heard.of('context').at(-1), { type: 'context', used: 42, window: 200_000 });
+  session.close();
+});
+
 test('Claude Code gets the same token, hidden and ended the same way', async () => {
   const [process, heard, identity] = [new FakeProcess(), new Heard(), identityOf()];
   const parts = claudeParts(process);
@@ -414,6 +436,8 @@ test('a temporary chat of Antigravity is kept in a profile of its own, gone when
   const old = keeps(join(data, 'antigravity', 'temporary', '7-00000000-0000-4000-8000-000000000000'));
   const normal = antigravity(t, { area: 'chat', helper: 'off' }, {}, { dataDir: data });
   await prompted(normal);
+  // It is removed behind the chat that starts: a busy disk may take its time.
+  for (const end = Date.now() + 10_000; existsSync(old) && Date.now() < end; ) await new Promise((next) => setTimeout(next, 10));
   assert.ok(!existsSync(old), 'the start of Faber removed it');
   const shared = keeps(profileOf(normal));
   assert.equal(profileOf(normal), join(data, 'antigravity', 'profile'));

@@ -11,6 +11,7 @@ import { Fail } from '../../../../src/shared/failure.ts';
 import type { Message, Pick as ModelPick, Wake } from '../../../../src/shared/model.ts';
 import type { GoalRow, GoalsView } from '../../../../src/shared/projects.ts';
 import { type ProjectsBench, projectsBench } from './projects.ts';
+import { quietWaits } from './quiet.ts';
 
 export const HEAD = '1'.repeat(40);
 export const WORDS = 'every check passes';
@@ -119,6 +120,7 @@ export async function goalsBench({ goal = 'check' as 'check' | 'crash' | 'none',
     seed: (_data, folder) => mkdirSync((installed = join(folder, 'installed'))),
     around: { git: git as unknown as Services['git'], get installedDataDir() { return (known === 'yes' ? installed : known === 'no' ? null : undefined) as string | null; } },
     more: {
+      copies: fixed({ name: () => () => {} }),
       goals: (services) => goalsWith(() => ({ offset: () => 12 * 3600 }))((s = services)),
       turns: fixed({
         busy: (id: string) => working.has(id),
@@ -128,7 +130,7 @@ export async function goalsBench({ goal = 'check' as 'check' | 'crash' | 'none',
         show: () => {},
         async sendByItself(id: string, text: string, wake: Wake, receipt = s.newId()) {
           if (w.sending === 'refused') throw new Fail('error.notConnected');
-          w.sent.push({ id, text, wake, at: (s.goals as GoalsPlus).startAt(id) });
+          w.sent.push({ id, text, wake, at: s.goals.startAt(id) });
           const at = s.clock.now();
           await s.conversations.appendSaved(id, [{ id: receipt, role: 'user', text, at, wake }, { id: `${receipt}-reply`, role: 'assistant', text: '', at, status: 'streaming' }] as Message[]);
           if (w.sending === 'broken') throw new Fail('error.driverStopped');
@@ -136,7 +138,7 @@ export async function goalsBench({ goal = 'check' as 'check' | 'crash' | 'none',
           s.news.say('turnStarted', { conversation: id, reply: `${receipt}-reply`, sid: 1, vendor: 'claude' });
         },
       }),
-      waits: fixed({ whyNoRoom: () => w.room }),
+      waits: fixed({ ...quietWaits, whyNoRoom: () => w.room }),
       routing: fixed({ vendors: () => ['claude'], whyNot: () => w.why, pickFor: () => w.pick, mayWorkAlone: () => w.alone }),
       checks: fixed({ running: () => false, stop: () => {}, holdsEnd: () => false, picture: () => {}, verifier }),
     },

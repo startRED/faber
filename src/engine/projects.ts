@@ -8,18 +8,16 @@ import { validId } from '../lib/ids.ts';
 import { folderNow } from '../projects/project.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Project } from '../shared/model.ts';
-import { checkedFolder } from '../store/permissions.ts';
+import { checked } from './library/folder.ts';
 import { environment, forgetEnvironment } from '../store/recents.ts';
 import { type Choice, choiceOf } from '../host/storage_choice.ts';
-import { appsOf } from './apps.ts';
 import { projectLimits } from './project_guard.ts';
 import { answerPictures, projectRooms } from './projects/answers.ts';
 import { cards } from './projects/card.ts';
 import { folders } from './projects/folders.ts';
-import { changeRecents, remember, rules } from './projects/recents.ts';
+import { changeRecents, remember, rules as recentRules } from './projects/recents.ts';
 import { changeProject, notFound, projectsFile, readable } from './projects/records.ts';
 import { type Seeds, seedsOf } from './projects/seeds.ts';
-import { terminalsOf } from './terminals.ts';
 
 const PAUSED = 'reason.project.paused';
 const isFolder = (path: string): Promise<boolean> => stat(path).then((s) => s.isDirectory(), () => false);
@@ -31,14 +29,12 @@ export interface ProjectNeeds {
   /** Closes the terminals of its conversations, once the project left the list (terminals.ts). */
   endTerminals(project: string): void;
 }
-/** contract-request: these belong in the port. Until then a caller narrows `services.projects` to this. */
+/** `Projects` with what only this folder and its tests ask. */
 export interface ProjectsPlus extends Projects {
   /** Every project's folder is looked at again: at the start and whenever the window comes to the front. */
   refreshFolders(): Promise<void>;
   /** The build folders of new copies, for the module copies. Cut when the engine stops. */
   readonly seeds: Seeds;
-  /** The drive the person chose, for the module copies: null for the data folder, and every folder ever chosen. */
-  storage(): ReturnType<Choice['configuration']>;
 }
 const NONE: ProjectNeeds = { stopApps: async () => {}, endTerminals: () => {} };
 
@@ -75,8 +71,9 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     s.news.say('listed', {});
   };
   const states = folders(s, said);
+  const rules = recentRules(s);
   const guard = projectLimits(s);
-  const { card, neverTouch, settled } = cards(s);
+  const { card, changing, neverTouch, rulesFile, settled } = cards(s);
 
   /** The folder's project: the one already there, or a new one at the end of the list. */
   const add = async (path: string): Promise<Project> => {
@@ -118,8 +115,8 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
 
   /** A moved or missing project gets its new folder, and keeps its id and conversations. */
   const repoint = async (id: string, path: string): Promise<Project> => {
-    const real = await checkedFolder(path);
-    if (real === null) throw new Fail('error.workingFolder');
+    const real = await checked(s, path);
+    if (real === undefined) throw new Fail('error.workingFolder');
     const now = await folderNow(path);
     if (now.state !== 'present') throw new Fail(`error.project.${now.state}`);
     let old = '';
@@ -166,8 +163,8 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
       return project;
     },
     async openFolder(path) {
-      const real = await checkedFolder(path);
-      if (real === null) throw new Fail('error.workingFolder');
+      const real = await checked(s, path);
+      if (real === undefined) throw new Fail('error.workingFolder');
       if (!(await isFolder(real))) throw new Fail('error.recents.gone');
       return add(real);
     },
@@ -183,8 +180,8 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
       const { state } = await states.look(project);
       if (state !== 'present') throw new Fail(`error.project.${state}`);
       // Checked at every start: a link put there since may lead somewhere that is not allowed.
-      const real = await checkedFolder(project.path);
-      if (real === null) throw new Fail('error.workingFolder');
+      const real = await checked(s, project.path);
+      if (real === undefined) throw new Fail('error.workingFolder');
       return real;
     },
     whyRefused(project, work) {
@@ -196,6 +193,8 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     asksToPublish: (id) => readable(s)?.some((p) => p.id === id && p.limits?.requirePublishApproval === true) ?? true,
     startCard: card,
     neverTouch,
+    rulesFile,
+    changing,
   };
   const look = (): void => void states.refresh().catch(() => s.log('the folders of the projects were not read'));
   let quiet = (): void => {};
@@ -250,6 +249,6 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
   };
 };
 export const projects: ModuleFactory<'projects'> = projectsWith((s) => ({
-  stopApps: async (project) => appsOf(s)?.end({ project }),
-  endTerminals: (project) => terminalsOf(s)?.endOf(project),
+  stopApps: (project) => s.apps.end({ project }),
+  endTerminals: (project) => s.terminals.endOf(project),
 }));

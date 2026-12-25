@@ -3,11 +3,9 @@
 // the port. None of it is saved.
 import { Commands } from '../../core/background.ts';
 import type { BackgroundUpdate, Session } from '../../contract/driver.ts';
-import type { Services } from '../../contract/ports.ts';
+import type { BackgroundWork, Services } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { BackgroundList, Vendor } from '../../shared/model.ts';
-import type { WaitsPlus } from '../waits.ts';
-import type { Work } from './others.ts';
 
 /** A burst of output is one drawing. */
 const TELL_AFTER = 33;
@@ -28,13 +26,13 @@ export const backgroundWork = (s: Services) => {
     });
   };
   const moved = (conversation: string, told: boolean): void => {
-    (s.waits as Partial<WaitsPlus>).commandsMoved?.(conversation, told);
+    s.waits.commandsMoved(conversation, told);
     s.news.say('work', { conversation });
   };
   /** A CLI built on Claude Code tells its agent when a command of its own ends. */
   const tells = (conversation: string): boolean => ['claude', 'local'].includes(s.sessions.live(conversation)?.vendor ?? '');
 
-  const work = (conversation: string): Work | null => {
+  const work = (conversation: string): BackgroundWork | null => {
     const rows = commands.runningRows(conversation);
     const ids = [...tasks.values()].flatMap((t) => (t.conversation === conversation ? t.ids : []));
     const tracked = ids.filter((id) => commands.hasNative(conversation, id)).length;
@@ -81,7 +79,7 @@ export const backgroundWork = (s: Services) => {
       tasks.delete(sid);
       if (commands.exited(conversation, sid, s.clock.now())) tell();
       if (!lost) return;
-      (s.waits as Partial<WaitsPlus>).commandsLost?.(conversation, sid);
+      s.waits.commandsLost(conversation, sid);
       moved(conversation, false);
     },
     /** The commands of a helper, on the list of the conversation that called it. Helpers count their own sessions, so `hsid` is kept apart. */
@@ -117,11 +115,13 @@ export const backgroundWork = (s: Services) => {
         let cancel = (): void => {};
         const late = new Promise<undefined>((done) => void (cancel = s.clock.after(STOP_WITHIN, () => done(undefined))));
         const asked = session.stopBackground(native);
-        const delivery = await Promise.race([asked.value, late]).finally(() => cancel());
+        const delivery = await Promise.race([asked.value, late]).finally(() => {
+          cancel();
+          asked.cancel();
+        });
         if (delivery === 'delivered') return;
         throw new Fail(delivery === 'unknown' ? 'error.backgroundGone' : 'error.backgroundStop');
       },
     },
   };
 };
-export type BackgroundWork = ReturnType<typeof backgroundWork>;

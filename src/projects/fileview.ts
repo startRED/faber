@@ -24,15 +24,16 @@ export interface FileRef {
   readonly end?: number;
 }
 
-const LINK = /^([^]*)#L(\+?\d{1,15})(?:-([^]*))?$/;
+const LINK = /^(\+?\d+)(?:-L*([^]*))?$/;
 const RANGE = /^([^]*):(\d{1,9})([-:])(\d{1,9})$/;
 const LINE = /^([^]*):(\d{1,9})$/;
 /** `path:42`, `path:42:7` (a column), `path:10-20`, `path#L42` and `path#L10-L20`: the path and its line and range end. */
 function splitLine(text: string): FileRef {
-  const link = LINK.exec(text);
-  if (link && !(link[3] ?? '').includes('#L')) {
-    const end = (link[3] ?? '').replace(/^L+/, '');
-    return { path: link[1] ?? '', line: Number(link[2]), ...(/^\+?\d{1,15}$/.test(end) && { end: Number(end) }) };
+  const at = text.lastIndexOf('#L');
+  const link = at < 0 ? null : LINK.exec(text.slice(at + 2));
+  if (link && Number.isSafeInteger(Number(link[1]))) {
+    const end = link[2];
+    return { path: text.slice(0, at), line: Number(link[1]), ...(end && /^\+?\d+$/.test(end) && Number.isSafeInteger(Number(end)) && { end: Number(end) }) };
   }
   const range = RANGE.exec(text);
   if (range) return { path: range[1] ?? '', line: Number(range[2]), ...(range[3] === '-' && { end: Number(range[4]) }) };

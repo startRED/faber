@@ -18,7 +18,6 @@ import { givenAtStart } from './given.ts';
 import { CodexPool } from './pool.ts';
 import type { AccessRules, CodexDelivery, CodexRules, LaunchRules, ToolRules } from './rules.ts';
 import type { CommandRunner } from './runner.ts';
-import type { ServerSpawner } from './server.ts';
 import type { Clock } from './service.ts';
 import type { ThreadIdentity } from './thread.ts';
 
@@ -29,11 +28,11 @@ export interface CodexParts {
   /** The settings let the window draw MCP Apps. */
   readonly apps: () => boolean;
   /**
-   * contract-request: the folders whose `.codex` a thread would load, `codexFolders` of src/projects/project_settings.ts.
+   * The folders whose `.codex` a thread would load, `codexFolders` of src/projects/project_settings.ts.
    * Without them Codex would start a project's own servers and hooks unasked, so there is no default.
    */
   readonly codexFolders: LaunchRules['codexFolders'];
-  /** contract-request: the tools whose modules are not on ts/base yet. */
+  /** The rules of the tools other modules define. */
   readonly tools: Pick<ToolRules, 'helper' | 'sibling' | 'verify' | 'faberTool' | 'toolbox' | 'showView'>;
   readonly runner?: CommandRunner;
   readonly clock?: Clock;
@@ -88,15 +87,15 @@ export const codexDriver = (parts: CodexParts): Driver => {
   const windows = process.platform === 'win32';
   const rules = rulesOf(parts);
   // The server speaks for no conversation: each thread's shell gets its own token.
-  const spawn: ServerSpawner = async (_command, args, folder) => {
+  const spawn = async (_command: string, args: readonly string[], folder: string, belowNormal = false) => {
     const cli = launcher.cli('codex');
     if (!cli) throw new Fail('error.notConnected');
-    return (await launcher.open({ cli, args, cwd: folder, env: markedEnv() })).process;
+    return (await launcher.open({ cli, args, cwd: folder, env: markedEnv(), belowNormal })).process;
   };
   const common = { command: '', cwd, windows, spawn, rules, ...(clock && { clock }) };
   const runner = parts.runner ?? commandRunner({ spawn: parts.spawn, sandbox: () => launcher.cli('codex'), faber: cliBinary });
   const pool = new CodexPool({ apps: parts.apps, ...(clock && { clock }), options: () => ({ ...common, command: launcher.cli('codex')?.command ?? '', runner }) });
-  const control: ControlOptions = { ...common, timeoutMs: CONTROL_MS };
+  const control: ControlOptions = { ...common, timeoutMs: CONTROL_MS, spawnBackground: (command, args, folder) => spawn(command, args, folder, true) };
   return {
     vendor: 'codex',
     open(start) {

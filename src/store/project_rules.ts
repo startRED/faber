@@ -136,6 +136,17 @@ const object = (value: unknown): Record<string, unknown> => (typeof value === 'o
 
 const fromPackage = (text: string): Found => {
   const root = object(parseJson(text));
+  // JSON.parse drops earlier duplicate fields. Validate their strings and nesting too.
+  let depth = 0;
+  for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\]]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
+    if (token === '{' || token === '[') {
+      depth += 1;
+      if (depth >= 128) return { stacks: [] };
+    } else if (token === '}' || token === ']') depth -= 1;
+    else if (token.startsWith('"')) {
+      if (token.includes('\\u') && !(JSON.parse(token) as string).isWellFormed()) return { stacks: [] };
+    } else if (!Number.isFinite(Number(token))) return { stacks: [] };
+  }
   const names = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].flatMap((group) => {
     const wanted = object(root[group]);
     return Object.keys(wanted).filter((name) => typeof wanted[name] === 'string').sort(byteOrder);

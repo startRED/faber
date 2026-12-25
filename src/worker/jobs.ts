@@ -4,19 +4,25 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { answer, scan } from '../core/map.ts';
 import { LOCAL_JOBS } from '../engine/local/look.ts';
+import { storageOf } from '../engine/copies/storage.ts';
+import type { WorkCopy } from '../shared/model.ts';
 import { roomsOf } from '../engine/rooms.ts';
 import { copyRoots } from '../host/storage_choice/saved.ts';
 import { changedFiles, folderFiles } from '../projects/verify/changes.ts';
 import { cleanPart } from '../projects/verify/clean.ts';
+import { programFor } from '../projects/verify/run.ts';
 import { seedCopy } from '../projects/project/seed.ts';
 import { serverNames, serverSetup } from '../projects/mcp_servers.ts';
 import { result } from '../projects/verify/outcome.ts';
 import { exportJob } from '../store/export.ts';
 import { hashWhole } from '../store/install/download.ts';
 import { STORE_JOBS } from '../store/jobs.ts';
+import { hostWriteAllowed } from '../store/permissions/links.ts';
+import { checkedFolder, workingRoot } from '../store/permissions/folders.ts';
+import { insideFolder } from '../store/workspace.ts';
 import { searchNotes } from '../projects/memory_search.ts';
 import { NOTE_JOBS } from '../store/project_memory/jobs.ts';
-import { landing } from '../store/permissions/names.ts';
+import { landing, landings } from '../store/permissions/names.ts';
 import { judgeRequest } from '../store/permissions/request.ts';
 import { savedUsage } from '../store/usage_history.ts';
 
@@ -34,6 +40,11 @@ export const JOBS = {
   savedUsage,
   /** The drives the saved conversations name copies on, for a storage choice that cannot be read. */
   copyRoots,
+  checkedFolder,
+  workingRoot,
+  hostWriteAllowed,
+  insideFolder,
+  copyFolder: (data: string, roots: readonly string[], id: string, copy: WorkCopy) => storageOf(data, () => roots).folder(id, copy),
   /** The words, matches and prompts of one saved conversation. */
   ...STORE_JOBS,
   /** The notes of a project, which come with its repository. */
@@ -43,14 +54,16 @@ export const JOBS = {
   exportJob,
   /** Whether a long request of an AI must be refused. In a thread of its own: `store/permissions/request.ts`. */
   judgeRequest,
-  /** Where the files of a long edit lead. In a thread of its own: `store/permissions/request.ts`. */
+  /** Where the files of a long edit, or of many, lead. In a thread of its own: `store/permissions/request.ts`. */
   landing,
+  landings,
   /** The rooms of a project's folder, whose every source file is read and taken apart. */
   rooms: roomsOf,
   /** A new copy's build folders, from the project's. In a thread of its own: src/engine/projects/seeds.ts. */
   seedCopy,
   /** A part of what a check printed, without its secrets. */
   cleanPart,
+  programFor,
   /** What changed in a folder, or its sources when git knows nothing of it, with what tells each content. */
   changedFiles,
   folderFiles,

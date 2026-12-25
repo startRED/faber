@@ -7,6 +7,9 @@ import { editInCopy } from '../../../src/engine/browser/edits.ts';
 import { browserPictures } from '../../../src/engine/browser/pictures.ts';
 import { keptTabs } from '../../../src/engine/browser/tabs.ts';
 import type { Message, PlanPart } from '../../../src/shared/model.ts';
+import { siteTab, siteTabs } from '../../../src/shared/codec/model.ts';
+import type { SiteTabs } from '../../../src/shared/model.ts';
+import { later, laterKept } from '../later.ts';
 import { temporaryFolder } from '../temp.ts';
 import { windowWorld, type WindowWorld } from './window-world.ts';
 
@@ -59,6 +62,15 @@ test('a step changes the kept tabs, one that names no tab changes nothing, and t
   assert.equal(await tabs.step(id, { kind: 'reopen' }), null, 'nothing with a page was closed');
   assert.deepEqual((await tabs.step(id, { kind: 'clear' }))?.tabs.tabs, []);
   assert.equal(world.s.conversations.get(id)?.browser, undefined);
+});
+
+test('what a later Faber wrote in the kept tabs stays when one of them changes', async (t) => {
+  const world = await opened(t);
+  const kept: SiteTabs = { tabs: [later(siteTab, { id: 't1', url: START })], front: 't1', next: 1 };
+  const id = await saved(world, { browser: { ...later(siteTabs, kept), tabs: kept.tabs } });
+  assert.equal(await seen(world, id, START, 'Getting started'), true);
+  assert.equal((await keptTabs(world.s.conversations).step(id, { kind: 'new' }))?.tab, 't2');
+  assert.equal(laterKept(siteTabs, world.s.conversations.get(id)?.browser as SiteTabs), 2);
 });
 
 test("the agent acts in a tab of its own, never on the person's page", async (t) => {

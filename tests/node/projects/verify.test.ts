@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { testClock } from '../../../src/lib/clock.ts';
 import type { Workers } from '../../../src/lib/workers.ts';
 import { type Local, codexTool, failed, levelOf, mcpTool, NAME, ok, readLocal, type Request, type Seen, text, type VerifierOptions, verifier } from '../../../src/projects/verify.ts';
 import { journal } from '../../../src/projects/verify/journal.ts';
-import { ledger } from '../../../src/projects/verify/ledger.ts';
+import { ledger, proofKey } from '../../../src/projects/verify/ledger.ts';
 import { notOfTheWork, result } from '../../../src/projects/verify/outcome.ts';
-import { LOCAL_FILE, localVars, resultVariable, toolchain } from '../../../src/projects/verify/plan.ts';
+import { inputKey, LOCAL_FILE, localVars, resultVariable, toolchain } from '../../../src/projects/verify/plan.ts';
 import { GUARD_EVERY, type Runner, type Started } from '../../../src/projects/verify/run.ts';
 import { UNKNOWN_FOLDER_LIMIT } from '../../../src/projects/verify.ts';
 import type { VerifyLevel, VerifyVerdict } from '../../../src/shared/projects.ts';
@@ -297,6 +297,26 @@ test('a question about a game that is never answered holds no check for long, an
   assert.ok(ok(await ended(clock, verify(v, request(dir, 'fast', { 'docs/a.md': 'h1' }, only)))));
 });
 
+for (const program of ['node', 'node.exe', 'NODE', 'npm', 'pnpm', 'npx']) {
+  test(`fast reuses a 2.0 ${program} pass`, async () => {
+    const dir = folder();
+    writeFileSync(join(dir, 'node'), 'v1');
+    const tool = join(dir, program);
+    writeFileSync(tool, 'v1');
+    utimesSync(tool, 1700000000, 1700000000);
+    const time = process.platform === 'win32' ? 'intervals: 133444736000000000' : 'tv_sec: 1700000000, tv_nsec: 0';
+    const local = { env: [], path: [dir] };
+    const command = `${program} check.js`;
+    const asked = request(dir, 'fast', { 'a.js': 'h' }, { commands: [command], local });
+    const content = inputKey({ command, tokens: [program, 'check.js'], watch: 'all', heavy: false }, local, asked.changed!)!;
+    const variables = Object.entries(process.env).flatMap(([name, value]) => (value !== undefined && resultVariable(name) ? [[name, value] as const] : []));
+    const passes = ledger(join(dir, 'passes'));
+    await passes.record(proofKey({ content, command, toolchain: `${tool}:2:Some(SystemTime { ${time} })`, variables: [...variables, ['project', dir]] }));
+    const { v } = made_(passing(), { ledger: passes });
+    assert.equal(checkOf(await verify(v, asked), command).verdict, 'unchanged');
+  });
+}
+
 test("a tool's upgrade changes what names it", async () => {
   const bin = folder();
   const tool = join(bin, process.platform === 'win32' ? 'tool.exe' : 'tool');
@@ -507,6 +527,15 @@ test('a check leaves Cargo incremental state off unless the person turned it on'
   assert.equal(incremental(none, false), '0', 'a one-time build keeps no incremental state');
   assert.equal(incremental(none, true), undefined, "the person's own setting reaches the check as it is");
   assert.equal(incremental({ env: [['cargo_incremental', '1']], path: [] }, false), undefined, "the project's local file wins");
+});
+
+test('null invalidates the whole local verification file', async () => {
+  const dir = folder();
+  mkdirSync(join(dir, '.faber'));
+  for (const value of [{ env: null, path: ['tools'] }, { env: { A: '1' }, path: null }]) {
+    writeFileSync(join(dir, LOCAL_FILE), JSON.stringify(value));
+    assert.deepEqual(await readLocal(dir), { env: [], path: [] });
+  }
 });
 
 test('a fresh copy installs its dependencies first and the PC adds its own environment', async () => {

@@ -12,14 +12,16 @@
 // The download is written to a new temporary folder as it arrives and never sits in memory. Its signature is checked before
 // it is kept (`release.ts`) and its hash again right before it runs.
 import { spawn } from 'node:child_process';
-import { mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
+import { access, mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
+import { codeOf, missing, retryBusy } from '../lib/files.ts';
 import { removeFolder } from '../store/removal.ts';
+import { savedSettings } from './rules.ts';
 import { decodePublicKey, type PublicKey } from './update/minisign.ts';
 import {
-  type Failed, type Reason, failedInstall, forgetFailed, forgetTried, installFailed, log, noteFailed, noteTried, reasonOf, wasTried,
+  type Failed, type Reason, forgetFailed, forgetTried, installNotes, loadFailure, log, noteFailed, noteTried, nowSecs, reasonOf, triedRecently,
 } from './update/notes.ts';
 import { type Fetch, type Release, RELEASE_KEY, download, feedOf, holdUnchanged, readFeed } from './update/release.ts';
 import {
@@ -33,6 +35,7 @@ const FOLDER = 'faber-update-';
 /** The whole name both give one, version and six random characters: the temporary folder is everybody's. */
 const OURS = /^faber-update-\d[\w.-]*-[A-Za-z0-9]{6}$/;
 const INSTALLER = 'Faber-setup.exe';
+const unusable = (error: unknown): boolean => missing(error) || ['Changed', 'EACCES', 'EPERM', 'PermissionDenied', 'EBUSY', 'ResourceBusy'].includes(codeOf(error) ?? '');
 
 /** The update as the screen reads it: where it is now, and the last install that failed. */
 export interface Shown extends Status { failed?: Failed }
@@ -129,13 +132,14 @@ export function createUpdater(host: UpdateHost): Updater {
   const key: PublicKey = decodePublicKey(host.key ?? RELEASE_KEY);
   const feed = host.feed ?? feedOf;
   const note = (stage: string, detail: string) => log(host.dataDir, stage, detail);
-  const allowed = (version: string) => isUpgrade(host.version, version, host.previews());
+  const savedPreviews = async () => (await savedSettings(host.dataDir))?.previews === true;
   let kept: Kept | null = null;
   let stage: Status = { phase: 'none' };
   let looking = false;
+  let failed: Failed | null | undefined;
+  let tried = '';
 
   const status = (): Shown => {
-    const failed = failedInstall(host.dataDir, host.version);
     const now: Status = stage.phase === 'none' && kept ? { phase: 'ready' } : stage;
     return failed ? { ...now, failed } : { ...now };
   };
@@ -143,11 +147,19 @@ export function createUpdater(host: UpdateHost): Updater {
     stage = next;
     host.announce(status());
   };
+  const startup = new AbortController();
+  const deadline = setTimeout(() => startup.abort(), START_CHECK);
+  void loadFailure(host.dataDir, host.version, startup.signal).then((saved) => {
+    if (failed === undefined && saved) {
+      failed = saved;
+      host.announce(status());
+    }
+  }).catch(() => {}).finally(() => clearTimeout(deadline));
   const drop = (gone: Kept | null) => {
     if (gone) void rm(gone.folder, { recursive: true, force: true }).catch(() => {});
   };
-  const discardDisallowed = () => {
-    if (!kept || gate.installing || allowed(kept.release.version)) return;
+  const discardDisallowed = (previews = host.previews()) => {
+    if (!kept || gate.installing || isUpgrade(host.version, kept.release.version, previews)) return;
     drop(kept);
     kept = null;
     host.announce(status());
@@ -172,7 +184,8 @@ export function createUpdater(host: UpdateHost): Updater {
         if (next && stage.phase === 'downloading') show(next);
       });
       // The person may have turned previews off, or restarted into the kept update, meanwhile.
-      if (gate.installing || !allowed(release.version)) {
+      const previews = await savedPreviews();
+      if (gate.installing || !isUpgrade(host.version, release.version, previews)) {
         drop({ release, folder, sha256 });
         return;
       }
@@ -188,23 +201,46 @@ export function createUpdater(host: UpdateHost): Updater {
   /** One look for a release: whether it worked, or null when a good kept update is installed first. One whose install
    * failed may never work, and the release after it may be the one that does. */
   const look = async (): Promise<boolean | null> => {
+    const previous = kept;
+    const controller = new AbortController();
+    const late = Promise.withResolvers<never>();
+    const timer = setTimeout(() => {
+      controller.abort();
+      late.reject(new Error('update check timed out'));
+    }, START_CHECK);
+    try {
+      const present = previous ? retryBusy(() => access(path.join(previous.folder, INSTALLER))).then(() => true, (error: unknown) => !unusable(error)) : true;
+      const [notes, exists] = await Promise.race([Promise.all([installNotes(host.dataDir, host.version, controller.signal), present]), late.promise]);
+      ({ failed, tried } = notes);
+      if (!exists && previous === kept && !gate.installing) {
+        drop(previous);
+        kept = null;
+      }
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+    const previews = await savedPreviews();
+    discardDisallowed(previews);
     const before = kept?.release.version;
-    if (before !== undefined && !installFailed(host.dataDir, before)) return null;
+    if (before !== undefined && tried.split(' ')[0] !== before && failed?.version !== before) return null;
     if (before === undefined) show({ phase: 'checking' });
     let step = 'check-failed';
     try {
-      const found = await readFeed(host.fetch, feed(host.previews()), 'windows-x86_64', AbortSignal.timeout(START_CHECK));
+      const found = await readFeed(host.fetch, feed(previews), 'windows-x86_64', AbortSignal.timeout(START_CHECK));
       // The person restarted into the kept update meanwhile: it is not taken from under its own install.
       if (gate.installing) return false;
-      if (!found || !allowed(found.version)) {
+      if (!found || !isUpgrade(host.version, found.version, previews)) {
         // Nothing newer is offered any more: there is nothing to keep or try again.
         forgetFailed(host.dataDir);
+        failed = null;
         drop(kept);
         kept = null;
         return true;
       }
       // Already here: the whole installer is not downloaded again at every look.
-      if (found.version === before) return true;
+      if (found.version === kept?.release.version) return true;
       step = 'download-failed';
       await fetchRelease(found);
       return true;
@@ -218,27 +254,88 @@ export function createUpdater(host: UpdateHost): Updater {
 
   /** False when nothing was touched. Otherwise this process ends, whatever happened: the engine was shut down for the install. */
   const install = async (who: Who): Promise<boolean> => {
-    discardDisallowed();
+    discardDisallowed(await savedPreviews());
     const chosen = kept;
     const command = await line(who === 'owner' ? 'window' : 'tray');
-    if (!chosen || !command) return false;
+    if (!chosen || !command || chosen !== kept || gate.installing || gate.setups) return false;
     const { version } = chosen.release;
+    const busy = () => who === 'later' && (host.windowVisible() || host.draftDirty());
+    if (busy()) return false;
+    let invalid = false;
+    let closeFile: (() => void) | undefined;
     const admitted = await admit(gate, who, {
-      close: () => host.closeAdmission(who === 'owner'),
-      editing: host.draftDirty,
+      close: async () => {
+        const late = Promise.withResolvers<null>();
+        let stopped = false;
+        const timeout = () => {
+          stopped = true;
+          late.resolve(null);
+        };
+        let timer = setTimeout(timeout, START_CHECK);
+        // Limit time without progress, not the time to read the entire installer.
+        const progress = () => {
+          if (stopped) throw new Error('installer check timed out');
+          clearTimeout(timer);
+          timer = setTimeout(timeout, 3_000);
+        };
+        let reopen: (() => void) | null = null;
+        try {
+          // A missing download should not interrupt work on a manual restart.
+          if (who === 'owner' && await Promise.race([retryBusy(() => access(path.join(chosen.folder, INSTALLER))), late.promise]) === null) return null;
+          progress();
+          const closing = host.closeAdmission(who === 'owner').catch(() => null);
+          reopen = await Promise.race([closing, late.promise]);
+          if (!reopen) {
+            void closing.then((release) => release?.()).catch(() => {});
+            return null;
+          }
+          if (busy() || chosen !== kept) return null;
+          progress();
+          const checking = holdUnchanged(chosen.folder, INSTALLER, chosen.sha256, progress);
+          const held = await Promise.race([checking, late.promise]);
+          if (!held) {
+            void checking.then((file) => file.close()).catch((error: unknown) => {
+              if (codeOf(error) === 'Changed' && chosen === kept) {
+                kept = null;
+                drop(chosen);
+                host.announce(status());
+              }
+            });
+            return null;
+          }
+          if (chosen !== kept) {
+            held.close();
+            return null;
+          }
+          closeFile = () => held.close();
+          return reopen;
+        } catch (error) {
+          invalid = unusable(error);
+          return null;
+        } finally {
+          clearTimeout(timer);
+          if (!closeFile) reopen?.();
+        }
+      },
+      editing: busy,
       mark: () => noteTried(host.dataDir, version),
       unmark: () => forgetTried(host.dataDir),
     });
-    if (!admitted) return false;
+    if (!admitted) {
+      closeFile?.();
+      if (invalid && chosen === kept && !gate.installing) {
+        kept = null;
+        drop(chosen);
+        show({ phase: 'none' });
+        await guarded();
+        if (who === 'owner') throw new Error('error.update.failed');
+      }
+      return false;
+    }
     try {
       if (who === 'owner') await host.noteResume();
       await host.shutDown();
-      const held = await holdUnchanged(chosen.folder, INSTALLER, chosen.sha256);
-      try {
-        await launch(path.join(chosen.folder, INSTALLER), (host.wanted() && (await line('window'))) || command);
-      } finally {
-        held.close();
-      }
+      await launch(path.join(chosen.folder, INSTALLER), (host.wanted() && (await line('window'))) || command);
       note('handed-over', version);
       host.exit();
     } catch (error) {
@@ -246,6 +343,8 @@ export function createUpdater(host: UpdateHost): Updater {
       note('install-failed', messageOf(error));
       noteFailed(host.dataDir, version, reason);
       host.relaunch(who === 'later' && !host.wanted());
+    } finally {
+      closeFile?.();
     }
     return true;
   };
@@ -253,7 +352,7 @@ export function createUpdater(host: UpdateHost): Updater {
   /** A version tried less than a day ago waits, so an installer that keeps failing never closes and opens Faber again and
    * again; the person can still install it. */
   const installWhenIdle = async (): Promise<void> => {
-    if (kept && !host.windowVisible() && !wasTried(host.dataDir, kept.release.version)) await install('later');
+    if (kept && !host.windowVisible() && !triedRecently(tried, kept.release.version, nowSecs())) await install('later');
   };
 
   const guarded = async (): Promise<boolean | null | 'busy'> => {
@@ -299,11 +398,13 @@ export function createUpdater(host: UpdateHost): Updater {
       }
       await sweep();
       let next = 0;
-      let previews = host.previews();
+      let previews: boolean | undefined;
       while (!signal.aborted) {
-        if (host.previews() !== previews) {
-          previews = host.previews();
-          discardDisallowed();
+        const selected = await savedPreviews();
+        if (signal.aborted) return;
+        if (selected !== previews) {
+          previews = selected;
+          discardDisallowed(previews);
           next = 0;
         }
         if (performance.now() >= next) {

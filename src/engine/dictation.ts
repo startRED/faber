@@ -4,7 +4,6 @@ import type { LeafFactory, Services } from '../contract/ports.ts';
 import { lineCutter } from '../lib/jsonl.ts';
 import { queue } from './dictation/lines.ts';
 import { Fail } from '../shared/failure.ts';
-import type { WithRuntime } from './tools/shop.ts';
 import { whileInstalling } from './tools/install_hold.ts';
 import { testSource } from './tools/test_source.ts';
 import { decodePiece, Dictation, machine, type Spawn, workerArgs, workerEnv } from './dictation/index.ts';
@@ -91,13 +90,11 @@ export const dictationWith = (sources: Sources): LeafFactory<'dictation'> => (s)
 
 /** The catalog's speech kit. */
 const KIT = 'faster-whisper';
-// contract-request: `runtime` belongs in the port of tools.
-const runtimeOf = (s: Services): Partial<WithRuntime> => s.tools as Partial<WithRuntime>;
 export const dictation: LeafFactory<'dictation'> = dictationWith({
   async kit(s) {
-    const place = await runtimeOf(s).runtime?.place(KIT);
+    const place = await s.tools.runtime?.place(KIT);
     return place && { root: place.folder, python: place.command };
   },
-  facts: async (s) => (await runtimeOf(s).runtime?.facts(KIT)) ?? { available: false, uv: false, size: 0 },
+  facts: async (s) => (await s.tools.runtime?.facts(KIT)) ?? { available: false, uv: false, size: 0 },
   spawn: spawnWorker,
 });

@@ -1,5 +1,5 @@
 // What an agent does with a conversation that is there already: asks it, stops it, goes on with it, puts it away, waits for it.
-import type { Services, Turns } from '../../contract/ports.ts';
+import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { stateOf } from '../../core/conversation_state.ts';
 import { message } from '../../core/project_guard.ts';
@@ -9,11 +9,9 @@ import { ARCHIVED, asked, askPrompt } from '../../drivers/sibling.ts';
 import { isBlank } from '../../lib/text.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Conversation } from '../../shared/model.ts';
-import type { ApprovalsPlus } from '../approvals.ts';
 import { unlessMissing } from '../not_ported.ts';
 import { liveState } from '../plans/members.ts';
 import { childKind, comingIn, projectLimits } from '../project_guard.ts';
-import type { WaitsPlus } from '../waits.ts';
 import { allowed, delivered, notLooser, onlyHelpers, own, reportIdOf, reportsAgain, sameProject, withMoney } from './rules.ts';
 
 const FULL = "the conversation's inbox is full; it cannot take another message yet";
@@ -63,8 +61,7 @@ export const messaging = (s: Services, report: (id: string) => void) => {
     const queued = s.conversations.get(id)?.queued ?? [];
     if (!queued.some((q) => q.id === turn)) return;
     try {
-      // contract-request: `Turns.sendQueued`, which its port has already.
-      await (s.turns as Turns & { sendQueued(id: string, turn: string): Promise<void> }).sendQueued(id, queued[0]?.id ?? turn);
+      await s.turns.sendQueued(id, queued[0]?.id ?? turn);
     } catch (e) {
       s.conversations.edit(id, 'turns', (c) => {
         c.queued = (c.queued ?? []).filter((q) => q.id !== turn);
@@ -90,7 +87,7 @@ export const messaging = (s: Services, report: (id: string) => void) => {
     if (isBlank(text)) refuse('the message was empty');
     const project = target.projectId;
     if (!approved && proposesFirst(project)) {
-      return refuse((s.approvals as ApprovalsPlus).proposals.propose(by, { title: target.title, brief: text, start: () => resume(by, id, text, true) }));
+      return refuse(s.approvals.proposals.propose(by, { title: target.title, brief: text, start: () => resume(by, id, text, true) }));
     }
     const full = project === undefined ? null : limits.admit(project, childKind(approved));
     if (full) refuse(message(full));
@@ -138,7 +135,7 @@ export const messaging = (s: Services, report: (id: string) => void) => {
       return !c || reportsAgain(s, c) || !delivered(me, reportIdOf(c));
     });
     if (still.length === 0 && on.length > 0) return 'Those conversations already reported; read their reports and continue.';
-    const { until, stopped } = await (s.waits as WaitsPlus).wait(by, { conversations: still }, note).catch(() => refuse('the wait could not be saved'));
+    const { until, stopped } = await s.waits.wait(by, { conversations: still }, note).catch(() => refuse('the wait could not be saved'));
     if (stopped) return 'The person stopped this conversation: Faber will not return it by itself. End your turn now.';
     for (const id of still) report(id);
     const helpers = unlessMissing(() => s.helpers.running(by), []);

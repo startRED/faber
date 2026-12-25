@@ -63,7 +63,10 @@ test('whoever has a tool server hears that it is off, changed or gone, and nothi
   const heard = (): unknown[][] => told.splice(0);
   await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);
   assert.deepEqual(heard(), []);
-  await engine.handlers.save_own_mcp_server!({ server: OWN, edit: true }, call);
+  // The form never got the value of the header, and sends it empty.
+  for (const same of [OWN, { ...OWN, headers: { Authorization: '' } }]) await engine.handlers.save_own_mcp_server!({ server: same, edit: true }, call);
+  assert.deepEqual(heard(), [], 'saved again as it was, it is the same server');
+  await engine.handlers.save_own_mcp_server!({ server: { ...OWN, headers: { Authorization: 'Bearer other' } }, edit: true }, call);
   assert.deepEqual(heard(), [['own-docs']]);
   await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'own-docs', enabled: false }, call);
   assert.deepEqual(heard(), [['own-docs', 'p']]);
@@ -119,6 +122,17 @@ test('the start card is the lead\'s, a question on the side gets nothing, and no
   for (const helper of ['offers', 'aside'] as const) await assert.rejects(start({ vendor: 'codex', helper }), { key: 'error.skills.uncovered' });
 });
 
+test('a question on the side gets no tool server, so it holds none the person may take back', async () => {
+  const { engine, start } = await toolsBench();
+  await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);
+  const names = async (helper: 'offers' | 'aside') => {
+    const { servers, own } = await start({ helper });
+    return [...servers, ...own.servers].map(({ name }) => name);
+  };
+  assert.ok((await names('offers')).includes('own-docs'));
+  assert.deepEqual(await names('aside'), []);
+});
+
 test('a lesson\'s skill follows its lessons', async () => {
   const off: string[] = [];
   const { project, engine, store } = await toolsBench({ lessons: { skillTurn: (_, work) => work(), offWithSkill: async (_, name) => void off.push(name), skillStaysOff: async () => false } });
@@ -151,6 +165,15 @@ test('the values of a server\'s variables and headers are saved and never read b
   await assert.rejects(async () => engine.handlers.save_own_mcp_server!({ server: { name: 'x', revision: '', command: 'faber-no-such-program' }, edit: false }, call), { key: 'error.ownServer.command' });
 });
 
+test('a project launch without helpers updates its server report', async () => {
+  const { start, engine, tools } = await toolsBench();
+  await start({ vendor: 'claude', helper: 'off' });
+  engine.services.news.say('sessionStarted', { conversation: 'c', sid: 7, vendor: 'claude' });
+  tools.servers('c', 7, [{ name: 'mine' }]);
+  const lists = await engine.handlers.mcp_servers!({ projectId: 'p' }, call);
+  assert.ok(lists.find((one) => one.vendor === 'claude')?.rows.some((row) => row.name === 'mine'));
+});
+
 test('the list of servers is what the CLI said of its open session, with where each came from', async () => {
   const handed: ServerLaunch = { name: 'faber-context7', command: 'node', args: [], env: {} };
   const { start, tools, engine, project, live } = await toolsBench({
@@ -164,7 +187,8 @@ test('the list of servers is what the CLI said of its open session, with where e
   live.set('c', liveCodex(7, project, [{ name: 'faber-context7', status: 'ready' }, { name: 'own-docs' }, { name: 'repo' }, { name: 'mine' }]));
   const lists = await engine.handlers.mcp_servers!({ projectId: 'p' }, call);
   assert.deepEqual(lists.map((one) => one.vendor), ['claude', 'codex']);
-  assert.equal(typeof lists[1]?.readAt, 'number');
+  // In seconds, as the screen reads it: milliseconds showed a date in the year 58952.
+  assert.ok(Math.abs((lists[1]?.readAt ?? 0) - engine.services.clock.now() / 1000) < 60, String(lists[1]?.readAt));
   assert.deepEqual(lists[1]?.rows, [
     { name: 'faber-context7', source: 'catalog', status: 'ready', enabled: true },
     { name: 'faber-other', source: 'catalog', enabled: true },

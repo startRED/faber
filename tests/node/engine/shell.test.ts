@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -96,6 +97,37 @@ test('chat_folder refuses sign-ins, a missing folder, a chat under way, and says
   await assert.rejects(world.ask('chat_folder', { id: 'gone', scratch: true }), { key: 'error.conversationGone' });
 });
 
+test('save_file copies a read-only Windows file', { skip: process.platform !== 'win32' }, async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  const source = join(folder, 'locked.txt');
+  const target = join(root, 'copy.txt');
+  writeFileSync(source, 'words');
+  chmodSync(source, 0o400);
+  try {
+    world.answers.pickSave = () => ({ path: target });
+    assert.equal(await world.ask('save_file', { id, path: 'locked.txt' }), true);
+    assert.equal(readFileSync(target, 'utf8'), 'words');
+    assert.equal(statSync(source).mode & 0o200, 0);
+  } finally {
+    chmodSync(source, 0o600);
+  }
+});
+
+test('save_file preserves the destination if flushing fails', async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  writeFileSync(join(folder, 'new.txt'), 'new');
+  const target = join(root, 'old.txt');
+  writeFileSync(target, 'old');
+  world.answers.pickSave = () => ({ path: target });
+  const handle = await open(target, 'r');
+  await handle.close();
+  t.mock.method(Object.getPrototypeOf(handle) as typeof handle, 'sync', async () => { throw new Error('flush failed'); });
+  await assert.rejects(world.ask('save_file', { id, path: 'new.txt' }), { key: 'error.file.save' });
+  assert.equal(readFileSync(target, 'utf8'), 'old');
+});
+
 test("save_file copies a chat's own file where the person says, whole or not at all", async (t) => {
   const world = await opened(t);
   const { id, folder } = await chat(world);
@@ -149,6 +181,28 @@ test('a branch of a chat that moved to a project keeps the file cards, also once
   assert.equal(await world.ask('read_image', { id: made, path: 'picture.png' }), 'data:image/png;base64,cG5n');
 });
 
+test('closing retires the folder worker and refuses later checks', async (t) => {
+  const world = await windowWorld(join(root, `w${++worlds}`));
+  const { id, folder } = await chat(world);
+  writeFileSync(join(folder, 'a.txt'), 'a');
+  const { mock } = t.mock.method(world.s.folderWorker!, 'close');
+  await world.engine.stop();
+  assert.equal(mock.callCount(), 1);
+  await world.ask('show_file', { id, path: 'a.txt' });
+  assert.deepEqual(callsOf(world, 'reveal'), []);
+  assert.equal(world.s.folderWorker, null);
+});
+
+test('show_file respects the folder worker refusal', async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  writeFileSync(join(folder, 'a.txt'), 'a');
+  const pool = world.s.folderWorker!;
+  Object.assign(pool, { run: async (name: string) => name === 'checkedFolder' ? folder : undefined });
+  await world.ask('show_file', { id, path: 'a.txt' });
+  assert.deepEqual(callsOf(world, 'reveal'), []);
+});
+
 test("show_file shows only what is in the conversation's folder", async (t) => {
   const world = await opened(t);
   const { id, folder } = await chat(world);
@@ -176,6 +230,8 @@ test('read_image gives a picture as a data URL and never what a link points at',
   mkdirSync(join(folder, 'out'));
   writeFileSync(join(folder, 'out', 'Chart.PNG'), 'png');
   assert.equal(await world.ask('read_image', { id, path: 'out/Chart.PNG' }), 'data:image/png;base64,cG5n');
+  writeFileSync(join(folder, '..preview.png'), 'png');
+  assert.equal(await world.ask('read_image', { id, path: '..preview.png' }), 'data:image/png;base64,cG5n');
   writeFileSync(join(folder, 'big.png'), Buffer.alloc(8_000_001));
   writeFileSync(join(folder, 'notes.txt'), 'x');
   const outside = join(root, 'keys');

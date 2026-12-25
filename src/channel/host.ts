@@ -10,6 +10,7 @@ import type { Backend, Heard, Who } from './server.ts';
 export interface Door {
   readonly version: string;
   readonly testHooks: boolean;
+  recovered(): Promise<void>;
   /** The one way a command comes in (src/host/dispatch.ts), with the rule of who may send it. */
   dispatch(caller: { kind: 'person' } | { kind: 'agent'; conversation: string | null }, command: string, args: unknown, sending: { revoked?: AbortSignal }): Promise<unknown>;
   /** Whether this is a chat that is kept nowhere. Its words are for the person alone. */
@@ -27,7 +28,7 @@ export interface ChannelHost {
 
 const callerOf = (who: Who) => (who.kind === 'agent' ? { kind: who.kind, conversation: who.conversation } : { kind: who.kind });
 
-export const channelHost = ({ version, testHooks, dispatch, isPrivate, familyOf, feed }: Door): ChannelHost => {
+export const channelHost = ({ version, testHooks, recovered, dispatch, isPrivate, familyOf, feed }: Door): ChannelHost => {
   const persons = new Set<(event: Heard) => void>();
   /** Each with the conversation it speaks for, if it named one. */
   const agents = new Map<(event: Heard) => void, string | null>();
@@ -54,7 +55,9 @@ export const channelHost = ({ version, testHooks, dispatch, isPrivate, familyOf,
     async dispatch(who, command, args, revoked) {
       // Refused here, whatever a front end with a window would do with it: the command line never moves, sizes or reads the
       // window or the browser pane.
-      if (specOf(command)?.kind === 'window') throw new Fail('error.host.noWindow');
+      const kind = specOf(command)?.kind;
+      if (kind === 'window') throw new Fail('error.host.noWindow');
+      if (command !== 'interrupt' && (kind === 'write' || kind === 'startsTurn')) await recovered();
       return dispatch(callerOf(who), command, args, revoked ? { revoked } : {});
     },
     subscribe(heard, stateOnly, who) {

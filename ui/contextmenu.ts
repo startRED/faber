@@ -52,6 +52,7 @@ function stopLooking(): void {
  * delete), to the first control of the nearest place that is left, so the focus never falls to the page. `follows`: the row
  * takes the focus along (see `MenuItem`). */
 export function closeMenu(refocus = false, follows = false): void {
+  waiting = undefined;
   const open = menu();
   setMenu(undefined);
   const from = open?.focus;
@@ -151,19 +152,46 @@ function selectionAt(e: MouseEvent): [Range, string] | undefined {
 }
 
 /** The menu of a text field that waits to hear what the word under it could be. */
-let waiting: ((corrections: string[]) => void) | undefined;
+let waiting: { field: Element; open: (word?: string, corrections?: string[]) => void } | undefined;
+
+export function corrections(word: string, words: string[]): void {
+  waiting?.open(word, words);
+}
 
 /** Opens a text field's menu, with the corrections of a misspelt word on top. The browser looks the word up only when the page
  * leaves it the event, and Electron draws no menu of its own for it. The answer takes a few milliseconds; a menu without it
  * opens all the same. */
-function openField(e: MouseEvent, field: HTMLInputElement | HTMLTextAreaElement): void {
-  const open = (corrections: string[] = []) => {
-    if (waiting !== open) return;
+export function openField(e: MouseEvent, field: HTMLInputElement | HTMLTextAreaElement, wait: boolean): void {
+  const open = (word = '', words: string[] = []) => {
+    if (waiting?.open !== open) return;
+    const value = field.value;
+    const start = field.selectionStart;
+    const end = field.selectionEnd;
+    let from = start ?? 0;
+    if (word) {
+      if (start === null || end === null || document.activeElement !== field || field.readOnly || field.disabled || field.type === 'password') return;
+      if (start === end) {
+        const left = Math.max(0, start - word.length - 1);
+        const around = value.slice(left, start + word.length + 1);
+        const segments = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(around);
+        let segment = segments.containing(start - left);
+        if (!segment?.isWordLike && start > left) segment = segments.containing(start - left - 1);
+        if (segment?.segment !== word) return;
+        from = left + segment.index;
+      } else if (value.slice(start, end) !== word) return;
+    }
     waiting = undefined;
-    openMenu(e, [...corrections.map((word, i): MenuItem => ({ id: `correct-${i}`, label: word, run: () => spelling?.correct(word) })), ...editItems(field)], field);
+    const replace = (text: string) => {
+      if (document.activeElement !== field || field.value !== value || field.selectionStart === null || field.readOnly || field.disabled || field.type === 'password') return;
+      field.setSelectionRange(from, from + word.length);
+      if (document.execCommand('insertText', false, text)) return;
+      field.setRangeText(text, from, from + word.length, 'end');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    openMenu(e, [...words.map((label, i): MenuItem => ({ id: `correct-${i}`, label, run: () => replace(label) })), ...editItems(field)], field);
   };
-  waiting = open;
-  if (!spelling || !e.isTrusted) return open();
+  waiting = { field, open };
+  if (!wait) return open();
   e.stopPropagation();
   setTimeout(open, 250);
 }
@@ -186,14 +214,14 @@ export function installContextMenu(): void {
       // A key press gives the page this event too, after the keydown below has opened the menu.
       if (e.isTrusted && e.button !== 2 && performance.now() - keyAt < 500) return (e.preventDefault(), e.stopPropagation());
       const field = fieldOf(target);
-      if (field) return openField(e, field);
+      if (field) return openField(e, field, !!spelling && e.isTrusted);
       const chosen = selectionAt(e);
       if (chosen) openMenu(e, [copyChosen(...chosen)]);
     },
     true,
   );
   window.addEventListener('contextmenu', (e) => e.preventDefault());
-  spelling?.onCorrections((words) => waiting?.(words));
+  spelling?.onCorrections(corrections);
   window.addEventListener(
     'keydown',
     (e) => {
@@ -203,7 +231,7 @@ export function installContextMenu(): void {
         e.preventDefault();
         keyAt = performance.now();
         (document.activeElement ?? document.body).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true }));
-      } else if (e.key === 'Escape' && menu()) {
+      } else if (e.key === 'Escape' && (menu() || waiting)) {
         e.preventDefault();
         e.stopPropagation();
         closeMenu(true);
@@ -218,7 +246,7 @@ export function installContextMenu(): void {
   window.addEventListener('blur', () => closeMenu());
   window.addEventListener('resize', () => closeMenu());
   window.addEventListener('scroll', (e) => {
-    const origin = menu()?.origin?.deref();
+    const origin = waiting?.field ?? menu()?.origin?.deref();
     // Tail following in another area must not dismiss a menu whose source has not moved.
     if (!(e.target instanceof Element) || (!e.target.closest('.cmenu') && (!origin || e.target.contains(origin)))) closeMenu();
   }, true);

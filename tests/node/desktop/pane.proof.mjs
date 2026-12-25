@@ -73,6 +73,11 @@ try {
     // The page says it is a title bar. Windows must take it for a page, or a click on it drags Faber's window.
     const mouse = await mouseOver(app.child.pid);
     await until('Windows to take the site for a page', async () => (await mouse.hit([[900, 400]]))[0] === 1, 5000);
+    await site.run(`document.body.appendChild(document.createElement('div')).attachShadow({mode:'closed'}).innerHTML =
+      '<style>b::before{content:"";position:fixed;inset:0;-webkit-app-region:drag!important;pointer-events:none}</style><b></b>'`);
+    await site.run('requestAnimationFrame(() => requestAnimationFrame(() => { window.shadowDrawn = true; }))');
+    await until('the shadow tree to draw', () => site.run('window.shadowDrawn'), 5000);
+    assert.equal((await mouse.hit([[900, 400]]))[0], 1, 'a shadow tree cannot drag the window');
     mouse.close();
   }
   assert.equal(await site.run('typeof faberShell + typeof process + typeof require'), 'undefinedundefinedundefined');
@@ -110,6 +115,14 @@ try {
   assert.equal(pick.picked?.name, 'Press me', JSON.stringify(pick).slice(0, 300));
   assert.equal(await site.run('document.querySelector("button").textContent'), 'Press me', 'the page never got the click');
 
+  at("The page rests while Faber is minimized, and only then");
+  const frames = () => site.run('new Promise((done) => { let n = 0; const next = () => { n += 1; requestAnimationFrame(next); }; requestAnimationFrame(next); setTimeout(() => done(n), 1000); })');
+  assert.ok(await frames() > 10, 'in sight it draws');
+  await screen.run('faberShell.window.minimize()');
+  await until('the page rests', async () => (await site.run('document.visibilityState')) === 'hidden', 5000);
+  assert.equal(await frames(), 0);
+
+  // From here on Faber stays minimized: the agent's pages draw all the same.
   at("The agent, once the person left the page");
   await ask('site_park', { load: 7, boxId: 1 });
   const { tabs } = await ask('tabs', { id: 'c1' });

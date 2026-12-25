@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { EngineEvent } from '../../../src/drivers/contract.ts';
-import type { WithMoves } from '../../../src/engine/move_chat.ts';
 import type { Conversation } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type Desk, openDesk, settled } from './support/desk.ts';
@@ -62,7 +61,7 @@ test('is stopped where none may run, so nothing works unseen', async () => {
     ['the person stopped it', (d, id) => d.s.conversations.edit(id, 'turns', (c) => void (c.stopped = true))],
     ['it is archived', (d, id) => d.s.conversations.edit(id, 'conversations', (c) => void (c.archivedAt = 1))],
     ['it is being compacted', (d, id) => d.s.conversations.edit(id, 'sessions', (c) => void (c.compacting = true))],
-    ['it moves to a project', (d, id) => void (d.s.turns as unknown as WithMoves).moving(id)],
+    ['it moves to a project', (d, id) => void d.s.turns.moving(id)],
     ['its files go back', (d) => void Object.assign(d.s.changes, { blocked: () => true })],
   ];
   for (const [why, refuse] of cases) {

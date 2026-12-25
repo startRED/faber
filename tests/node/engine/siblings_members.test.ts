@@ -6,10 +6,11 @@ import { childState, stateOf } from '../../../src/core/conversation_state.ts';
 import { newMessage } from '../../../src/core/model.ts';
 import { plans } from '../../../src/engine/plans.ts';
 import { SETTLE } from '../../../src/engine/report_hold.ts';
-import { siblings, type SiblingsPlus } from '../../../src/engine/siblings.ts';
+import { siblings } from '../../../src/engine/siblings.ts';
 import { runningItem } from '../../../src/engine/turns/running.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
+import { childOnStartOf } from '../../../src/store/row.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type Desk, type DeskOptions, openDesk, settled, until } from './support/desk.ts';
 
@@ -60,7 +61,7 @@ test('a lead can neither resume nor archive a member that waits for its command'
   const by = resting(desk);
   const member = await waitsForRender(desk, { startedBy: by });
   assert.equal(await words(desk.call('resume_conversation', { by, id: member } as never)), 'the conversation is working');
-  assert.equal(await words((desk.s.siblings as SiblingsPlus).archive(by, member)), 'the conversation is working or has a queued turn');
+  assert.equal(await words(desk.s.siblings.archive(by, member)), 'the conversation is working or has a queued turn');
   assert.equal(desk.s.conversations.get(member)?.archivedAt, undefined);
 });
 
@@ -119,9 +120,57 @@ test('a member at rest whose history cannot be opened at start still counts in i
       return super.get(id);
     }
   }
-  const disk = new Locked([['quiet', member('quiet', 'quiet-lead', 'done')], ['cut', member('cut', 'cut-lead', 'streaming')]]);
+  const quiet = member('quiet', 'quiet-lead', 'done');
+  const disk = new Locked([['quiet', quiet], ['cut', member('cut', 'cut-lead', 'streaming')]]);
+  const cached = childOnStartOf(quiet);
+  const desk = await open(t, {
+    disk,
+    replaced: {
+      plans,
+      siblings(s) {
+        const read = s.store.archive.childOnStart.bind(s.store.archive);
+        s.store.archive.childOnStart = async (id) => (id === quiet.id && cached ? ['quiet-lead', cached] : read(id));
+        return siblings(s);
+      },
+    },
+  });
+  assert.deepEqual([...desk.s.siblings.quietTeams()], [['quiet-lead', ['quiet']]]);
+});
+
+test('a locked active member keeps its team awake', async (t) => {
+  const child: Conversation = {
+    id: 'kid', title: 'Worker', area: 'project', projectId: 'p', sessions: {}, createdAt: 0, updatedAt: 1, startedBy: 'lead', messages: [],
+    queued: [{ id: 'q', text: 'Continue', choice: { vendor: 'claude' }, at: 2 }],
+  };
+  const disk = new Map([[child.id, child]]);
+  t.mock.method(disk, 'get', () => { throw new Error('locked'); });
   const desk = await open(t, { disk });
-  assert.deepEqual([...(desk.s.siblings as SiblingsPlus & { quietTeams(): ReadonlyMap<string, readonly string[]> }).quietTeams()], [['quiet-lead', ['quiet']]]);
+  assert.deepEqual([...desk.s.siblings.quietTeams()], []);
+});
+
+test('an unreadable member without a current index keeps its team awake', async (t) => {
+  const kid: Conversation = { id: 'kid', title: 'Kid', area: 'project', projectId: 'p', sessions: {}, createdAt: 0, updatedAt: 1, startedBy: 'lead', messages: [answered('a', 'Done')] };
+  const disk = new Map([['kid', kid]]);
+  t.mock.method(disk, 'get', () => undefined);
+  const desk = await open(t, { disk });
+  assert.deepEqual([...desk.s.siblings.quietTeams()], []);
+});
+
+test('a saved preview uses the wait in the complete record', async (t) => {
+  const kid: Conversation = { id: 'kid', title: 'Kid', area: 'project', projectId: 'p', sessions: {}, createdAt: 0, updatedAt: 1, messages: [answered('a', 'Review this')] };
+  const desk = await open(t, { disk: new Map([['kid', kid]]) });
+  const { id } = await desk.working('project');
+  kid.waitingOn = { ids: [], note: 'Review', since: 0, until: 300_000 };
+  assert.match((await calls(desk, id, { id: 'kid' })).text, /is waiting for the person/);
+});
+
+test('a saved answer survives four later user messages', async (t) => {
+  const messages = [answered('a', 'The saved answer'), ...[1, 2, 3, 4].map((i) => newMessage(`u${i}`, 'user', 'More', i + 2))];
+  const disk = new Map<string, Conversation>([['kid', { id: 'kid', title: 'Worker', area: 'project', projectId: 'p', sessions: {}, createdAt: 0, updatedAt: 1, messages }]]);
+  const desk = await open(t, { disk });
+  const { id } = await desk.working('project');
+  assert.match((await calls(desk, id, { id: 'kid' })).text, /The saved answer/);
+  assert.equal(desk.s.conversations.get('kid'), undefined);
 });
 
 test('listing and reading a saved reply that was streaming neither opens nor finishes it, and refuses other projects', async (t) => {
@@ -153,13 +202,14 @@ test('a saved conversation moved to another project while it was being read is n
   const desk = await open(t, { disk: new Map([['kid', kid]]) });
   const { id } = await desk.working('project');
   const files = desk.s.store.conversations;
-  const page = files.page.bind(files);
-  files.page = async (...asked) => {
-    const read = await page(...asked);
+  const history = files.projectHistoryRecord.bind(files);
+  files.projectHistoryRecord = async (...asked) => {
+    const read = await history(...asked);
     if (asked[0] === 'kid') await desk.s.conversations.open('kid').then(() => desk.s.conversations.edit('kid', 'turns', (c) => void ((c as { projectId?: string }).projectId = 'different')));
     return read;
   };
   const said = await calls(desk, id, { id: 'kid' });
+  assert.equal(desk.s.conversations.get('kid')?.projectId, 'different');
   assert.ok(!said.ok && /no conversation with that id is in this project/.test(said.text), said.text);
   assert.doesNotMatch(said.text, /Private words/);
 });

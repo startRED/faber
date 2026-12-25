@@ -1,12 +1,16 @@
 // The projects: what a send in one asks first, and the person's own commands. From `engine/tests/project.rs` and the parts of
 // `engine/src/engine.rs` it covers.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { type ProjectsPlus, projectsWith } from '../../../src/engine/projects.ts';
-import type { WithFreshRules } from '../../../src/engine/projects/card.ts';
+import { editProjectMemory } from '../../../src/engine/memory/notes.ts';
+import type { Projects } from '../../../src/contract/ports.ts';
+import { workers as workersOf } from '../../../src/lib/workers.ts';
+import { keptDecisionOf } from '../../../src/core/model.ts';
 import { Fail } from '../../../src/shared/failure.ts';
+import { list, revision } from '../../../src/store/project_memory.ts';
 import { projectsBench, refusal, type ProjectsBench } from './support/projects.ts';
 
 const DAMAGED = '[{"id": "p", "limits"';
@@ -105,6 +109,17 @@ test('a chat gets the folder it is given, and its own back', async () => {
   assert.equal('workingFolder' in b.s.conversations.get(id)!, false);
 });
 
+test('only approved taste reaches the project start card', async () => {
+  const b = await projectsBench();
+  const kept = '- Keep the colours warm.';
+  const path = b.folder('site', { '.faber/taste.md': `- Unreviewed [by person]\n${kept}\n` });
+  const { id } = await b.projects.openFolder(path);
+  await b.store.keepLearning(id, 'taste', revision(kept));
+  const card = await b.projects.startCard(inProject(b, id));
+  assert.ok(card.text?.includes(kept));
+  assert.doesNotMatch(card.text ?? '', /Unreviewed/);
+});
+
 test('a session starts with the facts of the project and what the person kept, and its rules file is made again', async () => {
   const b = await projectsBench();
   const path = b.folder('site', { 'package.json': '{"description":"A bakery","dependencies":{"three":"1"}}', 'AGENTS.md': PROOF, '.faber/decisions.md': '- Bread is sold by weight. [by person]\n' });
@@ -114,45 +129,420 @@ test('a session starts with the facts of the project and what the person kept, a
   assert.deepEqual(card.stacks, ['threejs']);
   assert.match(readFileSync(join(path, '.faber/rules.md'), 'utf8'), /A bakery/);
   rmSync(join(path, '.faber/rules.md'));
-  b.s.news.say('turnStarted', { conversation: inProject(b, id), reply: 'r', sid: 1, vendor: 'claude' });
-  await until(() => existsSync(join(path, '.faber/rules.md')));
+  await (b.projects as ProjectsPlus).rulesFile(inProject(b, id));
+  assert.ok(existsSync(join(path, '.faber/rules.md')), 'also for a session that goes on');
   assert.deepEqual(await b.projects.startCard(b.s.conversations.create({ area: 'chat' }).id), { stacks: [] });
 });
 
-test('what the person said never to touch holds when its record cannot be read, and in a copy without the notes', async () => {
-  const b = await projectsBench();
-  const said = 'Never touch `secret`.';
-  const path = b.folder('site', { 'secret/a.txt': 'a', '.faber/decisions.md': `# Decisions\n\n- ${said} [by person]\n` });
+
+const RULE = (name: string): string => `- Never touch \`${name}\`. [by person]\n`;
+const NOTES = '.faber/decisions.md';
+const RECORD = 'decisions-kept.json';
+const keeps = async (b: ProjectsBench, id: string, path: string): Promise<void> => {
+  for (const { author, body } of (await list(path)).files.flatMap((f) => f.entries)) if (author === 'person') await b.store.keepDecision(id, keptDecisionOf(body!), [id]);
+};
+const protecting = async (rules: readonly string[], opts: Parameters<typeof projectsBench>[0] = {}) => {
+  const b = await projectsBench(opts);
+  const files = { 'secret/a.txt': 'a', 'legacy/a.txt': 'a' };
+  const notes = (names: readonly string[]): string => `# Decisions\n\n${names.map(RULE).join('')}`;
+  const path = b.folder('site', { ...files, [NOTES]: notes(rules) });
   const { id } = await b.projects.openFolder(path);
-  assert.deepEqual(await b.projects.neverTouch(id, path), []);
-  const listed = (await import('../../../src/store/project_memory.ts')).list(path);
-  const entry = (await listed).files.flatMap((f) => f.entries).find((e) => e.text.includes('secret'));
-  assert.equal(entry?.author, 'person', JSON.stringify(entry));
-  await b.store.keepDecision(id, (await import('../../../src/core/model.ts')).keptDecisionOf(entry!.body!), [id]);
-  const copy = b.folder('copy', { 'secret/a.txt': 'a' });
-  assert.deepEqual(await b.projects.neverTouch(id, copy), [join(copy, 'secret')]);
-  assert.deepEqual(await b.projects.neverTouch(id, path), [join(path, 'secret')]);
+  await keeps(b, id, path);
+  const projects: Projects = b.projects;
+  /** The names alone, read with the clock going on: what fails is read once more after a moment. */
+  const rulesOf = (folder: string, of = id): Promise<readonly string[] | string> =>
+    ticking(projects.neverTouch(of, folder).then((paths) => paths.map((path) => path.slice(folder.length + 1)).toSorted(), (e: unknown) => (e as Fail).key));
+  const ticking = async <T>(work: Promise<T>): Promise<T> => {
+    let over = false;
+    void work.finally(() => (over = true));
+    await until(() => (b.clock.tick(250), over));
+    return work;
+  };
+  const write = (folder: string, names: readonly string[]): void => writeFileSync(join(folder, NOTES), notes(names));
+  /** The notes are there and cannot be read. */
+  const breaks = (folder: string): void => (rmSync(join(folder, NOTES), { force: true }), void mkdirSync(join(folder, NOTES)));
+  const change = async (made: () => unknown = () => {}): Promise<void> => {
+    const saved = await ticking(projects.changing(id));
+    await made();
+    saved();
+  };
+  return { b, id, path, projects, copy: (names?: readonly string[]) => b.folder('copy', { ...files, ...(names && { [NOTES]: notes(names) }) }), rulesOf, write, breaks, change };
+};
+/** The record of what the person kept cannot be read, until the answer is called. */
+const unread = (b: ProjectsBench): (() => void) => {
   const decisions = b.store.decisions as { checked: typeof b.store.decisions.checked };
   const { checked } = decisions;
+  decisions.checked = async () => Promise.reject(new Fail('error.store.read'));
+  return () => void (decisions.checked = checked);
+};
+
+test('what the person said never to touch holds when its record cannot be read, and in a copy without the notes', async () => {
+  const p = await protecting(['secret']);
+  const copy = p.copy();
+  assert.deepEqual([await p.rulesOf(copy), await p.rulesOf(p.path)], [['secret'], ['secret']]);
+  const back = unread(p.b);
+  assert.deepEqual([await p.rulesOf(copy), await p.rulesOf(p.path)], [['secret'], ['secret']], 'a rule this run has seen');
+  assert.equal(await p.rulesOf(p.path, 'other'), 'error.memory.approvalsRead', 'nothing says what is forbidden: no start');
+  await p.change();
+  assert.equal(await p.rulesOf(p.path), 'error.memory.approvalsRead', 'after a change the rule seen before is not the answer');
+  assert.equal(await p.rulesOf(copy), 'error.memory.approvalsRead');
+  back();
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+  assert.ok(p.b.logged.some((line) => line.includes('error.store.read')), 'the log has the cause');
+});
+
+test('the last list seen of a folder is never that of a copy whose notes are older, and each is read again after a change', async () => {
+  const p = await protecting(['secret', 'legacy']);
+  const copy = p.copy(['secret']);
+  const both = async () => [await p.rulesOf(p.path), await p.rulesOf(copy)];
+  assert.deepEqual(await both(), [['legacy', 'secret'], ['secret']]);
+  let back = unread(p.b);
+  assert.deepEqual(await both(), [['legacy', 'secret'], ['secret']]);
+  back();
+  await p.change();
+  assert.deepEqual(await p.rulesOf(copy), ['secret']);
+  back = unread(p.b);
+  assert.deepEqual(await both(), ['error.memory.approvalsRead', ['secret']], 'the other was read before the change');
+  back();
+  assert.deepEqual(await both(), [['legacy', 'secret'], ['secret']]);
+  unread(p.b);
+  assert.deepEqual(await both(), [['legacy', 'secret'], ['secret']], 'the lists of two folders are both of now');
+});
+
+test('notes that disappear lift no rule, and the empty list never becomes the last one', async () => {
+  for (const gone of [NOTES, '.faber', '']) {
+    const p = await protecting(['secret']);
+    const copy = p.copy(['legacy', 'secret']);
+    await p.change(() => p.write(p.path, ['legacy', 'secret']));
+    await keeps(p.b, p.id, p.path);
+    await p.change(() => p.write(p.path, ['secret']));
+    assert.deepEqual([await p.rulesOf(p.path), await p.rulesOf(copy)], [['secret'], ['legacy', 'secret']]);
+    rmSync(join(p.path, gone), { recursive: true });
+    rmSync(join(copy, gone), { recursive: true });
+    for (const time of [1, 2]) assert.deepEqual([await p.rulesOf(p.path), await p.rulesOf(copy)], [['secret'], ['legacy', 'secret']], `${gone}, ${time}`);
+    await p.change();
+    assert.deepEqual([await p.rulesOf(p.path), await p.rulesOf(copy)], [['secret'], ['legacy', 'secret']], `${gone}, after a save of something else`);
+    assert.deepEqual(await p.rulesOf(p.b.folder('bare')), ['secret'], `${gone}, a copy that never had notes follows the project`);
+  }
+});
+
+test('a stale copy keeps its own paths and new main paths until revoked, even at the deadline', async () => {
+  for (const gone of [true, false]) {
+    const p = await protecting(['secret']);
+    const copy = p.copy(['secret']);
+    assert.deepEqual(await p.rulesOf(copy), ['secret']);
+    await p.change(async () => {
+      p.write(p.path, ['legacy']);
+      await keeps(p.b, p.id, p.path);
+    });
+    if (gone) rmSync(join(copy, NOTES));
+    else p.breaks(copy);
+    assert.deepEqual(await p.rulesOf(copy), ['legacy', 'secret']);
+    assert.deepEqual((await p.projects.neverTouch(p.id, copy, 0)).toSorted(), ['legacy', 'secret'].map((name) => join(copy, name)));
+    await p.change(() => p.b.store.decisions.change(p.id, (kept) => kept.slice(1)));
+    assert.deepEqual(await p.rulesOf(copy), ['legacy']);
+  }
+});
+
+test('a missing copy keeps every rule except the one revoked', async () => {
+  const p = await protecting(['secret', 'legacy']);
+  const copy = p.copy(['secret', 'legacy']);
+  p.write(p.path, ['secret']);
+  assert.deepEqual(await p.rulesOf(copy), ['legacy', 'secret']);
+  await p.change();
+  rmSync(join(copy, NOTES));
+  assert.deepEqual(await p.rulesOf(copy), ['legacy', 'secret']);
+  await p.change(() => p.b.store.decisions.change(p.id, (kept) => kept.slice(1)));
+  assert.deepEqual(await p.rulesOf(copy), ['legacy']);
+});
+
+test('notes that were emptied, or a rule taken back in Faber, lift the rule', async () => {
+  const p = await protecting(['secret', 'legacy']);
+  assert.deepEqual(await p.rulesOf(p.path), ['legacy', 'secret']);
+  p.write(p.path, ['legacy']);
+  assert.deepEqual(await p.rulesOf(p.path), ['legacy'], 'the person edited the file');
+  p.write(p.path, []);
+  assert.deepEqual(await p.rulesOf(p.path), []);
+  rmSync(join(p.path, NOTES));
+  assert.deepEqual(await p.rulesOf(p.path), [], 'nothing was protected when it went');
+  p.write(p.path, ['secret']);
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+  await p.change(() => p.b.store.decisions.change(p.id, () => []));
+  assert.deepEqual(await p.rulesOf(p.path), [], 'they stand and the person keeps them no more');
+  await p.b.store.keepDecision(p.id, 'Use tabs.', [p.id]);
+  rmSync(join(p.path, NOTES));
+  assert.deepEqual(await p.rulesOf(p.path), [], 'and the list from before that does not come back');
+});
+
+test('notes that are there and cannot be read keep the list of their own folder, and with none seen nothing starts', async () => {
+  const p = await protecting(['secret']);
+  const copy = p.copy(['legacy', 'secret']);
+  p.write(p.path, ['legacy']);
+  await keeps(p.b, p.id, p.path);
+  p.write(p.path, ['secret']);
+  assert.deepEqual(await p.rulesOf(copy), ['legacy', 'secret']);
+  p.breaks(copy);
+  assert.deepEqual([await p.rulesOf(copy), await p.rulesOf(copy)], [['legacy', 'secret'], ['legacy', 'secret']], 'not the shorter list of the project');
+  await p.change();
+  assert.deepEqual(await p.rulesOf(copy), ['legacy', 'secret'], 'a save in the project says nothing of what the copy forbade');
+  await p.rulesOf(p.path);
+  p.breaks(p.path);
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+  await p.change();
+  assert.equal(await p.rulesOf(p.path), 'error.memory.rulesRead', 'the save may have added one');
+  assert.equal(await p.rulesOf(copy), 'error.memory.rulesRead');
+  assert.equal(await p.rulesOf(p.b.folder('bare')), 'error.memory.rulesRead', 'nor for a copy that follows them');
+});
+
+test('overlapping saves take turns and the next read remembers the addition', async () => {
+  const p = await protecting(['secret']);
+  const one = await p.projects.changing(p.id);
+  let entered = false;
+  const second = p.projects.changing(p.id).then((over) => (entered = true, over));
+  await p.b.store.decisions.change(p.id, () => []);
+  assert.deepEqual(await p.rulesOf(p.path), ['secret'], 'the approval is away and nothing was seen before the save but by the save');
+  assert.equal(entered, false);
+  one();
+  const two = await second;
+  p.write(p.path, ['legacy']);
+  await keeps(p.b, p.id, p.path);
+  const reading = p.rulesOf(p.path);
+  two();
+  assert.deepEqual(await reading, ['legacy']);
+  rmSync(join(p.path, NOTES));
+  assert.deepEqual(await p.rulesOf(p.path), ['legacy']);
+});
+
+test('rewording a rule in Memory never reads as no rule, at any step of it', async () => {
+  const p = await protecting(['secret']);
+  const { sessions, workers } = p.b.s;
+  // As the real one does: the project knows of the save before any of it is written, and until it is over.
+  Object.assign(sessions, { neverTouch: async (_: string, change: () => Promise<unknown>) => {
+    const saved = await p.projects.changing(p.id);
+    try { return await change(); } finally { saved(); }
+  } });
+  const pool = workersOf();
+  after(() => pool.close());
+  const seen: unknown[] = [];
+  const look = async (when: string) => void seen.push([when, await p.rulesOf(p.path)]);
+  const run = workers.run.bind(workers) as (...asked: unknown[]) => Promise<unknown>;
+  Object.assign(workers, { run: async (...asked: unknown[]) => {
+    if (asked[0] !== 'applyEdit') return run(...asked);
+    assert.equal((await p.b.store.decisions.read(p.id)).length, 0, 'the old review went first');
+    await look('before');
+    // In a worker, as in the app: there the edit takes turns with the others by a lock the engine's thread holds here.
+    const made = await (pool.run as (...asked: unknown[]) => Promise<unknown>)(...asked);
+    await look('written');
+    return made;
+  } });
+  const [file] = (await list(p.path)).files;
+  const [entry] = file!.entries;
+  await editProjectMemory(p.b.s, p.id, { path: NOTES, revision: file!.revision, start: entry!.start, end: entry!.end, text: '- Never touch `secret` or `legacy`. [by person]' });
+  await look('over');
+  assert.deepEqual(seen, [['before', ['secret']], ['written', ['secret']], ['over', ['legacy', 'secret']]]);
+});
+
+test('a paused approval read cannot mix with a later edit', async () => {
+  const p = await protecting(['secret']);
+  const decisions = p.b.store.decisions as { checked: typeof p.b.store.decisions.checked };
+  const { checked } = decisions;
   const [read, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-  decisions.checked = async (of) => {
-    const kept = await checked.call(decisions, of);
+  decisions.checked = async (id) => {
+    const kept = await checked(id);
     read.resolve();
     await go.promise;
     return kept;
   };
-  const before = b.projects.neverTouch(id, path);
+  const reading = p.projects.neverTouch(p.id, p.path);
   await read.promise;
-  decisions.checked = checked;
-  writeFileSync(join(b.data, 'decisions-kept.json'), '{"');
-  assert.deepEqual(await b.projects.neverTouch(id, path), [join(path, 'secret')], 'a rule this run has seen');
-  assert.equal(await refusal(b.projects.neverTouch('other', path)), 'error.store.corrupt', 'nothing says what is forbidden: no start');
-  const asked = b.projects as unknown as WithFreshRules;
-  assert.equal(await refusal(asked.neverTouch(id, path, true)), 'error.store.corrupt', 'after a change the rule seen before is not the answer');
-  assert.equal(await refusal(b.projects.neverTouch(id, path)), 'error.store.corrupt', 'nor for the next start');
+  let checks = 0;
+  decisions.checked = (id) => (++checks, checked(id));
+  const edit = p.projects.changing(p.id).then(async (over) => {
+    p.write(p.path, ['legacy']);
+    await keeps(p.b, p.id, p.path);
+    over();
+  });
+  const next = p.projects.neverTouch(p.id, p.path);
+  await new Promise(setImmediate);
+  assert.equal(checks, 0, 'neither the save nor the later read can pass the paused read');
   go.resolve();
-  assert.deepEqual(await before, [join(path, 'secret')]);
-  assert.equal(await refusal(b.projects.neverTouch(id, path)), 'error.store.corrupt', 'nor does one that was being read then become it');
+  assert.deepEqual(await reading, [join(p.path, 'secret')]);
+  await edit;
+  assert.deepEqual(await next, [join(p.path, 'legacy')]);
+  rmSync(join(p.path, NOTES));
+  assert.deepEqual(await p.rulesOf(p.path), ['legacy']);
+});
+
+test('a failed first snapshot leaves the next start free to retry', async () => {
+  const p = await protecting(['secret']);
+  const back = unread(p.b);
+  let failed: unknown;
+  const first = refusal(p.projects.changing(p.id)).then((result) => (failed = result));
+  await until(() => (p.b.clock.tick(250), failed !== undefined));
+  assert.equal(await first, 'error.memory.approvalsRead', 'no save enters the gap without a safe list');
+  back();
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+  const saved = await p.projects.changing(p.id);
+  await p.b.store.decisions.change(p.id, () => []);
+  assert.deepEqual(await p.rulesOf(p.path), ['secret'], 'a save that hangs cannot lift it');
+  saved();
+});
+
+test('an expired read after a save cannot reuse an empty snapshot', async () => {
+  const p = await protecting([]);
+  await p.change(async () => {
+    p.write(p.path, ['secret']);
+    await keeps(p.b, p.id, p.path);
+  });
+  assert.equal(await refusal(p.projects.neverTouch(p.id, p.path, 0)), 'error.memory.rulesRead');
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+});
+
+test('a save spends its read deadline in the queue only once', async () => {
+  const p = await protecting(['secret']);
+  await p.rulesOf(p.path);
+  let reads = 0;
+  const held = Promise.withResolvers<never[]>();
+  Object.assign(p.b.store.decisions, { checked: () => (++reads, held.promise) });
+  const reading = p.projects.neverTouch(p.id, p.path);
+  const saving = p.projects.changing(p.id);
+  await new Promise(setImmediate);
+  p.b.clock.tick(10_000);
+  await reading;
+  await new Promise(setImmediate);
+  held.resolve([]);
+  (await saving)();
+  assert.equal(reads, 1);
+});
+
+test('expiry during damage recovery prevents another approval read', async () => {
+  const p = await protecting([]);
+  let reads = 0;
+  Object.assign(p.b.store.decisions, { checked: async () => {
+    reads++;
+    throw new Fail('error.store.corrupt');
+  } });
+  Object.assign(p.b.store, { setDecisionsAside: async () => (p.b.clock.tick(10_000), false) });
+  const reading = refusal(p.projects.neverTouch(p.id, p.path));
+  await new Promise(setImmediate);
+  p.b.clock.tick(250);
+  assert.equal(await reading, 'error.memory.rulesRead');
+  await new Promise(setImmediate);
+  assert.equal(reads, 2);
+});
+
+test('an early timer abandons recovery before the clock reaches the deadline', async () => {
+  const p = await protecting([]);
+  const clock = p.b.clock;
+  clock.steady = () => 0;
+  let active = true;
+  Object.assign(p.b.store.decisions, { checked: async () => { throw new Fail('error.store.corrupt'); } });
+  Object.assign(p.b.store, { setDecisionsAside: async (current: () => boolean) => {
+    clock.tick(10_000);
+    active = current();
+    return false;
+  } });
+  const reading = refusal(p.projects.neverTouch(p.id, p.path));
+  await new Promise(setImmediate);
+  clock.tick(250);
+  assert.equal(await reading, 'error.memory.rulesRead');
+  assert.equal(active, false);
+});
+
+test('a retry that reports damage after expiry cannot set the record aside', async () => {
+  const p = await protecting(['secret']);
+  const retry = Promise.withResolvers<never>();
+  let reads = 0;
+  let aside = false;
+  Object.assign(p.b.store.decisions, { checked: async () => {
+    if (++reads === 1) throw new Fail('error.store.read');
+    return retry.promise;
+  } });
+  Object.assign(p.b.store, { setDecisionsAside: async () => (aside = true) });
+  const reading = refusal(p.projects.neverTouch(p.id, p.path));
+  await new Promise(setImmediate);
+  p.b.clock.tick(250);
+  await new Promise(setImmediate);
+  assert.equal(reads, 2);
+  p.b.clock.tick(10_000);
+  assert.equal(await reading, 'error.memory.rulesRead');
+  retry.reject(new Fail('error.store.corrupt'));
+  await new Promise(setImmediate);
+  assert.equal(aside, false);
+});
+
+test('a stalled first read expires and a later start retries', async () => {
+  const p = await protecting(['secret']);
+  const decisions = p.b.store.decisions as { checked: typeof p.b.store.decisions.checked };
+  const { checked } = decisions;
+  const held = Promise.withResolvers<never[]>();
+  decisions.checked = () => held.promise;
+  const stalled = async () => {
+    const result = refusal(p.projects.neverTouch(p.id, p.path));
+    await new Promise(setImmediate);
+    p.b.clock.tick(10_000);
+    return result;
+  };
+  assert.equal(await stalled(), 'error.memory.rulesRead');
+  decisions.checked = checked;
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+  decisions.checked = () => held.promise;
+  assert.deepEqual(await stalled(), [join(p.path, 'secret')]);
+  held.resolve([]);
+  decisions.checked = checked;
+  await new Promise(setImmediate);
+  rmSync(join(p.path, NOTES));
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+});
+
+test('a damaged record of what the person keeps is set aside and said, and every rule they wrote holds until they keep again', async () => {
+  for (const damaged of ['{"', '']) {
+    const p = await protecting([]);
+    const other = p.b.folder('other', { 'secret/a.txt': 'a', 'legacy/a.txt': 'a', [NOTES]: `${RULE('secret')}- Never touch \`legacy\`. [by AI]\n` });
+    const { id } = await p.b.projects.openFolder(other);
+    const record = join(p.b.data, RECORD);
+    const aside = (n = ''): string => join(p.b.data, `faber-trust/decisions-kept.damaged${n}.json`);
+    writeFileSync(record, damaged);
+    const said = () => p.b.told.filter((e) => e.type === 'saveFailed');
+    assert.deepEqual([await p.rulesOf(p.path), await p.rulesOf(other, id)], [[], ['secret']], 'a project without a rule starts, one with a rule has it');
+    assert.deepEqual(said(), [{ type: 'saveFailed', key: 'error.memory.approvalsDamaged' }], 'once');
+    assert.deepEqual([existsSync(record), readFileSync(aside(), 'utf8')], [false, damaged], 'nothing is deleted');
+    await keeps(p.b, id, other);
+    assert.equal((await p.b.store.decisions.read(id)).length, 1, 'Keep writes a new record');
+    p.write(p.path, ['legacy']);
+    assert.deepEqual(await p.rulesOf(p.path), ['legacy'], 'the other projects were not looked at yet');
+    writeFileSync(record, '[');
+    assert.deepEqual(await p.rulesOf(other, id), ['secret']);
+    assert.deepEqual([readFileSync(aside(), 'utf8'), readFileSync(aside('-2'), 'utf8')], [damaged, '['], 'the first one is not written over');
+  }
+});
+
+test('that nothing was kept is no answer once the record was lost', async () => {
+  const p = await protecting([]);
+  p.write(p.path, ['secret']);
+  assert.deepEqual(await p.rulesOf(p.path), [], 'they never kept it');
+  writeFileSync(join(p.b.data, RECORD), '[');
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+  unread(p.b);
+  assert.equal(await p.rulesOf(p.copy(['legacy'])), 'error.memory.approvalsRead');
+});
+
+test('a damaged record that is whole a moment later is not set aside', async () => {
+  const p = await protecting(['secret']);
+  const record = join(p.b.data, RECORD);
+  const whole = readFileSync(record, 'utf8');
+  writeFileSync(record, whole.slice(0, 5));
+  const reading = p.projects.neverTouch(p.id, p.path);
+  let over = false;
+  void reading.then(() => (over = true));
+  for (let n = 0; n < 20; n += 1) await new Promise((done) => setTimeout(done, 5));
+  p.b.clock.tick(249);
+  await new Promise(setImmediate);
+  assert.equal(over, false, 'not at once: whoever writes the file needs the moment');
+  writeFileSync(record, whole);
+  p.b.clock.tick(1);
+  assert.deepEqual(await reading, [join(p.path, 'secret')]);
+  assert.deepEqual([readFileSync(record, 'utf8'), p.b.told.filter((e) => e.type === 'saveFailed')], [whole, []]);
 });
 
 test('removing a project waits for its work, ends its apps first and never touches the folder', async () => {

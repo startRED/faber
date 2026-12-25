@@ -25,7 +25,7 @@ import { type Archive, CONVERSATIONS_DIR, openArchive } from './archive.ts';
 import { sanitized as sanitizedLearned } from './auto_learned.ts';
 import { type LedgerFile, claimFolder, ledgerFile } from './budget.ts';
 import { type Exported, exportConversation, withoutLog } from './export.ts';
-import { fault, plainId } from './fault.ts';
+import { fault, isFault, plainId } from './fault.ts';
 import { type Groups, groupsFile, moveChatToProject } from './groups.ts';
 import type { StoreJobs } from './jobs.ts';
 import { type KeptFile, type KeptOptions, keptFile, readKept, writeKept } from './kept.ts';
@@ -136,24 +136,26 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
   list: rows.now,
   keepList: rows.keep,
   exists: rows.has,
-  // contract-request: `ConversationFiles.read` with `newest`.
   async read(id: string, newest?: Newest) {
     const found = await saved.getAsOf(id, newest);
     if (found) return { conversation: found.conversation, version: versionOf(found.version) };
     if (plainId(id) && (await saved.exists(id))) throw new Fail('error.conversationDamaged');
     return null;
   },
-  head: async (id) => (await saved.head(id)) ?? null,
+  head: async (id, strict) => (await saved.head(id, strict)) ?? null,
+  async projectHistoryRecord(id, project) {
+    const read = await saved.projectHistoryRecord(id, project);
+    return read ? { history: read.history, version: versionOf(read.version) } : null;
+  },
   current: (id, version) => saved.still(id, stampOfVersion(version)),
   write: (c: Conversation, patient?: boolean) => saved.saveChecked(c, patient),
-  async remove(id) {
+  async remove(id, temporary, owned) {
     // A temporary chat keeps its record until every private file is gone, so a clean-up that fails is tried again.
-    if ((await saved.head(id))?.temporary) {
-      await transcripts.removeConversation(id);
-      return saved.removeTemporaryChecked(id);
-    }
-    await saved.removeChecked(id);
-    if (plainId(id)) await transcripts.removeConversation(id).catch(() => {});
+    const head = temporary ? undefined : await saved.head(id).catch((e: unknown) => {
+      throw writeFault(e);
+    });
+    if (temporary || head?.temporary) return saved.removeTemporaryChecked(id, owned);
+    if (plainId(id)) await transcripts.removeConversation(id, () => saved.removeChecked(id));
   },
   async page(id, start, limit) {
     let from = start;
@@ -195,6 +197,7 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
     });
 
   const sideFile = (id: string): string => join(dataDir, 'side-chats', `${id}.json`);
+  const unreadSides = new Set<string>();
   const removeSideChat = async (id: string): Promise<void> => {
     try {
       await retryBusy(() => rm(sideFile(id)));
@@ -211,7 +214,10 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
       await removeLeftovers(dataDir, CONVERSATIONS_DIR, clock.now());
     }
     const groups = await groupsFile(dataDir, inside(CONVERSATIONS_DIR), disk, locks);
-    const archive = openArchive(dataDir, { disk, clock, locks, around: { before: groups.settle, removeSideChat: (id) => locks.run(sideFile(id), () => removeSideChat(id)) }, ...(build === undefined ? {} : { build }), ...(jobs ? { jobs } : {}) });
+    const archive = openArchive(dataDir, { disk, clock, locks, around: {
+      before: groups.settle,
+      removeSideChat: (id, together) => locks.run(sideFile(id), () => together ? together(sideFile(id)) : removeSideChat(id)),
+    }, ...(build === undefined ? {} : { build }), ...(jobs ? { jobs } : {}) });
     const stored = list(projectCodec) as Codec<readonly Project[]>;
     const [settings, projects, recents, ownServers, models, ledger, learned, toolChecks] = await Promise.all([
       settingsFile(dataDir, disk, locks),
@@ -267,10 +273,27 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
         return exportConversation({ directory: inside(CONVERSATIONS_DIR), id, words, workingFolder, home, ...(unsaved && { unsaved: withoutLog(unsaved) }) });
       },
       refresh,
-      sideChat: async (id, turn) => (plainId(id) ? ((await readKept(sideFile(id), list(turn)).catch(() => undefined)) ?? []) : []),
+      async sideChat(id, turn) {
+        if (!plainId(id)) return [];
+        const path = sideFile(id);
+        return locks.run(path, async () => {
+          try {
+            const turns = await readKept(path, list(turn));
+            unreadSides.delete(id);
+            return turns ?? [];
+          } catch (e) {
+            if (isFault(e, 'corrupt') && !unreadSides.has(id)) return [];
+            unreadSides.add(id);
+            throw e;
+          }
+        });
+      },
       async saveSideChat(id, turn, turns) {
         if (!plainId(id)) return;
-        await locks.run(sideFile(id), () => (turns.length ? writeKept(disk, sideFile(id), list(turn), [...turns]) : removeSideChat(id)));
+        await locks.run(sideFile(id), () => {
+          if (unreadSides.has(id)) throw fault('read');
+          return turns.length ? writeKept(disk, sideFile(id), list(turn), [...turns]) : removeSideChat(id);
+        });
       },
       async saveCreativeReview(value) {
         const id = newId();

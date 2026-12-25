@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import catalog from '../../../ui/locales/browser-questions.json' with { type: 'json' };
 import type { Card, Question, Said } from '../../../src/desktop/pane/card.ts';
 import { cardBox, certificateQuestion, isDark, messageQuestion, pickedCertificate, siteName, wordsIn } from '../../../src/desktop/pane/question-rules.ts';
-import { createQuestions } from '../../../src/desktop/pane/questions.ts';
+import { createPatience, createQuestions } from '../../../src/desktop/pane/questions.ts';
 
 const words = wordsIn('en');
 const box = { x: 100, y: 50, width: 600, height: 400 };
@@ -58,6 +58,59 @@ test('a page nobody sees is never asked for, and one that goes takes every quest
   await settle();
   questions.place(null);
   assert.equal(await hidden, null);
+});
+
+test('a page that asks before it is in view is waited for, for a moment', async () => {
+  const { questions, cards } = world();
+  const early = questions.ask(question('early'), 60_000);
+  await settle();
+  assert.equal(cards.length, 0);
+  questions.place(box);
+  await settle();
+  cards[0]?.say(ok);
+  assert.deepEqual(await early, ok);
+  questions.place(null);
+  assert.equal(await questions.ask(question('never seen'), 5), null);
+  const left = questions.ask(question('its page went'), 60_000);
+  questions.drop();
+  assert.equal(await left, null);
+  assert.equal(cards.length, 1);
+});
+
+test('only an unseen timeout offers another chance on the same page', async () => {
+  const { questions } = world();
+  let missed = 0;
+  const ask = () => questions.ask(question('certificate'), 5, () => missed++);
+  const old = ask();
+  questions.drop();
+  await old;
+  assert.equal(missed, 0);
+  await ask();
+  assert.equal(missed, 1);
+});
+
+test('three questions the person closes silence a page, and ones nobody saw do not', async () => {
+  const { questions, cards } = world();
+  const patience = createPatience(questions);
+  for (let turn = 0; turn < 4; turn += 1) {
+    const unseen = patience.ask(question('unseen'));
+    questions.drop();
+    assert.equal(await unseen, null);
+  }
+  questions.place(box);
+  const answered = async (said: Said) => {
+    const asked = patience.ask(question('seen'));
+    await settle();
+    cards.at(-1)?.say(said);
+    return asked;
+  };
+  const closed: Said = { id: '', values: [] };
+  assert.deepEqual(await answered(ok), ok, 'the first one the person sees');
+  for (let turn = 0; turn < 3; turn += 1) assert.deepEqual(await answered(closed), closed);
+  assert.equal(await patience.ask(question('one too many')), null);
+  assert.equal(cards.length, 4);
+  patience.again();
+  assert.deepEqual(await answered(ok), ok);
 });
 
 test('a certificate goes only when it was picked and sent', () => {

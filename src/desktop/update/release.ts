@@ -1,6 +1,7 @@
 // What `latest.json` says (scripts/latest-json.mjs writes it), and the download it points at.
 import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
+import { retryBusy } from '../../lib/files.ts';
 import { openPlainFile } from '../../native/index.ts';
 import { Blake2b512 } from './blake2b.ts';
 import { checkRelease, decodeSignature, type PublicKey } from './minisign.ts';
@@ -96,12 +97,13 @@ const PIECE = 1024 * 1024;
 
 /** Opens the downloaded program and proves it is still the one that came: it waits on the disk, perhaps for days, until it
  * runs. While the answer is held nobody can write, rename or replace it, nor its folder, so what was read is what starts. */
-export async function holdUnchanged(folder: string, name: string, sha256: string): Promise<{ close(): void }> {
-  const file = await openPlainFile(folder, name);
+export async function holdUnchanged(folder: string, name: string, sha256: string, progress?: () => void): Promise<{ close(): void }> {
+  const file = await retryBusy(() => openPlainFile(folder, name));
   try {
     const hash = createHash('sha256');
     let start = '';
-    for (let at = 0; ; ) {
+    for (let at = 0; at <= DOWNLOAD_MAX; ) {
+      progress?.();
       const piece = await file.read(at, PIECE);
       if (at === 0) start = piece.toString('latin1', 0, 2);
       hash.update(piece);
@@ -110,7 +112,7 @@ export async function holdUnchanged(folder: string, name: string, sha256: string
     }
     // A Windows program starts with "MZ"; anything else is not run.
     if (start === 'MZ' && hash.digest('hex') === sha256) return file;
-    throw new Error('installer changed after download');
+    throw Object.assign(new Error('installer changed after download'), { code: 'Changed' });
   } catch (error) {
     file.close();
     throw error;

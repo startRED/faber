@@ -67,6 +67,7 @@ export interface Room {
   /** Waits for a round of the loop in which no other request is read or started, so a click waits for one of them at most. */
   round(): Promise<void>;
   readonly commands: Places;
+  readonly interrupts: Places;
   /** Whether a connection that keeps `mine` characters of events may keep one more. */
   mayKeep(mine: number): boolean;
   kept(chars: number): void;
@@ -77,6 +78,7 @@ export const roomFor = (): Room => {
   return {
     round: () => (last = last.then(() => new Promise((next) => void setImmediate(next)))),
     commands: placesFor(MAX_OF_CALLER, MAX_OF_AIS),
+    interrupts: placesFor(MAX_OF_CALLER),
     mayKeep: (mine) => mine < EVENT_CHARS_EACH || events < EVENT_CHARS_KEPT,
     kept: (chars) => void (events += chars),
   };

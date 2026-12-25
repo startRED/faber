@@ -1,11 +1,14 @@
 // The pages of a helper's session and the whole input of a large step, kept beside the record.
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { isFault } from '../../../src/store/fault.ts';
 import { openArchive } from '../../../src/store/archive.ts';
 import { MAX_PAGE_BYTES, MAX_TEXT_CHUNK_BYTES, inputHash, pagePositions, splitText, transcriptStore } from '../../../src/store/transcript.ts';
+import { realDisk } from '../../../src/lib/files.ts';
 import { byteLength } from '../../../src/lib/text.ts';
 import { revision } from '../../../src/lib/ids.ts';
 import type { TranscriptEntry } from '../../../src/shared/store.ts';
@@ -149,6 +152,84 @@ describe('pages', () => {
 });
 
 describe('copies for a branch', () => {
+  test('a page added during the scan leaves its siblings intact', { skip: process.platform !== 'win32' }, async (t) => {
+    const root = temporaryFolder('late-page');
+    const store = transcriptStore(root);
+    const folder = join(root, 'chat');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'first'), 'private');
+    const real = fs.readdir;
+    t.mock.method(fs, 'readdir', (async (path: string, options: never) => {
+      const entries = await real(path, options);
+      if (path === folder) writeFileSync(join(folder, 'late'), 'private');
+      return entries;
+    }) as never);
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(store.removeConversation('chat', 'temporary'), (e) => isFault(e, 'write'));
+      assert.deepEqual(readdirSync(folder).sort(), ['first', 'late']);
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    await store.removeConversation('chat', 'temporary');
+    assert.ok(!existsSync(folder));
+  });
+
+  test('failed temporary cleanup preserves the previous write state', async () => {
+    const root = temporaryFolder('retry');
+    const store = transcriptStore(root);
+    const blocked = join(root, 'chat');
+    const write = () => store.appendDetail('chat', 'call', 'private');
+    for (const removed of [false, true]) {
+      writeFileSync(blocked, 'blocked');
+      await assert.rejects(store.removeConversation('chat', 'temporary'), corrupt);
+      rmSync(blocked);
+      if (removed) await assert.rejects(write(), (e) => isFault(e, 'write'));
+      else {
+        await write();
+        await store.removeConversation('chat', 'temporary');
+      }
+    }
+  });
+
+  test('temporary cleanup defers a live writer while standalone removal drains it', async (t) => {
+    const root = temporaryFolder('draining');
+    const store = transcriptStore(root);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const writing = store.keepInput('chat', 'call', 'Write', 'x'.repeat(16_000));
+    await assert.rejects(store.removeConversation('chat', 'temporary'), (e) => isFault(e, 'write'));
+    const draining = store.removeConversation('chat');
+    t.mock.timers.tick(500);
+    await Promise.all([writing, draining]);
+    assert.equal(existsSync(join(root, 'chat')), false);
+  });
+
+  test('a stalled detail write keeps the record for retry', async (t) => {
+    const store = transcriptStore(temporaryFolder('stalled'));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const writing = store.appendDetail('branch', 'call', 'private');
+    let deleted = false;
+    const remove = () => store.removeConversation('branch', async () => { deleted = true; });
+    const removing = remove();
+    t.mock.timers.tick(500);
+    await assert.rejects(removing, (e) => isFault(e, 'write'));
+    assert.equal(deleted, false);
+    await writing;
+    await remove();
+    assert.equal(deleted, true);
+  });
+
+  test('a deleted branch stays gone through pending and late detail copies', async () => {
+    const root = temporaryFolder('branch');
+    const store = transcriptStore(root);
+    const pages = await store.appendDetail('parent', 'call', 'private');
+    const copy = () => store.copyDetails('parent', 'branch', [['call', pages]]);
+    await Promise.all([copy(), store.removeConversation('branch')]);
+    await assert.rejects(copy(), (e) => isFault(e, 'write'));
+    assert.equal(existsSync(join(root, 'branch')), false);
+  });
+
   test('take the calls named and outlive their origin', async () => {
     const store = transcriptStore(join(temporaryFolder('store'), 'pages'));
     await store.appendPage('parent', 'chosen', 0, [text(1, 'kept')]);
@@ -182,6 +263,34 @@ describe('a large input', () => {
     assert.equal(await store.readDetail('branch', 'call', pages, bytes), input);
     assert.equal((await store.readPage('branch', 'call', 0))![0]!.text, 'helper');
     await assert.rejects(store.readDetail('branch', 'call', pages + 1, bytes), corrupt);
+  });
+
+  test('is copied for a branch many pages at a time, and one that fails leaves nothing still being written', async () => {
+    const root = temporaryFolder('store');
+    let [now, most, fails] = [0, 0, false];
+    const store = transcriptStore(root, {
+      ...realDisk,
+      write: async (path, text) => {
+        most = Math.max(most, ++now);
+        try {
+          if (fails && path.includes('00000002')) throw new Error('full');
+          await realDisk.write(path, text);
+          await new Promise((done) => setTimeout(done, 5));
+        } finally {
+          now--;
+        }
+      },
+    });
+    const inputs = Array.from({ length: 5 }, (_, i) => `${i}`.repeat(20_000));
+    const calls: [string, number][] = [];
+    for (const [i, input] of inputs.entries()) calls.push([`call ${i}`, await store.appendDetail('parent', `call ${i}`, input)]);
+    most = 0;
+    await store.copyDetails('parent', 'branch', calls);
+    assert.ok(most > 4, `${most} at once`);
+    for (const [i, [call, pages]] of calls.entries()) assert.equal(await store.readDetail('branch', call, pages, 20_000), inputs[i]);
+    fails = true;
+    await assert.rejects(store.copyDetails('parent', 'other', calls));
+    assert.equal(now, 0);
   });
 
   test('leaves the record short, keeps what the engine reads of it and every number as it was', async () => {

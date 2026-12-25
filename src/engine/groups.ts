@@ -1,7 +1,7 @@
 // Folders of chats: their instructions and bounded local copies of their knowledge files (groups.rs). Every change that
 // touches files goes through one lock, and a file is removed only after the list that no longer names it is saved.
 import { mkdir, open, rename, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { writeFault } from '../lib/files.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { charCount, trim } from '../lib/text.ts';
@@ -23,7 +23,7 @@ const groupName = (raw: string): string => {
 };
 
 const mime = (name: string, bytes: Uint8Array): string => {
-  const extension = /[^.]\.([^.]*)$/.exec(name)?.[1]?.toLowerCase() ?? '';
+  const extension = extname(name).slice(1).toLowerCase();
   if (extension === 'png') return 'image/png';
   if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg';
   if (extension === 'gif') return 'image/gif';

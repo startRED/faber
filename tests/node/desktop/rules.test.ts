@@ -5,10 +5,39 @@ import path from 'node:path';
 import test from 'node:test';
 import { temporaryFolder } from '../temp.ts';
 import { publicHttps } from '../../../src/desktop/address.ts';
+import { keepSpellingHere, NO_DICTIONARIES } from '../../../src/desktop/spelling.ts';
 import { createLink } from '../../../src/desktop/link.ts';
 import { clean, withLine } from '../../../src/desktop/update/notes.ts';
 import { granted } from '../../../src/desktop/microphone.ts';
-import { answerTo, builtOrTold, commitOf, dataFolder, frameColor, keptArgs, loaderHashes, navigationAllowed, openingSize, profileFolder, remakes, revealed, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
+import { answerTo, builtOrTold, commitOf, dataFolder, frameColor, keptArgs, loaderHashes, navigationAllowed, openingSize, profileFolder, remakes, revealed, screenPath, screenPolicy, startupFailed } from '../../../src/desktop/rules.ts';
+
+test('the dictionary address is set first at readiness', async () => {
+  const events: string[] = [];
+  const ready = Promise.resolve();
+  const screen = { setSpellCheckerDictionaryDownloadURL: (url: string) => events.push(url) };
+  const start = keepSpellingHere(ready, { get defaultSession() { events.push('session'); return screen; } });
+  assert.equal(events.length, 0);
+  await ready.then(() => events.push('window'));
+  await start;
+  assert.deepEqual(events, ['session', NO_DICTIONARIES, 'window']);
+});
+
+test('a later startup error leaves the refusal dialog in charge', async () => {
+  const steps: string[] = [];
+  await startupFailed(new Error('tray'), async () => { steps.push('stop'); }, async () => { steps.push('refuse'); }, Promise.resolve());
+  assert.deepEqual(steps, []);
+});
+
+test('a failed refusal reaches the startup exit handler', async () => {
+  const failed = Promise.reject(new Error('dialog'));
+  await assert.rejects(startupFailed(new Error('tray'), async () => {}, async () => {}, failed), /dialog/);
+});
+
+test('a tray startup failure stops the engine before refusal', async () => {
+  const steps: string[] = [];
+  await startupFailed(new Error('tray'), async () => { await Promise.resolve(); steps.push('stopped'); }, async (detail) => { steps.push(detail); });
+  assert.deepEqual(steps, ['stopped', 'tray']);
+});
 
 const PAGE = 'faber-visual://localhost/0123456789abcdef0123456789abcdef.html';
 
@@ -31,6 +60,13 @@ test('a file that is gone is said, instead of a file manager that shows nothing'
   await revealed(import.meta.filename, show);
   await assert.rejects(revealed(path.join(import.meta.dirname, 'not-there.txt'), show), { message: 'error.file.show' });
   assert.deepEqual(shown, [import.meta.filename]);
+});
+
+test('a file manager refusal is reported for an existing item', async () => {
+  const folder = temporaryFolder('reveal');
+  await revealed(folder, async () => 1);
+  await assert.rejects(revealed(folder, async () => 5), { message: 'error.file.show' });
+  await assert.rejects(revealed(folder, async () => { throw new Error('refused'); }), { message: 'error.file.show' });
 });
 
 test('the first window fits the work area of common laptops', () => {

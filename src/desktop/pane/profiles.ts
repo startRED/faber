@@ -1,14 +1,18 @@
-// The profiles the browser's views open on. A private one lives in memory; the developer one is a folder of its own and runs
-// the extensions the person picked. Electron never lets go of a profile it made (1 MB each, measured), so they are used again,
-// and nothing of the page before may reach the next: a cookie or a connection a server knows would join two conversations.
+// The profiles the browser's views open on. A private one lives in memory; a developer one is on the disk, as extensions need,
+// and runs the ones the person picked. Electron never lets go of a profile it made (1 MB each, measured), so they are used
+// again, and nothing of the page before may reach the next: a cookie or a connection a server knows would join two
+// conversations. A site's service worker lives on after its page and goes on asking, so a profile rests until none runs in it;
+// a page that opens meanwhile gets another one.
 import { app, session, type Session, type WebContents } from 'electron';
+import { lstat, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import type { PaneProfile } from '../../contract/pane.ts';
 import { PROFILE_DIR } from '../../host/pane/extensions.ts';
 import { mayCapture, mayRequest, plainAgent } from './policy.ts';
 import { createTrust, type Trust } from './trust.ts';
 
-/** Clears everything a profile holds, and the connections that may carry its sign-ins. */
+/** Clears browsing data and connections. Electron does not clear an extension's chrome.storage.local here. */
 export async function wipe(profile: Session): Promise<void> {
   const done = await Promise.allSettled([profile.clearData(), profile.clearAuthCache(), profile.clearHostResolverCache(), profile.closeAllConnections()]);
   if (done.some(({ status }) => status === 'rejected')) throw new Error('the browser profile was not cleared');
@@ -43,11 +47,16 @@ export interface Held {
   readonly session: Session;
   readonly developer: boolean;
   readonly trust: Trust;
+  leaveUrl?: string;
 }
 type Kept = Held & { key: string; users: number; ready: Promise<void> };
 
-/** What is known of a session beside Electron: `last` is its newest request, and no answer to one up to `old` is let in. */
-interface Known { trust: Trust; last: number; old: number; tls: boolean; spent: boolean }
+/** What is known of a session beside Electron: `last` is its newest request, and no answer to one up to `old` is let in. While
+ * it is `resting` nothing in it asks for anything. */
+interface Known { trust: Trust; last: number; old: number; tls: boolean; spent: boolean; resting: boolean; loads: Set<Promise<unknown>> }
+
+/** How long a profile waits for its last worker. Past it the profile is not used again. */
+const WORKERS_MS = 60_000;
 
 export interface Profiles {
   /** The session of `profile`, clean if no view is on it. `capture` holds its
@@ -59,56 +68,72 @@ export interface Profiles {
   /** Whether a site may ask the person for a certificate in it. Chromium gives that site the same answer, unasked, for as long
    * as the profile lives, and nothing clears it: such a private profile is not used again, and the developer one gets none. */
   mayIdentify(held: Held): boolean;
-  /** Clears the developer profile for good: its data and the extensions it loaded. */
+  /** Loads the extension of a folder into a developer profile; answers the id the browser gave it. */
+  loadExtension(held: Held, folder: string): Promise<string>;
+  /** Clears the developer profiles for good: their data and the extensions they loaded. */
   forgetDeveloper(folder: string): Promise<void>;
 }
 
 /** `mayGo` holds every page a main frame loads, however it started. */
 export function createProfiles(dataDir: string, mayGo: (url: string) => boolean, saw: (contents: WebContents, url: string) => void, permits: Permits): Profiles {
   const held = new Map<string, Kept>();
-  const developers = new Map<string, Session>();
-  /** Until the last page of the developer profile is gone. */
-  let leaving = Promise.resolve();
-  /** Private profiles no view is on, their last page gone. */
-  const spare: Session[] = [];
+  /** Every developer profile of this run, each in a folder of its own whose name starts with `run`. */
+  const developers: Session[] = [];
+  const run = `${process.pid}-${Date.now().toString(36)}-`;
+  /** Rested profiles no view is on. */
+  const spare = { private: [] as Session[], developer: [] as Session[] };
   let slots = 0;
   const known = new WeakMap<Session, Known>();
   const of = (made: Session): Known => {
-    const one = known.get(made) ?? { trust: createTrust(), last: 0, old: 0, tls: false, spent: false };
+    const one = known.get(made) ?? { trust: createTrust(), last: 0, old: 0, tls: false, spent: false, resting: false, loads: new Set<Promise<unknown>>() };
     known.set(made, one);
     return one;
   };
 
-  function guardRequests(made: Session, developer: boolean, capture: readonly string[] | null): void {
+  function guardRequests(profile: Held, capture: readonly string[] | null): void {
+    const { session: made, developer } = profile;
     const mine = of(made);
     made.webRequest.onBeforeRequest(({ id, url, resourceType }, answer) => {
       mine.last = Math.max(mine.last, id);
-      const own = url.startsWith(PDF) || (developer && url.startsWith('chrome-extension:'));
+      const own = (resourceType === 'mainFrame' && url === profile.leaveUrl) || url.startsWith(PDF) || (developer && url.startsWith('chrome-extension:'));
       const allowed = capture ? mayCapture(url, capture) : own || (mayRequest(url) && (resourceType !== 'mainFrame' || mayGo(url)));
-      answer({ cancel: !allowed });
+      answer({ cancel: mine.resting || !allowed });
     });
     // What a page sends as it closes is answered up to 30 seconds after it went, after any clearing: its cookie stops here.
     made.webRequest.onHeadersReceived(({ id }, answer) => answer({ cancel: id <= mine.old }));
   }
 
-  function developerSession(folder: string): Session {
+  function ofFaber(folder: string): void {
     if (path.resolve(folder) !== path.join(path.resolve(dataDir), PROFILE_DIR)) throw new Error('that is not the developer profile');
-    let made = developers.get(folder);
-    if (!made) {
-      made = session.fromPath(folder);
-      guardSession(made, saw, permits);
-      developers.set(folder, made);
-    }
+  }
+
+  function developerSession(folder: string): Session {
+    ofFaber(folder);
+    const free = spare.developer.pop();
+    if (free) return free;
+    if (developers.length === 0) void dropOlder(folder);
+    const made = session.fromPath(path.join(folder, `${run}${developers.length + 1}`));
+    guardSession(made, saw, permits);
+    developers.push(made);
     return made;
   }
 
-  /** Electron keeps the profile, and runs what was loaded in it, until Faber ends: every opening loads what is on now. */
+  /** What an earlier run left in the folder: no profile outlives the run that made it. */
+  async function dropOlder(folder: string): Promise<void> {
+    // Never through a link somebody put in its place.
+    if (!(await lstat(folder).catch(() => null))?.isDirectory()) return;
+    for (const name of await readdir(folder).catch(() => [])) {
+      if (!name.startsWith(run)) await rm(path.join(folder, name), { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /** Electron runs what was loaded in a profile until Faber ends: every opening loads what is on now. */
   function dropExtensions({ extensions }: Session): void {
     for (const { id } of extensions.getAllExtensions()) extensions.removeExtension(id);
   }
 
   function privateSession(): Session {
-    const free = spare.pop();
+    const free = spare.private.pop();
     if (free) return free;
     // A name without `persist:` is a profile in memory only.
     const made = session.fromPartition(`faber-pane-${++slots}`);
@@ -137,6 +162,27 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
     deafen(made);
     await clean(made);
     deafen(made);
+    of(made).resting = false;
+  }
+
+  /** After its last page: what it holds goes now, from the disk or from memory, and again once nothing runs in it. One that
+   * cannot be cleared, or whose worker never ends, is never given out again. */
+  async function rest({ session: made, developer }: Kept): Promise<void> {
+    const mine = of(made);
+    mine.resting = true;
+    deafen(made);
+    if (developer) {
+      dropExtensions(made);
+      // One still loading comes in after that.
+      await Promise.allSettled(mine.loads);
+      dropExtensions(made);
+    }
+    await clean(made);
+    for (const until = performance.now() + WORKERS_MS; Object.keys(made.serviceWorkers.getAllRunning()).length > 0; await wait(100)) {
+      if (performance.now() > until) return;
+    }
+    await clean(made);
+    if (!mine.spent) (developer ? spare.developer : spare.private).push(made);
   }
 
   return {
@@ -146,8 +192,8 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
       if (!kept) {
         const developer = profile.kind === 'developer';
         const made = developer ? developerSession(profile.folder) : privateSession();
-        guardRequests(made, developer, capture);
-        kept = { key, session: made, developer, trust: of(made).trust, users: 0, ready: (developer ? leaving.then(() => dropExtensions(made)) : Promise.resolve()).then(() => renew(made)) };
+        kept = { key, session: made, developer, trust: of(made).trust, users: 0, ready: renew(made) };
+        guardRequests(kept, capture);
         held.set(key, kept);
       }
       kept.users += 1;
@@ -165,26 +211,27 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
       kept.users -= 1;
       if (kept.users > 0) return;
       if (held.get(kept.key) === kept) held.delete(kept.key);
-      if (kept.developer) leaving = gone;
-      // What it holds goes now, from the disk or from memory. A developer one taken again meanwhile is cleared by that. A private
-      // one that cannot be cleared is never given out again.
-      void gone.then(async () => {
-        if (kept.developer && held.has(kept.key)) return;
-        if (kept.developer) dropExtensions(kept.session);
-        deafen(kept.session);
-        await clean(kept.session);
-        if (!kept.developer && !of(kept.session).spent) spare.push(kept.session);
-      }).catch(() => {});
+      void gone.then(() => rest(kept)).catch(() => {});
     },
     clear: (one) => clean(one.session),
     mayIdentify({ session: made, developer }) {
       if (!developer) of(made).spent = true;
       return !developer;
     },
+    async loadExtension({ session: made }, folder) {
+      const { loads } = of(made);
+      const load = made.extensions.loadExtension(folder);
+      loads.add(load);
+      try {
+        return (await load).id;
+      } finally {
+        loads.delete(load);
+      }
+    },
     async forgetDeveloper(folder) {
-      const made = developerSession(folder);
-      dropExtensions(made);
-      await clean(made);
+      ofFaber(folder);
+      developers.forEach(dropExtensions);
+      await Promise.all(developers.map(clean));
     },
   };
 }

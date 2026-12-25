@@ -62,23 +62,26 @@ export function plainScript(source) {
  * and after it the command line that starts it: beside an older `faber.exe` it would open that one as an app. */
 export function fileList(files) {
   const all = [...new Set([...files, 'uninstall.exe', LIST])].map((file) => file.replaceAll('/', '\\'));
-  const bad = all.find((file) => !/^[\x20-\x7e]+$/.test(file) || /[:"$]|\.\./.test(file));
-  if (bad) throw new Error(`The installer cannot name this file: ${bad}`);
-  const last = ['faber.exe', 'bin\\faber.exe'];
-  const missing = last.find((file) => !all.includes(file));
+  const bad = all.find((file) => !/^[\x20-\x7e]+$/.test(file) || /[:"$*?]|\.\.|(?:^|\\)\.|^\\|\\\\|\\$/.test(file));
+  if (bad !== undefined) throw new Error(`The installer cannot name this file: ${bad}`);
+  const missing = programs.find((file) => !all.includes(file));
   if (missing) throw new Error(`There is no ${missing} to install`);
-  return [...all.filter((file) => !last.includes(file)).sort(), ...last];
+  return [...all.filter((file) => !programs.includes(file)).sort(), ...programs];
 }
 
-/** The uninstaller's lines: each file by name, then the folders that can be empty now, the deepest first. */
-export function removals(files) {
-  const folders = new Set();
-  for (const file of files) {
-    for (let at = path.win32.dirname(file); at !== '.'; at = path.win32.dirname(at)) folders.add(at);
-  }
-  const deepest = [...folders].sort((a, b) => b.split('\\').length - a.split('\\').length || (a < b ? -1 : 1));
-  return [...files.map((file) => `Delete "$INSTDIR\\${file}"`), ...deepest.map((folder) => `RMDir "$INSTDIR\\${folder}"`)].join('\r\n') + '\r\n';
-}
+// The two packages before installed-files.txt. 1.0 shipped Electron, 2.0 only the three programs.
+const programs = ['faber.exe', 'bin\\faber.exe'];
+export const previousFiles = {
+  one: [
+    'chrome_100_percent.pak', 'chrome_200_percent.pak', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll',
+    'electron_wer.dll', 'ffmpeg.dll', 'icudtl.dat', 'libEGL.dll', 'libGLESv2.dll', 'LICENSE.electron.txt',
+    'LICENSES.chromium.html', 'resources.pak', 'snapshot_blob.bin', 'v8_context_snapshot.bin', 'vk_swiftshader.dll',
+    'vk_swiftshader_icd.json', 'vulkan-1.dll', ...LOCALES.map((name) => `locales\\${name}.pak`),
+    'resources\\app.asar', 'resources\\elevate.exe', 'resources\\faber-sidecar.exe', 'resources\\default_app.asar',
+    'Uninstall faber.exe', ...programs,
+  ],
+  two: ['uninstall.exe', ...programs],
+};
 
 function run(file, args, options = {}) {
   const result = spawnSync(file, args, { cwd: root, stdio: 'inherit', windowsHide: true, shell: false, ...options });
@@ -106,7 +109,10 @@ export const EDITION_REMOVE = 'src/edition_remove.js';
 /** Windows' name for a Faber packed under another name, in its shortcuts and its windows. */
 const bundleOf = (product) => `io.github.startred.faber.${product.toLowerCase()}`;
 /** The packages the engine uses, and what of them runs. */
-const PACKAGES = { marked: ['package.json', 'LICENSE', 'lib/marked.esm.js'] };
+const PACKAGES = {
+  entities: ['package.json', 'LICENSE', ...['index', 'decode', 'decode-codepoint', 'encode', 'escape', 'generated/decode-data-html', 'generated/decode-data-xml', 'generated/encode-html'].map((file) => `dist/esm/${file}.js`)],
+  marked: ['package.json', 'LICENSE', 'lib/marked.esm.js'],
+};
 
 /** The files `entries` need, or an error that names what the package lacks. */
 export const packedFor = (entries, staged) => followed(entries, staged).needed;
@@ -199,8 +205,12 @@ function trust(staged, key) {
 /** `key` stands in for the update key in a package of the proof; `installer: false` stops at the unpacked app. */
 export async function dist({ version, product = 'Faber', edition = false, key, installer: packed = true, define = [], out = path.join(root, 'dist-installer'), electron } = {}) {
   if (process.platform !== 'win32') throw new Error('The Windows installer is built on Windows');
+  // The joiner and the installer's compiler each look for it from a folder of their own.
+  out = path.resolve(out);
   if (!/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(product) || define.some((name) => !/^[A-Z_]+$/.test(name))) throw new Error('Not a name');
   if (edition && /^faber$/i.test(product)) throw new Error('The test edition needs a name of its own');
+  // Under its name a normal Faber would open the installed one's data.
+  if (!edition && /^fabertest$/i.test(product)) throw new Error('FaberTest is the test edition: say --edition');
   const need = createRequire(path.join(root, 'installer/package.json'));
   const tool = (name) => import(pathToFileURL(need.resolve(name)).href);
   const asar = await tool('@electron/asar');
@@ -210,6 +220,7 @@ export async function dist({ version, product = 'Faber', edition = false, key, i
   const from = electron ?? path.join(root, 'node_modules/electron/dist');
   if (!existsSync(path.join(from, 'electron.exe'))) throw new Error('Electron is not installed: run `npm ci`');
 
+  out = path.resolve(out);
   const work = path.join(out, 'work');
   const app = path.join(work, 'app');
   const staged = path.join(work, 'staged');
@@ -254,8 +265,7 @@ export async function dist({ version, product = 'Faber', edition = false, key, i
 
   const files = fileList(walk(app));
   writeFileSync(path.join(app, LIST), files.map((file) => `${file}\r\n`).join(''));
-  const unfiles = path.join(work, 'removals.nsh');
-  writeFileSync(unfiles, removals(files));
+  for (const [name, list] of Object.entries(previousFiles)) writeFileSync(path.join(work, `${name}.txt`), list.join('\r\n') + '\r\n');
   const kilobytes = Math.ceil(walk(app).reduce((sum, file) => sum + statSync(path.join(app, file)).size, 0) / 1024);
   const installedMegabytes = (kilobytes * 1024) / 1e6;
   if (!packed) return { app, installedMegabytes };
@@ -263,7 +273,7 @@ export async function dist({ version, product = 'Faber', edition = false, key, i
   rmSync(installer, { force: true });
   const real = product === 'Faber';
   const defines = {
-    VERSION: version, VERSION4: four, PRODUCT: product, APPDIR: app, OUTFILE: installer, SIZE_KB: kilobytes, UNFILES: unfiles,
+    VERSION: version, VERSION4: four, PRODUCT: product, APPDIR: app, OUTFILE: installer, SIZE_KB: kilobytes,
     MANUFACTURER: real ? 'github' : product.toLowerCase(),
     BUNDLEID: real ? 'io.github.startred.faber' : bundleOf(product),
   };

@@ -63,6 +63,11 @@ export const workers = (entry: URL = new URL('../worker/entry.ts', import.meta.u
           worker!.ref();
         } catch (e) {
           waiting.delete(id);
+          if (!waiting.size && worker) {
+            const failed = worker;
+            worker = undefined;
+            void failed.terminate();
+          }
           fail(e);
         }
       });
@@ -71,8 +76,11 @@ export const workers = (entry: URL = new URL('../worker/entry.ts', import.meta.u
       clearTimeout(idle);
       const old = worker;
       if (!old) return;
+      const busy = waiting.size > 0;
       lost(old, new Error('the engine is closing'));
-      await old.terminate();
+      const ending = old.terminate();
+      if (busy) old.unref();
+      await ending;
     },
   };
 };

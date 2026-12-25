@@ -2,7 +2,6 @@
 // to the engine as that conversation's agent. One at a time; it ends with the answer that uses it, or after a minute unused.
 import { type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, type MessagePortMain, session, type Session, type WebContents, WebContentsView } from 'electron';
 import path from 'node:path';
-import { COMMANDS } from '../../contract/commands.ts';
 import type { ScreenRequest } from '../../contract/events.ts';
 import { PARKED } from '../../contract/pane.ts';
 import { field, textAt } from '../../host/pane/fields.ts';
@@ -245,6 +244,7 @@ export function createAppView(host: AppViewHost): AppView {
   };
 
   async function ask(own: Entry, command: string, args: Record<string, unknown>): Promise<unknown> {
+    const { COMMANDS } = await import('../../contract/commands.ts');
     if (!own.open) throw new Error('app session revoked');
     if (command === 'set_clock') return null;
     const kind = Object.hasOwn(COMMANDS, command) ? COMMANDS[command as keyof typeof COMMANDS].kind : null;

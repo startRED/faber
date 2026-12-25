@@ -17,6 +17,7 @@ import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { openStore } from '../../../src/store/store.ts';
 import { temporaryFolder } from '../temp.ts';
+import { quietChanges, quietSessions } from './support/quiet.ts';
 
 const root = temporaryFolder('conversations-loss');
 let worlds = 0;
@@ -35,7 +36,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
       shell: (async (name: string, args: unknown) => void shell.push([name, args])) as never,
       ...world,
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
+    { conversations, turns: fixed({ shrink: () => {}, busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ ...quietSessions, retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ ...quietChanges, mayRemove: async () => {}, blocked: () => false }), ...more },
   );
   t.after(async () => {
     await engine.stop();
@@ -122,6 +123,19 @@ test('closing Faber writes a conversation whose last save failed', async (t) => 
   assert.equal(saved(id).messages.length, 2);
 });
 
+test('deleting a chat after a cut move removes its recovered membership', async (t) => {
+  const { store, port, dataDir } = await opened(t);
+  const { id } = port.create({ area: 'chat' });
+  await port.appendSaved(id, [says('one')]);
+  const group = { id: newId(), name: 'Work', instructions: '', files: [], conversationIds: ['other'] };
+  await store.groups.change(() => [group]);
+  writeFileSync(join(dataDir, 'chat-group-move.json'), JSON.stringify({ conversationId: id, groups: [{ ...group, conversationIds: ['other', id] }] }));
+  await port.remove(id);
+  assert.deepEqual(store.groups.now()[0]!.conversationIds, ['other']);
+  assert.deepEqual(JSON.parse(readFileSync(join(dataDir, 'chat-groups.json'), 'utf8')), [group]);
+  assert.ok(!existsSync(join(dataDir, 'chat-group-move.json')));
+});
+
 test('a chat whose group cannot be written is not deleted at all', async (t) => {
   const { store, port, saved, dataDir } = await opened(t);
   const { id } = port.create({ area: 'chat', title: 'Grouped' });
@@ -168,7 +182,7 @@ test('a chat deleted after its save failed does not hide the next failure', asyn
 });
 
 test('a temporary chat goes when another conversation comes on screen or Faber closes, and ordinary files are left as they were', async (t) => {
-  const { port, engine, dataDir } = await opened(t, undefined, { turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false }) });
+  const { port, engine, dataDir } = await opened(t, undefined, { turns: fixed({ shrink: () => {}, busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false }) });
   const file = (id: string) => join(dataDir, 'conversations', `${id}.json`);
   const ordinary = port.create({ area: 'chat', title: 'Ordinary' }).id;
   await port.appendSaved(ordinary, [says('one')]);
@@ -222,7 +236,7 @@ for (const vendor of ['claude', 'codex', 'gemini'] as const) {
 test('a reply is on the disk before closing waits for a temporary chat to be deleted', async (t) => {
   const held = Promise.withResolvers<void>();
   let asked = false;
-  const w = await closing(t, { changes: fixed({ mayRemove: () => ((asked = true), held.promise), blocked: () => false }) });
+  const w = await closing(t, { changes: fixed({ ...quietChanges, mayRemove: () => ((asked = true), held.promise), blocked: () => false }) });
   w.port.create({ area: 'chat', temporary: true, title: 'Temporary' });
   const stopped = w.engine.stop();
   await until(() => asked);
@@ -230,4 +244,28 @@ test('a reply is on the disk before closing waits for a temporary chat to be del
   assert.deepEqual([w.last()?.text, w.last()?.status], CUT);
   held.resolve();
   await stopped;
+});
+
+test('a save that fails as Faber closes is tried again at once, while a CLI still holds the close', async (t) => {
+  const never = Promise.withResolvers<void>();
+  const w = await closing(t, { sessions }, { claude: { close: () => never.promise }, codex: { close: async () => {} }, gemini: { close: async () => {} } });
+  const { write } = w.files;
+  let refused = 0;
+  w.files.write = () => (refused++, busy());
+  let over = false;
+  const stopped = w.engine.stop().then(() => (over = true));
+  try {
+    await until(() => refused > 0);
+    w.files.write = write;
+    // Half a second, in the steps of the clock.
+    for (let i = 0; i < 5 && w.last()?.status !== 'stopped'; i++) {
+      await new Promise((done) => setTimeout(done, 40));
+      w.clock.tick(100);
+    }
+    await until(() => w.last()?.status === 'stopped');
+    assert.deepEqual([w.last()?.text, w.last()?.status, over], [...CUT, false]);
+  } finally {
+    never.resolve();
+    await stopped;
+  }
 });

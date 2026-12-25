@@ -9,6 +9,7 @@ import type { EngineNews } from '../../../../src/contract/news.ts';
 import type { Services } from '../../../../src/contract/ports.ts';
 import { buildModules } from '../../../../src/engine/build.ts';
 import { conversations } from '../../../../src/engine/conversations.ts';
+import { copiesWith } from '../../../../src/engine/copies.ts';
 import { library } from '../../../../src/engine/library.ts';
 import { hostStore } from '../../../../src/host/store.ts';
 import { eventBus } from '../../../../src/lib/bus.ts';
@@ -19,6 +20,7 @@ import { openRoot } from '../../../../src/native/index.ts';
 import type { Project } from '../../../../src/shared/model.ts';
 import type { Store } from '../../../../src/store/store.ts';
 import { temporaryFolder } from '../../temp.ts';
+import { quietHelpers, quietSessions } from '../support/quiet.ts';
 
 const pool = workers();
 after(() => pool.close());
@@ -40,14 +42,14 @@ export async function libraryWorld(projects: Project[] = []): Promise<LibraryWor
   if (projects.length) await store.projects.change(() => projects);
   const world = {
     dataDir, chatDir: join(dataDir, 'chats'), installedDataDir: null, test: true, version: '1', clock: testClock(1_800_000_000_000), newId, store, native: { openRoot },
-    log: () => {}, tell: () => {}, news: eventBus<EngineNews>(() => {}),
+    workers: pool, log: () => {}, tell: () => {}, news: eventBus<EngineNews>(() => {}),
     // Git answers what a repository would list: no process starts.
     git: { missing: () => false, executeWindow: async () => assert.fail('not listed by window'), execute: async () => ({ success: true, stdout: Buffer.from('src/price.js\0') }) },
   };
   let module: ReturnType<typeof library> | undefined;
   const { services } = buildModules(
     world as unknown as Partial<Services>,
-    { conversations, turns: () => ({ port: { running: () => ({ items: [] }), busy: () => false, current: () => undefined } as never }), sessions: () => ({ port: { retire: () => {} } as never }) },
+    { conversations, copies: copiesWith(() => ({})), helpers: () => ({ port: { ...quietHelpers } }), turns: () => ({ port: { running: () => ({ items: [] }), busy: () => false, current: () => undefined } as never }), sessions: () => ({ port: { ...quietSessions, retire: () => {} } as never }) },
     [(s) => (module = library(s))],
   );
   const handlers = module?.handlers ?? {};

@@ -286,3 +286,96 @@ test('Storage says what an original waiting to go back takes', async () => {
   const status = await moveStatus(f.data, choice, false, realMover);
   assert.ok((status.heldBytes ?? 0) > 0 && status.oldBytes === 0);
 });
+
+/** A moved tool removed while its drive was away; the drive is back again when this answers. */
+async function removedAway(person = 'mine.txt') {
+  const f = await installed();
+  await run(f.data, f.target, undefined, disk);
+  put(join(f.copy, person), 'the person\'s');
+  renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+  await f.store().remove('careful', 'person');
+  renameSync(`${dirname(f.target)}.away`, dirname(f.target));
+  return { ...f, aside: join(f.target, 'tools/forgotten/careful', person) };
+}
+
+test('a removed tool installed again at home does not cost the copy set aside on the drive', async () => {
+  const f = await installed();
+  await run(f.data, f.target, undefined, disk);
+  put(join(f.copy, 'mine.txt'), 'the person\'s');
+  renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+  await f.store().remove('careful', 'person');
+  await open(f.data, { items: [f.item] }).installFrom(f.item, f.sources);
+  renameSync(`${dirname(f.target)}.away`, dirname(f.target));
+  await open(f.data, { items: [f.item], newStorage: f.target }).prune();
+  assert.ok(existsSync(join(f.target, 'tools/forgotten/careful/mine.txt')) && existsSync(f.original));
+});
+
+test('a removal cut between the list and the record is finished by removing again', async () => {
+  const f = await installed();
+  await run(f.data, f.target, undefined, disk);
+  renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+  writeFileSync(join(f.root, 'installed.json'), '{}');
+  await f.store().remove('careful', 'person');
+  assert.ok(!existsSync(join(f.root, 'locations/careful.json')));
+  await open(f.data, { items: [f.item] }).installFrom(f.item, f.sources);
+});
+
+test('one bad line in the list does not stop every change', async () => {
+  for (const bad of [{ careful: '0123', x: '' }, { careful: '0123', '../x': 'y' }]) {
+    const f = await installed();
+    writeFileSync(join(f.root, 'installed.json'), JSON.stringify(bad));
+    const { item, sources } = await skill(join(f.data, 'two'), { id: 'other' });
+    await open(f.data, { items: [f.item, item] }).installFrom(item, sources);
+  }
+});
+
+test('a removed tool installs again as soon as its drive is back', async () => {
+  const f = await removedAway();
+  await f.store().installFrom(f.item, f.sources);
+  assert.ok(existsSync(f.aside) && existsSync(join(f.copy, 'SKILL.md')));
+});
+
+test('a damaged record is not a drive that is away', async () => {
+  const f = await installed();
+  await run(f.data, f.target, undefined, disk);
+  writeFileSync(join(f.root, 'locations/careful.json'), '{');
+  await assert.rejects(f.store().remove('careful', 'person'));
+  assert.ok((await f.store().installed()) && read(f.root, 'installed.json').includes('careful'));
+});
+
+test('a listed tool this catalog does not know stays where it is', async () => {
+  const f = await installed();
+  const { item, sources } = await skill(join(f.data, 'two'), { id: 'other' });
+  await open(f.data, { items: [f.item, item] }).installFrom(item, sources);
+  await open(f.data, { items: [f.item] }).prune();
+  assert.ok(existsSync(join(f.root, 'plugin/skills/other/SKILL.md')));
+});
+
+test('a copy that cannot be set aside stops nothing else', async () => {
+  const f = await removedAway();
+  writeFileSync(join(f.target, 'tools/forgotten'), 'a file in its place');
+  assert.ok(await f.store().prune());
+  assert.ok(existsSync(join(f.copy, 'mine.txt')));
+});
+
+test('a move cut before its record, then a damaged list, keeps the tool', async () => {
+  const f = await installed();
+  put(join(f.original, 'mine.txt'), 'the person\'s');
+  await assert.rejects(run(f.data, f.target, (step) => {
+    if (step.at === 'retired') throw new Error('crash');
+  }, { ...disk, flush: async () => {} }), /crash/);
+  writeFileSync(join(f.root, 'installed.json'), '{"careful":');
+  renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+  await recover(f.data, disk);
+  await f.store().prune();
+  await removeOld(f.data).catch(() => {});
+  assert.ok(existsSync(join(f.original, 'mine.txt')));
+});
+
+test('removing old copies keeps an original whose copy on the drive is not there', async () => {
+  const f = await installed();
+  await run(f.data, f.target, undefined, disk);
+  rmSync(f.copy, { recursive: true });
+  await removeOld(f.data);
+  assert.ok(existsSync(join(f.data, 'storage-move/held', NOTES, 'SKILL.md')));
+});

@@ -11,7 +11,6 @@ import { isBlank, takeChars } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message } from '../shared/model.ts';
 import type { FoldState, OverNote } from '../store/project_memory/fold.ts';
-import type { Trust } from '../store/trust.ts';
 import { hasOpenPermission } from './wait/rules.ts';
 import type { Tools } from './waits/tools.ts';
 
@@ -105,10 +104,8 @@ export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, ref
   };
   const look = async (id: string, reply: string, project: string): Promise<void> => {
     const folder = await s.conversations.folder(id);
-    // contract-request: the person's approvals in the store's port.
-    const { decisions } = s.store as unknown as Pick<Trust, 'decisions'>;
     const folded = (s.conversations.get(id)?.messages ?? []).filter((m) => m.foldKept?.length);
-    const state = await Promise.resolve(decisions.read(project))
+    const state = await Promise.resolve(s.store.decisions.read(project))
       .then((kept) => s.workers.run('foldState', folder, kept, folded.map((m) => m.foldKept ?? [])))
       .catch(() => null);
     const refused = await roomRefusal(id);

@@ -122,9 +122,9 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
   const send = writerOf(stream, clock);
   const mine = placesFor(MAX_IN_FLIGHT);
   const underWay = new Set<Promise<void>>();
-  const waiting: { readonly request: Request; readonly size: number }[] = [];
+  const waiting: { readonly request: Request; readonly size: number; readonly stop: boolean }[] = [];
   let waitingSize = 0;
-  let starting: Promise<void> | undefined;
+  const starting = new Map<boolean, Promise<void>>();
   /** When the first one waiting came to be the first. */
   let since = 0;
   let oneLess = (): void => {};
@@ -134,7 +134,7 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
   const cutOff = (): void => void stream.destroy();
   const cancelHello = clock.after(PATIENCE, cutOff);
 
-  const refuse = (id: number, key: string, detail?: string): Promise<void> => send(replyLine(id, { error: { key, ...(detail === undefined ? {} : { detail }) } }));
+  const refuse = (id: Request['id'], key: string, detail?: string): Promise<void> => send(replyLine(id, { error: { key, ...(detail === undefined ? {} : { detail }) } }));
 
   /** Why a caller that says this gets nothing, not even the name of a command. */
   const whyUnknown = ({ secret: said, token }: Hello): string | undefined => {
@@ -142,7 +142,7 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
     if (token === undefined || secret.sessionOf(token)) return undefined;
     return secret.made(token) ? 'error.channel.revoked' : 'error.channel.token';
   };
-  const greet = async (id: number, args: unknown): Promise<boolean> => {
+  const greet = async (id: Request['id'], args: unknown): Promise<boolean> => {
     const said = readHello(args);
     const why = whyUnknown(said);
     if (why !== undefined) {
@@ -218,7 +218,7 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
       return replyLine(id, { ok });
     } catch (e) {
       const error = failureOf(e);
-      if (held && (error.key.startsWith('error.reach.') || error.key === 'error.host.badArgs')) guard.refund(held);
+      if (held && (error.key.startsWith('error.reach.') || error.key === 'error.host.badArgs' || error.key === 'error.channel.busy')) guard.refund(held);
       settle();
       return replyLine(id, { error });
     } finally {
@@ -228,16 +228,19 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
     }
   };
 
-  /** Starts what waits, in order, each as a place comes free. When the client leaves first, none of it starts. */
-  const startWaiting = async (caller: Who): Promise<void> => {
+  /** Each line keeps its order. A stop can arrive after a command is already waiting for a place. */
+  const startWaiting = async (caller: Who, stop: boolean): Promise<void> => {
     const name = caller.kind === 'person' ? PERSON : `agent ${caller.conversation ?? ''}`;
+    const places = stop ? room.interrupts : room.commands;
     try {
-      while (waiting.length > 0 && !stream.destroyed) {
-        const answered = await mine.take('', leaving);
-        const ended = answered && (await room.commands.take(name, leaving));
+      while (waiting.some((item) => item.stop === stop) && !stream.destroyed) {
+        const ended = await places.take(name, leaving);
         if (!ended) return;
+        const answered = await mine.take('', leaving);
+        if (!answered) return ended();
         await room.round();
-        const next = stream.destroyed ? undefined : waiting.shift();
+        const index = waiting.findIndex((item) => item.stop === stop);
+        const next = stream.destroyed || index < 0 ? undefined : waiting.splice(index, 1)[0];
         if (!next) return ended();
         waitingSize -= next.size;
         since = clock.steady();
@@ -252,7 +255,7 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
         underWay.add(work);
       }
     } finally {
-      starting = undefined;
+      starting.delete(stop);
     }
   };
   /** Whether one more may wait: at once, or as soon as one of them starts. */
@@ -294,9 +297,10 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
       // Nothing starts for a client that left, and `starting` counts on waiting at least once.
       if (stream.destroyed) return false;
       if (waiting.length === 0) since = clock.steady();
-      waiting.push({ request, size });
+      const stop = who.kind === 'person' && cmd === 'interrupt';
+      waiting.push({ request, size, stop });
       waitingSize += size;
-      starting ??= startWaiting(who);
+      if (!starting.has(stop)) starting.set(stop, startWaiting(who, stop));
     }
     return true;
   };
@@ -321,7 +325,7 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
   unsubscribe?.();
   // What was asked has a moment to finish. The client may only have closed its own half.
   const finished = async (): Promise<void> => {
-    while (starting || underWay.size > 0) await (starting ?? Promise.allSettled(underWay));
+    while (starting.size || underWay.size) await Promise.allSettled([...starting.values(), ...underWay]);
   };
   let cancelLate = (): void => {};
   await Promise.race([finished(), new Promise<void>((over) => (cancelLate = clock.after(PATIENCE, over))), gone]);

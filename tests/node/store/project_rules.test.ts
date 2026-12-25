@@ -55,6 +55,13 @@ test('without named commands the CI says them, then the scripts, and the descrip
   assert.deepEqual([checks, checksFrom], [['npm run build', 'npm run test'], 'scripts']);
 });
 
+test('ignored package fields still need valid Unicode and nesting', async () => {
+  const stacks = async (value: string) => (await kitFacts(project({ 'package.json': `{"dependencies":{"stripe":"1"},"other":${value},"other":0}` }))).stacks;
+  assert.deepEqual(await stacks('"\\ud800"'), []);
+  assert.deepEqual(await stacks('['.repeat(127) + '0' + ']'.repeat(127)), []);
+  assert.deepEqual(await stacks('['.repeat(126) + '"\\ud83d\\ude00"' + ']'.repeat(126)), ['stripe']);
+});
+
 test('the stacks come from the dependencies of the manifests, and a manifest with an error gives none', async () => {
   const stacks = async (files: Record<string, string>): Promise<string[]> => (await kitFacts(project(files))).stacks;
   const json = '{"description":"old","description":"new","dependencies":{"stripe":"1"},"dependencies":{"str\\u0069pe":"1","stripe":false,"three":"1"},"devDependencies":{"@prisma/client":"6","expo":"1"}}';

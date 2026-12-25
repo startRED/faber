@@ -4,8 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
-import { type CopyPort, copiesWith } from '../../../src/engine/copies.ts';
-import type { Copies } from '../../../src/contract/ports.ts';
+import { copiesWith } from '../../../src/engine/copies.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { repository } from '../projects/repo.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -22,7 +21,7 @@ test('a project past 260 characters gets a copy, git starting in the nearest sho
   const w = world(data, git);
   w.projects.set('p', { id: 'p', name: 'Project', path: root, separateCopies: true });
   const { port } = copiesWith(() => ({}))(w.services);
-  const own = port as Copies as CopyPort;
+  const own = port;
   const started: number[] = [];
   const { execute } = w.services.git;
   Object.assign(w.services.git, { execute: (invocation: { args: readonly string[]; cwd: string }) => (started.push(invocation.cwd.length),

@@ -104,22 +104,44 @@ export async function writtenLedger(stock: Pick<Stock, 'root'>): Promise<Ledger>
     throw new Error('Could not read the catalog ledger');
   }
 }
-const SHELVES = ['plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled'] as const;
+export const SHELVES = ['plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled'] as const;
 /** Listed with no pin's name: kept, given to no session, until the person replaces it. */
 const UNKNOWN = 'unknown';
 /** Whether the list is there and says something. One that cannot be opened now throws: it is not damaged for that. */
 async function legible(path: string): Promise<boolean> {
   const bytes = await ownBytes(path);
   try {
-    return bytes !== undefined && typeof decode(ledgerFile, strictText(bytes)) === 'object';
+    return bytes !== undefined && sound(decode(ledgerFile, strictText(bytes)) as Ledger);
   } catch {
     return false;
   }
+}
+const sound = (said: Ledger): boolean => Object.entries(said).every(([id, commit]) => validId(id) && commit !== '');
+/** The ids the list names; nothing when it is gone, damaged or cannot be opened, and then no tool is taken for gone. */
+export async function listedIds(stock: Pick<Stock, 'root'>): Promise<((id: string) => boolean) | undefined> {
+  const path = ledgerPath(stock);
+  if (!(await taken(path)) || !(await legible(path).catch(() => false))) return undefined;
+  const said = await writtenLedger(stock);
+  return (id) => Object.hasOwn(said, id);
 }
 async function namesIn(folder: string): Promise<string[]> {
   const found = await listed(folder);
   if (!found) throw new Error('A folder of the tool store cannot be read');
   return found;
+}
+/** The tools whose originals an open move may still have set aside: those its journal names, or every one kept when the
+ * journal cannot be read. */
+async function movedOriginals(data: string): Promise<string[]> {
+  const own = join(data, 'storage-move');
+  if (!(await taken(join(own, 'journal.json')))) return [];
+  try {
+    const { items } = JSON.parse(((await smallFile(join(own, 'journal.json'))) ?? Buffer.of()).toString('utf8')) as { items: { id: string }[] };
+    return items.map((item) => item.id);
+  } catch {
+    const names: string[] = [];
+    for (const attempt of await namesIn(join(own, 'old'))) for (const shelf of SHELVES) names.push(...(await namesIn(join(own, 'old', attempt, shelf))));
+    return names;
+  }
 }
 /** A list that is gone or damaged is written again before anything else writes one, from everything that accounts for a
  * tool: the shelves, the records of those on a drive, and the originals a move holds. A tool whose copy, where its record
@@ -142,6 +164,7 @@ export async function relist(stock: Stock): Promise<void> {
   for (const name of await namesIn(join(stock.root, 'locations'))) if (name.endsWith('.json')) await count(name.slice(0, -'.json'.length));
   // `storage-move/held` of the data folder: `moving/recovery.ts`.
   for (const shelf of SHELVES) for (const name of await namesIn(join(stock.data, 'storage-move', 'held', shelf))) await count(name);
+  for (const name of await movedOriginals(stock.data)) await count(name);
   if (!there && found.size === 0) return;
   const said: Record<string, string> = {};
   for (const id of [...found.keys()].sort(byteOrder)) {
@@ -156,7 +179,7 @@ export async function relist(stock: Stock): Promise<void> {
 export async function ledger(stock: Stock): Promise<Ledger> {
   await relist(stock);
   const said = await writtenLedger(stock);
-  if (Object.entries(said).some(([id, commit]) => !validId(id) || commit === '')) throw new Error('Invalid catalog ledger');
+  if (!sound(said)) throw new Error('Invalid catalog ledger');
   return said;
 }
 /** The ledger of a store that must have one. */

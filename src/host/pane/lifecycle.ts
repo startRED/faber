@@ -2,12 +2,13 @@
 import { join } from 'node:path';
 import type { PaneNews, PaneProfile } from '../../contract/pane.ts';
 import { checkBlockedUrl } from '../../core/browser.ts';
+import { getTab } from '../../core/browser/tabs.ts';
 import { Fail } from '../../shared/failure.ts';
 import { startExtensions } from './developer.ts';
 import { PROFILE_DIR } from './extensions.ts';
 import { listAt, numberAt, textAt } from './fields.ts';
 import { ERROR_DOMAINS, errorLine } from './page_errors.ts';
-import { showSize } from './person.ts';
+import { forgetCookies, showSize } from './person.ts';
 import { allowedUrl, CALL, checked, KEEP_EVERY, keepsNow, LOOK_CALL, MAX_SEEN, MAX_SEEN_LINE, MOVED, wentTo } from './rules.ts';
 import { setCookies } from './signins.ts';
 import { isDeveloper, newProfile, type Pane } from './state.ts';
@@ -100,7 +101,7 @@ export async function load(pane: Pane, url: string, conversation: string, tab: s
   pane.crashed = null;
   touch(pane);
   if (pane.open) {
-    if (pane.tab !== tab) pane.newHistory = true;
+    if (pane.tab !== tab) pane.newHistory ??= { previousTab: pane.tab };
     expect(pane, conversation, tab, address);
     const loading = await shell('paneLoad', { view: pane.view, url: address }).then(() => true, () => false);
     if (loading) return before;
@@ -128,7 +129,7 @@ export async function load(pane: Pane, url: string, conversation: string, tab: s
     // Stored first, then checked: a first pane that closes after this closes this view too, and one that closed before is
     // seen here.
     if (!stillBehind(pane)) throw new Error(MOVED);
-    await Promise.allSettled(ERROR_DOMAINS.map(([method, params]) => shell('paneCall', { view: pane.view, method, params })));
+    for (const [method, params] of ERROR_DOMAINS) void shell('paneCall', { view: pane.view, method, params }).catch(() => {});
     pane.brought = true;
     const held = pane.held.find((h) => h.conversation === conversation);
     // Sign-ins brought over never go into the developer profile (R577).
@@ -169,6 +170,7 @@ function forgetPage(pane: Pane): void {
   pane.fitted = null;
   pane.brought = false;
   pane.keepsFor = null;
+  pane.newHistory = null;
   pane.tab = null;
   pane.era += 1;
   pane.bound = null;
@@ -209,6 +211,9 @@ export function heard(main: Pane, { view, opening, what }: PaneNews): void {
   const { home } = pane;
   const front = pane.view === 'main';
   switch (what.kind) {
+    case 'checkingLeave':
+      pane.checkingLeave = true;
+      return;
     case 'started':
       pane.loads.value = { ...pane.loads.value, started: pane.loads.value.started + 1 };
       pane.url = what.url;
@@ -222,6 +227,33 @@ export function heard(main: Pane, { view, opening, what }: PaneNews): void {
       return;
     case 'finished':
       return finished(pane, what.url);
+    case 'reopen':
+      if (front && pane.owner) void forgetCookies(pane, pane.owner, { opening, url: what.url }).catch(() => home.log('the page could not reopen'));
+      return;
+    case 'failed':
+    case 'stayed': {
+      if (what.kind === 'failed') pane.loads.value = { ...pane.loads.value, failed: pane.loads.value.failed + 1 };
+      const { owner, newHistory, tab, made } = pane;
+      const previousTab = newHistory?.previousTab;
+      if (newHistory) pane.tab = newHistory.previousTab;
+      pane.newHistory = null;
+      pane.keepWaits = false;
+      pane.skipFinish = 0;
+      pane.url = what.url;
+      if (!newHistory) keepSoon(pane, made);
+      if (front) {
+        home.tell('faber:site-loading', false);
+        home.tell('faber:site', what.url);
+        if (owner && previousTab) {
+          void home.tabs(owner).then(async (tabs) => {
+            if (!pane.open || pane.made !== made || pane.tab !== previousTab || !tabs || tabs.front !== tab || !getTab(tabs, previousTab)) return;
+            await home.tab(owner, { kind: 'bring', tab: previousTab });
+            home.tell('faber:site-tabs', owner);
+          }).catch(() => home.log('the previous browser tab was not restored'));
+        }
+      }
+      return;
+    }
     case 'moved':
       pane.url = what.url;
       if (pane.shown) wentTo(pane.visited, what.url);
@@ -255,10 +287,10 @@ export function heard(main: Pane, { view, opening, what }: PaneNews): void {
 
 function finished(pane: Pane, url: string): void {
   const { made, home } = pane;
-  pane.loads.value = { started: pane.loads.value.started, finished: pane.loads.value.started };
+  pane.loads.value = { ...pane.loads.value, finished: pane.loads.value.started };
   pane.keepWaits = false;
   if (pane.newHistory) void lookCall(pane, made, 'Page.resetNavigationHistory', {}).catch(() => {});
-  pane.newHistory = false;
+  pane.newHistory = null;
   // A page that finished while the person had the pane is one they went to: the agent hears its site.
   if (pane.skipFinish > 0) pane.skipFinish -= 1;
   else if (pane.shown) wentTo(pane.visited, url);

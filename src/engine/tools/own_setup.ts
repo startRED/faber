@@ -8,7 +8,6 @@ import { broken } from '../../core/sentinels.ts';
 import { loginArgs } from '../../drivers/account.ts';
 import { openTerminalWindow } from '../../host/terminal.ts';
 import { defaultDownload, defaultFetch, type Reach, registerPath } from '../../store/install.ts';
-import type { RoutingPlus } from '../routing.ts';
 import type { SetupParts } from './setup.ts';
 import { checksOf } from './start_reports.ts';
 import { testSource } from './test_source.ts';
@@ -29,28 +28,26 @@ async function lockPath(native: Services['native']): Promise<{ close(): void } |
 export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = openTerminalWindow): SetupParts {
   const source = testSource(s);
   const reach: Reach = { version: s.version, loopback: source ?? null };
-  // contract-request: `account`, `checkPlans` and `renewModels` belong in the port.
-  const routing = (): RoutingPlus => s.routing as RoutingPlus;
   let dropped = false;
   return {
     accounts: {
-      check: (vendor) => routing().account(vendor),
+      check: (vendor) => s.routing.account(vendor),
       // Antigravity's plan came with its check.
       async signedIn(vendor) {
         if (vendor === 'gemini') return;
-        if (routing().snap(vendor).billing === 'unknown') {
+        if (s.routing.snap(vendor).billing === 'unknown') {
           let cancel = (): void => {};
-          await Promise.race([routing().checkPlans(), new Promise<void>((done) => void (cancel = s.clock.after(PLAN_LIMIT, done)))]).finally(() => cancel());
+          await Promise.race([s.routing.checkPlans(), new Promise<void>((done) => void (cancel = s.clock.after(PLAN_LIMIT, done)))]).finally(() => cancel());
         }
         // The guide checks again on every focus and step, so the models are asked for only when they are missing or old.
-        routing().renewModels();
+        s.routing.renewModels();
       },
       // The routing drops what it knew of an Antigravity that is not there, and says so to the screen: once, until it knows
       // something of it again. The others are asked nothing.
       gone(vendor) {
-        if (vendor !== 'gemini' || (dropped && !routing().vendors().includes(vendor) && !routing().antigravityModels())) return;
+        if (vendor !== 'gemini' || (dropped && !s.routing.vendors().includes(vendor) && !s.routing.antigravityModels())) return;
         dropped = true;
-        void routing().account(vendor).catch(() => {});
+        void s.routing.account(vendor).catch(() => {});
       },
       loginArgs,
     },

@@ -24,12 +24,20 @@ test('a call is read, or refused with why', () => {
   for (const wrong of [{ action: 'find' }, { action: 'run', command: 'rename', args: ['c1'] }, { action: 'run' }, { action: 'delete' }, null]) assert.equal(typeof request(wrong), 'string');
 });
 
-test('a long answer comes back as valid JSON and never splits a data address', () => {
-  assert.equal(bounded('short'), 'short');
+test('counting a large answer yields and counts a split emoji once', async () => {
+  let yielded = false;
+  setImmediate(() => (yielded = true));
+  const prefix = 'a'.repeat(20_000 + 128 * 1024 - 1);
+  const result = JSON.parse(await bounded(prefix + '😀')) as { characters: number };
+  assert.deepEqual([yielded, result.characters], [true, prefix.length + 1]);
+});
+
+test('a long answer comes back as valid JSON and never splits a data address', async () => {
+  assert.equal(await bounded('short'), 'short');
   const long = JSON.stringify({ text: '\u{1f600}'.repeat(20_005) });
-  const said = JSON.parse(bounded(long)) as { truncated: boolean; characters: number; text: string };
+  const said = JSON.parse(await bounded(long)) as { truncated: boolean; characters: number; text: string };
   assert.deepEqual([said.truncated, said.characters, [...said.text].length], [true, [...long].length, 20_000]);
-  const { text } = JSON.parse(bounded(JSON.stringify({ before: 'a', picture: `data:image/png;base64,${'A'.repeat(20_000)}` }))) as { text: string };
+  const { text } = JSON.parse(await bounded(JSON.stringify({ before: 'a', picture: `data:image/png;base64,${'A'.repeat(20_000)}` }))) as { text: string };
   assert.ok(text.endsWith('"picture":"'), text);
 });
 

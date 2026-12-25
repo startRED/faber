@@ -15,6 +15,7 @@ import type { Vendor } from '../../../src/shared/model.ts';
 import { item, server, shop } from '../projects/support/tool_store.ts';
 import { temporaryFolder } from '../temp.ts';
 import { toolsBench, type ToolsBench } from './support/tools.ts';
+import { quietChanges } from './support/quiet.ts';
 
 // Nobody's own folders are read.
 process.env['USERPROFILE'] = process.env['HOME'] = temporaryFolder('home');
@@ -69,7 +70,7 @@ const starting = async (windowsPid?: number): Promise<Starting> => {
     routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
     plans: port({ economy: () => false }),
     approvals: port({ mode: () => 'dontAsk' }),
-    changes: port({ writers: () => {}, blocked: () => false }),
+    changes: port({ ...quietChanges, writers: () => {}, blocked: () => false }),
     copies: port({ guarded: () => null }),
     turns: port({ busy: () => true, current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),
   });

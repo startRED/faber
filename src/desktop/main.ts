@@ -10,9 +10,9 @@ import type { Settings } from '../shared/model.ts';
 import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { adoptAutostart, windowsAutostart } from './autostart.ts';
-import { dataOf, installedPlaces } from '../edition.ts';
-import { recordCrashes } from './crashes.ts';
-import { editionWords, firstStart, refuseInstalled } from './edition/first.ts';
+import { claim, dataOf, homeOf, installedPlaces } from '../edition.ts';
+import { hearErrors, recordCrashes } from './crashes.ts';
+import { editionWords, firstStart, refuseFolder } from './edition/first.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
 import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
@@ -25,7 +25,7 @@ import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
 import { systemProxy } from './proxy.ts';
 import * as refusal from './refusal.ts';
-import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed } from './rules.ts';
+import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed, startupFailed } from './rules.ts';
 import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { hearSessionEnd } from './session-end.ts';
 import { keepSpellingHere } from './spelling.ts';
@@ -66,9 +66,10 @@ if (edition) {
   // starts, its engine and the AIs' own programs too, hears the folder it has.
   try {
     process.env.FABER_DATA_DIR = dataOf(edition, process.env, app.getPath('appData'));
+    claim(edition, process.env.FABER_DATA_DIR);
   } catch (error) {
     console.error('Faber did not start:', error instanceof Error ? error.message : error);
-    if (!testmode.hidden) refuseInstalled(NAME, String((error as { folder?: unknown }).folder ?? ''), app.getPreferredSystemLanguages()[0] ?? '');
+    if (!testmode.hidden) refuseFolder(NAME, homeOf(edition, app.getPath('appData')), error, app.getPreferredSystemLanguages()[0] ?? '');
     process.exit(1);
   }
 }
@@ -81,6 +82,7 @@ app.setPath('sessionData', profile);
 // A second launch brings the open window forward. Runs with their own data folder (tests) stay separate. Which Faber is open is
 // told by the profile, so the test edition's second launch finds the test edition.
 if ((!process.env.FABER_DATA_DIR || edition) && !app.requestSingleInstanceLock()) process.exit(0);
+hearErrors();
 if (!testmode.sandboxed) recordCrashes(dataDir, app.getVersion(), COMMIT);
 
 app.enableSandbox();
@@ -116,7 +118,7 @@ let place: { close(): void } | null = null;
 /** Whether the start is over. */
 let opened = false;
 /** Whether it ended in a refusal. */
-let refused = false;
+let refused: Promise<void> | null = null;
 /** Whether the engine opened the data: its first word. */
 const engineUp = Promise.withResolvers<boolean>();
 /** Somebody asked to see Faber when it could not show itself: still starting, or already closing. */
@@ -164,6 +166,8 @@ const window = createFaberWindow({
   }),
   // Its screen will ask.
   made: () => autostart.ahead(),
+  quitting: () => quitting !== 'no',
+  later: () => comeForward(),
 });
 
 const updates = desktopUpdates({
@@ -218,9 +222,9 @@ const views = createViews({
   },
   leave: ({ title, text, go, stay }) => {
     const own = window.current();
-    return !own || dialog.showMessageBoxSync(own, { type: 'question', title: NAME, message: title, detail: text, buttons: [go, stay], defaultId: 1, cancelId: 1, noLink: true }) === 0;
+    return quitting === 'no' && !!own && dialog.showMessageBoxSync(own, { type: 'question', title: NAME, message: title, detail: text, buttons: [go, stay], defaultId: 1, cancelId: 1, noLink: true }) === 0;
   },
-  attended: () => window.current()?.isFocused() === true,
+  attended: () => quitting === 'no' && window.current()?.isFocused() === true,
   testing: testmode.testing,
 });
 
@@ -322,7 +326,8 @@ async function windDown(): Promise<void> {
   quitting = 'stopping';
   session.defaultSession.flushStorageData();
   awake.shutdown();
-  await engine?.stop(ENGINE_STOP_MS);
+  const wrong = await engine?.stop(ENGINE_STOP_MS);
+  if (wrong) log(dataDir, 'quit', wrong);
   quitting = 'done';
 }
 
@@ -332,25 +337,23 @@ function endNow(): void {
   app.exit(0);
 }
 
-/** Windows signs out, restarts, or an installer opened by hand needs the files: it ends this process as soon as it is answered,
- * and nothing asks to quit first. So everything is saved before the answer, inside the time Windows gives. */
+/** Windows can end this process as soon as it is answered, without asking to quit first. */
 function endWithWindows(): void {
   if (quitting === 'done') return;
   quitting = 'done';
   session.defaultSession.flushStorageData();
   awake.shutdown();
   const from = performance.now();
-  const saved = engine?.stopNow(SESSION_END_MS) ?? true;
-  log(dataDir, 'session-end', `${saved ? 'saved' : 'the engine was still saving'} after ${Math.round(performance.now() - from)} ms`);
+  const result = engine?.stopNow(SESSION_END_MS) ?? 'no engine';
+  log(dataDir, 'session-end', `${result} after ${Math.round(performance.now() - from)} ms`);
   endNow();
 }
 
 /** The engine would not open: Faber says why, and stays only until the person closes the message. Opening the folder brings
  * the message back, since it holds the steps to follow there. */
 async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
-  refused = true;
   engineUp.resolve(false);
-  log(dataDir, reopen ? 'engine' : 'refused', why.why === null ? why.detail : `${why.why} ${path.basename(why.path ?? '')}`);
+  log(dataDir, reopen ? 'engine' : 'refused', why.why === null || reopen ? why.detail : `${why.why} ${path.basename(why.path ?? '')}`);
   console.error('Faber did not start:', why.detail);
   if (testmode.hidden) return app.exit(1);
   const said = words();
@@ -372,7 +375,7 @@ async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
   tray = null;
   // Another Faber is no folder to look at.
   const folder = why.why !== refusal.RUNNING;
-  const buttons = reopen ? [loadedTexts().open, said.close ?? ''] : [...(folder ? [said.open ?? ''] : []), said.close ?? ''];
+  const buttons = reopen ? [said.again ?? '', said.close ?? ''] : [...(folder ? [said.open ?? ''] : []), said.close ?? ''];
   const close = buttons.length - 1;
   for (;;) {
     const { response } = await dialog.showMessageBox({ type: 'error', title: NAME, message, buttons, defaultId: 0, cancelId: close, noLink: true, signal: again.signal });
@@ -385,11 +388,6 @@ async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
   }
 }
 
-let lastTexts: ReturnType<FaberTray['texts']> | null = null;
-function loadedTexts() {
-  return lastTexts ?? { open: 'Open Faber' };
-}
-
 /** What the engine asks of this process (`ShellCalls`). */
 const shellHandlers: HandlersOf<ShellCalls> = {
   ...views.handlers,
@@ -397,7 +395,8 @@ const shellHandlers: HandlersOf<ShellCalls> = {
   refused: (why) => {
     quitting = 'done';
     engine?.kill();
-    void giveUp(why, false);
+    refused = giveUp(why, false);
+    void refused.catch(() => app.exit(1));
   },
   running: ({ revision, items }) => {
     awake.syncRuns(items.map((item) => item.turnId));
@@ -420,10 +419,7 @@ const shellHandlers: HandlersOf<ShellCalls> = {
     return revealed(file, (path) => shell.showItemInFolder(path));
   },
   openLink: ({ url }) => openLink(url),
-  setTexts: ({ texts }) => {
-    tray?.setTexts(texts);
-    lastTexts = tray?.texts() ?? null;
-  },
+  setTexts: ({ texts }) => tray?.setTexts(texts),
   updateStatus: () => updates.status(),
   updateCheck: () => updates.check(),
   updateRestart: () => updates.restart(),
@@ -456,6 +452,7 @@ type Given = Record<string, unknown>;
 const windowCommands: testmode.WindowCommands = new Map<string, (given: Given) => unknown>([
   ...testmode.commands(() => window.current()),
   ['screen_ready', () => {
+    autostart.ready();
     window.reveal('paint');
     const id = pendingConversation;
     pendingConversation = null;
@@ -503,9 +500,6 @@ function listenToScreen(): void {
     // The page's own words for it come by another way, and can come a moment after this.
     else if (action === 'stored') setTimeout(() => own.isDestroyed() || own.webContents.session.flushStorageData(), 250);
   });
-  ipcMain.on('faber:correct', (event, word: unknown) => {
-    if (fromScreen(event) && typeof word === 'string') event.sender.replaceMisspelling(word);
-  });
   ipcMain.handle('faber:window-maximized', (event) => fromScreen(event) && window.current()?.isMaximized() === true);
 }
 
@@ -532,16 +526,20 @@ app.on('before-quit', (event) => {
 });
 
 // Asked while Chromium gets ready: the engine waits for nothing else.
+const ready = keepSpellingHere(app.whenReady(), session);
 const inTheWay = alone();
-void app.whenReady().then(async () => {
-  hearSessionEnd(endWithWindows);
+void ready.then(async () => {
+  hearSessionEnd(endWithWindows, () => quitting !== 'no');
   const why = await inTheWay;
-  if (why) return giveUp(why, false);
+  if (why) {
+    refused = giveUp(why, false);
+    return refused;
+  }
   if (edition) {
     const words = editionWords(app.getPreferredSystemLanguages()[0] ?? '');
     const from = path.join(app.getPath('appData'), 'Faber');
     const go = await firstStart({
-      name: NAME, data: dataDir, from, installed: installedPlaces(process.env, app.getPath('appData')), words, hidden: testmode.hidden,
+      edition, data: dataDir, from, installed: installedPlaces(process.env, app.getPath('appData')), words, hidden: testmode.hidden,
       log: (stage, detail) => log(dataDir, stage, detail),
     });
     if (!go) return app.exit(0);
@@ -564,10 +562,10 @@ void app.whenReady().then(async () => {
     handlers: shellHandlers,
     ended: (detail) => {
       quitting = 'done';
-      void giveUp({ why: null, path: null, detail }, true);
+      refused = giveUp({ why: refusal.STOPPED, path: null, detail }, true);
+      void refused.catch(() => app.exit(1));
     },
   });
-  keepSpellingHere(session.defaultSession);
   installScreen(screenFolder, pages, (token, range) =>
     engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });
@@ -585,7 +583,6 @@ void app.whenReady().then(async () => {
       showConversation: (id) => void showConversation(id).catch(() => {}),
       settings: () => settings,
     });
-    lastTexts = tray.texts();
   }
   opened = true;
   const asked = wanted;
@@ -594,4 +591,6 @@ void app.whenReady().then(async () => {
   else if (testmode.checksOut) (await import('node:fs')).writeFileSync(testmode.checksOut, JSON.stringify({ windowCount: 0 }));
   updates.keep();
   if (process.platform === 'win32' && app.isPackaged && !testmode.sandboxed && !edition) await adoptAutostart(process.execPath).catch(() => {});
-});
+}).catch((error: unknown) => {
+  return startupFailed(error, windDown, (detail) => giveUp({ why: null, path: null, detail }, false), refused);
+}).catch(() => app.exit(1));

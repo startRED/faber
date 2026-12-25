@@ -1,13 +1,17 @@
 // What the engine asks of the history, on the history's own thread (`thread.ts`). Everything that crosses is text or plain data.
-import { list } from '../../shared/codec/codec.ts';
+import { keepingUnknown, list } from '../../shared/codec/codec.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
-import { message } from '../../shared/codec/model.ts';
-import { rewindSavedConversation } from '../../shared/codec/projects.ts';
+import { message as messageCodec } from '../../shared/codec/model.ts';
+import { rewindSavedConversation as savedCodec } from '../../shared/codec/projects.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Message, RewindCursor, RewindPoint } from '../../shared/model.ts';
 import type { RewindRedoRequest, RewindRequest, RewindResult, RewindSavedConversation } from '../../shared/projects.ts';
 import type { CaptureAsked, Conversing, History, Owned, Restored, Sealing } from '../../projects/rewind.ts';
 import { asFail } from '../../projects/rewind/budget.ts';
+
+/** What a later Faber wrote in them comes back with an undo or a redo too. */
+const message = keepingUnknown(messageCodec);
+const rewindSavedConversation = keepingUnknown(savedCodec);
 
 /**
  * A conversation on its way between the threads. As text: a copied object would lose how its numbers were spelled. Message by
@@ -141,6 +145,7 @@ export const historyCalls = (history: History) => {
       return { conversation: conversation && back(before, conversation), mixed };
     },
     broken: () => history.brokenRoots(),
+    brokenFor: () => history.brokenFor(),
     damagedFor: () => history.damagedFor(),
     putDamagedApart: () => history.putDamagedApart(),
     readAgain: () => history.readAgain(),

@@ -8,6 +8,16 @@ const request = (id: number, method: string, params?: unknown): string => `${JSO
 const tool = (id: number, name: string, args?: unknown): string => request(id, 'tools/call', { name, arguments: args });
 const said = (ran: Ran, at: number) => ({ failed: ran.lines[at].result.isError as boolean, value: JSON.parse(ran.lines[at].result.content[0].text) });
 
+test('MCP echoes a numeric id beyond safe integers', windows, async () => {
+  const served = await serve({});
+  try {
+    const ran = await faber(served.data, ['mcp'], { stdin: '{"method":"ping","id":9007199254740993}\n' });
+    assert.match(ran.stdout, /"id":9007199254740993[,}]/);
+  } finally {
+    served.close();
+  }
+});
+
 test('the tools are the whole table', () => {
   const tools = toolsOf(exportedCommands());
   assert.deepEqual(tools.map(({ name }) => name), exportedCommands().map(({ name }) => name));

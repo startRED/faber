@@ -1,4 +1,6 @@
 // A `plan` call: a new step list replaces the checklist, `advance` moves it one step on, and changed parts merge by id.
+import { partsChanged } from '../../core/model.ts';
+import { cloned } from '../../shared/codec/codec.ts';
 import { has, valueText } from '../json.ts';
 import { line, longer, trim } from '../text.ts';
 import { planBatch, validId } from './batch.ts';
@@ -85,6 +87,9 @@ const readStep = (s: unknown, text: string, state: StepState, position: number, 
   if (files.length > MAX_FILES) refuse(`${TOO_MANY_FILES}: ${id} has ${files.length}, at most ${MAX_FILES}`);
   return lean(
     {
+      ...prior,
+      worker: undefined,
+      member: undefined,
       id,
       text,
       state,
@@ -163,11 +168,11 @@ const advance = (steps: PlanStep[], input: unknown): void => {
   if (next) next.state = 'active';
 };
 
-const readContract = (input: unknown, size: PlanSize): PlanContract | undefined => {
+const readContract = (input: unknown, size: PlanSize, before: PlanContract | undefined): PlanContract | undefined => {
   const v = at(input, 'contract');
   if (!isObject(v)) return undefined;
   const words = (key: string): string | undefined => textOf(at(v, key), PART_CHARS - 1);
-  return lean({ size: stored(size), extends: words('extends'), newBecause: words('new_because'), proof: words('proof'), target: words('target') });
+  return lean({ ...before, batch: undefined, size: stored(size), extends: words('extends'), newBecause: words('new_because'), proof: words('proof'), target: words('target') });
 };
 
 const SIZES: readonly PlanSize[] = ['small', 'normal', 'risky'];
@@ -208,7 +213,7 @@ export const planNoted = (before: Plan | undefined, input: unknown, now: number)
   const list = at(input, 'steps');
   let steps: PlanStep[];
   if (Array.isArray(list)) steps = readSteps(list, before, notes);
-  else if (before) steps = structuredClone(before.steps);
+  else if (before) steps = cloned(before.steps);
   else steps = has(input, 'parts') ? [] : refuse('There is no plan yet: send steps or parts first.');
 
   if (steps.length === 0 && parts.length === 0 && size === 'small') {
@@ -217,15 +222,16 @@ export const planNoted = (before: Plan | undefined, input: unknown, now: number)
   }
   if (at(input, 'advance') === true) advance(steps, input);
 
-  let contract = has(input, 'contract') || Array.isArray(list) ? readContract(input, size) : before?.contract;
+  let contract = has(input, 'contract') || Array.isArray(list) ? readContract(input, size, before?.contract) : before?.contract;
   const batch = planBatch(before, steps, input, now);
   if (batch) contract = { ...(contract ?? lean({ size: stored(size) })), batch };
   const plan: Plan = lean(
     {
+      ...before,
+      estimate: undefined,
       steps,
       parts,
       size: stored(size),
-      raisedBecause: before?.raisedBecause,
       contract,
       at: now,
       partsAt: partsSent ? now : before?.partsAt,
@@ -241,9 +247,6 @@ export const plan = (before: Plan | undefined, input: unknown, now: number): Pla
 
 /** How long the map or the status may trail the steps before the agent is told (one sentence in the tool's answer). */
 export const BEHIND_MS = 10 * 60_000;
-// contract-request: `Plan::parts_changed` of the model.
-/** When the map last changed: `partsAt`, or on a plan saved before it the newest part state change. */
-export const partsChanged = (plan: Plan): number => Math.max(plan.partsAt ?? 0, ...(plan.parts ?? []).map((p) => p.since));
 
 /**
  * One sentence when the map no longer shows the work, for the answer of a `plan` call during a reply: parts exist but none is

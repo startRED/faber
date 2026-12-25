@@ -7,6 +7,7 @@ import { runsInBackground } from '../../core/model.ts';
 import { briefFiles, pieceOf } from '../../drivers/helper.ts';
 import { asText, field } from '../../lib/json.ts';
 import { isBlank, takeChars } from '../../lib/text.ts';
+import { cloned } from '../../shared/codec/codec.ts';
 import type { HelperTeam, Message, TeamKind, TeamMessage, Told, ToolUse } from '../../shared/model.ts';
 import { keyOf } from './run.ts';
 import NAMES from '../../../ui/locales/helper-names.json' with { type: 'json' };
@@ -30,7 +31,7 @@ export const records = (s: Services) => {
   const changeTeam = (conversation: string, call: string, make: (team: HelperTeam) => void): void => {
     if (!team(conversation, call)) return;
     change(conversation, call, (t) => {
-      const next = structuredClone(t.team as HelperTeam);
+      const next = cloned(t.team as HelperTeam);
       make(next);
       t.team = next;
     });
@@ -122,8 +123,7 @@ export const records = (s: Services) => {
       });
     },
     /**
-     * The lead's own steps under way: until they return it cannot think.
-     * contract-request: `turns` knows them (`openTools`); a command it left in the background still counts here.
+     * The lead's own steps under way: until they return it cannot think. A command it left in the background counts too.
      */
     open(conversation: string): readonly string[] {
       const reply = s.turns.current(conversation)?.reply;
