@@ -24,7 +24,7 @@ interface Activity {
 }
 export type Writers = ReturnType<typeof writersOf>;
 
-export const writersOf = (s: Services, capturing: ReadonlyMap<string, unknown>) => {
+export const writersOf = (s: Services, capturing: (conversation: string) => boolean) => {
   const sessions = new Map<string, Session>();
   /** Deleted conversations whose writers may still be at work, and the folder of each. */
   const deleted = new Map<string, string | null>();
@@ -62,7 +62,7 @@ export const writersOf = (s: Services, capturing: ReadonlyMap<string, unknown>) 
     const writers = [...reported].sort();
     const c = s.conversations.get(id);
     if (!others && (s.turns.current(id) !== undefined || c?.messages.at(-1)?.status === 'streaming')) writers.push('turn');
-    if (!others && capturing.has(id)) writers.push('admission');
+    if (!others && capturing(id)) writers.push('admission');
     if (c?.compacting) writers.push('compaction');
     if (committing(s, id)) writers.push('commit');
     if (unlessMissing(() => s.helpers.running(id), []).length > 0) writers.push('helpers');

@@ -367,3 +367,44 @@ test('a journal nobody can read keeps every turn from starting', async () => {
   await next.call('rewind_recover', { id });
   assert.equal(next.port.blocked(id), false);
 });
+
+test('an answer shows what its own turn changed, never a copy of the message', async () => {
+  const desk = await bench();
+  const { id, message } = await worked(desk, 'after');
+  desk.write('a.txt', 'mine');
+  assert.deepEqual((await desk.port.answerChanges(id, message, 0)).files.map(({ path, status }) => [path, status]), [['a.txt', 'modified']]);
+  assert.ok((await desk.port.answerChangePatch(id, message, 'a.txt', 0)).lines.includes('+after'));
+  assert.equal(await keyOf(desk.port.answerChanges(id, desk.lastOf(id).id, 0)), 'error.rewind.message');
+  const copied = structuredClone(desk.s.conversations.get(id)?.messages) ?? [];
+  const branch = desk.s.conversations.create({ area: 'project', projectId: 'p', choice: { vendor: 'claude' }, messages: [...copied] as never });
+  assert.equal(await keyOf(desk.port.answerChanges(branch.id, message, 0)), 'error.rewind.unavailable');
+  desk.s.conversations.message(id, message, (m) => void (m.rewind = { ...(m.rewind as RewindPoint), id: newId() }));
+  assert.equal(await keyOf(desk.port.answerChangePatch(id, message, 'a.txt', 0)), 'error.rewind.unavailable');
+});
+
+test('a line for a turn under way has a point of its own, and the line behind it never goes first', async () => {
+  const gate = Promise.withResolvers<void>();
+  let holds = false;
+  const desk = await bench({ open: around((name, run) => (name === 'capture' && holds ? gate.promise : Promise.resolve()).then(run)) });
+  const { id, message } = await worked(desk, 'one');
+  await desk.s.turns.sendByItself(id, 'More.', { why: 'wake.asked' });
+  await until(() => desk.s.turns.current(id)?.sid);
+  holds = true;
+  const order: string[] = [];
+  const lines = ['line-1', 'line-2'].map((queued) => desk.port.steer(id, queued).then((point) => {
+    order.push(queued);
+    return point;
+  }));
+  await settled();
+  assert.deepEqual(order, []);
+  assert.ok((await desk.preview(id, message, 'conversation')).running[0]?.writers.includes('admission'));
+  gate.resolve();
+  const [first, second] = await Promise.all(lines);
+  assert.deepEqual(order, ['line-1', 'line-2']);
+  assert.deepEqual([first?.messageId, first?.coverage.unavailable, second?.coverage.unavailable], ['line-1', false, true]);
+  assert.equal(desk.port.steered('line-1'), first);
+  assert.equal(await desk.port.steer(id, 'line-1'), first, 'one line has one point');
+  desk.port.forgetSteer('line-1');
+  assert.equal(desk.port.steered('line-1'), undefined);
+  assert.equal(await desk.port.steer(desk.s.conversations.create({ area: 'chat', temporary: true }).id, 'line-3'), null);
+});

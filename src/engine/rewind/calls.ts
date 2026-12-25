@@ -3,6 +3,7 @@ import { list } from '../../shared/codec/codec.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
 import { message } from '../../shared/codec/model.ts';
 import { rewindSavedConversation } from '../../shared/codec/projects.ts';
+import { Fail } from '../../shared/failure.ts';
 import type { Message, RewindCursor, RewindPoint } from '../../shared/model.ts';
 import type { RewindRedoRequest, RewindRequest, RewindResult, RewindSavedConversation } from '../../shared/projects.ts';
 import type { CaptureAsked, Conversing, History, Owned, Restored, Sealing } from '../../projects/rewind.ts';
@@ -58,6 +59,10 @@ const unsaved = (info: RewindPoint): RewindPoint => ({ ...info, sealed: false, c
 
 export const historyCalls = (history: History) => {
   let scanned: { readonly sealing: Sealing; readonly open: readonly Owned[] } | null = null;
+  /** A message that was copied or whose point was replaced shows no other turn's changes. */
+  const reviewed = (conversation: string, id: string, point: string): void => {
+    if (!history.reviewMatches(conversation, id, point)) throw new Fail('error.rewind.unavailable');
+  };
   const done = (before: Conversing, { result, conversation }: Restored): Done => ({ result, conversation: conversation && back(before, conversation) });
   return {
     capture({ rest, ...asked }: Omit<CaptureAsked, 'saved'> & { readonly rest: string }): Promise<RewindPoint> {
@@ -106,6 +111,14 @@ export const historyCalls = (history: History) => {
     async redo(request: RewindRedoRequest, handed: Handed, at: number): Promise<Done> {
       const before = handedOver(request.conversationId, handed);
       return done(before, await history.redo(request, before, at));
+    },
+    review(conversation: string, id: string, point: string, offset: number) {
+      reviewed(conversation, id, point);
+      return history.review(conversation, id, offset);
+    },
+    reviewPatch(conversation: string, id: string, point: string, path: string, offset: number) {
+      reviewed(conversation, id, point);
+      return history.reviewPatch(conversation, id, path, offset);
     },
     acknowledge: (id: string) => history.acknowledge(id),
     recoveries: () => history.recoveryConversations().map((conversation) => ({ conversation, journals: history.pending(conversation).map((journal) => ({ id: journal.id, root: history.redoRoot(journal.id) })) })),

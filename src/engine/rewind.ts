@@ -7,9 +7,12 @@ import { newId } from '../lib/ids.ts';
 import { Fail } from '../shared/failure.ts';
 import type { RewindPoint } from '../shared/model.ts';
 import { gitOf } from './commit.ts';
+import type { AnswerReads } from './commits.ts';
 import type { ScanAsked } from './rewind/calls.ts';
 import { bindingsOf, type HistoryThread, type OpenHistory, openHistory } from './rewind/history.ts';
 import { historyThere, overlap, pendingRecovery } from './rewind/places.ts';
+import { answerReads } from './rewind/review.ts';
+import { type Steers, steering } from './rewind/steer.ts';
 import { type Writers, writersOf } from './rewind/writers.ts';
 
 /** The thread goes after this long with nothing to do and no point to close: an idle Faber holds none. */
@@ -19,6 +22,10 @@ const CLOSING = 5_000;
 
 const wordsOf = (error: unknown): string => (error instanceof Fail ? error.key : error instanceof Error ? (error.stack ?? error.message) : 'unknown');
 
+/** The point of a message whose files could not be saved. */
+export const unsavedPoint = (messageId: string, turnId: string, at: number): RewindPoint => ({
+  id: newId(), messageId, turnId, at, coverage: { saved: 0, skipped: 0, unavailable: true, incomplete: true }, sealed: false, cursor: { entry: null, turn: null },
+});
 /** What the commands that restore need of the points and their history. */
 export interface Rewinding {
   readonly writers: Writers;
@@ -32,7 +39,7 @@ export interface Rewinding {
   /** Tries the points again that a restore kept from being closed. */
   resume(): void;
 }
-export interface RewindPort extends Changes {
+export interface RewindPort extends Changes, Steers, Pick<AnswerReads, 'answerChanges' | 'answerChangePatch'> {
   // contract-request: a session's `cursor` event reaches `Changes` too, with the thread it belongs to; until then no restore
   // cuts the AI's own session.
   cursor(turn: TurnRef, cursor: RewindPoint['cursor'], thread: string | undefined): void;
@@ -54,7 +61,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   const unsealed = new Set<string>();
   const deferred = new Set<string>();
   const cursors = new Map<string, ScanAsked['cursors'][number]>();
-  const writers = writersOf(s, capturing);
+  const steers = steering(s, (id, message, turn) => baseline(id, message, turn, true), (id) => writers.observe(id));
+  const writers = writersOf(s, (id) => capturing.has(id) || steers.preparing(id));
   /** A baseline or a closing has the history: the next one never waits behind it. */
   let busy = false;
   let closing = false;
@@ -81,13 +89,12 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   };
   /** Null: it cannot be read. It is not tried again by itself. */
   const history = (): Promise<HistoryThread | null> => {
-    letGo?.();
-    letGo = undefined;
     thread ??= start().catch((error: unknown) => {
       s.log(`the history of changes did not open: ${wordsOf(error)}`);
       state.recovering ||= pendingRecovery(s.dataDir);
       return null;
     });
+    void thread.then(rest);
     return thread;
   };
   const reopened = async (): Promise<HistoryThread> => {
@@ -103,7 +110,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     letGo = undefined;
     if (closing || !thread || unsealed.size > 0 || state.recovering) return;
     letGo = s.clock.after(IDLE, () => {
-      if (busy || admission.size > 0 || unsealed.size > 0) return rest();
+      if (busy || admission.size > 0 || unsealed.size > 0 || state.recovering) return rest();
       const going = thread;
       thread = undefined;
       leaving = Promise.resolve(going).then((now) => now?.close()).catch(() => {});
@@ -118,9 +125,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     const messages = s.conversations.get(conversation)?.messages ?? [];
     const question = messages.slice(0, Math.max(0, messages.findLastIndex((m) => m.id === reply))).findLast((m) => m.role === 'user');
     if (!question) return;
-    const info: RewindPoint = point ?? {
-      id: newId(), messageId: question.id, turnId: reply, at: question.at, coverage: { saved: 0, skipped: 0, unavailable: true, incomplete: true }, sealed: false, cursor: { entry: null, turn: null },
-    };
+    const info = point ?? unsavedPoint(question.id, reply, question.at);
     if (s.conversations.message(conversation, question.id, (m) => void (m.rewind = info))) show(conversation, question.id);
   };
   const publish = async (points: readonly (readonly [string, RewindPoint])[]): Promise<void> => {
@@ -145,35 +150,44 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
 
   // ---- Before the turn ----
 
-  /** Only this turn waits for its own baseline. A failed one never keeps the turn from running: it says that nothing can be undone. */
-  const take = async (turn: TurnRef): Promise<void> => {
-    const { conversation: id, reply } = turn;
-    const c = s.conversations.get(id);
-    const at = c?.messages.findLastIndex((m) => m.id === reply) ?? -1;
-    const message = c?.messages.slice(0, Math.max(0, at)).findLast((m) => m.role === 'user');
+  /**
+   * The files as they are now, for one message. Null when they could not be saved: a busy or failed history never holds what the
+   * person sent. `steered`: a line for a turn under way, which is writing already. Call `over` once the point is noted.
+   */
+  const baseline = async (id: string, message: string, turn: string, steered: boolean): Promise<{ readonly point: RewindPoint | null; over(): void }> => {
     let mine = false;
-    let point: RewindPoint | null = null;
+    const over = (): void => {
+      if (mine) release();
+    };
     try {
       const root = await writers.locate(id);
       // Asked for first: opening it may take a while, and everything after must be one step.
-      const now = message && !busy && gitOf(s) ? await history() : null;
+      const now = !busy && gitOf(s) ? await history() : null;
       const others = await writers.located(() => {
         if (busy || !now) return null;
         busy = mine = true;
         return writers.running(root, id);
       });
       const saved = s.conversations.get(id);
-      if (now && others && message && saved) {
-        unsealed.add(root);
-        point = await now.call('capture', { root, conversation: id, rest: bindingsOf(saved), message: message.id, turn: reply, at: s.clock.now(), unknownAuthor: others.length > 0 });
-      }
+      if (!now || !others || !saved) return { point: null, over };
+      unsealed.add(root);
+      const point = await now.call('capture', { root, conversation: id, rest: bindingsOf(saved), message, turn, at: s.clock.now(), unknownAuthor: steered || others.length > 0 });
+      return { point, over };
     } catch (error) {
       s.log(`the files before a turn were not saved: ${wordsOf(error)}`);
+      return { point: null, over };
     }
+  };
+  /** Only this turn waits for its own baseline. A failed one never keeps the turn from running: it says that nothing can be undone. */
+  const take = async (turn: TurnRef): Promise<void> => {
+    const { conversation: id, reply } = turn;
+    const messages = s.conversations.get(id)?.messages ?? [];
+    const message = messages.slice(0, Math.max(0, messages.findLastIndex((m) => m.id === reply))).findLast((m) => m.role === 'user');
+    const { point, over } = message ? await baseline(id, message.id, reply, false) : { point: null, over: () => {} };
     mark(turn, point);
     capturing.delete(id);
     writers.observe(id);
-    if (mine) release();
+    over();
   };
   const capture = async (turn: TurnRef): Promise<void> => {
     const { conversation: id, reply } = turn;
@@ -260,6 +274,10 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     return folder === undefined || (folder !== null && [...admission].some((other) => overlap(other, folder)));
   };
   const port: RewindPort = {
+    ...answerReads(s, history),
+    steer: steers.steer,
+    steered: steers.steered,
+    forgetSteer: steers.forgetSteer,
     capture,
     seal(id) {
       writers.observe(id);
@@ -312,6 +330,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   });
   s.news.on('gone', ({ conversation, removed }) => {
     asked.delete(conversation);
+    steers.gone(conversation);
     if (!removed) return writers.forget(conversation);
     writers.remove(conversation);
     queueMicrotask(() => settle(conversation));
@@ -329,14 +348,13 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       },
       resume(): void {
         for (const c of s.conversations.loaded()) seal(c.id);
-        rest();
       },
     } satisfies Rewinding,
     /** `recover`: finishes what a cut left. It runs before any turn, queue or watch goes on. */
     async start(recover: () => Promise<void>): Promise<void> {
       if (state.recovering) return recover().catch((error: unknown) => s.log(`a restore that was cut is not finished: ${wordsOf(error)}`));
       // What is too old goes at every start, and nobody waits for it.
-      if (historyThere(s.dataDir)) void history().then(rest);
+      if (historyThere(s.dataDir)) void history();
     },
     async stop(): Promise<void> {
       closing = true;
