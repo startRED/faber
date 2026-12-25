@@ -287,6 +287,16 @@ test('Claude Code takes a plugin folder only when its own help says so, and noth
   assert.equal(driver.takesPlugins(), true, 'its help still says so');
 });
 
+test('the help of Claude Code has 20 seconds, as a slow first start needs', async () => {
+  const waits: (number | undefined)[] = [];
+  const run: DriverParts['programs']['run'] = async ({ withinMs }) => {
+    waits.push(withinMs);
+    return { code: 0, stdout: new Uint8Array(), stderr: new Uint8Array(), cut: false };
+  };
+  await claudeDriver('claude', { ...claudeParts(new FakeProcess()), programs: { run } }).probe();
+  assert.deepEqual(waits, [20_000]);
+});
+
 test('only a help that ended well and came whole says what Claude Code takes', async () => {
   const text = 'Options:\n  --plugin-dir <path>                    Load a plugin from a folder\n  --fork-session                         Fork\n';
   for (const [code, cut, takes] of [[0, false, true], [1, false, undefined], [null, false, undefined], [0, true, undefined]] as const) {

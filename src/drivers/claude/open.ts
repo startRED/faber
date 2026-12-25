@@ -36,7 +36,8 @@ export interface ClaudeParts {
   readonly localEnvironment: (run: LocalRun) => Readonly<Record<string, string | null>>;
 }
 
-const HELP_MS = 10_000;
+/** The first start of a CLI after an update can take this long: an antivirus reads the whole program. */
+const HELP_MS = 20_000;
 /** What it says of a flag it no longer has: it was changed under a running Faber. */
 const REFUSED_FLAG = /unknown option/i;
 const env = (name: string): string | undefined => process.env[name];
