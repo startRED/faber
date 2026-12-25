@@ -1009,7 +1009,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // An approved plan ends its reply while the process still closes: it may tell what it used, and starts no more work.
     const over = turn !== undefined && replyOf(turn)?.status === 'done';
     if (over && LATE.has(event.type)) return;
-    if (turn && ENDS.has(event.type)) change(turn, (m) => movesOn(m, event));
+    // The end of a step of the main agent is saved at once by what the step itself keeps.
+    if (turn && ENDS.has(event.type)) messageLater(s, turn.conversation, turn.reply, (m) => movesOn(m, event));
     if (event.type === 'writers') return void writers.set(conversation, { ...event, sid });
     watch.hear(conversation, sid);
     switch (event.type) {
