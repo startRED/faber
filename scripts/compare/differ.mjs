@@ -117,7 +117,9 @@ export function openAsRust(a, b) {
   b = idleAsRust(a, b) ?? b;
   if (Array.isArray(b)) return b.map((one, i) => openAsRust(a[i], one));
   const out = Object.fromEntries(Object.entries(b).map(([name, one]) => [name, openAsRust(a[name], one)]));
-  return a.sealed === false && b.sealed === true && a.cursor && b.cursor ? { ...out, sealed: false, cursor: a.cursor } : out;
+  if (a.sealed !== false || typeof b.sealed !== 'boolean' || !a.cursor || !b.cursor) return out;
+  // Read and about to be closed: it knows where the AI was already, which Rust's never learns while that console counts.
+  return b.sealed || Object.values(a.cursor).every((place) => place === null) ? { ...out, sealed: false, cursor: a.cursor } : out;
 }
 
 /** Said of a command nobody wrote yet: as of a name that does not exist, or that a piece it needs is still to come. */
