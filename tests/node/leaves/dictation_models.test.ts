@@ -60,7 +60,7 @@ test('a model counts as installed only while every file is the pinned one, other
 test('without the voice kit, starting to dictate says to install it', async () => {
   const data = temporaryFolder('dictation-nokit');
   const service = new Dictation({ data, clock: testClock(), idle: 1, kit: async () => undefined, write: async () => {}, spawn: () => assert.fail('nothing is started') });
-  await assert.rejects(service.start({ language: 'pt' }), { key: 'error.dictation.notInstalled' });
+  await assert.rejects(service.start({ language: 'pt', model: undefined, hints: [] }), { key: 'error.dictation.notInstalled' });
   assert.deepEqual(await service.installed(), []);
 });
 

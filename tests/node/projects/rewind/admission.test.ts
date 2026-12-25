@@ -20,8 +20,8 @@ test('a credential file moved by a variable is refused by its place, however the
   const folder = newFolder();
   writeFileSync(join(folder, 'ordinary'), 'fake credentials');
   const aliased = `${folder}/sub/../ordinary`;
-  const moved = (name: string): string | undefined => (name === 'AWS_SHARED_CREDENTIALS_FILE' ? aliased : undefined);
-  const none = (): undefined => undefined;
+  const moved = (name: string): string | null => (name === 'AWS_SHARED_CREDENTIALS_FILE' ? aliased : null);
+  const none = (): null => null;
   assert.equal(allowed(folder, 'ordinary', moved), false);
   assert.ok(allowed(folder, 'source.rs', none) && allowed(folder, 'ordinary', none));
   const root = await openRoot(folder);
