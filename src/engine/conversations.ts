@@ -14,7 +14,7 @@ import { setArchived } from './archive.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
-import type { Changes, Conversations, ModuleFactory } from '../contract/ports.ts';
+import type { Changes, Conversations, ModuleFactory, Turns } from '../contract/ports.ts';
 import type { LiveConversation, Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
@@ -23,10 +23,12 @@ import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
 import { removeOwned } from './conversations/attachments.ts';
 import { afterReading, freezeTools } from './conversations/load.ts';
+import { conversationReads, readRunState } from './conversations/reads.ts';
 import { rowsOf } from './conversations/rows.ts';
 import { typedTitle } from './conversations/title.ts';
 import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
 import { unlessMissing } from './not_ported.ts';
+import type { WithNeedsYou } from './turns/screen.ts';
 
 const SAVE_AFTER = 100;
 /** What was read or written this recently is likely to be asked for again. */
@@ -383,6 +385,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     state: (id): RunState | null => s.turns.running().items.find((item) => item.conversationId === id)?.state ?? null,
   };
 
+  const needsYou = (id: string): boolean => (s.turns as Turns & WithNeedsYou).needsYou(id);
   const show = async (id: string): Promise<Conversation | null> => {
     const record = await port.open(id).catch((e: unknown) => {
       if (isGone(e)) return undefined;
@@ -391,10 +394,19 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     if (!record) return null;
     await closeOtherTemporary(id);
     onScreen = id;
+    // One that was closed may wait for the person since before: the running list takes it now.
+    s.news.say('work', { conversation: id });
     void letGo();
     // Nothing waits between this copy and its answer, so no update of the reply can come in between.
-    return memory.get(id)?.record === record ? shownConversation(record, PAGE, port.state(id) === 'needsYou') : null;
+    return memory.get(id)?.record === record ? shownConversation(record, PAGE, needsYou(id)) : null;
   };
+  const reads = conversationReads(s);
+  /** What each one in the running list is doing, without those that only wait. */
+  const running = (): Map<string, RunState> =>
+    new Map(s.turns.running().items.flatMap((item) => {
+      const state = readRunState(s, item);
+      return state === undefined ? [] : [[item.conversationId, state] as const];
+    }));
   const handlers: HandlersOf<'conversations'> = {
     open: ({ id }) => show(id),
     async messages_before({ id, messageId }) {
@@ -402,7 +414,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       const at = record?.messages.findIndex((m) => m.id === messageId) ?? -1;
       return at < 0 ? null : (record?.messages.slice(Math.max(0, at - PAGE), at).map(shownMessage) ?? null);
     },
-    conversations: (filter) => rowsOf(list(), new Map(s.turns.running().items.map((item) => [item.conversationId, item.state])), filter),
+    conversations: (filter) => rowsOf(list(), running(), filter),
+    conversation: reads.conversation,
+    conversation_headers: reads.headers,
+    conversation_steps: reads.steps,
+    conversation_command_results: reads.commandResults,
+    tool_detail: reads.toolDetail,
+    start_card: reads.startCard,
     async start_temporary_chat() {
       const { id } = port.create({ area: 'chat', temporary: true });
       try {
@@ -445,7 +463,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     },
     async move_to_project({ id, projectId }) {
       const moved = await moveToProject(s, id, projectId);
-      return shownConversation(moved, PAGE, port.state(id) === 'needsYou');
+      return shownConversation(moved, PAGE, needsYou(id));
     },
     remove: ({ id, discard }) => remove(id, discard ?? false),
     async seen({ id }) {
