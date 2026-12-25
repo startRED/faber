@@ -12,6 +12,7 @@ import type { AppEvent } from '../../../../src/shared/screen.ts';
 import type { AutoLearned, Ledger } from '../../../../src/shared/store.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
 import { newLedger } from '../../../../src/store/ledger.ts';
+import { fakeProcess } from './fake_process.ts';
 import { routingWith } from '../../../../src/engine/routing.ts';
 
 export const DAY = 86_400;
@@ -26,6 +27,12 @@ export interface RoutingDeskOptions {
   readonly projects?: readonly Project[];
   readonly env?: readonly [string, string][];
   readonly ledger?: Ledger;
+  /** What any other run of a CLI prints. */
+  readonly prints?: (args: readonly string[]) => string | Promise<string>;
+  /** What a CLI answers, line by line, to each message written to it; without it none starts. */
+  readonly answers?: (message: unknown) => readonly unknown[];
+  /** What Codex says of its account when asked. */
+  readonly codexAccount?: () => Promise<readonly EngineEvent[]>;
   /** What `claude auth status` prints. */
   readonly status?: string;
   readonly codexModels?: readonly ModelInfo[];
@@ -36,7 +43,8 @@ export const settle = async (): Promise<void> => {
   for (let i = 0; i < 5; i += 1) await new Promise((done) => setImmediate(done));
 };
 
-export const routingDesk = async ({ installed = ['claude', 'codex'], settings = {}, projects = [], env = [], ledger = newLedger(), status = SUBSCRIBED, codexModels = CODEX }: RoutingDeskOptions = {}) => {
+export const routingDesk = async (options: RoutingDeskOptions = {}) => {
+  const { installed = ['claude', 'codex'], settings = {}, projects = [], env = [], ledger = newLedger(), status = SUBSCRIBED, codexModels = CODEX } = options;
   const clock = testClock(NOW * 1000);
   const records = new Map<string, Conversation & { stopped?: boolean }>();
   const live = new Map<string, { sid: number; vendor: Vendor; model?: string; effort?: string }>();
@@ -50,6 +58,7 @@ export const routingDesk = async ({ installed = ['claude', 'codex'], settings = 
   const ran: { args: readonly string[]; env: unknown }[] = [];
   const answers: { ask: (question: SideQuestion) => Promise<string | null>; start: () => Promise<void> } = { ask: async () => null, start: async () => {} };
   const dispatched: Dispatch[] = [];
+  const opened: { args: readonly string[]; wrote: readonly unknown[]; killed: () => boolean }[] = [];
   const moves = { left: 4, switched: 0, outOfMoney: false };
   const saves = { ledger: 0, fails: false };
   const disk = { ledger, learned: { kinds: {} } as AutoLearned };
@@ -68,14 +77,24 @@ export const routingDesk = async ({ installed = ['claude', 'codex'], settings = 
     log: (line: string) => void logged.push(line),
     tell: (event: AppEvent) => void told.push(event),
     news: eventBus<EngineNews>((name, e) => logged.push(`${name}: ${String(e)}`)),
-    launcher: { cli: (vendor: Vendor) => (installed.includes(vendor) ? { command: `${vendor}.exe`, prefix: ['cli.js'] } : undefined) },
+    launcher: {
+      cli: (vendor: Vendor) => (installed.includes(vendor) ? { command: `${vendor}.exe`, prefix: ['cli.js'] } : undefined),
+      async open({ args }: { args: readonly string[] }) {
+        if (!options.answers) throw new Error('no process in this test');
+        const process = fakeProcess(options.answers);
+        opened.push({ args, wrote: process.wrote, killed: process.killed });
+        return { process };
+      },
+    },
+    projects: { folder: async (id: string) => projects.find((p) => p.id === id)?.path ?? Promise.reject(new Error('no such project')) },
     programs: {
       async run(program: { args: readonly string[]; env?: unknown }): Promise<Finished> {
         ran.push({ args: program.args, env: program.env });
-        return { code: 0, stdout: new TextEncoder().encode(status), stderr: new Uint8Array(), cut: false };
+        const out = program.args.includes('auth') ? status : await (options.prints?.(program.args) ?? 'nothing');
+        return { code: 0, stdout: new TextEncoder().encode(out), stderr: new Uint8Array(), cut: false };
       },
     },
-    drivers: { codex: { models: async () => codexModels } },
+    drivers: { codex: { models: async () => codexModels, ...(options.codexAccount ? { readAccount: options.codexAccount } : {}) } },
     switches: { automatic: () => true, off: () => false },
     store: { settings: { now: () => settings }, projects: { now: () => projects }, ledger: kept('ledger'), learned: kept('learned'), localModels: { now: () => ({ models: [] }) } },
     waits: { anotherMove: () => (moves.left -= 1) >= 0, switched: () => void (moves.switched += 1) },
@@ -146,7 +165,7 @@ export const routingDesk = async ({ installed = ['claude', 'codex'], settings = 
   };
   let messages = 0;
   const desk = {
-    s, clock, port, module, told, logged, heard, retired, asked, ran, answers, dispatched, moves, saves, disk, records, live, running, background, subscribe,
+    s, clock, port, module, told, logged, heard, retired, asked, ran, answers, dispatched, opened, moves, saves, disk, records, live, running, background, subscribe,
     /** A conversation as it stands when a message was just sent: its question and the reply that waits for a model. */
     sent(id: string, text: string, more: Partial<Conversation> = {}, earlier: readonly Partial<Message>[] = []): string {
       const reply = `reply-${(messages += 1)}`;

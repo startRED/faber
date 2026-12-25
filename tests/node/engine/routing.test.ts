@@ -76,7 +76,7 @@ test('a key in the environment makes Claude billed per use, whatever its status 
 
 test('the account check keeps the plan and the billing, and nothing that names the person', async () => {
   const d = await routingDesk();
-  assert.deepEqual(d.ran[0]?.args, ['cli.js', 'auth', 'status']);
+  assert.deepEqual(d.ran.find((r) => r.args.includes('auth'))?.args, ['cli.js', 'auth', 'status']);
   assert.equal(d.port.whyNot('claude', undefined, false, 'turn'), null);
   assert.equal(d.port.usage().find((u) => u.vendor === 'claude')?.plan, 'max');
   assert.doesNotMatch(JSON.stringify([d.disk, d.told, d.logged]), /somebody@/);
