@@ -214,6 +214,7 @@ export const de: Messages = {
   "error.browser.tooManyHosts": "Du kannst bis zu 50 Websites sperren.",
   "error.browser.blockedHost": "Diese Website ist in den Einstellungen gesperrt.",
   "reason.conversation_damaged": "Diese Unterhaltung konnte nicht gelesen werden.",
+  "reason.conversation_unreadable": "Faber konnte diese Unterhaltung gerade nicht lesen. Öffne Faber erneut, um es noch einmal zu versuchen.",
   "damaged.showFile": "Datei anzeigen",
   "damaged.remove": "Entfernen",
   "damaged.confirmRemove": "Beschädigte Kopie entfernen?",

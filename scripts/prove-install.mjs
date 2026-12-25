@@ -957,7 +957,11 @@ async function prove() {
     // A name of its own: the AI may give several the same one.
     const title = 'The one kept open';
     here.ask('call', 'rename', JSON.stringify({ id: both, title }));
-    await eventually(`"${title}" is not in the window`, () => onScreen(main5(), title), 120_000);
+    await eventually(`"${title}" is not in the window`, () => {
+      const pressed = onScreen(main5(), title);
+      if (!pressed) throw new Error(`it shows: ${onScreen(main5()).filter((line) => !/^(Pane|Group)/.test(line)).join('; ')}`);
+      return pressed;
+    }, 120_000);
     await here.say('U1 new', both);
     expected.push('U1 new');
     await begin(here, 'U2 new');

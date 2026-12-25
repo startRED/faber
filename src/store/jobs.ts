@@ -8,8 +8,10 @@ import { fromWire } from '../shared/codec/json.ts';
 import { area as areaCodec, role as roleCodec } from '../shared/codec/model.ts';
 import type { Area, Role } from '../shared/model.ts';
 import type { MessageHit } from '../shared/store.ts';
+import { fault } from './fault.ts';
 import { paced } from './pace.ts';
-import { type Opened, type Run, withRecord } from './records.ts';
+import { type Opened, type Run, load, withRecord } from './records.ts';
+import { type Indexed, indexOf } from './row.ts';
 import { firstFields } from './scan.ts';
 import { type SearchMessage, searchHead, searchMessage, snippet, visible, vocabulary } from './search_text.ts';
 
@@ -47,6 +49,7 @@ export interface PromptsAsked {
 
 /** What each answers undefined for: a conversation that is not there, cannot be read or is not asked for. */
 export interface StoreJobs {
+  rowOf(directory: string, id: string, signal?: AbortSignal): Promise<Indexed | undefined>;
   wordsOf(directory: string, id: string): Promise<Words | undefined>;
   hitIn(directory: string, id: string, asked: Asked): Promise<Hit | undefined>;
   /** The person's own prompts, the newest first, and how much was read to find them. */
@@ -164,4 +167,11 @@ const promptsOf: StoreJobs['promptsOf'] = async (directory, id, asked) => {
   return { read, prompts: prompts ?? [] };
 };
 
-export const STORE_JOBS: StoreJobs = { wordsOf, hitIn, promptsOf };
+const rowOf: StoreJobs['rowOf'] = async (directory, id) => {
+  const c = (await load(directory, id, paced()))?.conversation;
+  if (!c) return undefined;
+  if (c.id !== id) throw fault('corrupt');
+  return indexOf(c);
+};
+
+export const STORE_JOBS: StoreJobs = { rowOf, wordsOf, hitIn, promptsOf };

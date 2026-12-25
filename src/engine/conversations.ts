@@ -107,6 +107,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     if (retries.has(id)) return;
     const again = (): void => {
       retries.delete(id);
+      // The scheduled retry can wait out a short Windows file lock again, without doing so on every edit.
+      refused.delete(id);
       if (memory.has(id)) saves.mark(id);
     };
     retries.set(id, s.clock.after(RETRY_AFTER, again));

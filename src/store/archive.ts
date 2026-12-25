@@ -7,8 +7,6 @@ import { type KeyedMutex, keyedMutex } from '../lib/mutex.ts';
 import { type Around, type ConversationsInside, conversations } from './conversations.ts';
 import { STORE_JOBS, type StoreJobs } from './jobs.ts';
 import { type Rows, rowsOf } from './list.ts';
-import { load } from './records.ts';
-import { paced } from './pace.ts';
 import { type Search, searchOf } from './search.ts';
 import { type TranscriptStore, transcriptStore } from './transcript.ts';
 
@@ -19,9 +17,9 @@ export interface ArchiveOptions {
   /** Tests pass one that fails like a full disk. */
   disk?: Disk;
   clock?: Clock;
-  /** Names the program, so rows another build kept are not believed. */
+  /** Tests can stand in for other row rules. */
   build?: string;
-  /** Where whole conversations are read for search: a worker, or this loop when nothing is said. */
+  /** Where whole conversations are read for rows and search. */
   jobs?: StoreJobs;
   locks?: KeyedMutex;
   /** What the rest of the store does around a save or a removal. */
@@ -44,7 +42,7 @@ export const openArchive = (dataDir: string, { disk = realDisk, clock = systemCl
     file: join(dataDir, 'conversation-list.json'),
     clock,
     ...(build === undefined ? {} : { build }),
-    read: async (id) => (await load(directory, id, paced()).catch(() => undefined))?.conversation,
+    read: (id, signal) => jobs.rowOf(directory, id, signal),
   });
   const search = searchOf(directory, jobs);
   const before = around.before ?? (async () => {});

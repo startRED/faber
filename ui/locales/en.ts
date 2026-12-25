@@ -214,6 +214,7 @@ export const en = {
   "error.browser.tooManyHosts": "You can block up to 50 sites.",
   "error.browser.blockedHost": "This site is blocked in Settings.",
   "reason.conversation_damaged": "This conversation could not be read.",
+  "reason.conversation_unreadable": "Faber couldn't read this conversation right now. Reopen Faber to try again.",
   "damaged.showFile": "Show the file",
   "damaged.remove": "Remove",
   "damaged.confirmRemove": "Remove the damaged copy?",

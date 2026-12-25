@@ -214,6 +214,7 @@ export const fr: Messages = {
   "error.browser.tooManyHosts": "Vous pouvez bloquer jusqu’à 50 sites.",
   "error.browser.blockedHost": "Ce site est bloqué dans les Réglages.",
   "reason.conversation_damaged": "Cette conversation n’a pas pu être lue.",
+  "reason.conversation_unreadable": "Faber n’a pas pu lire cette conversation pour le moment. Rouvrez Faber pour réessayer.",
   "damaged.showFile": "Afficher le fichier",
   "damaged.remove": "Supprimer",
   "damaged.confirmRemove": "Supprimer la copie endommagée ?",

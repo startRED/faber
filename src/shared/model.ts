@@ -1439,7 +1439,7 @@ export interface ProjectStart {
 export interface Summary {
   followUps?: FollowUpTask[];
   id: string;
-  reason?: 'reason.conversation_damaged';
+  reason?: 'reason.conversation_damaged' | 'reason.conversation_unreadable';
   title: string;
   area: Area;
   projectId?: string;

@@ -1086,7 +1086,7 @@ export const results: Codec<Results> = struct<Results>({
 export const summary: Codec<Summary> = struct<Summary>({
   followUps: some(list(followUpTask)),
   id: req(str),
-  reason: opt(word<'reason.conversation_damaged'>()),
+  reason: opt(word<NonNullable<Summary['reason']>>()),
   title: req(str),
   area: req(area),
   projectId: opt(str),

@@ -1,18 +1,24 @@
 // The sidebar's rows, what a start recovers from the files and the pages of a saved conversation that agents read.
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { decode } from '../../../src/shared/codec/json.ts';
 import { conversation as codec } from '../../../src/shared/codec/model.ts';
+import { listFile, listRow } from '../../../src/shared/codec/store.ts';
 import type { Conversation } from '../../../src/shared/model.ts';
 import { savedState } from '../../../src/core/conversation_state.ts';
+import { testClock } from '../../../src/lib/clock.ts';
 import { keyedMutex } from '../../../src/lib/mutex.ts';
 import { MOVE_LOCK } from '../../../src/store/conversations.ts';
 import { isFault } from '../../../src/store/fault.ts';
 import { pageOf, said } from '../../../src/store/history.ts';
 import { type Archive, openArchive } from '../../../src/store/archive.ts';
 import { buildOf } from '../../../src/store/list.ts';
+import { STORE_JOBS } from '../../../src/store/jobs.ts';
+import { ROW_VERSION } from '../../../src/store/row.ts';
 import { pagePositions } from '../../../src/store/transcript.ts';
 import { temporaryFolder } from '../temp.ts';
 import { long, recorded, step } from './support.ts';
@@ -44,6 +50,147 @@ const titles = async (store: Archive): Promise<string[]> => (await store.list())
 const plain = (id: string, title: string): unknown => ({ ...recorded(), id, title });
 
 describe('the list', () => {
+  test('row rules cover optional fields too', () => {
+    const fields: string[] = [];
+    const watch = (value: Record<string, unknown>): object => new Proxy(value, {
+      get(target, name: string) {
+        fields.push(name);
+        return target[name];
+      },
+    });
+    listRow.read(watch({
+      file: 'one.json', len: 1, temporary: false,
+      index: watch({
+        row: watch({ id: 'one', title: 'One', area: 'project', updatedAt: 1 }),
+        agent: watch({ state: 'concluded', latest_reply: watch({ position: 0, count: 1, id: 'a' }) }),
+      }),
+    }), '');
+    assert.equal([ROW_VERSION, ...fields].join(' '),
+      '2 file len modified temporary index row followUps id reason title area projectId branch updatedAt keepGoing archived pinnedAt startedBy waitingOn childState childChoice childLine ended state replyState plan results stuck agent state copy_path pages latest_reply position count id child_on_start message_count');
+  });
+
+  test('unchanged row rules survive a new package', async () => {
+    const root = temporaryFolder('row-rules');
+    const first = openArchive(root);
+    put(root, 'one', from({ id: 'one' }));
+    await first.list();
+    const saved = decode(listFile, readFileSync(join(root, 'conversation-list.json'), 'utf8'));
+    assert.equal(saved.build, `rows-${ROW_VERSION}`);
+    const next = openArchive(root, { jobs: { ...STORE_JOBS, rowOf: async () => assert.fail('opened the chat') } });
+    assert.deepEqual(await titles(next), ['Saved']);
+    // The first row format could contain unchecked summaries under the file's current stamp.
+    saved.build = 'rows-1';
+    saved.rows[0]!.index.row = { ...saved.rows[0]!.index.row, title: 'Unchecked', keepGoing: true };
+    writeFileSync(join(root, 'conversation-list.json'), JSON.stringify(saved));
+    assert.deepEqual(await titles(openArchive(root)), ['Saved']);
+  });
+
+  test('only unread rows need another look after an interrupted upgrade', async () => {
+    const root = temporaryFolder('row-upgrade');
+    const first = openArchive(root, { build: '2.0.0-1234-5678' });
+    for (const id of ['a', 'b', 'c']) put(root, id, from({ id }));
+    await first.list();
+    const file = join(root, 'conversation-list.json');
+    const saved = decode(listFile, readFileSync(file, 'utf8'));
+    for (const { index } of saved.rows) Object.assign(index.row, { title: 'Old', keepGoing: true, startedBy: 'wrong' });
+    writeFileSync(file, JSON.stringify(saved));
+    put(root, 'c', from({ id: 'c', title: 'Changed file' }));
+    const read: string[] = [];
+    const jobs = { ...STORE_JOBS, rowOf: (dir: string, id: string) => {
+      const stopped = id === 'a' && !read.includes(id);
+      read.push(id);
+      if (stopped) throw new Error('worker stopped');
+      return STORE_JOBS.rowOf(dir, id);
+    } };
+    const next = openArchive(root, { jobs });
+    assert.deepEqual((await titles(next)).sort(), ['Changed file', 'Saved']);
+    assert.deepEqual(read.sort(), ['a', 'b', 'c']);
+    assert.deepEqual(next.rows.now().map((r) => r.id).sort(), ['b', 'c']);
+    assert.equal(await next.rows.current('a'), undefined);
+    assert.ok(next.rows.unsure());
+    await next.keepList(true);
+    assert.equal(decode(listFile, readFileSync(file, 'utf8')).rows.length, 2);
+    const last = openArchive(root, { jobs });
+    assert.deepEqual((await titles(last)).sort(), ['Changed file', 'Saved', 'Saved']);
+    assert.deepEqual(read, ['a', 'b', 'c', 'a']);
+    assert.deepEqual(await last.startScan(), { startedBy: [], waitingOn: [], keepGoing: [] });
+  });
+
+  test('two readers take the largest files first without waiting for a batch', { timeout: 10_000 }, async () => {
+    const root = temporaryFolder('row-order');
+    const read: string[] = [];
+    const release = Promise.withResolvers<void>();
+    let active = 0;
+    let peak = 0;
+    const store = openArchive(root, { jobs: { ...STORE_JOBS, async rowOf(dir, id) {
+      read.push(id);
+      peak = Math.max(peak, ++active);
+      if (id === 'z') await release.promise;
+      if (id === 'a') release.resolve();
+      const row = await STORE_JOBS.rowOf(dir, id);
+      active--;
+      return row;
+    } } });
+    const ids = [...'abcdefghijklmnopqz'];
+    ids.forEach((id, i) => put(root, id, from({ id, title: 'x'.repeat(10 * i + 1) })));
+    assert.equal((await store.list()).length, ids.length);
+    assert.deepEqual(read, ids.reverse());
+    assert.equal(peak, 2);
+  });
+
+  test('a timed out worker leaves other rows readable and can be retried', async () => {
+    const root = temporaryFolder('row-timeout');
+    const clock = testClock();
+    const stopped: boolean[] = [];
+    const store = openArchive(root, { clock, jobs: { ...STORE_JOBS, rowOf(dir, id, signal) {
+      if (id === 'slow' && !stopped.length) {
+        clock.tick(19_999);
+        stopped.push(signal!.aborted);
+        clock.tick(1);
+        stopped.push(signal!.aborted);
+        return Promise.withResolvers<never>().promise;
+      }
+      return STORE_JOBS.rowOf(dir, id);
+    } } });
+    for (const id of ['a', 'slow', 'b']) put(root, id, from({ id, title: id }));
+    const rows = await store.list();
+    assert.deepEqual(rows.filter((r) => !r.reason).map((r) => r.title).sort(), ['a', 'b']);
+    assert.equal(rows.find((r) => r.id === 'slow')?.reason, 'reason.conversation_unreadable');
+    assert.deepEqual(stopped, [false, true]);
+    assert.ok(store.rows.unsure());
+    assert.deepEqual((await titles(store)).sort(), ['a', 'b', 'slow']);
+    assert.ok(!store.rows.unsure());
+    assert.ok(!existsSync(`${fileOf(root, 'slow')}.damaged`));
+  });
+
+  test('a file replaced while the worker reads it is read again', async () => {
+    const root = temporaryFolder('row-changed');
+    let reads = 0;
+    const store = openArchive(root, { jobs: { ...STORE_JOBS, async rowOf(dir, id) {
+      const old = await STORE_JOBS.rowOf(dir, id);
+      if (++reads === 1) put(root, id, from({ id, title: 'Changed on disk' }));
+      return old;
+    } } });
+    put(root, 'one', from({ id: 'one' }));
+    assert.deepEqual(await titles(store), ['Changed on disk']);
+    assert.equal(reads, 2);
+    assert.deepEqual(await titles(openArchive(root)), ['Changed on disk']);
+  });
+
+  test('a save during a row check wins', async () => {
+    const root = temporaryFolder('row-save');
+    const before = openArchive(root, { build: 'node-123-456' });
+    put(root, 'one', from({ id: 'one' }));
+    await before.list();
+    const next: Archive = openArchive(root, { jobs: { ...STORE_JOBS, async rowOf(dir, id) {
+      const old = await STORE_JOBS.rowOf(dir, id);
+      await next.saveChecked(from({ id, title: 'Newer' }));
+      return old;
+    } } });
+    assert.deepEqual(await titles(next), ['Newer']);
+    assert.equal(next.rows.known('one')?.index.row.title, 'Newer');
+  });
+
   test('a failed scan retains rows and requests another look', async () => {
     const root = temporaryFolder('missing-list');
     const store = openArchive(root);
@@ -55,6 +202,47 @@ describe('the list', () => {
     assert.ok(store.rows.unsure());
     renameSync(dir + '-away', dir);
     put(root, 'c1', plain('c1', 'Restored'));
+    assert.deepEqual(await titles(store), ['Restored']);
+    assert.ok(!store.rows.unsure());
+  });
+
+  test('a repeated disk refusal is never evidence of damage', async (t) => {
+    const root = temporaryFolder('row-refused');
+    const store = openArchive(root);
+    put(root, 'one', from({ id: 'one' }));
+    await store.rows.ready();
+    const denied = t.mock.method(fs, 'readFile', async () => { throw Object.assign(new Error('locked'), { code: 'EACCES' }); });
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual(await store.list(), []);
+      assert.deepEqual(await store.list(), []);
+      assert.equal(denied.mock.callCount(), 2);
+      assert.ok(store.rows.has('one'));
+      assert.ok(store.rows.unsure());
+      assert.ok(!existsSync(`${fileOf(root, 'one')}.damaged`));
+    } finally {
+      denied.mock.restore();
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(await titles(store), ['Saved']);
+    assert.ok(!store.rows.unsure());
+  });
+
+  test('a failed stat does not erase a known row and requests another look', async (t) => {
+    const root = temporaryFolder('row-stat');
+    const store = openArchive(root);
+    put(root, 'one', from({ id: 'one' }));
+    await store.list();
+    const denied = t.mock.method(fs, 'stat', async () => { throw Object.assign(new Error('locked'), { code: 'EBUSY' }); });
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual(await titles(store), ['Saved']);
+      assert.ok(store.rows.unsure());
+    } finally {
+      denied.mock.restore();
+      syncBuiltinESMExports();
+    }
+    put(root, 'one', from({ id: 'one', title: 'Restored' }));
     assert.deepEqual(await titles(store), ['Restored']);
     assert.ok(!store.rows.unsure());
   });

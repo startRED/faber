@@ -60,9 +60,9 @@ export interface StoreOptions {
   /** Tests pass one that fails like a full disk. */
   disk?: Disk;
   clock?: Clock;
-  /** Names the program, so rows another build kept are not believed. */
+  /** Tests can stand in for other row rules. */
   build?: string;
-  /** Where whole conversations are read for search: a worker, or this loop when nothing is said. */
+  /** Where whole conversations are read for rows and search. */
   jobs?: StoreJobs;
 }
 
@@ -242,7 +242,8 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
     await refresh();
     if (archive.rows.unsure()) {
       await new Promise((done) => setTimeout(done, SECOND_LOOK_MS));
-      await refresh();
+      await archive.list(true);
+      if (archive.rows.unsure()) await archive.keepList(true);
     }
 
     const { lessons, decisions, ...trust } = trustFiles(dataDir, disk, locks);
