@@ -136,7 +136,7 @@ test('the values of a server\'s variables and headers are saved and never read b
 test('the list of servers is what the CLI said of its open session, with where each came from', async () => {
   const handed: ServerLaunch = { name: 'faber-context7', command: 'node', args: [], env: {} };
   const { start, tools, engine, project, live } = await toolsBench({
-    catalog: { ...NO_CATALOG, kit: async () => ({ catalogReady: true, servers: [handed], agentOverrides: [], release: () => {} }), installed: async () => new Set(['faber-context7', 'faber-other']), serves: (name) => name === 'faber-context7' },
+    catalog: () => ({ ...NO_CATALOG, kit: async () => ({ catalogReady: true, servers: [handed], agentOverrides: [], release: () => {} }), installed: async () => new Set(['faber-context7', 'faber-other']), serves: (name) => name === 'faber-context7' }),
   });
   file(join(project, '.codex/config.toml'), '[mcp_servers.repo]\ncommand = "x"\n');
   await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);
