@@ -135,9 +135,11 @@ test('the work of an approved plan has the project tools that Plan does not have
   plays(world, 'claude', 'approve-plan-run', lists('list'));
   assert.deepEqual(await claude.click('dontAsk'), { ok: null });
   await engine.idle();
-  const gated = ['verify', 'map', 'browse'];
+  // Faber's browser is offered only with a window, and this engine has none.
+  const gated = ['verify', 'map'];
   const offered = talks(world, 'claude').map(({ sent }) => {
     const tools: Loose[] = sent.map(({ in: line }) => line.response).find((line) => line?.request_id === 'list')?.response.mcp_response.result.tools ?? [];
+    assert.ok(!tools.some((tool) => tool.name === 'browse'));
     return gated.filter((name) => tools.some((tool) => tool.name === name));
   });
   assert.deepEqual(offered, [[], gated]);

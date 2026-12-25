@@ -1,4 +1,4 @@
-# Every command against the answers Rust left recorded, with no Rust compiled. The page of what became of each command is kept.
+# Every command answered by both engines side by side on one machine: Rust's is built once by reference.yml, so no difference of machine counts.
 name: compare
 
 on:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   compare:
-    name: Every command against Rust's answers
+    name: Every command, Rust beside TypeScript
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -29,19 +29,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # Built once by reference.yml: every case ends with the old engine opening what the new one wrote.
+      # Every case also ends with the old engine opening what each one wrote.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: reference
           path: ${{ runner.temp }}/reference
           run-id: 51727389144
           github-token: ${{ github.token }}
-      # The answers were recorded on a PC in Portuguese, three hours behind UTC: guides name the language, exports the time.
-      - run: |
-          Set-Culture pt-BR
-          Set-TimeZone 'E. South America Standard Time'
+      # As the PC the stored answers come from: the guides name the screen's language, and an exported chat the hour.
+      - run: Set-Culture pt-BR; tzutil /s "E. South America Standard Time"
       # The runner's own folder comes as a short 8.3 name, which paths read back from Windows never are.
-      - run: node scripts/compare/run.mjs --engine golden --workers 4 --all --table comparison.md --report comparison.json
+      - run: node scripts/compare/run.mjs --engine both --workers 3 --all --table comparison.md --report comparison.json
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}

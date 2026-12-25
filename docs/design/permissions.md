@@ -2,6 +2,22 @@
 
 How the Settings and composer permission choices behave.
 
+## Refused on purpose
+
+The TypeScript engine refuses some things Faber 2.0 let through. A person meets one as a refused step, or a card "Always
+allow" did not answer:
+
+- A path Windows reads as another: a name ending in a dot or space, a space around it, curly quotes, or another spelling of a
+  drive, the home folder or Faber's data folder.
+- An AI tool's sign-in folder or file reached by another name or a shortcut, in Full access too.
+- A network path an AI names, without contacting that computer.
+- A request too large to check.
+
+The rules are in `tests/node/store/fuzz/stricter.ts`. Still open: Full access can list a sign-in folder (R564), and only a
+sandbox stops a folder swapped between check and use.
+
+## The levels
+
 Access is per conversation (board F08, R617): the chip sets a conversation's own level and `Settings.permissions` is the
 default for new ones. How each reader takes the effective level, and how grants and stricter moves work, is in
 [access.md](access.md).

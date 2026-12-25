@@ -447,6 +447,20 @@ test('turned off, nothing more goes, and turning it on again starts a count of i
   assert.deepEqual([keep(d, id)?.turns, keep(d, id)?.work], [1, 0]);
 });
 
+test('turning it on lets the goal that a Stop held go on again, before the next turn starts; turning it off does not', async () => {
+  const d = await desk();
+  const rearmed: (readonly [string, boolean])[] = [];
+  Object.assign(d.s.sessions, { rearmGoal: (id: string) => void rearmed.push([id, d.s.turns.busy(id)]) });
+  const { id } = await d.working('project');
+  await answers(d, id, 'One done.');
+  await d.call('keep_going', { id, on: true });
+  await settled();
+  assert.equal(d.s.turns.busy(id), true);
+  await d.call('keep_going', { id, on: true });
+  await d.call('keep_going', { id, on: false });
+  assert.deepEqual(rearmed, [[id, false]]);
+});
+
 test('a refused conclusion is sent back with the reason instead of the next task', async () => {
   const d = await desk();
   const id = await started(d);
