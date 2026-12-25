@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test';
 import type { BackgroundUpdate, EngineEvent } from '../../../src/contract/driver.ts';
 import type { WithReleased } from '../../../src/engine/helpers.ts';
 import { toldNote } from '../../../src/drivers/helper.ts';
+import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { newMessage } from '../../../src/core/model.ts';
 import { snap } from '../../../src/core/budget.ts';
 import type { Settings, Vendor } from '../../../src/shared/model.ts';
@@ -437,6 +438,17 @@ test('Faber closing keeps the long text of a helper, at work or with its report 
   assert.match(first?.output ?? '', /^What it found so far[^]*Failure reason: the engine is shutting down/);
   assert.ok((first?.output?.length ?? 0) > 3500, 'as much of it as the call keeps');
   assert.match(second?.output ?? '', /^What it found so far/);
+});
+
+test('publishing that starts to wait for the person ends a helper at once, also one that outlived the reply', async (t) => {
+  const d = await crewDesk(t, { settings: { permissions: 'dontAsk' } as Settings });
+  const { id, team: [h0] } = await d.crew(1);
+  d.done(id);
+  await settled();
+  assert.deepEqual([h0?.closed, h0?.start.launch.permissions], [false, 'dontAsk']);
+  await projectLimits(d.s).setLimits('p', { requirePublishApproval: true });
+  assert.equal(h0?.closed, true);
+  assert.match(d.tool(id, 'h0')?.output ?? '', /the person enabled publication approval for this project/);
 });
 
 // ---- What it may be ----
