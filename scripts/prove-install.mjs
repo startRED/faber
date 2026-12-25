@@ -18,7 +18,7 @@ import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { folderHeld, programsNamed } from '../src/native/index.ts';
 import { dist } from './dist.mjs';
-import { calling, closeWindow, consoles, eventually, faber, powershell, processesOf, standIn } from './package-run.mjs';
+import { calling, closeWindow, consoles, eventually, faber, onScreen, powershell, processesOf, standIn } from './package-run.mjs';
 
 assert.equal(process.platform, 'win32');
 const root = path.resolve(import.meta.dirname, '..');
@@ -803,6 +803,37 @@ async function prove() {
     await stop();
     assert.equal(install(path.join(made, asset(GOOD)), `/S /UPDATE /D=${place}`).code, 0);
     said('an installer ended half way is run again by Windows, and Faber opens');
+
+    // ==== the person presses "Update ready, restart" in the window, with a conversation open and answering
+    keep({ now: 'the person restarts to update, with a conversation open and answering' });
+    offer = { version: NEXT, file: path.join(made, asset(NEXT)) };
+    here.open();
+    await answers(GOOD);
+    const main5 = () => here.processes().find((row) => !row.line.includes('--type=') && !row.line.includes('main.js')).pid;
+    // A name of its own: the AI may give several the same one.
+    const title = 'The one kept open';
+    here.ask('call', 'rename', JSON.stringify({ id: both, title }));
+    await eventually(`"${title}" is not in the window`, () => onScreen(main5(), title), 120_000);
+    await here.say('U1 new', both);
+    expected.push('U1 new');
+    await begin(here, 'U2 new');
+    // In the language this person chose.
+    const [, ready] = /'update\.ready': '([^']+)'/.exec(readFileSync(path.join(root, 'ui/locales/pt-BR.ts'), 'utf8'));
+    const both2 = (lines) => ['U1 new', 'U2 new'].every((words) => lines.some((line) => line.startsWith('Text:') && line.includes(words)));
+    await eventually('The conversation is not open', () => both2(onScreen(main5())), 60_000);
+    await eventually('The window did not offer the restart', () => onScreen(main5(), ready), 240_000);
+    await answers(NEXT);
+    registered(NEXT, place);
+    assert.equal(failed(), null);
+    const after5 = await eventually('The same conversation did not come back', () => { const lines = onScreen(main5()); return both2(lines) && lines; }, 120_000);
+    assert.ok(after5.some((line) => line.endsWith(`v${NEXT}`)), `the version shown: ${after5.filter((line) => / v\d/.test(line)).join()}`);
+    // What was cut goes on by itself.
+    await eventually('The cut answer did not go on', () => here.read(both).at(-1).status === 'done', 120_000);
+    assert.deepEqual(saved(both).filter((text) => / (new|old)$/.test(text)), expected);
+    kept();
+    await stop();
+    assert.equal(install(path.join(made, asset(GOOD)), `/S /UPDATE /D=${place}`).code, 0);
+    said('the person pressed "Update ready, restart" with an answer coming: the new version came back with the same conversation open, and the answer went on');
 
     // An AI's tool server: it starts while Faber is open, and stays when Faber closes.
     keep({ now: 'an update with a tool server open' });

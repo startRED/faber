@@ -1981,6 +1981,7 @@ export const de: Messages = {
   'site.extensions.version': 'v{version}',
   'site.extensions.reloaded': 'v{version} · neu geladen',
   'site.extensions.remove': '{name} entfernen',
+  'site.extensions.missing': 'Ein Teil davon funktioniert vielleicht nicht. Fabers Browser fehlt: {list}.',
   'site.pick.stop': 'Zeigen beenden',
   'site.pick.hint': 'Klicke auf etwas auf der Seite, um danach zu fragen. Esc beendet.',
   'site.pick.noComposer': 'Nichts hinzugefügt: Das Nachrichtenfeld dieser Unterhaltung ist nicht offen.',
