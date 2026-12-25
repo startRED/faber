@@ -26,7 +26,7 @@ export function browser(env = process.env, exists = existsSync) {
 /** Runs in the page before its own scripts: what Tauri's bridge gives the screen, answering only the start. */
 export function shell(look) {
   const answers = {
-    state: () => ({ running: { revision: 0, items: [] }, look, settings: {}, models: [], projects: [], conversations: [] }),
+    state: () => ({ vendors: [], models: [], quotas: [], projects: [], conversations: [], settings: {}, version: '0.0.0', running: { revision: 0, items: [] }, look }),
     report_checks: ({ json }) => { window.__uiCheck.report = json; },
     checks_progress: ({ note }) => { window.__uiCheck.note = note; },
   };
@@ -48,6 +48,14 @@ export function shell(look) {
     if (String(event.reason?.message).includes('needs the real app')) event.stopImmediatePropagation();
   });
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+}
+
+/** The default look the stand-in answers with at the start. */
+export function standInLook() {
+  const themes = JSON.parse(readFileSync(join(root, 'src-tauri/src/themes.json'), 'utf8'));
+  const effects = { ambient: false, texture: false, glow: false };
+  const appearance = { base: 'sala', ground: 'sala', accent: '#f3f0e8', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'full', effects };
+  return { vars: themes.css.base, scheme: 'dark', motion: 'full', effects, checks: [], notices: [], appearance };
 }
 
 export function summary(results) {
@@ -103,10 +111,7 @@ async function main(filter) {
       const debug = `http://127.0.0.1:${readFileSync(port, 'utf8').split('\n')[0]}/json/list`;
       const page = (await (await fetch(debug)).json()).find((target) => target.type === 'page');
       send = await connect(page.webSocketDebuggerUrl);
-      const themes = JSON.parse(readFileSync(join(root, 'src-tauri/src/themes.json'), 'utf8'));
-      const effects = { ambient: false, texture: false, glow: false };
-      const appearance = { base: 'sala', ground: 'sala', accent: '#f3f0e8', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'full', effects };
-      const look = { vars: themes.css.base, scheme: 'dark', motion: 'full', effects, checks: [], notices: [], appearance };
+      const look = standInLook();
       await send('Page.enable');
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.origin === ${JSON.stringify(origin)} && window === top) (${shell})(${JSON.stringify(look)});` });
       await send('Page.navigate', { url: `${origin}/?checks${filter ? `&filter=${encodeURIComponent(filter)}` : ''}` });

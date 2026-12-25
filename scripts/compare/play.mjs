@@ -147,7 +147,7 @@ export async function play(test, kind, world, { keep = false } = {}) {
   try {
     await engine.started();
     await engine.idle(quiet);
-    for (const step of typeof test.steps === 'function' ? test.steps(saved) : test.steps) {
+    for (const step of (typeof test.steps === 'function' ? test.steps(saved) : test.steps).flat()) {
       const label = step.cmd ?? Object.keys(step)[0];
       const t = Date.now();
       if (step.cmd) {
