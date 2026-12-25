@@ -20,7 +20,7 @@ import { decodePublicKey, type PublicKey } from './update/minisign.ts';
 import {
   type Failed, type Reason, failedInstall, forgetFailed, forgetTried, installFailed, log, noteFailed, noteTried, reasonOf, wasTried,
 } from './update/notes.ts';
-import { type Fetch, type Release, RELEASE_KEY, download, feedOf, readFeed, unchanged } from './update/release.ts';
+import { type Fetch, type Release, RELEASE_KEY, download, feedOf, holdUnchanged, readFeed } from './update/release.ts';
 import {
   CHECK_EVERY, type Gate, LATER_DOWNLOAD, LOOK_EVERY, RETRY_AFTER, START_CHECK, type Status, type Who, admit, beginSetup, createMeter,
   eligibleForUpdates, installerLine,
@@ -228,9 +228,12 @@ export function createUpdater(host: UpdateHost): Updater {
     try {
       if (who === 'owner') await host.noteResume();
       await host.shutDown();
-      const file = path.join(chosen.folder, INSTALLER);
-      if (!(await unchanged(file, chosen.sha256))) throw new Error('installer changed after download');
-      await launch(file, command);
+      const held = await holdUnchanged(chosen.folder, INSTALLER, chosen.sha256);
+      try {
+        await launch(path.join(chosen.folder, INSTALLER), command);
+      } finally {
+        held.close();
+      }
       note('handed-over', version);
       host.exit();
     } catch (error) {

@@ -1,0 +1,62 @@
+{
+  "en": {
+    "says": "{site} says",
+    "unknownSite": "This page",
+    "ok": "OK",
+    "cancel": "Cancel",
+    "stop": "Do not let this page show more messages",
+    "certificateTitle": "{site} asks for a certificate",
+    "certificateText": "A certificate tells the site who you are, often with your full name and tax number. Choose one only if you trust this site.",
+    "certificateFrom": "Issued by {issuer}, valid until {date}",
+    "certificateSend": "Send",
+    "certificateNone": "Do not send"
+  },
+  "pt-BR": {
+    "says": "{site} diz",
+    "unknownSite": "Esta página",
+    "ok": "OK",
+    "cancel": "Cancelar",
+    "stop": "Não deixar esta página mostrar mais mensagens",
+    "certificateTitle": "{site} pede um certificado",
+    "certificateText": "O certificado diz ao site quem você é, muitas vezes com seu nome completo e CPF. Escolha um só se você confia neste site.",
+    "certificateFrom": "Emitido por {issuer}, válido até {date}",
+    "certificateSend": "Enviar",
+    "certificateNone": "Não enviar"
+  },
+  "es": {
+    "says": "{site} dice",
+    "unknownSite": "Esta página",
+    "ok": "Aceptar",
+    "cancel": "Cancelar",
+    "stop": "No dejar que esta página muestre más mensajes",
+    "certificateTitle": "{site} pide un certificado",
+    "certificateText": "El certificado le dice al sitio quién eres, muchas veces con tu nombre completo y tu número de identificación. Elige uno solo si confías en este sitio.",
+    "certificateFrom": "Emitido por {issuer}, válido hasta el {date}",
+    "certificateSend": "Enviar",
+    "certificateNone": "No enviar"
+  },
+  "fr": {
+    "says": "{site} indique",
+    "unknownSite": "Cette page",
+    "ok": "OK",
+    "cancel": "Annuler",
+    "stop": "Ne plus laisser cette page afficher de messages",
+    "certificateTitle": "{site} demande un certificat",
+    "certificateText": "Un certificat dit au site qui vous êtes, souvent avec votre nom complet et votre numéro fiscal. N’en choisissez un que si vous faites confiance à ce site.",
+    "certificateFrom": "Émis par {issuer}, valable jusqu’au {date}",
+    "certificateSend": "Envoyer",
+    "certificateNone": "Ne pas envoyer"
+  },
+  "de": {
+    "says": "{site} meldet",
+    "unknownSite": "Diese Seite",
+    "ok": "OK",
+    "cancel": "Abbrechen",
+    "stop": "Diese Seite keine weiteren Meldungen zeigen lassen",
+    "certificateTitle": "{site} verlangt ein Zertifikat",
+    "certificateText": "Ein Zertifikat sagt der Website, wer du bist, oft mit vollem Namen und Steuernummer. Wähle nur eines aus, wenn du dieser Website vertraust.",
+    "certificateFrom": "Ausgestellt von {issuer}, gültig bis {date}",
+    "certificateSend": "Senden",
+    "certificateNone": "Nicht senden"
+  }
+}

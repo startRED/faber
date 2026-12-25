@@ -1,7 +1,7 @@
 // The browser pane's views (`PaneCalls` of src/contract/pane.ts): this process opens, places, loads and asks, and reports
 // what the views tell. A view is a page of the main window with no preload and no Node, sandboxed, that opens no window,
 // starts no download and goes nowhere the engine's last list of blocked hosts refuses.
-import { type BrowserWindow, screen, type WebContents, WebContentsView } from 'electron';
+import { type BrowserWindow, type Certificate, screen, type WebContents, WebContentsView } from 'electron';
 import { PARKED, type PaneCalls, type PaneNews, type PanePlace, type PaneView } from '../../contract/pane.ts';
 import { field, textAt } from '../../host/pane/fields.ts';
 import { worth } from '../../host/pane/page_errors.ts';
@@ -11,10 +11,17 @@ import { allowedUrl } from '../../host/pane/rules.ts';
 import type { HandlersOf } from '../link.ts';
 import { mayCall, mayCapture, mayNavigate, refusedLine, siteKey, whole } from './policy.ts';
 import { createProfiles, type Held } from './profiles.ts';
+import { openCard } from './card.ts';
+import { openMessages, PROMPT } from './messages.ts';
+import { certificateQuestion, isDark, pickedCertificate, siteName, wordsIn } from './question-rules.ts';
+import { createQuestions } from './questions.ts';
 
 export type ViewsHost = {
   window: () => BrowserWindow | null;
   dataDir: string;
+  /** The window's own colour and the person's language, for what Faber asks over a page. */
+  frame: () => string;
+  language: () => string;
   news: (news: PaneNews) => void;
   /** The conversation's own view of the app. */
   appControl: HandlersOf<PaneCalls>['paneAppControl'];
@@ -40,6 +47,8 @@ type Capture = { origin: string | null; blockedHosts: string[] };
 
 export interface Views {
   handlers: HandlersOf<PaneCalls>;
+  /** A server asks who the person is: they pick a certificate, or none goes. Null for every page they do not see. */
+  certificate(from: WebContents, address: string, list: readonly Certificate[]): Promise<Certificate | null>;
   /** The window went: every view went with it. */
   windowClosed(): void;
 }
@@ -50,6 +59,17 @@ export function createViews(host: ViewsHost): Views {
   const turns: Record<PaneView, number> = { main: 0, behind: 0, capture: 0 };
   let blockedHosts: readonly string[] = [];
   let capture: Capture = { origin: null, blockedHosts: [] };
+
+  const questions = createQuestions(async (over, drawn) => {
+    const window = host.window();
+    if (!window) throw new Error('the browser closed');
+    const back = host.frame();
+    return openCard(window, over, { dark: isDark(back), back, language: host.language() }, drawn);
+  }, () => {
+    const page = views.get('main')?.contents;
+    if (page && !page.isDestroyed() && host.window()?.isFocused()) page.focus();
+  });
+  const words = () => wordsIn(host.language());
 
   const entryOf = (contents: WebContents) => [...views.values()].find((entry) => entry.contents === contents);
   const mayGo = (url: string) => mayNavigate(url, blockedHosts);
@@ -74,6 +94,7 @@ export function createViews(host: ViewsHost): Views {
     if (!entry) return;
     views.delete(name);
     entry.open = false;
+    if (name === 'main') questions.place(null);
     const { contents, view, held } = entry;
     const window = host.window();
     if (!contents.isDestroyed()) {
@@ -149,7 +170,8 @@ export function createViews(host: ViewsHost): Views {
     });
     contents.debugger.on('detach', () => gone(entry));
     await contents.debugger.sendCommand('Page.enable');
-    if (name !== 'main') await contents.debugger.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true, cancel: true });
+    if (name === 'main') await contents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: PROMPT });
+    else await contents.debugger.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true, cancel: true });
   }
 
   function guard(entry: Entry): void {
@@ -170,7 +192,9 @@ export function createViews(host: ViewsHost): Views {
     contents.on('will-frame-navigate', refuse);
     contents.on('will-redirect', refuse);
     contents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
-      if (!isMainFrame || isSameDocument || !allowedUrl(url)) return;
+      if (!isMainFrame || isSameDocument) return;
+      if (name === 'main') questions.drop();
+      if (!allowedUrl(url)) return;
       // One the events above do not see (a step back, a reload); its request is refused by the session too.
       if (!permits(url, true)) {
         // Stopping inside this event ends the whole app: Chromium is still at work on the navigation.
@@ -196,6 +220,7 @@ export function createViews(host: ViewsHost): Views {
     contents.on('page-title-updated', () => tell(entry, { kind: 'titled' }));
     contents.on('render-process-gone', () => gone(entry));
     if (name === 'main') {
+      openMessages(contents, questions, words);
       contents.on('before-input-event', (event, input) => {
         const key = siteKey(input);
         if (key === null) return;
@@ -207,9 +232,10 @@ export function createViews(host: ViewsHost): Views {
   }
 
   /** On the screen's box, over the page of the main window, or away from every eye. */
-  function place({ view, contents }: Entry, at: PanePlace): void {
+  function place({ name, view, contents }: Entry, at: PanePlace): void {
     const window = host.window();
     if (at === 'parked') {
+      if (name === 'main') questions.place(null);
       const focused = contents.isFocused();
       host.lot.park(view);
       if (focused) window?.webContents.focus();
@@ -217,9 +243,11 @@ export function createViews(host: ViewsHost): Views {
     }
     if (!window || window.isDestroyed()) throw new Error('the browser closed');
     view.setBounds(whole(at));
-    if (!host.lot.holds(view)) return;
-    host.lot.leave(view);
-    window.contentView.addChildView(view);
+    if (host.lot.holds(view)) {
+      host.lot.leave(view);
+      window.contentView.addChildView(view);
+    }
+    if (name === 'main') questions.place(whole(at));
   }
 
   /** Where the view really is, in the screen's own pixels, and unless `quick` what its page and its profile say. */
@@ -293,6 +321,11 @@ export function createViews(host: ViewsHost): Views {
       paneBlockedHosts: ({ hosts }) => {
         blockedHosts = [...hosts];
       },
+    },
+    async certificate(from, address, list) {
+      if (entryOf(from)?.name !== 'main') return null;
+      const question = certificateQuestion(words(), host.language(), siteName(address, words()), list);
+      return pickedCertificate(await questions.ask(question), list);
     },
     windowClosed: () => [...views.values()].forEach(gone),
   };
