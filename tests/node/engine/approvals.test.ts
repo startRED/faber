@@ -806,6 +806,23 @@ test('an approved plan is the end of its reply: late words, steps and calls of t
   assert.deepEqual(d.commands.map(({ command }) => command).filter((c) => c.kind === 'helperReply').map((c) => 'text' in c && c.text), ['The turn has ended.']);
 });
 
+test('a refused start leaves the thread of Codex to be told again to leave Plan', async () => {
+  const d = await desk({ vendor: 'codex', settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  d.says(id, { type: 'turnStarted' });
+  assert.equal(d.s.conversations.get(id)?.codexPlan, true, 'the turn in Plan was taken');
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  d.done(id);
+  // The process that rested leaves: another one starts in the approved mode.
+  d.live.delete(id);
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'ok');
+  await until(() => d.commands.filter(({ command }) => command.kind === 'send').length === 2);
+  d.says(id, { type: 'error', message: 'Codex turn/start failed: busy', fatal: true });
+  await settled();
+  assert.deepEqual([d.lastOf(id).status, d.s.conversations.get(id)?.codexPlan], ['error', true]);
+  assert.equal(d.live.get(id)?.permissions, 'ask');
+});
+
 test("Codex's finished plan waits after its turn and a restart, and goes once another turn starts", async () => {
   const d = await desk({ vendor: 'codex', settings: { permissions: 'plan' } });
   const { id, turn } = await d.working();
@@ -818,6 +835,8 @@ test("Codex's finished plan waits after its turn and a restart, and goes once an
   assert.equal(await approve(again, id, turn.reply, 'plan', 'ask'), 'ok');
   assert.equal(again.s.conversations.get(id)?.messages[2]?.text, 'Go ahead with the plan.');
   assert.equal(again.live.get(id)?.permissions, 'ask');
+  assert.equal(again.s.conversations.get(id)?.codexPlan, true, 'no turn was taken yet: a start it refuses leaves the thread in Plan');
+  again.says(id, { type: 'turnStarted' });
   assert.equal(again.s.conversations.get(id)?.codexPlan, undefined, 'its thread left Plan');
   await d.s.turns.sendByItself(id, 'Something else.', { why: 'wake.asked' });
   assert.deepEqual(d.waiting(id, turn.reply), []);

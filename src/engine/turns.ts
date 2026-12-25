@@ -38,6 +38,7 @@ import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
 import { partsOf } from './parts.ts';
 import { ownCli } from './pick_up.ts';
+import type { ApprovalsPlus } from './approvals.ts';
 import type { GoalsPlus } from './goals.ts';
 import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
@@ -1027,6 +1028,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     if (inProject(turn)) atBoundary(turn, event);
     switch (event.type) {
+      case 'turnStarted':
+        return soft('approvals.accepted', () => (s.approvals as Partial<ApprovalsPlus>).accepted?.(conversation), undefined);
       case 'started':
         change(turn, (m) => named(m, turn.work?.pick, event.model));
         return show(turn, true);
