@@ -1,0 +1,78 @@
+// Shared by the native tests. These run real processes, pipes and files: that is what the addon is for, and the one
+// exception to "unit tests spawn no process".
+import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Readable } from 'node:stream';
+import type { TestContext } from 'node:test';
+import { openPty, spawn } from '../../../src/native/index.ts';
+import type { NativeChild, NativePty, SpawnOptions } from '../../../src/native/types.ts';
+
+export const windows = process.platform === 'win32';
+
+const endings = new WeakMap<TestContext, (() => void | Promise<void>)[]>();
+/** Runs `end` with the test, last registered first: a folder goes only after what was held open in it. */
+export function atEnd(t: TestContext, end: () => void | Promise<void>): void {
+  let list = endings.get(t);
+  if (!list) {
+    const mine: (() => void | Promise<void>)[] = list = [];
+    endings.set(t, mine);
+    t.after(async () => { while (mine.length) await mine.pop()?.(); });
+  }
+  list.push(end);
+}
+
+/** A folder of the test's own, gone with it. */
+export function folder(t: TestContext): string {
+  const made = mkdtempSync(path.join(tmpdir(), 'faber-native-'));
+  // A program that just ended may keep its file for a moment.
+  atEnd(t, () => rm(made, { recursive: true, force: true, maxRetries: 20, retryDelay: 20 }));
+  return made;
+}
+
+/** Node running `script`, ended with the test whatever happens. */
+export async function node(t: TestContext, script: string, options: Partial<SpawnOptions> = {}): Promise<NativeChild> {
+  const child = await spawn({ file: process.execPath, args: ['-e', script], ...options });
+  atEnd(t, () => { child.close(); });
+  return child;
+}
+
+/** Node running `script` in a terminal that answers what every terminal must: Windows asks where the cursor is first. */
+export async function terminal(cwd: string, script: string, env: Record<string, string> = {}): Promise<NativePty> {
+  const pty = await openPty({ file: process.execPath, args: ['-e', script], cwd, env, cols: 90, rows: 30 });
+  pty.output.on('data', (part: Buffer) => { if (part.includes('\x1b[6n')) pty.input.write('\x1b[1;1R'); });
+  return pty;
+}
+
+export async function all(stream: Readable): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  for await (const part of stream) parts.push(part as Buffer);
+  return Buffer.concat(parts);
+}
+
+/** Reads until `wanted` appears and returns everything read so far, leaving the stream open. */
+export function until(stream: Readable, wanted: string | RegExp): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let seen = '';
+    const found = (): boolean => (typeof wanted === 'string' ? seen.includes(wanted) : wanted.test(seen));
+    const stop = (): void => { stream.off('data', data).off('close', ended); };
+    const data = (part: Buffer): void => { seen += part.toString(); if (found()) { stop(); resolve(seen); } };
+    const ended = (): void => { stop(); reject(new Error(`ended before ${String(wanted)}: ${JSON.stringify(seen)}`)); };
+    stream.on('data', data).on('close', ended);
+  });
+}
+
+export function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+export const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+export async function eventually(check: () => boolean, what: string, withinMs = 5000): Promise<void> {
+  const deadline = performance.now() + withinMs;
+  while (!check()) {
+    if (performance.now() > deadline) throw new Error(`never happened: ${what}`);
+    await pause(10);
+  }
+}
