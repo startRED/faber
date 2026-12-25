@@ -16,6 +16,7 @@ import { type HandlersOf, refusalOf } from './link.ts';
 import { frontReads } from './native.ts';
 import { isolatedData } from './pane/app-rules.ts';
 import { createAppView } from './pane/app-view.ts';
+import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
 import * as refusal from './refusal.ts';
 import { answerTo, dataFolder, frameColor, isScreen, PROFILE } from './rules.ts';
@@ -102,12 +103,14 @@ const window = createFaberWindow({
   closed: () => {
     appView.close();
     views.windowClosed();
-    if (quitting !== 'no') return;
+    if (quitting !== 'no') return false;
     // The screen is gone: the quota is read at the slower pace until the window comes back.
     engine?.link.note('attention', { visible: false, focused: false });
     tray?.windowClosed();
     // A test run ends with its window; only the tray keeps Faber.
-    if (testmode.hidden && createsWindow(args)) app.quit();
+    if (!testmode.hidden || !createsWindow(args)) return true;
+    app.quit();
+    return false;
   },
   failed: () => windowFailure(async () => {
     const said = words();
@@ -140,7 +143,9 @@ const updates = desktopUpdates({
 });
 
 const screenFolder = testmode.screenFolder(path.join(root, 'dist'));
+const lot = createLot();
 const appView = createAppView({
+  lot,
   window: () => window.current(),
   screen: screenFolder,
   testing: testmode.testing,
@@ -152,6 +157,7 @@ const appView = createAppView({
   watch: (port) => engine?.watch(port),
 });
 const views = createViews({
+  lot,
   window: () => window.current(),
   dataDir,
   news: (news) => engine?.link.note('paneNews', news),
