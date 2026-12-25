@@ -180,6 +180,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       s.news.on('turnEnded', ({ conversation }) => report(conversation));
       return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
+    copies: () => ({ port: { ready: async () => null, guarded: () => null, sweep: () => {} } }),
     goals: () => ({ port: { outOfMoney: () => around.capped, spent: () => {} } }),
     pulls: () => ({ port: { followed: () => null, look: () => {} } }),
     sessions: (s) => ({

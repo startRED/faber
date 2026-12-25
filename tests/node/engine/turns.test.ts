@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -337,4 +338,54 @@ test('an AI stops what came from it, and neither itself nor the one that started
   assert.deepEqual(stopped(), [false, false, false]);
   assert.equal(await stop(grandchild, lead), 'ok');
   assert.deepEqual(stopped(), [false, false, true]);
+});
+
+const PAPER = { name: 'paper.txt', base64: Buffer.from('twelve bytes').toString('base64') };
+test('files go with their message, at once or from the queue, and one that cannot be saved sends nothing', async (t) => {
+  const routed: number[] = [];
+  const routing: ModuleFactory<'routing'> = (s) => {
+    const { port } = (standIns.routing as ModuleFactory<'routing'>)(s);
+    return { port: { ...port, whyNot: () => null, fallback: () => ({ vendor: 'claude', model: null, effort: 'medium', reason: 'reason.chosen', pace: null }), route: async ({ fileBytes }) => (routed.push(fileBytes), null) } };
+  };
+  const desk = await deskOf(t, { replaced: { routing } });
+  const id = await desk.s.turns.send(asks('Read this', { files: [PAPER], choice: { vendor: 'auto' } }));
+  await settled();
+  assert.deepEqual(routed, [12], 'Auto knows how much there is to read');
+  assert.deepEqual(desk.disk.get(id)?.messages[0]?.attachments, ['paper.txt']);
+  assert.equal(readFileSync(join(await desk.s.conversations.folder(id), 'attachments/paper.txt'), 'utf8'), 'twelve bytes');
+  assert.match(sent(desk)[0] ?? '', /^Read this\n\nAttached files \(in your working folder\):\n- attachments\/paper\.txt/);
+
+  await desk.s.turns.send(asks('And this', { conversationId: id, files: [PAPER] }));
+  assert.deepEqual(desk.disk.get(id)?.queued?.map((q) => q.attachments), [['paper-1.txt']]);
+  ends(desk, id);
+  await settled();
+  assert.ok(sent(desk).at(-1)?.includes('- attachments/paper-1.txt'));
+
+  for (let n = 0; n < 20; n += 1) await desk.s.turns.send(asks(`${n}`, { conversationId: id })).catch(() => {});
+  assert.equal(await keyOf(desk.s.turns.send(asks('Too many', { conversationId: id, files: [PAPER] }))), 'error.queueFull');
+  assert.ok(!existsSync(join(await desk.s.conversations.folder(id), 'attachments/paper-2.txt')), 'a full queue takes no files');
+
+  const known = [...desk.s.conversations.loaded()].length;
+  assert.equal(await keyOf(desk.s.turns.send(asks('Broken', { files: [{ name: 'x', base64: '%' }] }))), 'error.projectSandbox');
+  assert.equal([...desk.s.conversations.loaded()].length, known, 'and no conversation stays behind');
+});
+
+test('a project’s own copy is made before anything runs or is looked at there', async (t) => {
+  const steps: string[] = [];
+  const desk = await deskOf(t, {
+    replaced: {
+      copies: (s) => ({ port: { ready: async (id) => (steps.push(`copy ${s.conversations.get(id)?.projectStartPending}`), null), guarded: () => null, sweep: () => {} } }),
+      changes: () => ({ port: { capture: async () => void steps.push('capture'), blocked: () => false, seal: () => {}, writers: () => [] } as never }),
+    },
+  });
+  await desk.working('project');
+  assert.deepEqual(steps, ['copy true', 'capture']);
+});
+
+test('a chat that could not be deleted ends its reply as a stopped one, since its process is gone', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working();
+  desk.s.store.conversations.remove = async () => Promise.reject(new Error('busy'));
+  assert.equal(await keyOf(desk.s.conversations.remove(id)), 'error.chat.deleteFailed');
+  assert.deepEqual([desk.live.has(id), desk.lastOf(id).status, desk.s.turns.busy(id)], [false, 'stopped', false]);
 });

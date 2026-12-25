@@ -30,6 +30,7 @@ import { isCliCommand, sessionWasLost, unheard, withHistory } from './turns/hist
 import { naming } from './turns/naming.ts';
 import { available } from './turns/pick.ts';
 import { coordinates, edited, first, firstToJoin, joins, MAX_QUEUED, moved, needsSend, nextQueued, timed } from './turns/queue.ts';
+import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
@@ -59,6 +60,7 @@ interface Asked {
   readonly text: string;
   readonly images?: Image[];
   readonly attachments?: string[];
+  readonly fileBytes?: number;
   readonly choice: Choice;
   readonly wake?: Wake;
 }
@@ -212,6 +214,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       delete m.error;
       delete m.finishedAt;
     });
+    const { area } = s.conversations.get(conversation) as Read;
+    // Its own copy of the project is made before anything runs or is looked at there.
+    if (area === 'project') await s.copies.ready(conversation, reply);
     s.conversations.edit(conversation, 'turns', (c) => delete c.projectStartPending);
     await capture(turn);
     if (!stands(turn)) return;
@@ -240,7 +245,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** Auto's own pick for this request; the fallback when it has none. The reply says why, by the router or here. */
   const routed = async (turn: Turn, asked: Asked, fallback: ModelPick): Promise<ModelPick> => {
     const { conversation } = turn;
-    const pick = await s.routing.route({ conversation, text: asked.text, attached: (asked.images?.length ?? 0) + (asked.attachments?.length ?? 0), fileBytes: 0 }) ?? fallback;
+    const pick = await s.routing.route({ conversation, text: asked.text, attached: (asked.images?.length ?? 0) + (asked.attachments?.length ?? 0), fileBytes: asked.fileBytes ?? 0 }) ?? fallback;
     if (AUTO_REASONS.has(pick.reason)) change(turn, (m) => void (m.acts?.some((act) => act.kind === 'route') || (m.acts = [...(m.acts ?? []), routeAct(pick, { who: 'faber' })])));
     return pick;
   };
@@ -743,9 +748,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   /** The goal behind the conversation has no money left today. Only the person's own yes to a plan goes on then. */
   const outOfMoney = (c: Read, wake: Wake | undefined): boolean => wake !== undefined && !['wake.approvedPlan', 'wake.goalBroke'].includes(wake.why) && c.goalFix !== undefined && s.goals.outOfMoney(c.id);
+  const roomInQueue = (c: Read | undefined): void => {
+    if ((c?.queued?.length ?? 0) >= MAX_QUEUED) throw new Fail('error.queueFull');
+  };
   const enqueue = async (id: string, asked: Asked): Promise<void> => {
     const c = s.conversations.get(id);
-    if ((c?.queued?.length ?? 0) >= MAX_QUEUED) throw new Fail('error.queueFull');
+    roomInQueue(c);
     const { id: turnId, text, choice, images, attachments, wake } = asked;
     const item: QueuedTurn = { id: turnId, text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), choice, at: s.clock.now(), ...(wake ? { wake } : {}) };
     const { stopped, sendAfterStop, updatedAt, waitingOn } = c ?? {};
@@ -953,8 +961,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     screen.showQueue(id);
     if (byPerson) soft('waits.off', () => s.waits.off(id), undefined);
     soft('helpers.stop', () => s.helpers.stop(id, `${byPerson ? 'an explicit stop request' : turn && watch.silenced(id, turn.reply) ? 'the silence watchdog' : 'the engine'} interrupted the calling conversation`), undefined);
-    if (turn && turn.sid === 0) {
-      // Its CLI never had it: there is nothing to wait for.
+    if (turn && s.sessions.live(id)?.sid !== turn.sid) {
+      // Its CLI never had it, or is gone: there is nothing to wait for.
       change(turn, (m) => void (m.status = 'stopped'));
       return finish(turn);
     }
@@ -973,19 +981,19 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       await s.projects.folder(projectId);
     }
     checkResearch(s, req.text);
-    // The names of attached files are checked against the folder's rules, which are not here yet.
-    if (req.files.length > 0) throw new Fail('error.host.notPorted', 'send with files');
     const pick = s.routing.fallback(req.choice, area, projectId);
-    const asked: Asked = { id: s.newId(), text: req.text, images: req.images, choice: req.choice };
-    if (known) {
-      if (unlessMissing(() => s.changes.blocked(known.id), false)) throw new Fail('error.rewind.busy');
-      if (taken(known.id) || soft('checks.running', () => s.checks.running(known.id), false)) {
-        await enqueue(known.id, asked);
-        return known.id;
-      }
-    }
+    if (known && unlessMissing(() => s.changes.blocked(known.id), false)) throw new Fail('error.rewind.busy');
+    const waits = (): boolean => known !== undefined && (taken(known.id) || soft('checks.running', () => s.checks.running(known.id), false));
+    if (known && waits()) roomInQueue(known);
     const id = known?.id ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(level && { access: { level, epoch: newEpoch(), revision: newEpoch() } }) }).id;
-    await begin(id, asked, pick);
+    // The files are on the disk before anything is said: from here to the turn nothing waits, so no other message comes between.
+    const attachments = req.files.length === 0 ? [] : await saveAttachments(s, id, req.files).catch(async (e: unknown) => {
+      if (!known) await s.conversations.remove(id).catch(() => {});
+      throw e;
+    });
+    const fileBytes = req.files.reduce((all, { base64 }) => all + Math.floor(base64.length / 4) * 3, 0);
+    const asked: Asked = { id: s.newId(), text: req.text, images: req.images, attachments, fileBytes, choice: req.choice };
+    await (waits() ? enqueue(id, asked) : begin(id, asked, pick));
     return id;
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
