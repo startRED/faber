@@ -320,10 +320,11 @@ export async function sweep(temp: string): Promise<void> {
 export async function moveFrom2(move: Move, ready: Promise<boolean> = Promise.resolve(true)): Promise<Moved | 'done' | 'none' | 'failed' | 'later'> {
   const file = path.join(move.profile, MARKER);
   const marker = await readFile(file, 'utf8').catch(() => null);
+  // Before the answer: the copy of the start that moved them could not go while that Faber ran.
+  await sweep(move.temp);
   if (!due(marker)) return 'done';
   // Whether this start goes on at all: a person sent back to 2.0 writes more drafts there.
   if (!(await ready)) return 'later';
-  await sweep(move.temp);
   const mark = (text: string) => mkdir(move.profile, { recursive: true }).then(() => writeFile(file, text)).catch(() => {});
   let folder: string | null = null;
   try {
