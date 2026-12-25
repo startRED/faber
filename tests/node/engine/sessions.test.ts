@@ -474,6 +474,44 @@ test('a path added while a message is on its way to the open session has it go t
   await taking;
 });
 
+test('a start while the notes are being saved waits for the end of it, and has the rules of then', async () => {
+  for (const [when, open] of [['from the start', true], ['from the start', false], ['at its first look', true], ['at its first look', false], ['at its last look', false]] as const) {
+    const { at, project, has } = await guarded();
+    if (!open) at.services.sessions.retire('x', true);
+    const saved = Promise.withResolvers<void>();
+    let taking: Promise<void> | undefined;
+    const save = () => void (taking ??= takenBack(at).neverTouch('p', () => saved.promise));
+    const { tools } = at.services;
+    let looks = 0;
+    if (when === 'from the start') save();
+    else if (open) Object.assign(tools, { own: async () => save() });
+    else Object.assign(tools, { standing: async () => ((looks += 1) === (when === 'at its first look' ? 1 : 2) && save(), { all: '' }) });
+    const opened = at.sinks.length;
+    let ready = false;
+    const starting = at.start().then(() => (ready = true));
+    for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+    assert.deepEqual([ready, at.sinks.length], [false, opened], `${when}, open: ${open}`);
+    project.paths = ['F:/one', 'F:/two'];
+    saved.resolve();
+    await Promise.all([starting, taking]);
+    assert.deepEqual([has(), at.sinks.length], [['F:/one', 'F:/two'], opened + 1], `${when}, open: ${open}`);
+  }
+});
+
+test('a start waits for the notes of its own project only, and gives way to a Stop', async () => {
+  const { at } = await guarded();
+  const saved = Promise.withResolvers<void>();
+  const other = takenBack(at).neverTouch('other', () => saved.promise);
+  await at.start();
+  const own = takenBack(at).neverTouch('p', () => saved.promise);
+  let stands = true;
+  const starting = at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn', () => stands);
+  stands = false;
+  saved.resolve();
+  assert.equal(await starting, null);
+  await Promise.all([other, own]);
+});
+
 test('nothing begins by itself while a path is being added, and a session that opened meanwhile is looked at too', async () => {
   const { at, project } = await guarded();
   const live = () => at.services.sessions.live('x') as unknown as { looks?: number; narrowed?: boolean };
@@ -481,7 +519,13 @@ test('nothing begins by itself while a path is being added, and a session that o
   const taking = takenBack(at).neverTouch('p', () => saved.promise);
   assert.equal(live().looks, 1);
   at.services.sessions.retire('x', true);
-  await at.start();
+  const starting = at.start();
+  // A save that hangs keeps nobody waiting for ever: the rules of before it hold until it is over.
+  at.pass(9_999);
+  await new Promise(setImmediate);
+  assert.equal(live(), undefined);
+  at.pass(1);
+  await starting;
   assert.equal(live().narrowed, undefined);
   project.paths = ['F:/one', 'F:/two'];
   saved.resolve('kept');

@@ -52,6 +52,9 @@ const SHARED_TREE = 'process-tree';
 /** Starts begun again because what they were made from changed on the way, before the reply says so. */
 const MAX_AGAIN = 5;
 
+/** A start waits so long for notes that are being saved. The rules from before the save hold until it is over. */
+const SAVING = 10_000;
+
 type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
 interface Held extends LiveSession, WithSubagents {
   readonly asked: string | null;
@@ -321,10 +324,14 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       };
       const unmark = (held: Held): void => void (held.looks = (held.looks ?? 1) - 1);
       const before = mark();
+      const over = takings.saves(project);
+      const late = s.clock.after(SAVING, over);
       try {
         return await change();
       } finally {
+        late();
         takings.notesChanged(project);
+        over();
         // Beside the reads for the open conversations, never after them: a helper works on until it is told.
         const told = helpersLose((helpers) => helpers.neverTouch?.(project));
         // Also those that opened meanwhile, and after a change that failed: a part of it may be on the disk.
@@ -704,7 +711,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw new Fail('error.driverStopped');
     }
     const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, rounds + 1);
-    const project = s.conversations.get(conversation)?.projectId;
+    const projectNow = (): string | undefined => s.conversations.get(conversation)?.projectId;
+    // Rules read before the end of the save would hold for the whole turn.
+    for (let saving; (saving = takings.saving(projectNow())) !== undefined; ) {
+      await saving;
+      if (!stands()) return null;
+    }
+    const project = projectNow();
     const servers = takings.servers(project);
     let notes = takings.notes(project);
     const pick = available(s, asked);
@@ -735,7 +748,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       if (!stands()) return null;
       if (!isDeepStrictEqual(now, settings)) return afresh();
     }
-    if (seen.moved(level) || takings.servers(project) !== servers) return afresh();
+    if (seen.moved(level) || takings.servers(project) !== servers || takings.saving(project)) return afresh();
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
     const native = record.rewindNative;
@@ -789,7 +802,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       } while (!stale && takings.notes(project) !== notes);
       // The person went back meanwhile: the saved session knows what was undone.
       const now = s.conversations.get(conversation);
-      stale ||= takings.servers(project) !== servers || now === undefined || now.rewindNative !== native || resumable(read(now), vendor) !== saved;
+      stale ||= takings.servers(project) !== servers || takings.saving(project) !== undefined || now === undefined || now.rewindNative !== native || resumable(read(now), vendor) !== saved;
     } catch (e) {
       launch.tools.release();
       throw e;
