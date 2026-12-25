@@ -213,7 +213,10 @@ const begin = async (opts: AgyOptions, servers: readonly ServerLaunch[], undo: U
  */
 export const startAntigravity = (opts: AgyOptions, servers: readonly ServerLaunch[], onEvent: EventSink): Session => {
   const { timers = systemTimers } = opts;
-  const late = lateSession(opts.identity);
+  const late = lateSession(opts.identity, () => {
+    onEvent({ type: 'unsent' });
+    onEvent({ type: 'error', message: 'error.cli.interruptTimeout', fatal: true });
+  });
   const undo = new Undo();
   const fail = (message: string, confirmed: boolean): void => {
     onEvent({ type: 'error', message, fatal: true });

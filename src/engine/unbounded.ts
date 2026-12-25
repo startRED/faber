@@ -7,25 +7,25 @@ import type { Accounts } from './routing/books.ts';
 
 interface Running {
   readonly vendor: Vendor;
-  /** The reply's own start, in milliseconds: `spent` names the answer by it. */
+  /** The reply's own start, in milliseconds. */
   readonly at: number;
 }
 export interface Unbounded {
-  /** An answer of the conversation's own session was paid for: it is not in flight any more. */
-  settled(vendor: Vendor, at: number): void;
+  /**
+   * An answer of the conversation's own session was paid for: it is not in flight any more. One that was never in flight, as a
+   * turn its CLI began by itself and Faber stopped, takes no other's place.
+   */
+  settled(vendor: Vendor, conversation: string): void;
   /** An answer is paid for from now on: a turn began, or goes on after a rest. */
   begin(conversation: string, reply: string, vendor: Vendor): void;
 }
 
-export const unbounded = (s: Services, accounts: Accounts, spent: (vendor: Vendor, at: number, model: string) => void): Unbounded => {
+export const unbounded = (s: Services, accounts: Accounts, spent: (vendor: Vendor, at: number, model: string, conversation: string) => void): Unbounded => {
   const running = new Map<string, Running>();
   const finish = (vendor: Vendor): void => accounts.closeOnDamage(() => finishUnbounded(accounts.ledger(), vendor));
-  const settled = (vendor: Vendor, at: number): void => {
-    const mine = [...running].filter(([, r]) => r.vendor === vendor);
-    // A message added to the turn starts a new reply: then the oldest answer of this vendor is the one.
-    const [id] = mine.find(([, r]) => r.at === at) ?? mine[0] ?? [];
-    if (id === undefined) return;
-    running.delete(id);
+  const settled = (vendor: Vendor, conversation: string): void => {
+    if (running.get(conversation)?.vendor !== vendor) return;
+    running.delete(conversation);
     finish(vendor);
   };
   /** The turn is over and nobody said what it cost: it counts as an answer of unknown cost. */
@@ -33,7 +33,7 @@ export const unbounded = (s: Services, accounts: Accounts, spent: (vendor: Vendo
     const was = running.get(id);
     if (!was) return;
     const reply = s.conversations.get(id)?.messages.findLast((m) => m.role === 'assistant' && m.vendor === was.vendor);
-    spent(was.vendor, was.at, reply?.model ?? '');
+    spent(was.vendor, was.at, reply?.model ?? '', id);
   };
   const begin = (conversation: string, reply: string, vendor: Vendor): void => {
     lost(conversation);

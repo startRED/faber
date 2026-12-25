@@ -146,10 +146,19 @@ test('an answer is counted while it runs, and its cost when it ends', async () =
   await settle();
   assert.equal(load(d.disk.ledger).unbounded.claude, 1);
   assert.equal(d.port.snap('claude').counting, true, 'a reading taken now is only a floor');
-  d.port.spent({ part: 'main', vendor: 'claude', model: 'claude-sonnet-5-6', startedAt: 2, costUsd: 0.5, incomplete: false });
+  d.port.spent({ part: 'main', conversation: 'c', vendor: 'claude', model: 'claude-sonnet-5-6', startedAt: 2, costUsd: 0.5, incomplete: false });
   await settle();
   assert.equal(load(d.disk.ledger).unbounded.claude, 0);
   assert.equal(d.port.usage().find((u) => u.vendor === 'claude')?.ownSpendUsd, 0.5);
+});
+
+test('what another conversation paid does not settle the answer that still runs', async () => {
+  const d = await routingDesk();
+  d.sent('c', 'Fix it.');
+  d.turn('c', 'claude');
+  d.port.spent({ part: 'main', conversation: 'other', vendor: 'claude', model: 'claude-sonnet-5-6', startedAt: 3, costUsd: 0.5, incomplete: false });
+  await settle();
+  assert.equal(load(d.disk.ledger).unbounded.claude, 1);
 });
 
 test('a question on the side does not settle the answer that still runs', async () => {
