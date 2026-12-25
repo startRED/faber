@@ -194,7 +194,6 @@ test('a cut after the old copy came back, before the ledger says so, is finished
 
 test('a kept copy or a journal nobody can trust is left for the person', async () => {
   const spoils: readonly ((root: string) => void)[] = [
-    (root) => put(join(root, 'replacements/careful/old/SKILL.md'), 'changed'),
     (root) => put(join(root, JOURNAL), 'not a journal'),
     (root) => change(join(root, JOURNAL), { finished: true, rolled_back: true }),
     (root) => put(join(root, 'installed.json'), '{"careful":"another"}'),
@@ -255,17 +254,17 @@ test('what a finished replacement kept may be lost or changed, and nothing stops
 
 test('a replacement that cannot be undone stops its own tool alone', async () => {
   const { data, root, both } = await cutShort();
-  put(join(root, 'replacements/careful/old/SKILL.md'), 'changed');
+  change(join(root, 'installed.json'), { careful: 'another' });
   const store = open(data, { items: both });
   assert.deepEqual([...(await store.recover())], ['careful']);
   await otherWorks(store);
-  await assert.rejects(store.capture('careful'), /retained copy changed/);
+  await assert.rejects(store.capture('careful'), /catalog ledger changed/);
   await assert.rejects(store.setEnabled('careful', false, 'agent'), /Catalog/);
   assert.equal(live(root), NEW, 'nor is it thrown out');
   const kits = listening(store);
   await kits.changed(true);
   await kits.prepare();
-  assert.equal(kits.statusOf('careful'), 'error.tools.reinstall');
+  assert.equal(kits.statusOf('careful'), 'error.tools.update');
 });
 
 test('a Faber with another catalog undoes the cut of the one before', async () => {

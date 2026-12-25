@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { AllHandlers, Handler } from '../../../src/contract/handlers.ts';
 import type { CommandArgs } from '../../../src/contract/commands.ts';
@@ -283,12 +284,14 @@ test('the running app asks the routing of an account, and its plan only while th
   let path = { text: '%USERPROFILE%\\bin', kind: 'expand' };
   const native = {
     readUserPath: async (key: string) => (keys.push(key), path),
-    writeUserPath: async (key: string, value: typeof path) => void keys.push(key, (path = value)),
-    lockFile: async (file: string) => (keys.push(basename(file)), { close: () => void keys.push('let go') }),
+    changeUserPath: async (key: string, _seen: unknown, value: typeof path) => (keys.push(key, (path = value)), true),
+    lockFile: async (file: string) => (keys.push(file), { close: () => void keys.push('let go') }),
   };
   const { accounts, breaks, install } = ownSetup({ routing, clock, version: '1', native, store: { toolChecks: checks } } as unknown as Services);
-  await install.register('C:\\new');
-  assert.deepEqual(keys, ['faber-user-path.lock', 'Environment', 'Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }, 'Environment', 'let go']);
+  const temp = process.env.TEMP;
+  process.env.TEMP = 'C:\\another';
+  await install.register('C:\\new').finally(() => (temp === undefined ? delete process.env.TEMP : (process.env.TEMP = temp)));
+  assert.deepEqual(keys, ['Environment', join(homedir(), 'AppData', 'Local', 'faber-user-path.lock'), 'Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }, 'Environment', 'let go']);
   assert.equal(await accounts.check('codex', 1), 'signedIn');
   const waited = accounts.signedIn('codex');
   fired!();
