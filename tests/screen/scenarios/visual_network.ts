@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { equal, invoke, noCli, pause, type Scenario } from '../driver/helpers.ts';
-import { intercept } from '../driver/intercept.ts';
+import { intercept, type Reply } from '../driver/intercept.ts';
 import { css, type Page } from '../driver/page.ts';
 import { openSpawned, stop } from '../driver/spawn.ts';
 
@@ -52,7 +52,7 @@ function fixture(own: string) {
     '/integrity.js': [200, 'text/javascript', 'window.visualIntegrityRan=true;'],
     '/metadata.js': [200, 'text/javascript', "{const s=document.currentScript;window.visualMetadata=s.id==='metadata-script'&&s.dataset.chart==='budget'&&s.crossOrigin==='anonymous'&&!s.hasAttribute('nonce')&&Array.from(s.attributes).every(a=>!a.name.startsWith('data-faber-'));}"],
   };
-  return (url: string) => {
+  return (url: string): Reply => {
     const file = url.slice(PUBLIC.length);
     const known = files[file];
     if (known) return { status: known[0], headers: { ...ANY, 'Content-Type': known[1] }, body: known[2] };
