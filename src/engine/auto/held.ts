@@ -1,12 +1,10 @@
 // What an Auto conversation runs on: the model of its last answer, why it was picked, and whether it may change now.
 import type { LiveSession, Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
-import { endsByItself } from '../../core/nudge.ts';
-import { outcomeOf } from '../../core/conversation_state.ts';
 import { PROFILES, type Profile } from '../../core/route.ts';
 import { sameModel } from '../../core/router.ts';
-import { trim } from '../../lib/text.ts';
 import type { Message, Pick, Vendor } from '../../shared/model.ts';
+import { wouldLose } from '../command_wait.ts';
 
 export type Messages = readonly Readonly<Message>[];
 
@@ -63,32 +61,17 @@ export const lightStart = (earlier: Messages, vendor: Vendor, usual: Profile | u
   });
 };
 
-const SERVING = ['dev', 'serve', 'server', 'runserver', 'http.server', 'http-server', 'live-server', 'start', 'preview', 'watch', '--watch'];
-const OWN_SERVER = /(?:^|[/\\])server\.(?:js|mjs|cjs|ts|py)$/;
-/** A command that stays up until somebody ends it. */
-export const serves = (command: string): boolean => {
-  const words = command.toLowerCase().split(/[\s:"']+/u);
-  return words.some((w) => SERVING.includes(w) || OWN_SERVER.test(w)) || (words.includes('vite') && !words.includes('build'));
-};
-
-/** Older than this, a command is not waited for. */
-const COMMAND_LIMIT = 21_600_000;
 export interface Busy {
   /** Something of the agent's still runs in the background. */
   background(id: string): boolean;
   /** Work that ends by itself, whose end a new process would not hear. */
-  toLose(id: string, earlier: Messages): boolean;
+  toLose(id: string): boolean;
 }
 export const busyOf = (s: Services): Busy => ({
   background: (id) => s.sessions.background(id) !== null,
-  toLose(id, earlier) {
-    const now = s.sessions.background(id);
-    if (!now) return false;
-    // Only the oldest command is named here: with more than one, the others count as work.
-    if (now.agents > 0 || now.commands !== 1) return true;
-    const box = earlier.findLast((m) => m.role === 'assistant' && m.status !== 'streaming')?.wrapUp;
-    const closed = box !== undefined && (outcomeOf(box) === 'blocked' || trim(box.summary?.notDone ?? '') === '');
-    return now.since > s.clock.now() - COMMAND_LIMIT && !serves(now.label) && (!closed || endsByItself(now.label));
+  toLose(id) {
+    const box = s.conversations.get(id)?.messages.findLast((m) => m.role === 'assistant' && m.status !== 'streaming')?.wrapUp;
+    return wouldLose(s.sessions.background(id), box, s.clock.now());
   },
 });
 /** A conversation somebody else's code is writing in, or whose session is not free, is not restarted to save effort. */
