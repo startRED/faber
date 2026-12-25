@@ -2,6 +2,7 @@
 // here is who may start, when, and what the conversation shows of it.
 import type { Changes, Services } from '../contract/ports.ts';
 import type { TurnRef } from '../contract/state.ts';
+import { GitError } from '../projects/project/git.ts';
 import { gitNames } from '../projects/rewind/names.ts';
 import { newId } from '../lib/ids.ts';
 import { Fail } from '../shared/failure.ts';
@@ -17,6 +18,9 @@ import { type Writers, writersOf } from './rewind/writers.ts';
 
 /** The thread goes after this long with nothing to do and no point to close: an idle Faber holds none. */
 const IDLE = 5 * 60_000;
+/** The most a message waits for the closing of the turn before it, which reads for as long at most. */
+const SEAL_WAIT = 10_000;
+const CHECKS_AGAIN = 5_000;
 /** How long a closing Faber waits for a restore under way. What a cut leaves is finished at the next start. */
 const CLOSING = 5_000;
 
@@ -26,22 +30,29 @@ const wordsOf = (error: unknown): string => (error instanceof Fail ? error.key :
 export const unsavedPoint = (messageId: string, turnId: string, at: number): RewindPoint => ({
   id: newId(), messageId, turnId, at, coverage: { saved: 0, skipped: 0, unavailable: true, incomplete: true }, sealed: false, cursor: { entry: null, turn: null },
 });
+export interface Held {
+  readonly roots: readonly string[];
+  readonly why: Fail;
+}
 /** What the commands that restore need of the points and their history. */
 export interface Rewinding {
   readonly writers: Writers;
   /** Folders a restore has to itself. */
   readonly admission: Set<string>;
-  /** A restore was left half done: nothing may start before it is finished. */
+  /** A restore was left half done and nobody looked at it yet: nothing may start before that. */
   recovering: boolean;
+  /** By conversation, the restores that could not be finished: only their folders wait. */
+  readonly held: Map<string, Held>;
+  /** Why this conversation, or anything else in this folder, waits for a restore to be finished. Null: it does not. */
+  waitsFor(conversation: string, folder: string | null): Fail | null;
   history(): Promise<HistoryThread | null>;
-  /** The same, trying again after a failure. Throws `error.rewind.recovery`. */
+  /** The same, trying again after a failure, also what could not be read. Throws `error.rewind.recovery`. */
   reopened(): Promise<HistoryThread>;
   /** Tries the points again that a restore kept from being closed. */
   resume(): void;
 }
 export interface RewindPort extends Changes, Steers, Pick<AnswerReads, 'answerChanges' | 'answerChangePatch'> {
-  // contract-request: a session's `cursor` event reaches `Changes` too, with the thread it belongs to; until then no restore
-  // cuts the AI's own session.
+  /** Where the AI's own session was before this turn, and the thread it belongs to: a restore can then cut that one. */
   cursor(turn: TurnRef, cursor: RewindPoint['cursor'], thread: string | undefined): void;
   // contract-request: the copies ask this before they remove a folder (`CopyNeeds.inUse`).
   sealingIn(folder: string): boolean;
@@ -60,16 +71,33 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   /** Folders with a point to close, or a failed one to tidy up after. */
   const unsealed = new Set<string>();
   const deferred = new Set<string>();
+  /** Folders to look at again, once the checks that run there may be over. */
+  const looking = new Map<string, () => void>();
   const cursors = new Map<string, ScanAsked['cursors'][number]>();
   const steers = steering(s, (id, message, turn) => baseline(id, message, turn, true), (id) => writers.observe(id));
   const writers = writersOf(s, (id) => capturing.has(id) || steers.preparing(id));
-  /** A baseline or a closing has the history: the next one never waits behind it. */
+  /** A baseline or a closing has the history: the next baseline never waits behind another one. */
   let busy = false;
+  /** The closing under way. The next message often comes as the last turn ends, so its baseline waits for this. */
+  let sealed: Promise<void> | undefined;
   let closing = false;
   let thread: Promise<HistoryThread | null> | undefined;
   let leaving: Promise<void> = Promise.resolve();
   let letGo: (() => void) | undefined;
   const state = { recovering: pendingRecovery(s.dataDir) };
+  let brokenRoots: readonly string[] = [];
+  const broken = (folder: string | null): boolean => folder !== null && brokenRoots.some((root) => overlap(root, folder));
+  const held = new Map<string, Held>();
+  const waitsFor = (id: string, folder: string | null): Fail | null => {
+    if (state.recovering) return new Fail('error.rewind.recovery');
+    const over = held.get(id) ?? [...held.values()].find(({ roots }) => folder !== null && roots.some((root) => overlap(root, folder)));
+    return over?.why ?? (broken(folder) ? new Fail('error.rewind.recovery') : null);
+  };
+  /** One that is not loaded may work there: nobody can tell yet. */
+  const stuck = (id: string): boolean => ((brokenRoots.length > 0 || held.size > 0) && !s.conversations.get(id)) || waitsFor(id, writers.about(id)) !== null;
+  /** Finishes what a cut left; known from the start on. */
+  let recovery: (() => Promise<void>) | undefined;
+  let recoveringNow = false;
 
   // ---- The thread ----
 
@@ -77,15 +105,36 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     thread = undefined;
     s.log('the history of changes stopped');
     state.recovering ||= pendingRecovery(s.dataDir);
+    // A journal is there, finished or not: only reading it tells, and until then nothing may start.
+    if (state.recovering && !closing) void recoverOnce();
+  };
+  /** By itself, and never again because of a thread that ended meanwhile: after that the person is asked. */
+  const recoverOnce = async (): Promise<void> => {
+    if (!recovery || recoveringNow) return;
+    recoveringNow = true;
+    await recovery().catch((error: unknown) => s.log(`a restore that was cut is not finished: ${wordsOf(error)}`));
+    recoveringNow = false;
   };
   const start = async (): Promise<HistoryThread> => {
     await leaving;
-    const names = gitNames({ executeWindow: (...args: Parameters<Services['git']['executeWindow']>) => {
+    const listed = gitNames({ executeWindow: (...args: Parameters<Services['git']['executeWindow']>) => {
       const git = gitOf(s);
       if (!git) throw new Fail('error.rewind.git');
       return git.executeWindow(...args);
     } } as Services['git']);
-    return open({ data: s.dataDir, at: s.clock.now(), names, lost });
+    // Only the key crosses to the thread, and the log has to tell a git that ran out of time from a disk that failed.
+    const names: typeof listed = (asked, withinMs) => {
+      const from = performance.now();
+      return listed(asked, withinMs).catch((error: unknown) => {
+        const why = error instanceof GitError ? error.why : wordsOf(error);
+        s.log(`git did not list the files of a project: ${why}, after ${Math.round(performance.now() - from)} of ${Math.round(withinMs)} ms`);
+        throw error instanceof Fail ? error : new Fail('error.rewind.git');
+      });
+    };
+    const now = await open({ data: s.dataDir, at: s.clock.now(), names, lost });
+    brokenRoots = await now.call('broken');
+    if (brokenRoots.length > 0) s.log(`a restore's record cannot be read, so its folder waits: ${brokenRoots.length}`);
+    return now;
   };
   /** Null: it cannot be read. It is not tried again by itself. */
   const history = (): Promise<HistoryThread | null> => {
@@ -99,6 +148,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   };
   const reopened = async (): Promise<HistoryThread> => {
     const now = await history();
+    if (now && brokenRoots.length > 0) brokenRoots = await now.call('readAgain');
     if (now) return now;
     thread = undefined;
     const again = await history();
@@ -161,6 +211,11 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     };
     try {
       const root = await writers.locate(id);
+      const late = Promise.withResolvers<void>();
+      const cancel = s.clock.after(SEAL_WAIT, late.resolve);
+      let waits = true;
+      while (sealed && waits) waits = await Promise.race([sealed.then(() => true), late.promise.then(() => false)]);
+      cancel();
       // Asked for first: opening it may take a while, and everything after must be one step.
       const now = !busy && gitOf(s) ? await history() : null;
       const others = await writers.located(() => {
@@ -218,12 +273,21 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     writers.forget(id);
     for (const c of s.conversations.loaded()) seal(c.id);
   };
+  const again = (id: string, root: string): void => {
+    const checks = writers.checking(root);
+    if (!checks || checks.unknown || looking.has(root)) return;
+    looking.set(root, s.clock.after(CHECKS_AGAIN, () => {
+      looking.delete(root);
+      seal(id);
+    }));
+  };
   const close = async (id: string): Promise<void> => {
     const c = s.conversations.get(id);
     if (closing || unsealed.size === 0 || !c || c.temporary) return;
     const root = await writers.locate(id).catch(() => null);
     if (root === null || !unsealed.has(root)) return;
     const blocked = (): boolean => [...admission].some((folder) => overlap(folder, root)) || writers.running(root).length > 0;
+    const over = Promise.withResolvers<void>();
     const before = await writers.located(() => {
       if (blocked() || sealing.has(root) || !gitOf(s)) return null;
       if (busy) {
@@ -232,9 +296,11 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       }
       busy = true;
       sealing.add(root);
+      sealed = over.promise;
       return writers.revision(root);
     });
-    if (before === null) return;
+    // Nobody says when checks of another conversation or of a goal are over.
+    if (before === null) return again(id, root);
     try {
       const now = await history();
       if (!now) return void unsealed.delete(root);
@@ -258,7 +324,9 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       s.log(`a rewind point was not closed: ${wordsOf(error)}`);
     } finally {
       sealing.delete(root);
+      sealed = undefined;
       release();
+      over.resolve();
     }
   };
   const seal = (id: string): void => {
@@ -283,11 +351,11 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       writers.observe(id);
       seal(id);
     },
-    blocked: (id) => state.recovering || admitted(id),
+    blocked: (id) => stuck(id) || admitted(id),
     async mayRemove(id) {
       if (admitted(id)) throw new Fail('error.rewind.busy');
       const now = historyThere(s.dataDir) ? await history() : null;
-      if (now ? await now.call('pending', id) : state.recovering) throw new Fail('error.rewind.deleteRecovery');
+      if (now ? broken(brokenRoots.length > 0 ? await writers.locate(id).catch(() => writers.about(id)) : null) || (await now.call('pending', id)) : state.recovering) throw new Fail('error.rewind.deleteRecovery');
     },
     writers(conversation, sid, active, unknown) {
       writers.reported(conversation, sid, active, unknown);
@@ -339,7 +407,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   return {
     port,
     rewinding: {
-      writers, admission, history, reopened,
+      writers, admission, held, waitsFor, history, reopened,
       get recovering() {
         return state.recovering;
       },
@@ -352,13 +420,16 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     } satisfies Rewinding,
     /** `recover`: finishes what a cut left. It runs before any turn, queue or watch goes on. */
     async start(recover: () => Promise<void>): Promise<void> {
-      if (state.recovering) return recover().catch((error: unknown) => s.log(`a restore that was cut is not finished: ${wordsOf(error)}`));
+      recovery = recover;
+      if (state.recovering) return recoverOnce();
       // What is too old goes at every start, and nobody waits for it.
       if (historyThere(s.dataDir)) void history();
     },
     async stop(): Promise<void> {
       closing = true;
       letGo?.();
+      for (const cancel of looking.values()) cancel();
+      looking.clear();
       const late = Promise.withResolvers<void>();
       const cancel = s.clock.after(CLOSING, late.resolve);
       await Promise.race([Promise.allSettled([leaving, thread?.then((now) => now?.close())]), late.promise]);

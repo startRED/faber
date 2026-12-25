@@ -7,6 +7,7 @@ import { BUILD_KEEP, accepted, cleanup, deletionsBegun, found, hasAny, home, mer
 import type { Executor } from '../../projects/project/git.ts';
 import { tidy } from '../../projects/project/maintenance.ts';
 import { WINDOWS, join } from '../../store/permissions/path.ts';
+import type { RewindPort } from '../rewind.ts';
 import type { CopyNeeds } from './needs.ts';
 import type { Storage } from './storage.ts';
 
@@ -61,12 +62,15 @@ interface Stopped {
 }
 type Outcome = 'retired' | 'unmerged' | 'busy' | null;
 
+/** A rewind point is being closed there: its files are being read. */
+export const sealingIn = ({ changes }: Pick<Services, 'changes'>, folder: string): boolean => (changes as Partial<RewindPort>).sealingIn?.(folder) ?? false;
+
 /** What the sweep knows of a copy kept in `data`. Everything that writes there counts, also outside the conversation's own
  * session. The conversation has to be in memory. */
 function stateIn({ s, needs, storage, state }: Sweeping, id: string, data: string): CopyState | null {
   const now = state(id);
   if (!now || storage.of(id, now.copy) !== data) return null;
-  const busy = now.busy || s.sessions.live(id) !== undefined || s.turns.busy(id) || s.changes.blocked(id) || (needs.inUse?.(id, now.copy.path) ?? false);
+  const busy = now.busy || s.sessions.live(id) !== undefined || s.turns.busy(id) || s.changes.blocked(id) || sealingIn(s, now.copy.path) || (needs.inUse?.(id, now.copy.path) ?? false);
   return { ...now, busy };
 }
 /** Does the work with the conversation in memory; null when it cannot be read. */
@@ -84,12 +88,12 @@ async function inMemory<T>({ s }: Sweeping, id: string, work: () => Promise<T>):
  * still used was left half removed, and only Faber's own note says whose it was: a folder with neither that note nor a
  * repository could be anybody's, and stays. Without the note nobody said so: the conversation's file may have been lost (an
  * old backup, a sync tool), and what is found nowhere else keeps the copy. */
-async function removeOrphan({ git, allowed }: Sweeping, data: string, id: string, known: () => boolean): Promise<void> {
+async function removeOrphan({ s, git, allowed }: Sweeping, data: string, id: string, known: () => boolean): Promise<void> {
   const agreed = await accepted(data, id);
   const copy = agreed ?? (await orphan(git, data, id));
   const begun = deletionsBegun();
   if (!copy || (!agreed && (hasAny(await unsaved(git, copy)) || deletionsBegun() !== begun))) return;
-  if (allowed() && !known()) await remove(git, data, id, copy).catch(() => {});
+  if (allowed() && !known()) await remove(git, data, id, copy, () => sealingIn(s, copy.path)).catch(() => {});
 }
 
 /** One copy: it retires when its work is merged and nothing moved while git looked. */
@@ -135,13 +139,14 @@ async function makeRoom(sweeping: Sweeping, stopped: Stopped[]): Promise<void> {
 
 export async function sweepAll(sweeping: Sweeping): Promise<void> {
   const { s, git, needs, storage, allowed, making } = sweeping;
-  if (!allowed()) return;
+  // Reading every copy would slow a game down: the next sweep looks again.
+  if (!allowed() || (await needs.playing())) return;
   const counts = { retired: 0, unmerged: 0, busy: 0 };
   const stopped: Stopped[] = [];
   for (const data of [s.dataDir, ...needs.storage().roots].filter(storage.available)) {
     await needs.seed.sweepLeftovers(data);
-    for (const id of await found(data, allowed)) {
-      if (!allowed()) break;
+    for (const id of await found(git, data, allowed)) {
+      if (!allowed() || (await needs.playing())) break;
       // A copy whose build folders are being copied in stays as it is until that ends.
       if (needs.seed.seeding(join(home(data), id))) continue;
       // The file counts whatever is in it: a conversation that cannot be read has not been deleted.
@@ -151,7 +156,7 @@ export async function sweepAll(sweeping: Sweeping): Promise<void> {
       if (outcome) counts[outcome]++;
     }
   }
-  await makeRoom(sweeping, stopped);
+  if (!(await needs.playing())) await makeRoom(sweeping, stopped);
   const idle = (): boolean => allowed() && !needs.goalRunning() && [...s.conversations.loaded()].every(({ id }) => !s.turns.busy(id));
   if (idle()) await tidy(git, s.store.projects.now().map(({ path }) => path), idle);
   s.log(`copy sweep retired ${counts.retired}, kept ${counts.unmerged} without a confirmed merge, kept ${counts.busy} busy`);

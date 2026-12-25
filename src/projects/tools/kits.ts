@@ -19,6 +19,7 @@ import { keep, smallFile } from './kits/files.ts';
 import { profileForItem, type UsageProfile } from './kits/profile.ts';
 import { itemCapability, projectStacks } from './kits/selection.ts';
 import { InvalidItem, type Snapshot, snapshot, sourceDigest, sweep, uuidOf, type Wanted } from './kits/snapshot.ts';
+import type { FindNode } from './node.ts';
 import { isComputer, launchName, ownerOf, serves, type ToolStore } from './kits/store.ts';
 
 export { agentOverrides, checkedDescription, instructions, isClaude, resources, skillIndex } from './kits/choose.ts';
@@ -91,6 +92,8 @@ export interface Kits {
   /** What is wrong with each installed tool, without waiting for a copy. */
   statuses(): Promise<Map<string, string>>;
   statusOf(id: string): string | undefined;
+  /** Another number once what is installed or switched on is another thing. Whoever made the change is answered after it. */
+  version(): number;
   selection(): Promise<KitSelection>;
   /** Installed and switched on now. Switches that cannot be read count as off. */
   on(id: string): Promise<boolean>;
@@ -106,7 +109,7 @@ export interface Kits {
 }
 export interface KitsParts {
   readonly clock: Clock;
-  readonly node: () => string | undefined;
+  readonly node: FindNode;
   /** Free memory of the graphics card, for the runtimes that need it. */
   readonly vram: () => Promise<number | null>;
   /** The rows of Catalog say something else now. */
@@ -118,6 +121,8 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
   let installed: ReadonlyMap<string, string> = new Map();
   let selection: KitSelection = { disabled: [], always: [] };
   let failed = new Set<string>();
+  /** The tools whose cut replacement could not be undone. */
+  let stuck: ReadonlySet<string> = new Set();
   let error: string | undefined;
   let ready: Ready | undefined;
   /** The items of the last copy made, which is not made again while nothing changed. */
@@ -185,7 +190,8 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     const good: PluginDefinition[] = [];
     let unread = false;
     for (const plugin of plugins) {
-      if (await store.parts.verified(plugin)) good.push(plugin);
+      if (damaged.has(plugin.id)) partsOf(plugin.id).forEach((id) => damaged.add(id));
+      else if (await store.parts.verified(plugin)) good.push(plugin);
       else if (await store.parts.changed(plugin)) [plugin.id, ...partsOf(plugin.id)].forEach((id) => damaged.add(id));
       else unread = true;
     }
@@ -241,8 +247,10 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
   };
   const prepareOnce = async (): Promise<Wanted | undefined> => {
     try {
-      await store.recover();
-      await refresh();
+      const left = await store.recover();
+      const same = left.size === stuck.size && [...left].every((id) => stuck.has(id));
+      stuck = left;
+      await refresh(!same);
     } catch {
       generation += 1;
       telling(fail);
@@ -252,7 +260,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     const wanted = await wantedNow();
     const asked = JSON.stringify(wanted);
     if (attempted === asked) return wanted;
-    const damaged = new Set<string>();
+    const damaged = new Set(stuck);
     let next: Ready | undefined;
     let copy: Snapshot | undefined;
     try {
@@ -364,6 +372,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       }));
     },
     statusOf,
+    version: () => generation,
     selection: async () => (await readSelection(store)) ?? { disabled: [], always: [] },
     on: async (id) => (await installedNow()).has(id) && !(await switches()).disabled.includes(id),
     edit: (change) => editSelection(store, change),

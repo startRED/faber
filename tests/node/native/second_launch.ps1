@@ -50,6 +50,9 @@ public static class Second {
   public static bool Release() { return CloseHandle(folder); }
   public static bool Rename(string id) { IntPtr text = Marshal.StringToHGlobalUni("other"); SendMessageW(Find(id), 0x0C, IntPtr.Zero, text); Marshal.FreeHGlobal(text); return Find(id) != IntPtr.Zero; }
   [DllImport("user32")] static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+  [DllImport("user32")] static extern IntPtr SetWindowLongPtrW(IntPtr window, int index, IntPtr value);
+  // What a window keeps for its program, changed by another one: true when Windows let it.
+  public static bool Poke(string id) { IntPtr window = Find(id); SetWindowLongPtrW(window, -21, (IntPtr)0x1234); return SetWindowLongPtrW(window, -21, (IntPtr)0x1234) == (IntPtr)0x1234; }
   public static bool Leave() { return CloseHandle(mine); }
 }
 '@
@@ -62,6 +65,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     'disturb' { [Second]::Disturb($Id) }
     'take' { [Second]::Take($Id) }
     'leave' { [Second]::Leave() }
+    'poke' { [Second]::Poke($Id) }
     'rename' { [Second]::Rename($Id) }
     'hold' { [Second]::Hold($rest) }
     'release' { [Second]::Release() }

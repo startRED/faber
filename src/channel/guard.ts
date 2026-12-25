@@ -30,11 +30,15 @@ export interface Guard {
    * once: the next `running` event may come after the next request. Only one seen coming in and then leaving since the turn
    * was admitted is known to have ended already.
    */
-  answered(ticket: Ticket, args: unknown, answer?: unknown): void;
+  answered(ticket: Ticket, command: string, args: unknown, answer?: unknown): void;
 }
 
-const startedIn = (args: unknown, answer: unknown): string | undefined =>
-  [answer, field(answer, 'id'), field(field(args, 'req'), 'conversationId'), field(args, 'conversationId'), field(args, 'id')].find((id) => typeof id === 'string');
+/** These start a turn in the conversation they name, and answer with a sentence or nothing. */
+const IN_ITS_ID = new Set(['message_conversation', 'resume_conversation', 'keep_going']);
+const startedIn = (command: string, args: unknown, answer: unknown): string | undefined => {
+  const said = IN_ITS_ID.has(command) ? [field(args, 'id')] : [answer, field(answer, 'id'), field(field(args, 'req'), 'conversationId'), field(args, 'conversationId'), field(args, 'id')];
+  return said.find((id) => typeof id === 'string');
+};
 
 export const turnGuard = (): Guard => {
   /** Turns admitted whose answer has not come yet count as running, so requests sent together cannot pass the limit. */
@@ -71,9 +75,9 @@ export const turnGuard = (): Guard => {
       const at = hour.indexOf(ticket);
       if (at >= 0) hour.splice(at, 1);
     },
-    answered(ticket, args, answer) {
+    answered(ticket, command, args, answer) {
       admitted--;
-      const id = answer === undefined ? undefined : startedIn(args, answer);
+      const id = answer === undefined ? undefined : startedIn(command, args, answer);
       if (id !== undefined) {
         started.add(id);
         const came = joined.get(id) ?? 0;

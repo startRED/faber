@@ -9,7 +9,7 @@ import { turns } from './turns.ts';
 import { sessions } from './sessions.ts';
 import { approvals } from './approvals.ts';
 import { waits } from './waits.ts';
-import { routing } from './routing.ts';
+import { routingWith } from './routing.ts';
 import { helpers } from './helpers.ts';
 import { siblings } from './siblings.ts';
 import { plans } from './plans.ts';
@@ -17,12 +17,14 @@ import { checks } from './checks.ts';
 import { changes } from './changes.ts';
 import { projects } from './projects.ts';
 import { copies } from './copies.ts';
-import { goals } from './goals.ts';
+import { goalsWith } from './goals.ts';
 import { pulls } from './pulls.ts';
 import { tools } from './tools.ts';
 import { browser } from './browser.ts';
 import { local } from './local.ts';
 import { app } from './app.ts';
+import { offsetOf } from './clock_offset.ts';
+import { projectSummary } from './project_summary.ts';
 import { apps } from './apps.ts';
 import { commits } from './commits.ts';
 import { dictation } from './dictation.ts';
@@ -34,8 +36,10 @@ import { terminals } from './terminals.ts';
 import { testing } from './testing.ts';
 
 type Ports = { readonly [N in PortName]: ModuleFactory<N> };
+const routing: ModuleFactory<'routing'> = (s) => routingWith({ offset: (ms) => offsetOf(s, ms) })(s);
+const goals: ModuleFactory<'goals'> = goalsWith((s) => ({ offset: (ms) => offsetOf(s, ms) }));
 const PORTS: Ports = { conversations, turns, sessions, approvals, waits, routing, helpers, siblings, plans, checks, changes, projects, copies, goals, pulls, tools, browser, local };
-const LEAVES = { app, apps, commits, dictation, library, memory, shell, storage, terminals, testing };
+const LEAVES = { app, apps, commits, dictation, library, memory, projectSummary, shell, storage, terminals, testing };
 
 /** What the host gives the engine: `Services` without the engine's own modules and the door to their tools. */
 export type World = Omit<Services, PortName | 'answer'>;

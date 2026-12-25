@@ -478,3 +478,43 @@ test('an hour with nothing delivered tells the lead, and one changed file is eno
   desk.s.conversations.message(child, turn.reply, (m) => void (m.tools = []));
   assert.equal(await look(), 1);
 });
+
+test('the looks a turn makes at its reply reach the lead: a silent step after half an hour, and an hour with nothing delivered', async (t) => {
+  const desk = await open(t);
+  const heard = (lead: string) => (desk.s.conversations.get(lead)?.messages ?? []).filter((m) => m.wake?.why === 'wake.childQuiet').map((m) => m.text);
+  const minutes = async (many: number, each: () => void = () => {}): Promise<void> => {
+    for (let i = 0; i < many; i += 1) {
+      desk.clock.tick(60_000);
+      each();
+      await settled();
+    }
+  };
+  const [first, second] = [resting(desk), resting(desk)];
+  const { id: quiet } = await desk.working('project', { startedBy: first });
+  desk.says(quiet, { type: 'tool', id: 'x', name: 'Bash', input: { command: 'run' } });
+  await minutes(32);
+  assert.match(heard(first).join(), /has said nothing for 30 minutes/);
+  desk.done(quiet);
+
+  const { id: barren } = await desk.working('project', { startedBy: second });
+  await minutes(62, () => desk.says(barren, { type: 'text', text: 'Thinking. ' }));
+  assert.match(heard(second).join(), /has worked for 60 minutes without changing a file/);
+});
+
+test('the command that archives asks as the agent whenever one is named, also with an empty name', async (t) => {
+  const desk = await open(t);
+  const { id: by } = await desk.working('project');
+  const [over, other, pinned] = [resting(desk), resting(desk, { projectId: 'other' }), resting(desk, { pinnedAt: 1 })];
+  const at = (id: string) => desk.s.conversations.get(id)?.archivedAt;
+  await desk.call('archive', { id: over, on: true, by });
+  assert.ok(at(over));
+  await assert.rejects(desk.call('archive', { id: over, on: false, by }), { key: 'error.session.refused' });
+  assert.match(await words(desk.call('archive', { id: other, on: true, by })), /no conversation with that id is in this project/);
+  await assert.rejects(desk.call('archive', { id: other, on: true, by: '' }), { key: 'error.session.agentOnly' });
+  await assert.rejects(desk.call('pin', { id: pinned, on: false, by: '' }), { key: 'error.session.refused' });
+  assert.deepEqual([at(other), desk.s.conversations.get(pinned)?.pinnedAt], [undefined, 1]);
+  await desk.call('pin', { id: other, on: true, by });
+  assert.ok(desk.s.conversations.get(other)?.pinnedAt);
+  await desk.call('archive', { id: over, on: false });
+  assert.equal(at(over), undefined, 'the person brings it back');
+});

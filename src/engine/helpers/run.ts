@@ -4,6 +4,7 @@ import type { Permissions, Session } from '../../contract/driver.ts';
 import type { Services } from '../../contract/ports.ts';
 import { Refused } from '../../drivers/progress/common.ts';
 import type { Vendor, WebSearch } from '../../shared/model.ts';
+import type { WithWorkWaits } from '../worker_memory.ts';
 import type { Records } from './record.ts';
 
 /** The longest a helper may work: the agent and its turn wait for it all that time. */
@@ -52,6 +53,8 @@ export interface Run {
   /** Its latest block of words: the last one is the report. */
   report: string;
   newBlock: boolean;
+  /** How much of `report` is in the call's pages already. */
+  kept: number;
   /** Tools it was refused, since nobody sees its cards. */
   readonly refused: Set<string>;
   /** Messages it did not take in yet, by id, and the person's words it did. */
@@ -88,16 +91,25 @@ export interface Start {
   readonly reviewer: boolean;
   readonly stop: AbortController;
 }
+export interface Ending {
+  readonly conversation: string;
+  /** Hands the report over without waiting for its file. */
+  readonly now: () => void;
+  readonly written: Promise<void>;
+}
 export interface Crew {
   readonly s: Services;
   readonly record: Records;
   readonly runs: Map<string, Run>;
   readonly starting: Map<string, Start>;
-  /** Ended, with a long report still being written down. By call: the conversation. */
-  readonly ending: Map<string, string>;
+  /** Ended, with a long report still being written down, by call. */
+  readonly ending: Map<string, Ending>;
   /** Faber closes. */
   closing: boolean;
 }
+
+/** Its processes count in the memory limit from here until the answer is called. */
+export const counted = (s: Services, session: Session): (() => void) => (s.sessions as WithWorkWaits).owns?.(session) ?? (() => {});
 
 export const runsIn = ({ runs }: Crew, conversation: string): Run[] => [...runs.values()].filter((run) => run.conversation === conversation);
 /** The same helper is still at work: asked again after any wait. */

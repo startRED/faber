@@ -15,12 +15,13 @@ import type { ClaudeParts } from '../drivers/claude/open.ts';
 import * as persona from '../drivers/persona.ts';
 import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { installGate } from '../engine/install_gate.ts';
-import { notPorted } from '../engine/not_ported.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
 import { appTools } from '../engine/tools.ts';
+import { pluginsOff } from '../engine/tools/start_reports.ts';
 import { STARTUP_LOG } from '../desktop/startup.ts';
 import { logTo } from '../desktop/update/notes.ts';
 import { eventBus } from '../lib/bus.ts';
+import { endRun, installHook, startRun } from '../projects/crash.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
 import { workers } from '../lib/workers.ts';
@@ -28,19 +29,22 @@ import * as native from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import { storeRoots } from '../store/permissions/ports.ts';
-import { open as openChatFolder } from '../store/workspace/relocation.ts';
+import { openAlone } from '../store/workspace/alone.ts';
 import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
-import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
+import { atStart, claimData, type Hold, type MoveShell, patience, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
+import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
 import { accessOf, accessParts, loadedFirst } from './access.ts';
 import { agentCommands } from './agent_commands.ts';
-import { type Dispatch, dispatcher } from './dispatch.ts';
+import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
 import { type InstallCalls, installCalls } from './install.ts';
 import { gitService } from './git.ts';
+import { publicNet } from './net.ts';
 import { hostStore } from './store.ts';
+import { shortRun } from './tools.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
 
 /** What this run is asked to be. */
@@ -49,6 +53,8 @@ export interface HostStart {
   /** A run with a data folder of its own, or without a window: it may name stand-ins for the CLIs. */
   readonly test: boolean;
   readonly version: string;
+  /** The commit it was built from, for the crash record and a problem report. */
+  readonly commit: string;
   /** The process that owns Faber's windows. Without one no AI operates the computer: it could reach them. */
   readonly windowsPid?: number;
   /** `Services.installedDataDir`. A test gets null whatever is said here. */
@@ -57,7 +63,7 @@ export interface HostStart {
 /** What the engine needs from outside, and what a test puts in the place of a module. */
 export interface HostParts {
   /** The parts of the Claude driver that other modules bring: the words of its tools and the short form of a test run. */
-  readonly claude: Pick<ClaudeParts, 'shorten'> & { readonly definitions: ClaudeParts['server']['definitions'] };
+  readonly claude: Partial<Pick<ClaudeParts, 'shorten'>> & { readonly definitions: ClaudeParts['server']['definitions'] };
   readonly replaced?: { readonly [N in PortName]?: ModuleFactory<N> };
   readonly handlers?: (engine: Engine) => AllHandlers;
 }
@@ -84,13 +90,21 @@ const words: ClaudeParts['words'] = persona.WORDS;
 /** The last word on it, where the world is made: a test never learns where the person's real data is. */
 export const installedOf = (test: boolean, folder: string | null): string | null => (test ? null : folder);
 
-export const startHost = async ({ dataDir, test, version, installedDataDir, windowsPid }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
+export const startHost = async ({ dataDir, test, version, commit, installedDataDir, windowsPid }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
   // Looked at before anything is written: only an empty folder is a new person, who is asked where storage goes.
   const choice = await openChoice(dataDir, test);
   await mkdir(dataDir, { recursive: true });
+  // Only a run on the person's own data keeps a record of crashes: a test, and a run with a folder of its own, ends as it likes.
+  const unhook = test ? undefined : installHook(dataDir, version, commit);
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
-  const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
+  // The record is held for this engine's life, so no other Faber opens the data before the last save.
+  const { path: chatDir, held } = await openAlone(dataDir, chatDirOf(dataDir), await patience(dataDir), outside.quit);
+  // The folder is claimed before anything moves in it, so no second engine opens in the middle of a move.
+  const claimed = await claimData(dataDir, outside.quit).catch((e: unknown) => {
+    held.close();
+    throw e;
+  });
   // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
   const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;
@@ -100,7 +114,7 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
       return undefined;
     });
   const pool = workers();
-  const store = await hostStore(dataDir, pool, { claim: true }).catch(async (e: unknown) => {
+  const store = await hostStore(dataDir, pool, { claimed }).catch(async (e: unknown) => {
     moving?.close();
     held.close();
     await pool.close();
@@ -110,7 +124,9 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
   const screen = feed();
   // Before the engine: a conversation that goes on by itself already gives its AI a token.
   const secret = freshSecret();
-  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), feed: feed() });
+  let privateChat = (_id: string): boolean => false;
+  let access: Access | undefined;
+  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), familyOf: (id) => access?.familyOf(id), feed: feed() });
   const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
   const tell = (event: AppEvent): void => {
     if (event.type === 'running') toShell('running', event);
@@ -122,8 +138,9 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
   const newId = (): string => randomUUID();
   // The `app` module shows and answers the same requests the dispatcher records.
   const asks = askBook(() => systemClock.steady(), () => newId().slice(0, 8));
-  const world: World & { readonly asks: AskBook; readonly storageChoice: Choice } = {
+  const world: World & { readonly asks: AskBook; readonly storageChoice: Choice; readonly commit: string } = {
     asks,
+    commit,
     storageChoice: choice,
     dataDir,
     chatDir,
@@ -136,7 +153,7 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
     programs,
     launcher: clis,
     git: gitService(),
-    net: notPorted('net'),
+    net: publicNet(),
     shell: outside.shell,
     workers: pool,
     tell,
@@ -149,23 +166,30 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
       programs,
       words,
       server: { definitions: parts.claude.definitions, version, freshId: newId },
-      shorten: parts.claude.shorten,
+      shorten: parts.claude.shorten ?? shortRun(pool),
       // Every open data folder and what was moved to another drive, not only this one.
       dataRoots: () => storeRoots().dataRoots(),
       dataDir,
+      gemini: antigravityParts(),
       codex: codexParts(() => tuningOf(store.settings.now()).apps ?? false),
       originalSkills: ORIGINAL_SKILLS,
+      pluginsOff: () => pluginsOff(store.toolChecks),
       localEnvironment: (run) => engine.services.local.environment(run),
     }), secret),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };
   const commands = agentCommands((...asked) => run(...asked), test);
   const engine = buildEngine(world, { tools: appTools({ windowsPid, commands }), ...parts.replaced });
+  privateChat = (id) => engine.services.conversations.get(id)?.temporary === true;
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
-  const run = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));
+  const rules = (access = accessOf(engine.services, accessParts(engine.services, handlers)));
+  const run = loadedFirst(engine.services, dispatcher({ handlers, access: rules, asks, announce: tell, testHooks: test, crashed }));
   let serving: Promise<{ close(): void } | undefined> | undefined;
   const close = async (): Promise<void> => {
+    // Before anything that takes time: the end of a Windows session gives a few seconds, and it is no crash.
+    if (!test) endRun(dataDir);
+    unhook?.();
     try {
       // First: nobody outside starts work in an engine that ends.
       (await serving)?.close();
@@ -176,6 +200,8 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
   };
   const { services } = engine;
   const gate = installGate(services, (id) => services.waits.resumeQueued(id));
+  // With the store's claim held no other Faber runs here, so the marker found is of a run that ended without closing.
+  if (!test) await startRun(dataDir, version, commit);
   try {
     await engine.start();
     await resumeAtStart(services, gate);

@@ -1,6 +1,6 @@
 // The catalog, the person's own servers, skills and what a start gets of them. Each part is a file beside this one.
 import type { Built, ModuleFactory, Services, Tools } from '../contract/ports.ts';
-import type { EngineEvent, Tuning } from '../contract/driver.ts';
+import type { Tuning } from '../contract/driver.ts';
 import type { Commands } from '../core/commands.ts';
 import { tuningOf } from '../core/model.ts';
 import type { OpenHit } from '../shared/host.ts';
@@ -16,8 +16,9 @@ import { decisionLog } from './approvals/decision_log.ts';
 import { faberCall } from './faber_tool.ts';
 import { limitsAndOffers, type Shop, toolbox } from './toolbox.ts';
 import { catalogCommands, toolLists } from './tools/commands.ts';
+import { ownSetup } from './tools/own_setup.ts';
 import { setup, type SetupParts } from './tools/setup.ts';
-import { type OwnShop, ownShop } from './tools/shop.ts';
+import { type OwnShop, ownRuntime, ownShop, type WithRuntime } from './tools/shop.ts';
 import { openSearch } from '../projects/open_search.ts';
 import { resources } from '../projects/tools/catalog.ts';
 import { COMPUTER } from '../projects/tools/kits.ts';
@@ -40,6 +41,12 @@ export interface ToolsParts {
   readonly catalog?: (s: Services) => CatalogKit;
   /** What a skill is written from. */
   readonly lessons?: LessonSkills;
+}
+
+// contract-request: belongs in `Services`.
+export interface WithWindow {
+  /** Faber runs with no window: there is no browser of its own to offer. */
+  readonly windowless?: boolean;
 }
 
 /** The one that turns can tell of, and not only what a test hands to a start. */
@@ -84,10 +91,13 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
     if (projectId === undefined) return { ...own, projectSettings: loads };
     return { ...own, projectSettings: loads, protected: await s.projects.neverTouch(projectId, folder), publishApproval: s.projects.asksToPublish(projectId) };
   };
-  const port: Tools & WithStanding & WithComputer = {
+  const port: Tools & WithStanding & WithComputer & WithRuntime & WithWindow = {
+    windowless: windowsPid === undefined,
     ...(isWhole(computer) ? { computer } : {}),
+    ...(shop && 'open' in shop ? { runtime: ownRuntime(shop) } : {}),
     delivery: servers.delivery,
     standing: servers.standing,
+    own: servers.own,
     tuning,
     servers: servers.servers,
     busy: () => box?.busy() ?? false,
@@ -110,5 +120,5 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
 }
 
 /** The tools of the running app, with all their parts in one place: the store on this computer, and what the host brings. */
-export const appTools = (parts: Pick<ToolsParts, 'windowsPid' | 'commands' | 'setup'> = {}): ModuleFactory<'tools'> => (s) => buildTools(s, { shop: ownShop, ...parts });
+export const appTools = (parts: Pick<ToolsParts, 'windowsPid' | 'commands' | 'setup'> = {}): ModuleFactory<'tools'> => (s) => buildTools(s, { shop: ownShop, setup: ownSetup(s), ...parts });
 export const tools = appTools();

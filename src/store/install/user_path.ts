@@ -1,12 +1,12 @@
 // The person's own PATH, in the system's registry: one more folder, and every other entry as it was.
+import { withoutLast } from '../../lib/text.ts';
 
 /** The value as it is kept. `expand` is the kind whose `%USERPROFILE%` and the like are read when it is used. */
 export interface PathValue {
   text: string;
   kind: 'plain' | 'expand';
 }
-/** contract-request: `src/native` should offer these two over `HKEY_CURRENT_USER\Environment`, value `Path` (the `winreg` calls
- * of `default_register_path`). Node reaches the registry only by starting another program. */
+/** `readUserPath` and `writeUserPath` of src/native, over the person's own key. */
 export interface UserPath {
   /** Null when there is none. Rejects for one that cannot be read, is of another kind or is not valid text. */
   read(): Promise<PathValue | null>;
@@ -14,13 +14,13 @@ export interface UserPath {
 }
 
 const same = (a: string, b: string): boolean => {
-  const plain = (path: string): string => path.replace(/\\+$/, '').replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  const plain = (path: string): string => withoutLast(path, '\\').replace(/[A-Z]/g, (letter) => letter.toLowerCase());
   return plain(a) === plain(b);
 };
 /** The PATH with `dir` at its end, or null when it is already there. */
 export function pathWith(current: string, dir: string): string | null {
   if (current.split(';').some((one) => same(one, dir))) return null;
-  const kept = current.replace(/;+$/, '');
+  const kept = withoutLast(current, ';');
   return kept === '' ? dir : `${kept};${dir}`;
 }
 

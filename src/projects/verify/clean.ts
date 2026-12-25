@@ -1,10 +1,25 @@
 // What a check prints, before anything keeps it: a line that looks like a secret is replaced on its way from the pipe, so
 // neither the log on the disk nor what the agent reads ever holds one. The scan of a large part runs in the worker.
+import type { Clock } from '../../lib/clock.ts';
 import type { Workers } from '../../lib/workers.ts';
 import { hasSecret, suspect } from '../project/proof.ts';
 import { withheld } from '../project/proof/output.ts';
 
 export type RunJobs = Pick<Workers, 'run'>;
+/** How long one part of an output may take to be scanned or read. */
+export const JOB_LIMIT = 60_000;
+/** The jobs of `pool`, none longer than `JOB_LIMIT`: past it the worker itself is ended, for nothing else stops a job. */
+export const limited = (pool: Workers, clock: Clock): RunJobs => {
+  const inTime = <T>(work: Promise<T>): Promise<T> => {
+    const late = Promise.withResolvers<never>();
+    const cancel = clock.after(JOB_LIMIT, () => {
+      late.reject(new Error('it took too long'));
+      void pool.close();
+    });
+    return Promise.race([work, late.promise]).finally(cancel);
+  };
+  return { run: (name, ...args) => inTime(pool.run(name, ...args)) };
+};
 /** What the lines before said of the next ones. */
 export interface Before {
   /** Inside a private key, from its header to its footer. */
@@ -22,7 +37,8 @@ const NOTICE = '[line withheld: it looks like a secret]';
 /**
  * One part of an output: whole lines, or a piece of a line that is too long. Its last `ahead` bytes come again with the next
  * part and are only looked at, so a secret cut by the end of a part is still seen. Every pattern is plain ASCII, so the bytes
- * are read one for one and what is kept is exactly what was printed.
+ * are read one for one and what is kept is exactly what was printed. Each line is judged alone: a token a program breaks over two
+ * lines is not seen, except a private key.
  */
 export function cleanPart(part: Uint8Array, before: Before, ahead = 0): Cleaned {
   const state = { inKey: before.inKey };

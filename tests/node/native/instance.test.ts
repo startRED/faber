@@ -71,6 +71,23 @@ test('no message closes the place, and none of the wrong kind or size is heard',
   assert.equal(await tell('launch --autostart'), `handed ${process.pid}`);
 });
 
+test('another program that changes what the window keeps does no harm', only, async (t) => {
+  // In a process of its own: before, the next launch ended it (0xC000041D).
+  const native = pathToFileURL(path.resolve('src/native/index.ts')).href;
+  const holder = spawn(process.execPath, ['--input-type=module', '-e', `import { holdInstance } from ${JSON.stringify(native)};
+    globalThis.place = await holdInstance(${JSON.stringify(ID)}, () => console.log('front')); console.log('held'); setInterval(() => {}, 1000);`], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  atEnd(t, () => { holder.kill(); });
+  const heard = createInterface(holder.stdout)[Symbol.asyncIterator]();
+  assert.equal((await heard.next()).value, 'held');
+  assert.equal(await tell('poke'), 'True');
+  assert.equal(await tell('launch'), `handed ${holder.pid}`);
+  assert.equal((await heard.next()).value, 'front');
+  assert.equal(holder.exitCode, null);
+  const gone = new Promise((done) => { holder.once('exit', done); });
+  holder.kill();
+  await gone;
+});
+
 test('the place stays when nobody keeps the answer', only, async (t) => {
   let place: WeakRef<Closable> | undefined;
   await (async () => { place = new WeakRef((await holdInstance(ID, () => {}))!); })();

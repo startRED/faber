@@ -3,8 +3,9 @@
 import { open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { retryBusy } from '../../lib/files.ts';
-import { jsonLine } from '../../lib/jsonl.ts';
+import { isRecord } from '../../lib/json.ts';
 import { keyedMutex } from '../../lib/mutex.ts';
+import { byCodePoint } from '../../lib/text.ts';
 
 const MAX = 200_000;
 const NEWLINE = 10;
@@ -30,13 +31,15 @@ const append = async (path: string, line: string): Promise<void> => {
     await file.close();
   }
 };
+/** The names in each object by order, as every line already in the file has them. */
+const inOrder = (_: string, value: unknown): unknown => (isRecord(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => byCodePoint(a, b))) : value);
 /** Answers whether the line is in the file. */
 export type DecisionLog = (line: Readonly<Record<string, unknown>>) => Promise<boolean>;
 export const decisionLog = (dataDir: string): DecisionLog => {
   const one = keyedMutex();
   const path = join(dataDir, 'self-changes.jsonl');
   return (line) =>
-    one.run(path, () => append(path, jsonLine(line))).then(
+    one.run(path, () => append(path, `${JSON.stringify(line, inOrder)}\n`)).then(
       () => true,
       () => false,
     );

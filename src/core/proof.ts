@@ -520,7 +520,7 @@ function headless(text: string): Kind[] {
     const quote = piece[0] === '"' || piece[0] === "'" ? piece[0] : null;
     const first = (quote ? piece.slice(1).split(quote)[0] : words(piece)[0]) ?? '';
     const name = first.split(/[/\\]/).at(-1) ?? '';
-    const browser = first.startsWith('$') || first.startsWith('%') || BROWSERS.includes(name.replace(/(\.exe)+$/, ''));
+    const browser = first.startsWith('$') || first.startsWith('%') || BROWSERS.includes(name.replace(/(?<!\.exe)(\.exe)+$/, ''));
     // The flags may sit in a variable (`"$B" $F --screenshot=p.png`); only a browser reads the two below.
     if (!browser || !(piece.includes(' --headless') || piece.includes(' $'))) continue;
     if (piece.includes(' --screenshot')) out.push('look');

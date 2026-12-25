@@ -98,7 +98,7 @@ test('the brief an agent began a conversation with never counts as the person’
       ends(desk, id);
     }
   }
-  assert.deepEqual(asked, [false, true, true, true]);
+  assert.deepEqual(asked, [false, false, false, true, true, true, true, true, true], 'before each start and right before each send, and for the brief after its wait for memory too');
 });
 
 test('a goal with no money left goes on only with a plan the person approved', async (t) => {
@@ -119,6 +119,26 @@ test('a paused project starts nothing by itself', async (t) => {
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Go on.', { why: 'wake.keepGoing' })), 'reason.project.paused');
 });
 
+test('the chip changes what the person has waiting too, and refuses an AI Faber does not know', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working('chat');
+  await desk.call('send', { req: asks('Later', { conversationId: id }), access: null });
+  await desk.s.turns.sendByItself(id, 'A report.', { why: 'wake.childDone' });
+  const held = () => desk.s.conversations.get(id)?.queued?.map((q) => [q.text, q.choice]);
+  const nobody = { vendor: 'nobody' as Vendor };
+  const before = held();
+  assert.equal(await keyOf(desk.call('set_choice', { id, choice: nobody })), 'error.noSubscription');
+  assert.equal(await keyOf(desk.call('set_choice', { id: 'gone', choice: nobody })), 'error.noSubscription', 'before it looks for the conversation');
+  assert.deepEqual([desk.s.conversations.get(id)?.choice?.vendor, held()], ['claude', before]);
+  const said = desk.told.length;
+  await desk.call('set_choice', { id, choice: { vendor: 'codex', model: 'gpt-6' } });
+  const chosen = { vendor: 'codex', model: 'gpt-6', effort: 'medium' };
+  assert.deepEqual([desk.s.conversations.get(id)?.choice, held()], [chosen, [['Later', chosen], before?.[1]]], 'what Faber queued reads the choice when it starts');
+  assert.ok(desk.told.slice(said).some((e) => e.type === 'queue'));
+  await desk.call('set_choice', { id, choice: { vendor: 'auto', effort: 'high' } });
+  assert.deepEqual(desk.s.conversations.get(id)?.choice, { vendor: 'auto' });
+});
+
 test('an approved plan goes ahead of the messages that wait, and out after a Stop', async (t) => {
   const desk = await deskOf(t);
   const { id } = await desk.working('chat');
@@ -128,8 +148,7 @@ test('an approved plan goes ahead of the messages that wait, and out after a Sto
   await desk.s.turns.sendByItself(id, 'Go ahead with the plan.', { why: 'wake.approvedPlan' });
   assert.deepEqual(desk.s.conversations.get(id)?.queued?.map((q) => q.text), ['Go ahead with the plan.', 'Later']);
   desk.says(id, { type: 'done', ok: false, reason: '', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false } as never);
-  await settled();
-  assert.ok(sent(desk).at(-1)?.startsWith('Go ahead with the plan.'));
+  await until(() => sent(desk).at(-1)?.startsWith('Go ahead with the plan.'));
   assert.deepEqual(desk.s.conversations.get(id)?.queued?.map((q) => q.text), ['Later']);
 });
 
@@ -141,6 +160,14 @@ test('each turn names the language the person writes in, also one that joins a r
   desk.says(id, { type: 'mainIdle' } as never);
   await desk.s.turns.send(asks('Please check the menu too', { conversationId: id }));
   assert.equal(sent(desk).at(-1), 'Please check the menu too', 'decided by its own words');
+});
+
+test('a reply names the model it asked for only while another one answers', async (t) => {
+  const desk = await deskOf(t);
+  const id = await desk.s.turns.send(asks('Hello', { choice: { vendor: 'claude', model: 'claude-sonnet-5-6' } }));
+  const says = (model: string) => (desk.says(id, { type: 'started', sessionId: 's', model } as never), desk.lastOf(id));
+  assert.equal(says('claude-opus-5-6').askedModel, 'claude-sonnet-5-6');
+  assert.equal('askedModel' in says('claude-sonnet-5-6'), false, 'Antigravity says its own model first');
 });
 
 test('an account hears what a model on this PC answered since its own last turn, and nothing it already knows', () => {
@@ -181,8 +208,7 @@ test('an approved plan is the next turn, before a message told to wait for the e
   await desk.call('time_queued', { id, turnId: desk.s.conversations.get(id)?.queued?.[0]?.id ?? '', after: true });
   await desk.s.turns.sendByItself(id, 'Go ahead with the plan.', { why: 'wake.approvedPlan' });
   ends(desk, id);
-  await settled();
-  assert.ok(sent(desk).at(-1)?.startsWith('Go ahead with the plan.'));
+  await until(() => sent(desk).at(-1)?.startsWith('Go ahead with the plan.'));
 });
 
 const PICK = { vendor: 'claude', model: 'claude-opus-5-6', effort: 'medium', reason: 'reason.chosen', pace: null } as const;
@@ -369,8 +395,7 @@ test('files go with their message, at once or from the queue, and one that canno
   await desk.s.turns.send(asks('And this', { conversationId: id, files: [PAPER] }));
   assert.deepEqual(desk.disk.get(id)?.queued?.map((q) => q.attachments), [['paper-1.txt']]);
   ends(desk, id);
-  await settled();
-  assert.ok(sent(desk).at(-1)?.includes('- attachments/paper-1.txt'));
+  await until(() => sent(desk).at(-1)?.includes('- attachments/paper-1.txt'));
 
   for (let n = 0; n < 20; n += 1) await desk.s.turns.send(asks(`${n}`, { conversationId: id })).catch(() => {});
   assert.equal(await keyOf(desk.s.turns.send(asks('Too many', { conversationId: id, files: [PAPER] }))), 'error.queueFull');
@@ -581,4 +606,103 @@ test('the end of a turn removes the temporary files of a chat\'s own folder, bef
   ends(desk, id);
   await new Promise((done) => setTimeout(done, 150));
   assert.ok(existsSync(own));
+});
+
+test('the files a chat reply made are shown with it, without what the person attached or the next turn made', async (t) => {
+  const desk = await deskOf(t);
+  const { id, turn } = await desk.working();
+  const folder = desk.live.get(id)?.folder ?? assert.fail();
+  await mkdir(join(folder, 'attachments'), { recursive: true });
+  await mkdir(join(folder, 'out'));
+  await writeFile(join(folder, 'attachments/mine.txt'), 'x');
+  await writeFile(join(folder, 'out/chart.png'), 'png');
+  const files = (reply: string) => desk.s.conversations.get(id)?.messages.find((m) => m.id === reply)?.files;
+  ends(desk, id);
+  await desk.s.turns.send(asks('And now?', { conversationId: id }));
+  await until(() => sent(desk).at(-1)?.includes('And now?'));
+  assert.deepEqual(files(turn.reply), [{ path: 'out/chart.png', size: 3 }], 'known before the next turn can make its own');
+});
+
+test('a message to a conversation that is gone starts a new one with its text, and one that cannot be read is refused', async (t) => {
+  const desk = await deskOf(t);
+  const id = await desk.s.turns.send(asks('Buy bread', { conversationId: 'gone' }));
+  assert.notEqual(id, 'gone');
+  await settled();
+  assert.deepEqual([desk.s.conversations.get(id)?.messages[0]?.text, sent(desk)], ['Buy bread', ['Buy bread']]);
+
+  desk.s.store.conversations.read = () => Promise.reject(new Fail('error.store.read'));
+  const before = [...desk.s.conversations.loaded()].length;
+  await assert.rejects(desk.s.turns.send(asks('And milk', { conversationId: 'broken' })), { key: 'error.store.read' });
+  assert.equal([...desk.s.conversations.loaded()].length, before);
+});
+
+test('the end of a long failure is kept for a project, masked, and never shown', async (t) => {
+  const desk = await deskOf(t);
+  const long = `${'progress\n'.repeat(1000)}PASSWORD=plain-value\nPermission denied`;
+  const fails = async (area: 'chat' | 'project', event: object = {}) => {
+    const { id } = await desk.working(area);
+    desk.says(id, { type: 'tool', id: 'b', name: 'Bash', input: { command: 'run' } });
+    desk.says(id, { type: 'toolResult', id: 'b', ok: false, declined: false, text: long, parts: [], ...event });
+    return { id, tail: desk.lastOf(id).tools?.[0]?.failure_tail };
+  };
+  const { id, tail } = await fails('project');
+  assert.match(tail ?? '', /Permission denied$/);
+  assert.doesNotMatch(tail ?? '', /plain-value/);
+  const { messages } = (await desk.call('open', { id })) as { messages: Message[] };
+  assert.equal(messages.at(-1)?.tools?.[0]?.failure_tail, undefined);
+  for (const [area, event] of [['chat', {}], ['project', { declined: true }], ['project', { ok: true }], ['project', { text: 'Permission denied' }]] as const) assert.equal((await fails(area, event)).tail, undefined);
+});
+
+test('a conversation opened from the disk still says that its last reply needs the person, and one with a plan to approve is in the running list again', async (t) => {
+  const saved = (id: string, reply: object) => [id, { id, title: id, area: 'chat', sessions: {}, createdAt: 1, updatedAt: 1, messages: [{ id: `${id}-q`, role: 'user', text: 'x', at: 1 }, { id: `${id}-r`, role: 'assistant', text: 'y', at: 2, status: 'done', ...reply }] }] as const;
+  const desk = await deskOf(t, {
+    disk: new Map([
+      saved('done', { wrapUp: { recap: 'All of it', done: true } }),
+      saved('blocked', { wrapUp: { recap: 'Half of it', done: false, outcome: 'needsYou' } }),
+      saved('plan', { vendor: 'codex', permissions: [{ id: 'p1', tool: 'ExitPlanMode', input: { plan: 'The plan' } }] }),
+    ] as never),
+  });
+  const opened = async (id: string) => ((await desk.engine.handlers.open?.({ id }, { outside: false, checkRevoked: () => {} })) as { messages: Message[] }).messages.at(-1)?.needsYou ?? false;
+  assert.equal(await opened('plan'), true);
+  assert.deepEqual(desk.s.turns.running().items.map((item) => [item.conversationId, item.state]), [['plan', 'needsYou']]);
+  assert.deepEqual([await opened('done'), await opened('blocked')], [false, true]);
+});
+
+test('a view is drawn, updated and removed by its id, and one that cannot be drawn says what to fix', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working('chat');
+  let calls = 0;
+  const call = async (tool: string, input: object, parent?: string) => {
+    const at = `call-${(calls += 1)}`;
+    desk.says(id, { type: 'tool', id: at, name: tool, input, ...(parent ? { parent } : {}) } as never);
+    desk.says(id, { type: 'progressCall', id: at, tool, input } as never);
+    await settled();
+    const said = desk.commands.map(({ command }) => command).findLast((command) => command.kind === 'helperReply' && command.id === at) as { ok: boolean; text: string } | undefined;
+    assert.ok(said, `${tool} was never answered`);
+    desk.says(id, { type: 'toolResult', id: at, ok: said.ok, declined: false, text: said.text, parts: [] });
+    return [said.ok, said.text] as const;
+  };
+  const draw = { id: 'flow', title: 'Flow', html: '<p>a</p>' };
+  assert.deepEqual(await call('ShowView', draw), [true, 'The person sees view flow.']);
+  assert.deepEqual(await call('ShowView', draw), [true, 'The person sees view flow.'], 'the same id updates');
+  assert.deepEqual(await call('ShowView', { id: 'p', title: 'Plan', source: 'plan' }), [false, 'This source exists only in a Project: draw it with html.']);
+  assert.equal((await call('ShowView', { ...draw, id: 'other' }, 'sub'))[0], false, 'a subagent draws nothing');
+  assert.deepEqual(await call('ShowView', { id: 'flow', remove: true }), [true, 'Removed view flow.']);
+  assert.match((await call('ShowView', { id: 'flow', remove: true }))[1], /none is shown/);
+  const [ok, guide] = await call('ViewGuide', {});
+  assert.ok(ok && guide.length > 500);
+});
+
+test('a chat whose agent waits for something does not move to a project', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working('chat');
+  ends(desk, id);
+  await settled();
+  desk.s.conversations.edit(id, 'waits', (c) => void (c.waitingOn = { note: 'the build', since: desk.clock.now(), until: desk.clock.now() + 60_000 }));
+  desk.s.news.say('work', { conversation: id });
+  const move = () => desk.engine.handlers.move_to_project?.({ id, projectId: 'nowhere' }, { outside: false, checkRevoked: () => {} });
+  await assert.rejects(async () => move(), { key: 'error.moveChat.busy' });
+  desk.s.conversations.edit(id, 'waits', (c) => void delete c.waitingOn);
+  desk.s.news.say('work', { conversation: id });
+  await assert.rejects(async () => move(), { key: 'error.projectGone' });
 });

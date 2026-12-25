@@ -1,7 +1,7 @@
 // The exact bytes of a stored copy, whatever they are: a person confirms the replacement of this copy and no other, and a copy
 // that is brought back is compared with it. Unlike a catalog digest it does not say the copy is good.
 import { createHash, type Hash } from 'node:crypto';
-import { chmod, lstat, mkdir, open, readdir, readlink, stat, symlink } from 'node:fs/promises';
+import { lstat, readdir, readlink, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { openCatalogFile } from '../../../native/index.ts';
 import { byteOrder } from '../../../shared/codec/codec.ts';
@@ -42,15 +42,6 @@ export async function runtimeLink(root: string, path: string): Promise<string | 
 }
 
 const PIECE = 256 * 1024;
-async function* bytesOf(root: string, rel: string): AsyncGenerator<Buffer, void> {
-  using file = await openCatalogFile(root, rel);
-  for (let at = 0; ;) {
-    const piece = await file.read(at, PIECE);
-    if (piece.length === 0) return;
-    yield piece;
-    at += piece.length;
-  }
-}
 async function filesOf(root: string, { paths, depth }: Bounds): Promise<string[]> {
   const files: string[] = [];
   let [left, level] = [paths, ['']];
@@ -101,39 +92,4 @@ export async function fingerprint(folder: string, bounds?: Bounds): Promise<stri
     else hash.update(`${rel}\0link\0${target}\0`);
   }
   return hash.digest('hex');
-}
-
-async function copyFileOf(from: string, name: string, to: string, room: { bytes: number }): Promise<void> {
-  const { mode } = await stat(join(from, name));
-  const file = await open(to, 'wx');
-  try {
-    for await (const piece of bytesOf(from, name)) {
-      if ((room.bytes -= piece.length) < 0) throw new Error('The retained copy grew during recovery');
-      await file.writeFile(piece);
-    }
-  } finally {
-    await file.close();
-  }
-  await chmod(to, mode);
-}
-/** Copies a kept folder into the new folder `dest`. `copied` runs after each file. */
-export async function copyOriginal(source: string, dest: string, { bytes, paths, depth }: Bounds, copied: () => void | Promise<void>): Promise<void> {
-  const room = { bytes, paths };
-  const copy = async (from: string, to: string, deep: number): Promise<void> => {
-    await mustBePlain(from, 'folder');
-    if (deep > depth) throw new Error('The retained copy is too deeply nested');
-    await mkdir(to);
-    for (const entry of await readdir(from, { withFileTypes: true })) {
-      if (--room.paths < 0) throw new Error('The retained copy has too many paths');
-      const [path, target] = [join(from, entry.name), join(to, entry.name)];
-      const link = await runtimeLink(source, path);
-      if (link !== undefined) await symlink(link, target);
-      else if (entry.isDirectory()) await copy(path, target, deep + 1);
-      else {
-        await copyFileOf(from, entry.name, target, room);
-        await copied();
-      }
-    }
-  };
-  await copy(source, dest, 0);
 }

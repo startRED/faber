@@ -28,6 +28,8 @@ export interface ClaudeParts {
   readonly dataRoots: () => readonly string[];
   readonly dataDir: string;
   readonly originalSkills: readonly string[];
+  /** Whether this version of Claude Code was given plugin folders and did not load them. */
+  readonly pluginsOff?: () => boolean;
   /**
    * What sends an agent to the model on this PC (`Local.environment`). It throws when that server is not the one that runs now.
    */
@@ -53,7 +55,13 @@ const checks: PermissionChecks = {
   guardedCopyInput: async (root, mode, tool, input, sandbox, copy) => (await guardedCopyInput({ root, mode, tool, input, sandbox: own(sandbox), resolve }, copy)) ?? undefined,
 };
 
-export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts: ClaudeParts): Driver => {
+/** contract-request: belongs in `Driver`. Only Claude Code has it. */
+export interface TakesPlugins {
+  /** Whether the installed CLI takes a plugin folder (`--plugin-dir`); undefined until its help was read. */
+  takesPlugins(): boolean | undefined;
+}
+
+export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts: ClaudeParts): Driver & TakesPlugins => {
   const { launcher } = parts;
   let flags = flagsFromHelp('');
   let forks = false;
@@ -80,7 +88,7 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
       bin: launcher.cli(vendor)?.command ?? '',
       cwd: launch.cwd,
       // In Auto another model of the maker's judges each action. On this PC the same model would judge itself.
-      launch: { ...launch, flags: { ...flags, autoMode: flags.autoMode && vendor !== 'local' } },
+      launch: { ...launch, flags: { ...flags, autoMode: flags.autoMode && vendor !== 'local', pluginDir: flags.pluginDir && parts.pluginsOff?.() !== true } },
       spawn: spawnerOf(start),
       world: {
         env,
@@ -127,12 +135,13 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
       return givenAtStart(claudeArgs(options.launch, options.world), launch);
     },
     canFork: () => forks,
+    takesPlugins: () => (Object.values(flags).some(Boolean) ? flags.pluginDir : undefined),
     runs: (mode) => modeForClaude(mode, { ...flags, autoMode: flags.autoMode && vendor !== 'local' }),
     async probe() {
       const cli = launcher.cli(vendor);
       if (!cli) return;
       const help = await parts.programs
-        .run({ file: cli.command, args: [...cli.prefix, '--help'], cwd: parts.dataDir, withinMs: HELP_MS })
+        .run({ file: cli.command, args: [...cli.prefix, '--help'], cwd: parts.dataDir, env: markedEnv(), withinMs: HELP_MS })
         .then(({ stdout }) => new TextDecoder().decode(stdout), () => '');
       flags = flagsFromHelp(help);
       forks = supportsFork(help);

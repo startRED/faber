@@ -2,10 +2,13 @@
 // the engine exists, so nothing that uses a tool runs while it moves. The result stays for Storage to show, and the originals
 // stay until the person removes them.
 import { lstat, mkdir, readFile, rm } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { realDisk, replaceFile } from '../../lib/files.ts';
+import { keyedMutex } from '../../lib/mutex.ts';
 import { realPath } from '../../projects/project/lease.ts';
-import { type OnStep, oldBytes, plan, type PlannedMove, recover, removeOld as removeOriginals, run } from '../../projects/tools/moving.ts';
+import { claimFolder } from '../../store/budget.ts';
+import { type OnStep, oldBytes, plan, type PlannedMove, recover, removeOld as removeOriginals, run, Stopped } from '../../projects/tools/moving.ts';
 import { storageMoveOutcome } from '../../shared/codec/projects.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
 import { Fail } from '../../shared/failure.ts';
@@ -27,6 +30,8 @@ const TARGET = 'error.storage.moveTarget';
 const INTERRUPTED = 'error.storage.moveInterrupted';
 /** Recovery itself could not finish: nothing may be said to be back in place. */
 const UNRECOVERED = 'error.storage.moveUnrecovered';
+/** The move failed and left nothing half done: nothing was interrupted, and nothing waits for a later start. */
+const STOPPED = 'error.storage.moveStopped';
 const LOCK = 'start.lock';
 const WAIT_MS = 120_000;
 
@@ -118,7 +123,7 @@ async function runMove(data: string, root: string, shell: MoveShell, mover: Move
   try {
     outcome = await mover.run(data, root, (step) => {
       // Faber is closing: the move ends here, as a cut would, and is put right at once.
-      if (quit?.aborted) throw new Error('Faber is closing');
+      if (quit?.aborted) throw new Stopped('Faber is closing');
       if (step.at === 'item') {
         progress = { number: step.number, total: step.total, copied: 0, bytes: step.bytes, done: false };
         return say();
@@ -129,7 +134,7 @@ async function runMove(data: string, root: string, shell: MoveShell, mover: Move
     });
   } catch {
     // An error the move could not undo by itself: the same recovery as after a crash, now or at the next start.
-    outcome = (await mover.recover(data).catch(() => undefined)) ?? stopped(UNRECOVERED);
+    outcome = await mover.recover(data).then((cut) => cut ?? stopped(STOPPED), () => stopped(UNRECOVERED));
   }
   shell.storageMove({ ...progress, done: true });
   return outcome;
@@ -168,12 +173,31 @@ async function startMove(data: string, choice: Choice, shell: MoveShell | undefi
   await saveResult(data, root !== undefined && asked === root ? await runMove(data, root, shell, mover, quit) : stopped(TARGET));
 }
 
+const moveWaits = async (data: string): Promise<boolean> => (await Promise.all(PENDING.map((name) => exists(join(folder(data), name))))).some(Boolean);
+
+/** How long a start waits for an engine that still has the folder: with a move pending it is the one that asked for the restart. */
+export const patience = async (data: string): Promise<number> => ((await moveWaits(data)) ? WAIT_MS : 0);
+
+/** The folder's claim, taken before anything moves: a second engine finds it taken from the first step of a move to its last.
+ * With a move pending, an engine still closing (the restart that asked for it) is waited for. */
+export async function claimData(data: string, quit?: AbortSignal, claim: (data: string) => Promise<FileHandle> = claimFolder, within = WAIT_MS): Promise<FileHandle> {
+  const until = performance.now() + ((await moveWaits(data)) ? within : 0);
+  for (;;) {
+    try {
+      return await claim(data);
+    } catch (e) {
+      if (performance.now() >= until || quit?.aborted) throw e;
+      await new Promise((next) => setTimeout(next, 100));
+    }
+  }
+}
+
 /** Before the engine opens. Answers the lock the host keeps for its life. Without it at start nothing was recovered or moved,
  * and it is asked for again while the engine runs. */
 export async function atStart(data: string, choice: Choice, shell: MoveShell | undefined, hold: Hold, mover: Mover = realMover, quit?: AbortSignal): Promise<{ close(): void }> {
   await realPath(folder(data));
   await mkdir(folder(data), { recursive: true });
-  const pending = (await Promise.all(PENDING.map((name) => exists(join(folder(data), name))))).some(Boolean);
+  const pending = await moveWaits(data);
   // Nothing to recover or move: no reason to make the start wait for another Faber.
   const lock = join(folder(data), LOCK);
   let held = await hold(lock, 0).catch(() => undefined);
@@ -207,8 +231,12 @@ export async function moveStatus(data: string, choice: Choice, moves: boolean, m
   };
 }
 
+/** A request and a cancel of one data folder, one at a time: "Don't move" pressed while the request is still measuring counts. */
+const asked = keyedMutex();
+
 /** Saves the person's request. The caller restarts Faber when that cuts nothing. */
-export async function requestMove(data: string, choice: Choice, moves: boolean, mover: Mover = realMover): Promise<void> {
+export const requestMove = (data: string, choice: Choice, moves: boolean, mover: Mover = realMover): Promise<void> => asked.run(data, () => saveRequest(data, choice, moves, mover));
+async function saveRequest(data: string, choice: Choice, moves: boolean, mover: Mover): Promise<void> {
   if (!moves) throw new Fail('error.storage.move');
   const target = targetNow(data, choice);
   if (target === undefined) throw new Fail(TARGET);
@@ -229,9 +257,11 @@ export async function requestMove(data: string, choice: Choice, moves: boolean, 
 
 /** Cancels a move that waits for the next start; a change of choice cancels it too. */
 export const cancelMove = (data: string): Promise<void> =>
-  remove(join(folder(data), REQUEST)).catch(() => {
-    throw new Fail('error.store.write');
-  });
+  asked.run(data, () =>
+    remove(join(folder(data), REQUEST)).catch(() => {
+      throw new Fail('error.store.write');
+    }),
+  );
 
 /** "Remove old copies": deletes the originals moves kept. No tool resolves to them. */
 export async function removeOld(data: string, mover: Mover = realMover): Promise<void> {

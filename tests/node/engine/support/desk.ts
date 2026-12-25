@@ -8,12 +8,13 @@ import { approvals } from '../../../../src/engine/approvals.ts';
 import { buildModules } from '../../../../src/engine/build.ts';
 import { conversations } from '../../../../src/engine/conversations.ts';
 import type { GoalsPlus } from '../../../../src/engine/goals.ts';
+import type { LocalPlus } from '../../../../src/engine/local.ts';
 import { turns } from '../../../../src/engine/turns.ts';
 import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
 import { type BackgroundWork, backgroundWork } from '../../../../src/engine/waits/background.ts';
 import type { Work } from '../../../../src/engine/waits/others.ts';
 import { gate, snap, type Snap } from '../../../../src/core/budget.ts';
-import type { LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
+import type { Copies, LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
 import type { TurnRef } from '../../../../src/contract/state.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
 import type { Handler } from '../../../../src/contract/handlers.ts';
@@ -33,7 +34,7 @@ export const settled = async (): Promise<void> => {
 };
 /** Waits for something that touches the real disk. */
 export const until = async (what: () => unknown): Promise<void> => {
-  for (let i = 0; i < 400 && !what(); i += 1) await new Promise((done) => setTimeout(done, 5));
+  for (const limit = performance.now() + 10_000; !what() && performance.now() < limit; ) await new Promise((done) => setTimeout(done, 5));
   if (!what()) throw new Error('it never came');
 };
 export const keyOf = (work: Promise<unknown>): Promise<string> => work.then(() => 'ok', (e: unknown) => (e instanceof Fail ? e.key : String(e)));
@@ -125,7 +126,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   const heard: Heard[] = [];
   const commands: { readonly sid: number; readonly command: SessionCommand }[] = [];
   /** What each answer gets. Undefined leaves it waiting. */
-  const script: { delivery: Delivery | undefined | ((id: string) => Delivery | undefined) } = { delivery: 'delivered' };
+  const script: { delivery: Delivery | undefined | ((id: string) => Delivery | undefined); report: Delivery | undefined } = { delivery: 'delivered', report: 'delivered' };
   const live = new Map<string, LiveSession>();
   let sid = 0;
   const mode: { now?: Permissions } = {};
@@ -134,6 +135,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     const mine = sid;
     const session = sessionFrom((command) => {
       commands.push({ sid: mine, command });
+      if (command.kind === 'helperReply' && script.report) command.ack?.send(script.report);
       if (command.kind !== 'answer') return;
       heard.push({ id: command.requestId, allow: command.allow, ...(command.reply === undefined ? {} : { reply: command.reply }), ack: command.ack });
       const delivery = typeof script.delivery === 'function' ? script.delivery(command.requestId) : script.delivery;
@@ -194,10 +196,12 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     siblings: (s) => {
       const report = (id: string): void => void (s.conversations.get(id)?.keepGoing || s.turns.current(id) || around.reports.push(id));
       s.news.on('turnEnded', ({ conversation }) => report(conversation));
-      return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
+      return { port: { stalled: () => {}, looked: () => {}, report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
-    copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {} } }),
+    copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {}, sweeping: () => false } as Copies }),
     goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => around.capped, spent: () => {}, goalRunning: () => around.checkingGoal } as Pick<GoalsPlus, 'watched' | 'reviewed' | 'outOfMoney' | 'spent' | 'goalRunning'> }),
+    // No local model at work; `install_gate` asks.
+    local: () => ({ port: { working: () => false, environment: () => [] } as unknown as LocalPlus }),
     pulls: () => ({ port: { followed: () => null, look: () => {}, waitPr: () => around.pr, waitStarted: (id) => void around.prWaits.push(`started ${id}`), waitRestored: (id) => void around.prWaits.push(`restored ${id}`) } }),
     sessions: (s) => ({
       port: {
@@ -206,6 +210,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         retire(id) {
           if (live.delete(id)) retired.push(id);
         },
+        died: () => {},
         compact: async () => {},
         compactAtBoundary: () => false,
         forget: () => {},

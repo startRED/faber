@@ -106,6 +106,12 @@ export function packedFor(entries, staged) {
   return needed;
 }
 
+/** The commit the package is made of, which Faber says in reports. */
+function commit() {
+  const said = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true, shell: false });
+  return said.status === 0 ? said.stdout.trim() : undefined;
+}
+
 /** What goes into `app.asar`. */
 export function stageApp(to, version, screen = path.join(root, 'dist')) {
   if (!existsSync(path.join(screen, 'index.html'))) throw new Error('Run `npm run build` first: there is no screen in dist/');
@@ -118,7 +124,7 @@ export function stageApp(to, version, screen = path.join(root, 'dist')) {
     for (const file of files) cpSync(path.join(root, 'node_modules', name, file), path.join(to, 'node_modules', name, file));
   }
   const { description, author, license } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-  writeFileSync(path.join(to, 'package.json'), JSON.stringify({ name: 'faber', productName: 'Faber', version, type: 'module', main: 'src/desktop/main.js', description, author, license }, null, 2));
+  writeFileSync(path.join(to, 'package.json'), JSON.stringify({ name: 'faber', productName: 'Faber', version, type: 'module', main: 'src/desktop/main.js', commit: commit(), description, author, license }, null, 2));
 }
 
 /** Gives a program Faber's icon and names instead of Electron's: Windows shows them in the taskbar and Task Manager. */

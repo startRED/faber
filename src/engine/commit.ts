@@ -4,7 +4,7 @@ import type { Services } from '../contract/ports.ts';
 import { committed } from '../core/act.ts';
 import { onThisPc } from '../core/model.ts';
 import { candidates } from '../core/route.ts';
-import { lines, takeChars, trim, trimEnd, trimStart } from '../lib/text.ts';
+import { lines, takeChars, trim, trimEnd, trimStart, withoutEnds } from '../lib/text.ts';
 import { draftInput, pending, save } from '../projects/changes.ts';
 import type { Executor } from '../projects/project/git.ts';
 import { Fail } from '../shared/failure.ts';
@@ -23,7 +23,7 @@ const UNSEEN = /\p{Cc}|[\u00AD\u061C\u180E\u200B\u200E\u200F\u2028-\u202E\u2060-
 /** What a drafted message may keep: no hidden marks, no code fences, no quotes around it, and a bounded size. */
 export const cleanMessage = (text: string): string => {
   const kept = lines(text).filter((line) => !trimStart(line).startsWith('```')).map((line) => trimEnd(line.replace(UNSEEN, '')));
-  return takeChars(trim(trim(kept.join('\n')).replace(/^["'`“”]+|["'`“”]+$/gu, '')), LONGEST);
+  return takeChars(trim(withoutEnds(trim(kept.join('\n')), "\"'`“”")), LONGEST);
 };
 
 /** The copy whose changes are read and saved, or null: the conversation is gone, is no project's or has no copy of its own. */
@@ -51,9 +51,9 @@ export function commitsOf(s: Services): Commits {
   const mine = marks.get(s.conversations) ?? new Set<string>();
   marks.set(s.conversations, mine);
 
-  const planned = async (id: string): Promise<WorkCopy> => {
+  const planned = async (id: string, detail?: string): Promise<WorkCopy> => {
     const copy = await copyOf(s, id);
-    if (!copy) throw new Fail('error.commit.unavailable');
+    if (!copy) throw new Fail('error.commit.unavailable', detail);
     return copy;
   };
   /** Files an answer, its checks or a helper is still writing are not a stable choice (a server the AI left running is not). */
@@ -81,8 +81,9 @@ export function commitsOf(s: Services): Commits {
         throw new Fail(e instanceof Fail ? e.key : 'error.changes.read');
       });
     },
+    // Every refusal of a commit carries a detail, empty when git said nothing.
     async save(id, paths, message) {
-      const copy = await planned(id);
+      const copy = await planned(id, '');
       // Marked in the same step as the check, so a message sent while git and the repository's hooks work is queued.
       if (writes(id)) throw new Fail('error.commit.busy', '');
       mine.add(id);

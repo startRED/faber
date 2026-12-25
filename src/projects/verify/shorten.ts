@@ -1,6 +1,7 @@
 // A long test run the AI started in its own shell: its whole output goes to `.faber/verify/<millis>-run.log` in the
 // conversation's folder, without the lines that look like a secret, where the AI may read it, and the AI gets the run's short form instead. Nothing here starts a
 // process; the CLI ran the command, and its driver hands the output over.
+import { withoutLast } from '../../lib/text.ts';
 import { join } from '../../store/permissions/path.ts';
 import { summary } from '../project/proof/output.ts';
 import { clean, type RunJobs } from './clean.ts';
@@ -18,7 +19,7 @@ export interface RunOutput {
  * the short form must never point at a log that is not there. A name already taken (another run that ended in the same
  * millisecond, or a link) is left alone and the next number is tried. */
 export async function shorten({ command, stdout, stderr = '', exit }: RunOutput, folder: string, millis: number, limit: number = MAX_LOG, jobs?: RunJobs): Promise<string | undefined> {
-  const said = stderr === '' ? stdout : stdout === '' ? stderr : `${stdout.replace(/\n+$/, '')}\n${stderr}`;
+  const said = stderr === '' ? stdout : stdout === '' ? stderr : `${withoutLast(stdout, '\n')}\n${stderr}`;
   const whole = await clean(said, jobs);
   for (let n = millis; n < millis + 1000; n++) {
     const name = `${n}-run.log`;

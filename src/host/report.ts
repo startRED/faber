@@ -74,11 +74,10 @@ const osVersion = (): string => {
 };
 const ARCHES = ['x86_64', 'amd64', 'x86', 'aarch64', 'arm64', 'arm'];
 
-export const prepareReport = async (dataDir: string, version: string, language: string, includeCrash: boolean): Promise<ProblemReport> =>
+export const prepareReport = async (dataDir: string, version: string, commit: string, language: string, includeCrash: boolean): Promise<ProblemReport> =>
   buildReport({
     version,
-    // contract-request: the start message has `commit` and `Services` does not.
-    commit: process.env['FABER_REPORT_COMMIT'] ?? 'unknown',
+    commit,
     os: SYSTEMS[process.platform] ?? process.platform,
     osVersion: osVersion(),
     arch: ARCHES.includes(os.machine()) ? os.machine() : 'unknown',

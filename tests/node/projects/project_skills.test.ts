@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import {
   DESCRIPTION_MAX, FABER_GUIDES_TARGET, type Kept, list, listingCost, LISTING_FLOOR, MAX_SKILLS, PROJECT_TARGET, remove, rootOf, session, skipAll, write, writtenHash,
 } from '../../../src/projects/project_skills.ts';
+import { copies } from '../../../src/projects/project_skills/copies.ts';
 import { temporaryFolder } from '../temp.ts';
 
 const file = (path: string, text: string | Uint8Array): void => {
@@ -249,4 +250,26 @@ test('the copy holds the skills and nothing else, and old copies go', async () =
   const [stale, part, theirs, fresh] = [aged('a'.repeat(32), true), aged('.part-0123', true), aged('not-fabers', true), aged('b'.repeat(32), false)];
   await again();
   assert.deepEqual([stale, part, theirs, fresh, plugin].map(existsSync), [false, false, true, true, true]);
+});
+
+test('starts of one project at the same moment never take away the copy another was given', async () => {
+  const base = temporaryFolder('together');
+  const skills = [['deploy', [['SKILL.md', Buffer.from('body')], ['more.md', Buffer.from('more')]]]] as const;
+  for (let round = 0; round < 20; round++) {
+    const data = join(base, `${round}`);
+    mkdirSync(data);
+    let left = 3;
+    const vanished: string[] = [];
+    const start = async (): Promise<string | undefined> => {
+      const root = await copies(data, skills);
+      left -= 1;
+      do {
+        if (!root || !existsSync(join(root, 'skills/deploy/SKILL.md'))) vanished.push(`${round}`);
+        await new Promise((next) => setImmediate(next));
+      } while (left > 0);
+      return root;
+    };
+    const roots = await Promise.all([start(), start(), start()]);
+    assert.deepEqual([new Set(roots).size, vanished], [1, []]);
+  }
 });

@@ -3,6 +3,7 @@
 import { isUtf8 } from 'node:buffer';
 import type { ChangeList, FileChange } from '../../shared/projects.ts';
 import { byteOrder } from '../../shared/codec/codec.ts';
+import { inBatches } from '../../lib/batch.ts';
 import { byteLength, trim } from '../../lib/text.ts';
 import type { WorkCopy } from '../../shared/model.ts';
 import { validOid, type Executor } from '../project/git.ts';
@@ -100,9 +101,10 @@ async function comparable(page_: Reading, batch: readonly Named[], index: Buffer
     return found ? [[found.path, found.size ?? 0] as const] : [];
   }));
   const allowed: string[] = [];
-  for (const { path } of batch) {
+  const onDisk = await inBatches(batch, ({ path }) => plainSize(root, path));
+  for (const [i, { path }] of batch.entries()) {
     if (over(request)) return null;
-    const disk = await plainSize(root, path);
+    const disk = onDisk[i] ?? null;
     if (disk === null || !exactFile(tree, path, 'tree') || !exactFile(index, path, 'index')) continue;
     const old = sizes.get(path) ?? 0;
     const tooLarge = old > FILE_BYTES || disk > FILE_BYTES;

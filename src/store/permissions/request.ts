@@ -13,7 +13,8 @@ function size(input: unknown, most: number, contents: boolean): number {
   const waiting = [input];
   while (count <= most && waiting.length) {
     const value = waiting.pop();
-    count++;
+    // Each may be a path the disk is asked about.
+    count += 20;
     if (typeof value === 'string') count += value.length;
     else if (typeof value === 'object' && value !== null) {
       for (const [name, inner] of Object.entries(value)) {
@@ -35,11 +36,11 @@ interface Asked {
   namesProtected: [tool: string, input: unknown, paths: readonly string[]];
   deniesDataWrite: [mode: Permissions, tool: string, input: unknown];
   touchesCredentials: [input: unknown];
-  touchesSignIn: [input: unknown];
+  touchesSignIn: [input: unknown, tool: string];
 }
 export type Check = keyof Asked;
-/** The characters judged at once, some ten milliseconds of work at worst. Two of the checks ask the disk about every word. */
-const SHORT: Record<Check, number> = { namesProtected: 1_000, deniesDataWrite: 1_000, touchesCredentials: 4_000, touchesSignIn: 4_000 };
+/** The characters judged at once, some ten milliseconds of work at worst. Three of the checks ask the disk about the paths. */
+const SHORT: Record<Check, number> = { namesProtected: 1_000, deniesDataWrite: 1_000, touchesCredentials: 4_000, touchesSignIn: 1_000 };
 export type Question = { [C in Check]: { check: C; asked: Asked[C]; place: Place } }[Check];
 
 function judged({ check, asked, place }: Question): boolean {
@@ -53,7 +54,7 @@ function judged({ check, asked, place }: Question): boolean {
     case 'touchesCredentials':
       return names.touchesCredentials(asked[0], cwd, read);
     case 'touchesSignIn':
-      return names.touchesSignIn(asked[0], cwd, read);
+      return names.touchesSignIn(asked[0], cwd, read, asked[1]);
   }
 }
 /** The job of the thread, which knows no Store of its own. */
@@ -93,5 +94,5 @@ export const deniesDataWrite = (mode: Permissions, tool: string, input: unknown,
 export const touchesCredentials = (input: unknown, cwd: string | null, read: Var): Promise<boolean> =>
   ask(input, { check: 'touchesCredentials', asked: [input], place: placeOf(cwd, read) });
 /** `names.touchesSignIn`, without holding the main loop. */
-export const touchesSignIn = (input: unknown, cwd: string | null, read: Var): Promise<boolean> =>
-  ask(input, { check: 'touchesSignIn', asked: [input], place: placeOf(cwd, read) });
+export const touchesSignIn = (input: unknown, cwd: string | null, read: Var, tool: string = ''): Promise<boolean> =>
+  ask(input, { check: 'touchesSignIn', asked: [input, tool], place: placeOf(cwd, read) });

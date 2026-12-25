@@ -23,6 +23,8 @@ import { channelOver, rest, settled } from './support.ts';
 
 const windows = { skip: process.platform !== 'win32' };
 const STRICT: Access = { familyOf: (id) => id, fullAccess: () => false, backgroundOwner: () => undefined, whyNoOthers: () => undefined, looser: () => false, noteRanUnasked: () => {} };
+/** `helper` was started by c1; a private chat is in no family. */
+const familyOf = (id: string): string | undefined => (id === 'private' ? undefined : id === 'helper' ? 'c1' : id);
 /** The real table and dispatcher over a few answers. */
 const host = () => {
   const ran: [string, unknown][] = [];
@@ -38,7 +40,7 @@ const host = () => {
     start_conversation: async (given: { by?: string }) => (ran.push(['start_conversation', given]), 'new'),
   };
   const dispatch = dispatcher({ handlers: answers as never, access: STRICT, asks: askBook(() => 0, () => `r${++requests}`), announce: () => {}, crashed: () => {} });
-  return { ran, ...channelHost({ version: '9.8.7-preview.2', testHooks: false, dispatch, feed: feed() }) };
+  return { ran, ...channelHost({ version: '9.8.7-preview.2', testHooks: false, dispatch, isPrivate: (id) => id === 'private', familyOf, feed: feed() }) };
 };
 const errorOf = async (client: Client, command: string, args: unknown = {}): Promise<unknown> => {
   const answer = await client.call(command, args);
@@ -75,6 +77,43 @@ test('an AI is held to its own conversation, asks for the rest, and speaks in no
   await named.call('start_conversation', { title: 't', brief: 'b', by: 'c2' });
   assert.equal((ran.find(([name]) => name === 'start_conversation')?.[1] as { by?: string }).by, 'c1');
   assert.ok(!ran.some(([name]) => name === 'save_settings'));
+});
+
+test("no subscriber hears the person's own terminal", async () => {
+  const { backend, tell } = host();
+  const heard = await (await channelOver(backend).greet()).subscribe();
+  tell({ type: 'terminal', conversationId: 'c', data: 'a password' });
+  tell({ type: 'terminalExit', conversationId: 'c' } as AppEvent);
+  tell({ type: 'list' });
+  assert.deepEqual(await heard.next(), { type: 'list' });
+});
+
+test('no AI hears of a private chat, and the person does', async () => {
+  const { backend, tell } = host();
+  const channel = channelOver(backend);
+  const [person, nameless, named] = [await channel.greet(), await channel.greet({ agentDepth: 1 }), await channel.greet({ token: channel.secret.token('c1') })];
+  const [mine, ...theirs] = await Promise.all([person, nameless, named].map((client) => client.subscribe()));
+  const items = [{ conversationId: 'private', title: 'a secret' }, { conversationId: 'c1', title: 'work' }];
+  tell({ type: 'message', conversationId: 'private', message: { id: 'r', role: 'assistant', text: 'a secret', at: 1, status: 'done' } } as AppEvent);
+  tell({ type: 'running', revision: 1, items } as never);
+  assert.equal(((await mine!.next()) as { type: string }).type, 'message');
+  assert.deepEqual(await mine!.next(), { type: 'running', revision: 1, items });
+  for (const events of theirs) assert.deepEqual(await events.next(), { type: 'running', revision: 1, items: [items[1]] });
+});
+
+test("an AI hears of its own family's background commands alone, and nothing of the person's local models", async () => {
+  const { backend, tell } = host();
+  const channel = channelOver(backend);
+  const clients = [await channel.greet(), await channel.greet({ agentDepth: 1 }), await channel.greet({ token: channel.secret.token('c1') }), await channel.greet({ token: channel.secret.token('private') })];
+  const [person, ...ais] = await Promise.all(clients.map((client) => client.subscribe()));
+  const items = ['private', 'c1', 'helper', 'c2'].map((conversationId) => ({ conversationId, command: `secret of ${conversationId}` }));
+  tell({ type: 'localModel', status: { id: 'm', state: 'ready' } });
+  tell({ type: 'localDownload', download: { id: 'm', name: 'a model', engine: false, state: 'coming', size: 2, done: 1, speed: 1 } } as never);
+  tell({ type: 'background', revision: 1, items } as never);
+  for (const type of ['localModel', 'localDownload']) assert.equal(((await person!.next()) as AppEvent).type, type);
+  assert.deepEqual(await person!.next(), { type: 'background', revision: 1, items });
+  const heard = await Promise.all(ais.map((events) => events.next()));
+  assert.deepEqual(heard, [[], [items[1], items[2]], []].map((own) => ({ type: 'background', revision: 1, items: own })));
 });
 
 test('subscribers hear what changed of a reply that streams, and state notices carry nothing else', async () => {

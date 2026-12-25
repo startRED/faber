@@ -8,6 +8,7 @@ import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message } from '../shared/model.ts';
+import { nativePath } from '../projects/project/git.ts';
 import { folderOf } from './library/folder.ts';
 
 const fault = (e: unknown): never => {
@@ -17,12 +18,13 @@ const fault = (e: unknown): never => {
 /** Copies referenced attachments before a move or branch publishes their new project locations; the originals stay. */
 export async function copyProjectAttachments(s: Services, source: Read, id: string, messages: readonly Readonly<Message>[]): Promise<void> {
   const chat = source.area === 'chat';
-  const root = chat ? (folderOf(s, source) as string) : s.dataDir;
+  // The rules read plain paths, and the chat folder may come in Windows' long form.
+  const root = nativePath(chat ? (folderOf(s, source) as string) : s.dataDir);
   const target = join(s.dataDir, 'attachments', id);
   for (const name of new Set(messages.flatMap((m) => m.attachments ?? []))) {
     const from = await insideFolder(root, chat ? `attachments/${name}` : `attachments/${source.id}/${name}`);
     const relative = `attachments/${id}/${name}`;
-    if (from === undefined || !hostWriteAllowed(s.dataDir, relative)) throw new Fail('error.projectSandbox');
+    if (from === undefined || !hostWriteAllowed(nativePath(s.dataDir), relative)) throw new Fail('error.projectSandbox');
     await mkdir(target, { recursive: true }).catch(fault);
     const temporary = join(target, `${s.newId()}.tmp`);
     try {
@@ -39,8 +41,9 @@ export async function copyProjectAttachments(s: Services, source: Read, id: stri
   }
 }
 
+/** In the running list too: a request the person has not answered, or a wait the agent declared. */
 const busy = (s: Services, c: Read): boolean =>
-  s.turns.busy(c.id) || s.turns.current(c.id) !== undefined || Boolean(c.queued?.length) || Boolean(c.keepGoing) || c.messages.some((m) => m.status === 'streaming') || s.changes.writing(c.id);
+  s.turns.running().items.some((item) => item.conversationId === c.id) || s.turns.busy(c.id) || s.turns.current(c.id) !== undefined || Boolean(c.queued?.length) || Boolean(c.keepGoing) || c.messages.some((m) => m.status === 'streaming') || s.changes.writing(c.id);
 
 /** Wired by the lane of turns as the `move_to_project` command. Its second argument is checked as it was. */
 export async function moveToProject(s: Services, id: string, projectId: string): Promise<Read> {

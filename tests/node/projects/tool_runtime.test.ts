@@ -334,17 +334,6 @@ test('every runtime is pinned and installs from a lock with hashes', async () =>
   }
 });
 
-test("the pins and scripts are Rust's, byte for byte", async () => {
-  const rust = join(import.meta.dirname, '../../../engine-projects/src');
-  const ours = join(import.meta.dirname, '../../../src/projects');
-  const same = async (own: string, theirs: string): Promise<void> => assert.ok((await readFile(join(ours, own))).equals(await readFile(join(rust, theirs))), own);
-  for (const name of (await readdir(join(rust, 'runtime-locks'))).filter((file) => file.endsWith('.txt'))) await same(`runtime-locks/${name}`, `runtime-locks/${name}`);
-  await same('tools/runtime/audio-launch.py', 'runtime-launch.py');
-  await same('tools/runtime/computer-launch.py', 'computer-launch.py');
-  await same('tools/runtime/computer-guard.py', 'computer-guard.py');
-  await same('tools/tools.json', 'tools.json');
-});
-
 const EVERYWHERE = { windows: { lock: '', wheels: [] }, linux: { lock: '', wheels: [] }, macos: { lock: '', wheels: [] } };
 /** Runs `work` with a bundle for `item`, which the catalog does not have. */
 async function bundled<T>(item: ToolItem, over: object, work: () => Promise<T>): Promise<T> {
@@ -421,7 +410,7 @@ test('a Python runtime is made by uv in two steps, and what uv leaves for buildi
   const calls: SpawnOptions[] = [];
   const ports = (codes: number[]): RuntimePorts => ({
     ...still,
-    uv: () => 'C:/fake/uv.exe',
+    uv: async () => 'C:/fake/uv.exe',
     start: async (options) => {
       calls.push(options);
       const site = join(options.cwd!, SITE);

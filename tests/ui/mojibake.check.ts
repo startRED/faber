@@ -28,9 +28,10 @@ check('T1 mojibake: no text of any language is garbled', () => {
 });
 
 check('T1 mojibake: no source file holds garbled text', async () => {
-  // Raw sources of the screen, the engine and the shell: strings the screen can get from Rust are in the last two.
+  // Raw sources of the screen, the engine and the shell; the Rust globs match nothing once that tree is gone.
   const files = {
     ...import.meta.glob('../../ui/**/*.{ts,tsx,css}', { query: '?raw', import: 'default' }),
+    ...import.meta.glob('../../src/**/*.{ts,js,cjs}', { query: '?raw', import: 'default' }),
     ...import.meta.glob('../../engine/src/**/*.rs', { query: '?raw', import: 'default' }),
     ...import.meta.glob('../../engine-core/src/**/*.rs', { query: '?raw', import: 'default' }),
     ...import.meta.glob('../../engine-drivers/src/**/*.rs', { query: '?raw', import: 'default' }),

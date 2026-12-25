@@ -11,7 +11,7 @@ import { askBook } from '../../../src/host/asks.ts';
 import { dispatcher } from '../../../src/host/dispatch.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { BackgroundList, PermissionMode } from '../../../src/shared/model.ts';
-import { openDesk } from '../engine/support/desk.ts';
+import { openDesk, until } from '../engine/support/desk.ts';
 import { temporaryFolder } from '../temp.ts';
 
 /** Two agents at work, each with a command that runs, and the table, dispatcher and rules of the app over them. */
@@ -29,7 +29,7 @@ const office = async (level: PermissionMode) => {
   const driver = { probe: async () => {}, runs: (mode: string) => mode, canFork: () => false, open, close: async () => {} };
   const tools = (() => ({
     port: {
-      busy: () => false, working: () => false, tuning: async () => ({}), standing: async () => ({ all: '' }), servers: () => {},
+      busy: () => false, working: () => false, tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), servers: () => {},
       delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], guide: { kind: 'off' }, release: () => {} }),
     },
   })) as unknown as ModuleFactory<'tools'>;
@@ -39,14 +39,16 @@ const office = async (level: PermissionMode) => {
   const run = loadedFirst(s, dispatcher({ handlers: engine.handlers, asks, access: accessOf(s, accessParts(s, engine.handlers)), announce: () => {}, crashed: (name, e) => assert.fail(`${name}: ${String(e)}`) }));
   const commands = agentCommands(run);
   const agent = async (): Promise<string> => {
+    const before = said.length;
     const { id } = await desk.working('project');
+    await until(() => said.length > before);
     said.at(-1)?.({ type: 'background', update: { kind: 'start', id: `native ${said.length}`, command: 'npm run dev', stoppable: true, turnEnded: false } } as EngineEvent);
     return id;
   };
   const [mine, theirs] = [await agent(), await agent()];
   const list = async (): Promise<BackgroundList> => (await run({ kind: 'screen' }, 'background_commands', {})) as BackgroundList;
   return {
-    desk, asks, stopped, mine, theirs, list,
+    desk, asks, stopped, mine, theirs, list, run,
     hears: (at: number, event: EngineEvent): void => said[at]?.(event),
     says: (at: number, update: object): void => said[at]?.({ type: 'background', update } as EngineEvent),
     idOf: async (conversation: string) => (await list()).items.find((item) => item.conversationId === conversation)?.id,
@@ -75,6 +77,11 @@ test('an agent reads what its own command printed and how it ended, and what sti
   o.hears(0, { type: 'done', ok: true, reason: '', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false });
   assert.deepEqual((await o.list()).items.map((item) => item.conversationId), [o.theirs]);
   assert.match(await results(false), /failed/, 'its result stays');
+  // The same as a command, asked by the agent itself and by one that did not start it.
+  const read = (conversation: string, args: object) => o.run({ kind: 'agent', conversation }, 'conversation_command_results', args);
+  const { id, scope, items } = (await read(o.mine, {})) as { id: string; scope: string; items: { label: string; state: string }[] };
+  assert.deepEqual([id, scope, items.map(({ label, state }) => [label, state])], [o.mine, 'recentInThisFaberRun', [['npm run dev', 'failed']]]);
+  await assert.rejects(read(o.theirs, { id: o.mine }), { key: 'error.session.refused' });
 });
 
 test('below Full access its own command asks the person too', async () => {

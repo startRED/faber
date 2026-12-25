@@ -32,9 +32,19 @@ const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as numbe
 
 /** Objects and lists inside each other in one request, itself included. What reads it further on walks it step by step. */
 const MAX_DEPTH = 127;
-const tooDeep = (line: string): boolean => {
+/**
+ * Named values in one request, and commas. A line within the size limit could hold 100,000 names, and reading them would hold
+ * the engine's loop, with every click, for a third of a second. The largest honest request is a `tools_replace`, whose plan
+ * carries a small file as a list of bytes; the longest list of names is a commit's, 2,000 paths.
+ */
+const MAX_NAMED = 10_000;
+const MAX_COMMAS = 50_000;
+/** Looks at the text alone, so a line past these limits is never built. */
+const tooMuch = (line: string): boolean => {
   if (line.length <= MAX_DEPTH) return false;
   let depth = 0;
+  let named = 0;
+  let commas = 0;
   let quoted = false;
   for (let at = 0; at < line.length; at++) {
     const c = line.charCodeAt(at);
@@ -45,13 +55,23 @@ const tooDeep = (line: string): boolean => {
     else if (c === 91 || c === 123) {
       if (++depth > MAX_DEPTH) return true;
     } else if (c === 93 || c === 125) depth--;
+    else if (c === 58) {
+      if (++named > MAX_NAMED) return true;
+    } else if (c === 44 && ++commas > MAX_COMMAS) return true;
   }
   return false;
 };
 
+/** The id of a line past those limits, to answer why: the first or the last thing it says, as Faber's own clients write it. */
+export const idPastLimits = (line: string): number | undefined => {
+  const id = /^\{"id":(\d{1,15}),/.exec(line.slice(0, 40)) ?? /,"id":(\d{1,15})\}$/.exec(line.slice(-40));
+  return id && tooMuch(line) ? Number(id[1]) : undefined;
+};
+export const PAST_LIMITS: WireError = { key: 'error.host.badArgs', detail: `a request holds at most ${MAX_NAMED} names, ${MAX_COMMAS} commas and ${MAX_DEPTH} levels` };
+
 /** The request of a line, or undefined for a line that is none: it has no id to answer. */
 export const parseRequest = (line: string): Request | undefined => {
-  if (tooDeep(line)) return undefined;
+  if (tooMuch(line)) return undefined;
   let value: unknown;
   try {
     value = JSON.parse(line);

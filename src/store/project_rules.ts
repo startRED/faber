@@ -4,7 +4,7 @@
 import type { RulesRecord } from '../shared/store.ts';
 import { byteOrder, parseJson } from '../shared/codec/codec.ts';
 import { revision } from '../lib/ids.ts';
-import { asciiLower, byteLength, charCount, lines, takeChars, trim, trimEnd, trimStart } from '../lib/text.ts';
+import { asciiLower, byteLength, charCount, lines, takeChars, trim, trimEnd, trimStart, withoutLast } from '../lib/text.ts';
 import { STALE, faberFileHash, hasNotesIndex, readSources, writeFaberFile } from './project_memory.ts';
 import { type TomlTable, type TomlValue, isTable, parseToml } from './project_rules/toml.ts';
 
@@ -109,7 +109,7 @@ const workflowCommands = (text: string): string[] => {
     const indent = byteLength(line) - byteLength(trimStart(line));
     const words = trim(line);
     if (block && (words === '' || indent > block.indent)) {
-      joined += (joined !== '' && words !== '' ? ' ' : '') + trimEnd(words.replace(/\\+$/, ''));
+      joined += (joined !== '' && words !== '' ? ' ' : '') + trimEnd(withoutLast(words, '\\'));
       if (!block.folded && !words.endsWith('\\')) finish(joined);
       continue;
     }

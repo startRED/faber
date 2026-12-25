@@ -2,6 +2,7 @@
 import { lstat, mkdir, realpath, stat } from 'node:fs/promises';
 import { posix, win32 } from 'node:path';
 import { codeOf, missing } from '../../lib/files.ts';
+import { withoutLast } from '../../lib/text.ts';
 import { at, str } from '../json.ts';
 
 const WINDOWS = process.platform === 'win32';
@@ -54,7 +55,7 @@ export const localAbsolute = (path: string, windows = WINDOWS): boolean => (wind
 /** Whether `path` is `root` or under it, both real paths (case-blind on Windows). */
 export const inside = (root: string, path: string, windows = WINDOWS): boolean => {
   const fold = (one: string): string => {
-    const bare = one.replace(/[\\/]+$/, '');
+    const bare = withoutLast(one, '\\/');
     return windows ? bare.replaceAll('/', '\\').toLowerCase() : bare;
   };
   const [above, below] = [fold(root), fold(path)];

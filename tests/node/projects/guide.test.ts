@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  DESCRIPTION, guideText, type Language, note, ORIGINAL_SKILLS, originalSkill, plugin, resolveLanguage, skillBody, skillFile, textFor, withoutNote, withoutPlugin, WORK_SKILLS,
+  askedLanguages, DESCRIPTION, guideText, type Language, note, ORIGINAL_SKILLS, originalSkill, plugin, resolveLanguage, skillBody, skillFile, systemLanguages, textFor, withoutNote, withoutPlugin, WORK_SKILLS,
 } from '../../../src/projects/guide.ts';
 import { frontValue, standaloneSkill } from '../../../src/projects/project_skills/front.ts';
 import { FABER_GUIDES_TARGET, listingCost } from '../../../src/projects/project_skills.ts';
@@ -107,16 +107,6 @@ test("Faber's own guides stay inside their share of the listing, in the form the
   assert.ok(cost <= FABER_GUIDES_TARGET, `Faber's guides cost ${cost} characters of ${FABER_GUIDES_TARGET}: shorten a description`);
 });
 
-/** Until the first engine is gone both keep the same words. */
-test('the texts are the ones of the first engine', { skip: !existsSync(join(ROOT, 'engine-projects/src/guide.md')) }, async () => {
-  assert.equal(await guideText(), read('engine-projects/src/guide.md'));
-  const folders = ['frontend-skills', 'game-skills', 'knowledge-skills', 'work-skills'];
-  for (const name of ORIGINAL_SKILLS) {
-    const from = folders.map((folder) => `engine-projects/src/${folder}/${name}/SKILL.md`).find((path) => existsSync(join(ROOT, path)));
-    assert.equal(await originalSkill(name), read(from!), name);
-  }
-});
-
 test('the screen\'s language is the chosen one, else the first of the system that Faber has', () => {
   const cases: [string | undefined, string[], Language][] = [
     ['de', ['fr'], 'de'], [undefined, ['ja-JP', 'pt_PT', 'fr'], 'pt-BR'], ['system', ['es-AR'], 'es'], [undefined, ['ja'], 'en'], [undefined, [], 'en'],
@@ -161,4 +151,16 @@ test('a session is told of the guide once, by a line, by the text or by the plug
   assert.equal(await note({ kind: 'plugin', ...at }), undefined);
   assert.equal(await note({ kind: 'off' }), undefined);
   assert.deepEqual(withoutPlugin({ kind: 'plugin', ...at }), { kind: 'index', ...at });
+});
+
+test('the list the desktop was told wins over the regional format', () => {
+  try {
+    askedLanguages(['en-US', 'pt-BR']);
+    assert.equal(resolveLanguage(undefined, systemLanguages()), 'en');
+    askedLanguages(['ja-JP', 'pt-BR']);
+    assert.equal(resolveLanguage(undefined, systemLanguages()), 'pt-BR');
+  } finally {
+    askedLanguages([]);
+  }
+  assert.ok(systemLanguages().length > 0);
 });

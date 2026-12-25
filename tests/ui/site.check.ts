@@ -16,7 +16,7 @@ import { Cookies } from '../../ui/Cookies.tsx';
 import { extensionMode, setExtensionMode } from '../../ui/Extensions.tsx';
 import { closeMenu, menu } from '../../ui/contextmenu.ts';
 import { check, deepEqual, equal, frames, matches, ok } from './check.ts';
-import act from '../../host/src/pane/act.js';
+import act from '../../src/host/pane/act.js';
 
 // A page the agent opened in Faber's browser (R161 step 7; docs/product-map.md, "Page in Faber's browser").
 
@@ -649,7 +649,7 @@ check('picture history: Back and Forward show one capture with its time and posi
   }
 });
 
-// The agent's actions as they run inside the page (`host/src/pane/act.js`), here on a page made for the check.
+// The agent's actions as they run inside the page (`src/host/pane/act.js`), here on a page made for the check.
 
 function onPage(html: string, run: (page: HTMLElement) => void | Promise<void>) {
   const page = document.createElement('div');

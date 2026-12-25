@@ -9,8 +9,13 @@ function parted(a, b) {
   return [cut(a), cut(b)];
 }
 
+/** Guides, seeded conversations and seeded trust have the line ends of the checkout the answers were recorded from. A project's files count as they are. */
+const GUIDES = /^\/files\/data\/(guide(-plugin)?|conversations|faber-trust)\//;
+const plain = (text) => text.replaceAll('\r\n', '\n');
+
 export function differences(a, b, where = '', out = []) {
   if (out.length > 400 || Object.is(a, b)) return out;
+  if (typeof a === 'string' && typeof b === 'string' && GUIDES.test(where) && plain(a) === plain(b)) return out;
   if (typeof a === 'string' && typeof b === 'string') {
     const [left, right] = parted(a, b);
     out.push({ where, a: left, b: right });
@@ -18,6 +23,75 @@ export function differences(a, b, where = '', out = []) {
     for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) differences(a[name], b[name], `${where}/${name}`, out);
   } else out.push({ where, a: JSON.stringify(a)?.slice(0, 220) ?? 'nothing', b: JSON.stringify(b)?.slice(0, 220) ?? 'nothing' });
   return out;
+}
+
+/** Where the JSON value that starts at `at` ends, in a text whose replaced parts (`<time>`) are no JSON. */
+function valueEnd(text, at) {
+  let [deep, quoted] = [0, false];
+  for (let i = at; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '\\') i += 1;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === '{' || c === '[') deep += 1;
+    else if ((c === '}' || c === ']') && deep) deep -= 1;
+    else if ((c === ',' || c === '}' || c === ']') && !deep) return at + text.slice(at, i).trimEnd().length;
+  }
+  return text.length;
+}
+const OPEN_POINT = /("id":\s*"[^"]*",\s*"messageId":\s*"[^"]*"[^{}]*"coverage":\s*\{[^{}]*\},\s*)("sealed":\s*)false(,\s*"cursor":\s*)(\{[^{}]*\})/g;
+function openText(a, b) {
+  let text = b;
+  for (const [, point, sealed, cursor, none] of a.matchAll(OPEN_POINT)) {
+    const from = text.indexOf(`${point}${sealed}true${cursor}`);
+    if (from < 0) continue;
+    const at = from + `${point}${sealed}true${cursor}`.length;
+    text = `${text.slice(0, from)}${point}${sealed}false${cursor}${none}${text.slice(valueEnd(text, at))}`;
+    // The point's own record: closing it adds what the turn left, who wrote and the AI's session to go back to.
+    if (!text.startsWith('{"info":')) continue;
+    for (const field of ['"after":', '"writers":', '"review_shared":', '"native":']) {
+      const [mine, own] = [text.indexOf(field), a.indexOf(field)];
+      if (mine < 0) continue;
+      const end = valueEnd(text, mine + field.length);
+      text = own < 0 ? text.slice(0, mine).replace(/,$/, '') + text.slice(end) : text.slice(0, mine) + a.slice(own, valueEnd(a, own + field.length)) + text.slice(end);
+    }
+  }
+  return text;
+}
+const only = (one, wanted) => Object.entries(wanted).every(([name, value]) => one[name] === value);
+/**
+ * A preview asked while the AI only waits for its next message: Rust names that console as the only thing running and, its last
+ * point being open, lists every file it saved as a conflict and none that the turn made. Null when anything else differs.
+ */
+function waitingAsRust(a, b) {
+  const waits = (one) => one.unknown === true && one.writers.length > 0 && one.writers.every((name) => /^process-tree(:|$)/.test(name));
+  if (![a.running, b.running, a.files, b.files].every(Array.isArray) || !a.running.length || !a.running.every(waits) || b.running.length) return null;
+  const [mine, theirs] = [b, a].map(({ files }) => new Map(files.map((file) => [file.path, file])));
+  const more = a.files.every((file) => mine.has(file.path) || only(file, { action: 'replace', conflict: true, unavailable: false }));
+  const same = b.files.every((file) => {
+    const other = theirs.get(file.path);
+    return other ? other.conflict && other.action === file.action && other.unavailable === file.unavailable : only(file, { action: 'remove', conflict: false, unavailable: false });
+  });
+  const counted = [a, b].every(({ files, conflicts, ...counts }) => conflicts === files.filter((file) => file.conflict).length &&
+    [['replace', 'replacements'], ['recreate', 'recreations'], ['remove', 'removals']].every(([action, count]) => counts[count] === files.filter((file) => file.action === action).length));
+  if (!more || !same || !counted) return null;
+  const { running, files, conflicts, replacements, recreations, removals } = a;
+  return { ...b, running, files, conflicts, replacements, recreations, removals };
+}
+/**
+ * `b` with the saved points open that `a`, Rust's, left open. Rust counts the console Windows gives every AI process
+ * (`conhost.exe`) as a program that may still write, so while an AI only waits for its next message no point closes there. Here
+ * it does, which was accepted. Only that way round, and only what closing adds: the rest of the point is compared.
+ */
+export function openAsRust(a, b) {
+  if (typeof a === 'string' && typeof b === 'string') return a === b ? b : openText(a, b);
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return b;
+  const waiting = waitingAsRust(a, b);
+  if (waiting) return waiting;
+  if (Array.isArray(b)) return b.map((one, i) => openAsRust(a[i], one));
+  const out = Object.fromEntries(Object.entries(b).map(([name, one]) => [name, openAsRust(a[name], one)]));
+  return a.sealed === false && b.sealed === true && a.cursor && b.cursor ? { ...out, sealed: false, cursor: a.cursor } : out;
 }
 
 /** Said of a command nobody wrote yet: as of a name that does not exist, or that a piece it needs is still to come. */

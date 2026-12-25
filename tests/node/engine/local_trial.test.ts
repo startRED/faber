@@ -121,7 +121,11 @@ test('a test waits for no reply, holds messages off, and stops when the person o
   await desk.port.stop();
   assert.equal(await again, 'error.localModel.testStopped');
   assert.deepEqual(desk.starts.map((s) => s.ended), [true, true], 'closing starts no other server');
+  assert.equal(await keyOf(desk.port.serve('a', model.id)), 'error.localModel.stopped', 'nor does a message after it');
+}));
 
+test('a test never takes the model from a reply', withDesk({}, async (desk) => {
+  const model = desk.model('first');
   await desk.port.serve('a', model.id);
   desk.conversation('busy', true);
   assert.equal(await failing(desk.call('test_local_model', { id: model.id })), 'error.localModel.busy');
@@ -132,6 +136,7 @@ test('a request goes straight to this PC with its key, and an answer past its ti
   const server = createServer((request, response) => {
     seen.push(request.headers.authorization, request.url);
     if (request.url === '/slow') return;
+    if (request.url === '/long') return void response.end(Buffer.alloc(5 * 1024 * 1024, 'x'));
     request.on('data', (piece: Buffer) => seen.push(String(piece)));
     request.on('end', () => response.end('yes'));
   });
@@ -140,6 +145,7 @@ test('a request goes straight to this PC with its key, and an answer past its ti
   assert.deepEqual(await askServer({ port, path: '/a', key: 'k', body: { a: 1 }, withinMs: 5000 }), { status: 200, text: 'yes' });
   assert.deepEqual(seen.splice(0), ['Bearer k', '/a', '{"a":1}']);
   await assert.rejects(askServer({ port, path: '/slow', withinMs: 30 }));
+  await assert.rejects(askServer({ port, path: '/long', withinMs: 5000 }), /too long/, 'parsing it would hold everything else');
   await assert.rejects(askServer({ port, path: '/slow', withinMs: 5000, stop: AbortSignal.abort() }));
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));

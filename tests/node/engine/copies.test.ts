@@ -223,6 +223,27 @@ test('new copies go to the chosen drive, and one there needs that drive with thi
 
 // ---- Deleting ----
 
+test('a copy on a drive that is away is deleted only when the person says so, and its work outlives the return', async () => {
+  const chosen = join(base, 'drive', 'Faber-storage');
+  mkdirSync(chosen, { recursive: true });
+  const s = setup({ storage: () => ({ fresh: chosen, roots: [chosen] }) });
+  writeFileSync(join(chosen, '.faber-owner'), s.data);
+  const copy = await idle(s, 'one');
+  s.git.held = true;
+  assert.ok((await s.port.release('one', false)).stands(), 'with the drive there, nothing is found that only the copy has');
+  renameSync(chosen, `${chosen}-away`);
+  await assert.rejects(s.port.release('one', false), failsWith('error.copy.unsaved'));
+  const release = await s.port.release('one', true);
+  assert.ok(release.stands());
+  s.records.delete('one');
+  rmSync(join(s.data, 'conversations/one.json'));
+  release.drop();
+  renameSync(`${chosen}-away`, chosen);
+  s.git.dirty = true;
+  await s.swept();
+  assert.ok(existsSync(copy.path), 'no one saw what was in it');
+});
+
 test('a copy with work found nowhere else is deleted only when the person says so', async () => {
   const s = setup();
   const copy = await idle(s, 'one');
@@ -288,20 +309,56 @@ test('a copy a program still holds is tried again a few times', { skip: !WINDOWS
   const s = setup();
   const copy = await idle(s, 'one');
   const free = workIn(copy.path);
+  const waits: number[] = [];
+  const { after } = s.clock;
+  Object.assign(s.clock, { after: (ms: number, run: () => void) => (waits.push(ms), after(ms, run)) });
   const release = await s.port.release('one', true);
   s.records.delete('one');
   release.drop();
-  await new Promise((done) => setTimeout(done, 100));
-  assert.ok(existsSync(copy.path));
+  await until(() => waits.length > 0);
+  assert.deepEqual(waits, [500]);
   free();
-  await new Promise((done) => setTimeout(done, 20));
   assert.ok(existsSync(copy.path), 'not before a moment passed');
   s.clock.tick(500);
   await until(() => s.git.said().includes(`branch -D ${copy.branch}`));
   assert.ok(!existsSync(copy.path));
 });
 
+test('a copy whose files a rewind point is reading goes when that ends, and a sweep knows it was agreed', async () => {
+  const s = setup();
+  const copy = await idle(s, 'one');
+  s.sealing.add(copy.path);
+  const release = await s.port.release('one', true);
+  release.stands();
+  s.records.delete('one');
+  rmSync(join(s.data, 'conversations/one.json'));
+  release.drop();
+  await until(() => (s.clock.tick(500), s.logged.some((line) => line.startsWith("a conversation's copy stays"))));
+  await s.swept();
+  assert.ok(existsSync(copy.path));
+  s.sealing.clear();
+  await s.swept();
+  assert.ok(!existsSync(copy.path), 'its commits were on no other branch, and the person had said yes');
+});
+
 // ---- The sweep ----
+
+test('a conversation given another copy while git worked keeps that one, and the other goes', async () => {
+  const s = setup();
+  const other: WorkCopy = { path: join(s.root, 'elsewhere'), branch: 'faber/other', root: s.root };
+  s.git.onAdd = () => { s.records.get('one')!.copy = other; };
+  assert.deepEqual(await s.sent('one'), other);
+  assert.deepEqual(s.records.get('one')?.copy, other);
+  await until(() => s.git.said().some((line) => line.startsWith('branch -D')));
+  assert.ok(!existsSync(join(home(s.data), 'one')));
+
+  const t = setup();
+  const copy = await idle(t, 'two');
+  t.git.merged = true;
+  t.git.onStatus = () => { t.records.get('two')!.copy = { ...copy, base: 'refs/heads/next' }; };
+  await t.swept();
+  assert.ok(existsSync(copy.path), 'what git looked at is not what the conversation has now');
+});
 
 test('merged idle copies retire while another conversation works, and come back with the next message', async () => {
   const s = setup();
@@ -330,11 +387,12 @@ test('a copy with unmerged work stays, and so does everything in it', async () =
 });
 
 test('merged copies stay while something outside the turn uses them', async () => {
-  for (const use of ['live', 'rewinding', 'queued', 'inUse'] as const) {
+  for (const use of ['live', 'rewinding', 'sealing', 'queued', 'inUse'] as const) {
     const s = setup({ inUse: (id, folder) => use === 'inUse' && id === 'one' && folder.endsWith('one') });
     const copy = await idle(s, 'one');
     s.git.merged = true;
     if (use === 'live' || use === 'rewinding') s[use].add('one');
+    if (use === 'sealing') s.sealing.add(copy.path);
     if (use === 'queued') s.records.get('one')!.queued = [{ id: 'q', text: 'x' }] as never;
     await s.swept();
     assert.ok(existsSync(copy.path), use);
@@ -413,6 +471,12 @@ test('the copy of a deleted conversation goes, but never one whose conversation 
   await s.swept();
   assert.ok(existsSync(join(home(s.data), 'orphan')), 'a file not saved');
   s.git.dirty = false;
+  // Its file comes back (a sync tool) while git looks.
+  const saved = join(s.data, 'conversations', 'orphan.json');
+  s.git.onStatus = () => writeFileSync(saved, '{}');
+  await s.swept();
+  assert.ok(existsSync(join(home(s.data), 'orphan')), 'it is a conversation again');
+  rmSync(saved);
   await s.swept();
   assert.deepEqual(ids.filter((id) => existsSync(join(home(s.data), id))), ['asleep', 'unreadable', 'anybodys']);
 });
@@ -420,13 +484,16 @@ test('the copy of a deleted conversation goes, but never one whose conversation 
 test('a copy being made for a branch is not an orphan, and a sweep waits for it', async () => {
   const s = setup();
   await idle(s, 'one');
-  s.git.onAdd = () => {
-    s.clock.tick(3_600_000);
-    s.port.sweep();
-  };
+  // A sweep asks when the last one was only once nothing else stops it.
+  let begun = 0;
+  const { steady } = s.clock;
+  Object.assign(s.clock, { steady: () => (begun++, steady()) });
+  s.git.onAdd = () => s.port.sweep();
   const copy = await s.port.branched('one', { id: 'fork', title: 'x' }, async (given) => given);
   assert.ok(copy);
-  assert.ok(!s.logged.some((line) => line.startsWith('copy sweep')));
+  assert.equal(begun, 0);
+  s.port.sweep();
+  assert.equal(begun, 1);
 });
 
 test('what a stopped sweep left behind goes only while a sweep may run', async () => {
@@ -492,6 +559,20 @@ test('the build folders of old stopped copies go, those of a recent one or one b
   await s.swept();
   assert.deepEqual([recent, old, back].map(({ path }) => existsSync(join(path, 'target', 'cache'))), [true, false, true]);
   assert.ok(existsSync(old.path));
+});
+
+test('nothing is read or removed while a game is in front', async () => {
+  let games = 0;
+  const s = setup({ room: async () => 2 ** 50, inUse: () => false, playing: async () => ++games > 0 });
+  const { path } = await idle(s, 'old', { updatedAt: 1 });
+  mkdirSync(join(path, 'target'));
+  s.git.ignored = true;
+  const before = s.git.said().length;
+  s.clock.tick(3_600_000);
+  s.port.sweep();
+  await until(() => games > 0);
+  await new Promise(setImmediate);
+  assert.deepEqual([s.git.said().length, existsSync(join(path, 'target'))], [before, true]);
 });
 
 test('two stopped copies of a project keep their builds for a week, the rest and those on a full drive for an hour', () => {

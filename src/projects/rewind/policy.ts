@@ -4,8 +4,8 @@ import type { HeldFile } from '../../native/index.ts';
 import { relocatedCredentials, secret, type Var } from '../../store/permissions.ts';
 import { linkStat, realOf, realOr } from '../../store/permissions/disk.ts';
 import { join, parts } from '../../store/permissions/path.ts';
-import { environment } from '../../store/permissions/places.ts';
-import { equalsIgnoringAsciiCase } from '../../lib/text.ts';
+import { environment, pieceName } from '../../store/permissions/places.ts';
+import { equalsIgnoringAsciiCase, withoutLast } from '../../lib/text.ts';
 import { ownLog, safe } from '../changes/files.ts';
 import { nativePath } from '../project/git.ts';
 
@@ -20,7 +20,7 @@ const written = (real: string): string => {
     if (name !== '..') names.push(name);
     else if (last !== undefined && last !== '' && !last.endsWith(':')) names.pop();
   }
-  return names.join('/').replace(/\/+$/, '');
+  return withoutLast(names.join('/'), '/');
 };
 type Moved = readonly (readonly [path: string, file: boolean])[];
 /** Resolved each time: a moved folder can come to lead elsewhere while its variable stays the same. */
@@ -58,6 +58,14 @@ export class PathCheck {
 }
 export const allowed = (root: string, path: string, read: Var = environment): boolean => new PathCheck(read).allowed(root, path);
 
+// Only the history leaves these out: in the shared `secret` they would also change what an AI may read.
+const KEY_FILES: ReadonlySet<string> = new Set(['.netrc', '_netrc', '.pgpass', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519']);
+/** Other names that sign-ins and keys go by. Only a new copy is refused: what older points hold can still go back. */
+const keyFile = (path: string): boolean => {
+  const name = pieceName(parts(path).at(-1)?.text ?? '').toLowerCase();
+  return KEY_FILES.has(name) || /\.(?:keystore|jks|ppk|tfvars)$|^service-account[^/]*\.json$|^secrets\.(?:ya?ml|json|toml)$/.test(name);
+};
+
 /** What a capture may read under `root`, the path of a held folder. */
 export class CapturePolicy {
   readonly #root: string;
@@ -72,11 +80,16 @@ export class CapturePolicy {
   }
   /** By its name alone, before anything is opened. */
   namesAllow(path: string): boolean {
-    return safe(path) && !secret(join(this.#root, path), true) && !ownLog(`${this.#slashedRoot}/${path.toLowerCase()}`) && !this.#rootInRepository;
+    return safe(path) && !secret(join(this.#root, path), true) && !keyFile(path) && !ownLog(`${this.#slashedRoot}/${path.toLowerCase()}`) && !this.#rootInRepository;
   }
   /** By the long name of the very file that is open: a short name can hide a secret one. */
   async allowsFile(path: string, file: HeldFile): Promise<boolean> {
     return this.allowsResolved((await file.resolvedPath()) ?? join(this.#root, path));
+  }
+  /** The same before a new copy is made of it. */
+  async allowsCopy(path: string, file: HeldFile): Promise<boolean> {
+    const place = (await file.resolvedPath()) ?? join(this.#root, path);
+    return !keyFile(place) && this.allowsResolved(place);
   }
   /** An unchanged file in the pinned folder itself cannot have got another long name; one further down can. */
   canReuseAdmission(path: string): boolean {
@@ -99,6 +112,11 @@ export const nestedRepository = (root: string, path: string, seen: Map<string, b
   const nested = linkStat(join(join(root, folder), '.git')).ok || nestedRepository(root, folder, seen);
   seen.set(folder, nested);
   return nested;
+};
+/** A plain folder of this project, where git names a file it tracks: the files in it have names of their own. */
+export const folderInPlace = (root: string, path: string): boolean => {
+  const own = linkStat(join(root, path));
+  return own.ok && own.value.isDirectory() && !nestedRepository(root, `${path}/.`);
 };
 /** Not a plain file of this project, which is no gap in the history. */
 export const silentlyExcluded = (root: string, path: string): boolean => {

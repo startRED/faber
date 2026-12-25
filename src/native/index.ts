@@ -7,7 +7,7 @@ import path from 'node:path';
 import type {
   Capture, CapturedFile, CleanupEntry, Closable, DesiredFile, DetachedOptions, EnvChanges, ExpectedFile, FileMetadata, FrontWindow, GraphicsCard,
   HeldFile, JobAccounting, MemoryDirectory, NativeChild, NativeErrorCode, NativeFailure, NativePty, PipeConnection, ProcessIdentity, ProcessInfo,
-  ProcessTree, ProtectedRoot, PtyOptions, RefusalWhy, SpawnOptions, SwapStage,
+  ProcessTree, ProtectedRoot, PtyOptions, RefusalWhy, SpawnOptions, SwapStage, UserPathValue,
 } from './types.ts';
 
 export type * from './types.ts';
@@ -175,6 +175,8 @@ interface Addon {
   threadPriority?(): number;
   isRemoteDrive?(letter: string): boolean;
   userLanguage?(): string | null;
+  readUserPath?(key: string): Promise<{ text: string; expand: boolean } | null>;
+  writeUserPath?(key: string, text: string, expand: boolean): Promise<void>;
   notificationState?(): number;
   fullScreenInFront?(): boolean;
   frontWindow?(ownPid: number): number[] | null;
@@ -597,6 +599,15 @@ export function availableVramMb(): Promise<number | null> { return later(() => a
 export function cardUse(pid: number, overMs: number): Promise<{ percent: number; memory: number } | null> { return later(() => addon().cardUse(pid, overMs)); }
 /** Off Windows no drive has a letter. */
 export function isRemoteDrive(letter: string): boolean { return addon().isRemoteDrive?.(letter) ?? false; }
+export async function readUserPath(key: string): Promise<UserPathValue | null> {
+  const found = await later(() => only('readUserPath')(key));
+  return found && { text: found.text, kind: found.expand ? 'expand' : 'plain' };
+}
+export async function writeUserPath(key: string, { text, kind }: UserPathValue): Promise<void> {
+  // On its way to the addon a broken character would become another one.
+  if (!text.isWellFormed()) throw new NativeError('InvalidInput', 'the user PATH is not valid text');
+  await later(() => only('writeUserPath')(key, text, kind === 'expand'));
+}
 export function userLanguage(): string | null { return addon().userLanguage?.() ?? null; }
 export function notificationState(): number { return ask(() => only('notificationState')()); }
 export function fullScreenInFront(): boolean { return addon().fullScreenInFront?.() ?? false; }

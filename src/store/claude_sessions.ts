@@ -6,7 +6,7 @@ import { type FileHandle, lstat, open, readdir, realpath } from 'node:fs/promise
 import { dirname, join, posix, win32 } from 'node:path';
 import type { CliSession } from '../shared/model.ts';
 import { parseLine } from '../lib/jsonl.ts';
-import { takeChars, trim, words } from '../lib/text.ts';
+import { takeChars, trim, withoutLast, words } from '../lib/text.ts';
 import { utf8 } from './fault.ts';
 import { field, textField } from './jsonl.ts';
 import { paced } from './pace.ts';
@@ -190,7 +190,7 @@ const oneLine = (text: string): string => takeChars(words(text).slice(0, 60).joi
 
 const sameFolder = (a: string, b: string): boolean => {
   const plain = (s: string): string => {
-    const path = s.replace(/[\\/]+$/, '').replaceAll('\\', '/');
+    const path = withoutLast(s, '\\/').replaceAll('\\', '/');
     return WINDOWS ? path.toLowerCase() : path;
   };
   return plain(a) === plain(b);

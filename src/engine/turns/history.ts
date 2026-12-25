@@ -1,5 +1,5 @@
 // What the CLI is told for a turn: the person's words, with what it cannot know of the conversation before them.
-import { transcript } from '../../core/handover.ts';
+import { STOPPED_REQUEST, transcript } from '../../core/handover.ts';
 import { contextMessages, resumable, vendorDriver } from '../../core/model.ts';
 import { isAlphanumeric, isBlank } from '../../lib/text.ts';
 import type { Read } from '../../contract/state.ts';
@@ -21,14 +21,38 @@ export const withHistory = (history: readonly Message[], text: string, temporary
   const intro = temporary ? 'Earlier in this temporary conversation:' : 'Earlier in this conversation, with another assistant:';
   return `${intro}\n\n${history.map((m) => transcript([m]) + attached(m, place)).join('\n\n')}\n\nNow the user says:\n${text}`;
 };
+/** Whether the question of a reply is known to have reached its CLI. One of an earlier run lists what it was given. */
+export type Reached = (reply: Message) => boolean;
+const recorded: Reached = (m) => m.sent !== undefined;
+const blank = (m: Message): boolean => isBlank(m.text) && !m.thinking && !m.tools?.length;
+/** Stopped or failed before its question reached the CLI. */
+const neverSent = (m: Message, reached: Reached): boolean => m.role === 'assistant' && (m.status === 'stopped' || m.status === 'error') && blank(m) && !reached(m);
+/**
+ * The words with what the person asked just before and the CLI may never have read: the reply was stopped or failed while the
+ * CLI was still starting, or its process went first. A session that goes on has everything else. A command of the CLI's own in
+ * between told it nothing of these.
+ */
+export const withMissed = (said: readonly Message[], text: string, vendor: Vendor, reached: Reached, place: (file: string) => string): string => {
+  const missed: string[] = [];
+  let reply: Message | undefined;
+  for (const [at, m] of [...said.entries()].reverse()) {
+    if (m.role === 'assistant') {
+      const command = isCliCommand(vendor, said.slice(0, at).findLast((before) => before.role === 'user')?.text ?? '');
+      if (!command && !neverSent(m, reached)) break;
+      reply = command ? undefined : m;
+    } else if (reply) missed.unshift(`${transcript([m])}${attached(m, place)}${reply.status === 'stopped' ? `\n${STOPPED_REQUEST}` : ''}`);
+  }
+  if (missed.length === 0) return text;
+  return `Before this the user also wrote the following, which may not have reached you:\n\n${[...new Set(missed)].join('\n\n')}\n\nNow the user says:\n${text}`;
+};
 /**
  * What was said since `vendor` last answered here, for the session it goes back to, when a model on this PC took part: Auto
  * leaves one by itself, so the account must not go on as if those answers were never given. A turn that failed before its
  * first word, and a command of the CLI's own, carried nothing to it.
  */
-export const unheard = (said: readonly Message[], vendor: Vendor): readonly Message[] => {
+export const unheard = (said: readonly Message[], vendor: Vendor, reached: Reached = recorded): readonly Message[] => {
   const last = said.findLastIndex((m, at) => {
-    if (m.role !== 'assistant' || m.vendor !== vendor || (m.status === 'error' && isBlank(m.text) && !m.tools?.length)) return false;
+    if (m.role !== 'assistant' || m.vendor !== vendor || neverSent(m, reached) || (m.status === 'error' && blank(m))) return false;
     const asked = said.slice(0, at).findLast((before) => before.role === 'user');
     return asked === undefined || !isCliCommand(vendor, asked.text);
   });

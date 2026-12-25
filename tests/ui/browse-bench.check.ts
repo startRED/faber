@@ -1,11 +1,11 @@
 // What the agent's browser reads cost, and whether its numbers hit the right control, on the bench pages (`bench/browse/`,
-// written by `bench/browse/make.mjs`): the read of `host/src/pane/act.js` as the host drives it, with the numbers and the
+// written by `bench/browse/make.mjs`): the read of `src/host/pane/act.js` as the host drives it, with the numbers and the
 // hashes of the last read carried between calls (`memo`) like the host does per tab. Tokens are the estimate of
 // `scripts/tool-tokens.mjs`, plus `HEADER` for the lines Faber adds to every answer. docs/dev/benchmark.md has the figures.
 
 import { appliedLook, applyLook } from '../../ui/appearance.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
-import act from '../../host/src/pane/act.js';
+import act from '../../src/host/pane/act.js';
 import shop from '../../bench/browse/shop.html?raw';
 import article from '../../bench/browse/article.html?raw';
 import signup from '../../bench/browse/signup.html?raw';

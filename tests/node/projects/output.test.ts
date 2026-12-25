@@ -8,6 +8,7 @@ import {
   died,
   type Failure,
   failureSections,
+  located,
   nothingFound,
   parseCargoTests,
   place,
@@ -111,7 +112,7 @@ test('long reports and long lines are cut', () => {
   assert.ok(text(`src/a.ts(1,1): error TS1: ${'x'.repeat(1000)}`, 2).split('\n')[0]?.endsWith('x...'));
   assert.ok(text(`src/a.ts(1,1): error TS1: ${'😀'.repeat(250)}`, 2).split('\n')[0]?.endsWith('😀'));
   const message = Array.from({ length: 12 }, (_, n) => `line ${n}`).join('\n');
-  const report = { failures: [{ message } as Failure], measurements: [], summary: '', fallback: false };
+  const report = { disagrees: false, failures: [{ message } as Failure], measurements: [], summary: '', fallback: false };
   assert.ok(reportText(report).includes('    line 7\n    (4 more lines in the log)'));
 });
 
@@ -241,4 +242,13 @@ test('Cargo JSON keeps each error once and drops artifacts', () => {
   const report = read(stdout, 101, '');
   assert.equal(report.failures.length, 1);
   assert.equal(report.failures[0]?.place, 'engine/src/nudge.rs:126:23');
+});
+
+test('a long line full of colons is read once, not again from each of them', () => {
+  const line = `Error: Parse { ${'field: "v", '.repeat(60_000)}`;
+  const began = performance.now();
+  assert.deepEqual(located(line), [undefined, line]);
+  assert.deepEqual(located(`${line}src/a.rs:3:7: too long`)[1], 'too long');
+  // Milliseconds; splitting the line at each colon took minutes.
+  assert.ok(performance.now() - began < 5000);
 });

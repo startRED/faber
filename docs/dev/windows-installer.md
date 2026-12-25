@@ -38,6 +38,9 @@ when another install runs.
 `resources\cli\src\cli\main.js`. That script must remove `ELECTRON_RUN_AS_NODE` from its environment first. It lives outside
 `app.asar` because Electron holds the archive open, and a tool server left open would then stop every update.
 
+An installer that is ended half way, by a power cut or an antivirus, would leave files of two versions. While it swaps them it
+names itself in the user's `RunOnce` key, so Windows runs it again at the next sign-in.
+
 ## The window's profile
 
 2.0 keeps unsent text, its attachments and the layout only in its WebView2 profile. The first start copies them once, before
@@ -61,12 +64,16 @@ ends, so this Faber goes on only once no `faber.exe` of another folder runs whil
 it says that the older one is still saving, and it opens by itself.
 
 The engine is another process than the one that holds the place. Windows ends both together when the main process dies, busy
-engine or not, with what the last save left. The drafts move only after the engine has the data and 2.0's browser is closed.
+engine or not, with what the last save left. The engine also keeps `chat-workspace.json` open for writing until its last save
+(`src/store/workspace/alone.ts`). Every 2.0 opens that file first and lets nobody write there meanwhile, so its engine does not
+start and it ends without a word, even when the place is lost or renamed, `FABER_DATA_DIR` names the folder in both, or the same
+Windows user is signed in twice. `node tests/node/host/one_engine.proof.mjs` shows it with the first engine. The drafts move only after the engine has the data and 2.0's browser is closed.
 
 A start with Windows that names a 2.0 in another folder is pointed at this Faber.
 
-Not covered: a data folder set with `FABER_DATA_DIR`, for which 2.0 looks for nobody; the same Windows user signed in twice at
-once, because both names belong to one session; and macOS and Linux.
+Not covered: a 2.0 and this Faber started in the same few milliseconds without the place between them (two sign-ins, or
+`FABER_DATA_DIR`); a 2.0 opened first in those cases is still noticed by `budget.lock`. A Faber run as administrator with a 2.0
+that is not: the data is safe, but the click may bring nothing forward. macOS and Linux.
 
 ## Proof
 

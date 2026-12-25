@@ -452,6 +452,8 @@ function listenToScreen(): void {
     if (action === 'minimize') own.minimize();
     else if (action === 'toggleMaximize') own[own.isMaximized() ? 'unmaximize' : 'maximize']();
     else if (action === 'close') own.close();
+    // The page's own words for it come by another way, and can come a moment after this.
+    else if (action === 'stored') setTimeout(() => own.isDestroyed() || own.webContents.session.flushStorageData(), 250);
   });
   ipcMain.handle('faber:window-maximized', (event) => fromScreen(event) && window.current()?.isMaximized() === true);
 }
@@ -504,6 +506,7 @@ void app.whenReady().then(async () => {
       version: app.getVersion(),
       commit: COMMIT,
       installedDataDir: testmode.sandboxed ? null : path.join(app.getPath('appData'), 'Faber'),
+      languages: app.getPreferredSystemLanguages(),
       windowsPid: process.pid,
     },
     handlers: shellHandlers,

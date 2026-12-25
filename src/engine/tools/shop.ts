@@ -1,11 +1,10 @@
 // The catalog of a running engine: the store on this computer, and the kits its sessions read.
-import { isAbsolute } from 'node:path';
 import type { Services } from '../../contract/ports.ts';
 import { choiceOf } from '../../host/storage_choice.ts';
 import { availableVramMb } from '../../native/index.ts';
 import { kits } from '../../projects/tools/kits.ts';
+import { nodeOnPath } from '../../projects/tools/node.ts';
 import { type StoreOptions, tools, type Tools } from '../../projects/tools.ts';
-import { findCli } from '../../store/cli.ts';
 import type { Shop } from '../toolbox.ts';
 
 export interface OwnShop extends Shop {
@@ -24,7 +23,7 @@ function onChosenDrive(s: Services, options: Partial<StoreOptions>, place: typeo
     data: s.dataDir,
     reach: { version: s.version },
     // A test names its own source; the store refuses one that is not this computer.
-    source: process.env['FABER_SETUP_SOURCE']?.replace(/\/+$/, ''),
+    source: process.env['FABER_SETUP_SOURCE']?.replace(/(?<!\/)\/+$/, ''),
     ...options,
   };
   const first = tools(base);
@@ -63,10 +62,6 @@ function onChosenDrive(s: Services, options: Partial<StoreOptions>, place: typeo
   };
 }
 
-const nodeOnPath = (): string | undefined => {
-  const command = findCli('node')?.command;
-  return command !== undefined && isAbsolute(command) ? command : undefined;
-};
 /** `options` and `place`: for a test. */
 export function ownShop(s: Services, options: Partial<StoreOptions> = {}, place = chosen): OwnShop {
   const node = options.node ?? nodeOnPath;
@@ -85,3 +80,21 @@ export function ownShop(s: Services, options: Partial<StoreOptions> = {}, place 
     },
   };
 }
+
+/** A program the catalog installs, for Faber's own use of it (dictation). */
+export interface WithRuntime {
+  readonly runtime?: {
+    /** Its folder and its checked interpreter, when it is installed. */
+    place(id: string): Promise<{ readonly folder: string; readonly command: string } | undefined>;
+    /** Whether it can be installed on this computer, whether what builds its environment is here, and what it downloads. */
+    facts(id: string): Promise<{ readonly available: boolean; readonly uv: boolean; readonly size: number }>;
+  };
+}
+export const ownRuntime = ({ kits: own, installer }: OwnShop): NonNullable<WithRuntime['runtime']> => ({
+  place: (id) => installer.runtimeInterpreter(id),
+  async facts(id) {
+    const item = own.store.items.find((one) => one.id === id);
+    const uv = await installer.uvAvailable();
+    return item ? { available: installer.runtimeAvailable(item), uv, size: installer.downloadSize(item) } : { available: false, uv, size: 0 };
+  },
+});

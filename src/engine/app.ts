@@ -6,6 +6,8 @@ import { blockedHosts } from '../core/browser.ts';
 import { keepFamily } from './app/family.ts';
 import { cleanDictation, cleanName, cleanPrograms, cleanReplyStyleText, shownSettings, strictness, TERMINAL_SHELLS } from '../core/model.ts';
 import { PROFILES } from '../core/route.ts';
+import type { RoutingPlus } from './routing.ts';
+import { takeUnclean } from '../projects/crash.ts';
 import { withFolderStates } from '../projects/project.ts';
 import { listHooks } from '../drivers/claude.ts';
 import { saveAutostart, shownAutostart } from '../host/autostart.ts';
@@ -21,16 +23,15 @@ import { byteOrder } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AppState } from '../shared/host.ts';
 import type { PermissionMode, Project, QuotaReading, Settings, Vendor } from '../shared/model.ts';
+import type { UncleanExit } from '../shared/projects.ts';
 import { configDir } from '../store/claude_sessions.ts';
+import { sayOffset } from './clock_offset.ts';
 import type { WithCommands } from './sessions.ts';
 import { shownConversation } from './conversations/view.ts';
 
 /** The messages of a conversation an app's own view opens with. */
 const WINDOW = 40;
 const JSON_FILES = { name: 'JSON', extensions: ['json'] };
-
-/** contract-request: the offset the usage days are counted in belongs to `routing`; nothing on its port takes it. */
-export const utcOffsets = new WeakMap<Services, number>();
 
 /** What a port nobody wrote yet would say: that part has nothing to show. */
 const orWhenMissing = <T>(ask: () => T, otherwise: T): T => {
@@ -61,13 +62,13 @@ const PATCHED: readonly (keyof Settings)[] = [
 const SHOWN: readonly (keyof Settings)[] = [...PATCHED, 'grantsEpoch', 'beforePlan', 'permissionsRevision', 'browserExtensions'];
 
 /** The settings as the screen shows them: each switch with its value, and whether the system will really start Faber. */
-const shown = async (s: Services, settings: Settings): Promise<Settings> => {
+export const shown = async (s: Services, settings: Settings): Promise<Settings> => {
   // A field this version does not know stays in the file and is never shown.
   const known = Object.fromEntries(Object.entries(settings).filter(([name]) => (SHOWN as readonly string[]).includes(name))) as Settings;
   const out: Settings = shownSettings(known);
   const appearance = usableAppearance(out.appearance);
   if (appearance === undefined) delete out.appearance;
-  out.autostart = await shownAutostart({ registered: () => s.shell('autostartRegistered', null), set: async () => {} }, out.autostart ?? false);
+  out.autostart = await shownAutostart({ registered: async () => s.shell('autostartRegistered', null), set: async () => {} }, out.autostart ?? false);
   return out;
 };
 
@@ -100,12 +101,12 @@ const quotaReadings = (s: Services, since: number): QuotaReading[] => {
 };
 
 /**
- * Still empty here, until the module that owns each has it on its port: `localStatus`
- * (`local`), `uncleanExit` (src/projects/crash.ts) and `antigravityModels` (the account check).
+ * Still empty here, until the module that owns it has it on its port: `localStatus` (`local`).
  */
-const appState = async (s: Services, since: number): Promise<AppState> => {
+const appState = async (s: Services, since: number, unclean: UncleanExit | null): Promise<AppState> => {
   const settings = await shown(s, s.store.settings.now());
   const gitMissing = orWhenMissing(() => s.git.missing(), false);
+  const antigravity = orWhenMissing(() => (s.routing as Partial<RoutingPlus>).antigravityModels?.(), undefined);
   const localModels = s.launcher.cli('local') === undefined ? [] : s.store.localModels.now().models.map(({ id, name }) => ({ id, name }));
   return {
     ...(gitMissing && { gitReason: 'reason.git_missing' as const }),
@@ -121,10 +122,11 @@ const appState = async (s: Services, since: number): Promise<AppState> => {
     running: s.turns.running(),
     quotas: quotaReadings(s, since),
     usage: orWhenMissing(() => [...s.routing.usage()], []),
-    // contract-request: `uncleanExit`, from src/projects/crash.ts.
+    ...(unclean && { uncleanExit: unclean }),
     look: storedLook(settings.appearance as unknown as Record<string, unknown> | undefined),
     models: orWhenMissing(() => [...s.routing.codexModels()], []),
-    // contract-request: `antigravityModels`, from the account check (lane tools).
+    // contract-request: `antigravityModels` on the port.
+    ...(antigravity && { antigravityModels: [...antigravity] }),
     profiles: [...PROFILES],
     version: s.version,
   };
@@ -208,12 +210,15 @@ const picked = async (dialog: Promise<{ readonly path: string | null }>, otherwi
 const fileStem = (name: string): string => name.replace(/[^\p{Alphabetic}\p{N} _-]/gu, '');
 
 export const app: LeafFactory<'app'> = (s) => {
-  // contract-request: `asks` on `Services`; `src/host/run.ts` puts the dispatcher's book in the world.
-  const book = (s as Services & { asks?: AskBook }).asks;
+  // contract-request: `asks` and `commit` on `Services`; `src/host/run.ts` puts both in the world.
+  const { asks: book, commit = 'unknown' } = s as Services & { asks?: AskBook; commit?: string };
   const notesFile = join(s.dataDir, 'notes-seen');
   const since = s.clock.now() / 1000;
+  /** How the last run ended, until the person dismisses the note. */
+  let unclean: UncleanExit | null = null;
   return {
     async start() {
+      unclean = await takeUnclean(s.dataDir, s.clock.now());
       // Places once chosen for storage are closed to agents before any of them runs.
       await choiceOf(s);
     },
@@ -239,10 +244,10 @@ export const app: LeafFactory<'app'> = (s) => {
         }
       },
       async state() {
-        return { ...(await appState(s, since)), storageChoice: (await choiceOf(s)).status() };
+        return { ...(await appState(s, since, unclean)), storageChoice: (await choiceOf(s)).status() };
       },
       async app_control_state({ by }) {
-        const state = await appState(s, since);
+        const state = await appState(s, since, unclean);
         const starters = new Map(state.conversations.map((c) => [c.id, c.startedBy ?? null]));
         const family = (id: string): string | undefined => familyRoot(id, (at) => starters.get(at));
         return keepFamily(state, by ?? undefined, family);
@@ -250,14 +255,17 @@ export const app: LeafFactory<'app'> = (s) => {
       async app_control_open({ id }) {
         try {
           const record = await s.conversations.open(id);
-          return shownConversation(record, WINDOW, s.conversations.state(id) === 'needsYou');
+          return shownConversation(record, WINDOW, s.turns.needsYou(id));
         } catch (e) {
           if (e instanceof Fail && e.key === 'error.conversationGone') return null;
           throw e;
         }
       },
       set_clock({ utcOffset }) {
-        utcOffsets.set(s, Math.min(14 * 3600, Math.max(-14 * 3600, utcOffset)));
+        // The days and the hours of the usage are counted in it. The accounts' own watch, and the replies that wait for a
+        // quota, go by their clock from the start.
+        sayOffset(s, utcOffset);
+        s.tell({ type: 'usage', vendors: orWhenMissing(() => [...s.routing.usage()], []) });
       },
       preview_look: ({ appearance }) => preview(appearance),
       async save_settings({ patch }) {
@@ -292,9 +300,11 @@ export const app: LeafFactory<'app'> = (s) => {
         const file = await picked(s.shell('pickFile', { filter: JSON_FILES }), 'error.theme.read');
         return file === null ? null : importTheme(file);
       },
-      // contract-request: nothing records an unclean exit here yet (src/projects/crash.ts), so there is none to forget.
-      dismiss_unclean_exit() {},
-      problem_report: ({ language, crash }) => prepareReport(s.dataDir, s.version, language, crash),
+      dismiss_unclean_exit() {
+        if (unclean) s.tell({ type: 'list' });
+        unclean = null;
+      },
+      problem_report: ({ language, crash }) => prepareReport(s.dataDir, s.version, commit, language, crash),
       async set_shell_texts({ texts }) {
         if (!shellTexts(texts)) throw new Fail('error.host.badArgs');
         await s.shell('setTexts', { texts: texts as never });

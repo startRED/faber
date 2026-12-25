@@ -13,7 +13,7 @@
 import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { missing } from '../lib/files.ts';
-import { lines } from '../lib/text.ts';
+import { lines, withoutEnds } from '../lib/text.ts';
 import { nativePath } from './project/git.ts';
 import { linked } from './tool_inventory.ts';
 
@@ -47,9 +47,12 @@ export function resolveLanguage(chosen: string | undefined, system: readonly str
   const bases = system.map((tag) => tag.toLowerCase().split(/[-_]/)[0]);
   return known(chosen) ?? bases.map((base) => known(base === 'pt' ? 'pt-BR' : base)).find((one) => one !== undefined) ?? 'en';
 }
-/** The languages the person asked the system for. contract-request: on Windows the engine's process only sees the format's
- * language; the whole list needs `app.getPreferredSystemLanguages()` of the desktop. */
-export const systemLanguages = (): string[] => {
+let fromDesktop: readonly string[] = [];
+/** What the desktop was told by the system, once at the start: on Windows this process only sees the regional format. */
+export const askedLanguages = (list: readonly string[]): void => void (fromDesktop = [...list]);
+/** The languages the person asked the system for, first choice first. */
+export const systemLanguages = (): readonly string[] => {
+  if (fromDesktop.length > 0) return fromDesktop;
   const asked = ['LC_ALL', 'LC_MESSAGES', 'LANG'].flatMap((name) => process.env[name] || []);
   return process.platform !== 'win32' && asked.length > 0 ? asked : [Intl.DateTimeFormat().resolvedOptions().locale];
 };
@@ -81,7 +84,7 @@ export const originalSkill = (name: string): Promise<string> => read(`skills/${n
 export const skillBody = async (name: string): Promise<string> => {
   const text = await originalSkill(name);
   const end = text.startsWith('---') ? text.indexOf('\n---', 3) : -1;
-  return (end < 0 ? text : text.slice(end + 4)).replace(/^[ \t\n\f\r]+|[ \t\n\f\r]+$/g, '');
+  return withoutEnds(end < 0 ? text : text.slice(end + 4), ' \t\n\f\r');
 };
 
 /** The guide for one screen language: the prose, then the table with the English words and the words of that language. */

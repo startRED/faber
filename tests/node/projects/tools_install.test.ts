@@ -58,6 +58,20 @@ test('a skill is downloaded and installed only with the files the catalog pins',
   assert.equal(read(data, 'tools/installed.json'), '{\n  "careful": "0123"\n}');
 });
 
+test('a download under way is marked as in use, and leaves nothing behind', async () => {
+  const data = fresh();
+  const { item } = await skill(data);
+  let during: string[] = [];
+  const answer = (): Response => {
+    during = names(data, 'tools');
+    return new Response(null, { status: 500 });
+  };
+  const store = open(data, { items: [item], reach: net({ [GITHUB]: answer }, null), source: 'http://127.0.0.1:9' });
+  await assert.rejects(store.install(item, 'person'), refusal('failed', /500/));
+  assert.match(during.join(), /^\.download-[0-9a-f-]{36}\.lease$/);
+  assert.deepEqual(names(data, 'tools'), []);
+});
+
 test("a server comes from npm's path, runs under Node, and is thrown out once a file changes", async () => {
   const data = fresh();
   const { item, archives } = await pinnedTree(join(data, 'made'));

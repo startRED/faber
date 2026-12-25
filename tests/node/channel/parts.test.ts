@@ -30,6 +30,16 @@ const linesOf = async (parts: readonly (string | Buffer)[], limit = 1000): Promi
   for await (const line of readLines(source(), limit)) lines.push(line);
   return lines;
 };
+test('a request of too many values is none, and the largest honest ones are read', () => {
+  const asks = (args: unknown): string => JSON.stringify({ id: 1, cmd: 'tools_replace', args });
+  const named = (count: number): string => asks(Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, 1])));
+  assert.ok(!parseRequest(named(10_001)));
+  assert.ok(parseRequest(named(9_000)));
+  assert.ok(!parseRequest(asks({ x: Array(60_000).fill({}) })));
+  assert.ok(parseRequest(asks({ plan: { selection: Array(40_000).fill(255) } })), 'a file as its bytes');
+  assert.ok(parseRequest(asks({ req: { text: ',:{'.repeat(300_000) } })), 'a long text is one value');
+});
+
 test('lines end at a line feed, drop the carriage return and keep the last one without an end', async () => {
   assert.deepEqual(await linesOf(['one\r\ntwo\nthr', 'ee']), ['one', 'two', 'three']);
   assert.deepEqual(await linesOf(['a\u2028b\n\n']), ['a\u2028b', '']);
@@ -117,18 +127,27 @@ test('revoking one session never brings it back, and leaves the next one of its 
 const START = 1000;
 test('an AI runs two turns at once, and a third waits until one ends', () => {
   const guard = turnGuard();
-  guard.answered(guard.admit(START)!, { req: {} }, 'c1');
-  guard.answered(guard.admit(START)!, { id: 'c2' }, null);
+  guard.answered(guard.admit(START)!, 'start_conversation', { req: {} }, 'c1');
+  guard.answered(guard.admit(START)!, 'start_conversation', { id: 'c2' }, null);
   assert.equal(guard.admit(START), undefined);
   guard.running(['c2', 'person']);
   assert.ok(guard.admit(START), 'c1 ended, and the person\'s own turn does not count');
+});
+test('a turn that a message starts counts for the conversation it went to, whatever else the request says', () => {
+  const guard = turnGuard();
+  guard.answered(guard.admit(START)!, 'message_conversation', { id: 'c1', conversationId: 'none' }, 'Sent. Its answer comes later.');
+  guard.answered(guard.admit(START)!, 'resume_conversation', { id: 'c2' }, 'It goes on.');
+  guard.running(['c1', 'c2']);
+  assert.equal(guard.admit(START), undefined, 'both still run');
+  guard.running(['c2']);
+  assert.ok(guard.admit(START));
 });
 test('turns sent together count before their answers, and a refused one frees its place', () => {
   const guard = turnGuard();
   const one = guard.admit(START)!;
   guard.admit(START);
   assert.equal(guard.admit(START), undefined);
-  guard.answered(one, {});
+  guard.answered(one, 'start_conversation', {});
   assert.ok(guard.admit(START));
 });
 test('at most twenty turns start in an hour, and a refused request gives back its place', () => {
@@ -136,9 +155,9 @@ test('at most twenty turns start in an hour, and a refused request gives back it
   for (let i = 0; i < MAX_PER_HOUR * 2; i++) {
     const ticket = guard.admit(START)!;
     guard.refund(ticket);
-    guard.answered(ticket, {});
+    guard.answered(ticket, 'start_conversation', {});
   }
-  for (let i = 0; i < MAX_PER_HOUR; i++) guard.answered(guard.admit(START)!, {});
+  for (let i = 0; i < MAX_PER_HOUR; i++) guard.answered(guard.admit(START)!, 'start_conversation', {});
   assert.equal(guard.admit(START + 60_000), undefined);
   assert.ok(guard.admit(START + 3_600_000));
 });
@@ -147,11 +166,11 @@ test('a turn that ended before its answer came does not count, and a list from b
   const quick = guard.admit(START)!;
   guard.running(['c1']);
   guard.running([]);
-  guard.answered(quick, {}, 'c1');
-  guard.answered(guard.admit(START)!, {}, 'c2');
+  guard.answered(quick, 'start_conversation', {}, 'c1');
+  guard.answered(guard.admit(START)!, 'start_conversation', {}, 'c2');
   const third = guard.admit(START);
   assert.ok(third, 'only c2 runs');
   guard.running(['person', 'c2']);
-  guard.answered(third, {}, { id: 'c3' });
+  guard.answered(third, 'start_conversation', {}, { id: 'c3' });
   assert.equal(guard.admit(START), undefined, 'c2 and c3 still run');
 });

@@ -30,6 +30,7 @@ export interface ProjectsBench {
   readonly told: AppEvent[];
   /** What was asked of the modules around, in order. */
   readonly asked: string[];
+  readonly logged: string[];
   /** The conversations at work, by id. */
   readonly working: Set<string>;
   readonly picks: (string | null)[];
@@ -40,8 +41,8 @@ export interface ProjectsBench {
 
 const fixed = (port: object) => (() => ({ port })) as unknown as ModuleFactory<never>;
 
-/** `seed` writes the data folder before the store reads it; `more` are other modules, real or standing in. */
-export async function projectsBench({ seed, more = {}, around = {}, test = true, disk }: { seed?: (data: string, base: string) => void; more?: { readonly [N in PortName]?: ModuleFactory<N> }; around?: Partial<Services>; test?: boolean; disk?: Disk } = {}): Promise<ProjectsBench> {
+/** `seed` writes the data folder before the store reads it; `more` are other modules, real or standing in, and `leaves` those without a port. */
+export async function projectsBench({ seed, more = {}, leaves = [], around = {}, test = true, disk }: { seed?: (data: string, base: string) => void; more?: { readonly [N in PortName]?: ModuleFactory<N> }; leaves?: Parameters<typeof buildModules>[2]; around?: Partial<Services>; test?: boolean; disk?: Disk } = {}): Promise<ProjectsBench> {
   // Before the folder's own, which removes it: nothing may still write there.
   let close = async (): Promise<void> => {};
   after(() => close());
@@ -51,6 +52,7 @@ export async function projectsBench({ seed, more = {}, around = {}, test = true,
   seed?.(data, base);
   const store = await openStore(data, { parts: { sanitizeLedger: (ledger) => ledger }, ...(disk && { disk }) });
   close = () => store.close();
+  const logged: string[] = [];
   const [told, asked, picks] = [[] as AppEvent[], [] as string[], [] as (string | null)[]];
   const working = new Set<string>();
   const clock = testClock();
@@ -60,7 +62,7 @@ export async function projectsBench({ seed, more = {}, around = {}, test = true,
       dataDir: data, chatDir: `${data}-chat`, installedDataDir: null, test, version: '1', clock, newId, native, store,
       news: eventBus<EngineNews>((name, error) => { throw new Error(`the news ${name}`, { cause: error }); }),
       tell: (event) => void told.push(event),
-      log: () => {},
+      log: (line) => void logged.push(line),
       workers: { run: async (name: keyof typeof JOBS, ...args: never[]) => (JOBS[name] as (...args: never[]) => unknown)(...args), close: async () => {} } as unknown as Services['workers'],
       switches: { automatic: () => true, off: () => false },
       shell: (async (name: string) => {
@@ -82,12 +84,14 @@ export async function projectsBench({ seed, more = {}, around = {}, test = true,
       }),
       sessions: fixed({ retire: (id: string, now: boolean) => void asked.push(`retire ${id} ${now}`), live: () => undefined }),
       helpers: fixed({ running: () => [], stop: (id: string) => void asked.push(`helpers ${id}`) }),
+      changes: fixed({ mayRemove: async () => {}, blocked: () => false }),
       ...more,
     },
+    leaves,
   );
   close = () => engine.stop().finally(() => store.close());
   return {
-    base, data, store, clock, engine, s: engine.services, projects: engine.services.projects, told, asked, working, picks,
+    base, data, store, clock, engine, s: engine.services, projects: engine.services.projects, told, asked, logged, working, picks,
     folder(name, files = {}) {
       const at = join(base, name);
       mkdirSync(at, { recursive: true });

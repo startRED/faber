@@ -189,7 +189,8 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
       const reader = isClaude(vendor) && !project ? 'codex' : vendor;
       const got = await kits.kit({ ...asked, vendor: reader, folder: project ? folder : undefined, ...(skills ? { skills } : {}), wait: project, previous });
       try {
-        const { choice } = got;
+        // An older Claude Code takes no plugin folder: its index then says where each skill's file is.
+        const choice = asked.asText ? { ...got.choice, plugin: false } : got.choice;
         const launches = choice.servers.flatMap((server) => (server.name === computerName ? (computer?.launch(conversation, server, asked.vendor) ?? []) : [server]));
         const plugin = choice.plugin && (project || !isClaude(vendor)) ? choice.ready?.snapshot?.root : undefined;
         const words = resources(choice);
@@ -213,6 +214,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
       }
     },
     standing: async () => JSON.stringify([[...(await kits.installed())].sort(([a], [b]) => (a < b ? -1 : 1)), await kits.selection()]),
+    version: () => kits.version(),
     async installed() {
       const installed = await kits.installed();
       return new Set(kits.store.resources.filter((item) => serves(item) && installed.has(item.id)).map(launchName));
