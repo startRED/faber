@@ -138,3 +138,18 @@ test('a Chat session is started without the plan, the catalog, the browser or ot
     }
   }
 });
+
+test('after a stricter web choice ends a turn, the next one resumes its session on a new process and answers no old card', async () => {
+  const w = await world('claude', 'project', 'ask');
+  await w.send();
+  await w.say({ type: 'permission', requestId: 'web', tool: 'Bash', input: { command: 'ls' } } as never);
+  assert.deepEqual(w.d.waiting(w.id), ['web']);
+  w.d.s.news.say('settings', { before: {}, after: { webSearch: 'off' } } as never);
+  await until(() => w.closed());
+  await w.done(false);
+  await w.send();
+  assert.equal(w.opened.length, 2);
+  assert.equal(w.opened[1]!.launch.resume, 'thread-1');
+  assert.equal(w.opened[1]!.heard.includes('answer'), false);
+  assert.deepEqual(w.d.waiting(w.id), []);
+});
