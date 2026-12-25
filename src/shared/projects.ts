@@ -664,6 +664,8 @@ export interface StorageMoving {
   folder: string;
   /** The copy was renamed into its place: from then on, and only then, a copy there is this move's own to delete. */
   published: boolean;
+  /** The rename into place was about to happen: with the staging copy gone, what stands there is this move's own. */
+  publishing?: boolean;
 }
 
 /** An unswitched copy under `target` (a `tools` folder) that could not be deleted when its move ended. */

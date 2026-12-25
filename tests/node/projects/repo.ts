@@ -100,7 +100,7 @@ export const repository = (root: string): Repo => {
     }
     if (args[0] === 'maintenance') return '';
     if (args[0] === 'ls-files') return repo.tracked;
-    if (args[0] === 'check-ignore') return repo.ignored && '';
+    if (line.startsWith('--no-literal-pathspecs check-ignore --quiet -- ./')) return repo.ignored && '';
     throw new Error(`unexpected git command: ${line}`);
   };
   const repo: Repo = {

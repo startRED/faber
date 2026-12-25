@@ -15,6 +15,7 @@ import { Fail } from '../../shared/failure.ts';
 import type { LocalModel } from '../../shared/store.ts';
 import { agentEnvironment, argumentsOf, environment } from '../../store/local_models.ts';
 import type { Runner } from '../../store/local_models/pc.ts';
+import { unlessMissing } from '../not_ported.ts';
 import { type Answered, type Asked, askServer } from './ask.ts';
 import { type Said, speedOf, stateOf } from './log.ts';
 
@@ -101,10 +102,12 @@ export const localServer = (s: Services, parts: ServerParts) => {
   let closed = false;
 
   const tell = (status: LocalStatus): void => s.tell({ type: 'localModel', status });
+  /** Its reply ended and a helper it asked for still works: the report comes back to this very agent. */
+  const helped = (id: string): boolean => unlessMissing(() => s.helpers.running(id).length > 0, false);
   const agents = (): { id: string; sid: number; busy: boolean }[] =>
     [...s.conversations.loaded()].flatMap(({ id, compacting }) => {
       const live = s.sessions.live(id);
-      return live?.vendor === 'local' ? [{ id, sid: live.sid, busy: s.turns.current(id) !== undefined || compacting === true }] : [];
+      return live?.vendor === 'local' ? [{ id, sid: live.sid, busy: s.turns.current(id) !== undefined || compacting === true || helped(id) }] : [];
     });
   /** Whether a conversation other than `except` has the model answering or summing it up. */
   const busy = (except?: string): boolean =>

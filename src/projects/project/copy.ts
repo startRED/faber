@@ -15,9 +15,9 @@ import { Fail } from '../../shared/failure.ts';
 import type { WorkCopy } from '../../shared/model.ts';
 import { lines, trim } from '../../lib/text.ts';
 import { canonicalizeLater, exists } from '../../store/permissions/disk.ts';
-import { WINDOWS, join, parent, relative, samePath } from '../../store/permissions/path.ts';
+import { WINDOWS, ancestors, join, parent, relative, samePath } from '../../store/permissions/path.ts';
 import { externalRootName } from './copy/external.ts';
-import { inUse, leaving } from './copy/leaving.ts';
+import { leaving } from './copy/leaving.ts';
 import { copyFolder, home, ownBranch, validConversation } from './copy/names.ts';
 import { removeTree } from './copy/tree.ts';
 import { isFolder } from './copy/unsaved.ts';
@@ -25,7 +25,7 @@ import { ask, nativePath, sameFolder, validOid, type Executor } from './git.ts';
 import { realPath, realPathNow } from './lease.ts';
 
 export type { WorkCopy };
-export { deletionsBegun, leaving } from './copy/leaving.ts';
+export { deletionsBegun, inUse, leaving, notYet } from './copy/leaving.ts';
 export { branchFor, copyFolder, home } from './copy/names.ts';
 export { hasAny, hasWork, merged, namesOf, unsaved, type Unsaved } from './copy/unsaved.ts';
 export { BUILD_KEEP, cleanup, type Cleaning } from './copy/cleanup.ts';
@@ -81,22 +81,35 @@ function shortFolder(folder: string): string {
   return cwd;
 }
 
-/** What the person's checkout is now. Null: the folder is in no repository with a commit, or its repository does not keep it. */
+/** What the person's checkout is now. Null: the folder is in no repository with a commit, or its repository does not keep it,
+ * and the conversation works in the folder itself. Any other silence of git's (a setting it refuses, a folder of another
+ * owner, no answer in time) is a failure: the agent must not work on the person's own files because git could not say. */
 async function checkoutOf(git: Executor, folder: string): Promise<{ root: string; sub: string; head: string; base: string | null } | null> {
   const cwd = shortFolder(folder);
   const top = await ask(git, cwd, ['rev-parse', '--show-toplevel', '--show-prefix']);
-  if (top === null) return null;
+  if (top === null) {
+    if (ancestors(folder).some((above) => exists(join(above, '.git')))) throw failed();
+    return null;
+  }
   const [root = '', prefix = ''] = lines(top).map(trim);
   const rest = relative(folder, cwd);
   if (rest === null) throw failed();
   const sub = `${prefix}${rest.replaceAll('\\', '/')}`.replace(/\/+$/, '');
+  const branch = await ask(git, cwd, ['symbolic-ref', '--quiet', 'HEAD']);
   const head = await ask(git, cwd, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
-  if (head === null || !validOid(head)) return null;
+  if (head === null || !validOid(head)) {
+    // A branch that does not exist yet is a repository without a commit.
+    if (branch !== null && (await ask(git, cwd, ['for-each-ref', '--format=%(refname)', branch])) === '') return null;
+    throw failed();
+  }
   if (root === '' || sub.split('/').some((name) => name === '..' || name === '.git')) throw failed();
   // A folder the repository does not hold (an untracked folder inside a home folder kept in git) would be missing from the
   // copy: it works in the folder itself.
-  if (sub !== '' && (await ask(git, cwd, ['rev-parse', '--verify', '--quiet', `HEAD:${sub}`])) === null) return null;
-  const branch = await ask(git, cwd, ['symbolic-ref', '--quiet', 'HEAD']);
+  if (sub !== '') {
+    const kept = await ask(git, cwd, ['ls-tree', '--full-tree', '--name-only', 'HEAD', '--', sub]);
+    if (kept === null) throw failed();
+    if (kept === '') return null;
+  }
   return { root, sub, head, base: branch?.startsWith('refs/heads/') ? branch : null };
 }
 
@@ -178,7 +191,6 @@ export async function make(git: Executor, { folder, data, id, branch, from, at }
     made = await ask(git, root, [...add, '-b', branch, '--', path, start]);
   }
   if (made === null) throw failed();
-  inUse(branch);
   return copy;
 }
 

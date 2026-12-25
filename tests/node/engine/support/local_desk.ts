@@ -100,6 +100,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
       },
     },
     conversations: { loaded: () => records.values() },
+    helpers: { running: () => [] },
     turns: {
       current: (id: string) => (working.has(id) ? { conversation: id, reply: 'r', sid: 1 } : undefined),
       heard: (id: string, _sid: number, event: EngineEvent) => void heard.push({ id, event }),

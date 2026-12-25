@@ -31,11 +31,7 @@ const CLOSING = 3_000;
 const MAX_TEXT = 8 * 1024;
 
 /** What goals need from outside the engine. */
-// contract-request: the installed Faber's data folder belongs in `World`; until then `goalsWith` receives it.
 export interface GoalNeeds {
-  /** The installed Faber's data folder, whose crash file a crash goal reads and never writes. Null where none is known, and in
-   * a test build. */
-  installed(): string | null;
   /** The PC's distance from UTC at a moment, in seconds. */
   offset(ms: number): number;
 }
@@ -50,7 +46,7 @@ export interface GoalsPlus extends GoalsPort {
   /** The look under way, at goals and at schedules, has ended. */
   idle(): Promise<void>;
 }
-const NONE: GoalNeeds = { installed: () => null, offset: (ms) => -new Date(ms).getTimezoneOffset() * 60 };
+const NONE: GoalNeeds = { offset: (ms) => -new Date(ms).getTimezoneOffset() * 60 };
 
 const checkId = (id: string): void => {
   if (!validId(id)) throw new Fail('error.journal.badId');
@@ -61,7 +57,10 @@ const checkText = (text: string): void => {
 };
 
 export const goalsWith = (more: (services: Services) => Partial<GoalNeeds>): ModuleFactory<'goals'> => (s) => {
-  const { installed, offset } = { ...NONE, ...more(s) };
+  const { offset } = { ...NONE, ...more(s) };
+  // The person's real data: only its crash file is read, by a crash goal, and nothing is written. A world that says nothing
+  // about it has none.
+  const installed = s.installedDataDir ?? null;
   const purse = purseOf(s, offset);
   const holds = installHold(s);
   const limits = projectLimits(s);
@@ -198,7 +197,7 @@ export const goalsWith = (more: (services: Services) => Partial<GoalNeeds>): Mod
     running = { goal, folder: project.path };
     let found: Look;
     try {
-      found = await look(s, project, goal, installed());
+      found = await look(s, project, goal, installed);
     } finally {
       running = undefined;
     }
@@ -226,7 +225,7 @@ export const goalsWith = (more: (services: Services) => Partial<GoalNeeds>): Mod
     const state = g.state === 'holding' ? (checking ? 'checking' : 'holding') : g.state === 'broke' ? (fixing ? 'fixing' : 'checking') : g.state;
     return { id, words, check, ...(g.crashes && { crashes: true }), state, ...(reason !== undefined && { reason }), ...(lastRun !== undefined && { lastRun }), ...(conversation !== undefined && { conversation }) };
   };
-  const watchable = async (folder: string): Promise<boolean> => installed() !== null && (await faberRepo(folder));
+  const watchable = async (folder: string): Promise<boolean> => installed !== null && (await faberRepo(folder));
   const viewOf = async (id: string): Promise<GoalsView> => {
     const project = await projectChecked(s, id);
     const goals = readGoals(project);

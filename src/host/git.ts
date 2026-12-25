@@ -1,6 +1,7 @@
 // The one place that starts git: the program itself, never a shell, in an environment made of a short list of names, with
 // every filter and hook the repository's settings declare switched off. No credential is asked for, read or logged.
 import { isUtf8 } from 'node:buffer';
+import { unlink } from 'node:fs/promises';
 import type { Finished, Git } from '../contract/ports.ts';
 import { spawn as nativeSpawn, type EnvChanges, type NativeChild, type SpawnOptions } from '../native/index.ts';
 import {
@@ -10,7 +11,7 @@ import {
 import { maintenanceCall } from '../projects/project/maintenance.ts';
 import { findCli, resolveCli, type Cli, type Computer } from '../store/cli.ts';
 import { WINDOWS, isAbsolute } from '../store/permissions/path.ts';
-import { isFile } from '../store/permissions/disk.ts';
+import { exists, isFile } from '../store/permissions/disk.ts';
 
 export type GitService = Git;
 
@@ -26,9 +27,9 @@ const PERSON_NAMES = [
   ...NAMES, 'ComSpec', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)',
   'XDG_CONFIG_HOME', 'USERNAME', 'USER', 'COMPUTERNAME',
 ];
-const PERSON_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' };
+const PERSON_ENV = { GIT_TERMINAL_PROMPT: '0' };
 const OWN_ENV = {
-  ...PERSON_ENV, GIT_CONFIG_GLOBAL: NULL_DEVICE, GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1',
+  ...PERSON_ENV, GIT_LITERAL_PATHSPECS: '1', GIT_CONFIG_GLOBAL: NULL_DEVICE, GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1',
 };
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -60,6 +61,8 @@ export interface GitParts {
   readonly spawn?: (options: SpawnOptions) => Promise<NativeChild>;
   readonly find?: () => string | null;
   readonly env?: Env;
+  /** How long git's housekeeping may take. */
+  readonly housekeeping?: number;
 }
 
 /** Keeps what comes after `skip`, up to `limit + 1` bytes, and says when there is more than `limit`. */
@@ -125,7 +128,7 @@ async function run(spawn: (options: SpawnOptions) => Promise<NativeChild>, { opt
   }
 }
 
-export function gitService({ spawn = nativeSpawn, find = locate, env = process.env }: GitParts = {}): GitService {
+export function gitService({ spawn = nativeSpawn, find = locate, env = process.env, housekeeping = MAINTENANCE_TIME }: GitParts = {}): GitService {
   // A git that is not there is remembered too, until `refresh`.
   let known: string | null | undefined;
   const look = (): string | null => {
@@ -190,10 +193,15 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
     async maintain(root) {
       const call = maintenanceCall(root);
       const args = [...(await overrides(call, soon())), ...call.args];
+      const where = await window(root, [...FIXED_ARGS, 'rev-parse', '--path-format=absolute', '--git-path', 'objects/maintenance.lock'], 0, QUERY_LIMIT, soon());
+      const lock = where.code === 0 ? where.stdout.toString().replace(/[\r\n]+$/, '') : '';
+      const theirs = lock === '' || exists(lock);
       const ending = await run(spawn, {
-        options: { file: program(), args, cwd: root, env: own, memoryCap: MAINTENANCE_MEMORY }, deadline: performance.now() + MAINTENANCE_TIME,
+        options: { file: program(), args, cwd: root, env: own, memoryCap: MAINTENANCE_MEMORY }, deadline: performance.now() + housekeeping,
         read: ({ stdout, stderr }) => { stdout.resume(); stderr.resume(); },
       });
+      // Stopped half way it leaves its lock, and every housekeeping after it, the person's own too, would do nothing.
+      if (ending.how !== 'ended' && !theirs) await unlink(lock).catch(() => {});
       if (ending.how !== 'ended' || ending.code !== 0) throw new GitError('command');
     },
 

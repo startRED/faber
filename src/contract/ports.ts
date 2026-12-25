@@ -416,6 +416,9 @@ export interface Copies {
   storage(conversation: string): string | null;
   /** Throws `error.copy.unsaved` when the copy holds what is found nowhere else, with a few of the files, unless `discard`. */
   release(conversation: string, discard: boolean): Promise<Release>;
+  /** A copy for the new conversation `id`, from the branch of the source's copy, given to `create`; null when it works in the
+   * project's folder. It goes again when no conversation came of it. A message sent inside `create` would wait for itself. */
+  branched<T>(source: string, branch: { readonly id: string; readonly title: string }, create: (copy: WorkCopy | null) => Promise<T>): Promise<T>;
   sweep(): void;
 }
 /** Whether a conversation may be deleted, from a look at what only its copy has. */
