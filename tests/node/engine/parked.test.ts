@@ -118,7 +118,12 @@ test('a command that cannot be read to its end reaches as far as it could', () =
 });
 
 type D = Awaited<ReturnType<typeof desk>>;
-const denied = (d: D, id: string, toolUseId: string, tool: string, input: unknown): void => d.says(id, { type: 'parked', toolUseId, tool, input });
+const says = (d: D, id: string, toolUseId: string, tool: string, input: unknown): void => d.says(id, { type: 'parked', toolUseId, tool, input });
+/** Once what was held back is noted. */
+const denied = async (...what: Parameters<typeof says>): Promise<void> => {
+  says(...what);
+  await settled();
+};
 const itemOf = (d: D, id: string) => d.s.turns.running().items.find((item) => item.conversationId === id);
 
 test('a command made to be slow is read in one pass', () => {
@@ -140,10 +145,11 @@ test('a command made to be slow is read in one pass', () => {
 test('a denied request is kept once, survives the end of the turn and needs the person; nothing answers the CLI', async () => {
   const d = await desk();
   const { id } = await d.working();
-  denied(d, id, 'a', 'Write', { file_path: '/work/note.txt', content: 'hi' });
-  denied(d, id, 'a', 'Write', { file_path: '/work/note.txt', content: 'hi' });
-  denied(d, id, 'b', 'Bash', { command: 'git push' });
+  says(d, id, 'a', 'Write', { file_path: '/work/note.txt', content: 'hi' });
+  says(d, id, 'a', 'Write', { file_path: '/work/note.txt', content: 'hi' });
+  says(d, id, 'b', 'Bash', { command: 'git push' });
   d.done(id);
+  await settled();
   assert.deepEqual(d.lastOf(id).parked?.map((p) => [p.toolUseId, p.tool, p.does]), [['a', 'Write', undefined], ['b', 'Bash', 'publish']]);
   assert.equal(itemOf(d, id)?.state, 'needsYou');
   assert.equal(itemOf(d, id)?.parked?.length, 2);
@@ -153,10 +159,10 @@ test('a denied request is kept once, survives the end of the turn and needs the 
 test('it keeps safe metadata, never the command or any input', async () => {
   const d = await desk();
   const { id, turn } = await d.working();
-  denied(d, id, 't1', 'Bash', { command: "curl -H 'Authorization: Bearer sk-SECRET-1' https://api.example.com" });
-  denied(d, id, 't2', 'Write', { file_path: '/work/notes.txt', content: 'token=sk-SECRET-2' });
-  denied(d, id, 't3', 'WebFetch', { url: 'https://user:sk-SECRET-3@example.com:8443/a/b?key=sk-SECRET-4#x' });
-  denied(d, id, 't4', 'mcp__x__send', { body: 'sk-SECRET-5' });
+  await denied(d, id, 't1', 'Bash', { command: "curl -H 'Authorization: Bearer sk-SECRET-1' https://api.example.com" });
+  await denied(d, id, 't2', 'Write', { file_path: '/work/notes.txt', content: 'token=sk-SECRET-2' });
+  await denied(d, id, 't3', 'WebFetch', { url: 'https://user:sk-SECRET-3@example.com:8443/a/b?key=sk-SECRET-4#x' });
+  await denied(d, id, 't4', 'mcp__x__send', { body: 'sk-SECRET-5' });
   d.done(id);
   await d.s.conversations.saved(id);
   assert.deepEqual(d.lastOf(id).parked?.map((p) => [p.tool, p.kind, p.label, p.does ?? '']), [['Bash', 'command', '', 'network'], ['Write', 'file', '/work/notes.txt', ''], ['WebFetch', 'page', 'example.com', ''], ['mcp__x__send', 'other', '', '']]);
@@ -168,19 +174,19 @@ test('it keeps safe metadata, never the command or any input', async () => {
 test('a flood of denials is capped in count and in size, and the rest is counted', async () => {
   const d = await desk();
   const { id } = await d.working();
-  for (let n = 0; n < 100; n += 1) denied(d, id, `t${n}`, 'Write', { file_path: `/work/${'d'.repeat(500)}` });
+  for (let n = 0; n < 100; n += 1) await denied(d, id, `t${n}`, 'Write', { file_path: `/work/${'d'.repeat(500)}` });
   const { parked = [], parkedMore = 0 } = d.lastOf(id);
   assert.equal(parked.length + parkedMore, 100);
   assert.ok(parked.length <= MAX_PARKED && JSON.stringify(parked).length <= 2 * MAX_PARKED_BYTES);
   const small = await d.working();
-  for (let n = 0; n < 25; n += 1) denied(d, small.id, `s${n}`, 'Bash', { command: 'x' });
+  for (let n = 0; n < 25; n += 1) await denied(d, small.id, `s${n}`, 'Bash', { command: 'x' });
   assert.deepEqual([d.lastOf(small.id).parked?.length, d.lastOf(small.id).parkedMore], [MAX_PARKED, 5]);
 });
 
 test('one on a credential folder was refused for good: it is dropped', async () => {
   const d = await desk();
   const { id } = await d.working();
-  for (const input of [{ file_path: '~/.claude/.credentials.json' }, { file_path: '~/.ssh/id_ed25519', content: 'x' }, { command: 'cat ~/.codex/auth.json' }]) denied(d, id, JSON.stringify(input), 'Read', input);
+  for (const input of [{ file_path: '~/.claude/.credentials.json' }, { file_path: '~/.ssh/id_ed25519', content: 'x' }, { command: 'cat ~/.codex/auth.json' }]) await denied(d, id, JSON.stringify(input), 'Read', input);
   assert.equal(d.lastOf(id).parked, undefined);
 });
 
@@ -189,12 +195,12 @@ test('"Got it" takes it off the list until another request is held back, and nev
   const { id, turn } = await d.working();
   const seen = (turnId: string) => keyOf(d.call('parked_seen', { id, turnId }));
   assert.equal(await seen(turn.reply), 'error.permission.stale', 'nothing was held back yet');
-  denied(d, id, 'a', 'Bash', { command: 'rm -rf ./build' });
+  await denied(d, id, 'a', 'Bash', { command: 'rm -rf ./build' });
   assert.equal(await seen('another'), 'error.permission.stale');
   assert.equal(await seen(turn.reply), 'ok');
   assert.equal(itemOf(d, id)?.state, 'working');
   assert.equal(d.lastOf(id).parked?.length, 1, 'the note stays on the reply');
-  denied(d, id, 'b', 'Bash', { command: 'y' });
+  await denied(d, id, 'b', 'Bash', { command: 'y' });
   assert.equal(itemOf(d, id)?.state, 'needsYou');
   await seen(turn.reply);
   await d.asks(id, 'q', 'AskUserQuestion', { questions: [] });

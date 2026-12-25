@@ -12,6 +12,8 @@ import { Fail } from '../../shared/failure.ts';
 import type { StorageMove, StorageMoveProgress } from '../../shared/host.ts';
 import type { StorageMoveOutcome } from '../../shared/projects.ts';
 import { insideAProject, validate, type Choice } from '../storage_choice.ts';
+import { type Hold, holdLater } from './hold.ts';
+export type { Hold } from './hold.ts';
 
 /** `moving::FOLDER`. */
 export const FOLDER = 'storage-move';
@@ -23,6 +25,8 @@ const PROJECTS_LIMIT = 16 * 1024 * 1024;
 /** The chosen folder is not the one asked for, or no longer passes the checks a choice must pass. */
 const TARGET = 'error.storage.moveTarget';
 const INTERRUPTED = 'error.storage.moveInterrupted';
+/** Recovery itself could not finish: nothing may be said to be back in place. */
+const UNRECOVERED = 'error.storage.moveUnrecovered';
 const LOCK = 'start.lock';
 const WAIT_MS = 120_000;
 
@@ -36,10 +40,6 @@ export interface Mover {
 }
 /** The first engine's own steps (src/projects/tools/moving.ts). */
 export const realMover: Mover = { plan, recover, run, oldBytes, removeOld: removeOriginals };
-
-/** Held by each engine for its whole life, so no start moves while another Faber still runs on the folder. Undefined when
- * another one did not let go within `withinMs`. */
-export type Hold = (lockFile: string, withinMs: number) => Promise<{ close(): void } | undefined>;
 
 /** What shows a move as it happens. */
 export interface MoveShell {
@@ -107,7 +107,7 @@ export async function moveTarget(data: string, choice: Choice): Promise<string |
   return root === status.folder ? root : undefined;
 }
 
-async function runMove(data: string, root: string, shell: MoveShell, mover: Mover): Promise<StorageMoveOutcome> {
+async function runMove(data: string, root: string, shell: MoveShell, mover: Mover, quit: AbortSignal | undefined): Promise<StorageMoveOutcome> {
   let progress: StorageMoveProgress = { number: 0, total: 0, copied: 0, bytes: 0, done: false };
   let shown = performance.now();
   const say = (): void => {
@@ -117,6 +117,8 @@ async function runMove(data: string, root: string, shell: MoveShell, mover: Move
   let outcome: StorageMoveOutcome;
   try {
     outcome = await mover.run(data, root, (step) => {
+      // Faber is closing: the move ends here, as a cut would, and is put right at once.
+      if (quit?.aborted) throw new Error('Faber is closing');
       if (step.at === 'item') {
         progress = { number: step.number, total: step.total, copied: 0, bytes: step.bytes, done: false };
         return say();
@@ -127,27 +129,27 @@ async function runMove(data: string, root: string, shell: MoveShell, mover: Move
     });
   } catch {
     // An error the move could not undo by itself: the same recovery as after a crash, now or at the next start.
-    outcome = (await mover.recover(data).catch(() => undefined)) ?? stopped(INTERRUPTED);
+    outcome = (await mover.recover(data).catch(() => undefined)) ?? stopped(UNRECOVERED);
   }
   shell.storageMove({ ...progress, done: true });
   return outcome;
 }
 
-async function startMove(data: string, choice: Choice, shell: MoveShell | undefined, mover: Mover): Promise<void> {
+async function startMove(data: string, choice: Choice, shell: MoveShell | undefined, mover: Mover, quit: AbortSignal | undefined): Promise<void> {
   const request = join(folder(data), REQUEST);
   let cut: StorageMoveOutcome | undefined;
   try {
     cut = await mover.recover(data);
   } catch {
     // Left for the next start, and said in Storage; nothing new moves meanwhile.
-    return saveResult(data, stopped(INTERRUPTED));
+    return saveResult(data, stopped(UNRECOVERED));
   }
   if (cut) {
     await remove(request).catch(() => {});
     return saveResult(data, cut);
   }
   // A shell that could not show the move leaves the request for one that can.
-  if (!shell) return;
+  if (!shell || quit?.aborted) return;
   const text = await readSmall(request, LIMIT).catch(() => undefined);
   if (text === undefined) return;
   // The request goes before anything moves, so a move that keeps failing the start is never tried again by itself.
@@ -163,17 +165,27 @@ async function startMove(data: string, choice: Choice, shell: MoveShell | undefi
     asked = undefined;
   }
   const root = await moveTarget(data, choice);
-  await saveResult(data, root !== undefined && asked === root ? await runMove(data, root, shell, mover) : stopped(TARGET));
+  await saveResult(data, root !== undefined && asked === root ? await runMove(data, root, shell, mover, quit) : stopped(TARGET));
 }
 
-/** Before the engine opens. Answers the lock the host keeps for its life; with none, nothing was recovered or moved. */
-export async function atStart(data: string, choice: Choice, shell: MoveShell | undefined, hold: Hold, mover: Mover = realMover): Promise<{ close(): void } | undefined> {
+/** Before the engine opens. Answers the lock the host keeps for its life. Without it at start nothing was recovered or moved,
+ * and it is asked for again while the engine runs. */
+export async function atStart(data: string, choice: Choice, shell: MoveShell | undefined, hold: Hold, mover: Mover = realMover, quit?: AbortSignal): Promise<{ close(): void }> {
   await realPath(folder(data));
   await mkdir(folder(data), { recursive: true });
   const pending = (await Promise.all(PENDING.map((name) => exists(join(folder(data), name))))).some(Boolean);
   // Nothing to recover or move: no reason to make the start wait for another Faber.
-  const held = await hold(join(folder(data), LOCK), pending ? WAIT_MS : 0).catch(() => undefined);
-  if (held) await startMove(data, choice, shell, mover);
+  const lock = join(folder(data), LOCK);
+  let held = await hold(lock, 0).catch(() => undefined);
+  if (!held && pending) {
+    console.error('faber: waiting for another Faber to close before the storage move');
+    held = await hold(lock, WAIT_MS, quit).catch(() => undefined);
+  }
+  if (!held) return holdLater(hold, lock);
+  await startMove(data, choice, shell, mover, quit).catch((e: unknown) => {
+    held.close();
+    throw e;
+  });
   return held;
 }
 

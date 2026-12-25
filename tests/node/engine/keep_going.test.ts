@@ -107,6 +107,15 @@ const passes = async (d: Desk, secs: number): Promise<void> => {
   await settled();
 };
 
+test('an agent that starts a conversation turns it on with the person’s own rules', async () => {
+  const d = await desk();
+  const { id } = await d.working('project');
+  await d.waits.keepOn(id);
+  await answers(d, id, 'The first part is done.');
+  assert.deepEqual([keep(d, id)?.turns, wakes(d, id).at(-1)], [1, 'wake.keepGoing']);
+  assert.equal(await keyOf(d.waits.keepOn((await d.working('chat')).id)), 'error.keepGoing');
+});
+
 test('it sends the next turn by itself until the agent says nothing is left', async () => {
   const d = await desk();
   const id = await started(d);

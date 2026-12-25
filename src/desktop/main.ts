@@ -417,6 +417,7 @@ void app.whenReady().then(async () => {
       version: app.getVersion(),
       commit: COMMIT,
       installedDataDir: testmode.sandboxed ? null : path.join(app.getPath('appData'), 'Faber'),
+      windowsPid: process.pid,
     },
     handlers: shellHandlers,
     ended: (detail) => {

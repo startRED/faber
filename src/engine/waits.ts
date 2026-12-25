@@ -30,6 +30,8 @@ export interface WaitsPlus extends Waits {
   /** "Keep going" is on and may move to another AI once more inside this turn. */
   anotherMove(conversation: string): boolean;
   switched(conversation: string): void;
+  /** "Keep going" turned on by the agent that started this conversation, with the rules of the person's own switch. */
+  keepOn(conversation: string): Promise<void>;
   /** Leaders the last close cut off, with the members that owe them nothing: they go on after a while. */
   resumeLeaders(teams: ReadonlyMap<string, readonly string[]>): void;
   /** Once at start, after the update's own: what closing Faber cut is marked, and goes on after a while. */
@@ -109,6 +111,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
     spendBlocker: room.spendBlocker,
     anotherMove: keep.anotherMove,
     switched: keep.switched,
+    keepOn: (id) => keep.set(id, true),
     resumeLeaders(teams) {
       t.later(LEADER_WAIT, async () => {
         for (const [id, members] of teams) await closed.leader(id, members, saved.resumeQueued).catch(t.lost);

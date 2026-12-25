@@ -6,12 +6,30 @@ import type { Cli } from '../../shared/store.ts';
 import { canonicalizeLater, isDir } from './disk.ts';
 import { workingRoot } from './folders.ts';
 import { quoted, sandboxArgv, withCommand, type Resolve } from './guarded.ts';
-import { localLinks, target } from './links.ts';
-import { deniesDataWrite } from './names.ts';
+import { localLinks, localPath, target } from './links.ts';
 import { WINDOWS, isAbsolute, join, relative } from './path.ts';
+import { deniesDataWrite } from './request.ts';
 import { sandboxConfig } from './sandbox.ts';
+import { readable } from './scan.ts';
 import { asciiLower, sameAscii, textField } from './text.ts';
 import { programOf, words } from './words.ts';
+
+/** The most different places one command may name. A program takes them in one line, and each is looked up on the disk. */
+const MAX_OPERANDS = 256;
+/** Each different one once, or null when there are too many. */
+const different = (operands: readonly string[]): string[] | null => {
+  const all = [...new Set(operands)];
+  return all.length > MAX_OPERANDS ? null : all;
+};
+/** Lets the rest of Faber go on once a check has held the main loop for a while. */
+function rests(): () => Promise<void> {
+  let since = performance.now();
+  return async () => {
+    if (performance.now() - since < 8) return;
+    await breathe();
+    since = performance.now();
+  };
+}
 
 const withoutVerbatim = (path: string): string => path.replaceAll('\\\\?\\', '');
 const isOneOf = (arg: string, flags: readonly string[]): boolean => flags.some((flag) => sameAscii(arg, flag));
@@ -24,7 +42,7 @@ const GIT_OPTIONS: ReadonlySet<string> = new Set([
   '--exclude-standard', '-n', '-p', '-s', '-z', '-b',
 ]);
 
-function git(folder: string, args: readonly string[]): boolean {
+async function git(folder: string, args: readonly string[]): Promise<boolean> {
   const root = workingRoot(folder);
   if (root === null) return false;
   // Validate user operands relative to the canonical root. A trusted Windows root can contain an 8.3 spelling (RUNNER~1), or
@@ -34,11 +52,15 @@ function git(folder: string, args: readonly string[]): boolean {
     const below = relative(path, root);
     return target(root, below === null ? withoutVerbatim(path) : below || '.', false, false);
   };
+  const rest = rests();
   let at = 0;
   let cwd = root;
+  let moves = 0;
   for (; args[at] !== undefined; at++) {
     if (args[at] === '--no-pager') continue;
     if (args[at] === '-C') {
+      if (++moves > MAX_OPERANDS) return false;
+      await rest();
       const dir = args[++at];
       const next = dir === undefined ? null : checked(cwd, dir);
       if (next === null) return false;
@@ -50,20 +72,25 @@ function git(folder: string, args: readonly string[]): boolean {
     break;
   }
   const sub = args[at];
-  const rest = args.slice(at + 1);
-  if (sub === undefined || rest.some((arg) => arg.startsWith('-') && !GIT_OPTIONS.has(arg.split('=', 1)[0] ?? '') && !/^-n[0-9]+$/.test(arg))) return false;
-  for (let i = 0; i < rest.length; i++) {
-    const arg = rest[i] ?? '';
+  const given = args.slice(at + 1);
+  if (sub === undefined || given.some((arg) => arg.startsWith('-') && !GIT_OPTIONS.has(arg.split('=', 1)[0] ?? '') && !/^-n[0-9]+$/.test(arg))) return false;
+  const operands: string[] = [];
+  for (let i = 0; i < given.length; i++) {
+    const arg = given[i] ?? '';
     if (['--grep', '-n', '--max-count'].includes(arg)) {
-      if (++i >= rest.length) return false;
-    } else if (!arg.startsWith('-') && checked(cwd, arg) === null) {
-      // A second diff operand outside the worktree implicitly enables --no-index in Git.
-      return false;
-    }
+      if (++i >= given.length) return false;
+    } else if (!arg.startsWith('-')) operands.push(arg);
+  }
+  const places = different(operands);
+  if (!places) return false;
+  for (const place of places) {
+    await rest();
+    // A second diff operand outside the worktree implicitly enables --no-index in Git.
+    if (checked(cwd, place) === null) return false;
   }
   if (['status', 'log', 'rev-parse', 'ls-files'].includes(sub)) return true;
   // Faber owns git mutations. Local history inspection stays available; even a safe-looking commit writes .git.
-  return ['diff', 'show'].includes(sub) && rest.includes('--no-ext-diff') && rest.includes('--no-textconv');
+  return ['diff', 'show'].includes(sub) && given.includes('--no-ext-diff') && given.includes('--no-textconv');
 }
 
 const DELETE_FLAGS: readonly string[] = ['-r', '-f', '-rf', '-fr', '--recursive', '--force', '-Recurse', '-Force', '-LiteralPath'];
@@ -85,28 +112,33 @@ async function command(root: string, line: string): Promise<boolean> {
   if (!DELETES.includes(program)) return false;
   const { flags, operands } = deletion(args.slice(1));
   if (!operands.length || !flags.every((arg) => isOneOf(arg, DELETE_FLAGS))) return false;
-  for (const operand of operands) if (!(await safeTree(root, operand, true, true))) return false;
-  return true;
+  const places = different(operands);
+  return places !== null && safeTree(root, places, true, true);
 }
 
 const MAX_TREE = 10_000;
 /** Inspect descendants too: recursive deletion and search must not follow a junction into secrets or .git. */
-async function safeTree(root: string, value: string, writing: boolean, strict: boolean): Promise<boolean> {
-  const start = target(root, value, writing, strict);
-  if (start === null) return false;
-  const pending = [start];
+async function safeTree(root: string, values: readonly string[], writing: boolean, strict: boolean): Promise<boolean> {
+  const rest = rests();
+  const pending: string[] = [];
+  for (const value of values) {
+    await rest();
+    const start = target(root, value, writing, strict);
+    if (start === null) return false;
+    pending.push(start);
+  }
   const seen = new Set<string>();
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    // shortcut: inspect at most 10,000 paths; larger trees require an OS sandbox or Ask mode.
+    // shortcut: inspect at most 10,000 paths for one command; larger trees require an OS sandbox or Ask mode.
     if (seen.size >= MAX_TREE) return false;
-    if (seen.size % 32 === 31) await breathe();
+    await rest();
     const path = target(root, withoutVerbatim(next), writing, strict);
     if (path === null) return false;
     if (seen.has(path)) continue;
     seen.add(path);
     if (!isDir(path)) continue;
     const names = await readdir(path).catch(() => null);
-    if (!names || pending.length + seen.size + names.length > MAX_TREE) return false;
+    if (!names?.every(readable) || pending.length + seen.size + names.length > MAX_TREE) return false;
     for (const name of names) pending.push(join(path, name));
   }
   return true;
@@ -130,7 +162,7 @@ export async function allows(root: string, tool: string, input: unknown): Promis
     case 'NotebookEdit':
       return reaches('notebook_path', true);
     case 'Grep':
-      return safeTree(root, textField(input, 'path') ?? '.', false, false);
+      return safeTree(root, [textField(input, 'path') ?? '.'], false, false);
     case 'Glob':
       return target(root, textField(input, 'path') ?? '.', false, false) !== null;
     case 'Bash':
@@ -153,7 +185,7 @@ export interface Checked {
 /** Build tools execute project code only inside an OS sandbox; never approve the original command as a fallback. */
 export async function checkedInput(asked: Checked): Promise<unknown> {
   const { root, tool, input } = asked;
-  if (deniesDataWrite('isolated', tool, input, root)) return null;
+  if (await deniesDataWrite('isolated', tool, input, root)) return null;
   if (!['Bash', 'PowerShell'].includes(tool)) return (await allows(root, tool, input)) ? structuredClone(input) : null;
   const argv = await commandArgv(asked);
   return argv && withCommand(tool, input, argv);
@@ -208,11 +240,11 @@ function removal(args: readonly string[]): string[] {
 
 /** The same validated argv feeds both vendors' sandboxed command tools. */
 export async function commandArgv({ root, tool, input, sandbox, resolve }: Checked): Promise<string[] | null> {
-  if (!['Bash', 'PowerShell'].includes(tool) || deniesDataWrite('isolated', tool, input, root)) return null;
-  const args = words(textField(input, 'command') ?? '', false);
-  if (!args || !(builds(root, args) || (await allows(root, tool, input)))) return null;
   // A JavaScript launcher could execute host NODE_OPTIONS before the sandbox exists.
   if (!sandbox || sandbox.prefix.length) return null;
+  if (!['Bash', 'PowerShell'].includes(tool) || (await deniesDataWrite('isolated', tool, input, root))) return null;
+  const args = words(textField(input, 'command') ?? '', false);
+  if (!args || !(builds(root, args) || (await allows(root, tool, input)))) return null;
   let argv: readonly string[] = args;
   const program = programOf(args);
   if (WINDOWS && PACKAGERS.includes(program)) {
@@ -221,7 +253,8 @@ export async function commandArgv({ root, tool, input, sandbox, resolve }: Check
     if (!native) return null;
     argv = [native.command, ...native.prefix, ...args.slice(1)];
   } else if (WINDOWS && DELETES.includes(program)) argv = removal(args.slice(1));
-  if (WINDOWS && !localLinks(root)) return null;
+  // A folder known only by its `\\?\` name (`safe.`) would be opened as its neighbour (`safe`).
+  if (WINDOWS && !(localPath(root) && localLinks(root))) return null;
   const real = await canonicalizeLater(root);
   if (!real.ok) return null;
   const folder = withoutVerbatim(real.value);

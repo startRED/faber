@@ -8,26 +8,33 @@ import { contextMessages, resumable } from '../core/model.ts';
 import { settle as settleCost } from '../core/usage.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
-import { type EngineEvent, type Given, guarded, type Permissions, type SessionOpen, type Tuning } from '../contract/driver.ts';
-import type { LiveSession, ModuleFactory, Sessions, StartMode, Tools } from '../contract/ports.ts';
+import { type BackgroundUpdate, type EngineEvent, type Given, type Permissions, type Session, type SessionOpen, type Tuning } from '../contract/driver.ts';
+import type { LiveSession, ModuleFactory, Sessions, StartMode } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Conversation, Pick, Vendor } from '../shared/model.ts';
+import type { Conversation, Image, Pick, Vendor } from '../shared/model.ts';
+import type { ChatGroup } from '../shared/store.ts';
+import { groupFiles } from './groups.ts';
+import { withAttachments } from './turns/history.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
 import { compaction, type CompactHooks, type WithContext, type WithHooks } from './compact.ts';
-import type { KitDelivery, WithStanding } from './mcp_servers.ts';
+import type { KitDelivery } from './mcp_servers.ts';
 import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
 import { firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
+import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
+import type { WaitsPlus } from './waits.ts';
+import { type BackgroundWork, backgroundWork } from './waits/background.ts';
 
 /** How many idle processes stay warm, and how long one waits for the next message. */
 const MAX_WARM = 3;
 const IDLE = 120_000;
 
+type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
 interface Held extends LiveSession {
   /** What was asked for; `model` is what the CLI said it runs. */
   readonly asked: string | null;
@@ -37,6 +44,8 @@ interface Held extends LiveSession {
   /** The CLI it was started with: an updated one replaces it at the next turn. */
   readonly cli: string;
   readonly group: string;
+  /** The files of the chat's group, until the first message took them along. */
+  files?: GroupFiles;
   readonly research: ReturnType<typeof researchPhase>;
   readonly userHooks: boolean;
   /** The person's own servers it was started with, by name and version. */
@@ -59,15 +68,35 @@ interface Held extends LiveSession {
   readonly letGo: () => void;
 }
 
+/** One process of a CLI, as its events know it: also after another took its place. */
+interface Process {
+  readonly sid: number;
+  readonly vendor: Vendor;
+  session?: Session;
+  gone: boolean;
+}
+
 /** Nothing in these shows that a turn ran on the session. */
 const BEFORE_WORK: ReadonlySet<EngineEvent['type']> = new Set(['started', 'commands', 'mcpServers', 'turnStarted', 'quota', 'signals', 'context', 'contextParts', 'error', 'startReport', 'capabilities', 'reason']);
 const read = (c: Read): Conversation => c as Conversation;
 /** These show that the session read the message it was sent. */
 const READ_IT: ReadonlySet<EngineEvent['type']> = new Set(['text', 'thinking', 'tool', 'childWords', 'toolDetached', 'toolResult', 'helperDone', 'done']);
+/** A message on its way to the CLI: the words `ahead` of its own, which the record keeps apart. */
+export interface Handed {
+  readonly ahead: string;
+  readonly body: string;
+  readonly images: readonly Image[];
+}
 // contract-request: `Sessions.first`.
 export interface WithFirst {
   /** The message as it goes to the open session: what it was not told yet stands ahead. */
-  first(conversation: string, text: string): string;
+  first(conversation: string, text: string, images: readonly Image[]): Handed;
+}
+
+// contract-request: `Sessions.commands`.
+export interface WithCommands {
+  /** The commands and tasks the CLIs left running: for the screen, the end of a turn, and the agent that may read a result. */
+  readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver']: BackgroundWork[N] };
 }
 
 // contract-request: `Turns.startAgain`.
@@ -90,6 +119,11 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     return under;
   };
 
+  const background = backgroundWork(s);
+  /** What it started still runs and nobody gave up on it: closing its process would cut that. */
+  const leftAtWork = (id: string, held: Held): boolean =>
+    (held.writing || background.work(id) !== null) && !unlessMissing(() => (s.waits as Partial<WaitsPlus>).ceiled?.(id) ?? false, false);
+
   const retire = (conversation: string, now: boolean): void => {
     const held = open.get(conversation);
     if (!held) return;
@@ -103,7 +137,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   };
   /** Nothing of the conversation needs its process now. Closing it earlier would cut a background command. */
   const atRest = (id: string, held: Held): boolean =>
-    !s.turns.busy(id) && !held.writing && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
+    !s.turns.busy(id) && !leftAtWork(id, held) && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
   /** An idle process closes after a while, and at once when it was only waiting to be replaced. */
   const rest = (conversation: string): void => {
     const held = open.get(conversation);
@@ -243,8 +277,16 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
         return false;
     }
   };
-  const hear = (conversation: string, sid: number, event: EngineEvent): void => {
+  /** A process that another replaced still says what became of its commands, and may stop them. */
+  const heardCommand = (conversation: string, { sid, vendor, session, gone }: Process, update: BackgroundUpdate): void => {
+    if (session && !gone) background.heard(conversation, sid, vendor, session, update);
+    else background.late(conversation, sid, update);
+  };
+  const hear = (conversation: string, from: Process, event: EngineEvent): void => {
+    const { sid } = from;
+    if (event.type === 'background') return heardCommand(conversation, from, event.update);
     if (event.type === 'writers') {
+      background.writers(conversation, sid, event.active);
       unlessMissing(() => s.changes.writers(conversation, sid, event.active, event.unknown), undefined);
       const live = open.get(conversation);
       if (live?.sid !== sid) return;
@@ -255,7 +297,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       return rest(conversation);
     }
     if (event.type === 'writerExit') {
-      if (event.confirmed) s.news.say('writersGone', { conversation, sid });
+      if (!event.confirmed) return;
+      from.gone = true;
+      if (!closing) background.exited(conversation, sid);
+      s.news.say('writersGone', { conversation, sid });
       return;
     }
     const held = open.get(conversation);
@@ -275,13 +320,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     s.turns.heard(conversation, sid, event.type === 'done' ? ownCost(conversation, held, event) : event);
   };
   /** One conversation's failure stays its own: whatever breaks while an event is handled ends that turn alone. */
-  const sinkOf = (conversation: string, sid: number) => (event: EngineEvent): void => {
+  const sinkOf = (conversation: string, from: Process) => (event: EngineEvent): void => {
     try {
-      hear(conversation, sid, event);
+      hear(conversation, from, event);
     } catch (e) {
       const key = e instanceof Fail ? e.key : 'error.driverStopped';
       s.log(`an event of a session failed (${event.type}): ${e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? e.stack : 'unknown'}`);
-      if (open.get(conversation)?.sid !== sid) return;
+      if (open.get(conversation)?.sid !== from.sid) return;
       const turn = s.turns.current(conversation);
       retire(conversation, true);
       if (turn) s.turns.fail(turn, key);
@@ -290,31 +335,18 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
 
   // ---- Starting one ----
 
-  const groupOf = (conversation: string, record: Read): { instructions: string; files: string } => {
-    const group = record.area === 'chat' ? s.store.groups.now().find((g) => g.conversationIds.includes(conversation)) : undefined;
-    // The files of a group are copied into the working folder first, which the library module brings.
-    if (group?.files?.length) throw new Fail('error.host.notPorted', 'the files of a chat group');
-    return { instructions: group?.instructions ?? '', files: '' };
-  };
-  /**
-   * The level a start runs at, once nothing forbids it. It is asked again after every wait of the start: the person may
-   * have chosen a stricter one meanwhile, and no session may open at the old one.
-   */
-  const allowed = (conversation: string, vendor: Vendor): { readonly permissions: Permissions; readonly toPublish: boolean; readonly userHooks: boolean } => {
-    const record = s.conversations.get(conversation);
-    if (closing || !record) throw new Fail('error.conversationGone');
-    const { projectId } = record;
-    if (projectId !== undefined && s.projects.paused(projectId)) throw new Fail('reason.project.paused');
-    if (unlessMissing(() => s.changes.blocked(conversation), false)) throw new Fail('error.rewind.busy');
-    const toPublish = projectId !== undefined && s.projects.asksToPublish(projectId);
-    const permissions = s.approvals.mode(conversation);
+  const groupOf = (conversation: string, record: Read): ChatGroup | undefined =>
+    record.area === 'chat' ? s.store.groups.now().find((g) => g.conversationIds.includes(conversation)) : undefined;
+  /** The level a start runs at now, once nothing forbids it. */
+  const allowed = (conversation: string, vendor: Vendor): Level => {
+    if (closing) throw new Fail('error.conversationGone');
+    const level = levelOf(s, conversation);
     // Its default mode does not promise a request for every command.
-    if (vendor === 'gemini' && toPublish) throw new Fail('error.antigravity.publishApproval');
-    if (vendor === 'gemini' && permissions !== 'ask' && permissions !== 'dontAsk') throw new Fail('error.antigravity.permissions');
-    // With full access the person's hooks always run, as in the CLI itself; the switch matters only while asking.
-    return { permissions, toPublish, userHooks: (s.store.settings.now().userHooks ?? false) && guarded(permissions) && !toPublish };
+    if (vendor === 'gemini' && level.toPublish) throw new Fail('error.antigravity.publishApproval');
+    if (vendor === 'gemini' && level.permissions !== 'ask' && level.permissions !== 'dontAsk') throw new Fail('error.antigravity.permissions');
+    return level;
   };
-  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, userHooks }: ReturnType<typeof allowed>, folder: string, tuning: Tuning, group: string, from: string | null, mode: StartMode): Promise<Omit<Planned, 'tools'> & { launch: SessionOpen['launch'] }> => {
+  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, userHooks }: Level, folder: string, tuning: Tuning, group: string, from: string | null, mode: StartMode): Promise<Omit<Planned, 'tools'> & { launch: SessionOpen['launch'] }> => {
     const { area } = record;
     const research = researchPhase(record.messages, permissions);
     const project = area === 'project';
@@ -387,24 +419,23 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const cli = s.launcher.cli(vendor);
     const level = allowed(conversation, vendor);
     const { permissions, userHooks } = level;
-    const moved = (): boolean => !isDeepStrictEqual(allowed(conversation, vendor), level);
     // The folder is checked at every turn: a link in its path may lead elsewhere since the last one.
     const folder = await s.conversations.folder(conversation).catch((e: unknown) => {
       retire(conversation, true);
       throw e;
     });
     await known(vendor);
-    const settings = await s.tools.tuning(conversation, vendor, folder);
+    const seen = looking(s, { conversation, vendor, folder, level: () => allowed(conversation, vendor) });
+    const settings = await seen.tuning();
     // Its server first: another address or another size of context is another session, as any other setting is.
     const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
-    const standing = () => (s.tools as Tools & WithStanding).standing({ conversation, vendor, permissions, folder });
-    const before = await standing();
-    if (moved()) return begin(conversation, asked, mode);
+    const before = await seen.standing(permissions);
+    if (seen.moved(level)) return begin(conversation, asked, mode);
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
     const runs = s.drivers[vendor].runs(permissions);
     const group = groupOf(conversation, record);
-    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group.instructions, research: researchPhase(record.messages, permissions), own: before.own };
+    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group?.instructions ?? '', research: researchPhase(record.messages, permissions), own: before.own };
     const held = open.get(conversation);
     const same = held !== undefined && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning);
     const reused = (live: Held): { live: LiveSession; fresh: boolean } => {
@@ -425,14 +456,16 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       if (reply !== undefined) s.conversations.message(conversation, reply, (m) => void (m.note = 'note.rewind.savedMessages'));
     }
     const from = resumable(read(record), vendor) ?? (forks ? forked.point.session : null);
-    const { launch, kit, resume } = await launchOf(conversation, record, pick, level, folder, tuning, group.instructions, from, mode);
+    const { launch, kit, resume } = await launchOf(conversation, record, pick, level, folder, tuning, group?.instructions ?? '', from, mode);
     let given: readonly Given[];
+    let files: GroupFiles | undefined;
     let stale: boolean;
     try {
       given = await givenOf(launch, vendor, runs);
+      // The first message of the session brings the files of the chat's group.
+      if (group?.files.length) files = await groupFiles(s.dataDir, group, folder);
       // What the person took back while the tools were made ready is not handed over: everything is asked again.
-      const [tuned, now] = [await s.tools.tuning(conversation, vendor, folder), await standing()];
-      stale = moved() || now.all !== before.all || !isDeepStrictEqual(tuned, settings);
+      stale = await seen.changed({ level, tuning: settings, standing: before.all });
     } catch (e) {
       launch.tools.release();
       throw e;
@@ -455,15 +488,17 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       hold();
       launch.tools.release();
     };
+    const process: Process = { sid, vendor, gone: false };
     let session;
     try {
-      session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, sid), identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
+      session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, process), identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
       if (vendor === 'local') session = s.local.untilLoaded(session);
     } catch (e) {
       letGo();
       throw e;
     }
-    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), letGo };
+    process.session = session;
+    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
@@ -472,9 +507,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   };
 
   s.news.on('work', ({ conversation }) => rest(conversation));
-  s.news.on('gone', ({ conversation }) => {
+  s.news.on('gone', ({ conversation, removed }) => {
     retire(conversation, true);
     reported.delete(conversation);
+    if (removed) background.forget(conversation);
   });
   s.news.on('clis', ({ vendors }) => {
     for (const vendor of vendors) probed.delete(vendor);
@@ -487,11 +523,15 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
 
   const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known);
-  const port: Sessions & WithContext & WithFirst = {
+  const port: Sessions & WithContext & WithFirst & WithCommands = {
     live: (conversation) => open.get(conversation),
-    first(conversation, text) {
+    first(conversation, text, images) {
       const held = open.get(conversation);
-      return held ? firstOf(held.kit, text) : text;
+      if (!held) return { ahead: '', body: text, images };
+      const { files } = held;
+      delete held.files;
+      const ahead = firstOf(held.kit, text);
+      return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
     start: (conversation, pick, mode) => starts.run(conversation, () => begin(conversation, pick, mode)),
     retire,
@@ -515,11 +555,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     compactAtBoundary: context.atBoundary,
     context,
     ask: asides.ask,
-    background: () => null,
+    background: background.work,
+    commands: background,
     openApart: (apart) => waiting.openApart(apart),
     room: (key, conversation, stop) => waiting.room(key, conversation, stop),
   };
   const handlers: HandlersOf<'sessions'> = {
+    ...background.handlers,
     compact_now: ({ id }) => context.now(id),
     context_parts: ({ id }) => context.parts(id),
     /** The person started to type: the CLI starts now, so the first words come sooner. It never fails the typing. */

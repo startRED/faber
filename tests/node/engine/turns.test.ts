@@ -83,8 +83,26 @@ test('nothing starts while an update holds new work or a rewind has the folder',
   assert.deepEqual([sent(desk).length, desk.s.conversations.get(id)?.queued ?? []], [before, []], 'whoever sent it tries again');
 });
 
+test('the brief an agent began a conversation with never counts as the person’s own choice', async (t) => {
+  const asked: boolean[] = [];
+  const routing: ModuleFactory<'routing'> = (s) => {
+    const { port } = (standIns.routing as ModuleFactory<'routing'>)(s);
+    return { port: { ...port, whyNot: (_vendor, _model, byHand) => (asked.push(byHand), null) } };
+  };
+  const desk = await deskOf(t, { replaced: { routing } });
+  for (const startedBy of ['lead', undefined]) {
+    const { id } = desk.s.conversations.create({ area: 'project', projectId: 'p', ...(startedBy ? { startedBy } : {}) });
+    for (const text of ['Fix it.', 'And this too.']) {
+      await desk.s.turns.send(asks(text, { conversationId: id }));
+      await until(() => desk.s.turns.current(id)?.sid);
+      ends(desk, id);
+    }
+  }
+  assert.deepEqual(asked, [false, true, true, true]);
+});
+
 test('a goal with no money left goes on only with a plan the person approved', async (t) => {
-  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { outOfMoney: () => true, spent: () => {} } }) } });
+  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => true, spent: () => {} } }) } });
   const { id } = desk.s.conversations.create({ area: 'project', projectId: 'p', goalFix: 'p', choice: { vendor: 'claude' } });
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Fix it.', { why: 'wake.asked' })), 'reason.goal.cap');
   assert.equal(desk.commands.length, 0);
@@ -149,7 +167,7 @@ test('a draft whose first message could not be saved takes its title from the on
 });
 
 test('while a turn runs, what may not start is refused and never waits in the queue', async (t) => {
-  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { outOfMoney: (id) => desk.s.conversations.get(id)?.messages.length !== 0, spent: () => {} } }) } });
+  const desk = await deskOf(t, { replaced: { goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: (id) => desk.s.conversations.get(id)?.messages.length !== 0, spent: () => {} } }) } });
   const { id } = await desk.working('project', { goalFix: 'p' });
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Fix more.', { why: 'wake.keepGoing' })), 'reason.goal.cap');
   assert.equal(await keyOf(desk.s.turns.send(asks('/research ', { conversationId: id }))), 'error.research.question');
@@ -225,14 +243,6 @@ test('an account billed by use is left only when Auto chose it and another one h
   const id = await desk.s.turns.send(asks('By Auto', { choice: { vendor: 'auto' } }));
   await settled();
   assert.deepEqual([moves, desk.s.conversations.get(id)?.messages.at(-1)?.error], [1, 'error.billedPerUse']);
-});
-
-test('without the module that keeps files a chat still answers, and a project changes nothing', async (t) => {
-  const desk = await deskOf(t, { replaced: { changes: () => ({ port: notPorted('changes') }) } });
-  await desk.s.turns.send(asks('Hello'));
-  assert.equal(sent(desk).length, 1);
-  assert.equal(await keyOf(desk.s.turns.send(asks('Fix it', { area: 'project', projectId: 'p' }))), 'error.host.notPorted');
-  assert.equal(sent(desk).length, 1);
 });
 
 test('what goes on by itself has started when the end of the last turn is told', async (t) => {
@@ -375,8 +385,8 @@ test('a project’s own copy is made before anything runs or is looked at there'
   const steps: string[] = [];
   const desk = await deskOf(t, {
     replaced: {
-      copies: (s) => ({ port: { ready: async (id) => (steps.push(`copy ${s.conversations.get(id)?.projectStartPending}`), null), guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), sweep: () => {} } }),
-      changes: () => ({ port: { capture: async () => void steps.push('capture'), blocked: () => false, seal: () => {}, writers: () => [] } as never }),
+      copies: (s) => ({ port: { ready: async (id) => (steps.push(`copy ${s.conversations.get(id)?.projectStartPending}`), null), guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {} } }),
+      changes: () => ({ port: { capture: async () => void steps.push('capture'), notice: () => null, blocked: () => false, seal: () => {}, writers: () => [] } as never }),
     },
   });
   await desk.working('project');
@@ -493,6 +503,65 @@ test('an app of a call reaches the tools after its reply ended too, and keeps th
   assert.equal(desk.s.turns.busy(id), false);
   asking = true;
   assert.equal(desk.s.turns.busy(id), true);
+});
+
+const BLOCK = '<|faber-wrap-up|>\n{"outcome":"done"}\n<|/faber-wrap-up|>';
+const withPlans = (closed: unknown[]) => ({
+  plans: ((s: Services) => {
+    const { port } = (standIns.plans as ModuleFactory<'plans'>)(s);
+    return { port: Object.assign(port, { closed: ({ conversation }: { conversation: string }, payload: unknown) => void closed.push([payload, s.turns.current(conversation) !== undefined]) }) };
+  }) as ModuleFactory<'plans'>,
+});
+test('the closing block of a project reply is handed over and never shown', async (t) => {
+  const closed: unknown[] = [];
+  const desk = await deskOf(t, { replaced: withPlans(closed) });
+  const { id } = await desk.working('project');
+  const says = (text: string): void => desk.says(id, { type: 'text', text });
+  for (const text of ['Done.\n<', '|faber-wr', BLOCK.slice(10, 40)]) says(text);
+  assert.equal(desk.lastOf(id).text, 'Done.\n');
+  says(BLOCK.slice(40));
+  ends(desk, id);
+  assert.equal(desk.lastOf(id).text, 'Done.\n');
+  assert.deepEqual(closed, [[{ ok: true, value: { outcome: 'done' } }, true]], 'while the turn still stands');
+
+  const other = await desk.working('project');
+  desk.says(other.id, { type: 'text', text: `Half\n${BLOCK}` });
+  desk.done(other.id, false);
+  assert.deepEqual([desk.lastOf(other.id).text, closed.length], ['Half\n', 1], 'a reply that was cut concludes nothing');
+});
+
+test('words that only look like a closing block come out before the next step, and a chat has none', async (t) => {
+  const closed: unknown[] = [];
+  const desk = await deskOf(t, { replaced: withPlans(closed) });
+  const { id } = await desk.working('project');
+  desk.says(id, { type: 'text', text: 'It starts with `<|faber-wrap-up|>` here' });
+  assert.equal(desk.lastOf(id).text, 'It starts with `');
+  desk.says(id, { type: 'tool', id: 't', name: 'Read', input: {} });
+  assert.deepEqual([desk.lastOf(id).text, desk.lastOf(id).tools?.[0]?.at], ['It starts with `<|faber-wrap-up|>` here', 39]);
+  const chat = await desk.working('chat');
+  desk.says(chat.id, { type: 'text', text: BLOCK });
+  assert.equal(desk.lastOf(chat.id).text, BLOCK);
+  assert.deepEqual(closed, []);
+});
+
+test('the first message to a session picked up from a terminal goes to its own CLI, though Auto was asked', async (t) => {
+  const desk = await deskOf(t);
+  desk.around.vendors = ['codex', 'claude'];
+  const { id } = desk.s.conversations.create({ area: 'chat', sessions: { claude: 's1' }, choice: { vendor: 'claude', model: 'opus' } });
+  await desk.s.turns.send(asks('go on', { conversationId: id, choice: { vendor: 'auto' } }));
+  assert.deepEqual([desk.s.conversations.get(id)?.choice?.vendor, desk.s.conversations.get(id)?.choice?.model], ['claude', 'opus']);
+});
+
+test('a picture of a result is kept as a file, and what has no name here is a plain step', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working();
+  desk.says(id, { type: 'tool', id: 't', name: 'Shot', input: {} });
+  desk.says(id, { type: 'toolResult', id: 't', ok: true, text: 'seen', parts: [{ type: 'image', mediaType: 'image/png', data: 'AAAA' }], declined: false } as never);
+  desk.says(id, { type: 'native', vendor: 'claude', kind: 'notice', payload: { message: 'Careful.' } });
+  const [shot, notice] = desk.lastOf(id).tools ?? [];
+  const [part] = shot?.parts ?? [];
+  assert.ok(part?.type === 'image' && part.stored?.hash && !('data' in part));
+  assert.deepEqual([notice?.name, notice?.output], ['notice', 'Careful.']);
 });
 
 test('the end of a turn removes the temporary files of a chat\'s own folder, before the next turn makes its own', async (t) => {

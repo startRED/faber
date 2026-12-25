@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import { linkSync, readdirSync, renameSync, rmdirSync, unlinkSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmdirSync, symlinkSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { canonicalize } from '../../../src/store/permissions/disk.ts';
+import { canonicalize, linkStat } from '../../../src/store/permissions/disk.ts';
 import { workingRoot } from '../../../src/store/permissions/folders.ts';
 import { guardedCommandArgv, guardedCopyInput, guardedInput, powershellScript, programFolders, shellLine, shellPath, type Approved, type OwnCopy } from '../../../src/store/permissions/guarded.ts';
 import { normal, unified } from '../../../src/store/permissions/places.ts';
 import { childEnv, connectedExternalRoots, dataSandboxConfig, inline, keepReadOnly, managedCopyConfig, sandboxConfig, type Table } from '../../../src/store/permissions/sandbox.ts';
 import { look, unlinkedStore, unlinkedTree } from '../../../src/store/permissions/scan.ts';
 import type { Cli } from '../../../src/shared/store.ts';
-import { folder, link, make, put, stores, windows } from './permissions_support.ts';
+import { folder, halfName, link, make, put, stores, windows } from './permissions_support.ts';
 
 interface Files { [place: string]: unknown; ':workspace_roots': Record<string, unknown> }
 const filesOf = (options: Table | null): Files => {
@@ -98,6 +98,37 @@ test('a working copy on another drive is allowed, and its real place is denied',
   assert.equal(await unlinkedStore(data), null, 'a rule would read this name as a pattern');
 });
 
+test('a name nobody can read refuses, for what is in it cannot be looked at', windows, async (t) => {
+  stores(t);
+  const base = folder(t);
+  const [data, copy, outside] = [make(base, 'data'), make(base, 'copy'), put(path.join(base, 'outside'))];
+  for (const dir of [data, copy]) {
+    const half = halfName(dir);
+    const within = Buffer.concat([half, Buffer.from('\\a')]);
+    const refused = async (what: string): Promise<void> => {
+      if (dir === data) assert.equal(await unlinkedStore(data), null, what);
+      else assert.equal(await managedCopyConfig(copy, true), null, what);
+      assert.equal(filesOf(await sandboxConfig(dir, true))[':workspace_roots']['.'], 'read', what);
+    };
+    assert.ok(dir === data ? await unlinkedStore(data) : await managedCopyConfig(copy, true));
+    linkSync(outside, half);
+    try {
+      await refused('a second name of a file');
+    } finally {
+      unlinkSync(half);
+    }
+    mkdirSync(half);
+    try {
+      linkSync(outside, within);
+      await refused('a folder with one in it').finally(() => unlinkSync(within));
+      symlinkSync(base, within, 'junction');
+      await refused('a folder with a junction in it').finally(() => rmdirSync(within));
+    } finally {
+      rmdirSync(half);
+    }
+  }
+});
+
 test('an incomplete scan grants nothing', async (t) => {
   const dir = folder(t);
   for (const name of ['a', 'b', 'c']) put(path.join(dir, name));
@@ -131,12 +162,18 @@ test('the system\'s alias of a shell is one, and a link to nothing is not', wind
   link(gone, at);
   rmdirSync(gone);
   assert.deepEqual([await shellPath(at, true), await shellPath(gone, true)], [null, null]);
+  const circle = path.join(dir, 'circle.exe');
+  link(circle, circle);
+  assert.equal(linkStat(circle).ok, true);
+  assert.equal(await shellPath(circle, true), null, 'a link to itself');
   const apps = path.join(process.env.LOCALAPPDATA ?? dir, 'Microsoft/WindowsApps');
   let names: string[] = [];
   try { names = readdirSync(apps); } catch { /* This PC has none. */ }
   for (const alias of names.filter((name) => name.endsWith('.exe')).map((name) => path.join(apps, name))) {
     if (canonicalize(alias).ok) continue;
-    assert.deepEqual([await shellPath(alias, true), await shellPath(alias, false)], [alias, null], alias);
+    // The system leaves some behind for programs it moved away.
+    const there = existsSync(readlinkSync(alias));
+    assert.deepEqual([await shellPath(alias, true), await shellPath(alias, false)], [there ? alias : null, null], alias);
   }
 });
 
@@ -198,6 +235,16 @@ test('a sandbox for builds reads nothing of the person\'s and keeps every reposi
   assert.equal(options['sandbox_workspace_write.network_access'], false);
   assert.equal(filesOf(await sandboxConfig(path.join(root, 'gone'), true))[':workspace_roots']['.'], 'read', 'a folder that was not seen is not written');
   assert.equal(childEnv(root).GH_TOKEN, '');
+  if (process.platform !== 'win32') return;
+  // The sandbox would read the rule of `dot./.git` as one for `dot/.git`.
+  const dotted = `\\\\?\\${root}\\dot.`;
+  mkdirSync(`${dotted}\\.git`, { recursive: true });
+  try {
+    assert.equal(filesOf(await sandboxConfig(root, true))[':workspace_roots']['.'], 'read');
+  } finally {
+    rmdirSync(`${dotted}\\.git`);
+    rmdirSync(dotted);
+  }
 });
 
 const sandbox: Cli = { command: 'C:/fixtures/codex.exe', prefix: [] };

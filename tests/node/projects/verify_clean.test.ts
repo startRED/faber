@@ -58,6 +58,13 @@ test('a line too long for one scan is never cut inside a secret', async () => {
   assert.ok(!key.includes('kkkk') && key.endsWith('\nafter\n'), key.slice(-200));
 });
 
+test('a long line is read once, not again from each of its letters', () => {
+  const began = performance.now();
+  for (const line of ['x', 'x-', 'key', 'a.b:', '://a:', 'bearer ']) assert.ok(!hasSecret(line.repeat(65_536 / line.length)), line);
+  // Milliseconds; from every letter it took more than 15 seconds.
+  assert.ok(performance.now() - began < 5000);
+});
+
 test('a part that could not be scanned is kept by nobody', async () => {
   const out: string[] = [];
   const jobs = { run: () => Promise.reject(new Error('the worker ended')) } as unknown as RunJobs;

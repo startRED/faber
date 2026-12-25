@@ -2,6 +2,7 @@
 import { choiceOf, insideAProject } from '../host/storage_choice.ts';
 import { cancelMove, moveStatus, removeOld, requestMove, underDesktop } from '../host/storage_choice/storage_move.ts';
 import type { LeafFactory } from '../contract/ports.ts';
+import { installing } from './tools/install_hold.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { Fail } from '../shared/failure.ts';
 import { measure } from '../store/storage.ts';
@@ -41,8 +42,7 @@ export const storageWith = (moves: () => boolean): LeafFactory<'storage'> => (s)
       async storage_move_request() {
         await requestMove(s.dataDir, await choiceOf(s), moves());
         // Restarting is only for a move that cuts nothing; otherwise it waits for the next start.
-        // contract-request: whether a CLI or catalog install runs (lane tools).
-        if (s.turns.running().items.length > 0) return false;
+        if (s.turns.running().items.length > 0 || s.tools.busy() || installing()) return false;
         return s.shell('relaunch', null).then(() => true, () => false);
       },
       storage_move_cancel: () => cancelMove(s.dataDir),

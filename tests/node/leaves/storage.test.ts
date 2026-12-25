@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { allowedFolder, openChoice } from '../../../src/host/storage_choice.ts';
 import { atStart, cancelMove, FOLDER, type Hold, lastOutcome, type Mover, moveStatus, removeOld, requestMove } from '../../../src/host/storage_choice/storage_move.ts';
+import { holdWith } from '../../../src/host/storage_choice/hold.ts';
 import { localFolder } from '../../../src/host/folder.ts';
 import type { StorageMoveProgress } from '../../../src/shared/host.ts';
 
@@ -109,8 +110,11 @@ test('a move runs at a start, once, only for the folder still chosen and outside
   assert.deepEqual([moved, (await lastOutcome(data))?.moved, shown[0]?.total, shown.at(-1)?.done], [[target], ['notes'], 1, true]);
   await requestMove(data, choice, true, fakeMover(moved));
   await atStart(data, choice, shell, held, fakeMover(moved, { recover: async () => Promise.reject(new Error('cut')) }));
-  assert.equal(await atStart(data, choice, shell, async () => undefined, fakeMover(moved)), undefined, 'without the lock nothing is touched');
-  assert.deepEqual([moved.length, (await lastOutcome(data))?.stopped], [1, 'error.storage.moveInterrupted']);
+  assert.deepEqual([moved.length, (await lastOutcome(data))?.stopped], [1, 'error.storage.moveUnrecovered']);
+  const before = moved.length;
+  await requestMove(data, choice, true, fakeMover(moved));
+  (await atStart(data, choice, shell, async () => undefined, fakeMover(moved))).close();
+  assert.deepEqual([moved.length, existsSync(request)], [before, true], 'without the lock nothing is touched');
 });
 
 test('a shell that shows no move offers none, and nothing to move is refused', async () => {
@@ -123,4 +127,23 @@ test('a shell that shows no move offers none, and nothing to move is refused', a
   await cancelMove(data);
   assert.deepEqual(await moveStatus(data, choice, false), { movable: 0, movableBytes: 0, pending: false, oldBytes: 0, last: null });
   await removeOld(data);
+});
+
+test('closing Faber stops a move at its next step, and ends the wait for another Faber', async () => {
+  const { data, chosen } = profile();
+  const choice = await openChoice(data, false);
+  await choice.save(chosen);
+  const moved: string[] = [];
+  const quit = new AbortController();
+  const shell = { storageMove: () => quit.abort() };
+  await requestMove(data, choice, true, fakeMover(moved));
+  await atStart(data, choice, shell, held, fakeMover(moved, { recover: async () => undefined }), quit.signal);
+  assert.deepEqual(moved, [], 'the step after the quit is not taken');
+  await requestMove(data, choice, true, fakeMover(moved));
+  const asked: number[] = [];
+  const busy: Hold = holdWith(async () => null);
+  const started = performance.now();
+  (await atStart(data, choice, shell, async (file, within, stop) => (asked.push(within), busy(file, within, stop)), fakeMover(moved), quit.signal)).close();
+  assert.ok(performance.now() - started < 5_000);
+  assert.deepEqual(asked.slice(0, 2), [0, 120_000]);
 });

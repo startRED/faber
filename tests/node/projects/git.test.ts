@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { gitService, installDirs, locate, onlyThese } from '../../../src/host/git.ts';
@@ -9,6 +11,7 @@ import {
 } from '../../../src/projects/project/git.ts';
 import { maintenanceCall } from '../../../src/projects/project/maintenance.ts';
 import { resolveCli } from '../../../src/store/cli.ts';
+import { temporaryFolder } from '../temp.ts';
 
 const windows = process.platform === 'win32';
 const failsAs = (why: GitError['why']) => (e: unknown): boolean => e instanceof GitError && e.why === why;
@@ -40,7 +43,9 @@ test('every program the settings name is switched off, and what is not understoo
     '-c', 'filter.trap.process=', '-c', 'filter.trap.required=false', '-c', 'hook.lint.enabled=false', '-c', 'hook.ref.enabled=false',
   ]);
   assert.deepEqual(configOverrides(''), []);
-  for (const bad of ['hook.unsafe name.command', 'hook..command', 'hook.x.command\nremote.x.url', 'filter.bad;command.clean', 'filter.a.clean\n\n']) {
+  // Names with a space are as good as any: nothing here passes through a shell. How many hooks run at once starts nothing.
+  assert.deepEqual(configOverrides('filter.my crypt.clean\nhook.run tests.command\nhook.jobs\n'), ['-c', 'filter.my crypt.clean=', '-c', 'hook.run tests.enabled=false']);
+  for (const bad of ['hook..command', 'hook.x.command\nremote.x.url', 'filter.a=b.clean', 'hook.a\tb.command', 'filter.a.clean\n\n']) {
     assert.throws(() => configOverrides(bad), failsAs('command'), bad);
   }
 });
@@ -50,11 +55,11 @@ test('the fixed options are the ones Faber always gave, in their order', () => {
   const all = [
     `core.hooksPath=${nul}`, 'core.fsmonitor=false', 'core.longpaths=true', 'credential.helper=', 'protocol.allow=never', 'protocol.file.allow=never', 'core.pager=',
     'gc.auto=0', 'maintenance.auto=false', 'commit.gpgSign=false', 'tag.gpgSign=false', 'submodule.recurse=false', 'core.sparseCheckout=false',
-    `core.attributesFile=${nul}`, 'diff.external=',
+    `core.attributesFile=${nul}`, 'diff.external=', 'log.showSignature=false',
   ];
   assert.deepEqual(invocation('w', ['status']).args, [...all.flatMap((config) => ['-c', config]), 'status']);
   const persons = all.filter((config) => !/^core\.hooksPath|^commit\.gpgSign/.test(config));
-  assert.deepEqual(personInvocation('w', ['commit']).args, [...persons.flatMap((config) => ['-c', config]), 'commit']);
+  assert.deepEqual(personInvocation('w', ['add']).args, [...persons.flatMap((config) => ['-c', config]), 'add']);
 });
 
 test('the settings question follows a call that names its repository', () => {
@@ -199,6 +204,7 @@ test("the person's save has their environment, its last words and an end", async
   assert.ok(out.stdout.toString().endsWith('OUTERR'));
   const env = started[1]?.options.env ?? {};
   assert.ok(!('HOME' in env) && !('GIT_CONFIG_GLOBAL' in env), 'their identity and settings are found');
+  assert.ok(!('GIT_LITERAL_PATHSPECS' in env), 'a pattern in a hook of theirs means what it means to them');
   assert.equal(env.GIT_DIR, null);
   await assert.rejects(git.executePerson(personInvocation('w', ['hangs'], performance.now() + 60)), failsAs('timeout'));
   assert.ok(started.at(-1)?.ended);
@@ -207,10 +213,28 @@ test("the person's save has their environment, its last words and an end", async
 test('housekeeping has its memory limited, and a program that does not start is a process error', async () => {
   const { git, started } = service((_, program) => program.exit(0));
   await git.maintain('r');
-  assert.equal(started[1]?.options.memoryCap, 256 * 1024 * 1024);
-  assert.deepEqual(started[1]?.options.args, maintenanceCall('r').args);
+  assert.equal(started[2]?.options.memoryCap, 256 * 1024 * 1024);
+  assert.deepEqual(started[2]?.options.args, maintenanceCall('r').args);
   const broken = gitService({ find: () => EXE, spawn: () => Promise.reject(new Error('no')) });
   await assert.rejects(broken.execute(invocation('w', ['status'])), failsAs('process'));
+});
+
+test('housekeeping stopped at its limit takes its own lock back, and never one that was there', async () => {
+  const lock = join(temporaryFolder('git-lock'), 'maintenance.lock');
+  const pc = computer((args, program) => {
+    if (isQuery(args)) return program.exit(1);
+    if (!args.includes('maintenance')) {
+      program.out.write(`${lock}\n`);
+      return program.exit(0);
+    }
+    if (!existsSync(lock)) writeFileSync(lock, 'ours');
+  });
+  const git = gitService({ spawn: pc.spawn, find: () => EXE, env: {}, housekeeping: 30 });
+  await assert.rejects(git.maintain('r'), failsAs('command'));
+  assert.equal(existsSync(lock), false);
+  writeFileSync(lock, 'theirs');
+  await assert.rejects(git.maintain('r'), failsAs('command'));
+  assert.equal(readFileSync(lock, 'utf8'), 'theirs');
 });
 
 test('a git that is missing is looked for again only when asked to', async () => {
@@ -234,6 +258,6 @@ test('the port gives every caller the fixed options once, and says when an answe
   assert.deepEqual([whole.code, whole.cut], [0, false]);
   assert.deepEqual(started[1]?.options.args, [...FIXED_ARGS, 'log']);
   assert.deepEqual(started[3]?.options.args, [...FIXED_ARGS, 'log']);
-  await git.asPerson({ root: 'w', args: ['commit'] });
-  assert.deepEqual(started[5]?.options.args, [...PERSON_ARGS, 'commit']);
+  await git.asPerson({ root: 'w', args: ['add'] });
+  assert.deepEqual(started[5]?.options.args, [...PERSON_ARGS, 'add']);
 });

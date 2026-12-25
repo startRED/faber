@@ -10,6 +10,10 @@ import { VERSION } from '../drivers/persona.ts';
 import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
+import { setArchived } from './archive.ts';
+import { moveToProject } from './move_chat.ts';
+import { keepFamily } from './versions.ts';
+import type { RewindPort } from './rewind.ts';
 import type { Conversations, ModuleFactory } from '../contract/ports.ts';
 import type { LiveConversation, Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
@@ -148,6 +152,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
     return [...rows.values()]
       .filter((row) => row.title !== '')
+      .map(({ followUps, ...row }) => {
+        const ready = followUps?.length ? unlessMissing(() => s.plans.followUps(row.id), []) : [];
+        return ready.length ? { ...row, followUps: [...ready] } : row;
+      })
       // Nothing runs a conversation that is not in memory.
       .map((row) => (row.state === 'working' && !memory.has(row.id) ? { ...row, state: 'interrupted' as const } : row))
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -202,7 +210,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const remove = async (id: string, discard = false): Promise<void> => {
     if (!validId(id)) return;
     const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
-    if (unlessMissing(() => s.changes.blocked(id), false)) throw new Fail('error.rewind.busy');
+    // contract-request: `Changes.mayRemove`.
+    await (s.changes as Partial<RewindPort>).mayRemove?.(id);
+    if (s.changes.blocked(id)) throw new Fail('error.rewind.busy');
     // Work found nowhere else but in its copy is never deleted without the person's word.
     const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};
@@ -226,6 +236,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
     forget(id, true);
     copy?.drop();
+    await keepFamily(s, id, head?.branchOf);
     // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
     if (!head?.temporary) for (const folder of [join(s.chatDir, id), join(s.dataDir, 'attachments', id)]) clean(folder);
     listed(id);
@@ -348,9 +359,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       return record;
     },
     remove: (id) => remove(id),
-    archive: async () => {
-      throw new Fail('error.host.notPorted', 'conversations.archive');
-    },
+    archive: (id, on) => setArchived(s, id, on),
     async folder(id) {
       const { area, workingFolder, copy, projectId } = await port.open(id);
       if (area === 'chat') return workingFolder === undefined ? chatFolder(id) : checked(workingFolder);
@@ -419,7 +428,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       listed(id);
     },
     async pin({ id, on, by }) {
-      if (by && !on) throw new Fail('error.host.notPorted', 'pin');
+      if (by && !on) throw new Fail('error.session.refused', 'only the person unpins a conversation');
       const { pinnedAt, archivedAt } = await port.open(id);
       if (on === (pinnedAt !== undefined) || (on && archivedAt !== undefined)) return;
       change(id, ({ record }) => {
@@ -428,6 +437,16 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         return true;
       });
       listed(id);
+    },
+    async archive({ id, on, by }) {
+      if (!by) return setArchived(s, id, on);
+      if (!on) throw new Fail('error.session.refused', 'only the person can bring an archived conversation back');
+      // contract-request: `Siblings.archive(by, id)`, which checks that the conversation is of its project and rests.
+      throw new Fail('error.host.notPorted', 'archive by an agent');
+    },
+    async move_to_project({ id, projectId }) {
+      const moved = await moveToProject(s, id, projectId);
+      return shownConversation(moved, PAGE, port.state(id) === 'needsYou');
     },
     remove: ({ id, discard }) => remove(id, discard ?? false),
     async seen({ id }) {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync, rmdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
@@ -7,7 +7,7 @@ import { allows, checkedInput, commandArgv, faberCommand } from '../../../src/st
 import { checkedFolder, cleanTmp, forbiddenFolder, launched, prepareTmp, sensitiveRoot, workingRoot } from '../../../src/store/permissions/folders.ts';
 import { hostWriteAllowed, localLinks, target } from '../../../src/store/permissions/links.ts';
 import { exists } from '../../../src/store/permissions/disk.ts';
-import { folder, link, make, put, stores, windows } from './permissions_support.ts';
+import { folder, halfName, link, make, put, stores, windows } from './permissions_support.ts';
 import type { Cli } from '../../../src/shared/store.ts';
 
 const bash = (root: string, command: string): Promise<boolean> => allows(root, 'Bash', { command });
@@ -86,6 +86,16 @@ test('commands are decided by their words, and unknown syntax fails closed', asy
   ]) assert.ok(!(await bash(root, command)), command);
 });
 
+test('a folder nobody can look through is not searched or deleted', windows, async (t) => {
+  stores(t);
+  const root = folder(t);
+  const half = halfName(make(root, 'a'));
+  const searched = (): Promise<boolean[]> => Promise.all([allows(root, 'Grep', { path: 'a' }), bash(root, 'rm -r a')]);
+  assert.deepEqual(await searched(), [true, true]);
+  symlinkSync(root, half, 'junction');
+  assert.deepEqual(await searched().finally(() => rmdirSync(half)), [false, false]);
+});
+
 test('git may name only what lies in the folder it works in', async (t) => {
   stores(t);
   const root = folder(t);
@@ -146,6 +156,21 @@ test('builds, tests and project tools get a sandboxed command', windows, async (
   const argv = await commandArgv({ root, tool: 'Bash', input: { command: 'npm test -- x' }, sandbox: tools, resolve: () => ({ command: 'C:/node.exe', prefix: ['npm-cli.js'] }) });
   assert.deepEqual(argv?.slice(-6), ['--', 'C:/node.exe', 'npm-cli.js', 'test', '--', 'x']);
   assert.deepEqual(argv?.slice(-9, -7), ['--include-managed-config', '-C']);
+});
+
+test('a folder with a name only a program can spell gets no command', windows, async (t) => {
+  stores(t);
+  const base = folder(t);
+  make(base, 'safe');
+  const dotted = `\\\\?\\${base}\\safe.`;
+  mkdirSync(dotted);
+  try {
+    const asked = (root: string): Promise<unknown> => checkedInput({ root, tool: 'Bash', input: { command: 'cargo build' }, sandbox: tools, resolve });
+    assert.ok(await asked(path.join(base, 'safe')));
+    assert.equal(await asked(dotted), null, 'the sandbox would open its neighbour');
+  } finally {
+    rmdirSync(dotted);
+  }
 });
 
 test('Faber\'s own command starts only the program it ships', () => {

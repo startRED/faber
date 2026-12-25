@@ -85,13 +85,13 @@ export const sessionKit = ({ vendor, record, delivery, resume, mode }: Asked): P
   };
 };
 
-/** The message as it goes out, with what the session was not told yet ahead of it. */
+/** What the session was not told yet, to go ahead of this message. */
 export const firstOf = (kit: SessionKit, text: string): string => {
   const waiting = { guide: kit.guide, ...(kit.resources === undefined ? {} : { resources: kit.resources }) };
   const whole = firstInput(text, waiting);
   if (waiting.resources === undefined) delete kit.resources;
   kit.unread = true;
-  return whole;
+  return whole.slice(0, whole.length - text.length);
 };
 type Record = Editable<'sessions'>;
 type Digests = 'sessionResourceDigests' | 'sessionGuideDigests' | 'sessionStartCards';
