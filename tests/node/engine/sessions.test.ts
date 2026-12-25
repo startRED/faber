@@ -505,10 +505,12 @@ test('a start waits for the notes of its own project only, and gives way to a St
   await at.start();
   const own = takenBack(at).neverTouch('p', () => saved.promise);
   let stands = true;
+  let looked = 0;
+  Object.assign(at.services.conversations, { folder: async () => ((looked += 1), 'F:/x') });
   const starting = at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn', () => stands);
   stands = false;
   saved.resolve();
-  assert.equal(await starting, null);
+  assert.deepEqual([await starting, looked], [null, 0], 'a stopped one looks at nothing');
   await Promise.all([other, own]);
 });
 
