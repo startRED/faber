@@ -11,6 +11,7 @@ import type { ConclusionSummary, Conversation, Message, Proof, ToolUse, VerifyCh
 import { isComplete, newBatchProof, recordIntegratedProof, recordPieceProof } from './batch.ts';
 import { TOOL as BROWSER_TOOL } from './browser.ts';
 import { freshPlan } from './conversation_state.ts';
+import { TOOL_OUTPUT_CHARS } from './events.ts';
 import * as guard from './guard.ts';
 import {
   command, commandScope, edited, isCheck, isSource, judged, nativePowershell, program, provenSegments, RAN, runsCheck,
@@ -33,8 +34,6 @@ const ASK_CHARS = 160;
 /** How the id of a check Faber ran by itself begins (`Core::start_named_checks`). */
 export const OWN_RUN = 'faber-check-';
 
-// contract-request: `events::TOOL_OUTPUT_CHARS` belongs to src/core/events.ts.
-const TOOL_OUTPUT_CHARS = 4000;
 
 const WINDOWS = process.platform === 'win32';
 

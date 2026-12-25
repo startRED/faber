@@ -5,6 +5,7 @@
 // high, then the cheaper sufficient improvement) and the person decides. Pure functions over a finished message; the
 // engine feeds them. This file also holds the reader of command lines the guards and receipts share.
 import type { Area, Effort, Message, Nudge, ToolUse, Vendor } from '../shared/model.ts';
+import { TOOL_OUTPUT_CHARS } from './events.ts';
 import { PROFILES, type Profile } from './route/profiles.ts';
 import type { Pick } from './router.ts';
 import { asciiLower, byCodePoint, isSpace, trim } from './text.ts';
@@ -232,10 +233,6 @@ export function segments(line: string): string[][] | null {
 export function successfulSegments(line: string): string[][] | null {
   return readParts(trim(line), true)?.all ?? null;
 }
-
-/** Characters (not UTF-16 units) kept of a tool's output. */
-// contract-request: `events::TOOL_OUTPUT_CHARS` belongs to src/core/events.ts.
-const TOOL_OUTPUT_CHARS = 4000;
 
 /** Rust's `str::lines`, then the last one that is not blank. */
 const lastLine = (output: string): string | undefined => output.split('\n').findLast((l) => trim(l) !== '');
