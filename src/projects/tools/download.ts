@@ -1,12 +1,11 @@
 // The files an install brings, before anything of them is unpacked. They stay private to the store and go away with the
 // install, however it ends.
-import { randomUUID } from 'node:crypto';
 import { mkdir, open } from 'node:fs/promises';
-import { join } from 'node:path';
 import { Fail } from '../../shared/failure.ts';
 import type { ToolItem } from '../../shared/projects.ts';
 import { downloadWith, loopbackOrigin, type Reach, type Writer } from '../../store/install.ts';
 import { archivePath, archiveUrl } from './catalog.ts';
+import { type TemporaryCopy, temporaryCopy } from './kits/files.ts';
 import { checkRoot, external, sourceRoot } from './location.ts';
 import { validId } from './names.ts';
 import { downloadTree, dropFiles } from './npm.ts';
@@ -75,7 +74,7 @@ export async function download(stock: Stock, item: ToolItem, ports: Reach, sourc
   const root = await downloadRoot(stock, item);
   await checkRoot(stock, root);
   await mkdir(root, { recursive: true });
-  const files: string[] = [];
+  const files: TemporaryCopy[] = [];
   const packages = new Map<string, string>();
   const parts = (plugin?.parts ?? []).flatMap(({ id, server }) => (server ? [[id, server] as const] : []));
   try {
@@ -85,14 +84,14 @@ export async function download(stock: Stock, item: ToolItem, ports: Reach, sourc
         await downloadTree(own.server, root, reach, { files, packages });
         continue;
       }
-      const path = join(root, `.download-${randomUUID()}`);
-      files.push(path);
-      await downloadWith(reach.loopback ? `${reach.loopback}${archivePath(own)}` : archiveUrl(own), path, reach, capped(ARCHIVE_LIMIT));
-      if (id !== undefined) packages.set(id, path);
+      const file = await temporaryCopy(root, '.download-');
+      files.push(file);
+      await downloadWith(reach.loopback ? `${reach.loopback}${archivePath(own)}` : archiveUrl(own), file.path, reach, capped(ARCHIVE_LIMIT));
+      if (id !== undefined) packages.set(id, file.path);
     }
   } catch (e) {
     await dropFiles(files);
     throw e;
   }
-  return { archive: files[0]!, packages, done: () => dropFiles(files) };
+  return { archive: files[0]!.path, packages, done: () => dropFiles(files) };
 }
