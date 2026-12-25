@@ -154,16 +154,24 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
   };
 
   /** Codex and Antigravity take only the decision of an answer, so the reason goes to the agent as a message of its own. */
-  const sayContract = async (id: string, reply: string): Promise<void> => {
+  const sayContract = async (id: string, reply: string, card: { answering: boolean } | undefined): Promise<void> => {
+    if (!card || card.answering) throw stale();
     const vendor = sessionOf(id, reply)?.live.vendor;
-    if (vendor === 'codex' || vendor === 'gemini') await s.turns.sendByItself(id, CONTRACT, { why: 'wake.planContract' });
+    if (vendor !== 'codex' && vendor !== 'gemini') return;
+    // Taken before anything waits: a second click finds it answered and says nothing twice.
+    card.answering = true;
+    try {
+      await s.turns.sendByItself(id, CONTRACT, { why: 'wake.planContract' });
+    } finally {
+      card.answering = false;
+    }
   };
   const answer: Answering['answer'] = async (id, reply, request, given) => {
     const folder = await folderOf(s, id);
     const before = cards.known(id, reply, request);
     if (before && isBoundary(before.card) && given.allow) {
-      if (!sessionOf(id, reply) || before.answering || s.conversations.get(id)?.stopped) throw stale();
-      await sayContract(id, reply);
+      if (!sessionOf(id, reply) || s.conversations.get(id)?.stopped) throw stale();
+      await sayContract(id, reply, before);
     }
     const handed = prepare(id, reply, request, folder, given);
     const results = await delivered(handed.answers);
@@ -225,7 +233,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     let handed;
     try {
       if (!sessionOf(id, reply)) throw stale();
-      await sayContract(id, reply);
+      await sayContract(id, reply, cards.known(id, reply, request));
       handed = prepare(id, reply, request, null, { allow: true, always: false });
     } catch {
       if (returned.get(id) === mark) returned.delete(id);

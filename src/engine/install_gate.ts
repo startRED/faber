@@ -27,6 +27,15 @@ export interface InstallGate {
   /** At start: what the restart cut goes on after a short wait. The list is read once, so a crash never repeats it. */
   resumeAfterUpdate(): Promise<void>;
 }
+/**
+ * Whether an install or an update holds new work now. For whoever starts work: ask it right before, and refuse with
+ * `error.update.activeOperations`.
+ */
+export const installHold = (s: Pick<Services, 'news'>): (() => boolean) => {
+  let held = false;
+  s.news.on('held', ({ on }) => void (held = on));
+  return () => held;
+};
 /** `resumeWait` sends a saved return that waits at the head of the queue: null when there is none. */
 export const installGate = (s: Services, resumeWait: (id: string) => Promise<boolean | null>): InstallGate => {
   let held = false;

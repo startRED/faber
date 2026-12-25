@@ -404,7 +404,8 @@ export const compaction = (s: Services, hooks: CompactHooks) => {
       const c = get(id);
       if (!c) return;
       const h = of(id);
-      const left = !c.queued?.some(recalled) && request(c as Conversation).filter(recalled).length < MAX_RECALLS;
+      const onItsWay = h.recall !== undefined && !c.messages.some((m) => m.id === h.recall);
+      const left = !onItsWay && !c.queued?.some(recalled) && request(c as Conversation).filter(recalled).length < MAX_RECALLS;
       const text = !c.compacting && !h.run && left && hooks.betweenSteps(id) ? recallText(asked(c as Conversation)) : undefined;
       if (text === undefined) return void (h.pin = true);
       const note = s.newId();
@@ -420,8 +421,8 @@ export const compaction = (s: Services, hooks: CompactHooks) => {
       const c = get(id);
       const h = held.get(id);
       if (!c || !h || text.startsWith('/')) return text;
-      const noted = h.recall !== undefined && c.messages.some((m) => m.id === h.recall);
-      if (!h.pin && (h.recall === undefined || noted)) return text;
+      const missed = h.recall !== undefined && !c.messages.some((m) => m.id === h.recall);
+      if (!h.pin && !missed) return text;
       // The last two are the message being sent and the reply that answers it.
       const earlier = contextMessages(c as Conversation).slice(0, -2);
       const pin = pinnedText(earlier.filter((m) => m.role === 'user' && !m.wake).map((m) => m.text));
