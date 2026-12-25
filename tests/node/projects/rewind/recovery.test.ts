@@ -548,7 +548,7 @@ test('a file that was back and then saved over, or held, before the restore ends
       s.write('a', theirs);
       await s.reopen(4);
       assert.equal(await s.recover(), true);
-      [{ id }] = s.history.pending(CONVERSATION) as [{ id: string }];
+      id = s.history.pending(CONVERSATION)[0]?.id ?? '';
     }
     await s.history.acknowledge(id);
     const { files } = await s.history.previewRedo({ conversationId: CONVERSATION, id, savedVersions: [] }, s.conversation, 5);
@@ -612,7 +612,7 @@ test('a cut restore that is finished after a month can still be undone for a mon
   const late = 3 + RETENTION + 1;
   await s.reopen(late);
   assert.equal(await s.recover(late), true);
-  const [{ id }] = s.history.pending(CONVERSATION) as [{ id: string }];
+  const id = s.history.pending(CONVERSATION)[0]?.id ?? '';
   await s.history.acknowledge(id);
   const last = late + RETENTION - 1;
   await s.reopen(last);
