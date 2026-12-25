@@ -125,11 +125,18 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
     return wipe(made);
   }
 
-  /** For the next conversation: cleared again, with what came since the first time, and deaf to answers still on their way. */
-  async function renew(made: Session): Promise<void> {
-    await clean(made);
+  /** No answer to a request sent until now is let in. */
+  function deafen(made: Session): void {
     const mine = of(made);
     mine.old = mine.last;
+  }
+
+  /** For the next conversation: cleared again, with what came since the first time, and deaf to answers still on their way. Deaf
+   * before the clearing too: it takes a while, and an answer that came meanwhile would leave its cookie behind it. */
+  async function renew(made: Session): Promise<void> {
+    deafen(made);
+    await clean(made);
+    deafen(made);
   }
 
   return {
@@ -164,6 +171,7 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
       void gone.then(async () => {
         if (kept.developer && held.has(kept.key)) return;
         if (kept.developer) dropExtensions(kept.session);
+        deafen(kept.session);
         await clean(kept.session);
         if (!kept.developer && !of(kept.session).spent) spare.push(kept.session);
       }).catch(() => {});
