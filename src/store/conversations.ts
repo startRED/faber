@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { type Disk, missing, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import type { KeyedMutex } from '../lib/mutex.ts';
 import { fromWire } from '../shared/codec/json.ts';
-import { type Codec, bool, def, req, str, struct } from '../shared/codec/codec.ts';
+import { type Codec, bool, def, parseJson, req, str, struct } from '../shared/codec/codec.ts';
 import type { Conversation, Message, Role, RunStateName, Summary } from '../shared/model.ts';
 import type { ChildOnStart, ConversationHeaders } from '../shared/store.ts';
 import { savedState } from './core_pending.ts';
@@ -374,7 +374,7 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
       for (const id of await rows.ids()) {
         if (!(await mainMentions(id, ['"branchOf"']))?.[0]) continue;
         try {
-          const link = fromWire(branchLink, JSON.parse(utf8(await readFile(path(id)))));
+          const link = fromWire(branchLink, parseJson(utf8(await readFile(path(id)))));
           if (link.branchOf) links.push([link.id, link.branchOf.conversationId]);
         } catch {
           // A damaged file has no link to tell.
@@ -422,7 +422,7 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
 
 const flagged = async (path: string): Promise<{ id: string; temporary: boolean } | undefined> => {
   try {
-    return fromWire(temporaryFlag, JSON.parse(utf8(await readFile(path))));
+    return fromWire(temporaryFlag, parseJson(utf8(await readFile(path))));
   } catch {
     return undefined;
   }

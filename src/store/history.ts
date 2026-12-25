@@ -1,5 +1,5 @@
 // Some messages of a saved conversation and the little that describes the whole of it, read without opening it in the engine.
-import { type Codec, bool, def, json, list, opt, req, str, struct, uint } from '../shared/codec/codec.ts';
+import { type Codec, bool, def, json, list, opt, req, str, struct, u64 } from '../shared/codec/codec.ts';
 import { fromWire } from '../shared/codec/json.ts';
 import { area, message as messageCodec, role as roleCodec, status, waitingOn, wrapUp } from '../shared/codec/model.ts';
 import type { Conversation, Message, Role, RunStateName, Status, WaitingOn, WrapUp } from '../shared/model.ts';
@@ -75,8 +75,8 @@ interface Facts {
   wrapUp?: ClosingBox;
 }
 const closingBox: Codec<ClosingBox> = struct<ClosingBox>({ recap: req(str), done: def(bool, () => false), ask: opt(str) });
-const facts: Codec<Facts> = struct<Facts>({ id: req(str), at: req(uint), role: req(roleCodec), status: opt(status), closed: def(bool, () => false), error: opt(json), wrapUp: opt(closingBox) });
-const header = struct<{ id: string; role: Role; at: number; status?: Status }>({ id: req(str), role: req(roleCodec), at: req(uint), status: opt(status) });
+const facts: Codec<Facts> = struct<Facts>({ id: req(str), at: req(u64), role: req(roleCodec), status: opt(status), closed: def(bool, () => false), error: opt(json), wrapUp: opt(closingBox) });
+const header = struct<{ id: string; role: Role; at: number; status?: Status }>({ id: req(str), role: req(roleCodec), at: req(u64), status: opt(status) });
 
 const endOf = (m: Facts): ReplyEnd | undefined =>
   m.role === 'assistant' ? { id: m.id, ...(m.status ? { status: m.status } : {}), closed: m.closed, error: m.error !== undefined, done: m.wrapUp?.done ?? false } : undefined;
@@ -115,8 +115,8 @@ const head: Codec<Head> = struct<Head>({
   id: req(str),
   title: req(str),
   area: req(area),
-  createdAt: req(uint),
-  updatedAt: req(uint),
+  createdAt: req(u64),
+  updatedAt: req(u64),
   temporary: def(bool, () => false),
   projectId: opt(str),
   startedBy: opt(str),

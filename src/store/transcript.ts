@@ -7,7 +7,7 @@ import { type Disk, realDisk, replaceFile, retryBusy, writeFault } from '../lib/
 import { revision } from '../lib/ids.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { byteLength, cutBytes } from '../lib/text.ts';
-import { type Codec, byteOrder } from '../shared/codec/codec.ts';
+import { type Codec, byteOrder, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, valueText } from '../shared/codec/json.ts';
 import { toolUse } from '../shared/codec/model.ts';
 import { transcriptCallRecord, transcriptPage } from '../shared/codec/store.ts';
@@ -87,11 +87,13 @@ export const inputHash = (input: unknown): string => revision(valueText(input));
 
 const KEPT_KEYS = new Set(['command', 'file_path', 'notebook_path', 'path']);
 const HELPER_KEYS = new Set(['prompt', 'brief']);
-const preview = (value: unknown, keep: boolean, helper: boolean): unknown => {
+/** Shortens the long texts of an input in place, so its numbers stay spelled as they were. */
+const shorten = (value: unknown, keep: boolean, helper: boolean): unknown => {
   if (typeof value === 'string') return keep || byteLength(value) <= 256 ? value : `${cutBytes(value, 256)}…`;
-  if (Array.isArray(value)) return value.map((v) => preview(v, keep, helper));
   if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, preview(v, keep || KEPT_KEYS.has(key) || (helper && HELPER_KEYS.has(key)), helper)]));
+  const holder = value as Record<string, unknown>;
+  for (const [key, inner] of Object.entries(holder)) holder[key] = shorten(inner, keep || KEPT_KEYS.has(key) || (helper && HELPER_KEYS.has(key)), helper);
+  return value;
 };
 
 // ---- The first page each reader has not seen ----
@@ -293,14 +295,16 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
       const detail = await keepWhole(conversation, call, text).catch(() => undefined);
       if (!detail) return undefined;
       const wholeRoot = name === 'commandExecution' && typeof input === 'string';
-      return { input: preview(input, wholeRoot, ['Agent', 'Task', 'Helper'].includes(name)), detail };
+      return { input: shorten(parseJson(text), wholeRoot, ['Agent', 'Task', 'Helper'].includes(name)), detail };
     },
     appendDetail,
     async readDetail(conversation, call, pages, bytes) {
       const texts: string[] = [];
       let length = 0;
       for (let page = 0; page < pages; page++) {
-        for (const e of (await read(conversation, call, page, true)) ?? []) {
+        const entries = await read(conversation, call, page, true);
+        if (!entries) throw fault('corrupt');
+        for (const e of entries) {
           length += byteLength(e.text);
           if (e.kind !== 'text' || length > bytes) throw fault('corrupt');
           texts.push(e.text);

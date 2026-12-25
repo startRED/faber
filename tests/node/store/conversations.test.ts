@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, wr
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { Fail } from '../../../src/shared/failure.ts';
+import { parseJson } from '../../../src/shared/codec/codec.ts';
 import { encode, encodePretty } from '../../../src/shared/codec/json.ts';
 import { conversation as codec } from '../../../src/shared/codec/model.ts';
 import { messagesBefore, snapshotOf, windowOf } from '../../../src/store/conversations.ts';
@@ -10,7 +11,7 @@ import { editable, share } from '../../../src/store/messages.ts';
 import { SPLIT } from '../../../src/store/records.ts';
 import { openStore } from '../../../src/store/store.ts';
 import { temporaryFolder } from '../temp.ts';
-import { exported, failingDisk, long, partFiles, recorded, said } from './support.ts';
+import { exported, failingDisk, long, partFiles, recorded, said, step } from './support.ts';
 
 const base = temporaryFolder('store-conversations');
 let folders = 0;
@@ -171,6 +172,22 @@ describe('a conversation on the disk', () => {
     await Promise.all([first, store.saveChecked(c)]);
     assert.deepEqual(await openStore(dir).get('long'), c);
   });
+});
+
+test('numbers a step was given are written again as they were, wherever the message lies', async () => {
+  const dir = root();
+  const store = openStore(dir);
+  const spelled = '{"big":12345678901234567890,"list":[1e+16,5.0,-0.0],"whole":5.0}';
+  const c = long(5);
+  c.messages.splice(1, 0, { id: 'exact', role: 'assistant', text: '', at: 1, status: 'done', tools: [step('t', { input: parseJson(spelled) })] });
+  const written = (): string => [mainOf(dir), ...partFiles(dir).map((f) => readFileSync(join(dir, 'conversations/long.parts', f), 'utf8'))].join('');
+  await store.saveChecked(c);
+  assert.ok(written().includes(spelled), 'a first save');
+  const opened = (await store.get('long'))!;
+  editable(opened, 1).text = 'changed';
+  await store.saveChecked(opened);
+  assert.ok(written().includes(spelled) && written().includes('changed'), 'a message read, copied to change it and written again');
+  assert.equal((await openStore(dir).get('long'))!.messages[1]!.text, 'changed');
 });
 
 describe('the window of an open conversation', () => {
