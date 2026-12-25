@@ -36,7 +36,7 @@ import { DELIVERY_UNKNOWN, SHARED_STOPPED, SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
 import type { WithDraft } from './sessions/warm.ts';
-import { hasTakenBack, widerThanNow } from './sessions/level.ts';
+import { hasTakenBack, lookedAt, widerThanNow } from './sessions/level.ts';
 import { reopen } from './archive.ts';
 import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
@@ -99,6 +99,8 @@ interface Turn extends Stream {
   stopWaiting?: () => void;
   /** A step ended while the message that would have joined there was still being saved. */
   passed?: boolean;
+  /** Messages that were to go into it at once while its session was looked at (`lookedAt`): they go when that is over. */
+  readonly pressed: Set<string>;
   /** What was said ahead of its words about files the person took back. */
   undone?: string;
   /** Its CLI asked the person something, so it had read the words. */
@@ -309,7 +311,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // Money first: an account that is billed by use, or has no quota left, is not spent on without the person.
     const why = s.routing.whyNot(pick.vendor, available(s, pick).model ?? undefined, work.byHand, 'turn', { conversation, reply });
     if (why !== null) return elsewhere(work, why);
-    const turn: Turn = { ...newStream(message), conversation, reply, sid: 0, work, retried: before?.reply === reply && before.retried, resumed: false, admitted: before?.reply === reply && before.admitted, steering: [] };
+    const turn: Turn = { ...newStream(message), conversation, reply, sid: 0, work, retried: before?.reply === reply && before.retried, resumed: false, admitted: before?.reply === reply && before.admitted, steering: [], pressed: new Set() };
     open.set(conversation, turn);
     // Its session goes with the attempt: a line it was handed and never took in waits in the queue again.
     if (before && before.steering.length > 0 && unsend(conversation, before)) showQueue(conversation);
@@ -459,7 +461,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       tools: [],
       status: 'streaming',
     };
-    const turn: Turn = { ...newStream(reply), conversation: id, reply: reply.id, sid: 0, retried: false, resumed: false, admitted: false, steering: [] };
+    const turn: Turn = { ...newStream(reply), conversation: id, reply: reply.id, sid: 0, retried: false, resumed: false, admitted: false, steering: [], pressed: new Set() };
     open.set(id, turn);
     s.conversations.edit(id, 'turns', (r) => {
       if (!keepChoice) r.choice = { ...asked.choice, ...(auto ? {} : { effort: asked.choice.effort ?? 'medium' }) };
@@ -1225,12 +1227,18 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const handOver = (turn: Turn, onlyAgents = false): void => {
     const { conversation } = turn;
     let handed = false;
+    const { passed } = turn;
     delete turn.passed;
     for (;;) {
       const c = s.conversations.get(conversation);
       const live = s.sessions.live(conversation);
       const next = c && firstToJoin(c);
-      if (!c || !live || !next || turn.openTools.size > 0 || live.sid !== turn.sid || c.stopped || replyOf(turn)?.finishedAt !== undefined || !joins(c, next, live) || (onlyAgents && !next.wake)) break;
+      if (!c || !live || !next || turn.openTools.size > 0 || live.sid !== turn.sid || c.stopped || replyOf(turn)?.finishedAt !== undefined) break;
+      if (lookedAt(live)) {
+        if (passed || !onlyAgents) turn.passed = true;
+        break;
+      }
+      if (!joins(c, next, live) || (onlyAgents && !next.wake)) break;
       // What Faber wrote costs like any turn nobody sent by hand: it waits where the queue asks again, and never joins one that runs.
       if (next.wake && (outOfMoney(c, next.wake) || s.routing.whyNot(live.vendor, live.model, false, 'turn') !== null)) break;
       // Its step ended while the message was being saved: the end of the save hands it over.
@@ -1272,7 +1280,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         if (!queued) return history().forgetSteer?.(item.id);
         if (open.get(conversation) !== turn || !queued.sending) return;
         if (s.sessions.live(conversation)?.sid === live.sid && live.sid === turn.sid && !hasTakenBack(live) && !s.conversations.get(conversation)?.stopped && !s.changes.blocked(conversation)) hand(turn, live, item);
-        else notTaken(conversation, item.id);
+        else {
+          turn.pressed.add(item.id);
+          notTaken(conversation, item.id);
+        }
       },
       (e: unknown) => {
         s.log(`a message could not join its turn: ${keyOf(e)}`);
@@ -1388,7 +1399,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       status: 'streaming',
     };
     const work: Dispatch = { conversation, reply: reply.id, pick, text, images: [], byHand: false };
-    const turn: Turn = { ...newStream(reply), conversation, reply: reply.id, sid, retried: false, resumed: false, admitted: false, steering: [], work };
+    const turn: Turn = { ...newStream(reply), conversation, reply: reply.id, sid, retried: false, resumed: false, admitted: false, steering: [], pressed: new Set(), work };
     open.set(conversation, turn);
     s.conversations.append(conversation, [question, reply]);
     reach.set(reply.id, true);
@@ -1518,10 +1529,15 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (!taken(id) && !sendAsked(id)) drain(id);
     }
     const turn = open.get(id);
-    const live = s.sessions.live(id);
-    const now = s.conversations.get(id);
-    if (!stopped && turn && live?.sid === turn.sid && !hasTakenBack(live) && now && item.wake?.why !== 'wake.wait' && researchQuestion(item.text) === undefined && [live.vendor, 'auto'].includes(item.choice.vendor)) steer(turn, live, item);
+    if (!stopped && turn) press(turn, item);
     showQueue(id);
+  };
+  /** Into the turn at once, also in the middle of a step. */
+  const press = (turn: Turn, item: QueuedTurn): void => {
+    const live = s.sessions.live(turn.conversation);
+    if (live?.sid !== turn.sid || !s.conversations.get(turn.conversation) || item.wake?.why === 'wake.wait' || researchQuestion(item.text) !== undefined || ![live.vendor, 'auto'].includes(item.choice.vendor)) return;
+    if (lookedAt(live)) turn.pressed.add(item.id);
+    else if (!hasTakenBack(live)) steer(turn, live, item);
   };
 
   // ---- What others ask ----
@@ -1709,6 +1725,16 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     },
     needsYou: screen.needsYou,
     keepChild: pages.keep,
+    looked(id) {
+      const turn = open.get(id);
+      const c = s.conversations.get(id);
+      if (!turn || !c || c.stopped) return;
+      const pressed = (c.queued ?? []).filter((q) => turn.pressed.has(q.id) && !q.sending && !q.held && !q.after);
+      turn.pressed.clear();
+      for (const item of pressed) press(turn, item);
+      if (pressed.length > 0) showQueue(id);
+      if (turn.settled || turn.passed) handOver(turn);
+    },
     startAgain(id) {
       const turn = open.get(id);
       if (!turn?.work || !untried(turn)) return false;
