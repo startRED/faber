@@ -459,7 +459,7 @@ test('idle ignored build folders are removed, and the copy stays openable', asyn
   assert.equal(existsSync(join(copy.path, 'target')), false);
   assert.equal(existsSync(join(copy.path, '.faber-clean-target')), false);
   assert.equal(readFileSync(join(copy.path, 'source.rs'), 'utf8'), 'source');
-  assert.ok(git.said().includes('check-ignore --quiet -- target/'));
+  assert.ok(git.said().includes('--no-literal-pathspecs check-ignore --quiet -- ./target/'));
   const asked = git.calls.length;
   assert.deepEqual(await clean(), []);
   assert.equal(git.calls.length, asked, 'a copy already clean is never asked to git');
@@ -486,6 +486,15 @@ test('a tracked folder and one git does not ignore are kept', async () => {
   git.ignored = false;
   assert.deepEqual(await clean(), []);
   assert.ok(existsSync(join(copy.path, 'dist/app.js')));
+});
+
+test('a build folder with a repository in it is somebody’s work, and stays', async () => {
+  const { copy, clean } = stopped();
+  put(join(copy.path, 'dist/.git'), 'gitdir: the published pages');
+  put(join(copy.path, 'node_modules/cloned/.git/HEAD'));
+  put(join(copy.path, 'target/debug/cache'));
+  assert.deepEqual(await clean(), ['target']);
+  assert.ok(existsSync(join(copy.path, 'dist/.git')) && existsSync(join(copy.path, 'node_modules/cloned/.git/HEAD')));
 });
 
 test('a cleanup never leaves the copy, nor works in the project itself', async () => {

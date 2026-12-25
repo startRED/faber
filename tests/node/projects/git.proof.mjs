@@ -299,11 +299,23 @@ async function keepsWhatOnlyACopyHas() {
   put(path.join(copy.path, 'build-notes/mine.txt'), 'ignored, and nowhere else\n');
   assert.equal(await merged(service, copy), false, 'an ignored file that is nobody else’s keeps it');
   rmSync(path.join(copy.path, 'build-notes'), { recursive: true });
-  put(path.join(copy.path, 'target/out.bin'), 'x'.repeat(1000));
-  // An old defect, kept as it was: `check-ignore` refuses the literal pathspecs every call of Faber asks for, so with the real
-  // git no build folder is ever cleared. When that is mended, this line and the sweep's `workTarget` turn round.
-  const freed = await cleanup(service, { data, id: 'one', copy, idle: 9 * 86_400_000, wait: 7 * 86_400_000, running: false, whileIdle: (act) => act() });
-  assert.deepEqual([freed, existsSync(path.join(copy.path, 'target/out.bin'))], [[], true]);
+  // Room is made of what git ignores and a build makes again, and of nothing else. The first engine never freed any: its
+  // `check-ignore` refused the literal paths every call asks for.
+  const files = {
+    'target/out.bin': false, 'node_modules/pkg/index.js': false, 'dist/page.html': true, 'build-notes/mine.txt': true, 'src/target/deep.bin': true, '.env': true, 'src/price.js': true,
+  };
+  for (const name of Object.keys(files)) if (name !== 'src/price.js') put(path.join(copy.path, name), 'x');
+  const clean = (idle) => cleanup(service, { data, id: 'one', copy, idle, wait: 7 * 86_400_000, running: false, whileIdle: (act) => act() });
+  assert.deepEqual(await clean(6 * 86_400_000), []);
+  assert.deepEqual(await clean(9 * 86_400_000), ['target', 'node_modules'], '`dist` is not ignored here');
+  assert.deepEqual(Object.fromEntries(Object.keys(files).map((name) => [name, existsSync(path.join(copy.path, name))])), files);
+  // An ignored `dist` that is the checkout of the published pages, with a commit of its own.
+  put(path.join(site, '.git/info/exclude'), 'dist/\n');
+  rmSync(path.join(copy.path, 'dist'), { recursive: true });
+  run(site, 'worktree', 'add', '-q', '--detach', path.join(copy.path, 'dist'));
+  assert.deepEqual(await clean(9 * 86_400_000), []);
+  assert.ok(existsSync(path.join(copy.path, 'dist/.git')));
+  run(site, 'worktree', 'remove', '--force', path.join(copy.path, 'dist'));
   await setAside(data, 'one', copy).finish(service);
   assert.ok(!existsSync(copy.path));
   assert.equal(run(site, 'for-each-ref', '--format=%(refname)').trim(), 'refs/heads/main');

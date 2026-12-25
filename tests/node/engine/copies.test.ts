@@ -467,8 +467,17 @@ test('a copy whose build folders are still being copied in is left alone', async
   assert.ok(existsSync(copy.path));
 });
 
+test('while nobody can tell whether a program runs in a copy, it keeps its build folders', async () => {
+  const s = setup();
+  const { path } = await idle(s, 'old', { updatedAt: 1 });
+  mkdirSync(join(path, 'node_modules'));
+  s.git.ignored = true;
+  await s.swept();
+  assert.ok(existsSync(join(path, 'node_modules')));
+});
+
 test('the build folders of old stopped copies go, those of a recent one or one back at work stay', async () => {
-  const s = setup({ room: async () => 2 ** 50 });
+  const s = setup({ room: async () => 2 ** 50, inUse: () => false });
   const [recent, old, back] = [await idle(s, 'recent'), await idle(s, 'old', { updatedAt: 1 }), await idle(s, 'back', { updatedAt: 2 })];
   for (const { path } of [recent, old, back]) {
     mkdirSync(join(path, 'target'));

@@ -11,8 +11,9 @@ export interface CopyNeeds {
   /** The copy of a plan step's conversation is there: the step records its branch and the leader's commit (lane plans). */
   stepStarted(conversation: string, copy: { readonly branch: string; readonly base: string }): void;
   /** Something outside the conversation's own work is in this folder: a rewind point being closed, an app, the person's shell,
-   * a question on the side, a check (lanes changes, apps, terminals, checks). */
-  inUse(conversation: string, folder: string): boolean;
+   * a question on the side, a check (lanes changes, apps, terminals, checks). Null while nobody can tell: then no stopped copy
+   * gives its build folders up, since a server the person left running there would lose its packages. */
+  readonly inUse: ((conversation: string, folder: string) => boolean) | null;
   /** Checks rest and no game is in front (lane checks). */
   quiet(): boolean;
   /** A standing goal runs somewhere (lane goals). */
@@ -27,6 +28,6 @@ export interface CopyNeeds {
   room(folder: string): Promise<number | null>;
 }
 export const NONE: CopyNeeds = {
-  storage: () => ({ fresh: null, roots: [] }), startAt: () => undefined, stepStarted: () => {}, inUse: () => false, quiet: () => true, goalRunning: () => false,
+  storage: () => ({ fresh: null, roots: [] }), startAt: () => undefined, stepStarted: () => {}, inUse: null, quiet: () => true, goalRunning: () => false,
   seed: { begin: () => {}, seeding: () => false, sweepLeftovers: async () => {} }, room: availableSpaceOf,
 };
