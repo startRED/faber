@@ -1,7 +1,7 @@
 // What the screen hears of the turns: a reply's present form with the stream's beat, and the running list whenever it differs.
 import { isDeepStrictEqual } from 'node:util';
 import type { Services } from '../../contract/ports.ts';
-import type { RunningItem } from '../../shared/model.ts';
+import type { RunningItem, RunningList } from '../../shared/model.ts';
 import { shownMessage } from '../conversations/view.ts';
 import { conclusionLine, endKind, inOrder, runningItem } from './running.ts';
 
@@ -13,14 +13,13 @@ export interface TurnScreen {
   showQueue(conversation: string): void;
   /** Reads the running list again, and tells it when it differs from the last one. */
   refresh(): void;
-  running(): readonly RunningItem[];
-  revision(): number;
+  running(): RunningList;
 }
 
 /** `resumesPlan`: the approved plan of a reply that is done goes on in its own turn. */
 export const turnScreen = (s: Services, resumesPlan: (conversation: string) => boolean, soft: <T>(what: string, ask: () => T, otherwise: T) => T): TurnScreen => {
   const waiting = new Map<string, { readonly messages: Set<string>; readonly cancel: () => void }>();
-  let items: readonly RunningItem[] = [];
+  let items: RunningItem[] = [];
   let revision = 0;
 
   const itemsNow = (): RunningItem[] => {
@@ -30,7 +29,7 @@ export const turnScreen = (s: Services, resumesPlan: (conversation: string) => b
       if (c.messages.at(-1)?.role !== 'assistant') continue;
       const command = c.waitingOn || c.messages.at(-1)?.status === 'streaming' ? null : soft('waitingCommand', () => s.waits.waitingCommand(c.id), null);
       const background = command?.running || c.keepGoing?.waiting?.why === 'command' ? soft('background', () => s.sessions.background(c.id), null) : null;
-      const item = runningItem(c, { resumesPlan: resumesPlan(c.id), command: command ? { why: 'command', until: 0 } : null, background });
+      const item = runningItem(c, { resumesPlan: resumesPlan(c.id), command: command ? { why: 'command', until: command.until } : null, background });
       if (item) found.push(item);
     }
     return found.length < 2 ? found : inOrder(found, s.store.projects.now().map((p) => p.id));
@@ -97,7 +96,6 @@ export const turnScreen = (s: Services, resumesPlan: (conversation: string) => b
       if (c) s.tell({ type: 'queue', conversationId: conversation, queued: structuredClone(c.queued ?? []) });
     },
     refresh,
-    running: () => items,
-    revision: () => revision,
+    running: () => ({ revision, items }),
   };
 };

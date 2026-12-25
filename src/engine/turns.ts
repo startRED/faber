@@ -180,7 +180,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       delete r.stopped;
       r.updatedAt = at;
     });
-    s.conversations.edit(id, 'waits', (r) => delete r.waitingOn);
+    s.conversations.edit(id, 'turns', (r) => delete r.waitingOn);
     try {
       await s.conversations.appendSaved(id, [question, reply]);
     } catch (e) {
@@ -191,7 +191,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
         if (before.stopped) r.stopped = true;
         r.updatedAt = before.updatedAt;
       });
-      if (before.waitingOn) s.conversations.edit(id, 'waits', (r) => void (r.waitingOn = before.waitingOn as NonNullable<typeof before.waitingOn>));
+      if (before.waitingOn) s.conversations.edit(id, 'turns', (r) => void (r.waitingOn = before.waitingOn as NonNullable<typeof before.waitingOn>));
       throw e;
     }
     if (before.title === '') {
@@ -336,7 +336,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     if (!soft('offers', () => s.switches.automatic('offers'), false)) return;
     const others = c.messages.filter((other) => other.id !== m.id);
     const before = { selfCheck: others.findLast((other) => other.role === 'assistant')?.selfCheck ?? false, modelBar: others.some((other) => other.nudge?.reason === 'nudge.modelBar') };
-    const offer = offerOf(m, c.area, candidates(soft('routing.vendors', () => s.routing.vendors(), []), []), before);
+    const offer = offerOf(m, c.area, soft('candidates', () => candidates(s.routing.vendors(), s.routing.codexModels().map((model) => model.id)), []), before);
     if (offer?.kind === 'rung') m.nudge = offer.nudge;
     else if (offer && !s.switches.off('checks')) m.selfCheck = true;
     const look = lookOf(m);
@@ -426,12 +426,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     const c = s.conversations.get(conversation);
     if (event.message === 'error.sessionLost' && work && !turn.retried && !stopped && nothingSaid(reply) && c && !c.temporary) {
       const vendor = work.pick.vendor;
-      s.conversations.edit(conversation, 'sessions', (r) => {
-        const { [vendor]: _session, ...sessions } = r.sessions;
-        const { [vendor]: _tentative, ...tentative } = r.tentative ?? {};
-        r.sessions = sessions;
-        r.tentative = tentative;
-      });
+      s.sessions.forget(conversation, vendor);
       change(turn, (m) => void (m.note = 'note.historyResent'));
       turn.retried = true;
       dispatch(work).catch((e: unknown) => void (open.get(conversation)?.reply === turn.reply && fail(turn, keyOf(e))));
@@ -535,8 +530,8 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       case 'progressCall':
       case 'reviewCall':
       case 'helperCall':
-        // The modules that answer these calls are not here yet.
-        return turn ? live?.session.helperReply(event.id, false, 'This tool is not available in this version of Faber.') : refuse(live, event);
+        if (!turn) return refuse(live, event);
+        return void s.answer(refOf(turn), event, (ok, words, pictures) => live?.session.helperReply(event.id, ok, words, pictures));
       case 'teamCall':
         return live?.session.helperReply(event.id, false, 'Team is available only to helpers.');
       case 'steerFailed':
@@ -700,7 +695,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       r.queued = (r.queued ?? []).filter((q) => q !== item);
       r.updatedAt = now;
     });
-    s.conversations.edit(conversation, 'waits', (r) => delete r.waitingOn);
+    s.conversations.edit(conversation, 'turns', (r) => delete r.waitingOn);
     s.conversations.append(conversation, [question, reply]);
     Object.assign(turn, { reply: reply.id, answerStarted: false, breakPending: false, settled: false });
     if (turn.work) turn.work = { ...turn.work, reply: reply.id, text: withFiles(c, item.text, item.attachments), images: item.images ?? [], ...(item.wake ? { byHand: false } : {}) };
@@ -800,7 +795,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
         }
       });
       if (c.waitingOn) {
-        s.conversations.edit(id, 'waits', (r) => void (r.waitingOn && (r.waitingOn = { ...r.waitingOn, problem: 'reason.wait.stopped' })));
+        s.conversations.edit(id, 'turns', (r) => void (r.waitingOn && (r.waitingOn = { ...r.waitingOn, problem: 'reason.wait.stopped' })));
         s.news.say('listed', { conversation: id });
       }
     }
