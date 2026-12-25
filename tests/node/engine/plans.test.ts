@@ -130,6 +130,14 @@ describe('the plan the agent sends', () => {
 });
 
 describe('what an action asks of the plan', () => {
+  test('a local model gets the action card without a plan contract', async () => {
+    for (const vendor of ['local', 'claude'] as const) {
+      const d = await desk({ vendor, settings: { permissions: 'ask' } });
+      const { id } = await d.working('project');
+      await d.asks(id, 'look', 'Bash', { command: 'ls -R src test 2>/dev/null; cat package.json' });
+      assert.equal(d.card(id, 'look')?.tool, vendor === 'local' ? 'Bash' : 'AskUserQuestion');
+    }
+  });
   const outside = { file_path: 'F:/elsewhere/a.ts', content: 'x' };
   const publishes = { command: 'git push' };
   test('raises its size and holds the action until a contract covers it', async () => {

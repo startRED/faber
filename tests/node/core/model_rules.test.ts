@@ -114,6 +114,7 @@ test('dictation, ids, days and the queue', () => {
   const ended = { at: 0, kind: 'failed' as const, workMs: 0 };
   assert.ok(m.endedCurrent(ended, 86_399_999) && !m.endedCurrent(ended, 86_400_000));
   assert.ok(m.endedCurrent({ ...ended, kind: 'done' }, 6 * 86_400_000));
+  assert.equal(m.endedCurrent({ ...ended, kind: 'done' }, 7 * 86_400_000), false);
   const c = conv();
   c.queued = [{ id: 'q', text: 't', choice: { vendor: 'auto' }, at: 0 }];
   assert.ok(m.queueWaits(c.queued) && m.holdQueue(c.queued) && !m.queueWaits(c.queued) && !m.holdQueue(c.queued));

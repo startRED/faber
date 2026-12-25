@@ -251,6 +251,12 @@ test('a Codex thread keeps the servers it began with while they stand', async ()
   const later = await ask({ vendor: 'codex', request: 'go on' });
   assert.deepEqual([later.servers.map((one) => one.name), later.kit?.identity], [['faber-context7'], first.kit?.identity]);
   assert.deepEqual(idsToSave(goods.kits, 'codex', { ids: ['systematic-debugging'], identity: `${first.kit!.identity}+own` }, saved), ['context7', 'systematic-debugging']);
+  await goods.enable('systematic-debugging', false);
+  const refreshed = await ask({ vendor: 'codex', request: 'go on' });
+  assert.equal(refreshed.kit?.identity, first.kit?.identity);
+  const script = refreshed.servers[0]!.args[0]!;
+  assert.notEqual(script, first.servers[0]!.args[0]);
+  assert.ok(existsSync(script));
   await goods.enable('context7', false);
   assert.deepEqual((await ask({ vendor: 'codex', request: 'go on' })).servers, []);
   assert.deepEqual(idsToSave(goods.kits, 'codex', { ids: [], identity: first.kit!.identity }, saved), []);
