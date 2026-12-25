@@ -497,7 +497,7 @@ test('the next start finishes a restore that was cut, before anything goes on', 
   assert.equal(next.read('a.txt'), 'after');
 });
 
-test('a journal nobody can read keeps every turn from starting', async () => {
+test('a journal nobody can read keeps the turns of its own folder from starting, and no other', async () => {
   const folder = newFolder('desk');
   const disk = new Map<string, Conversation>();
   const first = await bench({ folder, disk });
@@ -516,9 +516,37 @@ test('a journal nobody can read keeps every turn from starting', async () => {
   assert.equal(await keyOf(next.call('rewind_recover', { id })), 'error.rewind.recovery');
   assert.equal(await keyOf(next.port.mayRemove(id)), 'error.rewind.deleteRecovery', 'what cannot be read may name this conversation');
   assert.equal(await keyOf(next.s.turns.sendByItself(id, 'Go on.', { why: 'wake.asked' })).then((key) => key === 'ok' && next.live.has(id)), false);
+  const chat = await next.working('chat');
+  await until(() => next.point(chat.id));
+  assert.deepEqual([next.port.blocked(chat.id), next.point(chat.id)?.coverage.unavailable], [false, false], 'a chat works elsewhere, and its point is kept');
+  await next.port.mayRemove(chat.id);
+  assert.deepEqual(await next.call('rewind_redos', { id: chat.id }), []);
+  next.done(chat.id);
+  await next.sealed(chat.id);
   writeFileSync(path, text);
   await next.call('rewind_recover', { id });
   assert.equal(next.port.blocked(id), false);
+});
+
+test('a history whose thread ended recovers by itself, and a finished restore keeps nobody waiting', async () => {
+  let lose = async (): Promise<void> => {};
+  let opened = 0;
+  const open: OpenHistory = async (options) => {
+    opened++;
+    const thread = await openHistory(options);
+    lose = async () => {
+      await thread.close();
+      options.lost();
+    };
+    return thread;
+  };
+  const desk = await bench({ open });
+  const { id, message } = await worked(desk);
+  await desk.restore(id, message);
+  await lose();
+  assert.equal(desk.port.blocked(id), true, 'only reading the journal tells that it is finished');
+  await until(() => !desk.port.blocked(id));
+  assert.equal(opened, 2);
 });
 
 test('an answer shows what its own turn changed, never a copy of the message', async () => {

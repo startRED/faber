@@ -372,6 +372,40 @@ test('a file whose name changed only in its case is one file, which is never rem
   assert.equal(s.read('name'), 'after');
 });
 
+test('two names that JavaScript takes for one and the disk does not are two files', { skip: process.platform !== 'win32' }, async () => {
+  const s = await Desk.start();
+  s.write('\u1e9e.txt', 'before');
+  s.git.names = ['\u1e9e.txt'];
+  await s.capture('m1', 1);
+  rmSync(s.path('\u1e9e.txt'));
+  s.write('\u00df.txt', 'another file');
+  s.git.names = ['\u00df.txt'];
+  await s.seal(2);
+  await s.restore('m1', 'files', 3);
+  assert.deepEqual([s.read('\u1e9e.txt'), s.has('\u00df.txt')], ['before', false]);
+});
+
+test('a protected or ignored file that a turn deleted cannot come back, and the preview says so', async () => {
+  const s = await Desk.start();
+  for (const name of ['file', '.env', 'tracked.pem', 'build/out', 'cache/a']) s.write(name, 'before');
+  s.git.names = ['file', '.env', 'tracked.pem'];
+  s.git.ignored = ['build/', 'cache/'];
+  await s.capture('m1', 1);
+  s.write('file', 'after');
+  for (const name of ['.env', 'tracked.pem', 'build', 'cache/a']) rmSync(s.path(name), { recursive: true });
+  // Git still lists its own file that is gone.
+  s.git.names = ['file', 'tracked.pem'];
+  s.git.ignored = ['cache/'];
+  await s.seal(2);
+  assert.deepEqual((await s.history.previewRestore(s.request('m1', 'files'))).coverage, { saved: 1, skipped: 3, unavailable: false, incomplete: true });
+  const { restored, partial } = await s.restore('m1', 'files', 3);
+  assert.deepEqual([restored, partial], [['file'], true]);
+  s.write('.env', 'made again');
+  s.write('tracked.pem', 'made again');
+  s.write('build/out', 'made again');
+  assert.equal((await s.history.previewRestore(s.request('m1', 'files'))).coverage.incomplete, false, 'what is there again is not missing');
+});
+
 test('the AI\'s own session goes back too only when it made the last answer and the messages go back', async () => {
   for (const [vendor, mode, native, kept] of [['codex', 'conversation', true, true], ['codex', 'both', true, true], ['codex', 'files', true, false], ['claude', 'conversation', true, false], ['codex', 'conversation', false, false]] as const) {
     const s = await Desk.start();

@@ -131,9 +131,13 @@ export class AgyDriver implements Machine<RelayInput> {
     this.#ended = true;
     this.#parts.builtin?.calls.cancel(this.#emit);
     this.#unlink();
+    const unsent = this.#queued.length > 0;
     this.#queued = [];
     yield* this.#wire.stop();
-    if (why !== undefined) this.#emit({ type: 'error', message: why, fatal: true });
+    if (why !== undefined) {
+      if (unsent) this.#emit({ type: 'unsent' });
+      this.#emit({ type: 'error', message: why, fatal: true });
+    }
     this.#emit({ type: 'writerExit', confirmed: this.#wire.gone });
   }
   /** An owned process that was not confirmed gone can be stopped again; every other command finds nobody. */

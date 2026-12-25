@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { route as routeAct, wake as wakeAct } from '../core/act.ts';
 import { planLimit } from '../core/failure.ts';
 import { of as lookOf } from '../core/look.ts';
-import { contextMessages, holdQueue, newMessage, runsInBackground, vendorNamed } from '../core/model.ts';
+import { contextMessages, holdQueue, newMessage, runsInBackground, vendorDriver, vendorNamed } from '../core/model.ts';
 import { of as offerOf } from '../core/nudge.ts';
 import { candidates } from '../core/route.ts';
 import { EFFORT, sameModel } from '../core/router.ts';
@@ -34,6 +34,8 @@ import { partsOf } from './parts.ts';
 import { ownCli } from './pick_up.ts';
 import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
+import type { SiblingsPlus } from './siblings.ts';
+import { retainedFailureTail } from './siblings/masking.ts';
 import { installHold } from './install_gate.ts';
 import { isCliCommand, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
 import { cleanTmp, hasTmp } from '../store/permissions.ts';
@@ -47,9 +49,12 @@ import { computerOf } from './computer.ts';
 import { unattended } from './worker_memory.ts';
 import type { WithAgain, WithCommands, WithFirst } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
-import { changeTool, endStep, newStream, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
+import { changeTool, endStep, newStream, readsCommands, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
 import { turnScreen } from './turns/screen.ts';
+import { TOOL_OUTPUT_CHARS } from '../contract/driver.ts';
+import { takeChars } from '../lib/text.ts';
+import { childPages, type WithChildPages } from './turns/child_pages.ts';
 
 interface Turn extends Stream {
   readonly conversation: string;
@@ -65,6 +70,8 @@ interface Turn extends Stream {
   admitted: boolean;
   /** It waits for that room: this gives the wait up. */
   stopWaiting?: () => void;
+  /** What was said ahead of its words about files the person took back. */
+  undone?: string;
   /** Why it did not end well, as the CLI said before its `done`. */
   why?: string;
   /** Messages handed to it and not taken in yet, oldest first. */
@@ -115,8 +122,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }, undefined);
     screen.showQueue(id);
   };
-  /** The replies whose question reached the CLI, while nothing else in them shows it. */
-  const handed = new Set<string>();
+  /** Whether the question of a reply reached its CLI, while nothing else in the reply shows it. One nobody can vouch for did not. */
+  const reach = new Map<string, boolean>();
+  const reached = (m: Message): boolean => reach.get(m.id) ?? m.sent !== undefined;
+  /** News of files taken back that a message carried without reaching its CLI: the next one says it. */
+  const undone = new Map<string, string>();
   /** Records of what was sent that are still being written. */
   const recording = new Set<Promise<void>>();
 
@@ -147,9 +157,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (only === undefined) return 'none';
       return others.length === 0 && /^turn:./.test(only) ? 'turn' : 'unsure';
     },
-    // contract-request: `Siblings.stalled(turn)` and `Siblings.looked(turn)` (quiet_child.rs): a lead hears that its child is stuck.
-    stalled: () => {},
-    looked: () => {},
+    // A lead hears that its child is stuck.
+    stalled: (turn) => soft('siblings.stalled', () => (s.siblings as SiblingsPlus).stalled(turn), undefined),
+    looked: (turn) => soft('siblings.looked', () => (s.siblings as SiblingsPlus).looked(turn), undefined),
   });
 
   const refOf = ({ conversation, reply, sid }: Turn): TurnRef => ({ conversation, reply, sid });
@@ -175,10 +185,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const said = contextMessages(c as Conversation);
     const at = said.findIndex((m) => m.id === turn.reply);
     const all = said.slice(0, Math.max(0, at - 1));
-    const before = fresh ? all : unheard(all, work.pick.vendor, handed);
-    const words = before.length === 0 ? withMissed(all, work.text, handed, placeOf(c)) : withHistory(before, work.text, c.temporary ?? false, placeOf(c));
-    const undone = s.changes.notice(c.id);
-    const text = undone === null ? words : `${undone}\n\n${words}`;
+    const before = fresh ? all : unheard(all, work.pick.vendor, reached);
+    const words = before.length === 0 ? withMissed(all, work.text, work.pick.vendor, reached, placeOf(c)) : withHistory(before, work.text, c.temporary ?? false, placeOf(c));
+    const news = [undone.get(c.id), s.changes.notice(c.id)].filter((one) => typeof one === 'string').join('\n\n');
+    undone.delete(c.id);
+    if (news !== '') turn.undone = news;
+    const text = news === '' ? words : `${news}\n\n${words}`;
     // A session given the whole history has the person's words already.
     const whole = fresh && before.length > 0 ? text : (contextOf(s)?.pinned(c.id, text) ?? text);
     return inTheirLanguage(whole, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
@@ -202,7 +214,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const kept = texts
       .keep(conversation, [...given, ...around(asked?.wake ? undefined : asked?.text, body)])
       .then((sent) => {
-        if (sent.length > 0 && s.conversations.message(conversation, reply, (m) => void (m.sent = sent))) screen.show(conversation, reply);
+        if (sent.length > 0 && reach.get(reply) !== false && s.conversations.message(conversation, reply, (m) => void (m.sent = sent))) screen.show(conversation, reply);
       })
       .catch((e: unknown) => s.log(`what was sent for a reply was not kept: ${wordsOf(e)}`))
       .finally(() => recording.delete(kept));
@@ -237,6 +249,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (why !== null) return elsewhere(work, why);
     const turn: Turn = { ...newStream(message), conversation, reply, sid: 0, work, retried: before?.reply === reply && before.retried, resumed: false, admitted: before?.reply === reply && before.admitted, steering: [] };
     open.set(conversation, turn);
+    // Its session goes with the attempt: a line it was handed and never took in waits in the queue again.
+    if (before && before.steering.length > 0 && unsend(conversation)) showQueue(conversation);
     const cleaning = scratch.get(conversation);
     change(turn, (m) => {
       m.vendor = pick.vendor;
@@ -278,9 +292,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const text = textFor(turn, work, fresh);
     const { ahead, body, images } = (s.sessions as Partial<WithFirst>).first?.(conversation, text, work.images) ?? { ahead: '', body: text, images: work.images };
     computerOf(s)?.turn(conversation, reply, false);
-    live.session.send({ text: ahead + body, images });
-    handed.add(reply);
+    // Before it goes: the driver may say at once that it never left.
+    reach.set(reply, true);
     contextOf(s)?.handed(conversation, work.text);
+    live.session.send({ text: ahead + body, images });
     watch.listen(refOf(turn));
     record(turn, isBlank(ahead) ? live.given : [...live.given, { kind: 'guide', text: trim(ahead) }], body);
     s.news.say('turnStarted', { ...refOf(turn), vendor: pick.vendor });
@@ -411,6 +426,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const ref: TurnRef = { conversation, reply, sid: turn?.reply === reply ? turn.sid : 0 };
     if (turn?.reply === reply) {
       turn.stopWaiting?.();
+      doubt(turn);
       open.delete(conversation);
       ending.delete(conversation);
     }
@@ -452,9 +468,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const ok = reply.status === 'done';
     soft('helpers', () => (ok ? s.helpers.settle(conversation) : s.helpers.stop(conversation)), undefined);
     soft('approvals.turnOver', () => s.approvals.turnOver(conversation), undefined);
-    if (turn.steering.length > 0 && s.sessions.live(conversation)?.vendor !== 'codex') {
+    const live = s.sessions.live(conversation);
+    if (turn.steering.length > 0 && live?.sid === turn.sid && vendorDriver(live.vendor) === 'claude') {
       // Claude Code reads a line it was handed at the turn's next step; one still unread when the turn ends is the next turn
-      // by itself, after a stop too. Nothing starts before it.
+      // by itself, after a stop too. Nothing starts before it. With its process gone nobody reads it: it goes out again.
       turn.held = { read: soft('waits.read', () => s.waits.read(conversation, turn.reply), null) };
       s.conversations.edit(conversation, 'turns', (c) => void (c.updatedAt = s.clock.now()));
       show(turn, true);
@@ -463,11 +480,21 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     end(turn);
   };
+  /** The process went before the first word: nobody knows whether it read the question. A reply that says something shows it did. */
+  const doubt = (turn: Turn): void => {
+    if (!nothingSaid(replyOf(turn))) reach.delete(turn.reply);
+    else if (s.sessions.live(turn.conversation)?.sid !== turn.sid) notRead(turn);
+  };
+  const notRead = (turn: Turn): void => {
+    reach.set(turn.reply, false);
+    if (turn.undone !== undefined) undone.set(turn.conversation, turn.undone);
+    delete turn.undone;
+  };
   const end = (turn: Turn, readBefore?: { readonly read: string | null }): void => {
     const { conversation } = turn;
     turn.steering.length = 0;
     open.delete(conversation);
-    if (!nothingSaid(replyOf(turn))) handed.delete(turn.reply);
+    doubt(turn);
     const unsent = unsend(conversation);
     cleanScratch(conversation);
     const ok = replyOf(turn)?.status === 'done';
@@ -676,6 +703,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
 
   // ---- What the session says while the turn runs ----
 
+  const pages = childPages(s);
   const refuse = (live: LiveSession | undefined, event: { readonly id: string }): void => live?.session.helperReply(event.id, false, 'The turn has ended.');
   const permission = (turn: Turn | undefined, live: LiveSession | undefined, event: Extract<EngineEvent, { type: 'permission' }>): void => {
     const deny = (): void => void live?.session.answer(event.requestId, false);
@@ -691,14 +719,22 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
   };
   /** The result goes to the reply that holds the call, which may be an earlier one. */
-  const stepEnded = (conversation: string, turn: Turn | undefined, event: Extract<EngineEvent, { type: 'toolResult' }>, folder: string): void => {
-    turn?.openTools.delete(event.id);
-    const owner = s.conversations.get(conversation)?.messages.findLast((m) => toolIn(m, event.id));
-    const tool = toolIn(owner, event.id);
+  const stepEnded = (conversation: string, turn: Turn | undefined, said: Extract<EngineEvent, { type: 'toolResult' }>, folder: string): void => {
+    turn?.openTools.delete(said.id);
+    const owner = s.conversations.get(conversation)?.messages.findLast((m) => toolIn(m, said.id));
+    const tool = toolIn(owner, said.id);
+    // What the agent read of a command was for it alone: its echo stays out of the work log.
+    const event = said.ok && tool && readsCommands(tool) ? { ...said, text: '', parts: [] } : said;
+    const child = tool?.transcript ? tool.id : tool?.parent;
+    // A long failure of a connector comes whole for its last lines, and its page keeps the beginning.
+    if (tool && child !== undefined) pages.keep(conversation, child, 'result', !event.ok && tool.name === 'mcpToolCall' ? takeChars(event.text, TOOL_OUTPUT_CHARS) : event.text, event.id);
     // A helper in the background answers its call as soon as it starts; its end comes as `helperDone`.
     if (owner && tool && (event.declined || !runsInBackground(tool))) {
       const parts = event.parts.length ? partsOf(s).keep(conversation, event.id, event.parts) : [];
-      s.conversations.message(conversation, owner.id, (m) => endStep(m, event, parts, folder, s.clock.now()));
+      const c = s.conversations.get(conversation);
+      // The end of a long failure is what a lead and a check read.
+      const failureTail = !event.ok && !event.declined && c?.area === 'project' && !c.temporary && !tool.interrupted ? retainedFailureTail(event.text) : undefined;
+      s.conversations.message(conversation, owner.id, (m) => endStep(m, event, parts, folder, s.clock.now(), failureTail));
       screen.show(conversation, owner.id);
       s.news.say('toolEnded', { conversation, reply: owner.id, call: event.id, ok: event.ok, output: event.text });
       watch.ended(conversation, event.id);
@@ -708,8 +744,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const helperDone = (conversation: string, event: Extract<EngineEvent, { type: 'helperDone' }>): void => {
     const owner = s.conversations.get(conversation)?.messages.findLast((m) => toolIn(m, event.id));
     if (!owner) return;
+    pages.keep(conversation, event.id, 'result', event.text, event.id);
     s.conversations.message(conversation, owner.id, (m) => {
-      if (toolIn(m, event.id)?.ok === undefined) changeTool(m, event.id, (tool) => ({ ...tool, ok: event.ok, ended: s.clock.now(), output: event.text.slice(0, 4000) }));
+      if (toolIn(m, event.id)?.ok === undefined) changeTool(m, event.id, (tool) => ({ ...tool, ok: event.ok, ended: s.clock.now(), output: takeChars(event.text, TOOL_OUTPUT_CHARS) }));
       settleFacts(m, event.id);
     });
     watch.ended(conversation, event.id);
@@ -815,10 +852,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return show(turn, true);
       case 'text':
         return content(turn, inProject(turn) ? withoutClosing(turn, event) : event);
+      case 'childWords':
+        pages.keep(conversation, event.parent, 'text', event.text);
+        return content(turn, event);
+      case 'tool':
+        content(turn, event);
+        return event.parent === undefined ? undefined : pages.keep(conversation, event.parent, 'tool', '', event.id);
       case 'thinking':
       case 'break':
-      case 'tool':
-      case 'childWords':
       case 'settled':
         return content(turn, event);
       case 'mainIdle':
@@ -838,6 +879,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         // Counted from the start of the request, which the CLI says some seconds late.
         change(turn, (m) => void (m.cacheWarmUntil = (event.startedMs ?? s.clock.now()) + event.secs * 1000 - 5000));
         return;
+      case 'unsent':
+        notRead(turn);
+        contextOf(s)?.returned(conversation);
+        return void change(turn, (m) => delete m.sent);
       case 'reason':
         turn.why = event.key;
         return;
@@ -1154,7 +1199,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
   const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false }: { readonly wake?: Wake; readonly outside?: boolean } = {}): Promise<string> => {
     nothingHeld();
-    const known = asking.conversationId ? await s.conversations.open(asking.conversationId) : undefined;
+    // What the person typed to a conversation that is gone starts a new one, so the words are never lost.
+    const known = asking.conversationId
+      ? await s.conversations.open(asking.conversationId).catch((e: unknown) => {
+          if (e instanceof Fail && e.key === 'error.conversationGone') return undefined;
+          throw e;
+        })
+      : undefined;
     // A session picked up from a terminal is asked again with its own CLI.
     const req = ownCli(s, asking);
     const area = known?.area ?? req.area;
@@ -1182,7 +1233,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     return id;
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
-  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain = {
+  // contract-request: `keepChild` belongs in the port: a helper of Faber's own says its words through it.
+  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain & WithChildPages = {
+    keepChild: pages.keep,
     startAgain(id) {
       const turn = open.get(id);
       if (!turn?.work || turn.retried || !nothingSaid(replyOf(turn))) return false;
@@ -1269,6 +1322,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     names.forget(conversation);
     watch.over(conversation);
     writers.delete(conversation);
+    undone.delete(conversation);
     if (removed) void texts.forget(conversation);
     screen.refresh();
   });
@@ -1298,7 +1352,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       showQueue(id);
     },
     async interrupt({ id, by }) {
-      if (by && !(await startedBy(by, id))) throw new Fail('error.session.refused', 'that conversation was not started by you');
+      if (by != null && !(await startedBy(by, id))) throw new Fail('error.session.refused', 'that conversation was not started by you');
       if (await loaded(id).catch(() => undefined)) interrupt(id, true);
     },
     send: ({ req, access }, { outside }) => send(req, access ?? undefined, { outside }),
@@ -1361,7 +1415,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     handlers,
     async stop() {
       for (const turn of open.values()) turn.steering.length = 0;
-      await Promise.all(recording);
+      await Promise.all([...recording, pages.settled()]);
     },
   };
 };

@@ -11,6 +11,7 @@ import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
+import type { SiblingsPlus } from './siblings.ts';
 import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
 import type { Changes, Conversations, ModuleFactory } from '../contract/ports.ts';
@@ -427,7 +428,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       listed(id);
     },
     async pin({ id, on, by }) {
-      if (by && !on) throw new Fail('error.session.refused', 'only the person unpins a conversation');
+      if (by != null && !on) throw new Fail('error.session.refused', 'only the person unpins a conversation');
       const { pinnedAt, archivedAt } = await port.open(id);
       if (on === (pinnedAt !== undefined) || (on && archivedAt !== undefined)) return;
       change(id, ({ record }) => {
@@ -438,10 +439,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       listed(id);
     },
     async archive({ id, on, by }) {
-      if (!by) return setArchived(s, id, on);
+      if (by == null) return setArchived(s, id, on);
       if (!on) throw new Fail('error.session.refused', 'only the person can bring an archived conversation back');
-      // contract-request: `Siblings.archive(by, id)`, which checks that the conversation is of its project and rests.
-      throw new Fail('error.host.notPorted', 'archive by an agent');
+      return void (await (s.siblings as SiblingsPlus).archive(by, id));
     },
     async move_to_project({ id, projectId }) {
       const moved = await moveToProject(s, id, projectId);

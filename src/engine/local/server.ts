@@ -8,6 +8,7 @@ import { finished } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { type LocalRun, type Session, type SessionCommand, sessionFrom } from '../../contract/driver.ts';
 import type { Services } from '../../contract/ports.ts';
+import { markedEnv } from '../../core/proc.ts';
 import { lineCutter } from '../../lib/jsonl.ts';
 import type { NativeChild } from '../../native/types.ts';
 import type { LocalStatus } from '../../shared/engine.ts';
@@ -251,7 +252,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
       await ending;
       served.port = await parts.freePort();
       if (stopped()) throw new Fail('error.localModel.stopped');
-      const child = await s.native.spawn({ file: runner.program, args: argumentsOf(served.model, served.port), cwd: s.dataDir, env: environment(runner, served.key, parts.env('PATH'), parts.names()) });
+      const child = await s.native.spawn({ file: runner.program, args: argumentsOf(served.model, served.port), cwd: s.dataDir, env: markedEnv({ changes: environment(runner, served.key, parts.env('PATH'), parts.names()) }) });
       if (stopped()) {
         await end(child);
         throw new Fail('error.localModel.stopped');

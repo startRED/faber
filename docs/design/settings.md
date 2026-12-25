@@ -73,8 +73,8 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   the destination or whose place something else took stays; one that changed, was held open or did not match stays with
   its reason; lost room (each needs its size plus 256 MB) or a lost drive stops the move. After a crash the next start
   decides by each record as the disk has it (`storage-move/journal.json`): originals with no record go back and the
-  copies it published go (nothing else), copies a record names stay, and a copy on a drive that is away waits in `storage-move/leftovers.json` until
-  a start reaches it. Nothing new moves then, and a move never retries itself. Storage says what moved and what stayed.
+  copies it published go (nothing else but a copy equal to its original that nobody noted), copies a record names stay, and a copy on a drive that is away waits in `storage-move/leftovers.json` until
+  a start reaches it, half a copy in `storage-move/halves.json`. Nothing new moves then, and a move never retries itself. Storage says what moved and what stayed.
 - *Old copies of moved tools* shows their size with *Remove* and a second confirm (`storage_move_remove`). The
   originals are out of every folder a tool is found in, so removing them needs no lock and cannot reach a running tool.
   The folder is renamed before it is deleted, so a cut removal still shows its size and finishes at the next one.

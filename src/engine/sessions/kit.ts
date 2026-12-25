@@ -93,6 +93,18 @@ export const firstOf = (kit: SessionKit, text: string): string => {
   kit.unread = true;
   return whole.slice(0, whole.length - text.length);
 };
+/** What `firstOf` is about to use up, to be put back when that message never left. */
+export const beforeFirst = (kit: SessionKit): (() => void) => {
+  const { resources, unread, guide } = kit;
+  const { pending, digest } = guide;
+  return () => {
+    kit.unread = unread;
+    if (resources !== undefined) kit.resources = resources;
+    if (pending !== undefined) guide.pending = pending;
+    if (digest === undefined) delete guide.digest;
+    else guide.digest = digest;
+  };
+};
 type Record = Editable<'sessions'>;
 type Digests = 'sessionResourceDigests' | 'sessionGuideDigests' | 'sessionStartCards';
 const put = <K extends Digests>(c: Record, field: K, vendor: Vendor, value: NonNullable<Record[K]>[Vendor] | undefined): void => {

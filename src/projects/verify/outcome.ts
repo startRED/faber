@@ -78,12 +78,12 @@ export function text({ level, checks, millis, log, reason }: VerifyOutcome): str
 }
 
 /** A finished check read into its short form; its output holds no secret any more (clean.ts). Only a run that ended by itself
- * with 0 passed: one that was cut, ran out of time or never started did not finish. */
+ * with 0 passed, and with no failed test in its own tally: one that was cut, ran out of time or never started did not finish. */
 export function result(command: string, ran: Ran, root: string): VerifyCheck {
   const { millis, refused } = ran;
   if (refused !== undefined) return { ...unstarted(command, `It could not start: ${refused}.`), millis };
   const report = read(ran.output, ran.exit ?? undefined, root, { passingTests });
-  const verdict = ran.exit === null || ran.timedOut ? 'notFinished' : ran.exit === 0 ? 'passed' : 'failed';
+  const verdict = ran.exit === null || ran.timedOut || report.disagrees ? 'notFinished' : ran.exit === 0 ? 'passed' : 'failed';
   const summary = ran.timedOut ? `did not finish in ${DEADLINE / 60_000} minutes` : report.summary;
   if (verdict === 'passed') return { command, verdict, millis, summary };
   const failures = report.failures.slice(0, SHOWN).map((f) => short(f, report.fallback ? LAST_LINES : FAILURE_LINES));

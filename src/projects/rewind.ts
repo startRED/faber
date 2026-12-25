@@ -6,6 +6,8 @@ import { newId } from '../lib/ids.ts';
 import { withoutLast } from '../lib/text.ts';
 import { openRoot, type ProtectedRoot } from '../native/index.ts';
 import { utf8 } from '../store/fault.ts';
+import { linkStat } from '../store/permissions/disk.ts';
+import { join } from '../store/permissions/path.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { RewindCursor, RewindPoint } from '../shared/model.ts';
@@ -128,7 +130,8 @@ export class History extends Reviewer {
     for (const path of namesIn(listed, snapshot)) {
       // What is no plain file is only asked about once opening it fails: the safe open refuses it by itself.
       if (policy.namesAllow(path) && !nestedRepository(reader.path, path, nested)) paths.add(path);
-      else snapshot.excluded.add(withoutLast(path, '/'));
+      // Git goes on listing a file of its own that was removed. Without its name here, the next point tells that it went.
+      else if (linkStat(join(reader.path, path)).ok) snapshot.excluded.add(withoutLast(path, '/'));
       if (paths.size > PATH_LIMIT) {
         snapshot.complete = false;
         break;
@@ -163,6 +166,8 @@ export class History extends Reviewer {
       let opened: Opened | null;
       try {
         opened = await (tries === 0 ? first : this.#openFile(path, scan));
+        // While a file is read no other program can open it to write: a big one only in its turn, never sixteen at once.
+        if (opened?.found === 'large') opened = await this.#openFile(path, scan, true);
         if (opened === null) {
           snapshot.complete = false;
           break;
@@ -186,48 +191,39 @@ export class History extends Reviewer {
     snapshot.skipped.add(path);
     return null;
   }
-  /** What reading ahead does: everything but writing, and the bytes of a small file only, so little waits in memory. */
-  async #openFile(path: string, { reader, policy, cached: saved }: Scan): Promise<Opened> {
+  /** What reading ahead does: everything but writing. A big file is closed again unread, except in its own turn (`whole`). */
+  async #openFile(path: string, { reader, policy, cached: saved }: Scan, whole = false): Promise<Opened> {
     const { file, fingerprint, token: mark, protection: security, size } = await reader.openCaptured(path);
-    let held = false;
     try {
       if (size > FILE_LIMIT) throw new Fail('error.rewind.tooLarge');
       const [identity, protection, token] = [bytesOf(fingerprint), bytesOf(security), mark ? bytesOf(mark) : undefined];
       const about = { size, identity, protection, token };
       const cached = saved?.get(path);
       const unchanged = cached !== undefined && token !== undefined && cached.token === token && cached.identity === identity && cached.protection === protection && cached.bytes === size;
-      if (!(unchanged && policy.canReuseAdmission(path)) && !(await policy.allowsFile(path, file))) return { ...about, found: 'refused' };
+      if (!(unchanged && policy.canReuseAdmission(path)) && !(await policy.allowsCopy(path, file))) return { ...about, found: 'refused' };
       if (unchanged) return { ...about, found: 'unchanged', image: cached };
-      const read = async (): Promise<Buffer> => {
-        const bytes = await file.readStable(fingerprint, size + 1);
-        if (bytes.length !== size) throw new Fail('error.rewind.storage');
-        return bytes;
-      };
-      if (size <= SMALL) return { ...about, found: 'read', bytes: await read() };
-      held = true;
-      return { ...about, found: 'large', read, close: () => file.close() };
+      if (size > SMALL && !whole) return { ...about, found: 'large' };
+      const bytes = await file.readStable(fingerprint, size + 1);
+      if (bytes.length !== size) throw new Fail('error.rewind.storage');
+      return { ...about, found: 'read', bytes };
     } finally {
-      if (!held) file.close();
+      file.close();
     }
   }
   /** Null: the name led to a file the history may not read. */
   async #keep(opened: Opened, { folder }: Scan, left: number): Promise<Image | null> {
     const { size, identity, protection, token } = opened;
-    try {
-      if (size > left) throw new Fail('error.rewind.tooLarge');
-      if (opened.found === 'refused') return null;
-      if (opened.found === 'unchanged') {
-        this.work.filesReused++;
-        return opened.image;
-      }
-      const bytes = opened.found === 'read' ? opened.bytes : await opened.read();
-      this.work.filesRead++;
-      this.work.bytesRead += size;
-      const place = await this.writeCaptureBlob(folder, bytes);
-      return { ...place, bytes: size, protection, identity, ...(token === undefined ? {} : { token }) };
-    } finally {
-      if (opened.found === 'large') opened.close();
+    if (size > left) throw new Fail('error.rewind.tooLarge');
+    if (opened.found === 'refused') return null;
+    if (opened.found === 'unchanged') {
+      this.work.filesReused++;
+      return opened.image;
     }
+    if (opened.found === 'large') throw new Fail('error.rewind.storage');
+    this.work.filesRead++;
+    this.work.bytesRead += size;
+    const place = await this.writeCaptureBlob(folder, opened.bytes);
+    return { ...place, bytes: size, protection, identity, ...(token === undefined ? {} : { token }) };
   }
 
   // --------------------------------------------------------------------------------------------------------------- seal
@@ -320,7 +316,8 @@ type Opened = { readonly size: number; readonly identity: string; readonly prote
   | { readonly found: 'refused' }
   | { readonly found: 'unchanged'; readonly image: Image }
   | { readonly found: 'read'; readonly bytes: Buffer }
-  | { readonly found: 'large'; readonly read: () => Promise<Buffer>; readonly close: () => void }
+  /** To be opened again in its turn. */
+  | { readonly found: 'large' }
 );
 /** The names of a listing. One that is no text makes the snapshot incomplete: nothing can name that file later. */
 function* namesIn(listing: Uint8Array, snapshot: Snapshot): Generator<string> {
