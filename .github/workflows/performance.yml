@@ -76,13 +76,15 @@ jobs:
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - shell: bash
         run: |
+          # An app that does not open says so now, not after hours.
+          (cd "$RUNNER_TEMP/all" && node scripts/measure/feel.mjs --only after --runs 1 --stages none --out "$RUNNER_TEMP/opens")
           all=(two all windowold engine engine8 none); bad=0
           for i in 0 1; do
             for n in 0 1 2 3 4 5; do
               # Another order on each machine and in each round, so no setting always follows the same one.
               at=$(((n * (i ? 5 : 1) + i + ${{ matrix.machine }} * 2) % 6)); v=${all[$at]}
               from="$RUNNER_TEMP/$v"; which=after; [ $v = two ] && { from="$PWD"; which=before; }
-              (cd "$from" && node scripts/measure/feel.mjs --only $which --runs 1 --stages clicks,scroll,type,stream,text --out "$RUNNER_TEMP/ab/$v-$i") > "$RUNNER_TEMP/$v-$i.log" 2>&1 || { echo "$v-$i failed"; head -12 "$RUNNER_TEMP/$v-$i.log"; bad=1; }
+              (cd "$from" && node scripts/measure/feel.mjs --only $which --runs 1 --stages clicks,tools,scroll,type,stream,text --out "$RUNNER_TEMP/ab/$v-$i") > "$RUNNER_TEMP/$v-$i.log" 2>&1 || { echo "$v-$i failed"; head -12 "$RUNNER_TEMP/$v-$i.log"; bad=1; }
               date -u +"%H:%M $v-$i"
             done
           done
