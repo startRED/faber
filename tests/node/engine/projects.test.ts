@@ -146,13 +146,74 @@ test('what the person said never to touch holds when its record cannot be read, 
   decisions.checked = checked;
   writeFileSync(join(b.data, 'decisions-kept.json'), '{"');
   assert.deepEqual(await b.projects.neverTouch(id, path), [join(path, 'secret')], 'a rule this run has seen');
-  assert.equal(await refusal(b.projects.neverTouch('other', path)), 'error.store.corrupt', 'nothing says what is forbidden: no start');
   const asked = b.projects as unknown as WithFreshRules;
-  assert.equal(await refusal(asked.neverTouch(id, path, true)), 'error.store.corrupt', 'after a change the rule seen before is not the answer');
-  assert.equal(await refusal(b.projects.neverTouch(id, path)), 'error.store.corrupt', 'nor for the next start');
+  /** Read once more after a moment, and it is no better. */
+  const refused = async (read: Promise<unknown>): Promise<unknown> => {
+    const said = refusal(read);
+    let over = false;
+    void said.then(() => (over = true));
+    await until(() => (b.clock.tick(250), over));
+    return said;
+  };
+  assert.equal(await refused(b.projects.neverTouch('other', path)), 'error.store.corrupt', 'nothing says what is forbidden: no start');
+  assert.equal(await refused(asked.neverTouch(id, path, true)), 'error.store.corrupt', 'after a change the rule seen before is not the answer');
+  assert.equal(await refused(b.projects.neverTouch(id, path)), 'error.store.corrupt', 'nor for the next start');
   go.resolve();
   assert.deepEqual(await before, [join(path, 'secret')]);
-  assert.equal(await refusal(b.projects.neverTouch(id, path)), 'error.store.corrupt', 'nor does one that was being read then become it');
+  assert.equal(await refused(b.projects.neverTouch(id, path)), 'error.store.corrupt', 'nor does one that was being read then become it');
+});
+
+test('the last list seen of a folder is never that of a copy whose notes are older, and a change forgets those of every folder', async () => {
+  const b = await projectsBench();
+  const files = { 'secret/a.txt': 'a', 'legacy/a.txt': 'a' };
+  const [old, added] = ['- Never touch `secret`. [by person]\n', '- Never touch `legacy`. [by person]\n'];
+  const path = b.folder('site', { ...files, '.faber/decisions.md': `# Decisions\n\n${old}${added}` });
+  const copy = b.folder('copy', { ...files, '.faber/decisions.md': `# Decisions\n\n${old}` });
+  const { id } = await b.projects.openFolder(path);
+  const { list } = await import('../../../src/store/project_memory.ts');
+  const { keptDecisionOf } = await import('../../../src/core/model.ts');
+  for (const entry of (await list(path)).files.flatMap((f) => f.entries)) if (entry.author === 'person') await b.store.keepDecision(id, keptDecisionOf(entry.body!), [id]);
+  const asked = b.projects as unknown as WithFreshRules;
+  const [both, one] = [[join(path, 'secret'), join(path, 'legacy')], [join(copy, 'secret')]];
+  assert.deepEqual([(await asked.neverTouch(id, path)).toSorted(), await asked.neverTouch(id, copy)], [both.toSorted(), one]);
+  const decisions = b.store.decisions as { checked: typeof b.store.decisions.checked };
+  const { checked } = decisions;
+  const damaged = async () => Promise.reject(new Fail('error.store.corrupt'));
+  decisions.checked = damaged;
+  assert.deepEqual([(await asked.neverTouch(id, path)).toSorted(), await asked.neverTouch(id, copy)], [both.toSorted(), one]);
+  decisions.checked = checked;
+  assert.deepEqual(await asked.neverTouch(id, copy, true), one);
+  decisions.checked = damaged;
+  assert.deepEqual(await asked.neverTouch(id, copy), one);
+  const said = refusal(asked.neverTouch(id, path));
+  let over = false;
+  void said.then(() => (over = true));
+  await until(() => (b.clock.tick(250), over));
+  assert.equal(await said, 'error.store.corrupt', 'read before the change');
+});
+
+test('rules that could not be read for a moment are read once more before anybody hears that they cannot', async () => {
+  const b = await projectsBench();
+  const path = b.folder('site', { 'secret/a.txt': 'a' });
+  const { id } = await b.projects.openFolder(path);
+  const decisions = b.store.decisions as { checked: typeof b.store.decisions.checked };
+  const { checked } = decisions;
+  let reads = 0;
+  decisions.checked = async (of) => {
+    reads += 1;
+    if (reads === 1) throw new Fail('error.store.corrupt');
+    return checked.call(decisions, of);
+  };
+  let paths: readonly string[] | undefined;
+  void (b.projects as unknown as WithFreshRules).neverTouch(id, path, true).then((read) => (paths = read));
+  await until(() => reads === 1);
+  await new Promise(setImmediate);
+  b.clock.tick(249);
+  await new Promise(setImmediate);
+  assert.deepEqual([reads, paths], [1, undefined], 'not at once: whoever holds the file needs the moment');
+  b.clock.tick(1);
+  await until(() => paths !== undefined);
+  assert.deepEqual([reads, paths], [2, []]);
 });
 
 test('removing a project waits for its work, ends its apps first and never touches the folder', async () => {

@@ -63,7 +63,10 @@ test('whoever has a tool server hears that it is off, changed or gone, and nothi
   const heard = (): unknown[][] => told.splice(0);
   await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);
   assert.deepEqual(heard(), []);
-  await engine.handlers.save_own_mcp_server!({ server: OWN, edit: true }, call);
+  // The form never got the value of the header, and sends it empty.
+  for (const same of [OWN, { ...OWN, headers: { Authorization: '' } }]) await engine.handlers.save_own_mcp_server!({ server: same, edit: true }, call);
+  assert.deepEqual(heard(), [], 'saved again as it was, it is the same server');
+  await engine.handlers.save_own_mcp_server!({ server: { ...OWN, headers: { Authorization: 'Bearer other' } }, edit: true }, call);
   assert.deepEqual(heard(), [['own-docs']]);
   await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'own-docs', enabled: false }, call);
   assert.deepEqual(heard(), [['own-docs', 'p']]);
@@ -117,6 +120,17 @@ test('the start card is the lead\'s, a question on the side gets nothing, and no
   mkdirSync(join(project, '.agents/skills/deep/1/2/3/4/5/6/7'), { recursive: true });
   assert.equal((await start()).projectSkills?.uncovered, true);
   for (const helper of ['offers', 'aside'] as const) await assert.rejects(start({ vendor: 'codex', helper }), { key: 'error.skills.uncovered' });
+});
+
+test('a question on the side gets no tool server, so it holds none the person may take back', async () => {
+  const { engine, start } = await toolsBench();
+  await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);
+  const names = async (helper: 'offers' | 'aside') => {
+    const { servers, own } = await start({ helper });
+    return [...servers, ...own.servers].map(({ name }) => name);
+  };
+  assert.ok((await names('offers')).includes('own-docs'));
+  assert.deepEqual(await names('aside'), []);
 });
 
 test('a lesson\'s skill follows its lessons', async () => {
