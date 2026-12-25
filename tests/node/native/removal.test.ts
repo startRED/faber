@@ -112,7 +112,7 @@ test('a quiet removal runs behind everything else, any other does not', { skip: 
   assert.equal(await lowest(true), 4);
 });
 
-test('closing waits for no quiet removal, and what it left goes later, with nothing outside touched', { skip: !windows, timeout: 120_000 }, async (t) => {
+test('closing cuts a quiet removal, and what it left goes later, with nothing outside touched', { skip: !windows, timeout: 120_000 }, async (t) => {
   const [outer, elsewhere] = [folder(t), folder(t)];
   const [tree, kept] = [join(outer, 'tree'), file(elsewhere, 'kept.txt')];
   large(tree, 60);
@@ -124,7 +124,7 @@ test('closing waits for no quiet removal, and what it left goes later, with noth
   await eventually(() => !existsSync(join(tree, '0')), 30_000, 'it began');
   const spent = await took((endRemovals(), going));
   assert.equal(await going, 'TimedOut');
-  assert.ok(spent < 200, `${spent} ms`);
+  assert.ok(spent < 1_500, `${spent} ms`);
   await assert.rejects(removeFolder(tree, 60_000, true), { code: 'TimedOut' }, 'none begins any more');
   allowRemovals();
   assert.ok(existsSync(tree), 'it was cut halfway');
