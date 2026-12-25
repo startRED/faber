@@ -110,6 +110,12 @@ export class Ctx {
     return now.reduce((sum, p) => sum + p.privateMb, 0);
   }
 
+  /** Each process of the app with its private memory, the app's first: where the memory sits when a check fails. */
+  async memoryParts(app: Opened): Promise<string> {
+    const now = await this.#record(this.#of(app));
+    return now.sort((a, b) => Number(a.pid !== app.pid) - Number(b.pid !== app.pid)).map((p) => `${p.name} ${p.privateMb.toFixed(1)}`).join(', ');
+  }
+
   /** Every ended app and what it started is gone, and nothing was written outside the sandbox. */
   async gone(within = 15_000): Promise<void> {
     const seen = this.#live.filter((live) => live.child.exitCode !== null || live.child.signalCode !== null).flatMap((live) => live.seen);
