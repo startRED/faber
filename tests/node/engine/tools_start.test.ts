@@ -1,7 +1,7 @@
 // What a session is opened with when the person takes something back while it starts: the real sessions and tools over a driver
 // that opens nothing.
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { SessionOpen } from '../../../src/contract/driver.ts';
@@ -10,6 +10,7 @@ import type { Services } from '../../../src/contract/ports.ts';
 import { catalogKit } from '../../../src/engine/kits.ts';
 import type { CatalogKit } from '../../../src/engine/mcp_servers.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
+import { buildTools } from '../../../src/engine/tools.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
 import { item, server, shop } from '../projects/support/tool_store.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -144,6 +145,16 @@ test('a setting changed during the last look before a session opens counts for i
   a.meanwhile.look = [2, () => a.store.settings.change((now) => ({ ...now, webSearch: 'off' }))];
   const { tuning } = await a.open('codex');
   assert.deepEqual([a.opened.length, tuning.web], [1, 'off']);
+});
+
+test('the keys a crash left on the disk are gone before a session opens, and the saved servers stay', async () => {
+  const a = await starting();
+  const folder = join(a.data, 'faber-trust/own-mcp');
+  mkdirSync(join(folder, 'launch'), { recursive: true });
+  writeFileSync(join(folder, 'launch/old.json'), '{"key":"s3cret"}');
+  writeFileSync(join(folder, 'servers.json'), '[]');
+  buildTools(a.engine.services);
+  assert.deepEqual([existsSync(join(folder, 'launch')), existsSync(join(folder, 'servers.json'))], [false, true]);
 });
 
 test('nothing changed: one session, opened at the first try with all that is on', async () => {
