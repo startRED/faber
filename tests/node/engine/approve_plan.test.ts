@@ -135,10 +135,11 @@ test('the work of an approved plan has the project tools that Plan does not have
   plays(world, 'claude', 'approve-plan-run', lists('list'));
   assert.deepEqual(await claude.click('dontAsk'), { ok: null });
   await engine.idle();
-  // `browse` needs a window, which this program has not.
+  // Faber's browser is offered only with a window, and this engine has none.
   const gated = ['verify', 'map'];
   const offered = talks(world, 'claude').map(({ sent }) => {
     const tools: Loose[] = sent.map(({ in: line }) => line.response).find((line) => line?.request_id === 'list')?.response.mcp_response.result.tools ?? [];
+    assert.ok(!tools.some((tool) => tool.name === 'browse'));
     return gated.filter((name) => tools.some((tool) => tool.name === name));
   });
   assert.deepEqual(offered, [[], gated]);
@@ -147,7 +148,7 @@ test('the work of an approved plan has the project tools that Plan does not have
   const asks = (turn: string, tools: readonly string[]) => (lines: { dir: string; msg: Loose }[]): void => {
     const at = lines.findIndex(({ msg }) => msg.method === 'item/completed');
     const both = tools.flatMap((tool, n) => [
-      { dir: 'out', msg: { id: 100 + n, method: 'item/tool/call', params: { threadId: 'plan-thread', turnId: turn, callId: `${turn}-${tool}`, tool, arguments: {} } } },
+      { dir: 'out', msg: { id: 100 + n, method: 'item/tool/call', params: { threadId: 'plan-thread', turnId: turn, callId: `${turn}-${tool}`, tool, arguments: tool === 'browse' ? { url: 'https://example.org/' } : {} } } },
       { dir: 'in', msg: { id: 100 + n, result: {} } },
     ]);
     lines.splice(at, 0, ...both);

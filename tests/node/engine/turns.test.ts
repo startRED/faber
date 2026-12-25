@@ -647,3 +647,42 @@ test('a conversation opened from the disk still says that its last reply needs t
   assert.deepEqual(desk.s.turns.running().items.map((item) => [item.conversationId, item.state]), [['plan', 'needsYou']]);
   assert.deepEqual([await opened('done'), await opened('blocked')], [false, true]);
 });
+
+test('a view is drawn, updated and removed by its id, and one that cannot be drawn says what to fix', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working('chat');
+  let calls = 0;
+  const call = async (tool: string, input: object, parent?: string) => {
+    const at = `call-${(calls += 1)}`;
+    desk.says(id, { type: 'tool', id: at, name: tool, input, ...(parent ? { parent } : {}) } as never);
+    desk.says(id, { type: 'progressCall', id: at, tool, input } as never);
+    await settled();
+    const said = desk.commands.map(({ command }) => command).findLast((command) => command.kind === 'helperReply' && command.id === at) as { ok: boolean; text: string } | undefined;
+    assert.ok(said, `${tool} was never answered`);
+    desk.says(id, { type: 'toolResult', id: at, ok: said.ok, declined: false, text: said.text, parts: [] });
+    return [said.ok, said.text] as const;
+  };
+  const draw = { id: 'flow', title: 'Flow', html: '<p>a</p>' };
+  assert.deepEqual(await call('ShowView', draw), [true, 'The person sees view flow.']);
+  assert.deepEqual(await call('ShowView', draw), [true, 'The person sees view flow.'], 'the same id updates');
+  assert.deepEqual(await call('ShowView', { id: 'p', title: 'Plan', source: 'plan' }), [false, 'This source exists only in a Project: draw it with html.']);
+  assert.equal((await call('ShowView', { ...draw, id: 'other' }, 'sub'))[0], false, 'a subagent draws nothing');
+  assert.deepEqual(await call('ShowView', { id: 'flow', remove: true }), [true, 'Removed view flow.']);
+  assert.match((await call('ShowView', { id: 'flow', remove: true }))[1], /none is shown/);
+  const [ok, guide] = await call('ViewGuide', {});
+  assert.ok(ok && guide.length > 500);
+});
+
+test('a chat whose agent waits for something does not move to a project', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working('chat');
+  ends(desk, id);
+  await settled();
+  desk.s.conversations.edit(id, 'waits', (c) => void (c.waitingOn = { note: 'the build', since: desk.clock.now(), until: desk.clock.now() + 60_000 }));
+  desk.s.news.say('work', { conversation: id });
+  const move = () => desk.engine.handlers.move_to_project?.({ id, projectId: 'nowhere' }, { outside: false, checkRevoked: () => {} });
+  await assert.rejects(async () => move(), { key: 'error.moveChat.busy' });
+  desk.s.conversations.edit(id, 'waits', (c) => void delete c.waitingOn);
+  desk.s.news.say('work', { conversation: id });
+  await assert.rejects(async () => move(), { key: 'error.projectGone' });
+});
