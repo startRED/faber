@@ -86,7 +86,12 @@ const answering = (found: () => Pick<Engine, 'calls' | 'tools'>, log: (line: str
   }
 };
 
-type Part = { handlers?: AllHandlers; calls?: Engine['calls']; tools?: Engine['tools']; start?(): Promise<void>; stop?(): Promise<void> };
+// contract-request: `Built.last`.
+export interface WithLast {
+  /** The other modules have stopped: what they still changed here meanwhile is saved. */
+  last?(): Promise<void>;
+}
+type Part = WithLast & { handlers?: AllHandlers; calls?: Engine['calls']; tools?: Engine['tools']; start?(): Promise<void>; stop?(): Promise<void> };
 /** The whole engine. `replaced`: other modules in the place of its own, for a test of the whole. */
 export const buildEngine = (world: World, replaced: Partial<Ports> = {}): Engine => buildModules(world, { ...PORTS, ...replaced }, Object.values(LEAVES));
 /** Only these modules, for a test: a port that is not given says so (`error.host.notPorted`) when something is asked of it. */
@@ -111,6 +116,8 @@ export const buildModules = (world: Partial<World>, ports: Partial<Ports>, leave
     },
     stop: async () => {
       const ends = await Promise.allSettled(built.toReversed().map(async (module) => module.stop?.()));
+      // What the others still changed while they stopped is saved too.
+      ends.push(...(await Promise.allSettled(built.map(async (module) => module.last?.()))));
       const failed = ends.find((end) => end.status === 'rejected');
       if (failed) throw failed.reason;
     },

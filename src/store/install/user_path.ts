@@ -14,7 +14,8 @@ export interface UserPath {
   read(): Promise<PathValue | null>;
   /** Writes `value` over `seen` alone, both in one step; false when the PATH is another one by now. */
   change(seen: PathValue | null, value: PathValue): Promise<boolean>;
-  /** The one lock every Faber of this person takes before it changes the PATH; null while somebody has it. */
+  /** The one lock every Faber of this person takes before it changes the PATH; null while somebody has it. Rejects where none can
+   * be made: the PATH is changed without it then, since `change` alone already writes over nothing it did not see. */
   lock(): Promise<{ close(): void } | null>;
 }
 
@@ -60,11 +61,12 @@ export async function registerPath(dir: string, path: UserPath): Promise<void> {
   // Before the lock: an install whose folder is there already needs nothing from whoever has it.
   if (!(await missing())) return;
   const until = performance.now() + LOCK_LIMIT;
-  let lock = await path.lock();
+  const ask = (): ReturnType<UserPath['lock']> => path.lock().catch(() => ({ close: () => {} }));
+  let lock = await ask();
   while (!lock) {
     if (performance.now() >= until) throw new Error('another Faber is changing the PATH');
     await sleep(LOCK_WAIT);
-    lock = await path.lock();
+    lock = await ask();
   }
   try {
     for (let looks = 0; looks < LOOKS; looks++) {

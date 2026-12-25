@@ -161,6 +161,14 @@ test('a saved point that Rust alone left open is accepted, and nothing else abou
   assert.equal(openAsRust(page(open), page(closed)), page(open));
 });
 
+test('what a helper was told may come before or after its first page, and only there', () => {
+  const play = (name, told, title = 'One') => alike({ steps: [], says: {}, calls: [], files: { [name]: JSON.stringify({ message: '<id 5>', tool: { id: 'call', input: { title }, ...(told && { told: [{ id: '<id 7>', text: told }] }) } }) } });
+  const [page, chat] = ['data/child-transcripts/<id 1>/0123abcd/call.json', 'data/results/one.json'];
+  assert.equal(differences(play(page, 'Look again'), play(page)).length, 0);
+  assert.notEqual(differences(play(page, 'Look again', 'Two'), play(page)).length, 0);
+  assert.notEqual(differences(play(chat, 'Look again'), play(chat)).length, 0);
+});
+
 test('where the other engine goes on, the point that Rust left open may be on either side, and nowhere else', () => {
   const point = (sealed, entry, saved = 6) => ({ rewind: { id: '<id 4>', coverage: { saved }, sealed, cursor: { entry, turn: null } } });
   const [open, closed] = [point(false, null), point(true, '<cursor 1>')];
@@ -219,6 +227,18 @@ test('what Rust takes its console for is accepted: another author, and a stop se
   assert.notEqual(found(call([words, stop], idle), call([])), 0, 'something else was not sent');
   assert.notEqual(found(call([words, stop], idle, 'x'), call([words])), 0);
   assert.notEqual(found(call([words, { ...stop, request: { subtype: 'set_model' } }], idle), call([words])), 0);
+});
+
+test('the point of a line handed to a turn under way may know how full the AI is where Rust copied too early to', () => {
+  const found = (a, b) => differences(a, openAsRust(a, b)).length;
+  const record = (context, unknown = true, sessions = '{"claude":"<id 6>"}') =>
+    `{"info":{"id":"<id 1>"},"saved":{"messages":[],"sessions":${sessions},"plan":null,"context":${context},"summary":null,"queued":[]},"writers":["turn:<id 5>"],"unknown_author":${unknown}}`;
+  const [none, full] = ['null', '{"used":3120,"window":1000000}'];
+  assert.equal(found(record(none), record(full)), 0);
+  assert.notEqual(found(record(full), record(none)), 0, 'never the other way round');
+  assert.notEqual(found(record(full), record('{"used":3121,"window":1000000}')), 0, 'another gauge');
+  assert.notEqual(found(record(none), record(full, false)), 0, 'the point of a turn of its own');
+  assert.notEqual(found(record(none), record(full, true, '{}')), 0, 'the rest of the point is compared');
 });
 
 test('a point caught between its reading and its closing knows more than one Rust never read', () => {

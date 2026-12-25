@@ -21,6 +21,9 @@ export const profileOf = (vendor: Vendor, model: string | null | undefined, effo
 export const pickedFor = (m: Readonly<Message>): string | undefined =>
   m.reason === 'reason.waiting' ? (m.acts?.findLast((a) => a.why?.startsWith('reason.'))?.why ?? m.reason) : m.reason;
 
+/** The model to ask a live process for again: another spelling of it would start the process anew. */
+export const askedOf = (live: LiveSession): string | null | undefined => (live.asked === undefined ? live.model : live.asked);
+
 /**
  * What the conversation runs on: its last answer of an account. A model on this PC settles nothing, since Auto goes back to
  * the one before it. A live process keeps the model and the effort it was asked for, whatever spelling its CLI answered.
@@ -33,7 +36,7 @@ export const heldBy = (earlier: Messages, live: LiveSession | undefined): Pick |
   const kept = reason !== undefined && reason !== 'reason.routing' && !reason.startsWith('reason.autoEffort') ? reason : undefined;
   return {
     vendor: last.vendor,
-    model: (own ? own.model : last.model) ?? null,
+    model: (own ? askedOf(own) : last.model) ?? null,
     effort: (own ? own.effort : last.effort) ?? 'medium',
     reason: kept ?? last.acts?.findLast((a) => a.why?.startsWith('reason.route.'))?.why ?? 'reason.autoDefault',
     pace: null,

@@ -128,8 +128,9 @@ export const levels = (s: Services): Levels => {
     tell(id);
     if (!stricter) return;
     if (!keepTurn) stopSafely(id);
-    await lowerChildren(id, now);
+    // Its helpers first: the children wait for the disk. Each of those ends its own.
     stopLooserHelpers(s, s.store.settings.now().webSearch ?? 'live');
+    await lowerChildren(id, now);
   };
   const set: Levels['set'] = async (id, own) => {
     await s.conversations.open(id);
