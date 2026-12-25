@@ -26,6 +26,7 @@ export type Launch = {
   setupSource?: string;
   /** No GPU, for the frame budget benchmark. */
   softwareRendering?: boolean;
+  idleProbe?: boolean;
 };
 
 export class Sandbox {
@@ -70,6 +71,7 @@ export class Sandbox {
       HTTP_PROXY: DEAD_ORIGIN, HTTPS_PROXY: DEAD_ORIGIN, ALL_PROXY: DEAD_ORIGIN, NO_PROXY: '127.0.0.1,localhost',
     });
     if (launch.softwareRendering) env.FABER_SOFTWARE_RENDERING = '1';
+    if (launch.idleProbe) env.FABER_ENGINE_ENTRY = path.join(import.meta.dirname, 'idle-engine.ts');
     if (launch.gitBin) env.PATH = [this.pathDir, launch.gitBin].join(path.delimiter);
     if (launch.recording) env.FABER_FAKE_RECORDING = launch.recording;
     for (const [name, slot, recording] of [['FABER_CLI_CLAUDE', launch.claude ?? 'off', launch.claudeRecording], ['FABER_CLI_CODEX', launch.codex ?? 'off', launch.codexRecording], ['FABER_CLI_GEMINI', launch.gemini ?? 'off', undefined]] as const) {
