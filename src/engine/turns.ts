@@ -46,7 +46,6 @@ import type { GoalsPlus } from './goals.ts';
 import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
 import type { SiblingsPlus } from './siblings.ts';
-import type { WaitsPlus } from './waits.ts';
 import { retainedFailureTail } from './siblings/masking.ts';
 import { stepRunsOn } from './helpers/subagents.ts';
 import { installHold } from './install_gate.ts';
@@ -249,7 +248,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const text = news === '' ? again : `${news}\n\n${again}`;
     // A session given the whole history has the person's words already.
     const whole = work.whole || (fresh && before.length > 0) ? text : s.sessions.context.pinned(c.id, text);
-    const told = (s.waits as Partial<WaitsPlus>).withLost?.(c.id, whole) ?? whole;
+    const told = s.waits.withLost(c.id, whole);
     return inTheirLanguage(told, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
   };
   const inTheirLanguage = (text: string, words: string): string => withLanguageNote(text, words, resolveLanguage(s.store.settings.now().language, systemLanguages()));

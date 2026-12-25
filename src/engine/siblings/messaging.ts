@@ -13,7 +13,6 @@ import type { ApprovalsPlus } from '../approvals.ts';
 import { unlessMissing } from '../not_ported.ts';
 import { liveState } from '../plans/members.ts';
 import { childKind, comingIn, projectLimits } from '../project_guard.ts';
-import type { WaitsPlus } from '../waits.ts';
 import { allowed, delivered, notLooser, onlyHelpers, own, reportIdOf, reportsAgain, sameProject, withMoney } from './rules.ts';
 
 const FULL = "the conversation's inbox is full; it cannot take another message yet";
@@ -138,7 +137,7 @@ export const messaging = (s: Services, report: (id: string) => void) => {
       return !c || reportsAgain(s, c) || !delivered(me, reportIdOf(c));
     });
     if (still.length === 0 && on.length > 0) return 'Those conversations already reported; read their reports and continue.';
-    const { until, stopped } = await (s.waits as WaitsPlus).wait(by, { conversations: still }, note).catch(() => refuse('the wait could not be saved'));
+    const { until, stopped } = await s.waits.wait(by, { conversations: still }, note).catch(() => refuse('the wait could not be saved'));
     if (stopped) return 'The person stopped this conversation: Faber will not return it by itself. End your turn now.';
     for (const id of still) report(id);
     const helpers = unlessMissing(() => s.helpers.running(by), []);

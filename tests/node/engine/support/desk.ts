@@ -10,10 +10,9 @@ import { conversations } from '../../../../src/engine/conversations.ts';
 import type { LocalPlus } from '../../../../src/engine/local.ts';
 import { turns } from '../../../../src/engine/turns.ts';
 import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
-import { type BackgroundWork, backgroundWork } from '../../../../src/engine/waits/background.ts';
-import type { Work } from '../../../../src/engine/waits/others.ts';
+import { backgroundWork } from '../../../../src/engine/waits/background.ts';
 import { gate, snap, type Snap } from '../../../../src/core/budget.ts';
-import type { LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
+import type { BackgroundWork, LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
 import type { TurnRef } from '../../../../src/contract/state.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
 import type { Handler } from '../../../../src/contract/handlers.ts';
@@ -157,7 +156,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   const around = {
     vendors: [vendor] as Vendor[],
     snaps: {} as Partial<Record<Vendor, Snap>>,
-    work: new Map<string, Work>(),
+    work: new Map<string, BackgroundWork>(),
     helpers: new Map<string, string[]>(),
     automatic: new Set<string>(),
     capped: false,
@@ -169,7 +168,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     /** The project each automatic pick was asked for. */
     askedFor: [] as (string | undefined)[],
   };
-  let background: BackgroundWork | undefined;
+  let background: ReturnType<typeof backgroundWork> | undefined;
   const world = {
     dataDir, chatDir, installedDataDir: null, test: true, version: '0', clock, store,
     newId: (() => {

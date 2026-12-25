@@ -34,8 +34,6 @@ export interface NewConversation {
   readonly step: string | null;
   readonly skills: readonly string[];
 }
-// contract-request: `Waits.keepOn(conversation)`: "Keep going" turned on by the agent that starts it, with the chip's own rules.
-type KeepOn = { keepOn?(conversation: string): Promise<void> };
 
 const EFFORTS: readonly Effort[] = ['low', 'medium', 'high'];
 const effortOf = (name: string): Effort => EFFORTS.find((one) => one === name) ?? refuse('effort must be low, medium or high');
@@ -229,7 +227,7 @@ export const starting = (s: Services) => {
       return refuse('the conversation could not start');
     }
     // Turned on while its first turn runs, it acts when that turn ends.
-    if (asked.keepGoing) await (s.waits as KeepOn).keepOn?.(id).catch(() => s.log('Keep going was not turned on for a new conversation'));
+    if (asked.keepGoing) await s.waits.keepOn(id).catch(() => s.log('Keep going was not turned on for a new conversation'));
     return id;
   };
   const freeStep = (lead: string, child: string): boolean =>

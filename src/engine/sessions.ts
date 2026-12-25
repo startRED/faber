@@ -35,7 +35,6 @@ import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
 import { EVERY_SERVER, serversIn, staleAreas } from './sessions/shared.ts';
 import { warming } from './sessions/warm.ts';
-import type { WaitsPlus } from './waits.ts';
 import { type MemoryParts, workerMemory } from './worker_memory.ts';
 import { backgroundWork } from './waits/background.ts';
 
@@ -145,7 +144,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const advertised = new Map<Vendor, readonly AdvertisedCommand[]>();
   /** What it started still runs and nobody gave up on it: closing its process would cut that. */
   const leftAtWork = (id: string, held: Held): boolean =>
-    (held.writing || background.work(id) !== null) && !unlessMissing(() => (s.waits as Partial<WaitsPlus>).ceiled?.(id) ?? false, false);
+    (held.writing || background.work(id) !== null) && !unlessMissing(() => s.waits.ceiled(id), false);
 
   const part = (conversation: string, end: (session: Session) => void): void => {
     const held = open.get(conversation);

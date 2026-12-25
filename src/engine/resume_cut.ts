@@ -7,7 +7,6 @@ import { type InstallGate, RESUME_WAIT } from './install_gate.ts';
 import { unlessMissing } from './not_ported.ts';
 import { conclusionLine } from './turns/running.ts';
 import { cutWhileResumingWait } from './wait/rules.ts';
-import type { WaitsPlus } from './waits.ts';
 import type { Tools } from './waits/tools.ts';
 
 /** What others bring back themselves: what an update cut, and leaders nobody else will wake (`resumeLeaders`). */
@@ -100,7 +99,7 @@ export const resumeAtStart = async (s: Services, gate: Pick<InstallGate, 'resume
       return undefined;
     }
   };
-  const waits = s.waits as WaitsPlus;
+  const waits = s.waits;
   // A list that failed brings nobody back itself, so theirs is work like any other.
   const updated = (await tried('the work an update cut', () => gate.resumeAfterUpdate())) ?? [];
   const teams = unlessMissing(() => (s.siblings as WithQuietTeams).quietTeams?.(), undefined) ?? new Map<string, readonly string[]>();
