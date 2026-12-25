@@ -28,7 +28,7 @@ if (process.env.STEP) {
     });
     const window = new BrowserWindow({ show: false, webPreferences: { session: own, sandbox: true } });
     await window.loadURL(page);
-    // `type` is {field: [text, picture]}, null for one that was sent.
+    // `type` is {field: [text, picture]}, null for one that was sent. The picture 'unreadable' cannot be packed.
     const holds = await window.webContents.executeJavaScript(`(async (type) => {
       const db = await new Promise((done, fail) => {
         const opening = indexedDB.open('faber.unsent', 1);
@@ -44,7 +44,7 @@ if (process.env.STEP) {
         const [text, picture] = draft ?? [];
         if (text) localStorage.setItem('faber.unsent.' + key, text); else localStorage.removeItem('faber.unsent.' + key);
         if (picture) {
-          await store('readwrite', (all) => all.put({ images: [{ name: 'a.png', mediaType: 'image/png', bytes: new Blob([picture], { type: 'image/png' }) }], files: [], inlined: [] }, key));
+          await store('readwrite', (all) => all.put({ images: [{ name: 'a.png', mediaType: 'image/png', bytes: new Blob([picture], { type: 'image/png' }) }], files: [], inlined: picture === 'unreadable' ? [1n] : [] }, key));
           localStorage.setItem('faber.unsent-attachments.' + key, '1');
         } else localStorage.removeItem('faber.unsent-attachments.' + key);
       }
@@ -92,6 +92,14 @@ if (process.env.STEP) {
     });
     console.log('ok  went back to 2.0, typed there and updated again: the new words came, the words written here stay, and the sent draft did not come back', second.moved);
     assert.equal(step('new').moved, 'done');
+
+    step('old', { stuck: ['came without its picture', 'unreadable'], stuck2: ['this too', 'unreadable'] });
+    const third = step('new');
+    assert.deepEqual([third.moved.failed, third.holds.stuck, third.holds.stuck2], [2, ['came without its picture'], ['this too']]);
+    step('new', { stuck: null, stuck2: ['rewritten here'] });
+    const fourth = step('new');
+    assert.deepEqual([fourth.holds.stuck, fourth.holds.stuck2], [undefined, ['rewritten here']]);
+    console.log('ok  a draft whose picture cannot be read: its words came once, and neither came back after it was sent nor was added again after it was rewritten');
   } finally {
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }

@@ -4,7 +4,7 @@
 // A session's events come here first. Those of a session that was replaced are dropped, except the ones about processes it
 // still owns; what is about the turn goes on to `turns.heard`.
 import { isDeepStrictEqual } from 'node:util';
-import { contextMessages, resumable } from '../core/model.ts';
+import { contextMessages, resumable, vendorDriver } from '../core/model.ts';
 import { settle as settleCost } from '../core/usage.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
@@ -12,13 +12,14 @@ import { type BackgroundUpdate, type EngineEvent, type Given, type Permissions, 
 import type { LiveSession, ModuleFactory, Sessions, StartMode } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Conversation, Image, Pick, Vendor } from '../shared/model.ts';
+import type { Area, Conversation, Image, Pick, Vendor } from '../shared/model.ts';
 import type { ChatGroup } from '../shared/store.ts';
 import { stamp } from '../store/cli.ts';
 import { groupFiles } from './groups.ts';
 import { isCliCommand, withAttachments } from './turns/history.ts';
 import { offersHelper, subagentModels, type WithSubagents } from './helpers/subagents.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
+import { computerOf, SERVER } from './computer.ts';
 import { BRIDGE_CLOSED } from '../drivers/agy/driver.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
@@ -32,6 +33,7 @@ import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit,
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
+import { serversIn, staleAreas } from './sessions/shared.ts';
 import { warming, type WithDraft } from './sessions/warm.ts';
 import type { WaitsPlus } from './waits.ts';
 import { type MemoryParts, type WithWorkWaits, workerMemory } from './worker_memory.ts';
@@ -40,6 +42,10 @@ import { type BackgroundWork, backgroundWork } from './waits/background.ts';
 /** How many idle processes stay warm, and how long one waits for the next message. */
 const MAX_WARM = 3;
 const IDLE = 120_000;
+/** An idle Codex thread is asked about once more after this when Codex did not say whether it may go. */
+const IDLE_AGAIN = 10_000;
+/** What a Codex thread says writes while only the process it shares with its peers still runs something. */
+const SHARED_TREE = 'process-tree';
 /** Starts begun again because what they were made from changed on the way, before the reply says so. */
 const MAX_AGAIN = 5;
 
@@ -62,6 +68,8 @@ interface Held extends LiveSession, WithSubagents {
   readonly own: string | undefined;
   kit: SessionKit;
   given: readonly Given[];
+  /** It has the control of the computer, or was started for a turn that should have it. */
+  readonly computer: boolean;
   /** Started while the person typed: what it should have is chosen again once the words are known. */
   prepared: boolean;
   /** The native session it goes on from without being it. */
@@ -81,6 +89,8 @@ interface Held extends LiveSession, WithSubagents {
   unsent?: boolean;
   /** Something it started may still write: a background command, or a worker of its own. */
   writing: boolean;
+  /** All of that is the process Codex's threads share, which outlives any one of them. */
+  peers: boolean;
   /** Its thread was opened so that the goal a Stop held does not go on by itself. */
   goalHeld: boolean;
   used: number;
@@ -176,36 +186,61 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const leftAtWork = (id: string, held: Held): boolean =>
     (held.writing || background.work(id) !== null) && !unlessMissing(() => (s.waits as Partial<WaitsPlus>).ceiled?.(id) ?? false, false);
 
-  const retire = (conversation: string, now: boolean): void => {
+  const part = (conversation: string, end: (session: Session) => void): void => {
     const held = open.get(conversation);
     if (!held) return;
     open.delete(conversation);
     held.cancelIdle?.();
     held.letGo();
     if (!held.process.gone) replaced.set(held.sid, { conversation, session: held.session });
-    if (now) held.session.close();
-    else held.session.retire();
+    end(held.session);
     s.news.say('sessionEnded', { conversation, sid: held.sid, vendor: held.vendor });
     s.news.say('work', { conversation });
   };
+  const retire = (conversation: string, now: boolean): void => part(conversation, (session) => (now ? session.close() : session.retire()));
   /** Nothing of the conversation needs its process now. Closing it earlier would cut a background command. */
-  const atRest = (id: string, held: Held): boolean =>
-    !s.turns.busy(id) && !leftAtWork(id, held) && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
+  const atRest = (id: string, held: Held): boolean => !leftAtWork(id, held) && quiet(id);
+  const quiet = (id: string): boolean =>
+    !s.turns.busy(id) && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
+  /** The saved thread of a Codex session that nothing here needs. One that is not saved could not be taken up again. */
+  const idleThread = (id: string, held: Held): string | undefined => {
+    const record = s.conversations.get(id);
+    if (held.prepared || !record || record.temporary || (held.writing && !held.peers) || background.work(id) !== null || !quiet(id)) return undefined;
+    return record.sessions.codex;
+  };
+  /** After a while the process closes. Codex is asked about its thread first: a goal, or a writer Faber cannot see, keeps it. */
+  const waitIdle = (conversation: string, held: Held, delay: number, again: boolean): void => {
+    const off = s.clock.after(delay, () => {
+      const stands = (): boolean => open.get(conversation) === held && held.cancelIdle === off && !held.retiring;
+      if (held.retiring && open.get(conversation) === held) return rest(conversation);
+      if (!stands()) return;
+      if (held.vendor !== 'codex') return void (atRest(conversation, held) && retire(conversation, true));
+      const thread = idleThread(conversation, held);
+      if (thread === undefined) return;
+      held.session.releaseIdle(thread, (ready) => {
+        if (!stands() || idleThread(conversation, held) !== thread) return false;
+        // Its driver lets go of the thread by itself: closing would interrupt it.
+        if (ready) part(conversation, () => {});
+        else if (again) waitIdle(conversation, held, IDLE_AGAIN, false);
+        return ready;
+      });
+    });
+    held.cancelIdle = off;
+  };
   /** An idle process closes after a while, and at once when it was only waiting to be replaced. */
   const rest = (conversation: string): void => {
     const held = open.get(conversation);
     if (!held) return;
     held.cancelIdle?.();
     delete held.cancelIdle;
-    if (!atRest(conversation, held)) return;
-    if (held.retiring) return retire(conversation, true);
-    held.cancelIdle = s.clock.after(IDLE, () => {
-      if (open.get(conversation) === held && atRest(conversation, held)) retire(conversation, true);
-    });
+    if (held.retiring) return void (atRest(conversation, held) && retire(conversation, true));
+    if (held.vendor === 'codex' ? idleThread(conversation, held) !== undefined : atRest(conversation, held)) waitIdle(conversation, held, IDLE, true);
   };
+  /** Codex's threads share their processes, so closing one frees next to nothing. */
   const makeRoom = (keep: string): void => {
-    const warm = [...open].filter(([id, held]) => id !== keep && atRest(id, held)).sort(([, a], [, b]) => a.used - b.used);
-    for (const [id] of warm.slice(0, Math.max(0, open.size - MAX_WARM))) retire(id, false);
+    const own = [...open].filter(([, held]) => vendorDriver(held.vendor) === 'claude');
+    const warm = own.filter(([id, held]) => id !== keep && atRest(id, held)).sort(([, a], [, b]) => a.used - b.used);
+    for (const [id] of warm.slice(0, Math.max(0, own.length - MAX_WARM))) retire(id, false);
   };
 
   // ---- What a session says ----
@@ -385,8 +420,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       if (live?.sid !== sid) return;
       s.turns.heard(conversation, sid, event);
       const writing = event.unknown || event.active.length > 0;
-      if (writing === live.writing) return;
-      live.writing = writing;
+      const peers = live.vendor === 'codex' && event.active.length === 1 && event.active[0] === SHARED_TREE;
+      if (writing === live.writing && peers === live.peers) return;
+      Object.assign(live, { writing, peers });
       return rest(conversation);
     }
     if (event.type === 'writerExit') {
@@ -440,6 +476,14 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   };
 
   // ---- Starting one ----
+
+  /** Research changes what a thread is told, and one still loaded would keep the old words: its peers move to a new process too. */
+  const leaveShared = ({ permissions, userHooks }: Held, area: Area): void => {
+    for (const [id, peer] of open) {
+      if (peer.vendor === 'codex' && peer.permissions === permissions && peer.userHooks === userHooks && s.conversations.get(id)?.area === area) peer.retiring = true;
+    }
+    s.drivers.codex.retireServer?.({ area, userHooks, permissions });
+  };
 
   const groupOf = (conversation: string, record: Read): ChatGroup | undefined =>
     record.area === 'chat' ? s.store.groups.now().find((g) => g.conversationIds.includes(conversation)) : undefined;
@@ -557,6 +601,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (seen.moved(level)) return afresh();
     // Its server first: another address or another size of context is another session, as any other setting is.
     const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
+    const due = mode === 'turn' && ((await computerOf(s)?.due(conversation, { vendor, permissions })) ?? false);
     const before = opens ? await seen.standing(permissions) : { own: await seen.own(permissions) };
     if (!stands()) return null;
     if (seen.moved(level)) return afresh();
@@ -574,13 +619,19 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const reused = (live: Held): Started => {
       live.used = s.clock.steady();
       live.cancelIdle?.();
+      delete live.cancelIdle;
       return { live, fresh: heardFirst(live, record), ...leftBehind(live, record, mode) };
     };
     // One that was only prepared did not know the words yet: its tools are chosen again. Codex keeps those a thread began with.
     const again = same && held.prepared && mode === 'turn';
-    if (same && !again) return reused(held);
+    // Switched on in Catalog since: the control of the computer comes only with a new process.
+    const has = !due || (held?.computer ?? false);
+    if (same && !again && has) return reused(held);
     if (!('all' in before)) return begin(conversation, asked, mode, stands, rounds, true);
-    if (held && (!again || vendor === 'codex')) retire(conversation, false);
+    if (held && (!again || vendor === 'codex')) {
+      retire(conversation, false);
+      if (held.vendor === 'codex' && held.research !== wanted.research) leaveShared(held, record.area);
+    }
     if (!cli) throw new Fail('error.notConnected');
     const forked = record.nativeFork;
     const forks = forked !== undefined && supported(forked, pick, s.drivers[vendor].canFork());
@@ -613,7 +664,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       launch.tools.release();
       return stands() ? afresh() : null;
     }
-    if (again && open.get(conversation) === held && held.kit.identity === kit.identity) {
+    if (again && has && open.get(conversation) === held && held.kit.identity === kit.identity) {
       launch.tools.release();
       Object.assign(held, { kit, given });
       return reused(held);
@@ -643,7 +694,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw e;
     }
     process.session = session;
-    const live: Held = { ...wanted, sid, process, asked: pick.model, tuning, session, given, kit, ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, ...(reset ? { reset } : {}), writing: false, used: s.clock.steady(), sink, letGo };
+    const live: Held = { ...wanted, sid, process, asked: pick.model, tuning, session, given, kit, computer: due || given.some(({ kind, name }) => kind === 'server' && name === SERVER), ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, ...(reset ? { reset } : {}), writing: false, peers: false, used: s.clock.steady(), sink, letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
@@ -659,6 +710,12 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     background.forget(conversation);
     // Nobody is left to stop what these run.
     for (const one of replaced.values()) if (one.conversation === conversation) one.session.close();
+  });
+  // What runs goes on as it began; the next turn of each starts with the new settings.
+  s.news.on('settings', ({ before, after }) => {
+    const areas = staleAreas(before, after);
+    for (const [id, held] of open) if (areas.some((area) => s.conversations.get(id)?.area === area)) held.retiring = true;
+    for (const key of serversIn(areas)) s.drivers.codex.retireServer?.(key);
   });
   s.news.on('clis', ({ vendors }) => {
     for (const vendor of vendors) probed.delete(vendor);

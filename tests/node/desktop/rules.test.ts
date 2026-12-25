@@ -8,7 +8,7 @@ import { publicHttps } from '../../../src/desktop/address.ts';
 import { createLink } from '../../../src/desktop/link.ts';
 import { clean, withLine } from '../../../src/desktop/update/notes.ts';
 import { granted } from '../../../src/desktop/microphone.ts';
-import { answerTo, builtOrTold, commitOf, dataFolder, frameColor, keptArgs, loaderHashes, navigationAllowed, openingSize, profileFolder, remakes, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
+import { answerTo, builtOrTold, commitOf, dataFolder, frameColor, keptArgs, loaderHashes, navigationAllowed, openingSize, profileFolder, remakes, revealed, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
 
 const PAGE = 'faber-visual://localhost/0123456789abcdef0123456789abcdef.html';
 
@@ -23,6 +23,14 @@ test('the window stays on the screen, a frame on a drawn page and a frame inside
     assert.ok(!navigationAllowed(address, 'child'), address);
   }
   for (const address of [PAGE, 'about:blank', 'about:srcdoc', 'https://example.com/']) assert.ok(!navigationAllowed(address, 'nested'), address);
+});
+
+test('a file that is gone is said, instead of a file manager that shows nothing', async () => {
+  const shown: string[] = [];
+  const show = (file: string): void => void shown.push(file);
+  await revealed(import.meta.filename, show);
+  await assert.rejects(revealed(path.join(import.meta.dirname, 'not-there.txt'), show), { message: 'error.file.show' });
+  assert.deepEqual(shown, [import.meta.filename]);
 });
 
 test('the first window fits the work area of common laptops', () => {

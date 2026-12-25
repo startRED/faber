@@ -106,6 +106,17 @@ test('a draft changed only in 2.0 comes over, one sent here does not come back, 
   assert.equal(meet(draft(null), draft('here'), last), null, 'sent there');
 });
 
+test('words that came without their picture come only once, and the picture follows when it can be read', () => {
+  const draft = (text: string | null, files: string | null = null): Draft => ({ text, files });
+  const [words, whole, last] = [draft('words'), draft('words', 'picture'), digestOf(draft('words'))];
+  for (const ours of [draft(null), draft('rewritten')]) {
+    assert.equal(meet(words, ours, last), null, 'still unreadable');
+    assert.deepEqual(meet(whole, ours, last), { ...ours, files: 'picture' });
+  }
+  assert.deepEqual(meet(whole, words, last), whole, 'untouched here');
+  assert.equal(meet(whole, draft('rewritten', 'ours'), last), null);
+});
+
 test('unsent words of 1.0 come with their attachments, and one whose attachments are gone says so', () => {
   const bytes = { 'faber:blob': 'aGk=', type: 'image/png' };
   const record = { images: [{ name: 'a.png', mediaType: 'image/png', bytes }], files: [], inlined: ['x'] };

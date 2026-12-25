@@ -18,6 +18,14 @@ export const parentPort = (process as unknown as { parentPort?: Port }).parentPo
 
 const failureOf = (e: unknown): unknown => (e instanceof Fail ? failureOnWire(e) : 'error.host.badReply');
 
+/** What the desktop refused, as the engine's own refusals are: over the link a key comes as a plain error's message. */
+export const shellOver = (call: (name: never, args: never) => Promise<unknown>): Shell =>
+  ((name: never, args: never) =>
+    call(name, args).catch((e: unknown) => {
+      const { key, detail, data } = (typeof e === 'object' && e !== null && 'key' in e ? e : { key: e instanceof Error ? e.message : undefined }) as { key: unknown; detail?: string; data?: unknown };
+      throw typeof key === 'string' && /^(error|reason)\.[\w.]+$/.test(key) ? new Fail(key, detail, data) : e;
+    })) as never;
+
 type Answers<N extends keyof EngineCalls> = { readonly [K in N]: (args: EngineCalls[K]['args']) => Promise<EngineCalls[K]['answer']> };
 /** What a reply shows besides its words: the pieces of its pictures, sound and video, and whether a drawn page may use the network. */
 export const replyCalls = (services: () => Promise<Services>): Answers<'mediaRead' | 'mediaClear' | 'visualNetwork'> => ({
@@ -64,7 +72,7 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
     },
   };
   const link = createLink<ShellCalls>((frame) => parent.postMessage(frame), calls);
-  const shell: Shell = (name, args) => link.call(name, args) as never;
+  const shell = shellOver(link.call);
 
   const begin = (start: EngineStart): void => {
     askedLanguages(start.languages ?? []);
@@ -79,6 +87,8 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
     host.then(
       () => void link.call('ready', null).catch(() => {}),
       (e: unknown) => {
+        // Faber was closed while the engine waited to open: there is nothing to tell.
+        if (quit.signal.aborted) return;
         console.error('faber: the engine did not start:', e);
         void link.call('refused', refusedStart(e)).catch(() => {});
       },

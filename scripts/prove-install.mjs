@@ -752,10 +752,22 @@ async function prove() {
     assert.equal(install(path.join(made, asset(GOOD)), `/S /UPDATE /D=${place}`).code, 0);
     said('an installer ended half way is run again by Windows, and Faber opens');
 
+    // An AI's tool server: it starts while Faber is open, and stays when Faber closes.
+    keep({ now: 'an update with a tool server open' });
+    offer = { version: GOOD, file: path.join(made, asset(GOOD)) };
+    open();
+    await answers(GOOD);
     const line = spawn(path.join(place, 'bin/faber.exe'), ['mcp'], { stdio: ['pipe', 'pipe', 'ignore'] });
     let lineEnded = false;
     line.once('exit', () => { lineEnded = true; });
-    await pause(3000);
+    let heard = '';
+    line.stdout.on('data', (chunk) => { heard += chunk; });
+    line.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n`);
+    await eventually('The tool server did not answer', () => heard.includes('"serverInfo"'), 30_000);
+    const apps = () => here.processes().filter((row) => !row.line.includes('main.js'));
+    here.closeWindow(apps().find((row) => !row.line.includes('--type=')).pid);
+    await eventually('Faber did not end', () => apps().length === 0, 30_000);
+    await pause(1000);
     assert.ok(!lineEnded, 'the tool server runs');
     offer = { version: NEXT, file: path.join(made, asset(NEXT)) };
     open(['--autostart']);
@@ -852,13 +864,16 @@ async function prove() {
     look = await consoles();
     const { tools: given, said: toolSaid } = await here.tool('site');
     await here.say('A console must not show for this either');
-    await pause(1000);
-    assert.deepEqual(await look.seen(), []);
     assert.ok(given.includes('faber') && /rename/.test(toolSaid), toolSaid);
     const servers = readFileSync(path.join(world, 'servers.txt'), 'utf8').trim().split('\n').map(Number);
     assert.ok(processesOf(path.join(place, 'bin/faber.exe')).some((row) => servers.includes(row.pid)), 'the tool server is the packed command line');
+    const main4 = here.processes().find((row) => !row.line.includes('--type=') && !row.line.includes('main.js'));
+    const serverEndedMs = { afterItsCli: await here.serverEnds('site', world, (cli) => process.kill(cli)) };
+    serverEndedMs.afterFaberKilled = await here.serverEnds('site', world, () => process.kill(main4.pid, 'SIGKILL'));
+    await pause(1000);
+    assert.deepEqual(await look.seen(), []);
     await stop();
-    said('Antigravity answered with one of the tools of the installed Faber, and no console window showed', { tools: given });
+    said('Antigravity answered with one of the tools of the installed Faber, whose tool server ended with its owner though nobody read it, and no console window showed', { tools: given, serverEndedMs });
     report.pass = true;
   } catch (error) {
     report.error = error.stack ?? String(error);

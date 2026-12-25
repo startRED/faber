@@ -62,6 +62,7 @@ try {
   const servers = readFileSync(path.join(world, 'servers.txt'), 'utf8').trim().split('\n').map(Number);
   assert.ok(processesOf(path.join(app, 'bin/faber.exe')).some((row) => servers.includes(row.pid)), 'the tool server is the packed command line');
   console.log('ok  Antigravity used a tool through the packed command line');
+  console.log(`ok  with nobody reading it, the tool server ended ${await it.serverEnds('site', world, (cli) => process.kill(cli))} ms after its CLI`);
   await quit(first);
 
   const second = await start();
@@ -69,6 +70,9 @@ try {
   await it.say('And more', id);
   assert.equal(it.read(id).length, said.length * 2);
   await quit(second);
+  const third = await start();
+  console.log(`ok  and ${await it.serverEnds('site', world, () => third.kill())} ms after a Faber ended by force`);
+  await eventually('A process stayed behind', () => it.processes().length === 0, 20_000);
   console.log('ok  the conversation was still there after a restart, and went on');
   console.log(existsSync(path.join(data, 'startup.log')) ? readFileSync(path.join(data, 'startup.log'), 'utf8').trim() : 'no startup.log');
 } finally {

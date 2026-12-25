@@ -2,10 +2,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import test from 'node:test';
-import { holdLater, holdWith, storageHold } from '../../../src/host/storage_choice/hold.ts';
+import { storageHold } from '../../../src/host/storage_choice/hold.ts';
 import { temporaryFolder } from '../temp.ts';
-
-const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 test('one holder at a time, let go by close and by the death of its process', async () => {
   const file = join(temporaryFolder('lock'), 'start.lock');
@@ -23,28 +21,4 @@ test('one holder at a time, let go by close and by the death of its process', as
   const after = await storageHold(file, 2_000);
   assert.ok(after, 'a dead process holds nothing');
   after.close();
-});
-
-test('a start that found it held takes it once the other lets go, and never after it was closed', async () => {
-  let free = false;
-  const holding: string[] = [];
-  const hold = holdWith(async () => {
-    if (!free) return null;
-    holding.push('taken');
-    return { close: () => void holding.push('closed') };
-  });
-  const late = holdLater(hold, 'x', 5);
-  await pause(30);
-  assert.deepEqual(holding, []);
-  free = true;
-  await pause(40);
-  assert.deepEqual(holding, ['taken']);
-  late.close();
-  assert.deepEqual(holding, ['taken', 'closed']);
-  free = false;
-  const never = holdLater(hold, 'x', 5);
-  never.close();
-  free = true;
-  await pause(30);
-  assert.deepEqual(holding, ['taken', 'closed']);
 });

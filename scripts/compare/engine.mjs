@@ -15,14 +15,16 @@ export function program() {
   return [process.execPath, [process.env.FABER_TS_HOST ?? path.join(ROOT, 'src/host/main.ts')]];
 }
 
-/** Everything a child may write to is inside `world`; nothing of the person's is reachable from its environment. */
-export function environment(world, clis, site) {
+/** Everything a child may write to is inside `world`; nothing of the person's is reachable from its environment. `more` is the case's own. */
+export function environment(world, clis, site, more = {}) {
   const home = path.join(world, 'home');
   const windows = process.env.SystemRoot ?? 'C:\\Windows';
   const git = (process.env.PATH ?? '').split(path.delimiter).find((dir) => /git/i.test(dir) && /cmd$|bin$/i.test(dir)) ?? 'C:\\Program Files\\Git\\cmd';
+  const programs = path.join(world, 'fake', 'bin');
+  const own = existsSync(programs) ? [programs] : [];
   const env = {
     SystemRoot: windows, SystemDrive: process.env.SystemDrive, windir: windows, ComSpec: path.join(windows, 'System32/cmd.exe'), PATHEXT: '.COM;.EXE;.BAT;.CMD',
-    PATH: process.platform === 'win32' ? [git, path.dirname(process.execPath), path.join(windows, 'System32')].join(';') : process.env.PATH,
+    PATH: process.platform === 'win32' ? [...own, git, path.dirname(process.execPath), path.join(windows, 'System32')].join(';') : process.env.PATH,
     HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, '.codex'),
     APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
     TEMP: path.join(world, 'tmp'), TMP: path.join(world, 'tmp'), TMPDIR: path.join(world, 'tmp'),
@@ -32,7 +34,7 @@ export function environment(world, clis, site) {
     // The case's own site, or a loopback address nothing listens on: a download that slips through goes nowhere.
     FABER_SETUP_SOURCE: site ?? 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1', HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1',
     GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z',
-    PROCESSOR_ARCHITECTURE: process.env.PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS: '8',
+    PROCESSOR_ARCHITECTURE: process.env.PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS: '8', ...more,
   };
   for (const vendor of VENDORS) {
     env[`FABER_CLI_${vendor.toUpperCase()}`] = clis.includes(vendor) ? JSON.stringify({ command: process.execPath, prefix: [FAKE, world, vendor] }) : '';
@@ -45,7 +47,7 @@ const matches = (value, part) => (part !== null && typeof part === 'object'
   : value === part);
 
 export class Engine {
-  constructor(kind, world, clis, site) {
+  constructor(kind, world, clis, site, more) {
     this.kind = kind;
     this.world = world;
     this.said = [];
@@ -59,7 +61,7 @@ export class Engine {
     const folder = path.join(world, 'fake', 'calls');
     this.before = new Set(existsSync(folder) ? readdirSync(folder) : []);
     const [command, args] = program();
-    this.child = spawn(command, args, { env: environment(world, clis, site), cwd: world, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.child = spawn(command, args, { env: environment(world, clis, site, more), cwd: world, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stderr.on('data', (text) => { this.stderr = (this.stderr + text).slice(-20_000); });
     this.child.stdin.on('error', () => {});
     this.exited = new Promise((done) => {

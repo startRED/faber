@@ -25,6 +25,8 @@ export interface ComputerParts {
 }
 export interface Computer extends ComputerUse {
   holds(conversation: string): boolean;
+  /** Whether a session of this conversation that starts for a turn now would have it. */
+  due(conversation: string, session: Pick<LiveSession, 'vendor' | 'permissions'>): Promise<boolean>;
   /** `turns` says each one, before the CLI reads the message: a turn is about to go out, or a message joined the running one (`joined`: what the person allowed in it still holds). */
   turn(conversation: string, reply: string, joined: boolean): void;
   endTurn(conversation: string): void;
@@ -76,8 +78,8 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
   } catch (e) {
     if (!missing(e)) s.log('the files that let the computer be operated could not be listed');
   }
-  /** Whose file stands, and whether its turn went on from the one before. */
-  const standing = new Map<string, boolean>();
+  /** Whose file stands: for which reply, and whether its turn went on from the one before. */
+  const standing = new Map<string, { readonly turn: string; readonly joined: boolean }>();
   /** Messages nobody may be there for, by conversation. */
   const alone = new Map<string, Set<string>>();
   const fileOf = (id: string): string => join(folder, `${id}.json`);
@@ -109,11 +111,14 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
     const live = holder(id);
     const message = c && live && mayHold(id, live) ? personsMessage(c, reply) : undefined;
     if (!message || alone.get(id)?.has(message.id)) return endTurn(id);
+    standing.set(id, { turn: reply, joined });
+    write(id);
+  };
+  const write = (id: string): void => {
     const { programsOutOfReach = [...DEFAULT_OUT_OF_REACH] } = s.store.settings.now();
-    standing.set(id, joined);
     try {
       mkdirSync(folder, { recursive: true });
-      writeFileSync(fileOf(id), JSON.stringify({ turn: reply, joined, private: programsOutOfReach }));
+      writeFileSync(fileOf(id), JSON.stringify({ ...standing.get(id), private: programsOutOfReach }));
     } catch {
       endTurn(id);
     }
@@ -144,11 +149,8 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
 
   s.news.on('settings', () => {
     revoke();
-    // A running reply takes a changed list of private programs at once.
-    for (const id of holders()) {
-      const running = s.turns.current(id);
-      if (running) turn(id, running.reply, standing.get(id) ?? false);
-    }
+    // A running reply takes a changed list of private programs at once. It gives no other reply anything.
+    for (const id of [...standing.keys()]) write(id);
   });
   s.news.on('projects', revoke);
   s.news.on('sessionEnded', ({ conversation }) => endTurn(conversation));
@@ -172,6 +174,7 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
     revoke,
     endAll,
     holds: (id) => holder(id) !== undefined,
+    due: async (id, session) => mayHold(id, session) && (await on().catch(() => false)),
     turn,
     endTurn,
     unattended(id, message) {
