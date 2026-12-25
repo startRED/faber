@@ -16,7 +16,7 @@ export const MAX_BYTES = 20_000;
 /** Pages over the limit on purpose, and why. */
 export const LARGE = {
   'docs/decisions.md': 'the ledger: one row per decision, searched by its words and read by scripts/numbers.mjs',
-  'docs/product-map.md': 'read whole on purpose, to find a second way to do the same thing; engine/tests/product_map.rs reads it',
+  'docs/product-map.md': 'read whole on purpose, to find a second way to do the same thing; tests/node/projects/product_map.test.ts reads it',
   'docs/security-r97-review.md': 'a verified review kept as written; only its R121/R124 section changes',
 };
 
