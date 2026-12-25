@@ -59,7 +59,7 @@ test('the fixed options are the ones Faber always gave, in their order', () => {
     `core.attributesFile=${nul}`, 'diff.external=', 'log.showSignature=false',
   ];
   assert.deepEqual(invocation('w', ['status']).args, [...all.flatMap((config) => ['-c', config]), 'status']);
-  const persons = all.filter((config) => !/^core\.hooksPath|^commit\.gpgSign/.test(config));
+  const persons = all.filter((config) => !/^core\.(?:hooksPath|attributesFile)|^commit\.gpgSign/.test(config));
   assert.deepEqual(personInvocation('w', ['add']).args, [...persons.flatMap((config) => ['-c', config]), 'add']);
 });
 

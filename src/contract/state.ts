@@ -50,6 +50,7 @@ export interface FieldsOf {
     | 'commandGate';
   approvals: 'access' | 'allowAlways' | 'allowAlwaysEpochs' | 'codexPlan' | 'biggerOffered';
   waits: 'keepGoing' | 'waitingOn';
+  tools: 'biggerOffered';
   siblings: 'startedBy' | 'delegatedSkills' | 'pendingParentReport' | 'emptyEnds';
   plans: 'plan' | 'estimate' | 'stuck' | 'spentUsd' | 'followUps';
   projects: 'copy' | 'workingFolder';

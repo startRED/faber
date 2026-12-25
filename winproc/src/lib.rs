@@ -90,6 +90,8 @@ mod memory;
 pub use memory::MemoryDirectory;
 pub mod front;
 mod refusal;
+#[cfg(windows)]
+pub mod removal;
 pub use refusal::{Refusal, Why};
 pub mod process_tree;
 

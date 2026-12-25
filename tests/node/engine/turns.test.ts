@@ -7,6 +7,9 @@ import { type TestContext, test } from 'node:test';
 import type { ModuleFactory, Routing, Services } from '../../../src/contract/ports.ts';
 import { contextMessages, newMessage } from '../../../src/core/model.ts';
 import { notPorted } from '../../../src/engine/not_ported.ts';
+import { copiesWith } from '../../../src/engine/copies.ts';
+import { mayRunOf } from '../../../src/engine/routing/may_run.ts';
+import type { WithAgain } from '../../../src/engine/sessions.ts';
 import { overloadOf } from '../../../src/engine/overload.ts';
 import type { WithMoves } from '../../../src/engine/move_chat.ts';
 import { BOUND } from '../../../src/engine/silence.ts';
@@ -14,6 +17,7 @@ import { Fail } from '../../../src/shared/failure.ts';
 import { unheard } from '../../../src/engine/turns/history.ts';
 import type { SendRequest } from '../../../src/shared/engine.ts';
 import type { Message, Vendor } from '../../../src/shared/model.ts';
+import { repository } from '../projects/repo.ts';
 import { type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
 import { standIns } from './support/modules.ts';
 
@@ -844,6 +848,15 @@ test('a turn that moved to another AI with the conversation in its text is told 
     await desk.s.turns.dispatch({ conversation: id, reply: desk.lastOf(id).id, pick: { vendor: 'claude', model: null, effort: 'medium', reason: 'reason.moved.full', pace: null }, text: 'Summary: It is open. Now: And tomorrow?', images: [], byHand: false, ...(whole ? { whole } : {}) });
     const words = sent(desk).at(-1) ?? '';
     assert.deepEqual([words.split('It is open.').length - 1, words.startsWith('Summary:')], whole ? [1, true] : [2, false], words);
+    // A message joins it and the process goes before a word: the next one has heard nothing yet.
+    await desk.s.turns.send(asks('And on Friday?', { conversationId: id }));
+    const turnId = desk.s.conversations.get(id)?.queued?.[0]?.id as string;
+    await desk.call('send_queued', { id, turnId, cut: false });
+    await settled();
+    desk.says(id, { type: 'injected', tag: turnId });
+    assert.ok((desk.s.turns as unknown as WithAgain).startAgain(id));
+    await settled();
+    assert.match(sent(desk).at(-1) ?? '', /It is open\.[^]*And tomorrow\?[^]*And on Friday\?/);
   }
 });
 
@@ -875,4 +888,32 @@ test('the point a CLI can go back to is kept with the reply: one it can really u
     await settled();
     assert.deepEqual(desk.lastOf(id).nativePoint, kept);
   }
+});
+
+test('with Auto the copy is named when the message is sent, not when the route is back, and a failed save takes the name back', async (t) => {
+  const git = repository('');
+  const d = await deskOf(t, { replaced: { copies: copiesWith(() => ({})) }, world: { git: { ...git, missing: () => false, refresh: () => {} } as unknown as Services['git'] } });
+  git.root = d.project;
+  const route = Promise.withResolvers<null>();
+  Object.assign(d.s.routing, { route: () => route.promise });
+  const send = (text: string, id: string | null = null): Promise<string> => d.s.turns.send({ conversationId: id, area: 'project', projectId: 'p', text, images: [], files: [], choice: { vendor: 'auto' } } as never);
+  const id = await send('Fix the login page');
+  // The screen opens the conversation as soon as send returns and has no later event for the copy.
+  const copy = d.s.conversations.get(id)?.copy;
+  assert.ok(copy);
+  assert.match(copy.branch, /^faber\/fix-the-login-page-/);
+  assert.deepEqual([copy.root, d.disk.get(id)?.copy?.branch], ['', copy.branch], 'in the same save as the message');
+  assert.ok(!git.said().some((line) => line.startsWith('worktree')), 'git makes nothing before the route');
+  // On another drive, a copy that is not there yet has no folder.
+  const away = Object.create(d.s, { conversations: { value: { ...d.s.conversations, folder: async () => Promise.reject(new Fail('error.copy.failed')) } } }) as Services;
+  assert.equal(await mayRunOf(away, () => false)(id, 'codex'), true, 'a copy that is only named does not keep the turn from another AI');
+  route.resolve(null);
+  await until(() => d.s.conversations.get(id)?.copy?.root);
+  assert.equal(d.s.conversations.get(id)?.copy?.branch, copy.branch);
+
+  const empty = d.s.conversations.create({ area: 'project', projectId: 'p' }).id;
+  d.failing.saves = true;
+  assert.equal(await keyOf(send('Fix it', empty)), 'error.chat.saveFailed');
+  d.failing.saves = false;
+  assert.equal(d.s.conversations.get(empty)?.copy, undefined);
 });

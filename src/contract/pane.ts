@@ -27,8 +27,7 @@ export interface PaneNews {
     | { kind: 'devtools'; method: string; params: unknown }
     /** A key the page did not take. */
     | { kind: 'key'; key: string }
-    /** Its window closed or its page process died: the pane opens fresh next time. */
-    // contract-request: `crashed`, the process that drew the page ended by itself.
+    /** Its window closed, or the process that drew the page ended by itself (`crashed`): the pane opens fresh next time. */
     | { kind: 'gone'; crashed?: true };
 }
 

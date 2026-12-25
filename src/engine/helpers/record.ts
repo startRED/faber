@@ -8,13 +8,14 @@ import { briefFiles, pieceOf } from '../../drivers/helper.ts';
 import { asText, field } from '../../lib/json.ts';
 import { isBlank, takeChars } from '../../lib/text.ts';
 import type { HelperTeam, Message, TeamKind, TeamMessage, Told, ToolUse } from '../../shared/model.ts';
+import { keyOf } from './run.ts';
 import NAMES from '../../../ui/locales/helper-names.json' with { type: 'json' };
 
 const HANDED = new Set(['Helper', 'Agent', 'Task', 'Review']);
 type Final = Pick<ToolUse, 'ok' | 'ended' | 'output'>;
 
 export const records = (s: Services) => {
-  /** Results the CLI got before the helper was over (a question, "still working"), and how each helper really ended. */
+  /** Results the CLI got before the helper was over (a question, "still working"), and how each helper really ended, by `keyOf`. */
   const released = new Set<string>();
   const finals = new Map<string, Final & { readonly conversation: string }>();
 
@@ -93,20 +94,21 @@ export const records = (s: Services) => {
     },
     /** How the helper really ended. What its CLI's wrapper says later cannot replace it. */
     ended(conversation: string, call: string, ok: boolean, text: string): void {
-      released.delete(call);
+      const key = keyOf({ conversation, call });
+      released.delete(key);
       const final: Final = { ok, ended: s.clock.now(), output: takeChars(text, TOOL_OUTPUT_CHARS) };
       if (finals.size >= 256) for (const old of [...finals.keys()].slice(0, 128)) finals.delete(old);
-      finals.set(call, { ...final, conversation });
+      finals.set(key, { ...final, conversation });
       change(conversation, call, (t) => void Object.assign(t, final));
     },
     /** The lead heard something of this call, and its helper goes on. */
-    release: (call: string): void => void released.add(call),
+    release: (conversation: string, call: string): void => void released.add(keyOf({ conversation, call })),
     /**
      * The CLI said the call has its result. Ours was only a question or "still working", or the helper's end came first: the
      * step says what is true of the helper.
      */
     echoed(conversation: string, call: string, works: boolean): void {
-      const final = finals.get(call);
+      const final = finals.get(keyOf({ conversation, call }));
       if (final) {
         const { conversation: _, ...kept } = final;
         return change(conversation, call, (t) => void Object.assign(t, kept));
@@ -126,10 +128,10 @@ export const records = (s: Services) => {
     open(conversation: string): readonly string[] {
       const reply = s.turns.current(conversation)?.reply;
       const tools = s.conversations.get(conversation)?.messages.find((m) => m.id === reply)?.tools ?? [];
-      return tools.filter((t) => t.parent === undefined && t.ok === undefined && !released.has(t.id) && !runsInBackground(t)).map((t) => t.id);
+      return tools.filter((t) => t.parent === undefined && t.ok === undefined && !released.has(keyOf({ conversation, call: t.id })) && !runsInBackground(t)).map((t) => t.id);
     },
     forget(conversation: string): void {
-      for (const [call, final] of finals) if (final.conversation === conversation) finals.delete(call);
+      for (const [key, final] of finals) if (final.conversation === conversation) finals.delete(key);
     },
   };
 };

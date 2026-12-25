@@ -116,7 +116,9 @@ test('the shell is chosen by the setting and never one found inside the project'
 
 test('the shell inherits neither a session nor Faber switches, and a terminal line refuses shell characters', () => {
   assert.deepEqual(shellEnv(['FABER_DATA_DIR', 'ClaudeCode', 'PATH']), { FABER_DATA_DIR: null, ClaudeCode: null, TERM: 'xterm-256color', COLORTERM: 'truecolor' });
-  assert.deepEqual(ownSessionEnv(['CLAUDECODE', 'PATH']), { CLAUDECODE: null });
+  assert.deepEqual(ownSessionEnv(['CLAUDECODE', 'PATH', 'FABER_AGENT_TOKEN', 'Faber_Agent_Auth', 'FABER_CONVERSATION', 'FABER_AGENT_DEPTH']), {
+    CLAUDECODE: null, FABER_AGENT_TOKEN: null, Faber_Agent_Auth: null, FABER_CONVERSATION: null,
+  }, 'nor what the conversation Faber was opened from speaks with; that an AI started it stays known');
   assert.equal(windowsLine({ command: 'C:\\Users\\ana(1)\\codex.exe', args: ['login', 'C:\\a b\\'], cwd: 'C:\\' }), '/c start "Faber" "C:\\Users\\ana(1)\\codex.exe" "login" "C:\\a b\\\\"');
   assert.throws(() => windowsLine({ command: 'C:\\a&b\\claude.exe', args: [], cwd: 'C:\\' }));
   assert.equal(isSafe({ command: 'C:\\a (x)\\claude.exe', args: ['--resume', 'ab-1'], cwd: 'C:\\João' }), true);
