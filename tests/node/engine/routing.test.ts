@@ -1,12 +1,20 @@
 // What a send asks of the routing: who may answer, on which model, and that nobody's money is spent without their word.
 import assert from 'node:assert/strict';
+import type { Signals } from '../../../src/contract/driver.ts';
+import type { Services } from '../../../src/contract/ports.ts';
+import { accountsOf } from '../../../src/engine/routing/books.ts';
+import { testClock } from '../../../src/lib/clock.ts';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Message } from '../../../src/shared/model.ts';
 import test from 'node:test';
 import { Fail } from '../../../src/shared/failure.ts';
 import { newLedger, of, newBooks } from '../../../src/store/ledger.ts';
 import { load, startUnbounded } from '../../../src/store/project_budget.ts';
 import { PROFILES, type Profile } from '../../../src/core/route.ts';
-import { CODEX, DAY, NOW, routingDesk, settle } from './support/routing_desk.ts';
+import { CODEX, DAY, NOW, routingDesk, settle, until } from './support/routing_desk.ts';
 
 const AUTO = { vendor: 'auto' } as const;
 const verdict = (kind: string, difficulty: string): string => JSON.stringify({ kind, difficulty, check: 'glance', scope: 'tight', confidence: 0.9 });
@@ -80,6 +88,17 @@ test('Antigravity stays out of Auto where publishing waits for the person', asyn
   assert.equal(d.port.fallback(AUTO, 'chat').vendor, 'gemini');
 });
 
+test('a person coming back gets one check of the Antigravity that is installed, and a first run none', async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'faber-routing-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  // The check keeps its empty session in a folder of Faber's own.
+  const checked = join(dataDir, 'agy-check');
+  await routingDesk({ installed: ['gemini'], dataDir });
+  assert.equal(existsSync(checked), false, 'the first-run cards ask for themselves');
+  await routingDesk({ installed: ['gemini'], dataDir, settings: { setup: {} as never } });
+  await until('the check of a person coming back', () => existsSync(checked));
+});
+
 test('the gate names why an account may not serve', async () => {
   const d = await routingDesk({ status: 'not json' });
   assert.equal(d.port.whyNot('claude', undefined, false, 'turn'), 'error.billingUnknown');
@@ -98,6 +117,21 @@ test('a key in the environment makes Claude billed per use, whatever its status 
   const d = await routingDesk({ env: [['ANTHROPIC_API_KEY', '']] });
   assert.equal(d.port.whyNot('claude', undefined, false, 'turn'), 'error.billedPerUse');
   assert.equal(d.port.usage().find((u) => u.vendor === 'claude')?.billedPerUse, true);
+});
+
+test('a check of Claude that names no plan counts as one missing, unless the CLI is billed per use', () => {
+  const missing = (key: boolean, found: Signals): boolean => {
+    const s = { clock: testClock(1_800_000_000_000), log: () => {}, store: { ledger: { now: newLedger } } };
+    const accounts = accountsOf(s as unknown as Services, { env: () => (key ? [['ANTHROPIC_API_KEY', 'x']] : []), offset: () => 0 });
+    accounts.claudePlan(found);
+    return accounts.account('claude').live.nameless;
+  };
+  for (const key of [false, true]) {
+    assert.equal(missing(key, { billing: 'unknown' }), true);
+    assert.equal(missing(key, { billing: 'usageBilled' }), false);
+    assert.equal(missing(key, { billing: 'subscription', plan: 'max' }), false);
+  }
+  assert.deepEqual([false, true].map((key) => missing(key, { billing: 'subscription' })), [true, false], 'the key in the environment pays');
 });
 
 test('the account check keeps the plan and the billing, and nothing that names the person', async () => {

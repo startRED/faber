@@ -176,6 +176,28 @@ test('marks that come together save once, and a mark during a save makes one mor
   assert.equal(saves.pending('c'), false);
 });
 
+test('a mark that may wait never holds back one that may not, nor is held by it', async () => {
+  const clock = testClock();
+  let saved = 0;
+  const saves = coalesced(clock, 100, async () => void (saved += 1), () => assert.fail());
+  const after = async (ms: number): Promise<number> => {
+    clock.tick(ms);
+    await new Promise(setImmediate);
+    return saved;
+  };
+  saves.mark('c', 2_000);
+  assert.equal(await after(1_500), 0);
+  // More of the same does not put it off.
+  saves.mark('c', 2_000);
+  assert.equal(await after(499), 0);
+  assert.equal(await after(1), 1);
+  saves.mark('c', 2_000);
+  saves.mark('c');
+  saves.mark('c', 2_000);
+  assert.equal(await after(100), 2);
+  assert.equal(await after(5_000), 2, 'one save took both');
+});
+
 test('a save that failed is tried again, and shutdown hears of it', async () => {
   let fails = true;
   const saves = coalesced(testClock(), 100, async () => { if (fails) throw new Fail('error.store.full'); }, () => {});

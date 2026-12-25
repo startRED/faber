@@ -28,6 +28,7 @@ import { removeFolder } from '../store/removal.ts';
 import { summary } from '../store/row.ts';
 import { appsOf } from './apps.ts';
 import { removeOwned } from './conversations/attachments.ts';
+import { LATER, type WithLater } from './conversations/later.ts';
 import { afterReading, freezeTools } from './conversations/load.ts';
 import { conversationReads, readRunState } from './conversations/reads.ts';
 import { rowsOf } from './conversations/rows.ts';
@@ -58,7 +59,7 @@ interface Entry {
 const gone = (): Fail => new Fail('error.conversationGone');
 const isGone = (e: unknown): boolean => e instanceof Fail && e.key === 'error.conversationGone';
 /** Why a deletion was refused, when the screen has something to say or ask about it. */
-const KEPT_WHY = new Set(['error.copy.unsaved', 'reason.runApp.stopFailed', 'error.host.notPorted']);
+const KEPT_WHY = new Set(['error.copy.unsaved', 'error.rewind.deleteRecovery', 'reason.runApp.stopFailed', 'error.host.notPorted']);
 const saveKey = (e: unknown): string => (e instanceof Fail && e.key === 'error.store.full' ? 'error.chat.saveFull' : 'error.chat.saveFailed');
 
 // contract-request: `Conversations.closeOtherTemporary`.
@@ -114,10 +115,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     retries.delete(id);
   };
   const saves = coalesced(s.clock, SAVE_AFTER, write, saveFailed);
-  const touch = (entry: Entry): void => {
+  const touch = (entry: Entry, wait = SAVE_AFTER): void => {
     changed();
     if (entry.record.messages.length > 0) entry.kept = true;
-    if (entry.kept) saves.mark(entry.record.id);
+    if (entry.kept) saves.mark(entry.record.id, wait);
   };
   const saveNow = async (id: string): Promise<void> => {
     const entry = memory.get(id);
@@ -166,19 +167,19 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     return record;
   };
 
-  const change = (id: string, make: (entry: Entry) => boolean): boolean => {
+  const change = (id: string, make: (entry: Entry) => boolean, wait?: number): boolean => {
     const entry = memory.get(id);
     if (!entry || !make(entry)) return false;
-    touch(entry);
+    touch(entry, wait);
     return true;
   };
-  const changeMessage = (id: string, message: string, make: (message: Message) => void): boolean =>
+  const changeMessage = (id: string, message: string, make: (message: Message) => void, wait?: number): boolean =>
     change(id, ({ record }) => {
       const index = record.messages.findLastIndex((m) => m.id === message);
       if (index < 0) return false;
       make(editable(record, index));
       return true;
-    });
+    }, wait);
 
   const summaryOf = (record: LiveConversation): Summary => {
     const { ended, state: _state, ...row } = summary(record);
@@ -261,7 +262,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
     // contract-request: `Changes.mayRemove`. A restore of it that was cut has to be finished first: only its record says how.
     const changes: Changes & { mayRemove?(conversation: string): Promise<void> } = s.changes;
-    await unlessMissing(() => changes.mayRemove?.(id), undefined);
+    const mayRemove = async (): Promise<void> => void (await unlessMissing(() => changes.mayRemove?.(id), undefined));
+    await mayRemove();
     // What still writes in its folder ends before that folder is judged.
     (s.helpers as unknown as WithClose).leave(id);
     // Work found nowhere else but in its copy is never deleted without the person's word.
@@ -271,6 +273,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
       await appsOf(s)?.end({ conversation: id, ...(head?.copy && { copy: head.copy.path }) });
+      // A restore may have begun while git looked and the app ended.
+      await mayRemove();
       if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
       // Its process goes first: a turn still running would write the record again.
       s.sessions.retire(id, true);
@@ -337,7 +341,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     });
   };
 
-  const port: Conversations & WithTemporary & WithSettled = {
+  const port: Conversations & WithTemporary & WithLater & WithSettled = {
     closeOtherTemporary,
     get: (id) => memory.get(id)?.record,
     async open(id) {
@@ -366,7 +370,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         make(record as never);
         return true;
       }),
-    message: changeMessage,
+    message: (id, message, make) => changeMessage(id, message, make),
+    messageLater: (id, message, make) => changeMessage(id, message, make, LATER),
     tool: (id, call, make) => {
       const message = memory.get(id)?.record.messages.findLast((m) => m.tools?.some((t) => t.id === call));
       if (!message) return false;

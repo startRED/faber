@@ -10,7 +10,7 @@ import { unlessMissing } from '../not_ported.ts';
 import { withLanguageNote } from '../reply_language.ts';
 import type { WithChildPages } from '../turns/child_pages.ts';
 import { COMMAND_GRACE, COMMAND_OWN } from '../waits/next.ts';
-import { commandsOf, type Crew, type Ending, type Held, later, type Run, stands, STOP_GRACE, TAKEN_WITHIN } from './run.ts';
+import { commandsOf, type Crew, type Ending, type Held, keyOf, later, type Run, stands, STOP_GRACE, TAKEN_WITHIN } from './run.ts';
 import type { Team } from './team.ts';
 
 const OWN_TURN = 'A background command you started has ended. Read its result and go on with the task.';
@@ -302,7 +302,7 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
     team().answer(run, NO_ANSWER, true);
     keepWords(run);
     const { conversation, call, vendor, model, startedAt, stopping, refused } = run;
-    runs.delete(call);
+    runs.delete(keyOf(run));
     for (const cancel of run.timers) cancel();
     commandsOf(s).turnOver(conversation, run.hsid);
     run.session.close();
@@ -324,16 +324,16 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
     if (crew.closing) return over(run, ok, cut, spent, incomplete);
     // Still at work for everybody else until its report is written down.
     const handOver = (words: string): void => {
-      if (crew.ending.get(call) !== mine) return;
-      crew.ending.delete(call);
+      if (crew.ending.get(keyOf(run)) !== mine) return;
+      crew.ending.delete(keyOf(run));
       over(run, ok, words, spent, incomplete);
     };
     const written = shortReport(folder, text, ok)
       .catch(() => takeChars(text, WHOLE))
       .then((short) => handOver(short + tail))
       .catch((e: unknown) => s.log(`a helper's report was not handed over: ${e instanceof Error ? e.message : 'unknown'}`));
-    const mine: Ending = { conversation, now: () => handOver(cut), written };
-    crew.ending.set(call, mine);
+    const mine: Ending = { conversation, call, now: () => handOver(cut), written };
+    crew.ending.set(keyOf(run), mine);
   };
   const stop: Working['stop'] = (run, close, why, late) => {
     if (close || run.question !== undefined || waitsForCommand(run)) {

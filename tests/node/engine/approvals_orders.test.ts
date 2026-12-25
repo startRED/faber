@@ -406,6 +406,31 @@ test('an answer that crosses with a message that joins the turn counts, and one 
   }
 });
 
+test('an answer to several cards settles the others when the CLI took the clicked one back and a message joined', async () => {
+  for (const again of [false, true]) {
+    for (const delivery of ['delivered', 'writeFailed'] as const) {
+      const d = await desk();
+      const { id, turn } = await d.working('project', covered);
+      for (const one of ['x', 'y']) await d.asks(id, one, 'Bash', { command: 'npm test' });
+      d.script.delivery = undefined;
+      const click = answer(d, id, turn.reply, 'x', true, true);
+      await until(() => d.heard.length === 2);
+      d.says(id, { type: 'permissionWithdrawn', requestId: 'x' });
+      const now = await joins(d, id);
+      // Another request under the same id is not the one that was answered.
+      if (again) await d.asks(id, 'x', 'Bash', { command: 'npm run lint' });
+      d.heard[0]?.ack.send('unknown');
+      d.heard[1]?.ack.send(delivery);
+      assert.equal(await click, STALE);
+      const left = [...(delivery === 'delivered' ? [] : ['y']), ...(again ? ['x'] : [])];
+      assert.deepEqual(d.waiting(id, now), left);
+      d.script.delivery = 'delivered';
+      for (const one of left) assert.equal(await answer(d, id, now, one), 'ok', one);
+      assert.deepEqual(d.waiting(id, now), []);
+    }
+  }
+});
+
 test('a click counts when a message joins the turn while the folder is read, and never for the next turn of the process', async () => {
   const d = await desk();
   const { id, turn } = await d.working('project', covered);

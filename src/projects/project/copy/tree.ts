@@ -4,5 +4,7 @@
 import { missing } from '../../../lib/files.ts';
 import { removeTree as removeHeld } from '../../../native/index.ts';
 
+/** What deletes a folder for the caller: at once (`removeTree`), or in the background for the sweep, which nobody waits for. */
+export type Erase = (path: string) => Promise<void>;
 /** Removes a folder and all in it; one that is gone already is fine. Throws what the disk says about what would not go. */
-export const removeTree = (path: string): Promise<void> => removeHeld(path).catch((e: unknown) => { if (!missing(e)) throw e; });
+export const removeTree: Erase = (path) => removeHeld(path).catch((e: unknown) => { if (!missing(e)) throw e; });
