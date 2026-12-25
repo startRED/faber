@@ -1,0 +1,189 @@
+# A short title
+
+## Você · <time>
+
+Show small visual answers.
+
+## Haiku 5\.5 · <time>
+
+Small answers 🧩
+
+```json
+{
+  "piece": {
+    "items": [
+      {
+        "label": "Total",
+        "value": "120"
+      }
+    ],
+    "title": "Budget",
+    "type": "number"
+  }
+}
+```
+
+```json
+{
+  "piece": {
+    "columns": [
+      "Name",
+      "Cost"
+    ],
+    "rows": [
+      [
+        "Basic",
+        "10"
+      ],
+      [
+        "Plus",
+        "20"
+      ]
+    ],
+    "title": "Compare",
+    "type": "table"
+  }
+}
+```
+
+```json
+{
+  "piece": {
+    "items": [
+      {
+        "label": "Monday",
+        "value": 3.0
+      },
+      {
+        "label": "Tuesday",
+        "value": -2.0
+      }
+    ],
+    "title": "Progress",
+    "type": "chart"
+  }
+}
+```
+
+```json
+{
+  "piece": {
+    "expression": "x * 15 + 5",
+    "label": "Hours",
+    "max": 10.0,
+    "min": 0.0,
+    "step": 1.0,
+    "title": "Cost",
+    "type": "calculation",
+    "value": 2.0
+  },
+  "result": 65.0,
+  "value": 4
+}
+```
+
+```json
+{
+  "piece": {
+    "items": [
+      "Keys",
+      "Water"
+    ],
+    "title": "Pack",
+    "type": "checklist"
+  },
+  "value": [
+    true,
+    false
+  ]
+}
+```
+
+```json
+{
+  "piece": {
+    "items": [
+      {
+        "label": "Fast",
+        "text": "Finish today."
+      },
+      {
+        "label": "Careful",
+        "text": "Check tomorrow."
+      }
+    ],
+    "title": "Choices",
+    "type": "tabs"
+  },
+  "value": 0
+}
+```
+
+```json
+{
+  "piece": {
+    "items": [
+      "Wash",
+      "Cook"
+    ],
+    "title": "Recipe",
+    "type": "steps"
+  },
+  "value": 0
+}
+```
+
+```json
+{
+  "piece": {
+    "options": [
+      "Use the basic plan.",
+      "Use the plus plan."
+    ],
+    "title": "Choose a plan",
+    "type": "form"
+  },
+  "value": 0
+}
+```
+
+```json
+{
+  "piece": {
+    "text": "Save your work before closing.",
+    "title": "Reminder",
+    "type": "notice"
+  }
+}
+```
+
+```json
+{
+  "piece": {
+    "items": [
+      {
+        "label": "Today",
+        "text": "Plan."
+      },
+      {
+        "label": "Tomorrow",
+        "text": "Build."
+      }
+    ],
+    "title": "Schedule",
+    "type": "timeline"
+  }
+}
+```
+
+```faber-piece
+{"type":"unknown","title":"Fallback"}
+```
+
+```faber-piece
+{"type":"notice","title":"Broken","text":false}
+```
+
+```faber-piece
+{"type":"notice","title":"Still streaming","text":"Wait"}
+```

@@ -274,6 +274,7 @@
     {"name":"visual_page","kind":"Window","reach":"Screen","args":{"id":"String","revision":"u64","document":"String"}},
     {"name":"visual_close","kind":"Window","reach":"Screen","args":{"id":"String"}}
   ],
+  "testOnly": ["visual_policy", "report_checks", "checks_progress", "test_site_probe", "test_host_size", "test_site_refuse_once"],
   "uncovered": {
     "cookie_forget": "only the window answers it; every other caller gets error.host.noWindow, which is compared",
     "cookie_held": "only the window answers it; every other caller gets error.host.noWindow, which is compared",
@@ -283,7 +284,7 @@
     "dictation_model_install": "takes only files with a digest kept in the program, so nothing a case serves passes; its refusals are compared",
     "dictation_piece": "needs a speech model and the program that runs it; its refusals are compared",
     "dictation_start": "needs a speech model and the program that runs it; its refusals are compared",
-    "media_grant_web": "asks a fixed address on the internet, which no local site can stand for; its refusal is compared",
+    "media_grant_web": "reads a page of the open internet and refuses a local address; its refusal is compared",
     "pr_merge": "needs GitHub's own command line and a repository on GitHub",
     "pr_view": "needs GitHub's own command line and a repository on GitHub",
     "project_goal_add_crashes": "a test build has no installed Faber whose crash file it could watch, so it only refuses",

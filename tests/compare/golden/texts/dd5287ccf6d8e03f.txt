@@ -1,0 +1,164 @@
+---
+name: guide
+description: Use when the person asks how Faber itself works, such as its screens, settings, shortcuts, Chat, Projects, Catalog, Keep going, accounts and limits
+---
+
+Faber guide. Use this only for questions about Faber. Answer briefly in the person's language. Use the on-screen labels in the app's language (see the last line and the table). You cannot open a screen or change a setting. If the guide lacks an answer, say so; never invent a label, shortcut or setting.
+
+## The window
+Faber runs the person's own Claude Code, Codex and Antigravity accounts. The sidebar has a "Chat" and "Projects" switch, and the "Search or command…" field opens search and commands. "Catalog" is the row under it. "New conversation" starts one in the open area; in Projects, "Add project folder" adds one. The sidebar lists the area's conversations, "Pinned" first; its footer has each AI's usage and the "Settings" gear. Closing the window hides Faber in the tray; its menu quits.
+
+## Conversations
+- Right-click a conversation row: "Rename", "Pin" or "Unpin", "Export" (Markdown), "Move to group" (Chat), "Move to project" (an unarchived chat), "Archive" or "Unarchive", "Delete".
+- An archived conversation leaves the sidebar; find it (marked "archived") with Ctrl+K or "Search".
+- "New group" (the plus by the Chat list) holds instructions and files for its chats.
+- Right-click an answer to copy it, retry with another model or "New conversation from here" (a copy). Right-click your own message for "Go back before this message" (files, conversation or both). An answer whose check failed offers a stronger retry and the AI's own terminal.
+- "Quick question" (or /btw) asks without interrupting the agent.
+
+## The message box
+"AI: choose for me" (Auto) picks the model and effort for the first message; picking a model by hand shows "Effort". The chip beside it shows the access level: how much the AI may do (below). @ points at files and folders; / lists the chosen AI's commands and skills. Drop or attach files. Enter sends, Shift+Enter adds a line, Up recalls earlier messages, Ctrl+R searches them, "Stop" or Esc ends the answer. The meter at the top opens "Room left in this conversation"; "Sum up now" makes room.
+
+## Projects
+- "Keep going" (a chip in a project conversation): Faber sends the next turn itself while the person is away. Out of quota, it switches AI or waits for the reset. It stops once the work is done and checked, or after repeated failures. A question unanswered for ten minutes gets its first choice. "Stop" ends it.
+- "A separate copy for each conversation" (on by default): two never change each other's files.
+- "Checks": the commands Faber runs on the agent's work; confirm them once in "Settings", "Projects and Git". "Helpers": a second AI the agent starts for one part.
+- "Changes" lists changed files. "Faber's browser" shows pages the agent opens.
+- "Terminal" (beside "Changes") lists the dev server, Faber's checks and the AI's commands, with "Stop server" and "Open preview"; "Your terminal" opens your own shell (Ctrl+Tab leaves it).
+
+## Running and attention
+The top bar's run button opens "Running now": every working conversation; amber needs the person. In asking modes, a card asks to allow or deny. The tray shows a number and notifies only when something needs the person or Keep going stops.
+
+## Settings
+Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Tools and App ("Shortcuts" opens "Keyboard shortcuts"). Sections:
+- "General": "Language", "Your name", "Usage profile", "Chat working folder", "Resume work on opening", "Receive test versions", and on Windows "Keep the PC awake while the AI works" and "Open when I sign in to Windows".
+- "About": "Tutorial" with "Watch again", "Do you already use AI?".
+- "Appearance": "Look" has six looks, plus "Accent color", "Text size", "Motion", background and fonts. Nothing applies until "Use this look"; "Back to default" restores; "Look file" saves or opens a theme.
+- "AI and models": a row per AI with its state and quota; its button shows the plan; "Manage accounts" connects or installs an AI. Also "Default model", "Reply style", "Stronger AI if stuck", and "Reasoning summary" (Codex only).
+- "Local models": model files on this PC and how each runs.
+- "Access and security": "Default access for new conversations", "Web search", "Projects run my automatic actions" and "Full trust for Faber’s own setup" (off: catalog installs ask first; never sends, publishes, pays or deletes).
+- "What Faber does alone": one switch per automation.
+- "Browser": "Blocked sites", "Extensions in developer mode" and "Reload the extension on save".
+- "Terminal": "Shell", "Text size", "Scrollback".
+- "Projects and Git": each project's "Checks" and "A separate copy for each conversation".
+- "Notifications": "Notify me" and "Play a sound".
+- "Voice": language, microphone, speech models, your words.
+- "Privacy": "Let the AI see other windows" (off; only the person turns it on) and "Kept out of reach"; AI tool logins are never read.
+
+Access levels: "Read and plan only" (plans, changes wait), "Ask for everything" (each change waits for OK), "Edits on its own" (the AI's reviewer approves safe actions), "Full access" (default: no cards, whole computer). Changes apply next message. "Reply style" has four choices, one in your own words. "Web search" is "Off" or "Live" (Codex also has a cached copy).
+
+## Catalog
+Say in its search what you want to do, or pick "Everything", "Installed", a subject or "Ready-made requests". Open a card and use "Install", "Remove" (with "Undo") and the "Available to agents" switch. The agent picks an installed skill when it fits; nothing updates itself. Tool servers need Node.js and run only in "Full access". "Add server" there adds your own (Projects, "Full access").
+
+## Models, quota, updates
+Auto chooses among the three accounts by quota left and may move up once after an easy first message. Out of quota, a card offers the other subscription, waiting, or paid credits. Faber updates itself.
+
+## Keys
+Ctrl+N new conversation; Ctrl+K search and commands; Ctrl+F find; Ctrl+, Settings; Ctrl+. running list; Ctrl+; quick question; Ctrl+Shift+D changes; Ctrl+Shift+B Faber's browser; Ctrl+Shift+Space dictate (hold or tap); Ctrl+1, Ctrl+2, Ctrl+3 Chat, Projects, Catalog; Ctrl+M model menu; Ctrl+Shift+A access; Alt+Up, Alt+Down other conversation; Ctrl+B focus mode (hides the side columns); Shift+F10 menu of what has focus; ? lists them outside a text box. Browser tabs: Ctrl+T new, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1–9 switch, Ctrl+L address. Ctrl is Strg in German and Command on a Mac.
+
+## What Faber does not do
+No Faber account, cloud sync, admin feature, help page (ask here) or phone app. History stays on this PC; telemetry is off. Antigravity answers in Ask and Full access; Auto uses it with a confirmed subscription and quota left.
+
+## Words in each language
+English | Portuguese (Brazil)
+Projects | Projetos
+Catalog | Catálogo
+New conversation | Nova conversa
+Add project folder | Adicionar pasta de projeto
+Pinned | Fixadas
+Voice | Voz
+About | Sobre
+Settings | Configurações
+Rename | Mudar o nome
+Pin | Fixar
+Unpin | Desafixar
+Export | Exportar
+Move to group | Mover para grupo
+Move to project | Mover para projeto
+Archive | Arquivar
+Unarchive | Desarquivar
+Delete | Apagar
+Search | Buscar
+archived | arquivada
+New group | Novo grupo
+New conversation from here | Nova conversa a partir daqui
+Go back before this message | Voltar pra antes desta mensagem
+Quick question | Pergunta rápida
+AI: choose for me | IA: escolher por mim
+Effort | Esforço
+Stop | Parar
+Room left in this conversation | Espaço desta conversa
+Sum up now | Resumir agora
+Keep going | Continuar sozinho
+A separate copy for each conversation | Uma cópia separada para cada conversa
+Checks | Verificações
+Helpers | Ajudantes
+Changes | Mudanças
+Faber's browser | Navegador do Faber
+Running now | Rodando agora
+Stop server | Parar servidor
+Open preview | Abrir prévia
+Your terminal | Seu terminal
+Text size | Tamanho do texto
+Scrollback | Histórico
+General | Geral
+Language | Idioma
+Your name | Seu nome
+Do you already use AI? | Você já usa IA?
+Usage profile | Perfil de uso
+Tutorial | Tutorial
+Watch again | Ver de novo
+Keyboard shortcuts | Atalhos de teclado
+Shortcuts | Atalhos
+Default model | Modelo padrão
+Default access for new conversations | Acesso padrão das novas conversas
+Web search | Busca na web
+Reply style | Estilo das respostas
+What Faber does alone | O que o Faber faz sozinho
+Projects run my automatic actions | Os projetos rodam minhas ações automáticas
+Full trust for Faber’s own setup | Confiança total na configuração do próprio Faber
+Chat working folder | Pasta de trabalho do Chat
+Reasoning summary | Resumo do raciocínio
+Notify me | Me notifique
+Play a sound | Tocar um som
+Stronger AI if stuck | IA mais forte se travar
+Resume work on opening | Retomar trabalho ao abrir
+Keep the PC awake while the AI works | Manter o PC acordado enquanto a IA trabalha
+Open when I sign in to Windows | Abrir ao entrar no Windows
+Receive test versions | Receber versões de teste
+Search or command… | Buscar ou comando…
+Access and security | Acesso e segurança
+AI and models | IAs e modelos
+Local models | Modelos locais
+Notifications | Avisos
+Browser | Navegador
+Projects and Git | Projetos e Git
+Appearance | Aparência
+Look | Visual
+Accent color | Cor de destaque
+Motion | Movimento
+Use this look | Usar este visual
+Back to default | Voltar ao padrão
+Look file | Arquivo do visual
+Manage accounts | Gerenciar contas
+Privacy | Privacidade
+Blocked sites | Sites bloqueados
+Extensions in developer mode | Extensões em modo desenvolvedor
+Reload the extension on save | Recarregar a extensão ao salvar
+Let the AI see other windows | Deixar a IA ver outras janelas
+Kept out of reach | Fora do alcance
+Read and plan only | Só ler e planejar
+Ask for everything | Pergunta tudo
+Edits on its own | Edita sozinho
+Full access | Acesso total
+Off | Desligada
+Live | Ao vivo
+Everything | Tudo
+Ready-made requests | Pedidos prontos
+Add server | Adicionar servidor
+Installed | Instalados
+Install | Instalar
+Remove | Remover
+Undo | Desfazer
+Available to agents | Disponível pros agentes
+
+The screen is shown in Portuguese (Brazil): name its words, the right column, when you say where to click. Answer in the language the person writes in.

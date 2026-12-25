@@ -1,0 +1,62 @@
+{
+"steps":[
+{"command":"changes","ok":{"files":[],"incomplete":false,"next":null}},
+{"command":"changes","ok":{"files":[],"incomplete":false,"next":null}},
+{"command":"commit_files","error":"error.commit.unavailable"},
+{"command":"changes","ok":{"files":[{"added":0,"binary":false,"countsKnown":true,"path":"README.md","removed":3,"status":"deleted","tooLarge":false},{"added":0,"binary":true,"countsKnown":false,"path":"logo.png","removed":0,"status":"added","tooLarge":false},{"added":1,"binary":false,"countsKnown":true,"path":"new file.txt","removed":0,"status":"added","tooLarge":false},{"added":1,"binary":false,"countsKnown":true,"path":"pão.txt","removed":0,"status":"added","tooLarge":false},{"added":1,"binary":false,"countsKnown":true,"path":"src/price.js","removed":1,"status":"modified","tooLarge":false}],"incomplete":false,"next":null}},
+{"command":"change_patch","ok":{"binary":false,"error":null,"text":"--- a/src/price.js\n+++ b/src/price.js\n@@ -1 +1 @@\n-export const price = (loaves) => loaves * 4;\n+export const price = (loaves) => loaves * 5;\n","tooLarge":false}},
+{"command":"change_patch","ok":{"binary":false,"error":null,"text":"--- /dev/null\n+++ b/new file.txt\n@@ -0,0 +1,1 @@\n+new\n","tooLarge":false}},
+{"command":"change_patch","ok":{"binary":false,"error":null,"text":"--- /dev/null\n+++ b/pão.txt\n@@ -0,0 +1,1 @@\n+pão\n","tooLarge":false}},
+{"command":"change_patch","ok":{"binary":false,"error":null,"text":"--- a/README.md\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-# Bakery\n-\n-A page for a bakery.\n","tooLarge":false}},
+{"command":"change_patch","ok":{"binary":true,"error":null,"text":"","tooLarge":false}},
+{"command":"change_patch","ok":{"binary":false,"error":"error.changes.read","text":"","tooLarge":false}},
+{"command":"change_patch","ok":{"binary":false,"error":"error.changes.read","text":"","tooLarge":false}},
+{"command":"answer_changes","error":"error.rewind.message"},
+{"command":"answer_change_patch","error":"error.rewind.message"},
+{"command":"commit_files","ok":["README.md","logo.png","new file.txt","pão.txt","src/price.js"]},
+{"command":"commit_local","error":{"detail":"","key":"error.commit.pick"}},
+{"command":"commit_local","error":{"detail":"","key":"error.commit.message"}},
+{"command":"commit_local","ok":{"commit":"<commit 1>","files":2}},
+{"command":"commit_local","error":{"detail":"","key":"error.commit.changed"}},
+{"command":"commit_files","ok":["logo.png","new file.txt","pão.txt"]},
+{"command":"changes","ok":{"files":[{"added":0,"binary":false,"countsKnown":true,"path":"README.md","removed":3,"status":"deleted","tooLarge":false},{"added":0,"binary":true,"countsKnown":false,"path":"logo.png","removed":0,"status":"added","tooLarge":false},{"added":1,"binary":false,"countsKnown":true,"path":"new file.txt","removed":0,"status":"added","tooLarge":false},{"added":1,"binary":false,"countsKnown":true,"path":"pão.txt","removed":0,"status":"added","tooLarge":false},{"added":1,"binary":false,"countsKnown":true,"path":"src/price.js","removed":1,"status":"modified","tooLarge":false}],"incomplete":false,"next":null}},
+{"command":"open","ok":{"area":"project","copy":{"base":"refs/heads/main","branch":"faber/dearer","path":"<world>\\data\\copies\\copied","root":"<world>\\site"},"createdAt":1700000100000,"id":"copied","messages":[{"at":1700000100000,"id":"w1","role":"user","text":"The price of two loaves is wrong."},{"acts":[{"actor":{"who":"faber"},"kind":"commit","what":"act.commit.saved"}],"at":1700000101000,"files":[{"path":"src/price.js","size":41}],"id":"w2","model":"claude-haiku-5-5","replyChecks":[["node --test",false]],"role":"assistant","status":"done","text":"Fixed the price.","took":"<took>","tools":[{"id":"t1","input":{"command":"node --test"},"name":"Bash","ok":false,"output":"not ok 1 - two loaves"},{"id":"t2","input":{"file_path":"src/price.js","new_string":"* 4","old_string":"* 3"},"name":"Edit","ok":true},{"id":"t3","input":{"file_path":"README.md"},"name":"Read","ok":true,"output":"# Bakery"}],"vendor":"claude","wrapUp":{"done":true,"recap":"The price is right."}}],"pinnedAt":1700000150000,"projectId":"bakery","sessions":{},"title":"Dearer bread","updatedAt":1700000200000}},
+{"command":"rewind_points","ok":[]},
+{"command":"rewind_redos","ok":[]},
+{"command":"rewind_recover","ok":null},
+{"command":"read_file_at","ok":{"binary":false,"first":1,"line":1,"path":"src/price.js","text":"export const price = (loaves) => loaves * 5;","tooLarge":false,"total":1}},
+{"command":"read_file_at","ok":{"binary":false,"error":"error.file.outside","first":0,"path":"","text":"","tooLarge":false,"total":0}},
+{"command":"pr_view","error":"error.pr.none"},
+{"command":"pr_merge","error":{"detail":"","key":"error.pr.none"}},
+{"command":"project_rooms","ok":[{"at":"src","kind":"part","name":"src","recent":[],"touched":false}]},
+{"command":"mentions","ok":[{"dir":false,"path":"src/price.js"},{"dir":false,"path":"test/price.test.js"}]},
+{"command":"remove","error":{"data":{"changes":true},"detail":"logo.png, new file.txt, pão.txt","key":"error.copy.unsaved"}},
+{"command":"remove","ok":null},
+{"command":"state","ok":{"background":{"items":[],"revision":"<revision>"},"conversations":[{"area":"project","id":"work","pinnedAt":1700000150000,"projectId":"bakery","replyState":"concluded","results":{"cost":{"byVendor":{"claude":{"outputTokens":0,"turns":1,"usd":0,"workMs":"<workMs>"}},"inputTokens":0,"outputTokens":0,"spanMs":"<spanMs>","turns":1,"unpriced":1,"usd":0,"workMs":"<workMs>"},"delivered":{"answers":1,"artifacts":1,"checksFailed":0,"checksPassed":0,"checksRun":0,"commits":0,"concluded":true,"edits":1,"files":1,"prs":0},"dry":{"byItself":0,"since":null,"turns":0,"usd":0,"workMs":"<workMs>"},"lastDelivery":1700000101000},"state":"concluded","title":"Fix the price","updatedAt":1700000200000}],"groups":[],"look":{"$value":"f45847cb0559ca6b"},"models":[],"profiles":{"$value":"0a87e11293fe9e36"},"projects":[{"id":"bakery","name":"Bakery","path":"<world>\\site","repository":true,"separateCopies":false,"state":"present"}],"quotas":[],"running":{"items":[],"revision":"<revision>"},"settings":{"autostart":false,"extensionDevMode":false,"extensionReload":true,"keepAwake":true,"notificationSound":true,"notifications":true,"permissions":"dontAsk","profile":"chat","programsOutOfReach":["1password.exe","bitwarden.exe","keepass.exe","keepassxc.exe","lastpass.exe","nordpass.exe","proton pass.exe","enpass.exe","roboform.exe","keeperpasswordmanager.exe","keeper password manager.exe","authenticator.exe","veracrypt.exe","kleopatra.exe","qw.exe","consent.exe","credentialuibroker.exe"],"resumeInterrupted":true,"seeOtherWindows":false,"strongerWhenStuck":false,"terminalFontSize":13,"terminalScrollback":5000,"terminalShell":"auto","userHooks":false},"storageChoice":{"ask":false,"custom":false,"folder":"<world>\\data","locked":true,"notice":null},"usage":[],"vendors":[],"version":"0.1.0"}}
+],
+"says":{
+"copied":[{"kind":"message","message":{"acts":[{"actor":{"who":"faber"},"kind":"commit","what":"act.commit.saved"}],"at":1700000101000,"files":[{"path":"src/price.js","size":41}],"id":"w2","model":"claude-haiku-5-5","replyChecks":[["node --test",false]],"role":"assistant","status":"done","text":"Fixed the price.","took":"<took>","tools":[{"id":"t1","input":{"command":"node --test"},"name":"Bash","ok":false,"output":"not ok 1 - two loaves"},{"id":"t2","input":{"file_path":"src/price.js","new_string":"* 4","old_string":"* 3"},"name":"Edit","ok":true},{"id":"t3","input":{"file_path":"README.md"},"name":"Read","ok":true,"output":"# Bakery"}],"vendor":"claude","wrapUp":{"done":true,"recap":"The price is right."}},"states":["done"]}],
+"everywhere":[{"kind":"list"}]
+},
+"calls":[
+
+],
+"files":{
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"data/conversation-list.json":"{\"build\":\"0.1.0-72054272-1798156004953161700\",\"rows\":[{\"file\":\"work.json\",\"index\":{\"agent\":{\"copy_path\":null,\"latest_reply\":{\"count\":2,\"id\":\"w2\",\"position\":1},\"state\":\"concluded\"},\"message_count\":2,\"row\":{\"area\":\"project\",\"id\":\"work\",\"pinnedAt\":1700000150000,\"projectId\":\"bakery\",\"replyState\":\"concluded\",\"results\":{\"cost\":{\"byVendor\":{\"claude\":{\"outputTokens\":0,\"turns\":1,\"usd\":0,\"workMs\":\"<workMs>\"}},\"inputTokens\":0,\"outputTokens\":0,\"spanMs\":\"<spanMs>\",\"turns\":1,\"unpriced\":1,\"usd\":0,\"workMs\":\"<workMs>\"},\"delivered\":{\"answers\":1,\"artifacts\":1,\"checksFailed\":0,\"checksPassed\":0,\"checksRun\":0,\"commits\":0,\"concluded\":true,\"edits\":1,\"files\":1,\"prs\":0},\"dry\":{\"byItself\":0,\"since\":null,\"turns\":0,\"usd\":0,\"workMs\":\"<workMs>\"},\"lastDelivery\":1700000101000},\"state\":\"concluded\",\"title\":\"Fix the price\",\"updatedAt\":1700000200000}},\"len\":\"<len>\",\"modified\":\"<time>\",\"temporary\":false}]}",
+"data/conversations/work.json":"{\"id\":\"work\",\"title\":\"Fix the price\",\"area\":\"project\",\"projectId\":\"bakery\",\"sessions\":{},\"createdAt\":1700000100000,\"updatedAt\":1700000200000,\"pinnedAt\":1700000150000,\"messages\":[{\"id\":\"w1\",\"role\":\"user\",\"text\":\"The price of two loaves is wrong.\",\"at\":1700000100000},{\"id\":\"w2\",\"role\":\"assistant\",\"text\":\"Fixed the price.\",\"at\":1700000101000,\"took\":<took>,\"vendor\":\"claude\",\"model\":\"claude-haiku-5-5\",\"tools\":[{\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"node --test\"},\"ok\":false,\"exitCode\":1,\"output\":\"not ok 1 - two loaves\"},{\"id\":\"t2\",\"name\":\"Edit\",\"input\":{\"file_path\":\"src/price.js\",\"new_string\":\"* 4\",\"old_string\":\"* 3\"},\"ok\":true},{\"id\":\"t3\",\"name\":\"Read\",\"input\":{\"file_path\":\"README.md\"},\"ok\":true,\"output\":\"# Bakery\"}],\"files\":[{\"path\":\"src/price.js\",\"size\":41}],\"status\":\"done\",\"wrapUp\":{\"recap\":\"The price is right.\",\"done\":true}}]}",
+"data/projects.json":"[\n  {\n    \"id\": \"bakery\",\n    \"name\": \"Bakery\",\n    \"path\": \"<world>\\\\site\",\n    \"separateCopies\": false\n  }\n]\n",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n",
+"site/.env":"SECRET=1\n",
+"site/.gitignore":"node_modules/\n.env\n",
+"site/index.html":"the person’s own change\n",
+"site/package.json":"{\n  \"name\": \"bakery\",\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+"site/README.md":"# Bakery\n\nA page for a bakery.\n",
+"site/src/price.js":"export const price = (loaves) => loaves * 4;\n",
+"site/test/price.test.js":"import assert from 'node:assert/strict';\nimport test from 'node:test';\nimport { price } from '../src/price.js';\ntest('two loaves', () => assert.equal(price(2), 8));\n"
+},
+"repos":{
+"site":{"branches":["refs/heads/main the person commits"],"commits":["first | Ana |","the person commits | Ana | HEAD -> main"],"worktrees":["branch refs/heads/main","worktree <world>/site"],"status":[""]}
+}
+}

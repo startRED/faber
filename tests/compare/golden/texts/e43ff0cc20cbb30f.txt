@@ -1,0 +1,52 @@
+Small answers 🧩
+
+```faber-piece
+{"type":"number","title":"Budget","items":[{"label":"Total","value":"120"}]}
+```
+
+```faber-piece
+{"type":"table","title":"Compare","columns":["Name","Cost"],"rows":[["Basic","10"],["Plus","20"]]}
+```
+
+```faber-piece
+{"type":"chart","title":"Progress","items":[{"label":"Monday","value":3},{"label":"Tuesday","value":-2}]}
+```
+
+```faber-piece
+{"type":"calculation","title":"Cost","label":"Hours","min":0,"max":10,"step":1,"value":2,"expression":"x * 15 + 5"}
+```
+
+```faber-piece
+{"type":"checklist","title":"Pack","items":["Keys","Water"]}
+```
+
+```faber-piece
+{"type":"tabs","title":"Choices","items":[{"label":"Fast","text":"Finish today."},{"label":"Careful","text":"Check tomorrow."}]}
+```
+
+```faber-piece
+{"type":"steps","title":"Recipe","items":["Wash","Cook"]}
+```
+
+```faber-piece
+{"type":"form","title":"Choose a plan","options":["Use the basic plan.","Use the plus plan."]}
+```
+
+```faber-piece
+{"type":"notice","title":"Reminder","text":"Save your work before closing."}
+```
+
+```faber-piece
+{"type":"timeline","title":"Schedule","items":[{"label":"Today","text":"Plan."},{"label":"Tomorrow","text":"Build."}]}
+```
+
+```faber-piece
+{"type":"unknown","title":"Fallback"}
+```
+
+```faber-piece
+{"type":"notice","title":"Broken","text":false}
+```
+
+```faber-piece
+{"type":"notice","title":"Still streaming","text":"Wait"}
