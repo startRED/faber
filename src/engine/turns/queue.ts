@@ -52,10 +52,10 @@ export const edited = (queued: readonly QueuedTurn[], id: string, text: string):
   const old = changeable(queued, id, false);
   return replace(queued, old, { ...old, text });
 };
+export const marked = ({ after: _, ...rest }: QueuedTurn, after: boolean): QueuedTurn => (after ? { ...rest, after } : rest);
 export const timed = (queued: readonly QueuedTurn[], id: string, after: boolean): QueuedTurn[] => {
   const old = changeable(queued, id, true);
-  const { after: _, ...rest } = old;
-  return replace(queued, old, after ? { ...rest, after } : rest);
+  return replace(queued, old, marked(old, after));
 };
 /** Faber's own entries and messages on their way keep their places. */
 export const moved = (queued: readonly QueuedTurn[], id: string, up: boolean): QueuedTurn[] => {

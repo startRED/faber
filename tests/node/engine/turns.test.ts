@@ -4,9 +4,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { ModuleFactory, Routing } from '../../../src/contract/ports.ts';
+import type { ModuleFactory, Routing, Services } from '../../../src/contract/ports.ts';
 import { contextMessages, newMessage } from '../../../src/core/model.ts';
 import { notPorted } from '../../../src/engine/not_ported.ts';
+import { overloadOf } from '../../../src/engine/overload.ts';
 import { BOUND } from '../../../src/engine/silence.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { unheard } from '../../../src/engine/turns/history.ts';
@@ -65,13 +66,13 @@ test('an account that may not serve is not spent on: the reply says why', async 
 });
 
 test('nothing starts while an update holds new work or a rewind has the folder', async (t) => {
-  const held = { tools: false, rewind: false };
+  const held = { rewind: false };
   const changes: ModuleFactory<'changes'> = (s) => ({ port: { ...(standIns.changes as ModuleFactory<'changes'>)(s).port, blocked: () => held.rewind } });
-  const desk = await deskOf(t, { replaced: { changes, tools: () => ({ port: { busy: () => held.tools } as never }) } });
-  held.tools = true;
+  const desk = await deskOf(t, { replaced: { changes, tools: () => ({ port: { busy: () => true } as never }) } });
+  desk.s.news.say('held', { on: true });
   assert.equal(await keyOf(desk.s.turns.send(asks('Hello'))), 'error.update.activeOperations');
   assert.deepEqual([...desk.s.conversations.loaded()], []);
-  held.tools = false;
+  desk.s.news.say('held', { on: false });
   const { id } = await desk.working();
   ends(desk, id);
   await settled();
@@ -388,4 +389,64 @@ test('a chat that could not be deleted ends its reply as a stopped one, since it
   desk.s.store.conversations.remove = async () => Promise.reject(new Error('busy'));
   assert.equal(await keyOf(desk.s.conversations.remove(id)), 'error.chat.deleteFailed');
   assert.deepEqual([desk.live.has(id), desk.lastOf(id).status, desk.s.turns.busy(id)], [false, 'stopped', false]);
+});
+
+/** The desk's routing with more of what the real one offers. */
+const withRouting = (more: (s: Services) => object): ModuleFactory<'routing'> => (s) => ({ port: { ...(standIns.routing as ModuleFactory<'routing'>)(s).port, whyNot: () => null, ...more(s) } });
+
+test('a busy service rests the reply, which goes on in the same session; a Stop meanwhile ends it', async (t) => {
+  const routing = withRouting((s) => {
+    const { again, stop } = overloadOf(s, { accounts: { whyNot: () => null } as never, approved: () => false, paying: () => {} });
+    return { overloaded: again, stopRest: stop };
+  });
+  const desk = await deskOf(t, { replaced: { routing } });
+  const { id, turn } = await desk.working();
+  const cut = (): void => {
+    desk.says(id, { type: 'text', text: 'Half' } as never);
+    desk.says(id, { type: 'reason', key: 'reason.fail.overloaded' } as never);
+    desk.done(id, false);
+  };
+  cut();
+  assert.deepEqual([desk.lastOf(id).status, desk.lastOf(id).overloadRetry, desk.lastOf(id).error], ['streaming', 1, undefined]);
+  desk.clock.tick(2000);
+  assert.match(sent(desk).at(-1) ?? '', /^Continue from where you stopped/);
+  desk.says(id, { type: 'text', text: 'Rest' } as never);
+  assert.match(desk.lastOf(id).text, /^Half\n\nRest$/, 'the words after the cut stand apart');
+  cut();
+  const before = desk.commands.length;
+  await desk.call('interrupt', { id });
+  assert.deepEqual([desk.lastOf(id).status, desk.lastOf(id).error, desk.lastOf(id).overloadRetry, desk.s.turns.busy(id)], ['stopped', undefined, undefined, false]);
+  desk.clock.tick(60_000);
+  assert.deepEqual(desk.commands.slice(before).map(({ command }) => command.kind), ['interrupt'], 'and nothing goes on after it');
+  assert.equal(desk.lastOf(id).id, turn.reply);
+});
+
+test('what Auto read of a waiting message decides when it joins and whether it is one request', async (t) => {
+  const heard: string[] = [];
+  let apart = true;
+  const routing = withRouting((s) => ({
+    noted: (_: string, reply: string, text: string) => `${text}\n[note for ${reply.length > 0}]`,
+    queued: {
+      sent: (id: string) => void heard.push(`sent ${s.conversations.get(id)?.queued?.at(-1)?.text}`),
+      tidy: () => {},
+      newSubject: () => true,
+      apart: (id: string, ours: ReadonlySet<string>) => (s.conversations.get(id)?.queued ?? []).filter((q) => ours.has(q.id) && !q.sending && (q.after ?? false) !== apart).map((q) => q.id),
+    },
+  }));
+  const desk = await deskOf(t, { replaced: { routing } });
+  const id = await desk.s.turns.send(asks('Start'));
+  assert.match(sent(desk)[0] ?? '', /^Start\n\[note for true\]/);
+  await desk.s.turns.send(asks('Harder', { conversationId: id }));
+  const [item] = desk.s.conversations.get(id)?.queued ?? [];
+  assert.deepEqual([heard, item?.after], [['sent Harder'], true], 'it keeps a turn of its own');
+  await desk.call('time_queued', { id, turnId: item?.id as string, after: true });
+  apart = false;
+  desk.s.turns.showQueue(id);
+  assert.equal(desk.s.conversations.get(id)?.queued?.[0]?.after, true, 'what the person chose stays');
+  await desk.call('time_queued', { id, turnId: item?.id as string, after: false });
+  desk.says(id, { type: 'tool', id: 'step', name: 'Read', input: {} } as never);
+  desk.says(id, { type: 'toolResult', id: 'step', ok: true, text: '', parts: [] } as never);
+  desk.says(id, { type: 'injected', tag: item?.id } as never);
+  const question = desk.s.conversations.get(id)?.messages.find((m) => m.id === item?.id);
+  assert.deepEqual([question?.text, question?.joins], ['Harder', undefined], 'another subject is a request of its own');
 });
