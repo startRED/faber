@@ -48,8 +48,8 @@ belongs to them.
   minor bump by hand. The tag is the version; the
   release build writes it into `package.json`. The installer accepts semver pre-releases. Every release carries `SHA256SUMS.txt` and build provenance
   (`gh attestation verify <file> --repo startRED/faber`). `scripts/channel.mjs` holds the rules and its tests run in CI.
-- No release goes out by itself yet, preview or stable: each one stays a draft, which nobody can install, until a person
-  confirms its Windows installer ([how](../dev/update-proof.md#previous-desktop-installations)). When a release run ends
+- No release goes out by itself yet, preview or stable: the run proves the signed installer over the public 2.0.0, and it stays
+  a draft, which nobody can install, until a person confirms it ([how](../dev/update-proof.md#confirming-a-release)). When a release run ends
   with the release still a draft, for this or because a build failed, `release.yml` opens an issue labelled
   `stuck-release`, or comments on the open one, with the version, the digest to confirm and the next step, and closes it when one is public. A stuck draft
   does not hold back its code: the next daily preview builds it again under a new number. A draft whose run has not

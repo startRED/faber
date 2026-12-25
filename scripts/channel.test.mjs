@@ -208,7 +208,7 @@ function repo(steps) {
           isDraft: kind === 'draft' || kind === 'building',
           building: kind === 'building',
           publishedAt: new Date(Date.now() - hours * 3600_000).toISOString(),
-          manifest: { version: tag.slice(1), platforms: kind === 'partial' ? { 'linux-x86_64': {} } : platforms },
+          manifest: { version: tag.slice(1), platforms: kind === 'partial' ? {} : platforms },
         }))
       )
     );
@@ -356,11 +356,11 @@ test('a release run that leaves a draft opens or updates one issue, away from th
 test('the issue names the version, the waiting digest and the next step of update-proof.md', () => {
   const digest = `sha256:${'a1'.repeat(32)}`;
   const waiting = stuckNote('v0.3.16-preview.4', '77', 'o/r', digest);
-  for (const part of ['v0.3.16-preview.4', digest, 'https://github.com/o/r/actions/runs/77', '-f cutover_tag=v0.3.16-preview.4', `FABER_TAURI_VERIFIED_WINDOWS_INSTALLER --body ${digest}`, 'gh run rerun 77 --failed', 'docs/dev/update-proof.md']) {
+  for (const part of ['v0.3.16-preview.4', digest, 'https://github.com/o/r/actions/runs/77', `FABER_TAURI_VERIFIED_WINDOWS_INSTALLER --body ${digest}`, 'gh run rerun 77 --failed', 'docs/dev/update-proof.md']) {
     assert.ok(waiting.includes(part), part);
   }
   const proof = readFileSync(new URL('../docs/dev/update-proof.md', import.meta.url), 'utf8');
-  for (const name of ['cutover_tag', 'FABER_TAURI_VERIFIED_WINDOWS_INSTALLER']) assert.ok(proof.includes(name), name);
+  for (const name of ['## Confirming a release', 'FABER_TAURI_VERIFIED_WINDOWS_INSTALLER']) assert.ok(proof.includes(name), name);
   // A build that failed has no installer to confirm, so nobody is told to confirm one.
   for (const none of [undefined, '', 'null']) {
     const failed = stuckNote('v0.3.16', '78', 'o/r', none);

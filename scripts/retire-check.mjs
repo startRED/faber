@@ -15,9 +15,6 @@ const GONE = [
   // Its crates, and the launcher that compiled them.
   'scripts/cargo\\.mjs', '-p faber-(core|store|projects|drivers|engine|host|channel|testkit|builds)([^a-z]|$)',
 ];
-/** Still on Tauri until the release workflow of the new installer replaces it at this path. */
-const PENDING = ['.github/workflows/release.yml'];
-
 /** The lines of package.json, scripts/ and .github/ that name what left, as `file:line:text`. Tests may name it, to refuse it. */
 export function named(root) {
   const search = (patterns, paths) => {
@@ -28,7 +25,7 @@ export function named(root) {
       throw error;
     }
   };
-  const out = [':(exclude)scripts/retire-check.mjs', ':(exclude)scripts/*.test.mjs', ...PENDING.map((file) => `:(exclude)${file}`)];
+  const out = [':(exclude)scripts/retire-check.mjs', ':(exclude)scripts/*.test.mjs'];
   return [...search(GONE, ['package.json', 'scripts', '.github', ...out]), ...search(['cargo'], ['package.json'])];
 }
 

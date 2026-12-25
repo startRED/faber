@@ -5,10 +5,8 @@
 //   Preview  vX.Y.(Z+1)-preview.N   people who opted in; daily when green shipping changes are due, or by hand
 //
 // The version scheme is plain semver, where a pre-release sorts below the release it precedes (0.3.16-preview.9 < 0.3.16),
-// which is what the updater compares. Every bundle Faber builds accepts it: NSIS (Windows) and the Debian package keep the
-// text and the NSIS numeric file version drops the pre-release part, and the macOS bundle and the AppImage only carry it in
-// text. A Windows MSI (WiX) would reject it, since WiX wants numbers only; MSI is not in `bundle.targets`, and the list is
-// checked by scripts/channel.test.mjs so that adding it fails loudly instead of at release time.
+// which is what the updater compares. The Windows installer keeps the text, and scripts/dist.mjs turns it into the four numbers
+// Windows wants, a preview below its release.
 //
 //   node scripts/channel.mjs kind <tag>                  prints stable or preview; exits 1 for any other tag
 //   node scripts/channel.mjs next-preview                prints the tag the next preview takes (reads git tags)
@@ -78,11 +76,8 @@ export function stableOf(previewTag) {
   return `v${p.major}.${p.minor}.${p.patch}`;
 }
 
-/**
- * The platforms a release cannot go out without; release.yml's preview manifest step checks the same two. The Mac is not one:
- * GitHub sometimes has no Mac machine for hours, and Windows, the primary platform (R608), does not wait for it.
- */
-export const PLATFORMS = ['linux-x86_64', 'windows-x86_64'];
+/** What a release is built for; release.yml's preview manifest step checks the same. Its header says why no Mac or Linux. */
+export const PLATFORMS = ['windows-x86_64'];
 
 /** Whether a latest.json is the one of `tag` and names every platform above, which is what a finished build leaves behind. */
 export function completeManifest(manifest, tag) {
@@ -148,13 +143,11 @@ This issue closes by itself once the release, or a newer one, is public.`;
 - Digest waiting: \`${digest}\`
 - Release run: ${url}/actions/runs/${run}
 
-What to do next, from [update-proof.md](${url}/blob/dev/docs/dev/update-proof.md#previous-desktop-installations):
+The run already proved this file: the public 2.0.0 took its signature, updated itself to it and kept its conversation. What to do next, from [update-proof.md](${url}/blob/dev/docs/dev/update-proof.md#confirming-a-release):
 
-1. Test the draft's installer on GitHub: \`gh workflow run ci.yml --ref dev -f cutover_tag=${tag}\`
-2. Run the legacy draft screen scenario by hand on an isolated Windows desktop, with the app taken from that same installer.
-3. Check that the window restored the fixture, that both reports from step 1 passed with the digest above, and that the Windows address and signature in the draft's \`latest.json\` match them.
-4. Only then confirm it: \`gh variable set FABER_TAURI_VERIFIED_WINDOWS_INSTALLER --body ${digest}\`
-5. Publish it: \`gh run rerun ${run} --failed\`
+1. Download the installer from the draft, install it and use it for a while.
+2. Only then confirm it: \`gh variable set FABER_TAURI_VERIFIED_WINDOWS_INSTALLER --body ${digest}\`
+3. Publish it: \`gh run rerun ${run} --failed\`
 
 This issue closes by itself once the release, or a newer one, is public.`;
 }
