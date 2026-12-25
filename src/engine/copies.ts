@@ -11,7 +11,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Project, WorkCopy } from '../shared/model.ts';
 import { isDir } from '../store/permissions/disk.ts';
 import { WINDOWS, join } from '../store/permissions/path.ts';
-import { NONE, type CopyNeeds } from './copies/needs.ts';
+import { NONE, given, type CopyNeeds } from './copies/needs.ts';
 import { storageOf } from './copies/storage.ts';
 import { type CopyState, sweepAll } from './copies/sweep.ts';
 
@@ -274,4 +274,4 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     },
   };
 };
-export const copies: ModuleFactory<'copies'> = copiesWith(() => ({}));
+export const copies: ModuleFactory<'copies'> = copiesWith(given);

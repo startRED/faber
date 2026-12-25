@@ -9,7 +9,8 @@ import { command, isCheck } from '../../core/nudge.ts';
 import { made } from '../../core/proof.ts';
 import { takeChars } from '../../lib/text.ts';
 import { TOOL_OUTPUT_CHARS, type EngineEvent, type ToolResultEvent } from '../../contract/driver.ts';
-import type { Message, ToolUse } from '../../shared/model.ts';
+import { type Payload, Trailer } from '../../drivers/progress.ts';
+import type { Message, Part, ToolUse } from '../../shared/model.ts';
 
 /** Where the stream stands inside the reply. */
 export interface Stream {
@@ -21,12 +22,15 @@ export interface Stream {
   settled: boolean;
   /** The agent's own steps under way. */
   readonly openTools: Set<string>;
+  /** Holds what may be the closing block of a project's reply, which the person never reads. */
+  trailer: Trailer;
 }
 export const newStream = (m: Pick<Message, 'text' | 'activityEnd'>): Stream => ({
   breakPending: m.text !== '',
   answerStarted: m.activityEnd !== undefined && m.activityEnd < m.text.length,
   settled: false,
   openTools: new Set(),
+  trailer: new Trailer(),
 });
 
 const SUBAGENTS = new Set(['Agent', 'Task', 'Helper']);
@@ -44,6 +48,13 @@ const say = (m: Message, on: Stream, text: string): void => {
     on.breakPending = false;
   }
   m.text += text;
+};
+/** The words held back go on the reply, before a step or at its end. Answers what a closing block held. */
+export const release = (m: Message, on: Stream): Payload | undefined => {
+  if (on.trailer.isEmpty()) return undefined;
+  const { text, payload } = on.trailer.finish(m.text.slice(on.trailer.messageStart()));
+  say(m, on, text);
+  return payload;
 };
 const think = (m: Message, text: string): void => {
   if (text === '') return;
@@ -76,8 +87,8 @@ const beginStep = (m: Message, on: Stream, event: Extract<EngineEvent, { type: '
 
 const modified = (file: string): number | null => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null;
 /** The result on the step it belongs to, which may be one of an earlier reply. */
-export const endStep = (m: Message, event: ToolResultEvent, folder: string, now: number): void => {
-  const { id, ok, declined, exitCode, text, parts } = event;
+export const endStep = (m: Message, event: ToolResultEvent, parts: readonly Part[], folder: string, now: number): void => {
+  const { id, ok, declined, exitCode, text } = event;
   changeTool(m, id, (tool) => {
     const { made: _made, exitCode: before, parts: _parts, declined: _declined, ...rest } = tool;
     const ended: ToolUse = { ...rest, ok, ended: now, output: takeChars(text, TOOL_OUTPUT_CHARS), ...(declined ? { declined } : {}), ...(parts.length ? { parts: [...parts] } : {}) };

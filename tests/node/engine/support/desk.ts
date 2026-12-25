@@ -95,6 +95,12 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       exists: (id: string) => disk.has(id),
       read: async (id: string) => (disk.has(id) ? { conversation: structuredClone(disk.get(id)), version: { length: 0, modifiedNs: 0n } } : null),
       head: async (id: string) => structuredClone(disk.get(id)) ?? null,
+      async page(id: string, start: number, limit: number) {
+        const all = disk.get(id)?.messages;
+        if (!all) return null;
+        const from = start < 0 ? Math.max(0, all.length + start) : Math.min(start, all.length);
+        return { messages: structuredClone(all.slice(from, from + limit)), start: from, total: all.length, version: { length: 0, modifiedNs: 0n } };
+      },
       current: async () => true,
       async write(c: Conversation) {
         const copy = JSON.parse(JSON.stringify(c)) as Conversation;
@@ -105,6 +111,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       },
       remove: async (id: string) => void disk.delete(id),
       temporaryIds: async () => [],
+      branches: () => [...disk.values()].flatMap((c): [string, string][] => (c.branchOf ? [[c.id, c.branchOf.conversationId]] : [])),
     },
     readJson: async (name: string) => structuredClone(files.get(name)),
     writeJson: async (name: string, value: unknown) => void files.set(name, structuredClone(value)),
@@ -185,7 +192,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
     copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), sweep: () => {} } }),
-    goals: () => ({ port: { outOfMoney: () => around.capped, spent: () => {} } }),
+    goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => around.capped, spent: () => {} } }),
     pulls: () => ({ port: { followed: () => null, look: () => {}, waitPr: () => around.pr, waitStarted: (id) => void around.prWaits.push(`started ${id}`), waitRestored: (id) => void around.prWaits.push(`restored ${id}`) } }),
     sessions: (s) => ({
       port: {

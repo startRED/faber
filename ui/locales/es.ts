@@ -1662,6 +1662,8 @@ export const es: Messages = {
   'error.commit.busy': 'La IA todavía está trabajando en los archivos. Guarda el commit cuando termine su respuesta.',
   'error.commit.unavailable': 'Esta conversación no tiene una copia separada donde hacer el commit.',
   'error.commit.partial': "Algunos cambios de estos archivos ya se habían apartado para un commit fuera de este cuadro, y guardar aquí los pisaría: {detail}. Desmarca los archivos aquí, o pide a la IA que lo resuelva, y guarda de nuevo. No se guardó nada.",
+  'error.commit.branch': "Esta copia no está ahora en ninguna rama de Git (puede que un rebase se quedara a medias), y lo que guardes podría perderse. Pide a la IA que lo termine o que vuelva a la rama, y guarda de nuevo. No se guardó nada.",
+  'error.commit.filter': "Este proyecto pasa estos archivos por un programa antes de que Git los guarde, por ejemplo para cifrarlos. Faber no ejecuta ese programa, y guardar aquí los dejaría tal como están: {detail}. Desmárcalos aquí y pide a la IA que haga el commit. No se guardó nada.",
   'error.commit.lock': "Un archivo de bloqueo de Git estorba: {detail} Si no hay ningún Git en ejecución, bórralo tú mismo, revisa con git status si quedaron archivos preparados (staged) y guarda de nuevo.",
   'error.commit.read': "Faber no pudo leer la lista de archivos cambiados (Git no respondió a tiempo, o son demasiados). Inténtalo de nuevo.",
   'error.commit.unsure': "Puede que se haya guardado: mira el historial del proyecto antes de guardar de nuevo.",

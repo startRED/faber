@@ -17,6 +17,8 @@ export function connectStoreRoots(roots: StoreRoots | null): StoreRoots | null {
   connected = roots;
   return before;
 }
+/** The Stores if they are known, for a check that hands them on. */
+export const openRoots = (): StoreRoots | null => connected;
 export function storeRoots(): StoreRoots {
   if (!connected) throw new Error('the permission checks do not know where the Stores are');
   return connected;
