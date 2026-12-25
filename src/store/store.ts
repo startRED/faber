@@ -54,6 +54,8 @@ export interface StoreOptions {
    * another engine has it. Every engine passes true; without it the store only borrows the folder, as a test or a script does.
    */
   claim?: boolean;
+  /** That claim, when the caller made it already (`claimFolder`): the store lets it go at `close`. */
+  claimed?: FileHandle;
   /** Tests pass one that fails like a full disk. */
   disk?: Disk;
   clock?: Clock;
@@ -172,7 +174,7 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
 });
 
 /** Opens the data folder. Damaged files never stop it: each says by itself what it means. */
-export const openStore = async (dataDir: string, { parts, claim = false, disk = realDisk, clock = systemClock, build, jobs }: StoreOptions): Promise<Store> => {
+export const openStore = async (dataDir: string, { parts, claim = false, claimed, disk = realDisk, clock = systemClock, build, jobs }: StoreOptions): Promise<Store> => {
   const unprotect = protectDataFolder(dataDir);
   const locks = tracked();
   const inside = (name: string): string => join(dataDir, name);
@@ -199,11 +201,11 @@ export const openStore = async (dataDir: string, { parts, claim = false, disk = 
     }
   };
 
-  let owner: FileHandle | undefined;
+  let owner: FileHandle | undefined = claimed;
   try {
     await mkdir(dataDir, { recursive: true });
-    if (claim) {
-      owner = await claimFolder(dataDir);
+    if (claim || owner) {
+      owner ??= await claimFolder(dataDir);
       await removeLeftovers(dataDir, CONVERSATIONS_DIR);
     }
     const groups = await groupsFile(dataDir, inside(CONVERSATIONS_DIR), disk, locks);

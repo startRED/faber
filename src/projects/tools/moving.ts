@@ -89,7 +89,8 @@ async function placePin(tools: string, to: string, digest: string, disk: MoveDis
   };
   if (await exists(pin)) return right(await hashFile(pin));
   await makeDirs(dirname(pin), disk);
-  const made = `${pin}.${randomUUID()}.tmp`;
+  // Short: a pin's own name is already 64 characters.
+  const made = join(dirname(pin), `.${randomUUID().slice(0, 8)}.tmp`);
   try {
     const output = await open(made, 'wx');
     try {
@@ -124,11 +125,14 @@ interface Run {
   readonly disk: MoveDisk;
   readonly step: OnStep;
 }
+/** Thrown by `OnStep` to end a move where it is, as a cut would: nothing is undone here, and recovery puts it right. */
+export class Stopped extends Error {}
 /** Runs a step of a move. When it fails, `undo` puts back what was done and answers why the tool stays. */
 async function guarded<T>(work: () => Promise<T>, undo: () => Promise<Refusal>): Promise<T> {
   try {
     return await work();
-  } catch {
+  } catch (e) {
+    if (e instanceof Stopped) throw e;
     throw await undo();
   }
 }
@@ -168,7 +172,8 @@ async function moveOne({ place, target, to, attempt, disk, step }: Run, { id, fo
   const checking: Tick = async () => {
     try {
       await step({ at: 'checking' });
-    } catch {
+    } catch (e) {
+      if (e instanceof Stopped) throw e;
       // Only its progress was not heard.
     }
   };
@@ -186,8 +191,9 @@ async function moveOne({ place, target, to, attempt, disk, step }: Run, { id, fo
     await mark('publishing');
     await retryBusy(() => renameNew(staged, published));
   }, async () => {
-    // Taken back before the staging copy goes: its absence must never read as a copy published.
-    await mark('unpublished').catch(() => {});
+    // Taken back before the staging copy goes: its absence must never read as a copy published. A note that cannot be
+    // written keeps the staging copy, and the move ends here.
+    if (!(await mark('unpublished').then(() => true, () => false))) return new Refusal(FAILED, true);
     return undo(FAILED)();
   });
   await guarded(async () => {

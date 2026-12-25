@@ -8,8 +8,10 @@ import type { ServerParts, Tools } from '../claude/faber_server.ts';
 import type { ConversationIdentity, Driver, Launch, SessionOpen } from '../contract.ts';
 import { identified } from '../identity.ts';
 import * as persona from '../persona.ts';
+import { trim } from '../../lib/text.ts';
+import { firstTurnText } from './first_turn.ts';
 import type { Timers } from '../runner.ts';
-import { type AgyOptions, type Spawner, startAntigravity } from './session.ts';
+import { type AgyOptions, NO_TOOLS, type Spawner, startAntigravity } from './session.ts';
 
 export interface AntigravityParts {
   readonly launcher: Launcher;
@@ -91,6 +93,13 @@ export const antigravityDriver = (parts: AntigravityParts): Driver => {
       if (launch.instructions !== undefined) throw new Fail('error.notConnected');
       const servers = helps(launch) ? [] : [...launch.tools.servers, ...launch.tools.own.servers];
       return startAntigravity(optionsOf(start), servers, identified(start.sink, start.identity));
+    },
+    /** What goes ahead of the first request. The server's own name is new in each process, so the record has the plain one. */
+    async given(launch) {
+      const { persona: words, builtin, leads } = optionsOf({ launch, sink: () => {} });
+      const turn = { ...(words !== undefined && { persona: words }), server: 'faber', tools: builtin?.tools ?? NO_TOOLS, leads, resumed: launch.resume !== undefined };
+      const text = trim(trim(firstTurnText(turn, persona, '')).replace(/(User request:)+$/, ''));
+      return text === '' ? [] : [{ kind: 'instructions', text }];
     },
     canFork: () => false,
     runs: (mode) => mode,

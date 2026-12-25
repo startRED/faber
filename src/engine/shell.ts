@@ -183,7 +183,12 @@ export const shell: LeafFactory<'shell'> = (s) => ({
       if (!/^https?:\/\//.test(url)) throw new Fail('error.link.web');
       await s.shell('openLink', { url });
     },
-    update_status: () => s.shell('updateStatus', null),
+    // With no window Faber never updates itself, so there is nothing to report.
+    update_status: () =>
+      s.shell('updateStatus', null).catch((e: unknown) => {
+        if (e instanceof Fail && e.key === 'error.host.noWindow') return { phase: 'none' as const };
+        throw e;
+      }),
     update_check: () => s.shell('updateCheck', null),
     update_restart: () => s.shell('updateRestart', null),
     draft_dirty: ({ dirty }) => s.shell('draftDirty', { dirty }),
