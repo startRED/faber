@@ -58,7 +58,6 @@ const release = (waiting: Waiting): void => {
 };
 
 export interface Served {
-  readonly number: number;
   readonly model: LocalModel;
   readonly program: string;
   readonly key: string;
@@ -70,6 +69,9 @@ export interface Served {
   status: LocalStatus;
   /** Settles when the program is up (its model may still be loading), or with the reason it is not. */
   started: Promise<void>;
+  /** Settles once: true when the model is loaded, false when the server went before that. */
+  readonly ready: Promise<boolean>;
+  readonly settle: (loaded: boolean) => void;
 }
 
 /** The same program with the same settings: a new name reads nothing again. */
@@ -81,7 +83,6 @@ export const localServer = (s: Services, parts: ServerParts) => {
   let current: Served | undefined;
   /** How the last one ended, when it stopped by itself. */
   let failed: LocalStatus | undefined;
-  let last = 0;
   /** The end of the one before: two models never sit in the memory together. */
   let ending: Promise<unknown> = Promise.resolve();
 
@@ -108,6 +109,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
     const served = current;
     if (!served) return;
     current = undefined;
+    served.settle(false);
     // One still starting ends as soon as it is up, and the next waits for that too.
     if (served.child) void end(served.child);
     else ending = served.started.catch(() => {});
@@ -134,6 +136,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
     if (current !== served) return;
     if (state !== 'loading' && state !== 'off' && !served.loaded) {
       served.loaded = true;
+      served.settle(true);
       served.waiting.splice(0).forEach(release);
     }
     const already = served.asleep;
@@ -165,6 +168,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
   const ended = (served: Served, tail: string): void => {
     if (current !== served) return;
     current = undefined;
+    served.settle(false);
     if (served.child) void end(served.child);
     s.log('the engine of the model on this PC stopped by itself');
     const { progress: _, ...rest } = served.status;
@@ -223,6 +227,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
       watch(served);
     } catch (e) {
       if (current === served) current = undefined;
+      served.settle(false);
       if (e instanceof Fail) throw e;
       s.log(`the engine of the model on this PC did not start: ${(e as { code?: string }).code ?? 'unknown'}`);
       throw new Fail('error.localModel.start');
@@ -231,9 +236,10 @@ export const localServer = (s: Services, parts: ServerParts) => {
   /** Starts the server on `model`, in place of the one that runs. */
   const start = (model: LocalModel, runner: Runner): Served => {
     stop();
-    last += 1;
+    let settle: Served['settle'] = () => {};
+    const ready = new Promise<boolean>((resolve) => void (settle = resolve));
     const served: Served = {
-      number: last, model, program: runner.program, port: 0, asleep: false, loaded: false, waiting: [], started: Promise.resolve(),
+      model, program: runner.program, port: 0, asleep: false, loaded: false, waiting: [], started: Promise.resolve(), ready, settle,
       // Only in the environment of the two programs, never on a command line or in the log.
       key: randomBytes(16).toString('hex'),
       status: { id: model.id, state: 'loading' },

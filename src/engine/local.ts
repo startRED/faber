@@ -1,14 +1,19 @@
 // The models on this PC (R622): one `llama-server` at a time, driven through Claude Code's own program. Nothing starts and
 // nothing is fetched until the person asks.
 import os from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { LocalRun } from '../contract/driver.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { Built, Local, Services } from '../contract/ports.ts';
 import type { LocalChoice, LocalStatus } from '../shared/engine.ts';
 import { Fail } from '../shared/failure.ts';
+import { loopbackOrigin } from '../store/install.ts';
 import { pcFrom } from '../store/local_models/pc.ts';
-import { localList, type PcParts, valid } from './local/list.ts';
+import { type FetchParts, localFetches } from './local/fetch.ts';
+import { localList, valid } from './local/list.ts';
 import { localServer, sameRun, type ServerParts, serverParts } from './local/server.ts';
+import { localTrial } from './local/trial.ts';
+import { localUse } from './local/usage.ts';
 
 /** contract-request: these belong on `Local`. */
 export interface LocalPlus extends Local {
@@ -23,14 +28,27 @@ export interface LocalPlus extends Local {
   working(): boolean;
 }
 
-export interface LocalParts extends PcParts, ServerParts {}
+export interface LocalParts extends FetchParts, ServerParts {}
 const ownParts = (s: Services): LocalParts => {
-  let read: ReturnType<PcParts['pc']> | undefined;
+  let read: ReturnType<LocalParts['pc']> | undefined;
+  // The loopback server that stands for every source in the tests of the whole app.
+  const source = process.env['FABER_SETUP_SOURCE'];
   return {
     ...serverParts,
     home: os.homedir() || null,
     // Read once: neither its memory nor its card changes while Faber runs.
     pc: () => (read ??= s.native.graphicsCards().catch(() => []).then((cards) => pcFrom(os.totalmem(), cards))),
+    reach: { version: s.version, loopback: source === undefined ? null : loopbackOrigin(source) },
+    tries: 6,
+    wait: (ms, stop) => sleep(ms, undefined, stop ? { signal: stop } : {}),
+    free: async (folder) => {
+      try {
+        const root = await s.native.openRoot(folder);
+        return await root.availableSpace().finally(() => root.close());
+      } catch {
+        return null;
+      }
+    },
   };
 };
 
@@ -51,11 +69,14 @@ export const localWith =
     const parts = partsOf(s);
     const list = localList(s, parts);
     const server = localServer(s, parts);
+    const fetches = localFetches(s, parts, list);
+    const trial = localTrial(s, parts, list, server);
+    const use = localUse(s, server, parts.wait);
     const driven = (): boolean => s.launcher.cli('claude') !== undefined;
 
     /** Gives the model's memory back now, unless it is answering. A test under way ends without a result. */
     const stopModel = (): void => {
-      if (server.busy()) throw new Fail('error.localModel.busy');
+      if (!trial.stop() && server.busy()) throw new Fail('error.localModel.busy');
       server.stop();
     };
 
@@ -63,6 +84,7 @@ export const localWith =
       async serve(conversation, id): Promise<LocalRun> {
         const saved = list.now();
         const model = valid(list.named(saved, id));
+        if (trial.testing() !== undefined) throw new Fail('error.localModel.testing');
         const runner = list.runner(saved);
         if (!runner) throw new Fail('error.localModel.engine');
         let served = server.current();
@@ -78,13 +100,14 @@ export const localWith =
       whyMissing: (id) => (!list.now().models.some((m) => m.id === id) ? 'error.localModel.gone' : driven() ? null : 'error.localModel.driver'),
       untilLoaded: server.untilLoaded,
       async stop() {
+        trial.stop();
         server.stop();
-        await server.over();
+        await Promise.all([server.over(), fetches.close()]);
       },
       environment: server.environment,
       status: server.status,
       choices: () => (driven() ? list.now().models.map(({ id, name }) => ({ id, name })) : []),
-      working: () => false,
+      working: () => fetches.working() || trial.testing() !== undefined,
     };
 
     const handlers: HandlersOf<'local'> = {
@@ -102,11 +125,19 @@ export const localWith =
           ownEngine: await list.ownEngine(engine),
           driver: driven(),
           status: status ?? null,
-          testing: null,
+          testing: trial.testing() ?? null,
           folder: list.folder(saved),
-          downloads: [],
+          downloads: fetches.all(),
         };
       },
+      test_local_model: ({ id }) => trial.test(id),
+      local_use: () => use(),
+      search_local_models: ({ words }) => fetches.search(words),
+      // Only what the page shows: the files of each version stay here.
+      local_model_versions: async ({ repo }) => (await fetches.versions(repo)).map(({ name, size, fit, best }) => ({ name, size, fit, best })),
+      download_local_model: ({ repo, version }) => fetches.model(repo, version),
+      install_local_engine: () => fetches.engine(),
+      local_download: ({ id, action }) => fetches.act(id, action),
       async add_local_model({ path }) {
         const file = path ?? (await picked(s.shell('pickFile', { filter: MODEL_FILES }), 'error.localModel.file'));
         return file === null ? null : list.add(file);

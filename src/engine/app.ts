@@ -194,9 +194,7 @@ const save = async (s: Services, patch: Settings): Promise<Settings> => {
   // The screen hears them as Settings shows them.
   s.tell({ type: 'settings', settings: await shown(s, after) });
   // Turns under way stop, grants in memory go and the pane follows from this news (approvals, browser, sessions).
-  // contract-request: `picked` on the news `settings`.
-  const news = { before: old, after, picked };
-  s.news.say('settings', news);
+  s.news.say('settings', { before: old, after, picked });
   return after;
 };
 

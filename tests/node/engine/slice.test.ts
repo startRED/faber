@@ -109,6 +109,19 @@ test('a reply that is stopped keeps its words, and the conversation goes on', as
   assert.equal(talks(world).length, 1, 'the same process answered');
 });
 
+test('a reply that closing Faber cut says so in the list from the next start', async (t) => {
+  const world = worldOf('cut');
+  use(world, 'claude/interrupt.jsonl');
+  const engine = await started(world, t.after.bind(t));
+  const id = await send(engine, 'Write a 600-word essay about the history of bread.');
+  await streaming(engine, id);
+  await engine.stop();
+  const again = await started(world, t.after.bind(t));
+  const [row] = (await again.call('conversations', {})).ok;
+  assert.deepEqual([row.id, row.ended], [id, 'interrupted']);
+  assert.equal((await again.call('open', { id })).ok.ended?.kind, 'interrupted');
+});
+
 test('a CLI that dies in the middle of a reply ends that reply alone', async (t) => {
   const world = worldOf('died');
   slowly(world, 60);
@@ -192,6 +205,24 @@ test('a session the CLI no longer has is said to be lost, and the next message s
   const last = talks(world).at(-1);
   assert.equal(last?.args.includes('--resume'), false);
   assert.ok(JSON.stringify(last?.sent).includes(ASKED), 'the history went along');
+});
+
+test('Faber ended by force in the middle of a reply keeps its words, and the next start says it was cut', async (t) => {
+  const world = worldOf('cut');
+  slowly(world, 60);
+  const engine = await started(world, t.after.bind(t));
+  const id = await send(engine, ASKED);
+  await streaming(engine, id);
+  await new Promise((over) => setTimeout(over, 400));
+  const over = new Promise((done) => engine.child.once('exit', done));
+  engine.child.kill();
+  await over;
+  const again = await started(world, t.after.bind(t));
+  const { ended, messages } = (await again.call('open', { id })).ok;
+  assert.equal(ended?.kind, 'interrupted');
+  const cut = messages.at(-1);
+  assert.deepEqual([cut.status, cut.closed], ['stopped', true]);
+  assert.match(cut.text, /^Sunlight/);
 });
 
 test('a second engine on the same data is refused and the first goes on', async (t) => {

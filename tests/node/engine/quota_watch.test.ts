@@ -266,3 +266,26 @@ test('a draft in Auto is read while it is typed; a model picked by hand, or a pr
   assert.equal(await draft('  ', {}), 0);
   assert.equal(await draft('Write a parser for this file', {}), 1);
 });
+
+test('git installed meanwhile is found when the person comes back, and only then', async () => {
+  const d = await routingDesk({});
+  Object.assign(d.git, { installed: true, seen: false });
+  const lists = (): number => d.told.filter(({ type }) => type === 'list').length;
+  const before = lists();
+  await focus(d, true, false);
+  assert.deepEqual([d.s.git.missing(), lists() - before], [true, 0]);
+  await focus(d);
+  assert.deepEqual([d.s.git.missing(), lists() - before], [false, 1]);
+  await focus(d);
+  assert.equal(lists() - before, 1, 'nothing changed: the list is not drawn again');
+});
+
+test('only gaining the focus tells the others that the window came to the front', async () => {
+  const d = await routingDesk();
+  let told = 0;
+  d.s.news.on('focused', () => void (told += 1));
+  await focus(d, true, false);
+  assert.equal(told, 0);
+  await focus(d);
+  assert.equal(told, 1);
+});

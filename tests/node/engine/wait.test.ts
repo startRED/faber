@@ -56,6 +56,13 @@ test('its time comes and the agent goes back once, with its own note and one rec
   assert.equal(returns(d, id), 1);
 });
 
+test('a wait keeps what was read of the pull request so far, and the one who follows it hears of the wait', async () => {
+  const d = await desk();
+  d.around.pr = { number: 93, state: 'passing', head: 'abc' };
+  const id = await waiting(d);
+  assert.deepEqual([onDisk(d, id)?.pr, d.around.prWaits], [d.around.pr, [`started ${id}`]], 'an old green is no news to this wait');
+});
+
 test('behind a running turn it waits in the queue, once', async () => {
   const d = await desk();
   const { id } = await d.working('project');

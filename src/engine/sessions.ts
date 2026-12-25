@@ -16,6 +16,7 @@ import type { Conversation, Pick, Vendor } from '../shared/model.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
+import { compaction, type CompactHooks, type WithContext, type WithHooks } from './compact.ts';
 import { serverPart } from './sent.ts';
 import { asker } from './sessions/ask.ts';
 import { available } from './turns/pick.ts';
@@ -132,6 +133,15 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     s.conversations.edit(conversation, 'sessions', (c) => void (c.context = { used, window }));
     s.tell({ type: 'context', conversationId: conversation, context: { used, window } });
   };
+  /** The compaction of a context, and the person's words that go back after one. `turns` has the other half. */
+  const theirs = (): CompactHooks => (s.turns as WithHooks).compacting as CompactHooks;
+  const context = compaction(s, {
+    betweenSteps: (id) => theirs().betweenSteps(id),
+    queue: (...what) => theirs().queue(...what),
+    drain: (id, cut) => theirs().drain(id, cut),
+    sendAsked: (id) => theirs().sendAsked(id),
+    ended: (id) => theirs().ended(id),
+  });
   /** The size before a compaction is no longer true: the meter goes blank until the CLI says the new one. */
   const compacted = (conversation: string, vendor: Vendor, after: number | undefined): void => {
     if (after !== undefined) return heardContext(conversation, { type: 'context', used: after });
@@ -157,7 +167,11 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
         heardContext(conversation, event);
         return true;
       case 'compacted':
+        context.compacted(conversation);
         compacted(conversation, vendor, event.after);
+        return true;
+      case 'contextParts':
+        s.tell({ type: 'contextParts', conversationId: conversation, parts: [...event.parts] });
         return true;
       case 'commands':
         s.conversations.edit(conversation, 'sessions', (c) => void (c.commands = { ...c.commands, [vendor]: event.commands.map((command) => ({ ...command })) }));
@@ -196,6 +210,8 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     saveSession(conversation, held, event);
     // The turn hears those too, as a sign of life. What is said of the account is no word from this answer.
     if (own(conversation, held, event) && (event.type === 'quota' || event.type === 'signals')) return;
+    // While its context is compacted only the end of that matters.
+    if (context.heard(conversation, held.vendor, event)) return;
     // A session that cannot serve another turn is gone before the turn hears why, so what the turn starts next is a new one.
     if (event.type === 'error' && event.fatal) retire(conversation, true);
     s.turns.heard(conversation, sid, event.type === 'done' ? ownCost(conversation, held, event) : event);
@@ -383,7 +399,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
 
   const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known);
-  const port: Sessions = {
+  const port: Sessions & WithContext = {
     live: (conversation) => open.get(conversation),
     start: (conversation, pick, mode) => starts.run(conversation, () => begin(conversation, pick, mode)),
     retire,
@@ -401,16 +417,19 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
         c.tentative = {};
         c.costBase = {};
       });
+      reported.delete(conversation);
     },
-    compact: (conversation) => waiting.compact(conversation),
-    // A compaction starts only when one was asked for, and nothing can ask for one yet.
-    compactAtBoundary: () => false,
+    compact: context.now,
+    compactAtBoundary: context.atBoundary,
+    context,
     ask: asides.ask,
     background: () => null,
     openApart: (apart) => waiting.openApart(apart),
     room: (key, conversation, stop) => waiting.room(key, conversation, stop),
   };
   const handlers: HandlersOf<'sessions'> = {
+    compact_now: ({ id }) => context.now(id),
+    context_parts: ({ id }) => context.parts(id),
     /** The person started to type: the CLI starts now, so the first words come sooner. It never fails the typing. */
     async warm({ req }) {
       const { area, projectId, choice, conversationId } = req;
@@ -435,6 +454,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     },
     async stop() {
       closing = true;
+      context.stop();
       asides.close();
       for (const id of [...open.keys()]) retire(id, true);
       await Promise.all(Object.values(s.drivers).map((driver) => driver.close()));

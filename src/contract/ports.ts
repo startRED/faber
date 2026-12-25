@@ -12,8 +12,10 @@ import type { Clock } from '../lib/clock.ts';
 import type { Workers } from '../lib/workers.ts';
 import type { DriverProcess } from '../drivers/process.ts';
 import type { NativeApi, ProcessTree } from '../native/types.ts';
+import type { Executor } from '../projects/project/git.ts';
+import type { Verifier } from '../projects/verify.ts';
 import type { ModelInfo, SendRequest } from '../shared/engine.ts';
-import type { Area, BackgroundWait, Choice, Conversation, Effort, FollowUpTask, Message, Permission, PermissionMode, Pick as ModelPick, Plan, Project, RunState, RunningList, Summary, ToolUse, Vendor, VendorUsage, Wake, WebSearch, WorkCopy, WrapUp } from '../shared/model.ts';
+import type { Area, BackgroundWait, Choice, Conversation, Effort, FollowUpTask, Message, Permission, PermissionMode, Pick as ModelPick, Plan, Project, RunState, RunningList, Summary, ToolUse, Vendor, VendorUsage, Wake, WebSearch, WorkCopy, WrapUp, WaitPr } from '../shared/model.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import type { ModuleName } from './commands.ts';
 import type { CallEvent, CallType, Driver, EngineEvent, EventSink, Given, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, ToolDelivery, Tuning } from './driver.ts';
@@ -67,12 +69,14 @@ export interface Launcher {
   open(start: { readonly cli: Cli; readonly args: readonly string[]; readonly cwd: string; readonly env: Readonly<Record<string, string | null>> }): Promise<{ readonly process: DriverProcess; readonly tree: ProcessTree }>;
 }
 /** Git over a checked list of arguments (src/projects/project/git.ts builds them; the executor only runs them). */
-export interface Git {
+export interface Git extends Executor {
   run(call: { readonly root: string; readonly args: readonly string[]; readonly withinMs?: number; readonly limit?: number }): Promise<Finished>;
   /** With the person's own identity, hooks and signing: only for a commit they asked for. */
   asPerson(call: { readonly root: string; readonly args: readonly string[]; readonly withinMs?: number }): Promise<Finished>;
-  /** Whether git is installed; read again after a setup. */
+  /** Whether git is installed, as last looked for. */
   missing(): boolean;
+  /** Looks for git again at the next question: the person may have installed it meanwhile. */
+  refresh(): void;
 }
 /** A request over HTTPS to an address Faber itself names. No redirect leaves the hosts allowed. */
 export interface Net {
@@ -229,6 +233,30 @@ export interface Approvals {
   turnOver(conversation: string): void;
   /** Why this action needs the person even in Full access (publishing in a guarded project, a risky step on this PC), or null. */
   whyAsk(conversation: string, tool: string, input: unknown): string | null;
+  /** Puts a card of Faber's own on the reply. False when the turn is over or stopped. */
+  own(turn: TurnRef, card: OwnCard): boolean;
+  /** An "Always" the person gave on a card of Faber's own. */
+  remember(conversation: string, tool: string): void;
+}
+/** A card no CLI asked for: an install, a setting, another conversation. Nothing about it is written to the CLI's own list. */
+export interface OwnCard {
+  readonly requestId: string;
+  readonly tool: string;
+  readonly input: unknown;
+  /** It stays when the turn ends, until another one starts. */
+  readonly outlives?: boolean;
+  /** Called once, when the card is already off the reply. A thrown `Fail` is what the person hears. Never called for a stale one. */
+  answered(answer: OwnAnswer): void | Promise<void>;
+  /** It went away with no answer: the turn ended, or another one began. */
+  dropped?(): void;
+}
+/** The person's answer to a card of Faber's own. */
+export interface OwnAnswer {
+  readonly allow: boolean;
+  /** "Always" was picked and holds: not in Plan, and the grants are still those of when the card was drawn. */
+  readonly always: boolean;
+  /** For a question: what was picked. */
+  readonly answers?: unknown;
 }
 
 // ---- Waits: what goes on by itself after a turn, and what it waits for ----
@@ -246,8 +274,10 @@ export interface Waits {
   waitingCommand(conversation: string): { readonly running: boolean; readonly ceiled: boolean; readonly until: number } | null;
   /** The turn stopped short with nothing for the person to answer: it goes on by itself, or it is asked for a conclusion. */
   carryOn(conversation: string): boolean;
-  /** Parks the conversation until the others end, a pull request moves or a time comes. */
-  wait(conversation: string, on: { readonly conversations?: readonly string[]; readonly pr?: number; readonly until?: number }, note?: string): void;
+  /** Parks the conversation until the others end, the pull request it follows moves or a time comes. */
+  wait(conversation: string, on: { readonly conversations?: readonly string[]; readonly until?: number }, note?: string): void;
+  /** What an agent waited for happened (a report, its pull request): it goes back to work once, with this cause. */
+  goBack(conversation: string, cause: string): Promise<void>;
   /** Sends a saved return that waits at the head of the queue. Null when there is none. */
   resumeQueued(conversation: string): Promise<boolean | null>;
   /** Whether the vendor has room for work nobody asked for just now. */
@@ -338,6 +368,8 @@ export interface Checks {
   holdsEnd(turn: TurnRef): boolean;
   /** Shows what the turn changed on the screen's side: pictures of the pages it touched. */
   picture(conversation: string, reply: string): void;
+  /** The one verifier, so two checks never build at the same time; null in an engine that runs none. */
+  readonly verifier: Verifier | null;
 }
 export interface Changes {
   /** Before the turn's first write: the files as they are. The turn does not start until this answers. */
@@ -375,13 +407,32 @@ export interface Copies {
   /** The conversation's own copy of the project, made when it is due; null when it works in the project's folder. */
   ready(conversation: string, reply: string): Promise<WorkCopy | null>;
   guarded(conversation: string, permissions: Permissions): GuardedCopy | null;
+  /** Where its agent works, when it has a copy; null when that folder is not what Faber made. */
+  folder(conversation: string): string | null;
+  /** The data folder its copy is in, or the chosen one; null when it has none or that drive is away. */
+  storage(conversation: string): string | null;
+  /** Throws `error.copy.unsaved` when the copy holds what is found nowhere else, with a few of the files, unless `discard`. */
+  release(conversation: string, discard: boolean): Promise<Release>;
   sweep(): void;
+}
+/** Whether a conversation may be deleted, from a look at what only its copy has. */
+export interface Release {
+  /** Asked in the same breath as the deletion: false when something ran or was said there since the look. */
+  stands(): boolean;
+  /** The conversation is gone: its copy goes too, in the background. */
+  drop(): void;
 }
 /** The pull requests conversations follow. */
 export interface Pulls {
   /** The follow is over, or its checks are: `null` when nothing is followed. */
   followed(conversation: string): { readonly pr: number; readonly over: boolean; readonly checks: 'running' | 'passed' | 'failed' | null } | null;
   look(conversation: string): void;
+  /** The followed pull request as last read, saved with a wait that starts now. */
+  waitPr(conversation: string): WaitPr | undefined;
+  /** Right after a wait was recorded: a pull request that already ended answers it at once. */
+  waitStarted(conversation: string): void;
+  /** For each wait found on the disk at the start. */
+  waitRestored(conversation: string): void;
 }
 export interface Goals {
   /** The goal behind this conversation has no money left today. */
@@ -400,6 +451,10 @@ export interface Tools {
   servers(conversation: string, sid: number, servers: readonly Reported[]): void;
   /** Something is being installed or replaced: no new session starts. */
   busy(): boolean;
+  /** A call carried an MCP App. `turns` sends every such event here, also after its reply ended. */
+  app(conversation: string, event: Extract<EngineEvent, { type: 'app' }>): void;
+  /** An app of the conversation asks its session something: `turns.busy` counts it, so that the session stays. */
+  working(conversation: string): boolean;
 }
 export interface Browser {
   /** Acts in the agent's own tab. Rules, addresses and blocked hosts are checked inside. */

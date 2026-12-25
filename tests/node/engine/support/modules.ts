@@ -16,7 +16,7 @@ const usageOf = (s: Services): VendorUsage[] =>
 
 type Replaced = { readonly [N in PortName]?: ModuleFactory<N> };
 export const standIns: Replaced = {
-  waits: () => ({ port: { read: () => null, goOn: () => {}, halt: () => {}, off: () => {}, waitForCommand: () => {}, waitingCommand: () => null, resumeQueued: async () => null, carryOn: () => false, wait: () => {}, whyNoRoom: () => null } }),
+  waits: () => ({ port: { read: () => null, goOn: () => {}, halt: () => {}, off: () => {}, waitForCommand: () => {}, waitingCommand: () => null, resumeQueued: async () => null, goBack: async () => {}, carryOn: () => false, wait: () => {}, whyNoRoom: () => null } }),
   routing: (s) => ({
     port: {
       route: async () => null,
@@ -55,7 +55,7 @@ export const standIns: Replaced = {
       whyNotConcluded: () => null,
     },
   }),
-  checks: () => ({ port: { running: () => false, stop: () => {}, holdsEnd: () => false, picture: () => {} } }),
+  checks: () => ({ port: { running: () => false, stop: () => {}, holdsEnd: () => false, picture: () => {}, verifier: null } }),
   changes: () => ({ port: { capture: async () => {}, seal: () => {}, blocked: () => false, writers: () => {}, writing: () => false, notice: () => null } }),
 };
 

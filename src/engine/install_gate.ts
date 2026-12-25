@@ -6,6 +6,7 @@
 import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
+import type { WithWorkWaits } from './worker_memory.ts';
 import { cutWhileResumingWait, needsSend } from './wait/rules.ts';
 
 /** The conversations to bring back after the restart, in the data folder: each with its last message. */
@@ -25,11 +26,10 @@ export interface InstallGate {
   admitStopping(): () => void;
   /** Right before that restart: writes down what it cuts and "Keep going" does not bring back by itself. */
   noteResume(): Promise<void>;
-  /** At start: what the restart cut goes on after a short wait. The list is read once, so a crash never repeats it. */
-  resumeAfterUpdate(): Promise<unknown>;
-}
-interface OwnGate extends InstallGate {
-  /** It answers the conversations it brings back, for `resumeCut` to leave alone. */
+  /**
+   * At start: what the restart cut goes on after a short wait. The list is read once, so a crash never repeats it. It answers
+   * the conversations it brings back, for `resumeCut` to leave alone.
+   */
   resumeAfterUpdate(): Promise<readonly string[]>;
 }
 /**
@@ -42,7 +42,7 @@ export const installHold = (s: Pick<Services, 'news'>): (() => boolean) => {
   return () => held;
 };
 /** `resumeWait` sends a saved return that waits at the head of the queue: null when there is none. */
-export const installGate = (s: Services, resumeWait: (id: string) => Promise<boolean | null>): OwnGate => {
+export const installGate = (s: Services, resumeWait: (id: string) => Promise<boolean | null>): InstallGate => {
   let held = false;
   const close = (): (() => void) => {
     held = true;
@@ -68,7 +68,8 @@ export const installGate = (s: Services, resumeWait: (id: string) => Promise<boo
   return {
     admit() {
       const queued = [...s.conversations.loaded()].some((c) => c.queued?.length);
-      if (held || s.tools.busy() || s.turns.running().items.length > 0 || queued) throw refused();
+      const forMemory = (s.sessions as WithWorkWaits).workWaits?.() ?? false;
+      if (held || s.tools.busy() || s.turns.running().items.length > 0 || queued || forMemory) throw refused();
       return close();
     },
     admitStopping() {

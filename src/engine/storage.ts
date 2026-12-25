@@ -1,15 +1,14 @@
 // The data folder: what it holds and moving it.
 import { choiceOf, insideAProject } from '../host/storage_choice.ts';
-import { cancelMove, moveStatus, removeOld, requestMove, type Mover } from '../host/storage_choice/storage_move.ts';
-import type { LeafFactory, Services } from '../contract/ports.ts';
+import { cancelMove, moveStatus, removeOld, requestMove, underDesktop } from '../host/storage_choice/storage_move.ts';
+import type { LeafFactory } from '../contract/ports.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { Fail } from '../shared/failure.ts';
 import { measure } from '../store/storage.ts';
 
-/** `mover` undefined: tools cannot be moved by this engine yet, and nothing offers it. */
-export const storageWith = (mover: (s: Services) => Mover | undefined): LeafFactory<'storage'> => (s) => {
+/** `moves`: whether the shell shows a move, so one can be offered. */
+export const storageWith = (moves: () => boolean): LeafFactory<'storage'> => (s) => {
   const scans = keyedMutex();
-  const moves = (): Mover | undefined => mover(s);
   return {
     handlers: {
       storage_usage: () => scans.run('scan', () => measure(s.dataDir, (id) => s.conversations.get(id)?.projectId)),
@@ -47,10 +46,9 @@ export const storageWith = (mover: (s: Services) => Mover | undefined): LeafFact
         return s.shell('relaunch', null).then(() => true, () => false);
       },
       storage_move_cancel: () => cancelMove(s.dataDir),
-      storage_move_remove: () => removeOld(s.dataDir, moves()),
+      storage_move_remove: () => removeOld(s.dataDir),
     },
   };
 };
 
-// contract-request: the mover of src/projects/tools/moving.ts; `src/host/run.ts` calls `atStart` before the engine is built.
-export const storage: LeafFactory<'storage'> = storageWith(() => undefined);
+export const storage: LeafFactory<'storage'> = storageWith(underDesktop);

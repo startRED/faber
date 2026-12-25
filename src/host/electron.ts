@@ -1,8 +1,11 @@
 // The engine inside the desktop: a utility process whose parent port brings the start, each new screen's own port and the
 // calls of the main process (src/contract/events.ts).
 import type { EngineCalls, EngineScreen, EngineStart, EngineWatch, ScreenMessage, ShellCalls } from '../contract/events.ts';
-import type { Shell } from '../contract/ports.ts';
+import type { Services, Shell } from '../contract/ports.ts';
 import { createLink } from '../desktop/link.ts';
+import { mediaOf } from '../engine/media.ts';
+import { NativeError } from '../native/index.ts';
+import { network } from '../projects/visual.ts';
 import { Fail, failureOnWire } from '../shared/failure.ts';
 import type { Host, HostParts } from './run.ts';
 import { startHost } from './run.ts';
@@ -11,6 +14,21 @@ import { type Port, screens } from './screens.ts';
 export const parentPort = (process as unknown as { parentPort?: Port }).parentPort;
 
 const failureOf = (e: unknown): unknown => (e instanceof Fail ? failureOnWire(e) : 'error.host.badReply');
+
+type Answers<N extends keyof EngineCalls> = { readonly [K in N]: (args: EngineCalls[K]['args']) => Promise<EngineCalls[K]['answer']> };
+/** What a reply shows besides its words: the pieces of its pictures, sound and video, and whether a drawn page may use the network. */
+export const replyCalls = (services: () => Promise<Services>): Answers<'mediaRead' | 'mediaClear' | 'visualNetwork'> => ({
+  mediaRead: async ({ token, range }) => mediaOf(await services()).read(token, range),
+  mediaClear: async () => mediaOf(await services()).clear(),
+  visualNetwork: async () => network((await services()).store.settings.now().webSearch),
+});
+
+/** Why the engine did not start, in what the person reads (src/desktop/refusal.ts): the reason and folder when known, never a stack. */
+export const refusedStart = (e: unknown): ShellCalls['refused']['args'] => {
+  if (e instanceof Fail) return { why: e.key, path: null, detail: `${e.key} ${e.detail ?? ''}`.trim() };
+  const { why = null, path = null } = (e instanceof NativeError && e.refusal) || {};
+  return { why, path, detail: e instanceof Error ? e.message : 'unknown' };
+};
 
 export const serveDesktop = (parent: Port, parts: HostParts): void => {
   let host: Promise<Host> | undefined;
@@ -28,15 +46,12 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
   };
   const calls: { readonly [N in keyof EngineCalls]: (args: EngineCalls[N]['args']) => unknown } = {
     shutDown,
-    attention: () => {},
-    mediaClear: () => {},
+    ...replyCalls(async () => (await engine()).engine.services),
+    attention: async (args) => (await engine()).dispatch({ kind: 'screen' }, 'quota_attention', args),
     paneNews: async (news) => (await engine()).engine.services.browser.heard(news),
     installAdmit: async ({ stopping }) => (await engine()).install.admit(stopping),
     installRelease: async () => (await engine()).install.release(),
     installNoteResume: async () => (await engine()).install.noteResume(),
-    mediaRead: () => ({ error: 'error.host.notPorted', length: null }),
-    // Drawn pages stay off the network until the settings of the library module answer.
-    visualNetwork: () => false,
     async agentCommand({ conversation, command, args }) {
       const answer = await (await engine()).dispatch({ kind: 'agent', conversation }, command, args);
       heard.forget();
@@ -56,8 +71,8 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
     host.then(
       () => void link.call('ready', null).catch(() => {}),
       (e: unknown) => {
-        const detail = e instanceof Fail ? `${e.key} ${e.detail ?? ''}`.trim() : e instanceof Error ? (e.stack ?? e.message) : 'unknown';
-        void link.call('refused', { why: e instanceof Fail ? e.key : null, path: null, detail }).catch(() => {});
+        console.error('faber: the engine did not start:', e);
+        void link.call('refused', refusedStart(e)).catch(() => {});
       },
     );
   };

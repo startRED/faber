@@ -11,7 +11,12 @@ export interface EngineNews {
   listed: { conversation?: string };
   /** The project changed or went (`removed`), or its folder's state was read again. No id: any of them. */
   projects: { project?: string; removed?: boolean };
-  settings: { before: Settings; after: Settings };
+  settings: {
+    before: Settings;
+    after: Settings;
+    /** The names the person picked in that save, whether or not their value moved. Without it, any of them may have been. */
+    picked?: readonly string[];
+  };
   /** A CLI was installed, updated, removed, or its account changed. */
   clis: { vendors: readonly Vendor[] };
 
@@ -41,4 +46,6 @@ export interface EngineNews {
   held: { on: boolean };
   /** The files of the conversation's project folder may have changed. */
   files: { conversation: string };
+  /** The window came to the front: what the person may have changed outside Faber is looked at again. */
+  focused: Record<string, never>;
 }
