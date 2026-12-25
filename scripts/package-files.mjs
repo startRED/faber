@@ -99,21 +99,23 @@ function moduleOf(name, file, staged) {
 /**
  * The files `entries` need, following what each script imports and names. `source` is the repository: a folder whose files are
  * only chosen when the app runs must be packed whole, and only the repository says what whole is. `elsewhere` holds the places
- * looked for beside the code that the package keeps in another place on purpose.
+ * looked for beside the code that the package keeps in another place on purpose, `bundled` the ones whose scripts a bundler
+ * already followed.
  */
-export function needsOf(entries, { staged, source, elsewhere = [] }) {
+export function needsOf(entries, { staged, source, elsewhere = [], bundled = [] }) {
   const packed = new Set(walk(staged));
   const needed = new Set();
   const missing = [];
   const queue = [];
+  const made = (at) => bundled.some((place) => `${at}/`.startsWith(place));
   const need = (file, by) => {
     if (needed.has(file)) return;
     needed.add(file);
     if (!packed.has(file)) missing.push(`${file} (${by})`);
-    else if (/\.c?js$/.test(file)) queue.push(file);
+    else if (/\.c?js$/.test(file) && !made(file)) queue.push(file);
   };
-  // What is made for the package, as the built screen is, is whole there.
-  const home = (at) => [source, staged].map((root) => path.join(root, at)).find((place) => existsSync(place) && statSync(place).isDirectory());
+  // What a bundler made for the package is whole there, and the repository may hold another build of it.
+  const home = (at) => (made(at) ? [staged] : [source, staged]).map((root) => path.join(root, at)).find((place) => existsSync(place) && statSync(place).isDirectory());
   const needPlace = ({ at, open }, by) => {
     if (at.startsWith('../') || elsewhere.some((place) => at.startsWith(place))) return;
     if (!open && packed.has(at)) return need(at, by);

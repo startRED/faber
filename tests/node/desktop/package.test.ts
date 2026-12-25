@@ -17,7 +17,7 @@ const put = (root: string, files: Record<string, string>) => {
 };
 before(() => {
   const screen = path.join(folder, 'screen');
-  put(screen, { 'index.html': '', 'assets/main.js': '' });
+  put(screen, { 'index.html': '', 'assets/main.js': 'const load = (name) => import(name);' });
   stageApp(staged, '3.0.0', false, screen);
 });
 after(() => rmSync(folder, { recursive: true, force: true }));

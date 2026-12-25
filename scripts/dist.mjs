@@ -102,7 +102,7 @@ const PACKAGES = { marked: ['package.json', 'LICENSE', 'lib/marked.esm.js'] };
 
 /** The files `entries` need, or an error that names what the package lacks. */
 export function packedFor(entries, staged) {
-  const { needed, missing } = needsOf(entries, { staged, source: root, elsewhere: [ADDON] });
+  const { needed, missing } = needsOf(entries, { staged, source: root, elsewhere: [ADDON], bundled: ['dist/'] });
   if (missing.length) throw new Error(`The package lacks what the app opens:\n  ${missing.join('\n  ')}`);
   return needed;
 }

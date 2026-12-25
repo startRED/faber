@@ -1,0 +1,84 @@
+// Drives an unpacked or installed Faber as a person's own programs would: through its command line. Shared by the proof on
+// this PC (prove-package.mjs) and the one that installs for real (prove-install.mjs).
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+
+const FAKE = path.join(import.meta.dirname, 'compare/fake-cli.mjs');
+
+/** An AI CLI installed as npm installs one, which answers any words with a recorded reply and writes its calls in `world`. */
+export function standIn(npm, world) {
+  const own = path.join(npm, 'node_modules/faber-stand-in');
+  mkdirSync(own, { recursive: true });
+  mkdirSync(path.join(world, 'fake'), { recursive: true });
+  writeFileSync(path.join(world, 'fake/use.json'), JSON.stringify({ claude: { file: 'claude/chat.jsonl', any: true } }));
+  writeFileSync(path.join(own, 'cli.mjs'), `const FAKE = ${JSON.stringify(FAKE)};
+process.argv = [process.argv[0], FAKE, ${JSON.stringify(world)}, 'claude', ...process.argv.slice(2)];
+await import(${JSON.stringify(pathToFileURL(FAKE).href)});
+`);
+  writeFileSync(path.join(npm, 'claude.cmd'), '@ECHO off\r\nnode "%~dp0\\node_modules\\faber-stand-in\\cli.mjs" %*\r\n');
+}
+
+export async function eventually(label, check, ms = 120_000) {
+  const end = Date.now() + ms;
+  let last;
+  while (Date.now() < end) {
+    try {
+      const value = await check();
+      if (value) return value;
+    } catch (error) { last = error; }
+    await pause(300);
+  }
+  throw new Error(`${label}${last ? ` (${last.message})` : ''}`);
+}
+
+export function powershell(source) {
+  const home = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0');
+  const encoded = Buffer.from(`$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; ${source}`, 'utf16le').toString('base64');
+  const result = spawnSync(path.join(home, 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+    { windowsHide: true, encoding: 'utf8', timeout: 180_000, env: { ...process.env, PSModulePath: path.join(home, 'Modules') } });
+  if (result.status !== 0) throw new Error(result.stderr || `PowerShell ended with ${result.status}`);
+  return result.stdout.trim();
+}
+
+/** The processes of the program at `exe`, and of nothing else that has its name. */
+export const processesOf = (exe) => JSON.parse(powershell(`ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "Name='${path.basename(exe)}'" |
+  Where-Object { $_.ExecutablePath -eq '${exe}' } | ForEach-Object { @{ pid = $_.ProcessId; parent = $_.ParentProcessId; line = $_.CommandLine; memory = $_.WorkingSetSize } })`));
+
+/** A Faber in `folder`: `env` is all it hears, and `data` its data folder. */
+export function faber({ folder, env, data }) {
+  const exe = path.join(folder, 'faber.exe');
+  /** One command, by the command line it came with: what it answered, or an error with what it said. */
+  const ask = (...args) => {
+    const { status, stdout, stderr } = spawnSync(path.join(folder, 'bin/faber.exe'), ['--json', '--no-start', '--data', data, ...args], { env, windowsHide: true, encoding: 'utf8', timeout: 120_000 });
+    if (status !== 0) throw new Error(`faber ${args[0]} ended with ${status}: ${stdout}${stderr}`);
+    return stdout.trim().split('\n').map((line) => JSON.parse(line)).at(-1);
+  };
+  const read = (id) => JSON.parse(readFileSync(path.join(data, 'conversations', `${id}.json`), 'utf8')).messages.map(({ role, text, status }) => ({ role, text, ...(status && { status }) }));
+  return {
+    exe,
+    ask,
+    open(args = []) {
+      const child = spawn(exe, args, { env, stdio: 'ignore', windowsHide: true });
+      child.unref();
+      return { pid: child.pid, ended: new Promise((done) => child.once('exit', done)), kill: () => child.kill() };
+    },
+    ready: (ms) => eventually('Faber did not answer its command line', () => ask('status'), ms),
+    /** Sends `text`, waits for the whole answer and gives the conversation's id. */
+    async say(text, to) {
+      const id = ask('call', 'send', JSON.stringify({ req: { conversationId: to ?? null, area: 'chat', projectId: null, text, images: [], files: [], choice: { vendor: 'claude' } }, access: null }));
+      await eventually(`No answer to "${text}"`, () => {
+        const messages = read(id);
+        return messages.at(-2)?.text === text && messages.at(-1).status === 'done';
+      }, 60_000);
+      return id;
+    },
+    /** The conversation as its file holds it, which is what the other Faber finds. */
+    read,
+    processes: () => processesOf(exe),
+    /** Asks each window of process `pid` to close, as its close button does. */
+    closeWindow: (pid) => powershell(`$p = Get-Process -Id ${pid}; [void]$p.CloseMainWindow()`),
+  };
+}
