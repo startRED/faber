@@ -1,0 +1,181 @@
+// A helper's session from the call to its first words. It is held to what holds for its conversation's own: the level, the
+// project's pause, trust and publishing rule, the "never touch" paths and the switches (sessions/level.ts), read before its
+// tools are made ready and once more right before it opens.
+import type { EventSink, Launch, Session, Tuning } from '../../contract/driver.ts';
+import type { LiveSession, Services } from '../../contract/ports.ts';
+import { reasonKey, message as guardWords } from '../../core/project_guard.ts';
+import { fromOutside, MAX_PER_CONVERSATION, pieceOf, requestedSkills, withRequest, workerPrompt } from '../../drivers/helper.ts';
+import { asText, field } from '../../lib/json.ts';
+import { trim } from '../../lib/text.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { Fail } from '../../shared/failure.ts';
+import type { PermissionMode, Vendor, WebSearch } from '../../shared/model.ts';
+import { withResources } from '../kits.ts';
+import type { Start as DeliveryStart } from '../mcp_servers.ts';
+import { unlessMissing } from '../not_ported.ts';
+import { type Level, levelOf, looking } from '../sessions/level.ts';
+import { askedHere, choose, type Chosen, modeOf } from './choice.ts';
+import { type Crew, NoHelper, type Start } from './run.ts';
+
+/** What changes while the tools are made ready is asked again this often; a helper that never settles does not start. */
+const ROUNDS = 5;
+const CANNOT = 'that AI cannot start right now';
+const CAP = "the project's goal reached its spending limit for today; new helpers and conversations wait";
+
+export interface Opened extends Chosen {
+  readonly live: LiveSession;
+  readonly job: string;
+  readonly permissions: PermissionMode;
+  readonly web: WebSearch;
+  readonly prompt: string;
+  readonly hsid: number;
+  readonly session: Session;
+  readonly release: () => void;
+}
+export interface Asking {
+  readonly conversation: string;
+  readonly call: string;
+  readonly input: unknown;
+  readonly review?: Vendor;
+}
+
+/** A refusal of the engine's, in words the agent reads. */
+const wordsOf = (e: unknown): unknown => {
+  if (!(e instanceof Fail)) return e;
+  const kinds = ['projectPaused', 'proposeBeforeStart', 'concurrencyCap', 'reviewQueueFull'] as const;
+  const known = kinds.find((kind) => reasonKey({ kind } as Parameters<typeof reasonKey>[0]) === e.key);
+  if (known) return new NoHelper(guardWords({ kind: known } as Parameters<typeof guardWords>[0]));
+  return new NoHelper(e.key === 'error.conversationGone' ? 'the conversation is gone' : e.key);
+};
+
+export const opening = (crew: Crew) => {
+  const { s } = crew;
+  // Its own numbers: a word of a helper is never taken for one of a conversation's session.
+  let last = 1_000_000_000;
+
+  /** Whether one more may start in the conversation and its project. `starting` holds this one already: it is not counted. */
+  const admit = ({ conversation, call, review }: Asking, live: LiveSession): void => {
+    const record = s.conversations.get(conversation);
+    if (!record) throw new NoHelper('the conversation is gone');
+    if (unlessMissing(() => s.goals.outOfMoney(conversation), false)) throw new NoHelper(CAP);
+    if (record.area !== 'project') throw new NoHelper('helpers work only in projects');
+    const mine = crew.starting.get(call);
+    crew.starting.delete(call);
+    try {
+      const refused = record.projectId === undefined ? null : s.projects.whyRefused(record.projectId, review ? 'reviewHelper' : 'helper');
+      if (refused !== null) throw wordsOf(new Fail(refused));
+      const others = [...crew.runs.values(), ...crew.starting.values()].filter((one) => one.conversation === conversation).length;
+      const local = live.vendor === 'local';
+      if (others < (local ? 1 : MAX_PER_CONVERSATION)) return;
+      throw new NoHelper(local ? 'a helper is already working and this PC has memory for one; wait for it to finish' : 'three helpers are already working; wait for one to finish');
+    } finally {
+      if (mine) crew.starting.set(call, mine);
+    }
+  };
+  /** The conversation still has the agent that asked, and nobody stopped it. */
+  const leads = (start: Start): LiveSession => {
+    const live = s.sessions.live(start.conversation);
+    const record = s.conversations.get(start.conversation);
+    if (crew.closing || start.stop.signal.aborted || live?.sid !== start.sid || !record || record.stopped || record.archivedAt !== undefined) throw new Gone();
+    return live;
+  };
+  const tuned = (now: Tuning, live: LiveSession): Tuning => {
+    // contract-request: `LiveSession.tuning`: the lead can edit the decision list, and a rule it works under never lifts for its helper.
+    const held = (live as LiveSession & { readonly tuning?: Tuning }).tuning?.protected ?? [];
+    const { web, summary, language, publishApproval, projectSettings, protected: own = [] } = now;
+    return {
+      ...(web === undefined ? {} : { web }),
+      ...(summary === undefined ? {} : { summary }),
+      ...(language === undefined ? {} : { language }),
+      ...(publishApproval === undefined ? {} : { publishApproval }),
+      ...(projectSettings === undefined ? {} : { projectSettings }),
+      protected: [...new Set([...own, ...held])],
+    };
+  };
+  const wordsFor = (input: unknown, review: boolean, vendor: Vendor, folder: string, asked: string | undefined): string => {
+    // Antigravity gets no team tool, so its brief asks it to decide alone, and it reaches the project from outside.
+    const prompt = workerPrompt(input, !review && vendor !== 'gemini');
+    if (prompt === null) throw new NoHelper('the brief was empty');
+    const whole = asked === undefined ? prompt : withRequest(asked, prompt);
+    return vendor === 'gemini' ? fromOutside(folder, whole) : whole;
+  };
+
+  /** Everything is read and made ready, and nothing waits between the last look and the session. Null: ask it all again. */
+  const attempt = async (asking: Asking, start: Start, sink: (hsid: number) => EventSink): Promise<Opened | null> => {
+    const { conversation, input, review } = asking;
+    const live = leads(start);
+    const piece = review ? { ...pieceOf(input), job: 'review' as const } : pieceOf(input);
+    const skills = requestedSkills(input);
+    const helper = review ? ('reviewer' as const) : ('is' as const);
+    const level = (): Level => levelOf(s, conversation, modeOf(piece, review !== undefined, leads(start).permissions));
+    const pick = (now: Level): Chosen => choose(s, { conversation, live, input, piece, ...(review ? { review } : {}) }, now.permissions, asked);
+    admit(asking, live);
+    // An empty brief is refused before anything is asked of the person's words.
+    wordsFor(input, review !== undefined, 'claude', live.folder, undefined);
+    const asked = live.vendor === 'local' ? askedHere(s, conversation) : undefined;
+    const before = level();
+    const chosen = pick(before);
+    const { vendor, model, effort } = chosen;
+    const folder = await s.conversations.folder(conversation);
+    if (folder !== live.folder) throw new NoHelper("the project's folder changed since this session began; tell the person");
+    const seen = looking(s, { conversation, vendor, folder, level });
+    const settings = await seen.tuning();
+    const standing = await seen.standing(before.permissions);
+    if (seen.moved(before)) return null;
+    const request = ['title', 'brief'].map((key) => trim(asText(field(input, key)) ?? '')).join('\n\n');
+    const wanted: DeliveryStart = { conversation, vendor, permissions: before.permissions, folder, request, helper, job: piece.job, ...(skills ? { skills } : {}) };
+    const tools = await s.tools.delivery(wanted);
+    let given = false;
+    try {
+      if (tools.projectSkills?.uncovered && vendor !== 'claude') throw new NoHelper("that AI cannot start here: the project's .agents/skills folder is too large or unreadable for Faber to check");
+      if (await seen.changed({ level: before, tuning: settings, standing: standing.all })) return null;
+      const now = leads(start);
+      admit(asking, now);
+      if (!isDeepStrictEqual(pick(before), chosen)) return null;
+      const tuning = tuned(settings, now);
+      const prompt = wordsFor(input, review !== undefined, vendor, folder, asked);
+      const launch: Launch = {
+        area: 'project', cwd: folder, permissions: before.permissions, tuning, tools, helper, effort,
+        ...(model === null ? {} : { model }),
+        temporary: false, userHooks: before.userHooks, browse: false, conversations: false, leads: false, verify: false, progress: false, faber: false,
+      };
+      const hsid = ++last;
+      const session = s.drivers[vendor].open({ launch, sink: sink(hsid) });
+      given = true;
+      return {
+        ...chosen, live: now, job: piece.job, permissions: before.permissions, web: settings.web ?? 'live', hsid, session,
+        prompt: vendor === 'claude' ? withResources(prompt, tools.skillInstructions) : prompt,
+        release: () => tools.release(),
+      };
+    } finally {
+      if (!given) tools.release();
+    }
+  };
+
+  /** Throws `NoHelper` with why it did not start, or `Gone` when nobody waits for it any more. */
+  const open = async (asking: Asking, start: Start, sink: (hsid: number) => EventSink): Promise<Opened> => {
+    try {
+      const { conversation, call } = asking;
+      const lead = leads(start);
+      admit(asking, lead);
+      // The lead on this PC holds the memory this would wait for, and waits for the helper: one at a time goes ahead.
+      if (lead.vendor !== 'local') await s.sessions.room(`helper:${call}`, conversation, start.stop.signal);
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const opened = await attempt(asking, start, sink);
+        if (opened) return opened;
+      }
+      throw new NoHelper(CANNOT);
+    } catch (e) {
+      if (start.stop.signal.aborted) throw new Gone();
+      const why = wordsOf(e);
+      if (why instanceof Gone || why instanceof Error && 'quota' in why) throw why;
+      // `Refused` carries words for the agent already; anything else is the engine's own.
+      if (why instanceof Error && why.constructor.name === 'Refused') throw new NoHelper(why.message);
+      s.log(`a helper did not start: ${why instanceof Error ? why.message : 'unknown'}`);
+      throw new NoHelper(CANNOT);
+    }
+  };
+  return { open };
+};
+/** Nobody waits for this helper any more: its lead stopped, was archived or has another process. */
+export class Gone extends Error {}
