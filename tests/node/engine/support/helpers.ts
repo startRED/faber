@@ -26,8 +26,8 @@ export class Helper {
   team(id: string, input: unknown): void {
     this.says({ type: 'teamCall', id, input });
   }
-  done(costTotalUsd: number | undefined = 0.01, ok = true, reason = ''): void {
-    this.says({ type: 'done', ok, reason, ...(costTotalUsd === undefined ? {} : { costTotalUsd }), inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false });
+  done(costTotalUsd: number | undefined = 0.01, ok = true, reason = '', incomplete = false): void {
+    this.says({ type: 'done', ok, reason, ...(costTotalUsd === undefined ? {} : { costTotalUsd }), inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete });
   }
   report(text = 'Changed the file; check passed.'): void {
     this.says({ type: 'text', text });
@@ -90,6 +90,13 @@ export const crewDesk = async (t: TestContext, { on = 'codex', ...options }: Cre
   Object.assign(desk.s, { drivers: { claude: driver('claude'), codex: driver('codex'), gemini: driver('gemini'), local: driver('local') } });
   Object.assign(desk.s.routing, { codexModels: () => ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map((id) => ({ id, isDefault: id === 'gpt-6.2-sol' })) });
   desk.around.vendors = [on];
+  // The store's files of these modules, in memory.
+  const files = { side: new Map<string, unknown>(), creative: [] as Record<string, unknown>[] };
+  Object.assign(desk.s.store, {
+    sideChat: async (id: string) => structuredClone(files.side.get(id) ?? []),
+    saveSideChat: async (id: string, _codec: unknown, thread: unknown) => void files.side.set(id, structuredClone(thread)),
+    saveCreativeReview: async (review: Record<string, unknown>) => `receipt-${files.creative.push(review)}`,
+  });
   t.after(() => desk.engine.stop());
 
   /** The lead's agent calls its helper tool, without waiting for what comes of it. */
@@ -112,7 +119,7 @@ export const crewDesk = async (t: TestContext, { on = 'codex', ...options }: Cre
   const piece = (n: number): unknown => ({ job: 'build', title: `Piece ${n}`, brief: BRIEF });
   return {
     ...desk,
-    tools, opened, asks, hire, tool, piece,
+    tools, kept: files, opened, asks, hire, tool, piece,
     /** An agent whose reply runs, with this many helpers at work, called `h0`, `h1`… */
     async crew(count: number, more: Partial<Conversation> = {}): Promise<{ id: string; team: Helper[] }> {
       const { id } = await desk.working('project', more);

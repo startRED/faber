@@ -196,6 +196,12 @@ export const helpers = ((s: Services): Built<'helpers'> => {
     for (const one of starting.values()) if (one.conversation === conversation) one.stop.abort();
     for (const run of runsIn(crew, conversation)) work.stop(run, close, why, 'the calling conversation stopped or ended and the helper did not finish within ten seconds');
   };
+  /** The reply was cut only because its CLI never took a report, which waits to be the next turn: the other helpers go on. */
+  const cutForReport = (conversation: string): boolean => {
+    const c = s.conversations.get(conversation);
+    const reply = c?.messages.find((m) => m.id === s.turns.current(conversation)?.reply);
+    return !crew.closing && !c?.stopped && reply?.status === 'stopped' && reply.error === undefined && (c?.queued?.some((q) => q.id.startsWith('helper-report-')) ?? false);
+  };
   const settle = (conversation: string): void => {
     letGo(conversation, 'the calling turn ended; the actual helper continues', true);
     for (const run of runsIn(crew, conversation)) talk.answer(run, NO_ANSWER, true);
@@ -263,7 +269,7 @@ export const helpers = ((s: Services): Built<'helpers'> => {
   return {
     port: {
       running,
-      stop: (conversation, why) => stopAll(conversation, why === undefined, why ?? (crew.closing ? 'the engine is shutting down' : CLOSING)),
+      stop: (conversation, why) => why === undefined && cutForReport(conversation) ? settle(conversation) : stopAll(conversation, why === undefined, why ?? (crew.closing ? 'the engine is shutting down' : CLOSING)),
       settle,
       stopLooser(web) {
         for (const run of [...runs.values()]) {
