@@ -31,6 +31,6 @@ test('an act is written with the fields and key order Rust writes', () => {
   const routed = act.route({ vendor: 'codex', model: 'm', effort: 'low', reason: 'reason.chosen', pace: null }, { who: 'ai', vendor: 'claude', role: 'router' });
   assert.deepEqual(Object.keys(routed.params!), ['effort', 'model', 'vendor']);
   assert.equal(routed.why, 'reason.chosen');
-  assert.deepEqual(act.kit({ ids: ['x', 'y'] }).params, { ids: 'x, y' });
+  assert.deepEqual(act.kit({ ids: ['x', 'y'], jobs: [], method: 'm' }).params, { ids: 'x, y' });
   assert.equal(act.recovery('k', null).params, undefined);
 });

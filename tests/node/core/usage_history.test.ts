@@ -16,7 +16,7 @@ test('the range is exact and the cache share is weighted over replies that repor
   ] });
   const report = meter.finish();
   assert.deepEqual([report.total.inputTokens, report.total.cacheHitShare, report.total.unpricedReplies, report.total.partialReplies], [2400, 0.1, 1, 1]);
-  assert.equal(report.rows[0].projectId, 'p1');
+  assert.equal(report.rows[0]?.projectId, 'p1');
   assert.ok(!('parts' in report));
 });
 
@@ -27,7 +27,7 @@ test('old cross-provider totals appear once as unattributed instead of being spl
   const all = new Meter('7d', 100 * HOUR, null);
   all.add(blended);
   const report = all.finish();
-  assert.deepEqual([report.total.apiValueUsd, report.total.mixedReplies, report.rows[0].vendor, report.rows[0].projectId], [0.5, 1, null, null]);
+  assert.deepEqual([report.total.apiValueUsd, report.total.mixedReplies, report.rows[0]?.vendor, report.rows[0]?.projectId], [0.5, 1, null, null]);
   const claude = new Meter('7d', 100 * HOUR, 'claude');
   claude.add(blended);
   assert.equal(claude.finish().total.replies, 0);
@@ -37,7 +37,8 @@ test('rows come in the order Rust keeps them, and a range never starts before ze
   const meter = new Meter('90d', 10, null);
   assert.equal(start('90d', 10), 0);
   for (const [vendor, projectId] of [['codex', null], ['claude', '\u{1F600}'], ['claude', '\uE000'], ['claude', null], [null, 'z']] as const) {
-    meter.add({ id: 'x', projectId, messages: [{ role: 'assistant', at: 5, vendor }, { role: 'assistant', at: 0, vendor }] });
+    const by = vendor ? { vendor } : {};
+    meter.add({ id: 'x', projectId, messages: [{ role: 'assistant', at: 5, ...by }, { role: 'assistant', at: 0, ...by }] });
   }
   assert.deepEqual(meter.finish().rows.map((r) => [r.vendor, r.projectId]),
     [[null, 'z'], ['claude', null], ['claude', '\uE000'], ['claude', '\u{1F600}'], ['codex', null]]);
@@ -50,7 +51,7 @@ test('a reply with counts but no cost is priced from the table', () => {
 });
 
 test('only helper acts are kept, and parts sort by cost then calls', () => {
-  const kept = fromMessage({ role: 'assistant', at: 1, acts: [
+  const kept = fromMessage({ id: 'm', role: 'assistant', text: '', at: 1, acts: [
     { kind: 'helper', actor: { who: 'faber' }, what: 'x' },
     { kind: 'route', actor: { who: 'faber' }, what: 'y' },
   ] });

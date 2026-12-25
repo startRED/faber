@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { facts, files, isTest, told, type Fact } from '../../../src/core/guard.ts';
-import type { ToolUse } from '../../../src/core/pending_a.ts';
+import type { ToolUse } from '../../../src/shared/model.ts';
 
 const tool = (name: string, input: unknown): ToolUse => ({ id: 't', name, input, ok: true });
 const edit = (path: string, old: string, next: string) => tool('Edit', { file_path: path, old_string: old, new_string: next });
@@ -44,7 +44,7 @@ test('deleted tests and stubs are noticed', () => {
 
 test('files outside the plan and the request are noticed', () => {
   const tools = ['/w/src/invoice.js', '/w/docs/a.md', '/w/src/util.js', '/w/README.md', '/w/.faber/decisions.md'].map((p) => edit(p, 'a', 'b'));
-  const plan = { steps: [{ files: ['src/invoice.js', 'docs/'] }] };
+  const plan = { steps: [{ text: 'x', state: 'active' as const, files: ['src/invoice.js', 'docs/'] }], at: 0 };
   assert.deepEqual(facts(tools, 'Fix the date on the invoice and README.md', plan, '/w'), [{ kind: 'outside', files: ['src/util.js'], count: 1 }]);
   assert.deepEqual(facts(tools, 'x', null, '/w'), [], 'with no plan there is nothing to compare');
 });

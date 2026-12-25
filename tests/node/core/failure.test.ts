@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { at } from '../../../src/core/at.ts';
 import { readFileSync } from 'node:fs';
 import * as f from '../../../src/core/failure.ts';
 
@@ -38,7 +39,7 @@ test('the API names a failure before loose words do, and Codex names its own', (
 });
 
 test('every phrase of the Rust source is in the lists', () => {
-  const rust = readFileSync(new URL('../../../engine-core/src/failure.rs', import.meta.url), 'utf8').split('#[cfg(test)]')[0];
+  const rust = readFileSync(new URL('../../../engine-core/src/failure.rs', import.meta.url), 'utf8').split('#[cfg(test)]', 1).join('');
   const ts = readFileSync(new URL('../../../src/core/failure.ts', import.meta.url), 'utf8');
-  for (const m of rust.matchAll(/^\s+"([^"\\]*)",$/gm)) assert.ok(ts.includes(m[1]), m[1]);
+  for (const m of rust.matchAll(/^\s+"([^"\\]*)",$/gm)) assert.ok(ts.includes(at(m, 1)), at(m, 1));
 });

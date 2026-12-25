@@ -1,5 +1,6 @@
 // What a CLI says about the account besides window readings, reduced to the few facts the router needs. Everything else in
 // those messages is dropped unread.
+import { at } from './at.ts';
 import { vendorWide, type Billing, type Reach } from './budget.ts';
 import { asText, field } from './pending_a.ts';
 
@@ -222,10 +223,10 @@ export function claudeUsageWindows(text: string, now: number, offset: number): [
     const window = name === 'Current session' ? 'five_hour' : name === 'Current week (all models)' ? 'seven_day' : null;
     if (window === null) return [];
     const rest = line.slice(colon + 2);
-    const percent = parseNumber(rest.split('%')[0].trim());
+    const percent = parseNumber(at(rest.split('%'), 0).trim());
     const when = rest.indexOf('resets ');
     if (percent === null || percent < 0 || when < 0) return [];
-    const resets = printedTime(rest.slice(when + 'resets '.length).split(' (')[0].trim(), now, offset);
+    const resets = printedTime(at(rest.slice(when + 'resets '.length).split(' ('), 0).trim(), now, offset);
     return resets === null ? [] : [[window, percent / 100, resets]];
   });
 }

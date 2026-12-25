@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { at } from '../../../src/core/at.ts';
 import * as l from '../../../src/core/learn.ts';
 
 const HOUR = 3600;
@@ -14,7 +15,7 @@ test('a movement is spread over the hours of its gap and shapes the week', () =>
   l.add(learned, point(0, 0.5), point(13 * HOUR, 0.6), 0);
   assert.equal(learned.covered, 2 * HOUR, 'too far apart says nothing');
   const shape = l.shape(learned);
-  assert.ok(Math.abs(shape.reduce((a, b) => a + b, 0) - 1) < 1e-9 && shape[73] > shape[10]);
+  assert.ok(Math.abs(shape.reduce((a, b) => a + b, 0) - 1) < 1e-9 && at(shape, 73) > at(shape, 10));
 });
 
 test('use from outside is what no turn of Faber explains', () => {
@@ -32,7 +33,7 @@ test('weights need enough stretches of one model with known costs', () => {
   for (let i = 0; i < 8; i++) spans.push(span(i * HOUR, (i + 1) * HOUR, 1.5));
   const found = l.stretches(points, spans);
   assert.equal(found.length, 8);
-  assert.equal(found[0].ppd, 2);
+  assert.equal(at(found, 0).ppd, 2);
   assert.equal(l.stretches(points, spans.map((s) => ({ ...s, cost: null }))).length, 0);
   assert.equal(l.weights(found.slice(0, 7)).capacity, null);
   const two = found.concat(found.map((s) => ({ model: 'big', ppd: s.ppd * 10 })));

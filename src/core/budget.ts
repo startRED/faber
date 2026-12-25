@@ -3,6 +3,7 @@
 // that the simulation is allowed to tune.
 
 /** The safe share of a window to reach at its reset is `1 - MARGIN` scaled by the time left (see `mOf`). */
+import { at } from './at.ts';
 export const MARGIN = 0.3;
 /** Weekly pricing starts to rise above its neutral rate at 90% of accrued quota. */
 const WEEKLY_MARGIN = 0.1;
@@ -93,7 +94,7 @@ export function mass(shape: Shape, from: number, to: number, offset: number): nu
   while (t < until) {
     const hourEnd = Math.floor((t + offset) / 3600) + 1;
     const end = Math.min(Math.max(hourEnd * 3600 - offset, t + 1), until);
-    sum += (shape[bin(t, offset)] * (end - t)) / 3600;
+    sum += (at(shape, bin(t, offset)) * (end - t)) / 3600;
     t = end;
   }
   return sum;

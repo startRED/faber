@@ -1,38 +1,17 @@
-// contract-request: everything in this file belongs to other files of src/core (model.ts, nudge.ts, usage.ts) or to the
-// contract. It is the minimum the core-a files need until those exist; delete it and re-point the imports then.
+// contract-request: what these functions need from files of src/core that do not exist yet (model.ts, nudge.ts, usage.ts).
+// Delete each part and re-point its imports when its file lands.
 import { createHash } from 'node:crypto';
+import { floatText } from '../shared/codec/codec.ts';
+import type { Message, ToolUse, UsagePart, Vendor } from '../shared/model.ts';
+import { at } from './at.ts';
 
 // ---- model.rs ----
 
-export type Vendor = 'claude' | 'codex' | 'gemini' | 'local';
 /** The declaration order of the Rust enum: how Rust sorts vendors. */
 export const VENDOR_ORDER: readonly Vendor[] = ['claude', 'codex', 'gemini', 'local'];
 export const RUNNABLE: readonly Vendor[] = ['claude', 'codex', 'gemini'];
 export const vendorNamed = (name: string): Vendor | null => VENDOR_ORDER.find((v) => v === name) ?? null;
 export const vendorDriver = (vendor: Vendor): Vendor => (vendor === 'local' ? 'claude' : vendor);
-
-export type Role = 'user' | 'assistant';
-
-export interface ToolUse {
-  id: string;
-  name: string;
-  input: unknown;
-  ok?: boolean | null;
-  output?: string | null;
-  declined?: boolean;
-  parent?: string | null;
-  detail?: { hash: string } | null;
-}
-
-export interface Message {
-  role: Role;
-  text: string;
-  at: number;
-  vendor?: Vendor | null;
-  model?: string | null;
-  tools?: ToolUse[] | null;
-  wrapUp?: { recap: string; ask?: string | null; actions?: string[] } | null;
-}
 
 /** `Message::said`: the reply and its closing words, as another agent reads them. */
 export function said(message: Message): string {
@@ -42,25 +21,6 @@ export function said(message: Message): string {
   return `${message.text}\n\n${words}`.trim();
 }
 
-export interface Wake {
-  why: string;
-  pr?: number | null;
-  checks?: string[];
-}
-
-export interface KitReport {
-  ids: string[];
-}
-
-export interface Plan {
-  steps: { files?: string[] }[];
-}
-
-export interface PaceNote {
-  kind: string;
-  vendor: Vendor;
-}
-
 // ---- Rust's text rules ----
 
 /** Rust's `str` order (by UTF-8 bytes, so by code point), which differs from JavaScript's for astral characters. */
@@ -68,7 +28,7 @@ export function byCodePoint(a: string, b: string): number {
   const x = Array.from(a);
   const y = Array.from(b);
   for (let i = 0; i < x.length && i < y.length; i++) {
-    const d = x[i].codePointAt(0)! - y[i].codePointAt(0)!;
+    const d = at(x, i).codePointAt(0)! - at(y, i).codePointAt(0)!;
     if (d !== 0) return d;
   }
   return x.length - y.length;
@@ -81,12 +41,20 @@ export const field = (value: unknown, key: string): unknown => (isRecord(value) 
 
 export const asText = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
+/**
+ * A number as serde writes it inside a `Value`. A parsed value no longer says whether an integral number was written `1`
+ * or `1.0`: it is taken for the integer, as `src/shared/codec` takes it.
+ */
+const numberText = (v: number): string => (Number.isSafeInteger(v) && !Object.is(v, -0) ? String(v) : floatText(v));
+
 /** serde's `Value::to_string`: compact, with object keys sorted. */
 function sortedJson(value: unknown): string {
+  if (typeof value === 'number') return numberText(value);
+  if (typeof value === 'string') return JSON.stringify(value.toWellFormed());
   if (Array.isArray(value)) return `[${value.map(sortedJson).join(',')}]`;
   if (!isRecord(value)) return JSON.stringify(value) ?? 'null';
-  const keys = Object.keys(value).sort(byCodePoint);
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${sortedJson(value[k])}`).join(',')}}`;
+  const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort(byCodePoint);
+  return `{${keys.map((k) => `${sortedJson(k)}:${sortedJson(value[k])}`).join(',')}}`;
 }
 
 export const inputHash = (input: unknown): string => createHash('sha256').update(sortedJson(input)).digest('hex');
@@ -102,7 +70,7 @@ export function isSource(path: string): boolean {
 }
 
 export function program(word: string): string {
-  const name = word.split(/[/\\]/).at(-1)!.toLowerCase();
+  const name = word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1).toLowerCase();
   return name.replace(/\.(exe|cmd|bat|ps1)$/, '');
 }
 
@@ -119,7 +87,7 @@ export function segments(line: string): string[][] | null {
     started = false;
   };
   for (let i = 0; i < line.length; i++) {
-    const c = line[i];
+    const c = line.charAt(i);
     if (quote) {
       if (c === quote) quote = '';
       else word += c;
@@ -158,13 +126,13 @@ export function nativePowershell(tool: ToolUse): string | null {
   const quoted = line.endsWith("'") ? line.indexOf(" '") : -1;
   const outer = segments(quoted >= 0 ? line.slice(0, quoted) : line);
   if (outer?.length !== 1) return null;
-  const words = outer[0];
+  const words = at(outer, 0);
   const script = quoted >= 0 ? line.slice(quoted + 2, -1) : words.pop();
   const [shell, ...options] = words;
   const flag = options.pop()?.toLowerCase();
   if (script === undefined || !['pwsh', 'powershell'].includes(program(shell ?? '')) || (flag !== '-command' && flag !== '-c')) return null;
   for (let i = 0; i < options.length; i++) {
-    const option = options[i].toLowerCase();
+    const option = at(options, i).toLowerCase();
     if (option === '-executionpolicy' && i + 1 < options.length) i++;
     else if (!['-noprofile', '-nologo', '-noninteractive'].includes(option)) return null;
   }
@@ -184,17 +152,9 @@ export function edited(tool: ToolUse): string[] {
 
 // ---- usage.rs ----
 
-export type UsagePart =
-  | 'main' | 'router' | 'clarify' | 'title' | 'plan' | 'compact' | 'review' | 'helper'
-  | 'secondOpinion' | 'aside' | 'creativeJudge' | 'recovery' | 'lesson' | 'watcher';
 export const USAGE_PARTS: readonly UsagePart[] = [
   'main', 'router', 'clarify', 'title', 'plan', 'compact', 'review', 'helper', 'secondOpinion', 'aside', 'creativeJudge', 'recovery', 'lesson', 'watcher',
 ];
-export interface PartTotals {
-  calls: number;
-  apiValueUsd: number;
-  unmetered: number;
-}
 
 export const cacheShare = (input: number, read: number): number | null => (input > 0 ? read / input : null);
 

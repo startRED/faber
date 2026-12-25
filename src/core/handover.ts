@@ -1,6 +1,7 @@
 // What a conversation carries to the other vendor when its own vendor cannot answer: the earlier messages as plain text,
 // or a summary of them when they are too long, and, when a failed turn had already done work, a request to continue it.
-import { field, said, type Message, type ToolUse } from './pending_a.ts';
+import type { Message, ToolUse } from '../shared/model.ts';
+import { field, said } from './pending_a.ts';
 
 /** Up to this many characters of earlier messages go over whole. */
 export const FULL_LIMIT = 24_000;

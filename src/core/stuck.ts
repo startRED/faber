@@ -2,14 +2,10 @@
 // reports and marks its call only when it matters: one waiting on the person's answer is "waiting for you", never stuck,
 // and the signs of a stuck one are the same step started again and again, the same check failing after a retry with nothing
 // changed in between, or no step at all for longer than its kind of work allows. Pure: the engine feeds steps and time.
-import { edited, inputHash, type ToolUse } from './pending_a.ts';
+import type { StuckSign as Sign, ToolUse } from '../shared/model.ts';
+import { edited, inputHash } from './pending_a.ts';
 
-/** What a subagent's row says beside "working". */
-export type Sign =
-  | 'waiting' // it asked the person something
-  | 'repeat' // the same step, with the same input, many times in a row
-  | 'failing' // the same step failed, ran again with no file changed, and failed again
-  | 'silent'; // no step started or ended for longer than its work allows
+export type { Sign };
 
 /** A sign that the person should look: everything but waiting for them. */
 export const stuck = (sign: Sign): boolean => sign !== 'waiting';

@@ -1,5 +1,5 @@
 // How the shapes of ../engine.ts are read and written, as serde did it. Order matters: it is the order of the file.
-import { type Codec, bool, def, f32, f64, int, json, list, map, nothing, nullable, oneOf, opt, req, some, str, struct, tagged, tuple, uint, word } from './codec.ts';
+import { type Codec, bool, def, f32, f64, i32, json, list, map, nullable, oneOf, opt, req, some, str, struct, tagged, tuple, u32, u64, word } from './codec.ts';
 import type { AccountStatus, AnswerPage, Aside, BranchRequest, ChangedBy, Delivery, DownloadAction, DownloadState, EngineEvent, EngineState, HookCommand, HookGroup, HookPreview, HookSettings, LessonChange, LessonList, LessonOutcome, LessonResult, LocalAbout, LocalAdded, LocalCardUse, LocalChoice, LocalDownload, LocalModelsView, LocalState, LocalStatus, LocalTested, LocalUse, McpAppCall, McpAppView, ModelInfo, OwnEngine, PicturePair, Room, RoomPicture, RunAppOutput, RunAppView, SendRequest, SitePicture, TerminalOpened, UsageHistory, WaitCheck, WarmRequest } from '../engine.ts';
 import { area, backgroundCommand, backgroundList, choice, contextFill, contextPart, fileReceipt, image, message, permissionMode, plan, project, queuedTurn, quotaReading, runningItem, runningList, settings, summary, usagePartRow, usageRow, usageTotals, vendor, vendorUsage } from './model.ts';
 import { attachment, chatGroup, lesson, lessonState, localModel } from './store.ts';
@@ -11,7 +11,7 @@ export const hookPreview: Codec<HookPreview> = struct<HookPreview>({
   file: req(str),
   event: req(str),
   command: req(str),
-  length: req(uint),
+  length: req(u64),
   unreadable: req(bool),
 });
 
@@ -64,7 +64,7 @@ export const aside: Codec<Aside> = struct<Aside>({
 
 export const sitePicture: Codec<SitePicture> = struct<SitePicture>({
   call: req(str),
-  at: req(uint),
+  at: req(u64),
 });
 
 export const delivery: Codec<Delivery> = struct<Delivery>({
@@ -72,7 +72,7 @@ export const delivery: Codec<Delivery> = struct<Delivery>({
   messageId: req(str),
   state: req(word<'current' | 'changed' | 'unavailable' | 'superseded'>()),
   newerMessageId: nullable(str),
-  newerAt: nullable(uint),
+  newerAt: nullable(u64),
   proof: nullable(fileReceipt),
 });
 
@@ -86,7 +86,7 @@ export const lessonOutcome: Codec<LessonOutcome> = struct<LessonOutcome>({
 export const lessonList: Codec<LessonList> = struct<LessonList>({
   lessons: req(list(lesson)),
   offered: opt(str),
-  cap: req(uint),
+  cap: req(u64),
   blocked: some((map(str) as Codec<Record<string, string>>)),
 });
 
@@ -104,9 +104,9 @@ export const localDownload: Codec<LocalDownload> = struct<LocalDownload>({
   name: req(str),
   engine: req(bool),
   state: req(downloadState),
-  size: req(uint),
-  done: req(uint),
-  speed: req(uint),
+  size: req(u64),
+  done: req(u64),
+  speed: req(u64),
   error: opt(str),
 });
 
@@ -121,15 +121,15 @@ export const localTested: Codec<LocalTested> = struct<LocalTested>({
 
 export const localCardUse: Codec<LocalCardUse> = struct<LocalCardUse>({
   percent: req(f32),
-  memory: req(uint),
-  memoryTotal: req(uint),
+  memory: req(u64),
+  memoryTotal: req(u64),
 });
 
 export const localUse: Codec<LocalUse> = struct<LocalUse>({
   id: req(str),
   processor: req(f32),
-  memory: req(uint),
-  memoryTotal: req(uint),
+  memory: req(u64),
+  memoryTotal: req(u64),
   card: opt(localCardUse),
 });
 
@@ -145,13 +145,13 @@ export const localStatus: Codec<LocalStatus> = struct<LocalStatus>({
 });
 
 export const localAbout: Codec<LocalAbout> = struct<LocalAbout>({
-  size: req(uint),
-  context: nullable(uint),
+  size: req(u64),
+  context: nullable(u32),
   experts: req(bool),
 });
 
 export const ownEngine: Codec<OwnEngine> = struct<OwnEngine>({
-  size: req(uint),
+  size: req(u64),
   here: req(bool),
   old: req(bool),
   used: req(bool),
@@ -188,7 +188,7 @@ export const picturePair: Codec<PicturePair> = struct<PicturePair>({
 });
 
 export const answerPage: Codec<AnswerPage> = struct<AnswerPage>({
-  page: req(uint),
+  page: req(u64),
   before: nullable(str),
   after: nullable(str),
 });
@@ -196,7 +196,7 @@ export const answerPage: Codec<AnswerPage> = struct<AnswerPage>({
 export const changedBy: Codec<ChangedBy> = struct<ChangedBy>({
   message: req(str),
   answer: req(str),
-  index: req(uint),
+  index: req(u64),
 });
 
 export const roomPicture: Codec<RoomPicture> = struct<RoomPicture>({
@@ -240,7 +240,7 @@ export const runAppView: Codec<RunAppView> = tagged<RunAppView, 'phase'>('phase'
 
 export const runAppOutput: Codec<RunAppOutput> = struct<RunAppOutput>({
   text: req(str),
-  since: req(uint),
+  since: req(u64),
   command: req(str),
 });
 
@@ -252,11 +252,11 @@ export const terminalOpened: Codec<TerminalOpened> = struct<TerminalOpened>({
 });
 
 export const usageHistory: Codec<UsageHistory> = struct<UsageHistory>({
-  start: req(uint),
-  end: req(uint),
+  start: req(u64),
+  end: req(u64),
   total: req(usageTotals),
   rows: req(list(usageRow)),
-  unreadableConversations: req(uint),
+  unreadableConversations: req(u64),
   parts: some(list(usagePartRow)),
   overheadUsd: req(f64),
   limits: req(list(vendorUsage)),
@@ -268,10 +268,10 @@ export const waitCheck: Codec<WaitCheck> = tagged<WaitCheck, 'state'>('state', {
   closing: {
   },
   tooSoon: {
-      until: req(uint),
+      until: req(u64),
   },
   deferred: {
-      until: req(uint),
+      until: req(u64),
   },
   decisionPending: {
   },
@@ -291,10 +291,10 @@ export const engineEvent: Codec<EngineEvent> = tagged<EngineEvent, 'type'>('type
   },
   terminalExit: {
       conversationId: req(str),
-      code: nullable(int),
+      code: nullable(i32),
   },
   background: {
-      revision: req(uint),
+      revision: req(u64),
       items: req(list(backgroundCommand)),
   },
   commands: {
@@ -319,7 +319,7 @@ export const engineEvent: Codec<EngineEvent> = tagged<EngineEvent, 'type'>('type
       vendors: req(list(vendorUsage)),
   },
   running: {
-      revision: req(uint),
+      revision: req(u64),
       items: req(list(runningItem)),
   },
   list: {

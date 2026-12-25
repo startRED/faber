@@ -1,0 +1,434 @@
+// How one conversation lies on disk.
+//
+// A conversation is one JSON file, `{id}.json`. A long one also has `{id}.parts/`: its earlier messages, a few megabytes per
+// file, written once and never changed. The main file names them and keeps only the newest messages, so a save writes what
+// changed and not the whole conversation.
+//
+// The parts are written before the main file that names them and removed after the one that stopped naming them, so a crash
+// leaves a whole conversation, at worst with a file nobody reads.
+//
+// The main file calls its messages `newestMessages`: a Faber from before the parts reads a conversation without `messages`
+// as damaged and leaves it alone, where `messages` would have it save the newest ones as if they were all.
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { type Disk, missing, replaceFile, writeFault } from '../lib/files.ts';
+import { type Codec, type Writing, byteOrder } from '../shared/codec/codec.ts';
+import { decode, encode, fromWire } from '../shared/codec/json.ts';
+import { conversation as conversationCodec, message as messageCodec } from '../shared/codec/model.ts';
+import { recordEarlier } from '../shared/codec/store.ts';
+import type { Conversation, Message } from '../shared/model.ts';
+import type { RecordPart } from '../shared/store.ts';
+import { fault, readFault, utf8 } from './fault.ts';
+import { KEPT, settle, settled } from './messages.ts';
+import type { Rest } from './pace.ts';
+import { cutList } from './scan.ts';
+
+/** Above this a conversation's earlier messages go to parts. */
+export const SPLIT = 3 << 20;
+/** A part takes messages until it reaches this. */
+export const PART = 4 << 20;
+/** A file longer than this is parsed a message at a time. */
+const WHOLE = 4 << 20;
+/** How a main file with parts begins; every other conversation file begins with its own first field. */
+const MARK = '{"earlierMessages":';
+const NEWEST = '"newestMessages":[';
+
+type Json = Record<string, unknown>;
+
+/** Where a message lies: message number `index` of the part `file`. */
+interface Home {
+  file: string;
+  index: number;
+}
+/** What is known of one conversation's files: the parts its main file names and the messages in memory that lie in them. */
+export interface Known {
+  parts: readonly RecordPart[];
+  homes: WeakMap<Message, Home>;
+}
+export const nothingKnown = (): Known => ({ parts: [], homes: new WeakMap() });
+
+const mainFile = (directory: string, id: string): string => join(directory, `${id}.json`);
+const partsFolder = (directory: string, id: string): string => join(directory, `${id}.parts`);
+
+// ---- Text ----
+
+/** A value a codec already made ready for text. */
+interface Ready {
+  value: unknown;
+  ordered: boolean;
+}
+const ready: Codec<Ready> = {
+  read: () => {
+    throw new TypeError('only written');
+  },
+  write: ({ value, ordered }, to) => {
+    if (ordered) to.ordered = true;
+    return value;
+  },
+};
+const made = <T>(codec: Codec<T>, value: T): Ready => {
+  const to: Writing = { text: true, ordered: false };
+  return { value: codec.write(value, to), ordered: to.ordered };
+};
+
+/** The object's text around the list under `key`, which is left for the caller to fill: what comes before it and after. */
+const around = ({ value, ordered }: Ready, key: string): [string, string] => {
+  const fields = Object.entries(value as Json);
+  const at = fields.findIndex(([name]) => name === key);
+  const text = (some: [string, unknown][]): string => encode(ready, { value: Object.fromEntries(some), ordered });
+  const before = text(fields.slice(0, at)).slice(0, -1);
+  const after = text(fields.slice(at + 1));
+  const name = `${JSON.stringify(key)}:[`;
+  return [before + (before === '{' ? '' : ',') + name, after === '{}' ? ']}' : `],${after.slice(1)}`];
+};
+
+/** A message's JSON. A reply with many steps is written a step at a time. */
+const messageText = async (written: Ready, rest: Rest): Promise<string> => {
+  const { tools } = written.value as { tools?: unknown[] };
+  if (!tools || tools.length < 8) return encode(ready, written);
+  const [before, after] = around(written, 'tools');
+  const texts: string[] = [];
+  for (const tool of tools) {
+    texts.push(encode(ready, { value: tool, ordered: written.ordered }));
+    const wait = rest();
+    if (wait) await wait;
+  }
+  return before + texts.join(',') + after;
+};
+
+// contract-request: goes when json.ts has `encodeSorted`.
+/** Every object's keys in order, as the first engine wrote the fields of a main file with parts. */
+const sorted = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(sorted);
+  if (typeof v !== 'object' || v === null || v instanceof Map || (JSON as unknown as { isRawJSON(v: unknown): boolean }).isRawJSON(v)) return v;
+  return Object.fromEntries(
+    Object.keys(v)
+      .sort(byteOrder)
+      .map((key) => [key, sorted((v as Json)[key])]),
+  );
+};
+
+// ---- Saving ----
+
+/**
+ * A conversation as it is at this moment, to write later: what still changes is copied, what settled is only pointed at.
+ * Taken without a pause, so nothing in it can be half of one moment and half of another.
+ */
+export interface Frozen {
+  readonly id: string;
+  readonly head: Ready;
+  readonly messages: readonly Message[];
+  readonly changing: ReadonlyMap<Message, Ready>;
+}
+export const freezeRecord = (c: Conversation): Frozen => {
+  settle(c.messages);
+  const changing = new Map<Message, Ready>();
+  for (const m of c.messages) if (!settled(m)) changing.set(m, made(messageCodec, m));
+  return { id: c.id, head: made(conversationCodec, { ...c, messages: [] }), messages: [...c.messages], changing };
+};
+
+/** A save about to happen: its main file, and what is known once that file is on the disk. */
+export interface Prepared {
+  readonly main: Uint8Array;
+  /** The main file is on the disk: the parts it names are the ones known now. */
+  done(): void;
+  /** The save did not happen: what it wrote goes, so tries that fail never pile up. */
+  undo(): Promise<void>;
+}
+
+class PartWriter {
+  readonly parts: RecordPart[] = [];
+  readonly written: { file: string; messages: Message[] }[] = [];
+  readonly #disk: Disk;
+  readonly #folder: string;
+  #waiting: { message: Message; text: string; bytes: number }[] = [];
+  #size = 0;
+  /** Whether part of the messages after the last part kept already went to a part: then all of them do but the newest. */
+  #sealing = false;
+
+  constructor(disk: Disk, folder: string) {
+    this.#disk = disk;
+    this.#folder = folder;
+  }
+
+  async add(message: Message, text: string, mayGo: boolean): Promise<void> {
+    const bytes = Buffer.byteLength(text);
+    this.#size += bytes + (this.#waiting.length ? 1 : 0);
+    this.#waiting.push({ message, text, bytes });
+    if (mayGo && this.#size >= PART) await this.#seal(this.#waiting.length);
+  }
+
+  /** A part that is still right. Whatever waits before it becomes a part of its own, to keep the order. */
+  async keep(part: RecordPart): Promise<void> {
+    if (this.#waiting.length) await this.#seal(this.#waiting.length);
+    this.#sealing = false;
+    this.parts.push(part);
+  }
+
+  /** The messages that stay in the main file, as the inside of a list. */
+  async finish(): Promise<Buffer> {
+    if (this.#waiting.length > KEPT && (this.#sealing || this.#size > SPLIT)) await this.#seal(this.#waiting.length - KEPT);
+    return Buffer.from(this.#waiting.map((w) => w.text).join(','));
+  }
+
+  async #seal(count: number): Promise<void> {
+    const going = this.#waiting.splice(0, count);
+    this.#size = this.#waiting.reduce((sum, w) => sum + w.bytes + 1, -1) + (this.#waiting.length ? 0 : 1);
+    this.#sealing = true;
+    const bytes = Buffer.from(`[${going.map((w) => w.text).join(',')}]`);
+    const file = `${randomUUID().replaceAll('-', '')}.json`;
+    await mkdir(this.#folder, { recursive: true }).catch((e: unknown) => {
+      throw writeFault(e);
+    });
+    this.written.push({ file, messages: going.map((w) => w.message) });
+    await replaceFile(this.#disk, join(this.#folder, file), bytes);
+    this.parts.push({ file, count: going.length, bytes: bytes.length });
+  }
+}
+
+/** The known part that starts with message number `at` and still holds exactly what it held. */
+const keptPart = (frozen: Frozen, at: number, known: Known, used: ReadonlySet<string>): RecordPart | undefined => {
+  const first = frozen.messages[at]!;
+  const home = known.homes.get(first);
+  if (home?.index !== 0 || used.has(home.file)) return undefined;
+  const part = known.parts.find((p) => p.file === home.file);
+  // The newest message always stays in the main file.
+  if (!part || at + part.count >= frozen.messages.length) return undefined;
+  for (let i = 0; i < part.count; i++) {
+    const m = frozen.messages[at + i]!;
+    const lies = known.homes.get(m);
+    if (!settled(m) || lies?.file !== part.file || lies.index !== i) return undefined;
+  }
+  return part;
+};
+
+/** Writes the parts of a conversation that changed since `known` and gives its main file, still to be written. */
+export const prepare = async (disk: Disk, directory: string, frozen: Frozen, known: Known, rest: Rest): Promise<Prepared> => {
+  const writer = new PartWriter(disk, partsFolder(directory, frozen.id));
+  const undo = (): Promise<void> => forget(directory, frozen.id, writer.written.map((w) => w.file));
+  try {
+    const used = new Set<string>();
+    const last = frozen.messages.length - KEPT;
+    for (let at = 0; at < frozen.messages.length; ) {
+      const part = keptPart(frozen, at, known, used);
+      if (part) {
+        used.add(part.file);
+        await writer.keep(part);
+        at += part.count;
+        continue;
+      }
+      const m = frozen.messages[at]!;
+      await writer.add(m, await messageText(frozen.changing.get(m) ?? made(messageCodec, m), rest), at < last);
+      at++;
+      const wait = rest();
+      if (wait) await wait;
+    }
+    const newest = await writer.finish();
+    const main = mainText(frozen, writer.parts, newest);
+    const done = (): void => {
+      known.parts = writer.parts;
+      // Only a settled message has a home: one that may still change is written again by the next save.
+      for (const { file, messages } of writer.written) {
+        messages.forEach((m, index) => (settled(m) ? known.homes.set(m, { file, index }) : known.homes.delete(m)));
+      }
+    };
+    return { main, done, undo };
+  } catch (e) {
+    await undo();
+    throw e;
+  }
+};
+
+const mainText = (frozen: Frozen, parts: RecordPart[], newest: Buffer): Uint8Array => {
+  if (!parts.length) {
+    const [before, after] = around(frozen.head, 'messages');
+    return Buffer.concat([Buffer.from(before), newest, Buffer.from(after)]);
+  }
+  const { messages: _, ...fields } = frozen.head.value as Json;
+  const head = encode(ready, { value: sorted(fields), ordered: frozen.head.ordered });
+  const before = `${MARK}${encode(recordEarlier, { newest: newest.length, parts })},${head.slice(1, -1)},${NEWEST}`;
+  return Buffer.concat([Buffer.from(before), newest, Buffer.from(']}')]);
+};
+
+/**
+ * Removes the part files a failed save wrote. A disk can fail after the main file was replaced, and then that file names
+ * them: they stay, and so do they when it cannot be read.
+ */
+const forget = async (directory: string, id: string, written: readonly string[]): Promise<void> => {
+  if (!written.length) return;
+  let named: readonly RecordPart[];
+  try {
+    named = split(await readFile(mainFile(directory, id)))?.parts ?? [];
+  } catch (e) {
+    if (!missing(e)) return;
+    named = [];
+  }
+  for (const file of written) {
+    if (!named.some((p) => p.file === file)) await rm(join(partsFolder(directory, id), file), { force: true }).catch(() => {});
+  }
+};
+
+/** Removes the part files the main file just written does not name. Best effort: one that stays is never read. */
+export const tidy = async (directory: string, id: string, named: readonly RecordPart[]): Promise<void> => {
+  const folder = partsFolder(directory, id);
+  if (!named.length) {
+    await rm(folder, { recursive: true, force: true }).catch(() => {});
+    return;
+  }
+  const files = await readdir(folder).catch(() => []);
+  for (const file of files) if (!named.some((p) => p.file === file)) await rm(join(folder, file), { force: true }).catch(() => {});
+};
+
+/** Removes the parts of a conversation that has no main file any more: a delete that was cut in half. */
+export const sweep = async (directory: string, id: string): Promise<void> => {
+  try {
+    await stat(mainFile(directory, id));
+  } catch (e) {
+    if (missing(e)) await tidy(directory, id, []);
+  }
+};
+
+// ---- Reading ----
+
+/** A main file with parts taken apart; undefined for a conversation in one file. */
+interface Split {
+  /** Its fields, with the newest messages under `messages`. */
+  fields: Json;
+  parts: RecordPart[];
+}
+const PART_NAME = /^[0-9a-fA-F]{32}\.json$/;
+const split = (main: Buffer): Split | undefined => {
+  if (!main.subarray(0, MARK.length).equals(Buffer.from(MARK))) return undefined;
+  const { earlierMessages, newestMessages, ...fields } = JSON.parse(utf8(main)) as Json;
+  const { newest, parts } = fromWire(recordEarlier, earlierMessages);
+  const at = main.length - newest - 2;
+  // The names come from a file: only the names Faber makes are opened. The size says the file is whole.
+  const whole = at > NEWEST.length && main.subarray(at - NEWEST.length, at).equals(Buffer.from(NEWEST));
+  if (!whole || !parts.every((p) => PART_NAME.test(p.file))) throw fault('corrupt');
+  return { fields: { ...fields, messages: newestMessages }, parts };
+};
+
+/** The messages of a list's text, one by one. */
+const readMessages = async (texts: Iterable<Buffer>, rest: Rest): Promise<Message[]> => {
+  const messages: Message[] = [];
+  for (const text of texts) {
+    messages.push(decode(messageCodec, utf8(text)));
+    const wait = rest();
+    if (wait) await wait;
+  }
+  return messages;
+};
+
+/** A conversation in one file, however long. */
+const readWhole = async (main: Buffer, rest: Rest): Promise<Conversation> => {
+  const cut = main.length > WHOLE ? await cutList(main, 'messages', rest) : undefined;
+  if (!cut) return decode(conversationCodec, utf8(main));
+  const c = decode(conversationCodec, cut.rest);
+  c.messages = await readMessages(cut.items, rest);
+  return c;
+};
+
+const readPart = async (bytes: Buffer, count: number, rest: Rest): Promise<Message[]> => {
+  let messages: Message[];
+  if (bytes.length > 2 * PART) {
+    const cut = await cutList(Buffer.concat([Buffer.from('{"messages":'), bytes, Buffer.from('}')]), 'messages', rest);
+    messages = await readMessages(cut?.items ?? [], rest);
+  } else {
+    const found = JSON.parse(utf8(bytes)) as unknown;
+    if (!Array.isArray(found)) throw fault('corrupt');
+    messages = [];
+    for (const m of found) {
+      messages.push(fromWire(messageCodec, m));
+      const wait = rest();
+      if (wait) await wait;
+    }
+  }
+  if (messages.length !== count) throw fault('corrupt');
+  return messages;
+};
+
+/** A save may replace the main file and remove an old part between opening one and the other: then the new one is read. */
+const again = async <T>(read: () => Promise<T>): Promise<T> => {
+  for (let left = 3; ; left--) {
+    try {
+      return await read();
+    } catch (e) {
+      if (!missing(e) || left === 0) throw e;
+    }
+  }
+};
+
+const exists = (path: string): Promise<boolean> => stat(path).then(() => true, (e: unknown) => !missing(e));
+
+export interface Loaded {
+  conversation: Conversation;
+  /** The parts it was read from, and where each message of theirs lies. */
+  parts: readonly RecordPart[];
+  homes: readonly [Message, Home][];
+}
+const loadOnce = async (directory: string, id: string, rest: Rest): Promise<Loaded> => {
+  const main = await readFile(mainFile(directory, id));
+  const apart = split(main);
+  if (!apart) {
+    const c = await readWhole(main, rest);
+    settle(c.messages);
+    return { conversation: c, parts: [], homes: [] };
+  }
+  const c = fromWire(conversationCodec, apart.fields);
+  const folder = partsFolder(directory, id);
+  const open = (part: RecordPart | undefined): Promise<Buffer> | undefined => {
+    const reading = part && readFile(join(folder, part.file));
+    // Heard when it is this part's turn.
+    reading?.catch(() => {});
+    return reading;
+  };
+  const all: Message[] = [];
+  const homes: [Message, Home][] = [];
+  let next = open(apart.parts[0]);
+  for (const [i, part] of apart.parts.entries()) {
+    // The next file is read while this one is parsed.
+    const bytes = await next!;
+    next = open(apart.parts[i + 1]);
+    const messages = await readPart(bytes, part.count, rest);
+    messages.forEach((m, index) => {
+      all.push(m);
+      homes.push([m, { file: part.file, index }]);
+    });
+  }
+  c.messages = [...all, ...c.messages];
+  settle(c.messages);
+  // Only a settled message has a home, as after a save.
+  return { conversation: c, parts: apart.parts, homes: homes.filter(([m]) => settled(m)) };
+};
+
+/** A whole conversation and what is known of the files it was read from; undefined when there is none. */
+export const load = async (directory: string, id: string, rest: Rest): Promise<Loaded | undefined> => {
+  try {
+    return await again(() => loadOnce(directory, id, rest));
+  } catch (e) {
+    if (!missing(e)) throw readFault(e);
+    // A main file without one of its parts is a damaged conversation, not a missing one.
+    if (await exists(mainFile(directory, id))) throw fault('corrupt');
+    return undefined;
+  }
+};
+
+/** A conversation as its main file alone says: every field, but only the newest messages of a long one. */
+export const loadMain = async (directory: string, id: string, rest: Rest): Promise<Conversation | undefined> => {
+  try {
+    const main = await readFile(mainFile(directory, id));
+    const apart = split(main);
+    return apart ? fromWire(conversationCodec, apart.fields) : await readWhole(main, rest);
+  } catch (e) {
+    if (missing(e)) return undefined;
+    throw readFault(e);
+  }
+};
+
+/** The files that hold a conversation, for a reader of bytes: its main file and then its parts, one in memory at a time. */
+export async function* recordBytes(directory: string, id: string): AsyncGenerator<Buffer> {
+  const main = await readFile(mainFile(directory, id));
+  yield main;
+  for (const part of split(main)?.parts ?? []) yield await readFile(join(partsFolder(directory, id), part.file));
+}

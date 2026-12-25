@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as r from '../../../src/core/route.ts';
 import { uniform, windowM } from '../../../src/core/budget.ts';
-import type { Vendor } from '../../../src/core/pending_a.ts';
+import type { Vendor } from '../../../src/shared/model.ts';
 
 const BOTH: Vendor[] = ['claude', 'codex'];
 const all = () => r.candidates(BOTH, ['gpt-6.2-sol', 'gpt-6-luna']);
@@ -94,14 +94,14 @@ test('neutral factors give exactly the unpaced table', () => {
 
 test('the minimum price never rises and extra quality stays within fifteen percent', () => {
   const rows = all();
-  for (const [kind, level] of [['code', 'medium'], ['code', 'hard'], ['math', 'medium'], ['research', 'hard'], ['writing', 'medium'], ['chat', 'easy']]) {
+  for (const [kind, level] of [['code', 'medium'], ['code', 'hard'], ['math', 'medium'], ['research', 'hard'], ['writing', 'medium'], ['chat', 'easy']] as const) {
     for (const codex of [0.1, 0.5, 1, 4]) {
       let lastMin = Infinity;
       let last: r.Routed | null = null;
       for (const claude of [25, 12, 6, 3, 1.5, 1, 0.8, 0.6, 0.45, 0.3, 0.2, 0.14, 0.1]) {
         const f = byVendor(claude, codex);
         const x = r.choosePaced(kind, level, 'glance', 0.9, rows, f)!;
-        const floor = kind === 'code' ? (level === 'medium' ? [22, 32] : [50, 48]) : kind === 'math' || kind === 'research' ? [50, 0] : kind === 'writing' ? [34, 0] : [22, 0];
+        const floor: [number, number] = kind === 'code' ? (level === 'medium' ? [22, 32] : [50, 48]) : kind === 'math' || kind === 'research' ? [50, 0] : kind === 'writing' ? [34, 0] : [22, 0];
         const min = Math.min(...rows.filter((p) => p.iq >= floor[0] && p.agent >= floor[1]).map((p) => r.choosePaced(kind, level, 'glance', 0.9, [p], f)!.price));
         assert.ok(min <= lastMin + 1e-12, `${kind} ${level}: minimum price rose`);
         assert.ok(x.price <= min * 1.15 + 1e-12, `${kind} ${level}: premium exceeds 15%`);

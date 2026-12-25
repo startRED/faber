@@ -1,13 +1,23 @@
 // Score read-only reviews and decide whether another round is useful.
+import { at } from './at.ts';
 import { asText, field } from './pending_a.ts';
-import type { WorkRisk, WorkSize } from './route.ts';
+import type {
+  ReviewDepth,
+  ReviewFinding as Finding,
+  ReviewHistory as History,
+  ReviewRound as Round,
+  ReviewRow as Row,
+  ReviewVerdict as Verdict,
+  WorkRisk,
+  WorkSize,
+} from '../shared/model.ts';
 
 /**
  * How much independent review a change gets (R604), lightest first so caller-supplied hints can only raise, never go below
  * the engine's assessed depth. `single`: one independent reviewer. `crossMaker`: two (cross-maker and skeptical).
  */
-export const REVIEW_DEPTHS = ['none', 'single', 'crossMaker'] as const;
-export type ReviewDepth = (typeof REVIEW_DEPTHS)[number];
+export const REVIEW_DEPTHS: readonly ReviewDepth[] = ['none', 'single', 'crossMaker'];
+export type { ReviewDepth };
 
 export function fromRisk(risk: WorkRisk, size: WorkSize): ReviewDepth {
   if (risk === 'high') return 'crossMaker';
@@ -48,51 +58,14 @@ export const NOISE = 1;
 export const MAX_ROWS = 20;
 export const MAX_ROW_CHARS = 300;
 
-export type Scores = [number, number, number, number, number];
+export type Scores = Verdict['lines'];
+export type { Finding, History, Row, Round, Verdict };
 
-export interface Row {
-  line: number;
-  file: string;
-  at: number | null;
-  what: string;
-  should: string;
-  /** What shows the problem is real. A finding without it is kept as a note and never sends the agent back. */
-  evidence?: string;
-  /** P0 (breaks or loses data) to P3 (polish). Absent on rows written before it existed. */
-  severity?: string | null;
-  /** A person using the result would notice it on a first pass. */
-  visible?: boolean;
-}
+/** A row, or a finding: on a finding the line number may be absent. */
+type Noted = Omit<Row, 'at'> & { at?: number | null };
 
 /** What the agent must fix: anything a person would notice, and any P0 or P1. A row with no severity blocks. */
-export const blocks = (row: Row): boolean => !!row.visible || row.severity == null || row.severity === 'P0' || row.severity === 'P1';
-
-export interface Verdict {
-  lines: Scores;
-  rows: Row[];
-}
-
-export interface Finding extends Row {
-  reviewers: string[];
-}
-
-export interface Round {
-  /** The agent's review call that asked for this round. */
-  call?: string | null;
-  lines: Scores;
-  total: number;
-  reviewers: string[];
-  scores?: [string, Scores][];
-  omitted?: string[];
-  jesters: string[];
-  agreed: Finding[];
-  notes: Finding[];
-}
-
-export interface History {
-  rounds: Round[];
-  stop?: string | null;
-}
+export const blocks = (row: Noted): boolean => !!row.visible || row.severity == null || row.severity === 'P0' || row.severity === 'P1';
 
 export type Reason = 'target' | 'noAgreed' | 'limit' | 'flat';
 
@@ -151,12 +124,15 @@ function firstObject(text: string): string | null {
 const uint = (v: unknown, max: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max ? v : null);
 const clip = (v: unknown): string => Array.from(asText(v) ?? '').slice(0, MAX_ROW_CHARS).join('');
 
+const SEVERITIES = ['P0', 'P1', 'P2', 'P3'] as const;
+
 function rowOf(v: unknown): Row[] {
   const line = uint(field(v, 'line'), 5);
   const file = asText(field(v, 'file'));
   const what = asText(field(v, 'what')) ?? '';
   if (line === null || line < 1 || file === null || file.trim() === '' || what.trim() === '') return [];
-  const severity = asText(field(v, 'severity'))?.trim().toUpperCase();
+  const said = asText(field(v, 'severity'))?.trim().toUpperCase();
+  const severity = SEVERITIES.find((s) => s === said);
   return [
     {
       line,
@@ -165,7 +141,7 @@ function rowOf(v: unknown): Row[] {
       what: clip(what),
       should: clip(field(v, 'should')),
       evidence: clip((asText(field(v, 'evidence')) ?? '').trim()),
-      severity: severity && /^P[0-3]$/.test(severity) ? severity : null,
+      ...(severity && { severity }),
       visible: field(v, 'visible') === true,
     },
   ];
@@ -175,7 +151,10 @@ function rowOf(v: unknown): Row[] {
 export function parse(text: string): { ok: Verdict } | { error: 'error.review.no_json' | 'error.review.bad_lines' } {
   let value: unknown;
   try {
-    value = JSON.parse(firstObject(text) ?? '');
+    // Only a number written as an integer is one: serde's `as_u64` refuses `4.0` and `4e0`.
+    value = JSON.parse(firstObject(text) ?? '', (_, v: unknown, context?: { source?: string }) =>
+      typeof v === 'number' && !/^\d+$/.test(context?.source ?? '') ? Number.NaN : v,
+    );
   } catch {
     return { error: 'error.review.no_json' };
   }
@@ -184,7 +163,11 @@ export function parse(text: string): { ok: Verdict } | { error: 'error.review.no
   const list = field(value, 'rows');
   const rows = Array.isArray(list) ? list.flatMap(rowOf) : [];
   // A point taken without a row is given back instead of throwing the whole verdict away (A3).
-  const scores = lines.map((score: number, i) => (score < 5 && !rows.some((r) => r.line === i + 1) ? 5 : score)) as Scores;
+  const given = (i: number): number => {
+    const score = uint(lines[i], 5) ?? 5;
+    return rows.some((r) => r.line === i + 1) ? score : 5;
+  };
+  const scores: Scores = [given(0), given(1), given(2), given(3), given(4)];
   return { ok: { lines: scores, rows } };
 }
 
@@ -203,7 +186,7 @@ function sameFile(a: string, b: string): boolean {
 const COMMON = new Set('the and for with that this when from into not should must but are was has have its then than which will can instead'.split(' '));
 
 /** The meaningful words of a description, without their endings and cut to four letters. */
-function words(row: Row): Set<string> {
+function words(row: Noted): Set<string> {
   const all = `${row.what} ${row.should}`.toLowerCase().split(/[^\p{Alphabetic}\p{N}]/u);
   return new Set(
     all
@@ -216,7 +199,7 @@ function words(row: Row): Set<string> {
   );
 }
 
-const sameRow = (a: Row, b: Row): boolean =>
+const sameRow = (a: Noted, b: Noted): boolean =>
   a.line === b.line &&
   a.file === b.file &&
   (a.at ?? null) === (b.at ?? null) &&
@@ -227,7 +210,7 @@ const sameRow = (a: Row, b: Row): boolean =>
   !!a.visible === !!b.visible;
 
 /** The same file, nearby lines, and descriptions that share enough meaningful words. A shared location alone is not. */
-export function sameProblem(a: Row, b: Row): boolean {
+export function sameProblem(a: Noted, b: Noted): boolean {
   if (sameRow(a, b)) return true;
   if (!sameFile(a.file, b.file) || (a.at != null && b.at != null && Math.abs(a.at - b.at) > NEAR)) return false;
   const x = words(a);
@@ -239,7 +222,7 @@ export function sameProblem(a: Row, b: Row): boolean {
 
 function median(values: number[]): number {
   if (values.length === 0) return 0;
-  return [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)];
+  return at([...values].sort((a, b) => a - b), Math.floor((values.length - 1) / 2));
 }
 
 const totalOf = (lines: Scores): number => lines.reduce((a, b) => a + b, 0);
@@ -251,7 +234,8 @@ export function score(by: readonly [string, Verdict][]): Round {
   let excluded = totals.map((n) => by.length >= 3 && Math.abs(n - middle) > JESTER_GAP);
   if (excluded.filter((out) => !out).length < 2) excluded = excluded.map(() => false);
   const counted = by.filter((_, i) => !excluded[i]);
-  const lines = [0, 1, 2, 3, 4].map((i) => median(counted.map(([, v]) => v.lines[i]))) as Scores;
+  const middleOf = (i: number) => median(counted.map(([, v]) => at(v.lines, i)));
+  const lines: Scores = [middleOf(0), middleOf(1), middleOf(2), middleOf(3), middleOf(4)];
   const findings: Finding[] = [];
   for (const [name, verdict] of counted) {
     for (const row of verdict.rows) {
@@ -262,11 +246,12 @@ export function score(by: readonly [string, Verdict][]): Round {
       }
       if (!finding.reviewers.includes(name)) finding.reviewers.push(name);
       // The agreed row carries evidence when either reviewer gave it, and the graver judgment.
-      if (!finding.evidence) finding.evidence = row.evidence;
+      if (!finding.evidence && row.evidence !== undefined) finding.evidence = row.evidence;
       finding.visible = !!finding.visible || !!row.visible;
       // A reviewer that gave no severity keeps the row blocking (`blocks`); otherwise the graver one.
       const [a, b] = [finding.severity, row.severity];
-      finding.severity = a != null && b != null ? (a < b ? a : b) : null;
+      if (a == null || b == null) delete finding.severity;
+      else finding.severity = a < b ? a : b;
     }
   }
   // Two reviewers must agree; when only one answered, its findings with evidence still go back to the agent.
@@ -294,7 +279,7 @@ export function next(rounds: readonly Round[]): Next {
   let flat = 0;
   let reverted = false;
   for (const round of rounds) {
-    reverted = kept !== null && (round.total < kept.total || round.lines.some((a, i) => a < kept!.lines[i]));
+    reverted = kept !== null && (round.total < kept.total || round.lines.some((a, i) => a < at(kept!.lines, i)));
     if (reverted) {
       flat++;
       continue;

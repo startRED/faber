@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as v from '../../../src/core/review.ts';
 
-const row = (line: number, file: string, known: Partial<v.Row> = {}): v.Row => ({ line, file, at: null, what: 'x', should: 'y', evidence: 'e', severity: null, visible: false, ...known });
+const row = (line: number, file: string, known: Partial<v.Row> = {}): v.Row => ({ line, file, at: null, what: 'x', should: 'y', evidence: 'e', visible: false, ...known });
 const said = (file: string, at: number, what: string, should: string) => row(2, file, { at, what, should });
 const person = (name: string, lines: v.Scores, rows: v.Row[] = []): [string, v.Verdict] => [name, { lines, rows }];
 const all = (n: number): v.Scores => [n, n, n, n, n];
@@ -14,14 +14,15 @@ test('the brief puts safeguards under Simple and marks the account of the writer
     assert.ok(v.brief(role, 'request', 'claim', 'diff').split('\n').includes('Under line 4 (Simple), flag out-of-scope edits or unnecessary over-engineering, but never penalize necessary validation, error handling, or tests.'));
   }
   const b = v.brief('skeptic', 'Make login remember me', 'All tests pass, it is safe.', '+ remember = true');
-  const [request, claim, diff] = ['Make login', 'All tests pass', '+ remember'].map((t) => b.indexOf(t));
+  const find = (t: string) => b.indexOf(t);
+  const [request, claim, diff] = [find('Make login'), find('All tests pass'), find('+ remember')];
   assert.ok(request < claim && claim < diff && b.slice(0, claim).includes('check it, do not trust it'));
   assert.ok(b.includes('Trust nothing it claims') && !v.brief('defects', 'r', 'c', 'd').includes('Trust nothing'));
   assert.ok(b.includes('{"lines":[5 ints],"rows":[{"line":1-5,'));
 });
 
 test('parses fences and explanations', () => {
-  assert.equal(ok('words ```json\n{"lines":[4,5,5,5,5],"rows":[{"line":1,"file":"a","what":"a \\"}\\"","should":"b"}]}\n``` tail').rows[0].what, 'a "}"');
+  assert.equal(ok('words ```json\n{"lines":[4,5,5,5,5],"rows":[{"line":1,"file":"a","what":"a \\"}\\"","should":"b"}]}\n``` tail').rows[0]?.what, 'a "}"');
   assert.deepEqual(ok('{"lines":[4,5,5,5,5],"rows":[]}').lines, all(5));
   assert.deepEqual(v.parse('no object'), { error: 'error.review.no_json' });
   assert.deepEqual(v.parse('{"lines":'), { error: 'error.review.no_json' });
@@ -29,8 +30,9 @@ test('parses fences and explanations', () => {
   assert.deepEqual([kept.lines, kept.rows.length], [[1, 5, 5, 5, 5], 1]);
   for (const bad of ['{"lines":[6,5,5,5,5]}', '{"lines":[4.5,5,5,5,5]}', '{"lines":[5]}']) assert.deepEqual(v.parse(bad), { error: 'error.review.bad_lines' });
   const full = ok('{"lines":[4,5,5,5,5],"rows":[{"line":1,"file":"a","what":"w","should":"s","evidence":" e ","severity":"p2","visible":true}]}').rows[0];
+  assert.ok(full);
   assert.deepEqual([full.evidence, full.severity, full.visible], ['e', 'P2', true]);
-  assert.equal(Array.from(ok(`{"lines":[4,5,5,5,5],"rows":[{"line":1,"file":"a","what":"${'😀'.repeat(400)}"}]}`).rows[0].what).length, 300);
+  assert.equal(Array.from(ok(`{"lines":[4,5,5,5,5],"rows":[{"line":1,"file":"a","what":"${'😀'.repeat(400)}"}]}`).rows[0]?.what ?? '').length, 300);
 });
 
 test('median and jesters', () => {
@@ -43,7 +45,7 @@ test('median and jesters', () => {
 test('agreement and limit', () => {
   const many = Array.from({ length: 25 }, (_, i) => row(1, String(i)));
   const r = v.score([person('a', all(4), many), person('b', all(4), [row(2, '0'), row(1, '1')])]);
-  assert.deepEqual([r.agreed.length, r.agreed[0].file, r.agreed.length + r.notes.length], [1, '1', v.MAX_ROWS]);
+  assert.deepEqual([r.agreed.length, r.agreed[0]?.file, r.agreed.length + r.notes.length], [1, '1', v.MAX_ROWS]);
 });
 
 test('distinct problems in one file never become consensus', () => {
@@ -53,7 +55,7 @@ test('distinct problems in one file never become consensus', () => {
   assert.deepEqual([r.agreed.length, r.notes.map((n) => n.what)], [0, [first.what, second.what]]);
   assert.equal(v.score([person('a', all(4), [first]), person('b', all(4), [{ ...first, what: 'Save publishes before syncing' }])]).agreed.length, 0);
   const twice = v.score([person('a', all(4), [first, first]), person('b', all(4), [first])]);
-  assert.deepEqual([twice.agreed.length, twice.agreed[0].reviewers], [1, ['a', 'b']]);
+  assert.deepEqual([twice.agreed.length, twice.agreed[0]?.reviewers], [1, ['a', 'b']]);
 });
 
 test('two reviewers describing one problem in their own words agree', () => {
@@ -74,13 +76,14 @@ test('one answering reviewer still sends back its evidenced findings', () => {
 });
 
 test('only what a person notices or P0/P1 sends the agent back', () => {
-  const polish = { ...said('a.css', 1, 'spacing uneven', 'even spacing'), severity: 'P3' };
+  const polish: v.Row = { ...said('a.css', 1, 'spacing uneven', 'even spacing'), severity: 'P3' };
   assert.ok(!v.blocks(polish) && v.blocks({ ...polish, visible: true }) && v.blocks({ ...polish, severity: 'P1' }) && v.blocks(row(1, 'a')));
   const r = v.score([person('a', all(4), [polish]), person('b', all(4), [polish])]);
   assert.deepEqual([r.agreed.length, v.next([r])], [1, { stop: 'noAgreed' }]);
-  for (const [a, b] of [[null, 'P2'], ['P2', null]]) {
-    const one = (severity: string | null) => ({ ...polish, severity });
-    assert.ok(v.blocks(v.score([person('a', all(4), [one(a)]), person('b', all(4), [one(b)])]).agreed[0]));
+  const { severity: _, ...unjudged } = polish;
+  for (const [a, b] of [[undefined, 'P2'], ['P2', undefined]] as const) {
+    const one = (severity: 'P2' | undefined): v.Row => (severity ? { ...unjudged, severity } : unjudged);
+    assert.ok(v.blocks(v.score([person('a', all(4), [one(a)]), person('b', all(4), [one(b)])]).agreed[0] ?? polish));
   }
 });
 
@@ -95,4 +98,10 @@ test('next decisions', () => {
   assert.deepEqual(v.next([base, round([4, 3, 3, 3, 3]), round([4, 4, 3, 3, 3])]), { stop: 'limit' });
   assert.deepEqual([v.fromRisk('low', 'small'), v.fromRisk('low', 'large'), v.fromRisk('high', 'small')], ['none', 'single', 'crossMaker']);
   assert.equal(v.parseRisk({ risk: ' high ' }), 'high');
+});
+
+test('a number written with a fraction or exponent is not an integer, as serde reads it', () => {
+  for (const score of ['4.0', '4e0']) assert.deepEqual(v.parse(`{"lines":[${score},5,5,5,5]}`), { error: 'error.review.bad_lines' });
+  assert.equal(ok('{"lines":[4,5,5,5,5],"rows":[{"line":1.0,"file":"a","what":"w"}]}').rows.length, 0);
+  assert.equal(ok('{"lines":[4,5,5,5,5],"rows":[{"line":1,"file":"a","what":"w","at":3.0}]}').rows[0]?.at, null);
 });

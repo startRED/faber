@@ -3,9 +3,10 @@
 //
 // The router never sees a model or company name, not even as anonymous candidates: each vendor's models tend to prefer
 // that vendor's models. It judges requests well; weighing price against quality is the table's job.
+import { at } from './at.ts';
 import { LOW_M } from './budget.ts';
-import { apiPriceForPrompt, field, RUNNABLE, type PaceNote, type Vendor } from './pending_a.ts';
-import type { Pick } from './router.ts';
+import type { ClarifyDecision, Effort, PaceNote, Pick, Vendor, WorkRisk, WorkSize } from '../shared/model.ts';
+import { apiPriceForPrompt, RUNNABLE } from './pending_a.ts';
 import { PROFILES, type Profile } from './route/profiles.ts';
 import { simple } from './route/simple.ts';
 import { clauses, type Asked } from './route/words.ts';
@@ -22,7 +23,7 @@ export function lighterRead(text: string, attached: number): Asked | null {
 }
 
 /** The router itself: the fastest cheap model of each vendor. */
-export const ROUTER: readonly (readonly [Vendor, string, string])[] = [
+export const ROUTER: readonly (readonly [Vendor, string, Effort])[] = [
   ['codex', 'gpt-6-luna', 'medium'],
   ['claude', 'claude-haiku-5-5', 'medium'],
 ];
@@ -40,9 +41,7 @@ const plain = (scope: string): string => (scope.endsWith(' best') ? scope.slice(
 /** Whether the person asked outright for the best quality. */
 export const asksBest = (scope: string): boolean => scope.endsWith(' best');
 
-export type WorkSize = 'small' | 'medium' | 'large';
-export type WorkRisk = 'low' | 'medium' | 'high';
-export type ClarifyDecision = 'clear' | { ask: string } | 'directions';
+export type { ClarifyDecision, WorkRisk, WorkSize };
 
 /** Complete structured verdict from Faber's single cheap read per request (R602). */
 export interface OneRead {
@@ -107,7 +106,7 @@ export interface Routed {
   /** Set only when the quota changed the pick (`choosePaced`), or when what the person redid did (`lifted`). */
   pace: PaceNote | null;
   /** Per-message target before restart hysteresis; null for a model selection. */
-  wantedEffort: string | null;
+  wantedEffort: Effort | null;
 }
 
 export const clearsBar = (r: Routed): boolean =>
@@ -136,6 +135,25 @@ const cleanOneLine = (text: string, max: number): string =>
   first(words(text.replace(UNSEEN, '').replace(/["'`“”‘’«»]/g, '')).join(' '), max);
 
 /** serde's reading of the router's object: the typed fields must have their type when present. */
+/** The fields of the router's answer: serde refuses one of them written twice. */
+const FIELDS = ['kind', 'difficulty', 'check', 'scope', 'confidence', 'best', 'size', 'risk', 'new_subject', 'clarify', 'question', 'title'];
+
+/** Whether a field is written twice in the outermost object of valid JSON `text`. */
+function repeats(text: string): boolean {
+  const seen = new Set<string>();
+  let depth = 0;
+  // Each string (with the colon that makes it a key) or bracket.
+  for (const [token, quoted, colon] of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}[\]]/g)) {
+    if (quoted === undefined) depth += token === '{' || token === '[' ? 1 : -1;
+    else if (depth === 1 && colon !== undefined) {
+      const name = String(JSON.parse(quoted));
+      if (FIELDS.includes(name) && seen.has(name)) return true;
+      seen.add(name);
+    }
+  }
+  return false;
+}
+
 function answerOf(text: string): Record<string, unknown> | null {
   let value: unknown;
   try {
@@ -147,7 +165,7 @@ function answerOf(text: string): Record<string, unknown> | null {
   const a = value as Record<string, unknown>;
   const is = (key: string, type: string) => !Object.hasOwn(a, key) || typeof a[key] === type;
   const typed = typeof a.difficulty === 'string' && is('kind', 'string') && is('check', 'string') && is('confidence', 'number') && is('best', 'boolean');
-  return typed ? a : null;
+  return typed && !repeats(text) ? a : null;
 }
 
 /** Reads the unified one-read JSON line (compatible with legacy router JSON and null optional fields). */
@@ -162,7 +180,7 @@ export function oneRead(answer: string): OneRead | null {
   const kind = KINDS.find((k) => k === a.kind) ?? 'other';
   const check = CHECKS.find((c) => c === a.check) ?? 'glance';
   const scopeAt = Math.max(0, SCOPES.findIndex((s) => s === a.scope));
-  const scope = a.best === true ? BEST_SCOPES[scopeAt] : SCOPES[scopeAt];
+  const scope = at<string>(a.best === true ? BEST_SCOPES : SCOPES, scopeAt);
   const confidence = Math.min(1, Math.max(0, typeof a.confidence === 'number' ? a.confidence : 0));
   const asked: Asked = { kind, difficulty, check, scope, confidence };
   const size = (['small', 'medium', 'large'] as const).find((s) => s === a.size) ?? inferredSize(difficulty, scope);
@@ -209,9 +227,11 @@ export function bar(kind: string, level: string, project: boolean): [number, num
 
 const LADDER = ['easy', 'medium', 'hard', 'expert', 'frontier', 'summit'];
 
+const rungName = (index: number): string => at(LADDER, index);
+
 const rung = (level: string): number => {
-  const at = LADDER.indexOf(level);
-  return at < 0 ? 2 : at;
+  const found = LADDER.indexOf(level);
+  return found < 0 ? 2 : found;
 };
 
 /** The bar of the nearest higher level whose bar is different; a task already at the top keeps its own. */
@@ -254,8 +274,8 @@ export function scoped(kind: string, difficulty: string, scope: string): string 
 export function levelOf(kind: string, difficulty: string, check: string, scope: string, confidence: number): string {
   const level = scoped(kind, difficulty, scope);
   const step = confidence < 0.5 || (check === 'blind' && matters(kind, level));
-  const at = step ? Math.min(rung(level) + 1, LADDER.length - 1) : rung(level);
-  return LADDER[kind === 'visual' ? Math.min(at, 2) : at];
+  const top = step ? Math.min(rung(level) + 1, LADDER.length - 1) : rung(level);
+  return rungName(kind === 'visual' ? Math.min(top, 2) : top);
 }
 
 const byStrength = (a: Profile, b: Profile): number => a.iq - b.iq || a.agent - b.agent;
@@ -268,8 +288,8 @@ const costOf = (p: Profile): number => Math.fround(p.cost);
 
 /** Rust's `min_by`: the first of the equal smallest. */
 function least<T>(items: readonly T[], compare: (a: T, b: T) => number): T | undefined {
-  let best = items[0];
-  for (const item of items) if (compare(item, best) < 0) best = item;
+  let best: T | undefined;
+  for (const item of items) if (best === undefined || compare(item, best) < 0) best = item;
   return best;
 }
 
@@ -519,8 +539,8 @@ export function choosePacedScoped(
 export function lifted(base: Routed, rows: readonly Profile[], factor: FactorOf): Routed {
   if (base.pace || base.kind === 'visual') return base;
   const level = levelOf(base.kind, base.difficulty, base.check, base.scope, base.confidence);
-  const at = LADDER.indexOf(level);
-  const up = at < 0 ? undefined : LADDER[at + 1];
+  const here = LADDER.indexOf(level);
+  const up = here < 0 ? undefined : LADDER[here + 1];
   if (up === undefined) return base;
   const cap = capSecs(base.kind, level);
   const room = rows.filter((p) => {
@@ -579,7 +599,7 @@ const ASK_TWO = ['mude para', 'muda para', 'troca para', 'troque para', 'switch 
 const ARTICLES = ['o', 'a', 'the', 'el', 'la', 'le', 'den', 'das', 'der', 'die', 'um', 'uma', 'un', 'una', 'une'];
 /** "no" negates only right before an asking word: in Portuguese it also means "in the". */
 const NEGATIONS = ['não', 'nao', 'nunca', 'not', "don't", 'dont', 'never', 'pas', 'nicht', 'kein', 'keine', 'keinen'];
-const EFFORTS: [string, string][] = [
+const EFFORTS: [string, Effort][] = [
   ['xhigh', 'xhigh'], ['high', 'high'], ['alto', 'high'], ['alta', 'high'], ['hoch', 'high'], ['élevé', 'high'],
   ['low', 'low'], ['baixo', 'low'], ['bajo', 'low'], ['niedrig', 'low'],
   ['medium', 'medium'], ['médio', 'medium'], ['medio', 'medium'], ['mittel', 'medium'],
@@ -598,8 +618,8 @@ const negated = (before: string[]): boolean =>
   });
 
 function asks(before: string[]): boolean {
-  const ends = (b: string[]) => (b.length >= 1 && ASK_ONE.includes(b[b.length - 1])) || (b.length >= 2 && ASK_TWO.includes(`${b[b.length - 2]} ${b[b.length - 1]}`));
-  return ends(before) || (before.length > 0 && ARTICLES.includes(before[before.length - 1]) && ends(before.slice(0, -1)));
+  const ends = (b: string[]) => (b.length >= 1 && ASK_ONE.includes(at(b, b.length - 1))) || (b.length >= 2 && ASK_TWO.includes(`${b[b.length - 2]} ${b[b.length - 1]}`));
+  return ends(before) || (before.length > 0 && ARTICLES.includes(at(before, before.length - 1)) && ends(before.slice(0, -1)));
 }
 
 /**
@@ -616,7 +636,7 @@ export function named(text: string, vendor: Vendor): Profile | null {
       if (rows.length === 0) continue;
       const after = clause.slice(k + 1);
       const effort = EFFORTS.find(([e]) => after.includes(e))?.[1] ?? 'medium';
-      return rows.find((p) => p.effort === effort) ?? rows.find((p) => p.effort === 'medium') ?? rows[0];
+      return rows.find((p) => p.effort === effort) ?? rows.find((p) => p.effort === 'medium') ?? rows[0] ?? null;
     }
   }
   return null;

@@ -4,6 +4,7 @@
 // one. Heavy work read as simple is the error to avoid, and no list of heavy words is ever complete, so the lists are the
 // other way round: a request is small only when Faber knows every word of it. A word is added only when no request made of
 // the whole list becomes heavy with it.
+import { at } from '../at.ts';
 import { clauses, type Asked } from './words.ts';
 import { EDIT, FILING, SPELLING, TRANSLATION } from './simple_words.ts';
 
@@ -15,7 +16,8 @@ const REACH = 5;
 const LITERAL = 'literaltext';
 
 const ACCENTS: Record<string, string> = { ç: 'c', ñ: 'n', ß: 'ss', "'": ' ', '’': ' ' };
-for (const [plain, marked] of [['a', 'àáâãä'], ['e', 'èéêë'], ['i', 'ìíîï'], ['o', 'òóôõö'], ['u', 'ùúûü']]) {
+const MARKED: Record<string, string> = { a: 'àáâãä', e: 'èéêë', i: 'ìíîï', o: 'òóôõö', u: 'ùúûü' };
+for (const [plain, marked] of Object.entries(MARKED)) {
   for (const c of marked) ACCENTS[c] = plain;
 }
 
@@ -30,12 +32,12 @@ function unquoted(text: string): string {
   const chars = Array.from(text);
   let out = '';
   for (let i = 0; i < chars.length; ) {
-    const closers = CLOSERS[chars[i]] ?? '';
+    const closers = CLOSERS[at(chars, i)] ?? '';
     // The apostrophe of "it's" opens nothing, and the one inside 'Lu's bakery' closes nothing.
-    const opens = closers !== '' && (i === 0 || !alphanumeric(chars[i - 1]));
+    const opens = closers !== '' && (i === 0 || !alphanumeric(at(chars, i - 1)));
     let end = -1;
     for (let j = i + 1; opens && j < chars.length && end < 0; j++) {
-      if (closers.includes(chars[j]) && (j + 1 === chars.length || !alphanumeric(chars[j + 1]))) end = j;
+      if (closers.includes(at(chars, j)) && (j + 1 === chars.length || !alphanumeric(at(chars, j + 1)))) end = j;
     }
     if (end >= 0) {
       out += ` ${LITERAL} `;

@@ -1,6 +1,8 @@
 // What Faber learns about an account from the readings it takes: when the week's use happens, how much of it came from
 // outside Faber, and how much quota each model really takes. Pure functions over plain records.
+import { at } from './at.ts';
 import { bin, uniform, type Shape } from './budget.ts';
+import type { UsageLearned as Learned, UsagePoint as Point, UsageSpan as Span, UsageStretch as Stretch, UsageWeights as Weights } from '../shared/model.ts';
 import { byCodePoint } from './pending_a.ts';
 
 /** Two readings of one window further apart than this say nothing about when the use happened. */
@@ -18,25 +20,7 @@ export const CAPACITY_JUMP = 2;
 const WEEK = 7 * 86_400;
 const COVER_FULL = 336 * 3600;
 
-/** One reading of one window. */
-export interface Point {
-  /** Unix seconds. */
-  at: number;
-  /** 0 to 1. */
-  used: number;
-  resets_at: number;
-}
-
-/** A span in which Faber itself was using the vendor: a user turn, a router question, a pulse or a summary. */
-export interface Span {
-  start: number;
-  end: number;
-  model: string;
-  /** What the span cost in the vendor's own unit (API-equivalent US dollars); null when not known. */
-  cost: number | null;
-  /** Missing counters exclude a span from calibration, while its known API cost is retained. */
-  incomplete: boolean;
-}
+export type { Learned, Point, Span, Stretch, Weights };
 
 /**
  * Movement in points between two readings of one window, when they say something: the same reset, a gap of at most 12
@@ -54,14 +38,7 @@ const overlaps = (span: Span, a: number, b: number): boolean => span.start < b &
 const coveredBy = (spans: Span[], a: number, b: number): number =>
   spans.reduce((all, s) => all + Math.max(0, Math.min(s.end, b) - Math.max(s.start, a)), 0);
 
-/** The usage profile as it is learned: where in the week the movement of a window happened. */
-export interface Learned {
-  /** Points moved in each weekday-hour bin. */
-  mass: number[];
-  /** Seconds of accepted gaps. */
-  covered: number;
-}
-
+/** An empty profile: where in the week the movement of a window happened. */
 export const learned = (): Learned => ({ mass: new Array<number>(168).fill(0), covered: 0 });
 
 /** Adds the movement between two consecutive readings, spread over the hours the gap overlaps in proportion. */
@@ -73,7 +50,8 @@ export function add(into: Learned, a: Point, b: Point, offset: number): void {
   while (t < b.at) {
     const hourEnd = Math.floor((t + offset) / 3600) + 1;
     const end = Math.min(Math.max(hourEnd * 3600 - offset, t + 1), b.at);
-    into.mass[bin(t, offset)] += (d * (end - t)) / dt;
+    const hour = bin(t, offset);
+    into.mass[hour] = at(into.mass, hour) + (d * (end - t)) / dt;
     t = end;
   }
   into.covered += dt;
@@ -89,7 +67,7 @@ export function shape(from: Learned): Shape {
   const averageHour = total / (from.covered / 3600);
   const sum = total + averageHour * 168;
   const c = Math.min(from.covered / COVER_FULL, 1);
-  return Array.from({ length: 168 }, (_, i) => (1 - c) / 168 + (c * (from.mass[i] + averageHour)) / sum);
+  return Array.from({ length: 168 }, (_, i) => (1 - c) / 168 + (c * (at(from.mass, i) + averageHour)) / sum);
 }
 
 /** What the readings say about use from outside Faber over the last seven days. */
@@ -130,14 +108,14 @@ export function outside(points: readonly Point[], spans: readonly Span[], now: n
   let quietBefore = 0;
   let outsideBefore = 0;
   for (let i = 0; i + 1 < points.length; i++) {
-    const a = points[i];
-    const b = points[i + 1];
+    const a = at(points, i);
+    const b = at(points, i + 1);
     if (b.at < now - WEEK || b.at > now) continue;
     let d = movement(a, b);
     if (d === null) continue;
     o.observed += d;
     const inside = spans.filter((s) => overlaps(s, a.at, b.at));
-    const expected = sumAll(inside.map((s) => (s.incomplete || s.cost === null || !Object.hasOwn(raw, s.model) ? null : s.cost * raw[s.model])));
+    const expected = sumAll(inside.map((s) => (s.incomplete || s.cost === null || !Object.hasOwn(raw, s.model) ? null : s.cost * (raw[s.model] ?? 0))));
     if (inside.length === 0) {
       o.foreign ||= d > 0;
     } else if (expected !== null) {
@@ -164,12 +142,6 @@ export function outside(points: readonly Point[], spans: readonly Span[], now: n
   return o;
 }
 
-/** One stretch of Faber's own use that moved a window enough to measure: points of the window per unit of cost. */
-export interface Stretch {
-  model: string;
-  ppd: number;
-}
-
 /**
  * Stretches in a window's readings: a pair of consecutive readings with, between them, Faber turns of one model that do not
  * overlap each other, with known costs, the window moving at least 3 points, and no outside movement on either side.
@@ -181,19 +153,19 @@ export function stretches(points: readonly Point[], spans: readonly Span[]): Str
   };
   const found: Stretch[] = [];
   for (let i = 0; i + 1 < points.length; i++) {
-    const a = points[i];
-    const b = points[i + 1];
+    const a = at(points, i);
+    const b = at(points, i + 1);
     const d = movement(a, b);
     if (d === null || d < STRETCH_MIN) continue;
     const inside = spans.filter((s) => overlaps(s, a.at, b.at));
     if (inside.length === 0) continue;
     if (b.at - a.at > coveredBy(inside, a.at, b.at) + 120 || inside.some((s) => s.incomplete)) continue;
-    const { model } = inside[0];
+    const { model } = at(inside, 0);
     const oneModel = inside.every((s) => s.model === model);
     const apart = inside.every((s, j) => inside.slice(j + 1).every((t) => s.end <= t.start || t.end <= s.start));
     const cost = sumAll(inside.map((s) => s.cost));
-    const before = i > 0 && outsideMoved(points[i - 1], a);
-    const after = i + 2 < points.length && outsideMoved(b, points[i + 2]);
+    const before = i > 0 && outsideMoved(at(points, i - 1), a);
+    const after = i + 2 < points.length && outsideMoved(b, at(points, i + 2));
     if (!oneModel || !apart || cost === null || before || after || !(cost > 0)) continue;
     const prior = found.filter((s) => s.model === model).map((s) => s.ppd);
     if (prior.length >= 3 && d > 2 * quartile(sorted(prior)) * cost + 1) continue;
@@ -202,21 +174,11 @@ export function stretches(points: readonly Point[], spans: readonly Span[]): Str
   return found;
 }
 
-/** What the stretches say about a vendor's models. */
-export interface Weights {
-  /** Unnormalised points per API-equivalent dollar, compared only for shared models. */
-  raw: Record<string, number>;
-  /** The weight of each model in its vendor's quota, 0.5 to 2; a model with no entry counts as 1. */
-  w: Record<string, number>;
-  /** The median raw points per cost over the models: the size of the plan in one number. */
-  capacity: number | null;
-}
-
 const sorted = (v: number[]): number[] => [...v].sort((a, b) => a - b);
-const quartile = (v: number[]): number => v[Math.floor((v.length - 1) / 4)];
+const quartile = (v: number[]): number => at(v, Math.floor((v.length - 1) / 4));
 const median = (v: number[]): number => {
   const n = v.length;
-  return n % 2 === 1 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+  return n % 2 === 1 ? at(v, (n - 1) / 2) : (at(v, n / 2 - 1) + at(v, n / 2)) / 2;
 };
 
 /**
@@ -253,6 +215,6 @@ export const capacityChanged = (old: number, now: number): boolean =>
 
 /** Compare like with like: new models qualifying do not imply a different plan. */
 export function sameModelsChanged(old: Weights, now: Weights): boolean {
-  const ratios = Object.entries(old.raw).flatMap(([model, before]) => (Object.hasOwn(now.raw, model) ? [now.raw[model] / before] : []));
+  const ratios = Object.entries(old.raw).flatMap(([model, before]) => (Object.hasOwn(now.raw, model) ? [(now.raw[model] ?? 0) / before] : []));
   return ratios.length > 0 && capacityChanged(1, median(sorted(ratios)));
 }
