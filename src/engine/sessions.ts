@@ -12,7 +12,10 @@ import { type EngineEvent, type Given, guarded, type Permissions, type SessionOp
 import type { LiveSession, ModuleFactory, Sessions, StartMode, Tools } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Conversation, Pick, Vendor } from '../shared/model.ts';
+import type { Conversation, Image, Pick, Vendor } from '../shared/model.ts';
+import type { ChatGroup } from '../shared/store.ts';
+import { groupFiles } from './groups.ts';
+import { withAttachments } from './turns/history.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
@@ -28,6 +31,7 @@ import { available } from './turns/pick.ts';
 const MAX_WARM = 3;
 const IDLE = 120_000;
 
+type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
 interface Held extends LiveSession {
   /** What was asked for; `model` is what the CLI said it runs. */
   readonly asked: string | null;
@@ -37,6 +41,8 @@ interface Held extends LiveSession {
   /** The CLI it was started with: an updated one replaces it at the next turn. */
   readonly cli: string;
   readonly group: string;
+  /** The files of the chat's group, until the first message took them along. */
+  files?: GroupFiles;
   readonly research: ReturnType<typeof researchPhase>;
   readonly userHooks: boolean;
   /** The person's own servers it was started with, by name and version. */
@@ -64,10 +70,16 @@ const BEFORE_WORK: ReadonlySet<EngineEvent['type']> = new Set(['started', 'comma
 const read = (c: Read): Conversation => c as Conversation;
 /** These show that the session read the message it was sent. */
 const READ_IT: ReadonlySet<EngineEvent['type']> = new Set(['text', 'thinking', 'tool', 'childWords', 'toolDetached', 'toolResult', 'helperDone', 'done']);
+/** A message on its way to the CLI: the words `ahead` of its own, which the record keeps apart. */
+export interface Handed {
+  readonly ahead: string;
+  readonly body: string;
+  readonly images: readonly Image[];
+}
 // contract-request: `Sessions.first`.
 export interface WithFirst {
   /** The message as it goes to the open session: what it was not told yet stands ahead. */
-  first(conversation: string, text: string): string;
+  first(conversation: string, text: string, images: readonly Image[]): Handed;
 }
 
 // contract-request: `Turns.startAgain`.
@@ -290,12 +302,8 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
 
   // ---- Starting one ----
 
-  const groupOf = (conversation: string, record: Read): { instructions: string; files: string } => {
-    const group = record.area === 'chat' ? s.store.groups.now().find((g) => g.conversationIds.includes(conversation)) : undefined;
-    // The files of a group are copied into the working folder first, which the library module brings.
-    if (group?.files?.length) throw new Fail('error.host.notPorted', 'the files of a chat group');
-    return { instructions: group?.instructions ?? '', files: '' };
-  };
+  const groupOf = (conversation: string, record: Read): ChatGroup | undefined =>
+    record.area === 'chat' ? s.store.groups.now().find((g) => g.conversationIds.includes(conversation)) : undefined;
   /**
    * The level a start runs at, once nothing forbids it. It is asked again after every wait of the start: the person may
    * have chosen a stricter one meanwhile, and no session may open at the old one.
@@ -404,7 +412,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (!record) throw new Fail('error.conversationGone');
     const runs = s.drivers[vendor].runs(permissions);
     const group = groupOf(conversation, record);
-    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group.instructions, research: researchPhase(record.messages, permissions), own: before.own };
+    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group?.instructions ?? '', research: researchPhase(record.messages, permissions), own: before.own };
     const held = open.get(conversation);
     const same = held !== undefined && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning);
     const reused = (live: Held): { live: LiveSession; fresh: boolean } => {
@@ -425,11 +433,14 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       if (reply !== undefined) s.conversations.message(conversation, reply, (m) => void (m.note = 'note.rewind.savedMessages'));
     }
     const from = resumable(read(record), vendor) ?? (forks ? forked.point.session : null);
-    const { launch, kit, resume } = await launchOf(conversation, record, pick, level, folder, tuning, group.instructions, from, mode);
+    const { launch, kit, resume } = await launchOf(conversation, record, pick, level, folder, tuning, group?.instructions ?? '', from, mode);
     let given: readonly Given[];
+    let files: GroupFiles | undefined;
     let stale: boolean;
     try {
       given = await givenOf(launch, vendor, runs);
+      // The first message of the session brings the files of the chat's group.
+      if (group?.files.length) files = await groupFiles(s.dataDir, group, folder);
       // What the person took back while the tools were made ready is not handed over: everything is asked again.
       const [tuned, now] = [await s.tools.tuning(conversation, vendor, folder), await standing()];
       stale = moved() || now.all !== before.all || !isDeepStrictEqual(tuned, settings);
@@ -463,7 +474,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       letGo();
       throw e;
     }
-    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), letGo };
+    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
@@ -489,9 +500,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   const asides = asker(s, known);
   const port: Sessions & WithContext & WithFirst = {
     live: (conversation) => open.get(conversation),
-    first(conversation, text) {
+    first(conversation, text, images) {
       const held = open.get(conversation);
-      return held ? firstOf(held.kit, text) : text;
+      if (!held) return { ahead: '', body: text, images };
+      const { files } = held;
+      delete held.files;
+      const ahead = firstOf(held.kit, text);
+      return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
     start: (conversation, pick, mode) => starts.run(conversation, () => begin(conversation, pick, mode)),
     retire,

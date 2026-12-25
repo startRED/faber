@@ -4,6 +4,7 @@ import { type Client, clientOver, EVENTS_KEPT as CLIENT_KEEPS } from '../../../s
 import { EVENTS_KEPT, MAX_AGENT_DEPTH, MAX_IN_FLIGHT } from '../../../src/channel/server.ts';
 import { testClock } from '../../../src/lib/clock.ts';
 import { duplexPair } from 'node:stream';
+import { Fail } from '../../../src/shared/failure.ts';
 import { channelOver, fakeBackend, rest, secretOfTests, settled } from './support.ts';
 
 const hello = (more: object = {}): string => `${JSON.stringify({ id: 1, cmd: 'hello', args: { secret: secretOfTests().hex, ...more } })}\n`;
@@ -207,10 +208,11 @@ test('an AI inside Faber runs two turns at once over all its connections, and a 
   for (const id of ['c4', 'c5', 'c6']) assert.equal(await send(person, id), undefined);
 });
 
-test('a turn that never answers gives its place back once its AI is gone', async () => {
+test('a turn keeps its place until it really ends, also when its AI is gone: three never run at once', async () => {
   const clock = testClock();
   const { backend } = fakeBackend();
-  const channel = channelOver({ ...backend, dispatch: () => new Promise(() => {}) }, clock);
+  const ends: ((answer: unknown) => void)[] = [];
+  const channel = channelOver({ ...backend, dispatch: () => new Promise((answer, refuse) => void ends.push((ok) => (ok ? answer(ok) : refuse(new Fail('error.channel.revoked'))))) }, clock);
   const token = channel.secret.token('c1');
   const client = await channel.greet({ token });
   void client.call('send', {}).catch(() => {});
@@ -218,8 +220,35 @@ test('a turn that never answers gives its place back once its AI is gone', async
   await settled();
   assert.equal(channel.guard.admit(0), undefined);
   channel.secret.revoke(token);
-  clock.tick(5000);
-  assert.ok(channel.guard.admit(0));
+  clock.tick(60_000);
+  await settled();
+  assert.equal(channel.guard.admit(0), undefined, 'both may still start');
+  ends[0]!('late');
+  await settled();
+  assert.equal(channel.guard.admit(0), undefined, 'one did, and runs');
+  ends[1]!(undefined);
+  await settled();
+  assert.ok(channel.guard.admit(0), 'the other was refused');
+});
+
+test('a turn that hangs after its AI is gone gives its place back after ten minutes, and the log says so', async () => {
+  const clock = testClock();
+  const { backend } = fakeBackend();
+  const logged: string[] = [];
+  const channel = channelOver({ ...backend, dispatch: () => new Promise(() => {}) }, clock, undefined, (line) => logged.push(line));
+  const [token, other] = [channel.secret.token('c1'), channel.secret.token('c2')];
+  void (await channel.greet({ token })).call('send', {}).catch(() => {});
+  void (await channel.greet({ token: other })).call('send', {}).catch(() => {});
+  await settled();
+  clock.tick(3_600_000);
+  channel.secret.revoke(token);
+  clock.tick(599_999);
+  assert.deepEqual([channel.guard.admit(clock.now()), logged], [undefined, []]);
+  clock.tick(1);
+  assert.ok(channel.guard.admit(clock.now()), 'one place came back');
+  assert.equal(channel.guard.admit(clock.now()), undefined, 'the AI that is still there keeps its own');
+  assert.equal(logged.length, 1);
+  assert.match(logged[0]!, /place of send/);
 });
 
 test('events come in order, once for each client, and state notices only where they were asked for', async () => {

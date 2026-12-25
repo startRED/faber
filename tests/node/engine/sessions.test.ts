@@ -182,7 +182,10 @@ test('what the person takes back while a session starts is not handed over', asy
 });
 
 const told = { catalogReady: true, skillInstructions: 'skill words', guideNote: 'the guide', kit: { ids: ['a'], identity: 'one' } };
-const first = (services: { sessions: unknown }, text: string): string => (services.sessions as WithFirst).first('x', text);
+const first = (services: { sessions: unknown }, text: string): string => {
+  const { ahead, body } = (services.sessions as WithFirst).first('x', text, []);
+  return ahead + body;
+};
 
 test('a session is told of the guide and the catalog once, and saves that only after it read the message', async () => {
   const { services, say, record } = await starting('claude', { delivery: told });

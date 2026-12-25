@@ -20,7 +20,7 @@ export const serve = async (parts: HostParts): Promise<void> => {
     process.exit(1);
   }
   try {
-    await serveLines({ dataDir, test: true, version: process.env.FABER_VERSION ?? '0.1.0' }, parts);
+    await serveLines({ dataDir, test: true, version: process.env.FABER_VERSION ?? '0.1.0', installedDataDir: null }, parts);
   } catch (e) {
     console.error('faber: the engine did not start or close well:', e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? e.stack : 'unknown');
     process.exit(1);

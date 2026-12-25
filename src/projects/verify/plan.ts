@@ -74,7 +74,7 @@ export async function plan(commands: readonly string[], folder: string): Promise
     void refused.push({ command, verdict: 'notFinished', millis: 0, failures: [`${why}\n`], summary: 'not run' });
   for (const command of commands) {
     const tokens = commandTokens(command);
-    if (touchesCredentials({ command }, folder, environment)) refuse(command, 'This command names a sign-in folder or file, so Faber does not run it.');
+    if (await touchesCredentials({ command }, folder, environment)) refuse(command, 'This command names a sign-in folder or file, so Faber does not run it.');
     else if (!tokens) refuse(command, 'This command needs a shell or names a program by path, so Faber does not run it.');
     else planned.push({ command, tokens, watch: watch(tokens, known), heavy: heavy(tokens) });
   }

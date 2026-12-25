@@ -250,9 +250,9 @@ test('what the tools module prepared reaches the thread whole, and an absent par
   assert.deepEqual(deliveryOf(NOTHING), { launches: [], disabledServers: [], agentOverrides: [], skillsOff: [], ownConfig: true, drawsApps: false });
 });
 
-test('the rules are the engine\'s own: a sign-in file and Faber\'s data are refused', () => {
+test('the rules are the engine\'s own: a sign-in file and Faber\'s data are refused', async () => {
   const { access, tools } = rulesOf({ tools: rules.tools, codexFolders: () => [] });
-  assert.equal(access.touchesCredentials({ command: 'cat ~/.codex/auth.json' }, undefined, () => undefined), true);
-  assert.equal(access.touchesCredentials({ command: 'ls' }, undefined, () => undefined), false);
+  assert.equal(await access.touchesCredentials({ command: 'cat ~/.codex/auth.json' }, undefined, () => undefined), true);
+  assert.equal(await access.touchesCredentials({ command: 'ls' }, undefined, () => undefined), false);
   assert.deepEqual([tools.browser.NAME, tools.map.NAME, tools.review.NAME, tools.progress.toolOf('plan')], ['browse', 'map', 'review', 'Plan']);
 });

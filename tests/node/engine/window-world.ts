@@ -37,7 +37,7 @@ export async function windowWorld(dataDir: string, { test = false, projects = {}
   const answers: WindowWorld['answers'] = {};
   const engine = buildModules(
     {
-      dataDir, chatDir: `${dataDir}-chat`, test, version: '1', clock: systemClock, newId, native, store,
+      dataDir, chatDir: `${dataDir}-chat`, installedDataDir: null, test, version: '1', clock: systemClock, newId, native, store,
       news: eventBus<EngineNews>((name, error) => { throw new Error(`the news ${name}`, { cause: error }); }),
       tell: (event) => void told.push(event as { type: string }),
       show: (name, payload) => void shown.push([name, payload]),

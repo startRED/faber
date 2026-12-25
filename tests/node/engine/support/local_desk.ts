@@ -84,7 +84,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
   const news = eventBus<EngineNews>((name, e) => said.push(`${name}: ${String(e)}`));
   news.on('clis', ({ vendors }) => void said.push(`clis ${vendors.join()}`));
   const services = {
-    dataDir: path.join(dir, 'data'), version: '9.9.9', clock, news,
+    dataDir: path.join(dir, 'data'), installedDataDir: null, version: '9.9.9', clock, news,
     newId: () => `id-${Math.random().toString(36).slice(2)}`,
     log: (line: string) => void said.push(line),
     tell: (event: AppEvent) => void told.push(event),

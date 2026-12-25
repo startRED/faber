@@ -129,16 +129,16 @@ const mayAsk = ({ params }: Thread, method: string): boolean =>
   (guarded(params.permissions) || (params.permissions === 'dontAsk' && FILES_AND_COMMANDS.includes(method)));
 
 /** The guards read the action alone, never the explanation, and the folder it runs in: `auth.json` says nothing without it. */
-const forbidden = (svc: Service, t: Thread, method: string, params: unknown): boolean => {
+const forbidden = async (svc: Service, t: Thread, method: string, params: unknown): Promise<boolean> => {
   const { access } = svc.options.rules;
   const action = approvalAction(params);
   const named = str(at(params, 'cwd'));
   const cwd = named ?? t.params.cwd;
   try {
     return (
-      access.touchesCredentials(action, named, (name) => process.env[name]) ||
-      access.namesProtected(method, action, cwd, t.params.tuning.protected ?? []) ||
-      access.deniesDataWrite(t.params.permissions, method, action, cwd)
+      (await access.touchesCredentials(action, named, (name) => process.env[name])) ||
+      (await access.namesProtected(method, action, cwd, t.params.tuning.protected ?? [])) ||
+      (await access.deniesDataWrite(t.params.permissions, method, action, cwd))
     );
   } catch (error) {
     // A guard that cannot judge refuses, and the shared server goes on for everybody else.
@@ -148,7 +148,7 @@ const forbidden = (svc: Service, t: Thread, method: string, params: unknown): bo
 };
 
 const approval = async (svc: Service, t: Thread | undefined, method: string, id: unknown, params: unknown): Promise<void> => {
-  if (!t || !mayAsk(t, method) || forbidden(svc, t, method, params)) {
+  if (!t || !mayAsk(t, method) || (await forbidden(svc, t, method, params))) {
     await answer(svc, id, refusal(method));
     return;
   }

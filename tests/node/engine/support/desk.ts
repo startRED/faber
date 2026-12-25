@@ -105,6 +105,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       },
       remove: async (id: string) => void disk.delete(id),
       temporaryIds: async () => [],
+      branches: () => [...disk.values()].flatMap((c): [string, string][] => (c.branchOf ? [[c.id, c.branchOf.conversationId]] : [])),
     },
     readJson: async (name: string) => structuredClone(files.get(name)),
     writeJson: async (name: string, value: unknown) => void files.set(name, structuredClone(value)),
@@ -154,7 +155,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   };
   let background: BackgroundWork | undefined;
   const world = {
-    dataDir, chatDir, test: true, version: '0', clock, store,
+    dataDir, chatDir, installedDataDir: null, test: true, version: '0', clock, store,
     newId: (() => {
       // Never one an earlier run gave.
       let n = Math.max(disk.size * 1000, ...[...JSON.stringify([...disk.values()]).matchAll(/"id-(\d+)"/g)].map((found) => Number(found[1])));
