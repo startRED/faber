@@ -96,10 +96,12 @@ test('what each engine writes in its own way is one form, and any other differen
   assert.ok(!same('data/settings.json', { userName: 'Ana' }, { userName: 'Bia' }));
 });
 
-test('the settings are what the last event says, and only sizes that depend on the moment are forgiven', () => {
-  const settings = (...names) => alike({ says: { everywhere: names.map((userName) => ({ kind: 'settings', settings: { userName } })) } });
-  assert.equal(differences(settings('Ana', 'Bia'), settings('Bia')).length, 0);
-  assert.equal(differences(settings('Ana', 'Bia'), settings('Bia', 'Ana')).length, 1);
+test('every settings event counts but for the switch the reference turns late, and only sizes that depend on the moment are forgiven', () => {
+  const settings = (...all) => alike({ says: { everywhere: all.map((one) => ({ kind: 'settings', settings: one })) } });
+  const [off, on, next] = [{ previews: false, autostart: false }, { autostart: true, previews: false }, { previews: true, autostart: false }];
+  assert.equal(differences(settings(off, on, next), settings(off, on, off, next)).length, 0);
+  assert.notEqual(differences(settings(off, next), settings(next)).length, 0);
+  assert.notEqual(differences(settings(off, next), settings(next, off)).length, 0);
   const usage = (conversations, copies = 0) => alike({ steps: [{ command: 'storage_usage', ok: { byKind: { conversations, copies } } }] });
   assert.equal(differences(usage(3395), usage(3677)).length, 0);
   assert.equal(differences(usage(3395), usage(0)).length, 1);
@@ -146,6 +148,18 @@ test('a saved point that Rust alone left open is accepted, and nothing else abou
   assert.deepEqual(found({ file: b }, { file: a }), ['/file']);
   const page = (info) => JSON.stringify({ messages: [{ id: 'q', rewind: info }, { id: 'a', rewind: { ...info, id: '<id 9>' } }] }, null, 2);
   assert.equal(openAsRust(page(open), page(closed)), page(open));
+});
+
+test('a point that Rust alone left open is accepted in the record of its chat too, once both records have one form', () => {
+  const point = (sealed, entry, saved = 6) => ({ id: '<id 4>', coverage: { saved }, sealed, cursor: { entry, turn: null } });
+  const chat = (info, space) => ({ steps: [], says: {}, calls: [], files: { 'data/conversations/<id 1>.json': JSON.stringify({ id: '<id 1>', title: 'One', messages: [{ id: '<id 3>', role: 'user', rewind: info }] }, null, space) } });
+  const found = (rust, ts) => {
+    const [a, own] = [rust, ts].map(alike);
+    return differences(a, openAsRust(a, own)).map(({ where }) => where.replace(/^.*\.json/, ''));
+  };
+  assert.deepEqual(found(chat(point(false, null)), chat(point(true, '<cursor 1>'), 2)), []);
+  assert.deepEqual(found(chat(point(false, null)), chat(point(true, '<cursor 1>', 5), 2)), ['/messages/0/rewind/coverage/saved']);
+  assert.deepEqual(found(chat(point(true, '<cursor 1>')), chat(point(false, null), 2)), ['/messages/0/rewind/sealed', '/messages/0/rewind/cursor/entry']);
 });
 
 test('a preview that Rust alone fills because the AI waits is accepted, and any other is not', () => {

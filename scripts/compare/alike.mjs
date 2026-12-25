@@ -55,10 +55,21 @@ const step = (one) => {
   if (one.command === 'prompt_history' && Array.isArray(ok)) return { ...one, ok: [...ok].sort() };
   return one;
 };
-/** The settings are sent whole at every change, and two changes close together may be one event: the last one stands. */
+/**
+ * The settings are sent whole at every save. The reference program turns "start with the system" after it saves, so its event
+ * still says the switch as it was; the Rust app, and here, turn it first. So the switch is read from the answers alone, and an
+ * event that then says nothing new is no event.
+ */
 const settled = (list) => {
-  const last = list.findLast?.((entry) => entry.kind === 'settings');
-  return last ? [last, ...list.filter((entry) => entry.kind !== 'settings')] : list;
+  let before;
+  return list.flatMap((entry) => {
+    if (entry.kind !== 'settings') return [entry];
+    const settings = only(entry.settings, (name) => name !== 'autostart');
+    const now = JSON.stringify(Object.entries(settings).sort(([a], [b]) => (a < b ? -1 : 1)));
+    if (now === before) return [];
+    before = now;
+    return [{ ...entry, settings }];
+  });
 };
 
 /** A transcript with both engines' own ways put in one form. */
