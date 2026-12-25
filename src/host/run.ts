@@ -19,6 +19,8 @@ import { notPorted } from '../engine/not_ported.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
 import { buildTools } from '../engine/tools.ts';
 import { ownShop } from '../engine/tools/shop.ts';
+import { STARTUP_LOG } from '../desktop/startup.ts';
+import { logTo } from '../desktop/update/notes.ts';
 import { eventBus } from '../lib/bus.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
@@ -161,17 +163,22 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       await store.close().finally(() => pool.close()).finally(() => held.close()).finally(() => moving?.close());
     }
   };
+  const { services } = engine;
+  const gate = installGate(services, (id) => services.waits.resumeQueued(id));
   try {
     await engine.start();
+    await resumeAtStart(services, gate);
   } catch (e) {
     await close().catch(() => log('the engine that could not start did not close well'));
     throw e;
   }
-  const { services } = engine;
-  const gate = installGate(services, (id) => services.waits.resumeQueued(id));
-  await resumeAtStart(services, gate);
   // Without it Faber works, only the command line and what the AIs send through it find nobody.
-  serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock }).catch((e: unknown) => void log(`the command line's channel did not open: ${e instanceof Error ? e.message : 'unknown'}`));
+  serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock }).catch((e: unknown) => {
+    const why = e instanceof Error ? e.message : 'unknown';
+    log(`the command line's channel did not open: ${why}`);
+    logTo(dataDir, STARTUP_LOG, 'channel', why);
+    return undefined;
+  });
   return {
     engine,
     install: installCalls(gate),

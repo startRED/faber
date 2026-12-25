@@ -1,13 +1,16 @@
 // The channel over Faber's real command table and rules, and over a real pipe.
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { connect as rawConnect } from 'node:net';
 import { test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import type { Driver, SessionOpen } from '../../../src/contract/driver.ts';
 import { type Client, connect } from '../../../src/channel/client.ts';
 import { channelHost, withTokens } from '../../../src/channel/host.ts';
 import { pipeOf, secretFile } from '../../../src/channel/place.ts';
-import { freshSecret } from '../../../src/channel/secret.ts';
+import { freshSecret, writeSecret } from '../../../src/channel/secret.ts';
 import { serveChannel } from '../../../src/channel/server.ts';
 import { askBook } from '../../../src/host/asks.ts';
 import { type Access, dispatcher } from '../../../src/host/dispatch.ts';
@@ -144,6 +147,38 @@ test('one Faber serves a data folder: a second is refused and leaves the secret 
   await assert.rejects(person.call('projects', {}), { code: 'Closed' });
   await settled();
   await assert.rejects(connect(data, { client: 'test' }, {}), { code: 'NotFound' }, 'a secret left behind opens nothing');
+});
+
+test('a program that reads the last secret as Faber starts does not cost it the channel', windows, async (t) => {
+  const data = temporaryFolder('channel');
+  await writeSecret(data, freshSecret());
+  const old = await open(secretFile(data));
+  const starting = served(data);
+  setTimeout(() => void old.close(), 150);
+  const { secret, close } = await starting;
+  t.after(close);
+  assert.equal(readFileSync(secretFile(data), 'utf8'), secret.hex);
+});
+
+test('a client let in as the channel closes is not served', windows, async () => {
+  const data = temporaryFolder('channel');
+  const { backend } = host();
+  let asked = 0;
+  const { close } = await serveChannel(data, { backend: { ...backend, commands: () => (asked++, []) }, secret: freshSecret(), clock: systemClock });
+  const hello = `${JSON.stringify({ id: 1, cmd: 'hello', args: { client: 'late', secret: readFileSync(secretFile(data), 'utf8') } })}\n`;
+  const flag = new Int32Array(new SharedArrayBuffer(4));
+  // Another thread, since this one's loop is held until the pipe let the client in.
+  const late = new Worker(`const { workerData, parentPort } = require('node:worker_threads');
+    const socket = require('node:net').connect(workerData.pipe);
+    let said = '';
+    socket.on('connect', () => { socket.write(workerData.hello); Atomics.store(workerData.flag, 0, 1); });
+    socket.on('data', (part) => (said += part)).on('error', () => {}).on('close', () => parentPort.postMessage(said));
+    setTimeout(() => socket.destroy(), 1500);`, { eval: true, workerData: { pipe: pipeOf(data), hello, flag } });
+  const heard = once(late, 'message');
+  for (const until = Date.now() + 5000; Atomics.load(flag, 0) === 0 && Date.now() < until; ) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  assert.equal(Atomics.load(flag, 0), 1, 'the pipe let it in');
+  close();
+  assert.deepEqual([await heard, asked], [[''], 0]);
 });
 
 test('the seventeenth client is told Faber is busy, and a flood costs no more', windows, async (t) => {

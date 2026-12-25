@@ -190,8 +190,8 @@ export const serveConnection = async (stream: Duplex, { backend, guard, secret, 
       if (held) guard.answered(held, args, answer);
       held = undefined;
     };
-    // A command that never ends keeps no place among the turns once its caller lost its right to ask.
-    if (ticket) session?.revoked.addEventListener('abort', () => void clock.after(PATIENCE, settle), { once: true });
+    // It keeps its place until it really ends, also when its caller lost the right to ask: nothing here can cut it short, and
+    // it may still start its turn.
     let line: string;
     try {
       const ok = (await backend.dispatch(caller, cmd, args, session?.revoked)) ?? null;
@@ -272,7 +272,10 @@ export const serveChannel = async (data: string, { backend, secret, clock }: Ser
   const channel: Channel = { backend, guard, secret, clock };
   const open = new Set<Duplex>();
   let refused = 0;
+  let closed = false;
   const server = await listenUserPipe(pipeOf(data), ({ socket, inOwnTree }) => {
+    // One that Windows let in before the pipe closed, and that is only heard of now.
+    if (closed) return void socket.on('error', () => {}).destroy();
     if (open.size >= MAX_CONNECTIONS) {
       socket.on('error', () => {});
       // Past as many again, not even the reason is said: a flood of clients keeps nothing here.
@@ -287,6 +290,7 @@ export const serveChannel = async (data: string, { backend, secret, clock }: Ser
   });
   const stopWatching = backend.watchRunning(guard.running);
   const close = (): void => {
+    closed = true;
     server.close();
     stopWatching();
     for (const socket of open) socket.destroy();
