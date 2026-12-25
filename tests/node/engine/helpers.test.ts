@@ -440,6 +440,22 @@ test('Faber closing keeps the long text of a helper, at work or with its report 
   assert.match(second?.output ?? '', /^What it found so far/);
 });
 
+test('the helpers and the side question of a deleted conversation end before its copy is judged', async (t) => {
+  const seen: unknown[] = [];
+  let folder = '';
+  const release = async () => {
+    seen.push(d.opened.map((one) => one.closed));
+    return { stands: () => true, drop: () => {} };
+  };
+  const d: CrewDesk = await crewDesk(t, { replaced: { copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => folder, storage: () => null, release, sweep: () => {} } as never }) } });
+  folder = await d.s.projects.folder('p');
+  const { id } = await d.crew(1, { copy: { path: 'x', branch: 'faber/x', root: 'r' } });
+  await d.call('ask_aside', { id, question: 'What is left?' });
+  assert.deepEqual(d.opened.map((one) => one.closed), [false, false]);
+  await d.s.conversations.remove(id);
+  assert.deepEqual(seen, [[true, true]]);
+});
+
 test('publishing that starts to wait for the person ends a helper at once, also one that outlived the reply', async (t) => {
   const d = await crewDesk(t, { settings: { permissions: 'dontAsk' } as Settings });
   const { id, team: [h0] } = await d.crew(1);
