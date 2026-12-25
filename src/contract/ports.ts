@@ -692,7 +692,7 @@ export interface Projects {
   asksToPublish(project: string): boolean;
   /** The start card and the rules file, read again when they changed. */
   startCard(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
-  neverTouch(project: string, folder: string): Promise<readonly string[]>;
+  neverTouch(project: string, folder: string, deadline?: number): Promise<readonly string[]>;
 }
 export interface WholeProjects extends Projects {
   /** The build folders of new copies. Cut when the engine stops. */
@@ -778,7 +778,7 @@ export interface Tools {
   /** `Standing.own` alone, for an open session: it reads no file of the project. */
   own(start: { readonly conversation: string; readonly vendor: Vendor; readonly permissions: Permissions }): Promise<Standing['own']>;
   /** The settings part of a start, with the project's own trust and "never touch" rules in it. */
-  tuning(conversation: string, vendor: Vendor, folder: string): Promise<Tuning>;
+  tuning(conversation: string, vendor: Vendor, folder: string, deadline?: number): Promise<Tuning>;
   /** The servers the CLI listed for a session. */
   servers(conversation: string, sid: number, servers: readonly Reported[]): void;
   /** Something is being installed or replaced: no new session starts. */

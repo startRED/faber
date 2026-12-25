@@ -216,6 +216,18 @@ test('notes that disappear lift no rule, and the empty list never becomes the la
   }
 });
 
+test('a missing copy keeps every rule except the one revoked', async () => {
+  const p = await protecting(['secret', 'legacy']);
+  const copy = p.copy(['secret', 'legacy']);
+  p.write(p.path, ['secret']);
+  assert.deepEqual(await p.rulesOf(copy), ['legacy', 'secret']);
+  await p.change();
+  rmSync(join(copy, NOTES));
+  assert.deepEqual(await p.rulesOf(copy), ['legacy', 'secret']);
+  await p.change(() => p.b.store.decisions.change(p.id, (kept) => kept.slice(1)));
+  assert.deepEqual(await p.rulesOf(copy), ['legacy']);
+});
+
 test('notes that were emptied, or a rule taken back in Faber, lift the rule', async () => {
   const p = await protecting(['secret', 'legacy']);
   assert.deepEqual(await p.rulesOf(p.path), ['legacy', 'secret']);
@@ -254,20 +266,23 @@ test('notes that are there and cannot be read keep the list of their own folder,
   assert.equal(await p.rulesOf(p.b.folder('bare')), 'error.memory.rulesRead', 'nor for a copy that follows them');
 });
 
-test('while the notes are being saved a rule holds that stood before or stands now', async () => {
+test('overlapping saves take turns and the next read remembers the addition', async () => {
   const p = await protecting(['secret']);
-  const [one, two] = [await p.projects.changing(p.id), await p.projects.changing(p.id)];
-  const kept = await p.b.store.decisions.read(p.id);
+  const one = await p.projects.changing(p.id);
+  let entered = false;
+  const second = p.projects.changing(p.id).then((over) => (entered = true, over));
   await p.b.store.decisions.change(p.id, () => []);
   assert.deepEqual(await p.rulesOf(p.path), ['secret'], 'the approval is away and nothing was seen before the save but by the save');
+  assert.equal(entered, false);
+  one();
+  const two = await second;
   p.write(p.path, ['legacy']);
   await keeps(p.b, p.id, p.path);
-  assert.deepEqual(await p.rulesOf(p.path), ['legacy', 'secret']);
-  one();
-  assert.deepEqual(await p.rulesOf(p.path), ['legacy', 'secret'], 'the other save still goes on');
+  const reading = p.rulesOf(p.path);
   two();
+  assert.deepEqual(await reading, ['legacy']);
+  rmSync(join(p.path, NOTES));
   assert.deepEqual(await p.rulesOf(p.path), ['legacy']);
-  assert.equal(kept.length, 1);
 });
 
 test('rewording a rule in Memory never reads as no rule, at any step of it', async () => {
@@ -299,24 +314,74 @@ test('rewording a rule in Memory never reads as no rule, at any step of it', asy
   assert.deepEqual(seen, [['before', ['secret']], ['written', ['secret']], ['over', ['legacy', 'secret']]]);
 });
 
-test('a read that a save went through answers both what held before and what it read', async () => {
+test('a paused approval read cannot mix with a later edit', async () => {
   const p = await protecting(['secret']);
-  const kept = await p.b.store.decisions.read(p.id);
   const decisions = p.b.store.decisions as { checked: typeof p.b.store.decisions.checked };
   const { checked } = decisions;
-  const saved = await p.projects.changing(p.id);
-  saved();
   const [read, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-  decisions.checked = async () => (read.resolve(), await go.promise, []);
+  decisions.checked = async (id) => {
+    const kept = await checked(id);
+    read.resolve();
+    await go.promise;
+    return kept;
+  };
   const reading = p.projects.neverTouch(p.id, p.path);
   await read.promise;
-  decisions.checked = checked;
-  (await p.projects.changing(p.id))();
+  let checks = 0;
+  decisions.checked = (id) => (++checks, checked(id));
+  const edit = p.projects.changing(p.id).then(async (over) => {
+    p.write(p.path, ['legacy']);
+    await keeps(p.b, p.id, p.path);
+    over();
+  });
+  const next = p.projects.neverTouch(p.id, p.path);
+  await new Promise(setImmediate);
+  assert.equal(checks, 0, 'neither the save nor the later read can pass the paused read');
   go.resolve();
-  assert.deepEqual(await reading, [join(p.path, 'secret')], 'it read the approvals while they were away');
-  assert.deepEqual(await p.b.store.decisions.read(p.id), kept);
-  unread(p.b);
-  assert.equal(await p.rulesOf(p.path), 'error.memory.approvalsRead', 'and what it read is no list to go by');
+  assert.deepEqual(await reading, [join(p.path, 'secret')]);
+  await edit;
+  assert.deepEqual(await next, [join(p.path, 'legacy')]);
+  rmSync(join(p.path, NOTES));
+  assert.deepEqual(await p.rulesOf(p.path), ['legacy']);
+});
+
+test('a failed first snapshot leaves the next start free to retry', async () => {
+  const p = await protecting(['secret']);
+  const back = unread(p.b);
+  let failed: unknown;
+  const first = refusal(p.projects.changing(p.id)).then((result) => (failed = result));
+  await until(() => (p.b.clock.tick(250), failed !== undefined));
+  assert.equal(await first, 'error.memory.approvalsRead', 'no save enters the gap without a safe list');
+  back();
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+  const saved = await p.projects.changing(p.id);
+  await p.b.store.decisions.change(p.id, () => []);
+  assert.deepEqual(await p.rulesOf(p.path), ['secret'], 'a save that hangs cannot lift it');
+  saved();
+});
+
+test('a stalled first read expires and a later start retries', async () => {
+  const p = await protecting(['secret']);
+  const decisions = p.b.store.decisions as { checked: typeof p.b.store.decisions.checked };
+  const { checked } = decisions;
+  const held = Promise.withResolvers<never[]>();
+  decisions.checked = () => held.promise;
+  const stalled = async () => {
+    const result = refusal(p.projects.neverTouch(p.id, p.path));
+    await new Promise(setImmediate);
+    p.b.clock.tick(10_000);
+    return result;
+  };
+  assert.equal(await stalled(), 'error.memory.rulesRead');
+  decisions.checked = checked;
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
+  decisions.checked = () => held.promise;
+  assert.deepEqual(await stalled(), [join(p.path, 'secret')]);
+  held.resolve([]);
+  decisions.checked = checked;
+  await new Promise(setImmediate);
+  rmSync(join(p.path, NOTES));
+  assert.deepEqual(await p.rulesOf(p.path), ['secret']);
 });
 
 test('a damaged record of what the person keeps is set aside and said, and every rule they wrote holds until they keep again', async () => {

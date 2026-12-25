@@ -61,7 +61,7 @@ export const tasteForCard = async (path: string, records: LearningRecords): Prom
 
 // ---- Decisions ----
 
-type Decision = { body: string; author: MemoryEntry['author'] };
+type Decision = { body: string; author: MemoryEntry['author']; approval?: ReturnType<typeof keptOf> };
 /**
  * The kept decisions still in `.faber/decisions.md`, newest first. With `whole`, only those whose files are all still there. With
  * `lost`, all of them, kept or not.
@@ -85,7 +85,7 @@ const keptEntries = async (project: Project, kept: readonly KeptDecision[], whol
     const records = kept.filter((record) => keptMatches(record, item));
     let holds = lost || records.length > 0;
     if (whole) for (const record of records) holds &&= await intact(record);
-    if (holds) found.push({ body, author });
+    if (holds) found.push({ body, author, ...(records.length ? { approval: item } : {}) });
   }
   return found;
 };
@@ -134,7 +134,7 @@ const reached = async (root: string, name: string): Promise<boolean> => {
  * person both wrote and kept counts, so no agent's note adds or removes one. `lost`: nobody knows what was kept, so all that says
  * it is the person's counts. A line an agent wrote as theirs can only protect more then, and is approved nowhere.
  */
-export const keptProtected = async (path: string, kept: readonly KeptDecision[], lost = false): Promise<string[]> => {
+export const protectedRules = async (path: string, kept: readonly KeptDecision[], lost = false) => {
   if (!kept.length && !lost) return [];
   using project = await Project.open(path);
   // A rule holds while its words are kept, even when one of its paths is gone: each is checked by itself.
@@ -142,16 +142,24 @@ export const keptProtected = async (path: string, kept: readonly KeptDecision[],
   // The rules carry the whole path: a project folder with a pattern in its name would protect something else.
   const folder = path.replace(/^\\\\\?\\/, '');
   if (PATTERN.test(folder)) return [];
-  const names = new Set<string>();
-  for (const { body, author } of found) {
+  const names = new Map<string, ReturnType<typeof keptOf>[]>();
+  for (const { body, author, approval } of found) {
     const said = words(body.toLowerCase().replaceAll('’', "'")).join(' ');
     if (author !== 'person' || !NEVER_TOUCH.some((rule) => said.includes(rule))) continue;
     for (const written of namesIn(body)) {
       const name = withoutLast(trim(written).replace(/^(?:\.\/)+/, ''), '/');
-      if (!PATTERN.test(name) && plainRelative(name) && (await orNone(reached(project.root, name)))) names.add(name);
+      if (PATTERN.test(name) || !plainRelative(name) || !(await orNone(reached(project.root, name)))) continue;
+      const approvals = names.get(name) ?? [];
+      if (approval) approvals.push(approval);
+      names.set(name, approvals);
     }
   }
   const base = charCount(folder) + 1;
   let used = 0;
-  return [...names].sort(byteOrder).slice(0, MAX_PROTECTED).filter((name) => (used += base + charCount(name)) <= PROTECTED_CHARS);
+  // After damage, a claim in the notes must never crowd a rebuilt approval out of either limit.
+  return [...names].sort(([a, left], [b, right]) => Number(!left.length) - Number(!right.length) || byteOrder(a, b))
+    .slice(0, MAX_PROTECTED).filter(([name]) => (used += base + charCount(name)) <= PROTECTED_CHARS);
 };
+
+export const keptProtected = async (path: string, kept: readonly KeptDecision[], lost = false): Promise<string[]> =>
+  (await protectedRules(path, kept, lost)).map(([name]) => name);

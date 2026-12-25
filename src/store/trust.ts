@@ -1,11 +1,11 @@
 // What the person approved of each project: decisions, notes, skills, the places of its files. Kept with Faber and not in the
 // project, so no agent and no repository can write an approval. A record that cannot be read approves nothing, and is never
 // written over: a change to it is refused.
-import { mkdir, stat } from 'node:fs/promises';
+import { lstat, mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { keptDecisionMatches } from '../core/model.ts';
-import { type Disk, missing, retryBusy } from '../lib/files.ts';
+import { type Disk, retryBusy } from '../lib/files.ts';
 import { validId } from '../lib/ids.ts';
 import type { KeyedMutex } from '../lib/mutex.ts';
 import { type Codec, list, map, str } from '../shared/codec/codec.ts';
@@ -15,7 +15,7 @@ import { adoptions, learningRecords, lesson, rulesRecord } from '../shared/codec
 import { Fail } from '../shared/failure.ts';
 import type { KeptDecision } from '../shared/kept.ts';
 import type { AdoptedKind, LearningKind, Lesson, RulesRecord } from '../shared/store.ts';
-import { fault, isFault } from './fault.ts';
+import { fault, isFault, unlessMissing } from './fault.ts';
 import { type ByProject, byProject, readKept, writeKept } from './kept.ts';
 import { trim as trimLessons } from './lessons.ts';
 import { type AdoptedTasks, readAdoptedSource, readAdoptedTasks } from './project_memory/adopted.ts';
@@ -72,7 +72,7 @@ export const trustFiles = (dataDir: string, disk: Disk, locks: KeyedMutex): Trus
   const decisions = records<readonly KeptDecision[]>('decisions-kept.json', list(keptDecision) as Codec<readonly KeptDecision[]>, () => []);
   const keptAt = join(dataDir, 'decisions-kept.json');
   const aside = (n: number): string => join(dataDir, `faber-trust/decisions-kept.damaged${n > 1 ? `-${n}` : ''}.json`);
-  const there = (path: string): Promise<boolean> => stat(path).then(() => true, (e: unknown) => !missing(e));
+  const there = async (path: string): Promise<boolean> => (await unlessMissing(lstat(path))) !== undefined;
   const learning = records<LearningRecords>('faber-trust/learning-kept.json', learningRecords, () => ({}));
   const skills = records<SkillRecords>('faber-trust/skills-kept.json', map(list(str)) as Codec<SkillRecords>, () => ({}));
   const lessons = records<readonly Lesson[]>('faber-trust/lessons.json', list(lesson) as Codec<readonly Lesson[]>, () => [], (l) => !l.length);
@@ -130,10 +130,13 @@ export const trustFiles = (dataDir: string, disk: Disk, locks: KeyedMutex): Trus
         });
         if (!damaged) return false;
         await mkdir(join(dataDir, 'faber-trust'), { recursive: true });
-        let n = 1;
-        while (await there(aside(n))) n += 1;
-        await retryBusy(() => disk.rename(keptAt, aside(n)));
-        return true;
+        for (let n = 1; n <= 64; n++) {
+          const backup = aside(n);
+          if (await there(backup)) continue;
+          await retryBusy(() => disk.rename(keptAt, backup));
+          return true;
+        }
+        throw fault('write');
       }),
     decisionsLost: () => there(aside(1)),
     keepDecision: (project, record, live) =>

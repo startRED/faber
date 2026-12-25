@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { open } from 'node:fs/promises';
+import fs, { open } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -608,6 +609,36 @@ describe('what the person approved', () => {
     const again = await opened(dir);
     assert.deepEqual(await again.decisions.read('project'), [...old, item]);
     assert.deepEqual([await again.decisions.read('other'), await again.decisions.read('gone')], [['theirs'], []]);
+  });
+
+  test('damage recovery stops on inspection errors and a full set of backup names', async (t) => {
+    const dir = root();
+    const store = await opened(dir);
+    const record = join(dir, 'decisions-kept.json');
+    writeFileSync(record, '{');
+    let attempts = 0;
+    const denied = Object.assign(new Error('denied'), { code: 'EACCES' });
+    const inspect = async () => {
+      if (++attempts <= 10) throw denied;
+      throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+    };
+    t.mock.method(fs, 'stat', inspect);
+    t.mock.method(fs, 'lstat', inspect);
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(store.setDecisionsAside(), denied);
+      assert.equal(attempts, 1);
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    const aside = join(dir, 'faber-trust/decisions-kept.damaged');
+    for (let n = 1; n <= 64; n++) writeFileSync(aside + (n === 1 ? '' : '-' + n) + '.json', 'old');
+    await rejects(store.setDecisionsAside(), 'error.store.write');
+    assert.equal(text(dir, 'decisions-kept.json'), '{');
+    unlinkSync(aside + '-2.json');
+    assert.equal(await store.setDecisionsAside(), true);
+    assert.equal(readFileSync(aside + '-2.json', 'utf8'), '{');
   });
 
   test('records upgrade only while they are still the ones that were read', async () => {

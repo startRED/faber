@@ -78,7 +78,7 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
   const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), log, reader, search, outside: servers.outside });
 
   /** The person's settings and, in a project, whether this folder's own settings for that CLI load and what is held there. */
-  const tuning = async (conversation: string, vendor: Vendor, folder: string): Promise<Tuning> => {
+  const tuning = async (conversation: string, vendor: Vendor, folder: string, deadline?: number): Promise<Tuning> => {
     const { area, projectId } = s.conversations.get(conversation) ?? {};
     const bench = {
       ...(s.switches.off('persona') ? { benchPersonaOff: true } : {}),
@@ -90,7 +90,7 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
     if (area !== 'project') return own;
     const loads = await settings.loads(projectId, folder, vendor);
     if (projectId === undefined) return { ...own, projectSettings: loads };
-    return { ...own, projectSettings: loads, protected: await s.projects.neverTouch(projectId, folder), publishApproval: s.projects.asksToPublish(projectId) };
+    return { ...own, projectSettings: loads, protected: await s.projects.neverTouch(projectId, folder, deadline), publishApproval: s.projects.asksToPublish(projectId) };
   };
   const port: Tools & Partial<WithInstalled> & WithStanding & WithComputer & WithRuntime & WithWindow = {
     windowless: windowsPid === undefined,
