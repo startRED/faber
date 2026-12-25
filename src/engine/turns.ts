@@ -332,7 +332,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (mode === null) delete m.mode;
       else m.mode = live.vendor === 'local' ? 'mode.fallback.local' : mode;
     });
-    if (live.model !== undefined) change(turn, (m) => named(m, pick, live.model as string));
+    // It said its model before this turn: only the reply it says it in names the one it was asked for, as Rust does.
+    if (live.model !== undefined) {
+      change(turn, (m) => {
+        m.model = live.model as string;
+        delete m.openingSession;
+      });
+    }
     const text = textFor(turn, work, fresh);
     const { ahead, body, images } = (s.sessions as Partial<WithFirst>).first?.(conversation, text, work.images) ?? { ahead: '', body: text, images: work.images };
     computerOf(s)?.turn(conversation, reply, false);

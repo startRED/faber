@@ -52,8 +52,14 @@ const step = (one) => {
   if (one.command === 'storage_usage' && ok?.byKind?.conversations > 0) return { ...one, ok: { ...ok, byKind: { ...ok.byKind, conversations: '<some>' } } };
   return one;
 };
+/**
+ * The list of commands is drawn once in 33 ms by both, and a recorded command of Codex starts and ends in less: whether a draw
+ * falls in between, and what it shows, is chance. The unit tests of the list cover what it says.
+ */
+const byChance = ({ kind, item }) => kind.startsWith('background ') && item?.vendor === 'codex';
 /** The settings are sent whole at every change, and two changes close together may be one event: the last one stands. */
-const settled = (list) => {
+const settled = (all) => {
+  const list = all.filter((entry) => !byChance(entry));
   const last = list.findLast?.((entry) => entry.kind === 'settings');
   return last ? [last, ...list.filter((entry) => entry.kind !== 'settings')] : list;
 };

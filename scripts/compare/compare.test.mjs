@@ -106,6 +106,9 @@ test('the settings are what the last event says, and only sizes that depend on t
   const settings = (...names) => alike({ says: { everywhere: names.map((userName) => ({ kind: 'settings', settings: { userName } })) } });
   assert.equal(differences(settings('Ana', 'Bia'), settings('Bia')).length, 0);
   assert.equal(differences(settings('Ana', 'Bia'), settings('Bia', 'Ana')).length, 1);
+  const ran = (vendor, state) => alike({ says: { chat: [{ kind: 'background <id 9>', item: { vendor, state } }, { kind: 'running', item: null }] } });
+  assert.deepEqual(ran('codex', 'done'), alike({ says: { chat: [{ kind: 'running', item: null }] } }), 'whether the list was drawn in time is chance');
+  assert.notDeepEqual(ran('claude', 'done'), ran('claude', 'running'));
   const usage = (conversations, copies = 0) => alike({ steps: [{ command: 'storage_usage', ok: { byKind: { conversations, copies } } }] });
   assert.equal(differences(usage(3395), usage(3677)).length, 0);
   assert.equal(differences(usage(3395), usage(0)).length, 1);
