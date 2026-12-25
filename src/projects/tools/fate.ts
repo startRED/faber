@@ -1,13 +1,13 @@
 // What becomes of a copy of a tool that is in the way. Every deletion of one asks here, and the rule is one: it goes for
-// good only when a list that reads and a record that reads both say it is replaced or removed, its drive is here, and no
-// journal or mark names it. Anything else is set aside, out of every folder sessions read, and kept.
+// good only with a readable list and record. A published install can prove its own bytes despite an older removal mark.
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { realDisk } from '../../lib/files.ts';
 import { smallFile } from './kits/files.ts';
 import { forgottenOf, type Place, recordedRoot, sameStore, usable } from './location.ts';
 import { validId } from './names.ts';
-import { discard, move } from './plain.ts';
+import { discard, move, mustBePlain } from './plain.ts';
+import { fingerprint } from './replacement/fingerprint.ts';
 import { listedIds, SHELVES, taken } from './stock.ts';
 
 /** Where what was set aside waits, on the drive it was on. No screen empties it. */
@@ -33,29 +33,32 @@ export async function forgottenOn(place: Place, id: string, root: string): Promi
   return home !== undefined && !(await sameStore(home, root));
 }
 
-/** The rule. `path` is a copy of `id` in the store `root`; `journal`: the caller is settling the open move itself. */
-export async function mayDelete(place: Place, id: string, root: string, path: string, journal = false): Promise<boolean> {
+/** Only the move or install rolling back its own publication can vouch for a shelf copy. */
+export async function mayDelete(place: Place, id: string, root: string, path: string, proof?: 'move' | 'removed' | { digest: string }): Promise<boolean> {
   const listed = await listedIds(place);
   const home = await recordedRoot(place, id);
   if (!listed || home === undefined || !(await usable(place, root))) return false;
-  if ((await forgottenOn(place, id, root)) || (!journal && (await inAMove(place, id)))) return false;
-  if (!listed(id)) return true;
-  // Listed: replaced only when the tool stands where its record says, and this is none of the folders it stands in.
-  if (!(await usable(place, home)) || !(await stands(home, id))) return false;
-  return !(SHELVES.some((shelf) => path === join(home, shelf, id)) || ((await sameStore(home, root)) && SHELVES.some((shelf) => path === join(root, shelf, id))));
+  if (typeof proof === 'object') return !listed(id) && (await sameStore(home, root)) && (await fingerprint(path).catch(() => undefined)) === proof.digest;
+  if (proof !== 'move' && (SHELVES.some((shelf) => path === join(root, shelf, id)) || (await inAMove(place, id)))) return false;
+  if (await forgottenOn(place, id, root)) return false;
+  if (proof === 'removed') return !listed(id) && path === join(root, 'removed', id) && sameStore(home, root);
+  if (!listed(id)) return !(await taken(forgottenOf(place, id)));
+  return (!proof || !(await sameStore(home, root))) && (await usable(place, home)) && stands(home, id);
 }
 
 /** Moves a copy into `forgotten` of its store, under a name nothing there has yet. */
 export async function setAside(root: string, path: string, id: string): Promise<void> {
-  let to = join(root, ASIDE, id);
-  for (let next = 2; await taken(to); next++) to = join(root, ASIDE, `${id}-${next}`);
-  await mkdir(dirname(to), { recursive: true });
+  const folder = join(root, ASIDE);
+  if (!(await taken(folder))) await mkdir(folder, { recursive: true });
+  await mustBePlain(folder, 'folder');
+  let to = join(folder, id);
+  for (let next = 2; await taken(to); next++) to = join(folder, `${id}-${next}`);
   await move(path, to);
 }
 /** The one way a copy leaves its folder: deleted when the rule allows, set aside when it does not. */
-export async function retire(place: Place, id: string, root: string, path: string, journal = false): Promise<void> {
+export async function retire(place: Place, id: string, root: string, path: string, proof?: 'move' | 'removed' | { digest: string }): Promise<void> {
   if (!(await taken(path))) return;
-  if (await mayDelete(place, id, root, path, journal)) await discard(root, path);
+  if (await mayDelete(place, id, root, path, proof)) await discard(root, path);
   else await setAside(root, path, id);
   await realDisk.flush(dirname(path)).catch(() => {});
 }

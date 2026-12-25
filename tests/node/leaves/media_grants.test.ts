@@ -8,6 +8,7 @@ import test from 'node:test';
 import { mediaWith, relativeName } from '../../../src/engine/media.ts';
 import { CHUNK, type MediaError } from '../../../src/engine/media/kind.ts';
 import { type Answer, fetchMedia, fetchWith, type Net, policy, realNet } from '../../../src/engine/media/web.ts';
+import { systemClock } from '../../../src/lib/clock.ts';
 import * as native from '../../../src/native/index.ts';
 import { temporaryFolder } from '../temp.ts';
 
@@ -21,7 +22,7 @@ const world = () => {
   mkdirSync(folder);
   writeFileSync(join(folder, 'picture.png'), PNG);
   const open = () => {
-    const media = mediaWith({ native, conversations: { folder: async () => folder }, store: { settings: { now: () => ({}) } } } as never, offline);
+    const media = mediaWith({ native, clock: systemClock, conversations: { folder: async () => folder }, store: { settings: { now: () => ({}) } } } as never, offline);
     const call = <T>(name: 'media_enter' | 'media_grant' | 'media_leave' | 'media_release', args: object) => Promise.resolve(media.handlers[name]!(args as never, CALL)) as Promise<T>;
     return {
       enter: (id = 'first') => call<string>('media_enter', { id }),

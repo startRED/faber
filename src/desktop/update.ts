@@ -16,7 +16,7 @@ import { access, mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { codeOf, missing } from '../lib/files.ts';
+import { codeOf, missing, retryBusy } from '../lib/files.ts';
 import { removeFolder } from '../store/removal.ts';
 import { savedSettings } from './rules.ts';
 import { decodePublicKey, type PublicKey } from './update/minisign.ts';
@@ -209,7 +209,7 @@ export function createUpdater(host: UpdateHost): Updater {
       late.reject(new Error('update check timed out'));
     }, START_CHECK);
     try {
-      const present = previous ? access(path.join(previous.folder, INSTALLER)).then(() => true, (error: unknown) => !unusable(error)) : true;
+      const present = previous ? retryBusy(() => access(path.join(previous.folder, INSTALLER))).then(() => true, (error: unknown) => !unusable(error)) : true;
       const [notes, exists] = await Promise.race([Promise.all([installNotes(host.dataDir, host.version, controller.signal), present]), late.promise]);
       ({ failed, tried } = notes);
       if (!exists && previous === kept && !gate.installing) {
@@ -266,12 +266,23 @@ export function createUpdater(host: UpdateHost): Updater {
     const admitted = await admit(gate, who, {
       close: async () => {
         const late = Promise.withResolvers<null>();
-        // Admission and the rehash share one short deadline while new work is blocked.
-        const timer = setTimeout(() => late.resolve(null), 3_000);
+        let stopped = false;
+        const timeout = () => {
+          stopped = true;
+          late.resolve(null);
+        };
+        let timer = setTimeout(timeout, START_CHECK);
+        // Limit time without progress, not the time to read the entire installer.
+        const progress = () => {
+          if (stopped) throw new Error('installer check timed out');
+          clearTimeout(timer);
+          timer = setTimeout(timeout, 3_000);
+        };
         let reopen: (() => void) | null = null;
         try {
           // A missing download should not interrupt work on a manual restart.
-          if (who === 'owner' && await Promise.race([access(path.join(chosen.folder, INSTALLER)), late.promise]) === null) return null;
+          if (who === 'owner' && await Promise.race([retryBusy(() => access(path.join(chosen.folder, INSTALLER))), late.promise]) === null) return null;
+          progress();
           const closing = host.closeAdmission(who === 'owner').catch(() => null);
           reopen = await Promise.race([closing, late.promise]);
           if (!reopen) {
@@ -279,10 +290,21 @@ export function createUpdater(host: UpdateHost): Updater {
             return null;
           }
           if (busy() || chosen !== kept) return null;
-          const checking = holdUnchanged(chosen.folder, INSTALLER, chosen.sha256);
+          progress();
+          const checking = holdUnchanged(chosen.folder, INSTALLER, chosen.sha256, progress);
           const held = await Promise.race([checking, late.promise]);
           if (!held) {
-            void checking.then((file) => file.close()).catch(() => {});
+            void checking.then((file) => file.close()).catch((error: unknown) => {
+              if (codeOf(error) === 'Changed' && chosen === kept) {
+                kept = null;
+                drop(chosen);
+                host.announce(status());
+              }
+            });
+            return null;
+          }
+          if (chosen !== kept) {
+            held.close();
             return null;
           }
           closeFile = () => held.close();

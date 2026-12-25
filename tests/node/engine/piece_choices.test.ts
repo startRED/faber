@@ -62,6 +62,50 @@ test('a chat moved into a project keeps every choice and can still change it', a
   assert.deepEqual(saved?.pieceValues?.find((v) => v.messageId === 'answer')?.value, [false, false]);
 });
 
+test('a stalled choice stays private and releases the chat for retry', async () => {
+  const { w, s, values } = await world();
+  const held = Promise.withResolvers<void>();
+  const { write } = w.store.conversations;
+  Object.assign(w.store.conversations, { write: () => held.promise });
+  const save = (value: boolean[]) => w.run('save_piece_value', { id: 'c', messageId: 'answer', block: 0, value });
+  const first = assert.rejects(save([true, true]), { key: 'error.store.write' });
+  await new Promise(setImmediate);
+  assert.deepEqual(s.conversations.get('c')?.pieceValues, values);
+  (s.clock as TestClock).tick(20_000);
+  await first;
+  Object.assign(w.store.conversations, { write });
+  await save([false, false]);
+  held.resolve();
+  assert.deepEqual(s.conversations.get('c')?.pieceValues?.find((v) => v.messageId === 'answer')?.value, [false, false]);
+});
+
+test('a background save waits for a choice before taking its snapshot', async () => {
+  const { w, s } = await world();
+  const held = Promise.withResolvers<void>();
+  const snapshots: Conversation['pieceValues'][] = [];
+  Object.assign(w.store.conversations, { write: (record: Conversation) => {
+    snapshots.push(record.pieceValues);
+    return held.promise;
+  } });
+  const saving = w.run('save_piece_value', { id: 'c', messageId: 'answer', block: 0, value: [true, true] });
+  await new Promise(setImmediate);
+  s.conversations.edit('c', 'sessions', (c) => void (c.sessions = { claude: 'new' }));
+  (s.clock as TestClock).tick(100);
+  await new Promise(setImmediate);
+  assert.equal(snapshots.length, 1);
+  held.resolve();
+  await saving;
+  await s.conversations.saved('c');
+  assert.deepEqual(snapshots, [snapshots[0], snapshots[0]]);
+});
+
+test('a move respects the folder worker refusal', async () => {
+  const { s } = await world(temporaryFolder('refused-move'));
+  Object.assign(s, { folderWorker: { run: async () => null } });
+  await assert.rejects(moveToProject(s, 'c', 'site'), { key: 'error.workingFolder' });
+  assert.equal(s.conversations.get('c')?.area, 'chat');
+});
+
 test('two refused choices leave only the saved values', async () => {
   const { w, s, values } = await world();
   Object.assign(w.store.conversations, { write: async () => { throw new Fail('error.store.full'); } });

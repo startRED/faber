@@ -21,7 +21,7 @@ export const textOf = (v: unknown, most: number): string | undefined => {
 /** The value without the fields that say nothing, which are never stored: undefined, false, 0, '' and empty lists. */
 export const lean = <T extends object>(value: T, keep: readonly (keyof T)[] = []): T => {
   const out = {} as T;
-  for (const key of Object.keys(value) as (keyof T)[]) {
+  for (const key of Reflect.ownKeys(value) as (keyof T)[]) {
     const v = value[key];
     const empty = v === undefined || v === null || v === false || v === 0 || v === '' || (Array.isArray(v) && v.length === 0);
     if (!empty || (keep.includes(key) && v !== undefined)) out[key] = v;

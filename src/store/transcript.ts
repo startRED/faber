@@ -1,14 +1,14 @@
 // The visible part of a helper's session, kept a page at a time. Pages are immutable and written whole, so a crash can lose
 // what was still in memory and never damages an earlier page.
 import { createHash } from 'node:crypto';
-import { readdir, rm } from 'node:fs/promises';
+import { readdir, rm, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { inBatches } from '../lib/batch.ts';
 import { type Disk, realDisk, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import { revision } from '../lib/ids.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { byteLength, cutBytes } from '../lib/text.ts';
-import { openMemoryDirectory } from '../native/index.ts';
+import { type HeldFile, type MemoryDirectory, openMemoryDirectory } from '../native/index.ts';
 import { type Codec, byteOrder, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, valueText } from '../shared/codec/json.ts';
 import { toolUse } from '../shared/codec/model.ts';
@@ -17,7 +17,6 @@ import type { Message, ToolDetail, ToolUse, TranscriptPages } from '../shared/mo
 import type { TranscriptEntry } from '../shared/store.ts';
 import { fault, utf8 } from './fault.ts';
 import { ensureFolder, folderThere, look, readPlain, refuseLink } from './plain.ts';
-import { removeWithin } from './removal.ts';
 
 export const MAX_PAGE_BYTES = 64 * 1024;
 export const MAX_TEXT_CHUNK_BYTES = 8 * 1024;
@@ -442,15 +441,30 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
             if (record !== 'temporary' || process.platform !== 'win32') return await rm(folder, { recursive: true });
             // A recursive delete can reach a locked page after deleting its siblings.
             using base = await openMemoryDirectory(root);
+            using held = new DisposableStack();
             const folders = [conversation];
+            const dirs: { dir: MemoryDirectory; path: string; count: number }[] = [];
+            const pages: { dir: MemoryDirectory; file: HeldFile }[] = [];
             for (const parent of folders) {
-              using dir = await base.under(parent);
-              for (const entry of await readdir(join(root, parent), { withFileTypes: true })) {
+              const dir = held.use(await base.under(parent));
+              const path = join(root, parent);
+              const entries = await readdir(path, { withFileTypes: true });
+              dirs.push({ dir, path, count: entries.length });
+              for (const entry of entries) {
                 if (entry.isDirectory()) folders.push(join(parent, entry.name));
-                else (await dir.removalFile(entry.name)).close();
+                else pages.push({ dir, file: held.use(await dir.removalFile(entry.name)) });
               }
             }
-            await removeWithin(root, conversation, 0);
+            for (const { path, count } of dirs) if ((await readdir(path)).length !== count) throw fault('write');
+            for (const { file } of pages) if ((await file.metadata()).readOnly) throw fault('write');
+            for (const { dir, file } of pages) {
+              await dir.discard(file);
+              file.close();
+            }
+            for (const { dir, path } of dirs.reverse()) {
+              dir.close();
+              await rmdir(path);
+            }
           } catch (e) {
             throw writeFault(e);
           }

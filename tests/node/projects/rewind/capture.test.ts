@@ -1,5 +1,7 @@
 // What a point saves and leaves out, and what stays on the disk when a step of it is cut.
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { closeSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -533,6 +535,29 @@ test('a damaged restore older than a month waits for its conversation to be told
     assert.equal(existsSync(`${path}.damaged`), there);
   }
   assert.deepEqual(s.packs(), []);
+});
+
+test('a busy restore note still counts after listing', async (t) => {
+  const s = await Desk.start();
+  await s.capture('m1', 1);
+  const { id } = await s.restore('m1', 'conversation', 2);
+  const path = join(s.store, 'journals', `${id}.json`);
+  writeFileSync(path, '{"conversation_done":true}');
+  writeFileSync(`${path}.told`, '');
+  const real = fs.lstat;
+  t.mock.method(fs, 'lstat', (async (name: string, options: never) => {
+    if (String(name).endsWith(`${id}.json.told`)) throw Object.assign(new Error(), { code: 'EBUSY' });
+    return real(name, options);
+  }) as never);
+  syncBuiltinESMExports();
+  try {
+    await s.reopen(3);
+    assert.deepEqual(s.history.damagedFor(), []);
+    assert.deepEqual(s.history.brokenRoots(), []);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });
 
 test('a note lost after listing leaves the journal to be reported again', async () => {

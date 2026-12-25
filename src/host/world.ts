@@ -52,10 +52,10 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
     // find the folder locked, look before the program is back and answer last.
     putting ??= Promise.all(placed.map(putBackCut)).finally(() => (putting = undefined));
     await putting;
-    const now = new Map(found);
+    const now = new Map<Vendor, Cli | undefined>();
     // Leave time for the channel to open. Late answers update only the map that asked for them.
     await Promise.all(vendors.map((vendor) => within(systemClock, 8_000, look(vendor).then((cli) => {
-      if (JSON.stringify(now.get(vendor)) === JSON.stringify(cli)) return;
+      if (found === now && JSON.stringify(now.get(vendor)) === JSON.stringify(cli)) return;
       now.set(vendor, cli);
       if (found === now) changed([vendor]);
     }))));
@@ -71,6 +71,8 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
       // One that began later has already answered, and knows more.
       if (mine < shown) return;
       shown = mine;
+      // A timeout keeps the latest answer, including one that arrived during this check. A completed miss clears it.
+      for (const [vendor, cli] of found) if (!now.has(vendor)) now.set(vendor, cli);
       const moved = vendors.filter((vendor) => JSON.stringify(now.get(vendor)) !== JSON.stringify(found.get(vendor)));
       found = now;
       if (moved.length > 0) changed(moved);

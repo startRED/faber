@@ -11,14 +11,15 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { appendFileSync, cpSync, createReadStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, createReadStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { freemem } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { folderHeld, programsNamed } from '../src/native/index.ts';
 import { dist } from './dist.mjs';
-import { calling, closeWindow, consoles, eventually, faber, onScreen, powershell, processesOf, standIn } from './package-run.mjs';
+import { exerciseInstall } from './probe-install.mjs';
+import { calling, closeWindow, consoles, eventually, faber, holdersOf, onScreen, powershell, processesOf, standIn } from './package-run.mjs';
 
 assert.equal(process.platform, 'win32');
 const root = path.resolve(import.meta.dirname, '..');
@@ -98,6 +99,9 @@ async function prove() {
     await eventually('Faber did not end', () => processes().length === 0, 30_000);
   };
   const install = (file, line) => {
+    // 2.0's own installer ends every program that has the faber.exe it replaces open, also one that only reads it. This machine's
+    // agent reads what was just run, and without it the machine is lost.
+    if (path.basename(file) === asset(TWO.version)) for (const old of [exe, path.join(LOCALAPPDATA, 'Faber/faber.exe')]) if (existsSync(old)) holdersOf(old, 60_000);
     const began = performance.now();
     const result = run(file, [line], { windowsVerbatimArguments: true });
     return { code: result.status, ms: Math.round(performance.now() - began) };
@@ -285,6 +289,116 @@ async function prove() {
     const two = path.join(work, asset(TWO.version));
     assert.equal(digest(two), TWO.sha256);
 
+    keep({ now: 'repair, a held update and uninstall, an interruption, rollback and ownership' });
+    await exerciseInstall({ setup: path.join(made, asset(NEXT)), version: NEXT, folder: standard, work, product: 'Faber' });
+    rmSync(standard, { recursive: true });
+    said('repair, file ownership, interrupted rollback, concurrent and held uninstall');
+
+    keep({ now: 'the folder and running sidecar of 1.0' });
+    {
+      const key = '27536615-8ccf-50e9-9bb7-91b15cd04c36';
+      const old = 'HKCU\\Software\\' + key;
+      const entry = UNINSTALL.replace(/Faber$/, key);
+      const setup = path.join(made, asset(GOOD));
+      const other = path.join(work, 'other Faber');
+      const sidecar = path.join(standard, 'resources/faber-sidecar.exe');
+      const uninstaller = path.join(standard, 'Uninstall faber.exe');
+      mkdirSync(path.dirname(sidecar), { recursive: true });
+      copyFileSync(process.execPath, sidecar);
+      writeFileSync(uninstaller, '1.0');
+      for (const [where, name, value] of [[old, 'InstallLocation', standard], [entry, 'UninstallString', `"${uninstaller}" /currentuser`]]) {
+        assert.equal(run('reg.exe', ['add', where, '/v', name, '/d', value, '/f']).status, 0);
+        assert.equal(reg(where, name), value);
+      }
+      assert.equal(install(setup, `/S /UPDATE /D=${other}`).code, 81);
+      assert.ok(!existsSync(other));
+      const legacyApp = path.join(standard, 'faber.exe');
+      copyFileSync(process.execPath, legacyApp);
+      const desktop = spawn(legacyApp, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+      const host = spawn(sidecar, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+      try {
+        await eventually('1.0 did not start', () => processesOf(legacyApp).some((item) => item.pid === desktop.pid));
+        await eventually('sidecar did not start', () => processesOf(sidecar).some((item) => item.pid === host.pid));
+        assert.equal(install(setup, `/S /UPDATE /D=${standard}`).code, 81);
+        assert.ok(!processesOf(legacyApp).some((item) => item.pid === desktop.pid), '1.0 was closed before checking its sidecar');
+        assert.ok(processesOf(sidecar).some((item) => item.pid === host.pid));
+        assert.equal(readFileSync(uninstaller, 'utf8'), '1.0');
+        assert.equal(reg(old, 'InstallLocation'), standard);
+      } finally {
+        desktop.kill();
+        host.kill();
+        await eventually('sidecar did not close', () => host.exitCode !== null || host.signalCode !== null);
+      }
+      assert.equal(install(setup, '/S /UPDATE').code, 0);
+      registered(GOOD, standard);
+      assert.ok(!existsSync(sidecar) && !existsSync(uninstaller));
+      assert.equal(reg(old, 'InstallLocation'), undefined);
+      assert.equal(reg(entry, 'UninstallString'), undefined);
+      await uninstall(standard);
+      said('1.0 stayed in place until the sidecar closed, then upgraded in its own folder');
+    }
+
+    // ==== somebody else has Faber's program open: they are never ended, and what cannot be replaced stays whole
+    keep({ now: 'another program has faber.exe open' });
+    {
+      const program = path.join(standard, 'faber.exe');
+      const good = path.join(made, asset(GOOD));
+      const reading = () => spawn(process.execPath, ['-e',
+        'const fs = require("fs"), fd = fs.openSync(process.argv[1], "r"); process.on("message", () => process.send(fs.fstatSync(fd).size))', program],
+      { stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true });
+      const holding = () => spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${program}', 'Open', 'Read', 'Read'); Start-Sleep 600`], { stdio: 'ignore', windowsHide: true });
+      const lives = (child) => child.exitCode === null && child.signalCode === null;
+      const named = (child) => eventually('Windows does not name who has it open', () => holdersOf(program).some((who) => who.startsWith(`${child.pid} `)), 30_000);
+      assert.equal(install(good, '/S').code, 0);
+      const others = new Set();
+      for (let round = 0; round < 6; round += 1) {
+        const reader = reading();
+        await named(reader);
+        const running = round % 2 === 1 && clean.open();
+        if (running) await answers(GOOD, clean);
+        for (const who of holdersOf(program)) if (!who.startsWith(`${reader.pid} `)) others.add(who.replace(/^\d+ /, ''));
+        assert.equal(install(good, '/S').code, 0, `round ${round}`);
+        await pause(500);
+        assert.ok(lives(reader), `round ${round}: the reader was ended`);
+        let sizeRead;
+        reader.once('message', (size) => { sizeRead = size; });
+        reader.send('read', (error) => { if (error) sizeRead = 0; });
+        await eventually('the reader did not answer', () => sizeRead !== undefined, 10_000);
+        assert.ok(sizeRead > 0, 'the reader still has its original file open');
+        if (running) await eventually('Faber was not closed', () => processesOf(program).length === 0, 30_000);
+        reader.kill();
+      }
+      const held = holding();
+      await named(held);
+      const old = digest(program);
+      const files = walk(standard);
+      const refused = install(path.join(made, asset(NEXT)), `/S /UPDATE /STATE=${work}`);
+      assert.notEqual(refused.code, 0);
+      await pause(500);
+      assert.ok(lives(held));
+      assert.deepEqual([digest(program), walk(standard)], [old, files], 'the Faber before is whole');
+      registered(GOOD, standard);
+      const why = readFileSync(path.join(work, 'update.log'), 'utf8');
+      assert.match(why, /install-failed a file could not be replaced: .*faber\.exe; open in: \S/);
+      assert.match(why, /install-undone the failed install was undone/);
+      assert.equal(install(path.join(standard, 'uninstall.exe'), `/S _?=${standard}`).code, 82);
+      await pause(500);
+      assert.ok(lives(held));
+      assert.deepEqual(walk(standard), files, 'the refused uninstall took nothing');
+      held.kill();
+      await eventually('It is still held', () => holdersOf(program).length === 0, 30_000);
+      // Only told, once: 2.0 is as it is.
+      const reader = reading();
+      await named(reader);
+      assert.equal(run(two, ['/S']).status, 0);
+      await pause(500);
+      const endedBy2 = !lives(reader);
+      reader.kill();
+      await uninstall(standard);
+      for (const folder of [data, `${data}-chat-work`, profile]) rmSync(folder, { recursive: true, force: true });
+      said('installed and uninstalled while another program had faber.exe open: it went on, and a held file left the old Faber whole', { refusedMs: refused.ms, endedBy2, others: [...others] });
+    }
+
     // ==== uninstalled with "Delete the application data" ticked: a link to another folder goes, what it leads to stays
     keep({ now: 'uninstalled with the data, and a link to another folder in it' });
     const elsewhere = path.join(work, 'elsewhere');
@@ -312,7 +426,16 @@ async function prove() {
     }
     // Only told: 2.0 is as it is.
     const byTwo = {};
-    for (const where of ['inside it', 'in its place']) byTwo[where] = (await linked(two, where)).length;
+    for (const where of ['inside it', 'in its place']) {
+      try {
+        byTwo[where] = (await linked(two, where)).length;
+      } catch (error) {
+        byTwo[where] = `it did not get that far: ${String(error.message).slice(0, 600)}`;
+        run(path.join(SystemRoot, 'System32/taskkill.exe'), ['/IM', 'Un.exe', '/F']);
+        run(path.join(SystemRoot, 'System32/taskkill.exe'), ['/IM', 'uninstall.exe', '/F']);
+        await uninstall(standard);
+      }
+    }
     for (const folder of [profile, elsewhere]) rmSync(folder, { recursive: true, force: true });
     said('uninstalled with the data ticked: a link to another folder goes and what it leads to stays', { of: outside.length, leftBy2: byTwo });
 
@@ -321,6 +444,15 @@ async function prove() {
     assert.equal(install(two, `/S /D=${place}`).code, 0);
     registered(TWO.version, place);
     const twoMB = Math.round(walk(place).reduce((sum, file) => sum + statSync(path.join(place, file)).size, 0) / 1e6);
+    const personalDll = path.join(place, 'ffmpeg.dll');
+    assert.ok(!existsSync(personalDll));
+    writeFileSync(personalDll, 'personal');
+    const beforeCollision = digest(exe);
+    assert.equal(install(path.join(made, asset(GOOD)), `/S /UPDATE /D=${place}`).code, 2);
+    assert.equal(readFileSync(personalDll, 'utf8'), 'personal');
+    assert.equal(digest(exe), beforeCollision);
+    registered(TWO.version, place);
+    rmSync(personalDll);
     patchTwo();
     cpSync(place, path.dirname(older.exe), { recursive: true });
     const strays = { 'faber.exe.kept-by-hand': 'mine', 'locales/mine.txt': 'mine too' };
@@ -783,19 +915,31 @@ async function prove() {
     // ==== an installer ended half way, as by a power cut: Windows runs it again at the next sign-in
     keep({ now: 'an installer ended half way, as by a power cut' });
     const ONCE = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce';
+    const beforeCut = walk(place).map((name) => [name, digest(path.join(place, name))]);
     const commandWas = digest(path.join(place, 'bin/faber.exe'));
     writeFileSync(path.join(place, 'die-once'), '');
     assert.equal(install(path.join(made, asset(NEXT)), `/S /UPDATE /D=${place}`).code, 9);
-    assert.ok(readdirSync(place).some((name) => name.startsWith('.faber-old')), 'it was half way');
+    const interrupted = path.join(place, '.faber-transaction');
+    assert.ok(existsSync(path.join(interrupted, 'Faber.publishing')) && existsSync(path.join(interrupted, 'old/faber.exe')), 'it was half way');
     // No command line beside files of two versions; and the next install that fails gives the old one back.
     const commandLine = path.join(place, 'bin/faber.exe');
     assert.ok(!existsSync(commandLine), 'half way there is no command line');
     const command = reg(ONCE, '!Faber-install');
     assert.equal(command, `"${path.join(made, asset(NEXT))}" /S /UPDATE /D=${place}`);
+    assert.equal(reg(ONCE, '!Faber-install-2'), undefined);
     assert.notEqual(install(path.join(made, asset(BAD)), `/S /UPDATE /D=${place}`).code, 0);
     assert.equal(digest(commandLine), commandWas, 'the command line is back after the undo');
-    assert.equal(install(path.join(made, asset(NEXT)), command.slice(command.indexOf('/S'))).code, 0);
+    assert.deepEqual(walk(place).map((name) => [name, digest(path.join(place, name))]), beforeCut);
+    registered(GOOD, place);
+    assert.equal(reg(ONCE, '!Faber-install'), undefined, 'a complete rollback retired the interrupted installer');
+    assert.equal(reg(ONCE, '!Faber-install-2'), undefined);
+    writeFileSync(path.join(place, 'die-once'), '');
+    assert.equal(install(path.join(made, asset(NEXT)), `/S /UPDATE /D=${place}`).code, 9);
+    const retry = reg(ONCE, '!Faber-install');
+    assert.equal(retry, command, 'a new interruption registered its own recovery');
+    assert.equal(install(path.join(made, asset(NEXT)), retry.slice(retry.indexOf('/S'))).code, 0);
     assert.equal(reg(ONCE, '!Faber-install'), undefined);
+    assert.equal(reg(ONCE, '!Faber-install-2'), undefined);
     assert.ok(!readdirSync(place).some((name) => name.startsWith('.faber-')));
     registered(NEXT, place);
     open(['--autostart']);
@@ -813,7 +957,11 @@ async function prove() {
     // A name of its own: the AI may give several the same one.
     const title = 'The one kept open';
     here.ask('call', 'rename', JSON.stringify({ id: both, title }));
-    await eventually(`"${title}" is not in the window`, () => onScreen(main5(), title), 120_000);
+    await eventually(`"${title}" is not in the window`, () => {
+      const pressed = onScreen(main5(), title);
+      if (!pressed) throw new Error(`it shows: ${onScreen(main5()).filter((line) => !/^(Pane|Group)/.test(line)).join('; ')}`);
+      return pressed;
+    }, 120_000);
     await here.say('U1 new', both);
     expected.push('U1 new');
     await begin(here, 'U2 new');

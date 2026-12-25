@@ -283,9 +283,10 @@ export class Store {
         const said = later && !over ? { ...(typeof whole?.root === 'string' && { root: whole.root }), ...(typeof whole?.conversation === 'string' && { conversation: whole.conversation }) } : {};
         const told = `${folder}/${kind}/${id}${TOLD}`;
         const listedNote = later && over && this.#told.has(told);
-        const note = listedNote ? await lstat(join(this.data, told)).catch(() => null) : null;
+        // A listed note with an unreadable date still counts, but cannot age out its journal.
+        const note = listedNote ? await unlessMissing(lstat(join(this.data, told))).catch(() => ({ mtimeMs: Infinity })) : undefined;
         if (listedNote && !note) this.#told.delete(told);
-        const apart = note !== null;
+        const apart = note !== undefined;
         const written = note ? Math.max(found.mtimeMs, note.mtimeMs) : found.mtimeMs;
         this.#setAside.set(name, { folder, kind, id, damaged: damaged && (!later || over), later, apart, written, ...said });
       }

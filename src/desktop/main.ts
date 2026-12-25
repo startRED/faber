@@ -10,9 +10,9 @@ import type { Settings } from '../shared/model.ts';
 import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { adoptAutostart, windowsAutostart } from './autostart.ts';
-import { dataOf, installedPlaces } from '../edition.ts';
+import { claim, dataOf, homeOf, installedPlaces } from '../edition.ts';
 import { hearErrors, recordCrashes } from './crashes.ts';
-import { editionWords, firstStart, refuseInstalled } from './edition/first.ts';
+import { editionWords, firstStart, refuseFolder } from './edition/first.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
 import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
@@ -66,9 +66,10 @@ if (edition) {
   // starts, its engine and the AIs' own programs too, hears the folder it has.
   try {
     process.env.FABER_DATA_DIR = dataOf(edition, process.env, app.getPath('appData'));
+    claim(edition, process.env.FABER_DATA_DIR);
   } catch (error) {
     console.error('Faber did not start:', error instanceof Error ? error.message : error);
-    if (!testmode.hidden) refuseInstalled(NAME, String((error as { folder?: unknown }).folder ?? ''), app.getPreferredSystemLanguages()[0] ?? '');
+    if (!testmode.hidden) refuseFolder(NAME, homeOf(edition, app.getPath('appData')), error, app.getPreferredSystemLanguages()[0] ?? '');
     process.exit(1);
   }
 }
@@ -336,16 +337,15 @@ function endNow(): void {
   app.exit(0);
 }
 
-/** Windows signs out, restarts, or an installer opened by hand needs the files: it ends this process as soon as it is answered,
- * and nothing asks to quit first. So everything is saved before the answer, inside the time Windows gives. */
+/** Windows can end this process as soon as it is answered, without asking to quit first. */
 function endWithWindows(): void {
   if (quitting === 'done') return;
   quitting = 'done';
   session.defaultSession.flushStorageData();
   awake.shutdown();
   const from = performance.now();
-  const saved = engine?.stopNow(SESSION_END_MS) ?? true;
-  log(dataDir, 'session-end', `${saved ? 'saved' : 'the engine was still saving'} after ${Math.round(performance.now() - from)} ms`);
+  const result = engine?.stopNow(SESSION_END_MS) ?? 'no engine';
+  log(dataDir, 'session-end', `${result} after ${Math.round(performance.now() - from)} ms`);
   endNow();
 }
 
@@ -500,9 +500,6 @@ function listenToScreen(): void {
     // The page's own words for it come by another way, and can come a moment after this.
     else if (action === 'stored') setTimeout(() => own.isDestroyed() || own.webContents.session.flushStorageData(), 250);
   });
-  ipcMain.on('faber:correct', (event, word: unknown) => {
-    if (fromScreen(event) && typeof word === 'string') event.sender.replaceMisspelling(word);
-  });
   ipcMain.handle('faber:window-maximized', (event) => fromScreen(event) && window.current()?.isMaximized() === true);
 }
 
@@ -529,8 +526,9 @@ app.on('before-quit', (event) => {
 });
 
 // Asked while Chromium gets ready: the engine waits for nothing else.
+const ready = keepSpellingHere(app.whenReady(), session);
 const inTheWay = alone();
-void app.whenReady().then(async () => {
+void ready.then(async () => {
   hearSessionEnd(endWithWindows, () => quitting !== 'no');
   const why = await inTheWay;
   if (why) {
@@ -541,7 +539,7 @@ void app.whenReady().then(async () => {
     const words = editionWords(app.getPreferredSystemLanguages()[0] ?? '');
     const from = path.join(app.getPath('appData'), 'Faber');
     const go = await firstStart({
-      name: NAME, data: dataDir, from, installed: installedPlaces(process.env, app.getPath('appData')), words, hidden: testmode.hidden,
+      edition, data: dataDir, from, installed: installedPlaces(process.env, app.getPath('appData')), words, hidden: testmode.hidden,
       log: (stage, detail) => log(dataDir, stage, detail),
     });
     if (!go) return app.exit(0);
@@ -568,7 +566,6 @@ void app.whenReady().then(async () => {
       void refused.catch(() => app.exit(1));
     },
   });
-  keepSpellingHere(session.defaultSession);
   installScreen(screenFolder, pages, (token, range) =>
     engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });

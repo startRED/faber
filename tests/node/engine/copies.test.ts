@@ -8,6 +8,7 @@ import type { CopyNeeds } from '../../../src/engine/copies/needs.ts';
 import { PRESSED_WAIT, buildWaits } from '../../../src/engine/copies/sweep.ts';
 import type { Copies } from '../../../src/contract/ports.ts';
 import type { LiveConversation } from '../../../src/contract/state.ts';
+import { claim } from '../../../src/edition.ts';
 import { BUILD_KEEP, home } from '../../../src/projects/project/copy.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { WorkCopy } from '../../../src/shared/model.ts';
@@ -86,6 +87,20 @@ test('each project conversation gets a copy of its own on a branch of its own, n
   assert.ok(s.saved.includes('one'));
   assert.equal(await s.port.ready('one', 'later'), a, 'one that is there is used as it is');
   assert.equal(adds(s).length, 2);
+});
+
+test("the test edition's branch for a conversation is never the one the installed Faber has for it", async () => {
+  const s = setup();
+  const marked = join(base, 'marked', 'data');
+  mkdirSync(marked, { recursive: true });
+  claim({ name: 'FaberTest', id: 'x' }, marked);
+  const w = world(marked, s.git);
+  w.projects.set('p', { id: 'p', name: 'Project', path: s.root, separateCopies: true });
+  const { port } = copiesWith(() => ({}))(w.services);
+  const theirs = await s.sent('one');
+  conversation(w, 'one');
+  const copy = await port.ready('one', 'one-a');
+  assert.deepEqual([theirs.branch, copy?.branch], ['faber/fix-the-login-page-one', 'faber/fabertest-fix-the-login-page-one']);
 });
 
 test('a second message meanwhile waits for the same copy', async () => {
@@ -219,6 +234,19 @@ test('new copies go to the chosen drive, and one there needs that drive with thi
   assert.equal((await s.sent('three')).path, join(home(s.data), 'three'));
   writeFileSync(join(chosen, '.faber-owner'), 'a different profile');
   assert.equal(await s.port.folder('one'), null);
+});
+
+test('a stalled copy check retires its worker before the next lookup', async () => {
+  const s = setup();
+  const copy = { path: s.root, branch: 'b' };
+  let closed = false;
+  Object.assign(s.services, { folderWorker: { run: () => Promise.withResolvers<null>().promise, close: async () => { closed = true; } } });
+  const checking = s.port.folder('one', copy);
+  s.clock.tick(10_000);
+  assert.equal(await checking, null);
+  assert.ok(closed);
+  assert.equal(await s.port.folder('one', copy), copy.path);
+  await s.stop();
 });
 
 test('a slow copy folder check fails closed after ten seconds', async () => {

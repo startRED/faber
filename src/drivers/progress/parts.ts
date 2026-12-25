@@ -61,6 +61,7 @@ const merge = (had: PlanPart | undefined, change: Change, now: number): PlanPart
   const resetTries = state === 'missing' && had !== undefined && had.state !== state;
   return lean(
     {
+      ...had,
       id,
       area,
       name,

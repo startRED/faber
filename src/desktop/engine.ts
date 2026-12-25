@@ -14,8 +14,8 @@ export interface EngineProcess {
   /** Saves and stops, by force after `withinMs`. Once the process is gone, answers what went wrong, for the log. */
   stop(withinMs: number): Promise<string | null>;
   /** Saves and stops with this whole process held still: Windows ends Faber as soon as it is answered, and gives a few
-   * seconds. Answers whether the engine ended by itself; after `withinMs` it is ended by force. */
-  stopNow(withinMs: number): boolean;
+   * seconds. Reports only what was observed before the deadline. */
+  stopNow(withinMs: number): string;
   /** Ends it at once, for a session of the system that is ending or an install that takes over. */
   kill(): void;
   readonly pid: number | undefined;
@@ -96,11 +96,12 @@ export function startEngine({ entry, start, handlers, ended }: EngineOptions): E
     stopNow(withinMs) {
       const { pid } = child;
       ask();
-      if (gone || pid === undefined) return true;
-      // The question left with `ask`; nothing else of this process runs until the engine is gone.
-      if (goneWithin(() => runs(pid), withinMs)) return true;
+      if (gone) return code === 0 ? 'saved' : `the engine did not stop well: ${exitWords(code)}`;
+      if (pid === undefined) return 'engine status unknown';
+      // Blocking this thread also blocks the exit event that would tell us the result.
+      if (goneWithin(() => runs(pid), withinMs)) return 'stopped, saved state unverified';
       child.kill();
-      return false;
+      return 'the engine was still saving';
     },
     kill() {
       stopping = true;

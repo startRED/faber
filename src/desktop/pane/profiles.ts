@@ -12,7 +12,7 @@ import { PROFILE_DIR } from '../../host/pane/extensions.ts';
 import { mayCapture, mayRequest, plainAgent } from './policy.ts';
 import { createTrust, type Trust } from './trust.ts';
 
-/** Clears everything a profile holds, and the connections that may carry its sign-ins. */
+/** Clears browsing data and connections. Electron does not clear an extension's chrome.storage.local here. */
 export async function wipe(profile: Session): Promise<void> {
   const done = await Promise.allSettled([profile.clearData(), profile.clearAuthCache(), profile.clearHostResolverCache(), profile.closeAllConnections()]);
   if (done.some(({ status }) => status === 'rejected')) throw new Error('the browser profile was not cleared');
