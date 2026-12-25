@@ -72,6 +72,7 @@ export const scenarios: Scenario[] = [
       equal(await page.isChecked(copies), true, 'separate copies initially enabled');
       await page.pressOn(copies, 'Space');
       equal(await page.isChecked(copies), false, "keyboard toggles this project's copies");
+      await page.waitVisible(css('[data-testid=proof-edit]'));
       await page.click(css('[data-testid=proof-edit]'));
       await page.fill(css('[data-testid=proof-draft]'), 'npm run synthetic-proof');
       await page.pressOn(css('[data-testid=proof-save]'), 'Enter');
@@ -84,6 +85,7 @@ export const scenarios: Scenario[] = [
       const again = await ctx.launch(noCli());
       await openProjectPreferences(again.page);
       equal(await again.page.isChecked(copies), false, 'saved copies preference survives a real restart');
+      await again.page.waitVisible(css('[data-testid=proof-edit]'));
       await again.page.click(css('[data-testid=proof-edit]'));
       equal(await again.page.eval("document.querySelector('[data-testid=proof-draft]').value"), 'npm run synthetic-proof', 'confirmed commands survive a real restart');
       await ctx.shot(again, 'project-preferences-restarted');

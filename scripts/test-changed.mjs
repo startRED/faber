@@ -28,8 +28,8 @@ const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\(\s*|\bnew U
 /** The words a run that left tests out says, which `ship.mjs` and `proof.mjs` look for. */
 export const PARTIAL = 'NOT ALL TESTS RAN';
 /** A test file is not started once it would end after this many seconds, and one still running at `CUT_S` is ended. */
-const BUDGET_S = 40;
-const CUT_S = 48;
+const BUDGET_S = 36;
+const CUT_S = 44;
 /** What a file nobody measured yet is taken to need. */
 const UNKNOWN_S = 3;
 /** Seconds of checks a window may take, what one check is taken to need, and the windows ui-suite opens. */
