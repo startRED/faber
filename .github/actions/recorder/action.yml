@@ -1,0 +1,5 @@
+name: recorder
+description: TEMPORARY, only on a check branch. Sends out every half minute what this machine is doing, also when the job itself went silent.
+runs:
+  using: node24
+  main: start.mjs
