@@ -57,7 +57,7 @@ import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
 import { computerOf } from './computer.ts';
-import { hasOpenPermission } from './wait/rules.ts';
+import { hasOpenPermission, holdReturns } from './wait/rules.ts';
 import { unattended } from './worker_memory.ts';
 import type { WithAgain, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
@@ -1778,9 +1778,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!last) return;
     // The answer to a request on its reply may still change things: what the wait brings goes after the person's own word.
     if (hasOpenPermission(c) && c.queued?.some((q) => q.wake?.why === 'wake.wait')) {
-      s.conversations.edit(c.id, 'turns', (r) => {
-        r.queued = (r.queued ?? []).map((q) => (q.wake?.why === 'wake.wait' ? { ...q, wake: { ...q.wake, waitRestart: { needsSend: { after: last.id } } } } : q));
-      });
+      s.conversations.edit(c.id, 'turns', (r) => void (r.queued = holdReturns(r.queued ?? [], last.id)));
     }
     if (last.status !== 'streaming') return;
     // contract-request: the leader hears of it at the next start, which `siblings` does.

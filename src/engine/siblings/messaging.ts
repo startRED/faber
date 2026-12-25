@@ -12,7 +12,7 @@ import type { Conversation } from '../../shared/model.ts';
 import type { ApprovalsPlus } from '../approvals.ts';
 import { unlessMissing } from '../not_ported.ts';
 import { liveState } from '../plans/members.ts';
-import { childKind, projectLimits } from '../project_guard.ts';
+import { childKind, comingIn, projectLimits } from '../project_guard.ts';
 import type { WaitsPlus } from '../waits.ts';
 import { allowed, delivered, notLooser, onlyHelpers, own, reportIdOf, reportsAgain, sameProject, withMoney } from './rules.ts';
 
@@ -26,6 +26,7 @@ const cutShort = (c: Read): boolean => ['stopped', 'interrupted'].includes(resti
 
 export const messaging = (s: Services, report: (id: string) => void) => {
   const limits = projectLimits(s);
+  const coming = comingIn(s);
   const proposesFirst = (project: string | undefined): boolean => project !== undefined && s.projects.get(project)?.limits?.proposeBeforeStart === true;
 
   /** One agent's question, as a turn Faber writes and never the person's. */
@@ -80,7 +81,7 @@ export const messaging = (s: Services, report: (id: string) => void) => {
     withMoney(s, by);
     if (target.archivedAt !== undefined) refuse('the conversation is archived');
     const state = liveState(s, target);
-    if (state === 'working') refuse('the conversation is working');
+    if (state === 'working' || coming.has(id)) refuse('the conversation is working');
     if (state === 'waiting') refuse('the conversation is waiting for the person');
     // The turn runs on its own AI, so that one's quota decides.
     const { vendor, model } = target.choice ?? { vendor: 'auto' };
@@ -95,10 +96,15 @@ export const messaging = (s: Services, report: (id: string) => void) => {
     if (full) refuse(message(full));
     const stopped = (target.stopped ?? false) || cutShort(target);
     const turn = s.newId();
-    await s.turns
-      .sendByItself(id, text, { why: 'wake.asked' }, turn)
-      .catch((e: unknown) => refuse(keyOf(e) === 'error.queueFull' ? FULL : `the conversation could not take the message: ${keyOf(e)}`));
-    if (stopped) await sendOn(id, turn);
+    coming.add(id);
+    try {
+      await s.turns
+        .sendByItself(id, text, { why: 'wake.asked' }, turn)
+        .catch((e: unknown) => refuse(keyOf(e) === 'error.queueFull' ? FULL : `the conversation could not take the message: ${keyOf(e)}`));
+      if (stopped) await sendOn(id, turn);
+    } finally {
+      coming.delete(id);
+    }
     return 'The conversation will continue with your message.';
   };
 
