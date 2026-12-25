@@ -165,7 +165,7 @@ const save = async (s: Services, patch: Settings): Promise<Settings> => {
   // contract-request: a new `userName` drops the blank conversation being typed, and computer control is revoked.
   s.tell({ type: 'settings', settings: after });
   // Turns under way stop, grants in memory go and the pane follows from this news (approvals, browser, sessions).
-  s.news.say('settings', { before: old, after });
+  s.news.say('settings', { before: old, after, picked: Object.keys(patch) });
   if (webStrictness(after.webSearch ?? 'live') !== webStrictness(old.webSearch ?? 'live')) s.news.say('work', { conversation: '' });
   return after;
 };
