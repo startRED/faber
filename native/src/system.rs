@@ -64,9 +64,10 @@ impl RawHold {
 #[cfg(windows)]
 mod windows {
     use super::*;
-    use crate::fail;
+    use crate::{Notify, fail};
     use faber_winproc::front::{self, Front};
-    use std::path::Path;
+    use napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking;
+    use std::{io, path::Path};
 
     #[napi(object)]
     pub struct RawProcess {
@@ -109,6 +110,39 @@ mod windows {
     #[napi]
     pub fn open_build_budget(name: String, tokens: i32) -> Result<RawHold> {
         Ok(RawHold { held: Slot::new(Box::new(faber_winproc::BuildBudget::open(&name, tokens).map_err(fail)?)) })
+    }
+
+    #[napi]
+    pub fn hold_instance(id: String, on_launch: Function<(), ()>) -> Result<Later<Option<RawHold>>> {
+        let on_launch: Notify<()> = on_launch.build_threadsafe_function::<()>().build()?;
+        Ok(later(move || {
+            let held = faber_winproc::Instance::hold(&id, move || {
+                on_launch.call((), NonBlocking);
+            })?;
+            Ok(held.map(|held| RawHold { held: Slot::new(Box::new(held)) }))
+        }))
+    }
+
+    #[napi]
+    pub fn folder_held(folder: String) -> Later<bool> {
+        later(move || faber_winproc::folder_held(Path::new(&folder)))
+    }
+
+    #[napi]
+    pub fn programs_named(name: String) -> Later<Vec<String>> {
+        later(move || faber_winproc::programs_named(&name))
+    }
+
+    /// Ends the child process `pid` when this one ends, however it does. Only that one: what it starts is its own affair.
+    #[napi]
+    pub fn end_with_this(pid: u32) -> Later<RawHold> {
+        later(move || {
+            let mut limits = win32job::ExtendedLimitInfo::new();
+            limits.limit_kill_on_job_close().limit_silent_breakaway_ok();
+            let job = win32job::Job::create_with_limit_info(&limits).map_err(io::Error::other)?;
+            faber_winproc::assign_to_job(job.handle(), pid)?;
+            Ok(RawHold { held: Slot::new(Box::new(job)) })
+        })
     }
 
     #[napi]
