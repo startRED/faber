@@ -228,7 +228,7 @@ test('an update of Faber waits for a change under way, and once it is about to r
 test('a switch says so on its card and reaches the store', async () => {
   const a = await agent();
   const call = await a.carded({ set_enabled: { id: 'careful', enabled: false } });
-  assert.equal((a.card(a.id, call)?.input as { enabled?: boolean }).enabled, false);
+  assert.equal((a.card(a.id, call)!.input as { enabled?: boolean }).enabled, false);
   await a.click(call, true);
   assert.match((await a.heard(call))[1], /^Disabled careful\./);
   assert.deepEqual((await a.store.kits.selection()).disabled, ['careful']);
@@ -241,7 +241,7 @@ test('an update goes only to the pin Faber came with, a repair may put the same 
   a.state.old = 'pin';
   assert.match((await a.ask({ update: 'careful' }))[1], /already has the current catalog pin/);
   const call = await a.carded({ repair: 'careful' });
-  assert.deepEqual([a.card(a.id, call)?.tool, (a.card(a.id, call)?.input as { from: string; repair: boolean }).from], ['faber.tools.repair', 'pin']);
+  assert.deepEqual([a.card(a.id, call)?.tool, (a.card(a.id, call)!.input as { from: string; repair: boolean }).from], ['faber.tools.repair', 'pin']);
   await a.click(call, true);
   assert.match((await a.heard(call))[1], /^Repaired careful to the catalog pin\. The prior files were retained\./);
   assert.deepEqual(a.did, ['download careful', 'replace careful', 'discard careful']);
