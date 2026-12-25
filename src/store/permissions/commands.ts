@@ -11,8 +11,8 @@ import { WINDOWS, isAbsolute, join, relative } from './path.ts';
 import { deniesDataWrite } from './request.ts';
 import { sandboxConfig } from './sandbox.ts';
 import { readable } from './scan.ts';
-import { asciiLower, sameAscii, textField } from './text.ts';
-import { programOf, words } from './words.ts';
+import { asciiLower, field, has, sameAscii, textField, unspaced } from './text.ts';
+import { literalWords, programOf, words } from './words.ts';
 
 /** The most different places one command may name. A program takes them in one line, and each is looked up on the disk. */
 const MAX_OPERANDS = 256;
@@ -144,6 +144,44 @@ async function safeTree(root: string, values: readonly string[], writing: boolea
   return true;
 }
 
+/** The most patterns the braces of one may stand for. */
+const MAX_PATTERNS = 64;
+/** The patterns a pattern with braces stands for (`{a,b}/c`), or null when there are too many or a brace has no end. */
+function unbraced(pattern: string): string[] | null {
+  const done: string[] = [];
+  const waiting = [pattern];
+  for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+    if (done.length + waiting.length > MAX_PATTERNS) return null;
+    const close = next.indexOf('}');
+    const open = next.lastIndexOf('{', close < 0 ? undefined : close);
+    if (close < 0 && open < 0) done.push(next);
+    else if (close < 0 || open < 0) return null;
+    // The innermost braces first: there are none between these two.
+    else for (const one of next.slice(open + 1, close).split(',')) waiting.push(next.slice(0, open) + one + next.slice(close + 1));
+  }
+  return done;
+}
+/** Whether a pattern finds files only below `folder`: it may start anywhere on the PC, step up, or go through a link. */
+async function patternStays(root: string, folder: string, pattern: unknown): Promise<boolean> {
+  if (typeof pattern !== 'string' || pattern.length > 4_000) return false;
+  // A `\\` is a separator to some programs and an escape to others.
+  const all = unbraced(pattern)?.flatMap((one) => (one.includes('\\') ? [one.replaceAll('\\', '/'), one.replaceAll('\\', '')] : [one]));
+  const folders = new Set<string>();
+  for (const one of all ?? ['/']) {
+    if (/^(?:[/~]|[A-Za-z]:)/.test(one) || unspaced(one) !== one || one.includes('..')) return false;
+    const names = one.split('/').slice(0, -1);
+    const magic = names.findIndex((name) => /[*?[\](!+@|]/.test(name));
+    const plain = (magic < 0 ? names : names.slice(0, magic)).filter((name) => name !== '' && name !== '.');
+    if (plain.length) folders.add(plain.join('/'));
+  }
+  const rest = rests();
+  for (const below of folders) {
+    await rest();
+    if (target(root, join(folder, below), false, false) === null) return false;
+  }
+  return true;
+}
+
 /** Whether an isolated session may use this tool so, without being asked. */
 export async function allows(root: string, tool: string, input: unknown): Promise<boolean> {
   const reaches = (key: string, writing: boolean): boolean => {
@@ -164,7 +202,7 @@ export async function allows(root: string, tool: string, input: unknown): Promis
     case 'Grep':
       return safeTree(root, [textField(input, 'path') ?? '.'], false, false);
     case 'Glob':
-      return target(root, textField(input, 'path') ?? '.', false, false) !== null;
+      return target(root, textField(input, 'path') ?? '.', false, false) !== null && (!has(input, 'pattern') || patternStays(root, textField(input, 'path') ?? '.', field(input, 'pattern')));
     case 'Bash':
     case 'PowerShell':
       return command(root, textField(input, 'command') ?? '');
@@ -191,6 +229,17 @@ export async function checkedInput(asked: Checked): Promise<unknown> {
   return argv && withCommand(tool, input, argv);
 }
 
+/** The script PowerShell is asked to run, or null when any other option comes before it: it takes the first letters of an
+ * option for the whole (`-enc`), and `/` for `-`. */
+function powershellFile(args: readonly string[]): string | null {
+  for (let at = 1; at < args.length; at++) {
+    const arg = args[at] ?? '';
+    if (sameAscii(arg, '-File')) return args[at + 1] ?? null;
+    if (sameAscii(arg, '-ExecutionPolicy') && /^[a-z]+$/i.test(args[at + 1] ?? '')) at++;
+    else if (!isOneOf(arg, ['-NoProfile', '-NonInteractive', '-NoLogo'])) return null;
+  }
+  return null;
+}
 const PACKAGERS: readonly string[] = ['npm', 'pnpm', 'yarn', 'bun'];
 /** Whether these words start a build, a test or a script of the folder. */
 function builds(root: string, args: readonly string[]): boolean {
@@ -220,10 +269,7 @@ function builds(root: string, args: readonly string[]): boolean {
       return !sub.startsWith('-') && script(sub);
     case 'pwsh':
     case 'powershell':
-      return (
-        args.some((arg, i) => i + 1 < args.length && sameAscii(arg, '-File') && script(args[i + 1] ?? '')) &&
-        !args.some((arg) => isOneOf(arg, ['-c', '-Command', '-EncodedCommand']))
-      );
+      return script(powershellFile(args) ?? '') && !args.some((arg) => isOneOf(arg, ['-c', '-Command', '-EncodedCommand']));
     default:
       return program.startsWith('./') && script(args[0] ?? '', true);
   }
@@ -264,6 +310,6 @@ export async function commandArgv({ root, tool, input, sandbox, resolve }: Check
 
 /** The shipped command reaches only the host's checked command table. */
 export function faberCommand(input: unknown, executable: string): string[] | null {
-  const args = words(textField(input, 'command') ?? '', false);
+  const args = literalWords(textField(input, 'command') ?? '', false);
   return args && ['faber', 'faber.exe'].includes(asciiLower(args[0] ?? '')) ? [executable, ...args.slice(1)] : null;
 }

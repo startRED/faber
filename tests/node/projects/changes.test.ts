@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, syml
 import { basename, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ChangePatch, FileChange } from '../../../src/shared/projects.ts';
+import { plainSize } from '../../../src/projects/changes/files.ts';
 import { FILE_BYTES, PATCH_BYTES, listPage, patch, safe } from '../../../src/projects/changes.ts';
 import { entry, exactFile, numstat } from '../../../src/projects/changes/records.ts';
 import type { Executor, Invocation } from '../../../src/projects/project/git.ts';
@@ -122,6 +123,20 @@ test('paths that leave the folder, git’s own and credentials are refused', () 
     assert.equal(safe(path), false, path);
   }
   assert.equal(safe('app/ação file.ts'), true);
+});
+
+test('nothing behind a link of a folder on the way is a file of the copy', async () => {
+  const repo = changing();
+  const outside = `${repo.root}-outside`;
+  for (const folder of [outside, join(repo.root, 'own')]) {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'file.txt'), 'four');
+  }
+  link(outside, join(repo.root, 'own/link'));
+  assert.equal(await plainSize(repo.root, 'own/file.txt'), 4);
+  assert.equal(await plainSize(repo.root, 'own/gone.txt'), 0);
+  assert.equal(await plainSize(repo.root, 'own/link/file.txt'), null);
+  assert.equal(await plainSize(repo.root, 'own'), null);
 });
 
 test('only regular files of the index and the tree are taken, and only the exact name', () => {

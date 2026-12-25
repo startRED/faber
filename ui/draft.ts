@@ -1,4 +1,4 @@
-import themes from '../src-tauri/src/themes.json';
+import themes from '../assets/themes.json';
 import type { Appearance, Look } from './api.ts';
 
 // The pure rules behind the Appearance section of Settings (ui/Appearance.tsx): the draft the person is working on, what

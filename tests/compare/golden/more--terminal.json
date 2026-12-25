@@ -12,7 +12,7 @@
 {"command":"open_terminal","ok":false}
 ],
 "says":{
-"everywhere":[{"kind":"list"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
 },
 "calls":[
 

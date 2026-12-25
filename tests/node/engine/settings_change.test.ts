@@ -52,7 +52,7 @@ test('the person allows one change: written down, saved, told to the agent and s
   assert.equal(d.s.conversations.get(id)?.allowAlways, undefined);
   assert.ok(d.s.turns.current(id), 'a looser web stops nothing');
   assert.deepEqual(d.answers(), [], 'the CLI never asked for it');
-  assert.ok(d.told.some((e) => e.type === 'settings' && e.settings.webSearch === 'live'));
+  assert.ok(d.told.some((e) => e.type === 'settings' && e.settings.webSearch === 'live' && e.settings.notifications === true), 'as Settings shows them');
 });
 
 test('a stricter web is answered first and then ends the turn', async () => {

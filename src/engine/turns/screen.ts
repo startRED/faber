@@ -1,6 +1,7 @@
 // What the screen hears of the turns: a reply's present form with the stream's beat, and the running list whenever it differs.
 import { isDeepStrictEqual } from 'node:util';
 import type { Services } from '../../contract/ports.ts';
+import type { Read } from '../../contract/state.ts';
 import type { RunningItem, RunningList } from '../../shared/model.ts';
 import { shownMessage } from '../conversations/view.ts';
 import { conclusionLine, endKind, inOrder, runningItem } from './running.ts';
@@ -9,6 +10,7 @@ import { conclusionLine, endKind, inOrder, runningItem } from './running.ts';
 const BEAT = 33;
 
 export interface TurnScreen {
+  needsYou(conversation: string): boolean;
   show(conversation: string, message: string, now?: boolean): void;
   showQueue(conversation: string): void;
   /** Reads the running list again, and tells it when it differs from the last one. */
@@ -22,16 +24,15 @@ export const turnScreen = (s: Services, resumesPlan: (conversation: string) => b
   let items: RunningItem[] = [];
   let revision = 0;
 
+  const itemOf = (c: Read): RunningItem | null => {
+    // Most of what is in memory rests: nothing is asked of the other modules for it.
+    if (c.messages.at(-1)?.role !== 'assistant') return null;
+    const command = c.waitingOn || c.messages.at(-1)?.status === 'streaming' ? null : soft('waitingCommand', () => s.waits.waitingCommand(c.id), null);
+    const background = command?.running || c.keepGoing?.waiting?.why === 'command' ? soft('background', () => s.sessions.background(c.id), null) : null;
+    return runningItem(c, { resumesPlan: resumesPlan(c.id), command: command ? { why: 'command', until: command.until } : null, background });
+  };
   const itemsNow = (): RunningItem[] => {
-    const found: RunningItem[] = [];
-    for (const c of s.conversations.loaded()) {
-      // Most of what is in memory rests: nothing is asked of the other modules for it.
-      if (c.messages.at(-1)?.role !== 'assistant') continue;
-      const command = c.waitingOn || c.messages.at(-1)?.status === 'streaming' ? null : soft('waitingCommand', () => s.waits.waitingCommand(c.id), null);
-      const background = command?.running || c.keepGoing?.waiting?.why === 'command' ? soft('background', () => s.sessions.background(c.id), null) : null;
-      const item = runningItem(c, { resumesPlan: resumesPlan(c.id), command: command ? { why: 'command', until: command.until } : null, background });
-      if (item) found.push(item);
-    }
+    const found = [...s.conversations.loaded()].flatMap((c) => itemOf(c) ?? []);
     return found.length < 2 ? found : inOrder(found, s.store.projects.now().map((p) => p.id));
   };
   /** One that left the list ended its run; one back at work starts a new run and loses its old mark. */
@@ -67,12 +68,20 @@ export const turnScreen = (s: Services, resumesPlan: (conversation: string) => b
     s.news.say('running', { items: now, moved });
   };
 
+  const needsYou = (conversation: string): boolean => {
+    const c = s.conversations.get(conversation);
+    const last = c?.messages.at(-1);
+    if (!c || !last) return false;
+    if (itemOf(c)?.state === 'needsYou') return true;
+    const over = last.status !== 'streaming' || last.finishedAt !== undefined;
+    return over && endKind(c) === 'needsYou' && soft('waitingCommand', () => s.waits.waitingCommand(conversation), null) === null;
+  };
   const tell = (conversation: string, id: string): void => {
     const c = s.conversations.get(conversation);
     const message = c?.messages.findLast((m) => m.id === id);
     if (!c || !message) return;
     const shown = shownMessage(message);
-    if (message.role === 'assistant' && c.messages.at(-1) === message && items.some((i) => i.conversationId === conversation && i.state === 'needsYou')) shown.needsYou = true;
+    if (message.role === 'assistant' && c.messages.at(-1) === message && needsYou(conversation)) shown.needsYou = true;
     s.tell({ type: 'message', conversationId: conversation, message: shown });
   };
   const flush = (conversation: string): void => {
@@ -96,6 +105,7 @@ export const turnScreen = (s: Services, resumesPlan: (conversation: string) => b
       if (c) s.tell({ type: 'queue', conversationId: conversation, queued: structuredClone(c.queued ?? []) });
     },
     refresh,
+    needsYou,
     running: () => ({ revision, items }),
   };
 };

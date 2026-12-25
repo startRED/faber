@@ -181,3 +181,18 @@ test('a CLI whose parts are not here yet opens nothing and says why', () => {
     assert.throws(() => all[vendor].open({ launch: launchOf(), sink: () => {} }), { key: 'error.host.notPorted' });
   }
 });
+
+test('Claude Code takes a plugin folder only when its own help says so, and nothing is known before it was read', async () => {
+  let help = '';
+  const parts = { ...claudeParts(new FakeProcess()), programs: { run: async () => ({ code: 0, stdout: new TextEncoder().encode(help), stderr: new Uint8Array(), cut: false }) } };
+  const driver = claudeDriver('claude', parts);
+  assert.equal(driver.takesPlugins(), undefined);
+  await driver.probe();
+  assert.equal(driver.takesPlugins(), undefined, 'a help that names nothing is no answer');
+  help = 'Options:\n  --autocompact <auto|tokens>            Compact at that size\n';
+  await driver.probe();
+  assert.equal(driver.takesPlugins(), false);
+  help += '  --plugin-dir <path>                    Load a plugin from a folder\n';
+  await driver.probe();
+  assert.equal(driver.takesPlugins(), true);
+});

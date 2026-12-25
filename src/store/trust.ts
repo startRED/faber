@@ -128,7 +128,7 @@ export const trustFiles = (dataDir: string, disk: Disk, locks: KeyedMutex): Trus
 
     keptSkills: skills.read,
     keepSkill: async (project, name, hash) => {
-      await skills.change(project, (now) => ({ ...now, [name]: [...(now[name] ?? []).filter((h) => h !== hash), hash].slice(-SKILL_HASHES) }));
+      await skills.change(project, (now) => ({ ...now, [name]: [...(Object.hasOwn(now, name) ? now[name]! : []).filter((h) => h !== hash), hash].slice(-SKILL_HASHES) }));
     },
     revokeSkill: async (project, name) => {
       await skills.change(project, (now) => {

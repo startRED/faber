@@ -166,7 +166,7 @@ fn parse_catalog(source: &str) -> Result<Catalog, String> {
 
 fn loaded_catalog() -> &'static Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    CATALOG.get_or_init(|| parse_catalog(include_str!("tools.json")).unwrap_or_default())
+    CATALOG.get_or_init(|| parse_catalog(include_str!("../../src/projects/tools/tools.json")).unwrap_or_default())
 }
 
 /// The tools that ship with this version of Faber.
@@ -2322,7 +2322,7 @@ mod tests {
 
     #[test]
     fn a_kit_with_an_unknown_item_rejects_the_catalog() {
-        let mut file: serde_json::Value = serde_json::from_str(include_str!("tools.json")).unwrap();
+        let mut file: serde_json::Value = serde_json::from_str(include_str!("../../src/projects/tools/tools.json")).unwrap();
         file["kits"][0]["items"][0] = serde_json::json!("unknown-kit-item");
         assert_eq!(parse_catalog(&file.to_string()).err().as_deref(), Some("Unknown catalog item unknown-kit-item in kit site"));
     }
@@ -2339,7 +2339,7 @@ mod tests {
 
     #[test]
     fn the_catalog_that_ships_is_well_formed() {
-        let file = parse_catalog(include_str!("tools.json")).expect("the complete strict catalog parses");
+        let file = parse_catalog(include_str!("../../src/projects/tools/tools.json")).expect("the complete strict catalog parses");
         let runtimes: Vec<_> = file.items.iter().filter_map(|item| item.runtime.as_ref()).collect();
         assert_eq!(runtimes.len(), 12, "the audio tools and computer control are listed");
         for runtime in runtimes {

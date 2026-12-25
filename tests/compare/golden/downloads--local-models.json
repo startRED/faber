@@ -11,7 +11,7 @@
 {"command":"local_models","ok":{"about":{"<model 1>":{"context":32768,"experts":false,"size":103}},"chosen":"<world>\\engine\\llama-server.exe","downloads":[],"driver":false,"engine":"<world>\\engine\\llama-server.exe","folder":"<world>\\data\\local-models","found":[],"models":[{"batch":null,"cacheK":"q8_0","cacheV":"q8_0","checkpoints":null,"context":32768,"cpuExperts":null,"draft":null,"expertCache":false,"extra":"","file":"<world>\\data\\local-models\\maker\\Tiny-1B-GGUF\\Tiny-1B-Q4_K_M.gguf","gpuLayers":null,"id":"<model 1>","idleMinutes":10,"minP":null,"name":"Tiny-1B","parallel":1,"repeatPenalty":null,"temperature":null,"thinking":null,"threads":null,"topK":null,"topP":null}],"ownEngine":{"here":false,"old":false,"size":"<size>","used":false},"status":null,"testing":null}}
 ],
 "says":{
-"everywhere":[{"kind":"list"},{"download":{"done":103,"engine":false,"id":"<id 1>","name":"Tiny-1B Q4_K_M","size":103,"speed":0,"state":"done"},"kind":"localDownload"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]},{"download":{"done":103,"engine":false,"id":"<id 1>","name":"Tiny-1B Q4_K_M","size":103,"speed":0,"state":"done"},"kind":"localDownload"}]
 },
 "calls":[
 

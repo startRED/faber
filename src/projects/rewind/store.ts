@@ -88,6 +88,11 @@ interface Listed {
   readonly kind: 'points' | 'journals';
   readonly id: string;
 }
+interface SetAside extends Listed {
+  /** It was read, and it says nothing this program understands. Otherwise another program may only be holding it. */
+  readonly damaged: boolean;
+  readonly written: number;
+}
 const RECORDS = recordsWith();
 
 export class Store {
@@ -95,6 +100,8 @@ export class Store {
   readonly journals = new Map<string, Journal>();
   /** Points whose turn is not known to be over in this run. */
   readonly active = new Set<string>();
+  /** Records that could not be read, by the name of their file. They stay where they are, and so does all their folder keeps. */
+  readonly #setAside = new Map<string, SetAside>();
   work: Work = noWork();
   protected readonly data: string;
   protected readonly root: ProtectedRoot;
@@ -132,31 +139,62 @@ export class Store {
 
   // ------------------------------------------------------------------------------------------------------------ opening
 
-  /** Reads every point and journal. One that cannot be read or names a file it may not closes the whole history. */
+  /** Reads every point and journal. One that cannot be read, or names a file it may not, is set aside: the others still serve. */
   protected async load(): Promise<void> {
-    const listed = await this.#listRecords();
+    await this.#read(await this.#listRecords());
+  }
+  /** Tries the records again that were set aside. Answers `brokenRoots`. */
+  async readAgain(): Promise<string[]> {
+    const again = [...this.#setAside.values()];
+    this.#setAside.clear();
+    await this.#read(again);
+    return this.brokenRoots();
+  }
+  /**
+   * The project folders with a journal nobody can read: a restore may be half done there. The folder is known from the records
+   * beside it. An unfinished journal keeps its point, so one with no readable record beside it was finished, or both are damaged.
+   */
+  brokenRoots(): string[] {
+    const folders = new Set([...this.#setAside.values()].filter(({ kind }) => kind === 'journals').map(({ folder }) => folder));
+    return [...new Set([...this.points.values(), ...this.journals.values()].filter(({ folder }) => folders.has(folder)).map(({ root }) => root))];
+  }
+  /** Something of the folder could not be read, so nobody knows which saved versions it needs. */
+  #keepsAll(folder: string): boolean {
+    return [...this.#setAside.values()].some((one) => one.folder === folder);
+  }
+  async #read(listed: readonly Listed[]): Promise<void> {
     const records = recordsWith(newPool());
     const check = new PathCheck();
     const reads = this.#readAhead(listed.map(({ folder, kind, id }) => `${folder}/${kind}/${id}.json`));
-    for (const one of listed) {
-      const text = utf8(await reads.next());
-      const { folder, kind, id } = one;
-      let paths: Iterable<string>;
-      let record: Point | Journal;
-      if (kind === 'points') {
-        const point = decode(records.point, text);
-        const { before } = point;
-        paths = [...before.files.keys(), ...before.absent, ...before.skipped];
-        if (point.info.id !== id) throw outside();
-        this.points.set(id, (record = point));
-      } else {
-        const journal = decode(records.journal, text);
-        paths = journal.operations.map((operation) => operation.path);
-        if (journal.id !== id) throw outside();
-        this.journals.set(id, (record = journal));
-      }
-      if (record.folder !== folder || !uuidName(record.conversation)) throw outside();
+    let damaged = false;
+    const checked = (record: Point | Journal, { folder, id }: Listed, own: string, paths: Iterable<string>): void => {
+      if (own !== id || record.folder !== folder || !uuidName(record.conversation)) throw outside();
+      // What a name leads to depends on the computer as it is now: tomorrow it may be allowed again.
+      damaged = false;
       for (const path of paths) if (!check.allowed(record.root, path)) throw outside();
+    };
+    for (const one of listed) {
+      damaged = false;
+      try {
+        const bytes = await reads.next();
+        damaged = true;
+        const text = utf8(bytes);
+        if (one.kind === 'points') {
+          const point = decode(records.point, text);
+          const { before } = point;
+          checked(point, one, point.info.id, [...before.files.keys(), ...before.absent, ...before.skipped]);
+          this.points.set(one.id, point);
+        } else {
+          const journal = decode(records.journal, text);
+          checked(journal, one, journal.id, journal.operations.map((operation) => operation.path));
+          this.journals.set(one.id, journal);
+        }
+      } catch {
+        const { folder, kind, id } = one;
+        const name = `${folder}/${kind}/${id}.json`;
+        const found = await unlessMissing(lstat(join(this.data, name)));
+        if (found) this.#setAside.set(name, { folder, kind, id, damaged, written: found.mtimeMs });
+      }
     }
     this.work.pathChecks += check.resolved;
   }
@@ -251,7 +289,8 @@ export class Store {
           await walk(name);
           continue;
         }
-        const size = await this.#measured(name);
+        // One that was set aside may not open now either.
+        const size = this.#setAside.has(name) ? (await lstat(join(this.data, name))).size : await this.#measured(name);
         charges.set(name, size);
         budget.change(name.split('/', 1)[0] as string, 0, size);
       }
@@ -316,7 +355,8 @@ export class Store {
       }
       // Only this folder's own points relieve its limit or its count.
       const ownOnly = count >= POINT_LIMIT || budget.of(folder) + bytes > FOLDER_LIMIT - RECOVERY_RESERVE;
-      const oldest = this.#oldestFirst().find((point) => !this.#pinned(point.info.id) && (!ownOnly || point.folder === folder));
+      // Letting go of a point gives no room back where everything is kept, only its place in the count.
+      const oldest = this.#oldestFirst().find((point) => !this.#pinned(point.info.id) && (!ownOnly || point.folder === folder) && (count >= POINT_LIMIT || !this.#keepsAll(point.folder)));
       if (!oldest) throw new Fail('error.rewind.budget');
       await this.#retire(oldest);
     }
@@ -692,11 +732,17 @@ export class Store {
       await this.#delete(`${folder}/journals/${id}.json`);
       this.journals.delete(id);
     }
+    // As old as any other that goes, and nobody could ever use it.
+    for (const [name, { damaged, written }] of this.#setAside) {
+      if (!damaged || at - written < RETENTION) continue;
+      await this.#delete(name);
+      this.#setAside.delete(name);
+    }
     const budget = await this.usage();
     for (const point of this.#oldestFirst()) {
       if (this.#pinned(point.info.id)) continue;
       const young = Math.max(0, at - point.info.at) < RETENTION;
-      const fits = budget.total < TOTAL_LIMIT - RECOVERY_RESERVE && budget.of(point.folder) < FOLDER_LIMIT - RECOVERY_RESERVE;
+      const fits = this.#keepsAll(point.folder) || budget.total < TOTAL_LIMIT - RECOVERY_RESERVE && budget.of(point.folder) < FOLDER_LIMIT - RECOVERY_RESERVE;
       if (!young || !fits || this.#pointsOf(point.folder) >= POINT_LIMIT) await this.#retire(point);
     }
     await this.#collectUnreferenced();
@@ -724,13 +770,14 @@ export class Store {
   async #collectUnreferenced(): Promise<void> {
     const kept = this.#referenced();
     for (const folder of await this.#ownFolders()) {
-      for (const prefix of await this.#entries(`${folder}/objects`)) {
+      const all = this.#keepsAll(folder);
+      for (const prefix of all ? [] : await this.#entries(`${folder}/objects`)) {
         if (!hexName(prefix.name, 2) || !prefix.isDirectory()) continue;
         for (const { name } of await this.#entries(`${folder}/objects/${prefix.name}`)) {
           if (hexName(name, 62) && !kept.has(`${folder}/${prefix.name}${name}`)) await this.#delete(`${folder}/objects/${prefix.name}/${name}`);
         }
       }
-      for (const { name } of await this.#entries(`${folder}/objects/pack`)) {
+      for (const { name } of all ? [] : await this.#entries(`${folder}/objects/pack`)) {
         const [, pack] = /^(pack-[0-9a-f]{64})\.(?:pack|idx)$/.exec(name) ?? [];
         if (pack !== undefined && !kept.has(`${folder}/${pack}`)) await this.#delete(`${folder}/objects/pack/${name}`);
       }

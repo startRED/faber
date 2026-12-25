@@ -90,6 +90,14 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
     const found = places.get(id);
     return found?.from === placeFrom(c) ? found.folder : undefined;
   };
+  /** The same without a look at the disk: before the first look, the folder its record names. */
+  const about = (id: string): string | null => {
+    const found = place(id);
+    const c = s.conversations.get(id);
+    if (found !== undefined || !c) return found ?? null;
+    const project = c.projectId;
+    return c.copy?.path ?? (project === undefined ? c.workingFolder : unlessMissing(() => s.projects.get(project)?.path, undefined)) ?? null;
+  };
   /** Its folder, checked now. Throws as `conversations.folder` does. */
   const locate = async (id: string): Promise<string> => {
     const c = s.conversations.get(id);
@@ -145,7 +153,7 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
   };
 
   return {
-    place, locate, located, running, checking, revision, observe, bump, deleted,
+    place, about, locate, located, running, checking, revision, observe, bump, deleted,
     active: (id: string): boolean => writes(activity(id)),
     writing: (id: string): boolean => ownSessions(id).some((session) => session.active.length > 0 || session.unknown || (s.sessions.live(id)?.sid === session.sid && s.sessions.live(id)?.model === undefined && !session.ended)),
     started: (conversation: string, sid: number): void => {

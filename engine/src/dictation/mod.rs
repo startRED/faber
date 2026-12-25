@@ -17,7 +17,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
 
-const WORKER: &str = include_str!("worker.py");
+const WORKER: &str = include_str!("../../../src/engine/dictation/worker.py");
 /// How long a worker that has served nobody stays loaded.
 pub const IDLE: Duration = Duration::from_secs(4 * 60);
 /// The most audio one session may hold: five minutes, with a few seconds of grace for the last piece.

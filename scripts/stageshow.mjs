@@ -164,7 +164,7 @@ export async function verifiedSource(pin, run = command) {
 }
 
 export async function prepareDemo(settings, run = command) {
-  const pin = sourcePin(JSON.parse(await readFile(path.join(root, 'engine-projects/src/tools.json'), 'utf8')));
+  const pin = sourcePin(JSON.parse(await readFile(path.join(root, 'src/projects/tools/tools.json'), 'utf8')));
   const upstream = await verifiedSource(pin, run);
   const npm = await npmCli();
   // Recheck the lockfile on every run, then let npm enforce its integrity pins.
@@ -177,7 +177,7 @@ export async function prepareDemo(settings, run = command) {
   for (const filename of files) await writeGenerated(path.join(demo, filename), await readFile(path.join(root, 'demos/faber', filename)));
   const module = await import(pathToFileURL(path.join(root, 'ui/locales', `${settings.language}.ts`)).href);
   await writeGenerated(path.join(demo, 'content.json'), `${JSON.stringify(localized(module[languages[settings.language]], settings.language), null, 2)}\n`);
-  const theme = JSON.parse(await readFile(path.join(root, 'src-tauri/src/themes.json'), 'utf8')).css.base;
+  const theme = JSON.parse(await readFile(path.join(root, 'assets/themes.json'), 'utf8')).css.base;
   await writeGenerated(path.join(demo, 'tokens.css'), `:root, .faber-demo {${Object.entries(theme).map(([key, value]) => `--${key}:${value};`).join('')}}\n`);
   const glyphs = await readFile(path.join(root, 'ui/Glyphs.tsx'), 'utf8');
   const icons = {};

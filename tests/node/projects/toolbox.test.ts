@@ -10,7 +10,7 @@ import type { PluginDefinition } from '../../../src/shared/projects.ts';
 import { item, server } from './support/tool_store.ts';
 
 /** The catalog as it ships. */
-const shipped = JSON.parse(readFileSync(new URL('../../../engine-projects/src/tools.json', import.meta.url), 'utf8')) as { skills: unknown[]; servers: unknown[]; kits: { id: string; for: string; items: string[] }[] };
+const shipped = JSON.parse(readFileSync(new URL('../../../src/projects/tools/tools.json', import.meta.url), 'utf8')) as { skills: unknown[]; servers: unknown[]; kits: { id: string; for: string; items: string[] }[] };
 const items = decode(list(toolItem), JSON.stringify([...shipped.skills, ...shipped.servers]));
 const kits = shipped.kits.map(({ for: purpose, ...kit }) => ({ ...kit, purpose }));
 const words = await english();
@@ -58,6 +58,8 @@ test('what the person installed and public records are named as data, and a sile
   assert.ok(!text.includes('"other"'));
   assert.match(text, /^acme\/tools\/review \(Skill\) — Unchecked\. Faber cannot install this yet/m);
   assert.match(text, /^io\.x\/review \(Tool server, github\.com\/x\/y\) — Unchecked/m);
+  const long = search('', { native: [[`a${'\u{1f600}'.repeat(300_000)}`, 'server']] });
+  assert.ok(long.includes(`"a${'\u{1f600}'.repeat(63)}" (`) && long.length < 10_000, 'a name of any length is cut');
   assert.match(search('review', { open: undefined }), /Public directories are unavailable\.$/);
 });
 

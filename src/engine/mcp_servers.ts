@@ -22,6 +22,7 @@ import { narrowDelegatedSkills, sessionIdentity, type StartedWith } from './kits
 import type { ProjectSettings } from './project_settings.ts';
 import { projectOf } from './project_settings.ts';
 import type { ProjectSkills } from './project_skills.ts';
+import { takesPlugins } from './tools/plugins.ts';
 
 const STATUS_WITHIN = 5_000;
 // contract-request: `job` and `skills` on the start of `Tools.delivery`.
@@ -43,6 +44,8 @@ export interface KitAsked {
   /** The stacks of the project's own files. */
   readonly stacks: readonly string[];
   readonly conversation: string;
+  /** The CLI takes no plugin folder: what the plugin carried reaches it as text. */
+  readonly asText?: boolean;
   /** A helper's work and the only skills it may have, instead of the conversation's own. */
   readonly job?: string;
   readonly skills?: readonly string[];
@@ -77,6 +80,8 @@ export interface Standing {
 // contract-request: `standing` on `Tools`.
 export interface WithStanding {
   standing(start: Pick<Start, 'conversation' | 'vendor' | 'permissions' | 'folder'>): Promise<Standing>;
+  /** `Standing.own` alone, for an open session: it reads no file of the project. */
+  own(start: Pick<Start, 'conversation' | 'vendor' | 'permissions'>): Promise<Standing['own']>;
 }
 /** The installed catalog as a start and the list of servers read it (`engine/kits.ts`). */
 export interface CatalogKit {
@@ -154,12 +159,15 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
 
   /** How Faber's own guide reaches a session: never a request of Faber itself, and never a model on this PC, which gets its few
    * lines from the persona alone. Every session can read a file, so the words go only where the folder cannot be written. */
-  const guideFor = async ({ vendor, permissions }: Start, area: Area): Promise<Guide> => {
+  const guideFor = async ({ vendor, permissions, helper }: Start, area: Area): Promise<Guide> => {
+    const plugins = vendor === 'claude' && takesPlugins(s, vendor);
+    // A helper's first input carries no line of the guide.
+    if (vendor === 'claude' && !plugins && helper === 'is') return { kind: 'off' };
     if (permissions === 'isolated' || vendor === 'local' || s.switches.off('guide')) return { kind: 'off' };
     const language = resolveLanguage(s.store.settings.now().language, systemLanguages());
     const dir = await plugin(s.dataDir, language);
     if (dir === undefined) return { kind: 'text', language };
-    return { kind: vendor === 'claude' && area === 'project' ? 'plugin' : 'index', dir, language };
+    return { kind: plugins && area === 'project' ? 'plugin' : 'index', dir, language };
   };
   const guidePart = async (guide: Guide): Promise<Pick<ToolDelivery, 'guide' | 'guideNote'>> => {
     const words = await note(guide);
@@ -222,6 +230,12 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     }
   };
 
+  const own: WithStanding['own'] = async ({ conversation, vendor, permissions }) => {
+    const { area = 'chat', projectId } = s.conversations.get(conversation) ?? {};
+    const withheld = await catalog.withheld(vendor);
+    return ownIdentity(s.store.ownServers.now(), { area, permissions, disabled: disabledWith(projectId, withheld) });
+  };
+
   const delivery = async (start: Start): Promise<KitDelivery> => {
     const { conversation, vendor, permissions, folder, request, helper } = start;
     const helps = helper === 'is' || helper === 'reviewer';
@@ -238,7 +252,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     const own = await ownSession(s.store.ownServers.now(), { area, permissions, disabled }, ownFolder);
     const guide = await guidePart(await guideFor(start, area));
     // What was checked is held for the session from here on.
-    const { kit, report, ...given } = await catalog.kit({ vendor, area, permissions, folder, request, disabled, stacks: card.manifestStacks, conversation, ...(helps ? helperPart(record.delegatedSkills, start) : {}) });
+    const { kit, report, ...given } = await catalog.kit({ vendor, area, permissions, folder, request, disabled, stacks: card.manifestStacks, conversation, asText: !takesPlugins(s, vendor), ...(helps ? helperPart(record.delegatedSkills, start) : {}) });
     // After the catalog's copy, which may take long to make: the project's skills are given as they are then.
     let context: Pick<ToolDelivery, 'projectSkills' | 'projectInstructions' | 'codexInstructions' | 'ownConfig'> = NOTHING;
     try {
@@ -279,6 +293,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
   return {
     delivery,
     standing,
+    own,
     outside(project, vendor, folder) {
       const reading = readings.get(keyOf(project, vendor));
       return reading?.folder === folder ? reading.servers.filter((server) => !reading.added.has(server.name)).map((server) => server.name) : [];
@@ -293,7 +308,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
         const out: McpServerList[] = [];
         for (const vendor of vendors()) {
           const reading = readings.get(keyOf(projectId, vendor));
-          const project = await projectNames(reading?.folder ?? path, vendor);
+          const project = await projectNames(s.workers, reading?.folder ?? path, vendor);
           out.push({
             vendor,
             ...(reading?.readAt === undefined ? {} : { readAt: reading.readAt }),

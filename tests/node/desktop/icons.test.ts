@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const icon = (name: string): Buffer => readFileSync(new URL(`../../../src-tauri/icons/${name}`, import.meta.url));
+const tray = (side: number): Buffer => readFileSync(new URL(`../../../assets/tray-${side}.png`, import.meta.url));
 
 /** The frames of an ICO file: the side in pixels and the bytes of its picture, from the directory at the top of the file. */
 function frames(ico: Buffer): [number, Buffer][] {
@@ -26,9 +27,9 @@ test('icon.ico has the six sizes, and the small ones are the tuned drawings', ()
 
 test('the tray has one picture for each scale, and each is the size it says', () => {
   for (const side of [16, 24, 32]) {
-    const png = icon(`tray-${side}.png`);
+    const png = tray(side);
     // The width and the height come right after "IHDR".
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [side, side]);
   }
-  for (const side of [16, 24]) assert.ok(icon(`tray-${side}.png`).equals(icon(`${side}x${side}.png`)));
+  for (const side of [16, 24]) assert.ok(tray(side).equals(icon(`${side}x${side}.png`)));
 });

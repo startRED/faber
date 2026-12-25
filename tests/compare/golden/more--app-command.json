@@ -11,7 +11,8 @@
 {"command":"project_proof","ok":{"autoFound":false,"changed":false,"commands":[],"confirmed":false,"declared":[],"setup":[],"source":"none"}}
 ],
 "says":{
-"everywhere":[{"kind":"list"}]
+"cut":[{"kind":"queue","queued":[{"at":"<time>","choice":{"vendor":"auto"},"id":"<id 1>","text":"Faber was closed while your last answer was running, which cut it short. Before you go on, look at the files and the work as they are now: some steps may have finished and others not. Then continue from where you stopped; do not start over.","wake":{"why":"wake.resumed"}}]},{"kind":"queue","queued":[]}],
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
 },
 "calls":[
 
@@ -23,7 +24,7 @@
 "data/conversations/child.json":"{\n  \"id\": \"child\",\n  \"title\": \"Look for other prices\",\n  \"area\": \"project\",\n  \"projectId\": \"bakery\",\n  \"startedBy\": \"work\",\n  \"createdAt\": 1700000110000,\n  \"updatedAt\": 1700000120000,\n  \"messages\": [\n    {\n      \"id\": \"k1\",\n      \"role\": \"user\",\n      \"text\": \"Look.\",\n      \"at\": 1700000110000\n    },\n    {\n      \"id\": \"k2\",\n      \"role\": \"assistant\",\n      \"text\": \"None.\",\n      \"at\": 1700000111000,\n      \"vendor\": \"codex\",\n      \"model\": \"gpt-6-luna\",\n      \"status\": \"done\",\n      \"took\": 1200\n    }\n  ]\n}\n",
 "data/conversations/cut.json":"{\"id\":\"cut\",\"title\":\"Cut off\",\"area\":\"chat\",\"sessions\":{},\"createdAt\":1700000300000,\"updatedAt\":1700000300000,\"ended\":{\"at\":<time>,\"kind\":\"interrupted\",\"workMs\":<workMs>,\"line\":\"Once upon\"},\"messages\":[{\"id\":\"x1\",\"role\":\"user\",\"text\":\"Write a long text.\",\"at\":1700000300000},{\"id\":\"x2\",\"role\":\"assistant\",\"text\":\"Once upon\",\"at\":1700000301000,\"took\":<took>,\"vendor\":\"claude\",\"model\":\"claude-haiku-5-5\",\"tools\":[{\"id\":\"run\",\"name\":\"Bash\",\"input\":{\"command\":\"sleep 9\"}}],\"status\":\"stopped\",\"closed\":true}]}",
 "data/conversations/failed.json":"{\n  \"id\": \"failed\",\n  \"title\": \"Failed\",\n  \"area\": \"chat\",\n  \"createdAt\": 1700000400000,\n  \"updatedAt\": 1700000400000,\n  \"archivedAt\": 1700000500000,\n  \"messages\": [\n    {\n      \"id\": \"f1\",\n      \"role\": \"user\",\n      \"text\": \"Hi\",\n      \"at\": 1700000400000\n    },\n    {\n      \"id\": \"f2\",\n      \"role\": \"assistant\",\n      \"text\": \"\",\n      \"at\": 1700000401000,\n      \"vendor\": \"claude\",\n      \"model\": \"claude-haiku-5-5\",\n      \"status\": \"error\",\n      \"took\": 1200,\n      \"error\": \"error.cli.exit\"\n    }\n  ]\n}\n",
-"data/conversations/first.json":{"$text":"63c562829d965519"},
+"data/conversations/first.json":{"$text":"d89c2f15f3e2c5bd"},
 "data/conversations/work.json":{"$text":"62427fece83f0734"},
 "data/projects.json":"[\n  {\n    \"id\": \"bakery\",\n    \"name\": \"Bakery\",\n    \"path\": \"<world>\\\\site\",\n    \"separateCopies\": false,\n    \"runApp\": \"b0bacfb0a75b716dba1f67121c83f18d31697a1fc047b3ade1fc85cfe6e1bd7e\"\n  },\n  {\n    \"id\": \"shop\",\n    \"name\": \"Shop\",\n    \"path\": \"<world>\\\\shop\",\n    \"separateCopies\": false\n  }\n]",
 "home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n",

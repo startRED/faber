@@ -15,7 +15,7 @@
 {"command":"global_memory_list","ok":{"items":[{"addedAt":"<time>","category":"language","id":"gp-<id 1>","text":"Prefer short language answers."},{"addedAt":"<time>","category":"stack","id":"gp-<id 3>","text":"Prefer short stack answers."},{"addedAt":"<time>","category":"lesson","id":"gp-<id 4>","text":"Prefer short lesson answers."}],"readyPromotions":[]}}
 ],
 "says":{
-"everywhere":[{"kind":"list"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
 },
 "calls":[
 

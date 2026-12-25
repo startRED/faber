@@ -2808,6 +2808,7 @@ export const es: Messages = {
   "error.ownServer.address": "Usa una dirección https, o http solo para este equipo.",
   "error.ownServer.variable": "El nombre de una variable solo admite letras, números y _.",
   "error.ownServer.header": "Un nombre o valor de encabezado tiene caracteres no permitidos.",
+  "error.ownServer.again": "El servidor está ahora en otro sitio. Escribe de nuevo los valores de sus encabezados, para que los guardados no se envíen allí.",
   "error.ownServer.tooMuch": "Es demasiado para guardar. Quita un servidor o acorta los valores.",
   'error.tools.node': 'Esta herramienta necesita Node.js 20.19 o posterior. Instálalo desde nodejs.org y vuelve a activarla.',
   'error.setup.check': 'No se pudo comprobar el estado de la suscripción. Vuelve a intentarlo; si sigue fallando, haz clic derecho en el icono de Faber junto al reloj, elige Salir de Faber y vuelve a abrirlo.',

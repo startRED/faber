@@ -38,7 +38,7 @@ const host = () => {
     start_conversation: async (given: { by?: string }) => (ran.push(['start_conversation', given]), 'new'),
   };
   const dispatch = dispatcher({ handlers: answers as never, access: STRICT, asks: askBook(() => 0, () => `r${++requests}`), announce: () => {}, crashed: () => {} });
-  return { ran, ...channelHost({ version: '9.8.7-preview.2', testHooks: false, dispatch, feed: feed() }) };
+  return { ran, ...channelHost({ version: '9.8.7-preview.2', testHooks: false, dispatch, isPrivate: (id) => id === 'private', feed: feed() }) };
 };
 const errorOf = async (client: Client, command: string, args: unknown = {}): Promise<unknown> => {
   const answer = await client.call(command, args);
@@ -75,6 +75,29 @@ test('an AI is held to its own conversation, asks for the rest, and speaks in no
   await named.call('start_conversation', { title: 't', brief: 'b', by: 'c2' });
   assert.equal((ran.find(([name]) => name === 'start_conversation')?.[1] as { by?: string }).by, 'c1');
   assert.ok(!ran.some(([name]) => name === 'save_settings'));
+});
+
+test("no subscriber hears the person's own terminal", async () => {
+  const { backend, tell } = host();
+  const heard = await (await channelOver(backend).greet()).subscribe();
+  tell({ type: 'terminal', conversationId: 'c', data: 'a password' });
+  tell({ type: 'terminalExit', conversationId: 'c' } as AppEvent);
+  tell({ type: 'list' });
+  assert.deepEqual(await heard.next(), { type: 'list' });
+});
+
+test('no AI hears of a private chat, and the person does', async () => {
+  const { backend, tell } = host();
+  const channel = channelOver(backend);
+  const [person, nameless, named] = [await channel.greet(), await channel.greet({ agentDepth: 1 }), await channel.greet({ token: channel.secret.token('c1') })];
+  const [mine, ...theirs] = await Promise.all([person, nameless, named].map((client) => client.subscribe()));
+  const items = [{ conversationId: 'private', title: 'a secret' }, { conversationId: 'c1', title: 'work' }];
+  tell({ type: 'message', conversationId: 'private', message: { id: 'r', role: 'assistant', text: 'a secret', at: 1, status: 'done' } } as AppEvent);
+  tell({ type: 'running', revision: 1, items } as never);
+  tell({ type: 'background', revision: 1, items } as never);
+  assert.equal(((await mine!.next()) as { type: string }).type, 'message');
+  assert.deepEqual(await mine!.next(), { type: 'running', revision: 1, items });
+  for (const events of theirs) for (const type of ['running', 'background']) assert.deepEqual(await events.next(), { type, revision: 1, items: [items[1]] });
 });
 
 test('subscribers hear what changed of a reply that streams, and state notices carry nothing else', async () => {
