@@ -123,6 +123,7 @@ export interface ReviewParts {
 type WithRead = { lastRead?(conversation: string): OneRead | undefined };
 
 export const reviews = (s: Services, { busy, open }: ReviewParts) => {
+  /** By conversation, which has one at a time: a CLI may give two conversations the same call id. */
   const under = new Map<string, Review>();
   /** How deep the review of each conversation's present request goes, by its reply. */
   const depths = new Map<string, { readonly reply: string; readonly depth: ReviewDepth }>();
@@ -165,7 +166,7 @@ export const reviews = (s: Services, { busy, open }: ReviewParts) => {
 
   const concluded = (review: Review): void => {
     const { conversation, live, call, answers, omitted, quotaOnly, sameVendor } = review;
-    under.delete(call);
+    under.delete(conversation);
     if (s.sessions.live(conversation)?.sid !== live.sid) return;
     const reply = s.turns.current(conversation)?.reply;
     if (answers.length === 0) {
@@ -193,7 +194,7 @@ export const reviews = (s: Services, { busy, open }: ReviewParts) => {
   };
   /** A reviewer of a review under way is over. False when it is none of them. */
   const ended = (conversation: string, id: string, answer: string | null, quota = false): boolean => {
-    const review = [...under.values()].find((one) => one.conversation === conversation && one.pending.has(id));
+    const review = under.get(conversation);
     const name = review?.pending.get(id);
     if (!review || name === undefined) return false;
     review.pending.delete(id);
@@ -209,14 +210,14 @@ export const reviews = (s: Services, { busy, open }: ReviewParts) => {
     const { conversation, live, call } = review;
     const diff = await diffOf(s, conversation, files).catch(() => null);
     // A reply that was stopped or replaced meanwhile has no reviewers.
-    if (under.get(call) !== review) return;
-    if (s.turns.current(conversation)?.sid !== live.sid) return void under.delete(call);
+    if (under.get(conversation) !== review) return;
+    if (s.turns.current(conversation)?.sid !== live.sid) return void under.delete(conversation);
     const changes = diff ?? withPaths('Compare with the copy base.\n', 'Author-reported paths to check:', files, DIFF_BYTES);
     for (const [id, vendor, role] of jobs) {
       s.turns.heard(conversation, live.sid, { type: 'tool', id, name: 'Helper', input: { title: 'Review' }, parent: call });
       const input = { title: 'Review', brief: brief(role, words.asked, words.claim, changes) };
       void open({ conversation, call: id, input, review: vendor }).then((failed) => {
-        if (!failed || !under.has(call)) return;
+        if (!failed || under.get(conversation) !== review) return;
         s.turns.heard(conversation, live.sid, { type: 'toolResult', id, ok: false, declined: false, text: failed.quota ? 'error.review.quota' : 'error.review.failed', parts: [] });
         ended(conversation, id, null, failed.quota);
       });
@@ -230,7 +231,7 @@ export const reviews = (s: Services, { busy, open }: ReviewParts) => {
     if (s.switches.off('review') || c?.area !== 'project') return reply('Next: stop (unavailable)');
     const over = settled(c.messages.find((m) => m.id === message)?.review);
     if (over !== null) return reply(over);
-    if (busy(conversation) || [...under.values()].some((one) => one.conversation === conversation)) return reply('error.review.busy', false);
+    if (busy(conversation) || under.has(conversation)) return reply('error.review.busy', false);
     const claim = asText(field(input, 'request'));
     if (claim === null || isBlank(claim)) return reply('error.review.request', false);
     const files = field(input, 'files');
@@ -245,7 +246,7 @@ export const reviews = (s: Services, { busy, open }: ReviewParts) => {
       pending: new Map(jobs.map(([job, vendor], i) => [job, `${vendor} ${i + 1}`])),
       sameVendor: picked.length >= 2 && picked.every(([vendor]) => vendor === picked[0]?.[0]),
     };
-    under.set(id, review);
+    under.set(conversation, review);
     return run(review, jobs, { asked: isBlank(words) ? claim : words, claim }, files);
   };
   return {
@@ -253,7 +254,7 @@ export const reviews = (s: Services, { busy, open }: ReviewParts) => {
     ended,
     /** The turn stopped: nobody waits for its review. */
     stop(conversation: string): void {
-      for (const [id, one] of under) if (one.conversation === conversation) under.delete(id);
+      under.delete(conversation);
     },
   };
 };

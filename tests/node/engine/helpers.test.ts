@@ -575,6 +575,28 @@ test('the strength of the lead caps its helper also where its CLI spells the mod
   assert.equal(await picks({ model: `${model}[1m]`, asked: model }), capped);
 });
 
+test('the same call id in two conversations is two helpers, each with its own answer', async (t) => {
+  const d = await crewDesk(t);
+  const [one, two] = [await d.working('project'), await d.working('project')];
+  const [first, second] = [await d.hire(one.id, 'h0', d.piece(0)), await d.hire(two.id, 'h0', d.piece(1))];
+  assert.deepEqual([d.atWork(one.id), d.atWork(two.id), first.closed], [['Piece 0'], ['Piece 1'], false]);
+  // A question gives back the call of its own lead only.
+  first.team('q', { do: 'ask', text: 'Which file?' });
+  assert.deepEqual(d.replies().map(([call]) => call), ['h0']);
+  d.echo(one.id, 'h0', 'a question');
+  d.echo(two.id, 'h0', 'no word of the helper');
+  assert.deepEqual([d.atWork(one.id), d.atWork(two.id)], [['Piece 0'], ['Piece 1']]);
+  second.report('The second is done.');
+  await until(() => d.replies().length === 2);
+  assert.match(d.replies()[1]?.[2] ?? '', /The second is done/);
+  // The end of one is no word of the other.
+  d.echo(one.id, 'h0', 'still a question');
+  assert.deepEqual([d.tool(one.id, 'h0')?.output, d.tool(one.id, 'h0')?.ok, d.tool(two.id, 'h0')?.ok], [undefined, undefined, true]);
+  assert.deepEqual([d.atWork(one.id), first.closed, second.closed], [['Piece 0'], false, true]);
+  await d.call('stop_helper', { id: one.id, callId: 'h0' });
+  assert.deepEqual([first.closed, d.atWork(one.id)], [true, []]);
+});
+
 test('three helpers at a time', async (t) => {
   const d = await crewDesk(t);
   const { id } = await d.crew(3);
@@ -671,12 +693,15 @@ test('a helper waits for memory, and a Stop meanwhile ends the wait', async (t) 
       waits.push({ key, conversation, enter });
       stop.addEventListener('abort', () => leave(new Error('no longer')));
     });
-  const { id } = await d.crew(0);
+  const [{ id }, other] = [await d.crew(0), await d.crew(0)];
   Object.assign(d.s.sessions, { room });
   d.asks(id, 'h0', d.piece(0));
   d.asks(id, 'h1', d.piece(1));
   await until(() => waits.length === 2);
-  assert.deepEqual(waits.map((w) => [w.key, w.conversation]), [['helper:h0', id], ['helper:h1', id]]);
+  // The same call of another conversation waits beside it: one key would put the first out.
+  d.asks(other.id, 'h0', d.piece(0));
+  await until(() => waits.length === 3);
+  assert.deepEqual([waits.map((w) => w.conversation), new Set(waits.map((w) => w.key)).size], [[id, id, other.id], 3]);
   assert.deepEqual([d.tools.asked.length, d.atWork(id)], [0, ['Piece 0', 'Piece 1']]);
   waits[0]?.enter();
   await until(() => d.opened.length === 1);
