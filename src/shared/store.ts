@@ -20,7 +20,7 @@ export interface AutoLearned {
 /** How to start a CLI: the program, plus arguments that go before Faber's own (a script for `node`). */
 export interface Cli {
   command: string;
-  prefix: string[];
+  prefix: readonly string[];
 }
 
 export interface ExportWords {
