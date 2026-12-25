@@ -16,21 +16,25 @@ export function localeNeeded(files, diff, english) {
   });
 }
 const COMMAND_LIST = /^(host\/src\/(table|reach|agent_commands)\.rs|engine-core\/src\/commands\.rs|cli\/commands\.json)$/;
-export function proofsFor(files, locale = false) {
+/** What every change of code proves, none of it compiling Rust. The app loads the committed addon: a change to its Rust
+ * without a rebuild would pass every other proof and do nothing, hence the last one. */
+export const QUICK = [['npm', 'run', 'lint'], ['npm', 'run', 'typecheck'], ['npm', 'run', 'docs'],
+  ['npm', 'run', 'build'], ['node', 'scripts/native-build.mjs', '--check']];
+export function proofsFor(files, locale = false, base = 'origin/dev') {
   if (files.every(words)) return [['npm', 'run', 'docs']];
-  const proofs = [['npm', 'run', 'lint'], ['npm', 'run', 'typecheck'], ['npm', 'run', 'docs'],
-    ['npm', 'run', 'build'], ['cargo', 'fmt', '--all', '--check'],
-    // The app loads the committed addon: a change to its Rust without a rebuild would pass every other proof and do nothing.
-    ['node', 'scripts/native-build.mjs', '--check']];
+  const proofs = [...QUICK];
   // The script tests also read the workflows and Dependabot's settings: a pinned action once turned the base red.
-  if (files.some((f) => f.startsWith('scripts/') || f.startsWith('.github/'))) proofs.push(['npm', 'run', 'test:scripts']);
+  const scripts = files.some((f) => f.startsWith('scripts/') || f.startsWith('.github/'));
+  if (scripts) proofs.push(['npm', 'run', 'test:scripts']);
+  proofs.push(['npm', 'test', '--', '--base', base, ...(scripts ? ['--no-scripts'] : [])]);
+  // Only a change to the Rust reference, or to the addon, compiles.
   // The list check CI failed on most (the command line's list): seconds here, a revert there.
   if (files.some((f) => COMMAND_LIST.test(f)))
     proofs.push(['node', 'scripts/cargo.mjs', 'test', '-p', 'faber-host', '--lib', 'the_command_line_lists_every_command']);
   if (files.some((f) => /(^|\/)(Cargo\.toml|Cargo\.lock)$|\.rs$/.test(f)))
     // Clippy is the check pass: one compile proves both, it is the line CI reverts on, and a lane's own Clippy on the
     // same files is reused from the results ledger instead of compiled again.
-    proofs.push(['node', 'scripts/cargo.mjs', 'clippy', '--workspace', '--all-targets', '--', '-D', 'warnings']);
+    proofs.push(['cargo', 'fmt', '--all', '--check'], ['node', 'scripts/cargo.mjs', 'clippy', '--workspace', '--all-targets', '--', '-D', 'warnings']);
   if (locale) proofs.push(['node', 'scripts/shown-texts.mjs']);
   return proofs;
 }
@@ -134,7 +138,7 @@ export async function proof(args, cwd, env, execute = start) {
 /** The proofs that share nothing and take under half a minute run side by side, so one try tells everything they found.
  * The script tests come after them, alone: some measure time. Cargo's come last, one by one: they share a build cache. */
 export function stages(proofs) {
-  const kind = ([, first, second]) => (first === 'scripts/cargo.mjs' ? 'cargo' : second === 'test:scripts' ? 'alone' : 'quick');
+  const kind = ([, first, second]) => (first === 'scripts/cargo.mjs' ? 'cargo' : first === 'test' || second === 'test:scripts' ? 'alone' : 'quick');
   const of = (wanted) => proofs.filter((p) => kind(p) === wanted);
   return [of('quick'), ...[...of('alone'), ...of('cargo')].map((p) => [p])].filter((stage) => stage.length);
 }
@@ -180,7 +184,7 @@ export async function main(args) {
       const finalFiles = list(g('diff', '--name-only', '-z', base, 'HEAD'));
       // Every candidate tree is proven again: a base change in another file can still break this one.
       const diff = g('diff', '--no-ext-diff', '--unified=0', base, 'HEAD', '--', 'ui/', ':(exclude)ui/locales/');
-      const proofs = proofsFor(finalFiles, localeNeeded(finalFiles, diff, readFileSync(join(dir, 'ui/locales/en.ts'), 'utf8')));
+      const proofs = proofsFor(finalFiles, localeNeeded(finalFiles, diff, readFileSync(join(dir, 'ui/locales/en.ts'), 'utf8')), base);
       // Without installed packages lint and typecheck fail on files the change never touched; say why instead.
       if (proofs.length > 1 && !existsSync('node_modules')) throw Error('node_modules is missing here: run `npm ci` first.');
       if (!await prove(proofs, (args) => proof(args, dir, proofEnv))) return 1;
