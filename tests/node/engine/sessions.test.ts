@@ -35,6 +35,7 @@ const withSession = async () => {
     { news: eventBus<EngineNews>(() => {}), clock, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] } } } as never,
     {
       sessions,
+      routing: port({ codexModels: () => [] }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
       tools: port({ tuning: async () => ({}), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
@@ -71,11 +72,11 @@ test('a background command keeps its process, and the two minutes start when it 
 });
 
 /** One start in a project, with the answers its rules give. What was opened and what was let go stay visible. */
-const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; meanwhile?: () => void }) => {
+const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; codexPlan?: boolean; meanwhile?: () => void }) => {
   const opened: SessionOpen['launch'][] = [];
   let [delivered, released] = [0, 0];
   const driver = { probe: async () => {}, runs: (mode: string) => mode, open: (start: SessionOpen) => (opened.push(start.launch), { close: () => {}, retire: () => {} }), close: async () => {} };
-  const record = { id: 'x', area: 'project', projectId: 'p', title: '', messages: [], sessions: {} };
+  const record = { id: 'x', area: 'project', projectId: 'p', title: '', messages: [], sessions: {}, codexPlan: rules.codexPlan };
   const port = (made: object) => (() => ({ port: made })) as never;
   const delivery = async (): Promise<object> => {
     delivered += 1;
@@ -87,6 +88,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
     { news: eventBus<EngineNews>(() => {}), clock: { now: () => 0, steady: () => 0, after: () => () => {} }, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver, codex: driver, gemini: driver }, store: { settings: { now: () => ({ userHooks: rules.hooks ?? false }) }, groups: { now: () => [] } } } as never,
     {
       sessions,
+      routing: port({ codexModels: () => [] }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: rules.mode ?? (() => 'ask') }),
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
@@ -95,8 +97,8 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
       changes: port({ writers: () => {}, blocked: () => rules.blocked ?? false }),
     },
   );
-  const error = await services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, 'turn').then(() => undefined, (e: { key?: string }) => e.key ?? String(e));
-  return { error, opened, kept: () => delivered - released };
+  const start = (): Promise<string | undefined> => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, 'turn').then(() => undefined, (e: { key?: string }) => e.key ?? String(e));
+  return { error: await start(), opened, start, kept: () => delivered - released };
 };
 
 test('a start the rules forbid opens nothing and keeps nothing', async () => {
@@ -118,6 +120,21 @@ test('a start the rules forbid opens nothing and keeps nothing', async () => {
 test("the person's hooks run only while asking, and never where publishing waits for the person", async () => {
   const hooks = async (rules: object): Promise<boolean | undefined> => (await starting('claude', { hooks: true, ...rules })).opened[0]?.userHooks;
   assert.deepEqual([await hooks({}), await hooks({ mode: () => 'dontAsk' }), await hooks({ toPublish: true })], [true, false, false]);
+});
+
+test('hooks turned off or on take a new process: the one that runs keeps what it was started with', async () => {
+  const rules = { hooks: true };
+  const { opened, start } = await starting('claude', rules);
+  await start();
+  assert.deepEqual(opened.map(({ userHooks }) => userHooks), [true], 'nothing changed');
+  rules.hooks = false;
+  await start();
+  assert.deepEqual(opened.map(({ userHooks }) => userHooks), [true, false]);
+});
+
+test('a Codex thread that planned is told to leave Plan once its plan was approved', async () => {
+  const leaves = async (rules: object): Promise<boolean | undefined> => (await starting('codex', rules)).opened[0]?.leavePlan;
+  assert.deepEqual([await leaves({ codexPlan: true }), await leaves({ codexPlan: true, mode: () => 'plan' }), await leaves({})], [true, false, false]);
 });
 
 test('a stricter level chosen while a session starts is the one it opens at', async () => {
