@@ -276,6 +276,8 @@ test('an agent gets the address only once the engine itself listens there', asyn
 test("the names set in Faber's environment are taken from both programs", withDesk({ parts: { names: () => ['LLAMA_ARG_TOOLS', 'OTEL_LOG_USER_PROMPTS'] } }, async (desk) => {
   const run = await desk.port.serve('a', desk.model('first').id);
   assert.deepEqual([desk.starts[0]!.env['LLAMA_ARG_TOOLS'], desk.port.environment(run)['OTEL_LOG_USER_PROMPTS']], [null, null]);
+  // The server is a program Faber starts like any other: it gets no word of who may command Faber.
+  assert.deepEqual([desk.starts[0]!.env['FABER_AGENT_TOKEN'], desk.starts[0]!.env['FABER_AGENT_DEPTH']], [null, '1']);
 }));
 
 test('another server on the same port is not the one an agent was started for', withDesk({ parts: { freePort: async () => 40_000 } }, async (desk) => {
