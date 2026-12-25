@@ -480,7 +480,7 @@ test('a file is known by where its name leads, also past an Always', { skip: pro
     mkdirSync(join(place, to), { recursive: true });
     symlinkSync(join(place, to), join(place, at), 'junction');
   }
-  for (const path of ['.mcp.json::$DATA', '.agents::$INDEX_ALLOCATION/s.md', 'conf/s.md', 'conf/new/s.md', 'nope/../conf/s.md', 'away/settings.json', join(place, 'conf', 's.md')]) {
+  for (const path of ['.mcp.json::$DATA', '.agents::$INDEX_ALLOCATION/s.md', 'conf/s.md', 'conf/new/s.md', 'nope/../conf/s.md', 'away/settings.json', join(place, 'conf', 's.md'), `/${join(place, 'conf').replace(':', '').replaceAll('\\', '/')}/s.md`, ' .mcp.json', ' conf/s.md']) {
     assert.ok(await everyTime('fileChange', patch(path), place), path);
     assert.ok(await everyTime('Edit', { file_path: path }, place), path);
     assert.ok(await everyTime('fileChange', patch('a.md', { kind: { type: 'update', move_path: path } }), place), path);

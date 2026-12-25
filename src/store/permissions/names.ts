@@ -48,6 +48,11 @@ function placesOf(word: string, cwd: string | null, read: Var = environment): st
   const path = onThisPc(!absolute(token) ? resolve(cwd ?? '', token) : token.startsWith('//') ? `/${folded(token)}` : folded(token));
   return [path, ...found];
 }
+/** A file's name and the other files a CLI may open for it: without the white space around it, and as Git Bash writes a drive. */
+const spellings = (path: string, cwd: string | null, read: Var = environment): string[] => {
+  const cut = unspaced(path);
+  return [...new Set([path, cut, ...placesOf(cut, cwd === null ? null : unified(cwd), read).slice(1)])];
+};
 /** A device that is no drive, or the system's own form of a path (`\??\`): another name of a disk, which nobody can compare. */
 const isDevice = (path: string): boolean => WINDOWS && /^(?:[\\/]{2}[?.][\\/](?![a-z]:|unc[\\/])|[\\/]\?\?[\\/])/i.test(path);
 
@@ -234,7 +239,7 @@ export function touchesCredentials(input: unknown, cwd: string | null, read: Var
     const place = land(path);
     return normal(path).split('/').some((piece) => credentialPiece(pieceName(piece))) || (place !== null && credential(normal(place)));
   };
-  if ([...new Set(pathTexts(input, false))].some(opens)) return true;
+  if ([...new Set(pathTexts(input, false).flatMap((path) => spellings(path, worked, read)))].some(opens)) return true;
   const relative = (token: string): boolean => token !== '' && !absolute(token) && !/^[~$%]/.test(token);
   return strings(input).flatMap(readings).some((raw) => {
     const text = normal(raw);
@@ -275,7 +280,8 @@ export interface Landing {
   readonly at: string;
 }
 const LOADED: readonly string[] = ['.claude', '.mcp.json', '.codex', '.agents'];
-export function landing(paths: readonly string[], cwd: string | null): Landing {
+export function landing(asked: readonly string[], cwd: string | null): Landing {
+  const paths = asked.flatMap((path) => spellings(path, cwd));
   // Windows opens `.Claude`, `.claude.` and `.claude::$INDEX_ALLOCATION` as the same folder.
   const loaded = (path: string): boolean => path.split(/[/\\:]/).some((part) => LOADED.includes(trimEndOf(part, '. ').toLowerCase()));
   const places = paths.map(lander(cwd));
