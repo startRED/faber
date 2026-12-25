@@ -121,6 +121,33 @@ check('motion: animated lists share one window resize listener and ignore transi
   ok(removed.filter((t) => t === 'resize').length <= 1, 'the listener goes only with the last list');
 });
 
+check('motion: a scroll inside a row does not make the lists around it measure themselves at every step', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const rect = HTMLElement.prototype.getBoundingClientRect;
+  let reads = 0;
+  const dispose = render(() => {
+    const el = document.createElement('div');
+    el.innerHTML = '<p><b>a</b></p><p>b</p>';
+    animateList(el);
+    return el;
+  }, host);
+  try {
+    await settle();
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) { reads++; return rect.call(this); };
+    const inside = host.querySelector('b')!;
+    for (let step = 0; step < 20; step++) inside.dispatchEvent(new Event('scroll'));
+    equal(reads, 0, 'the rows stay where they are while something inside one scrolls');
+    await settle(200);
+    equal(reads, 2, 'their places are read once when it is over');
+    host.firstElementChild!.dispatchEvent(new Event('scroll'));
+    equal(reads, 4, "the list's own scroll moves its rows: read at once");
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = rect;
+    dispose();
+    host.remove();
+  }
+});
+
 check('mission screens: the Projects screen is one "Open a project" screen with no board, no start card and no poll', async () => {
   const intervals = watchIntervals();
   const root = document.createElement('div');
