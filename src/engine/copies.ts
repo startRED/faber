@@ -13,7 +13,7 @@ import { isDir } from '../store/permissions/disk.ts';
 import { WINDOWS, join } from '../store/permissions/path.ts';
 import { NONE, given, type CopyNeeds } from './copies/needs.ts';
 import { storageOf } from './copies/storage.ts';
-import { type CopyState, sealingIn, sweepAll } from './copies/sweep.ts';
+import { type CopyState, inBackground, sealingIn, sweepAll } from './copies/sweep.ts';
 
 /** A CLI just closed holds its folder until it ends, and one that does not listen is ended after five seconds: a removal is
  * tried again for well over that. */
@@ -262,7 +262,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       // It runs from a timer and after a turn: nothing it meets may end the engine or the turn.
       try {
         if (s.git.missing() || !allowed() || !sweeps.begin(s.clock.steady())) return;
-        sweeping = sweepAll({ s, git: s.git, needs: needs(), storage, allowed, making: (id) => making.has(id), state })
+        sweeping = sweepAll({ s, git: s.git, needs: needs(), erase: needs().erase ?? inBackground, storage, allowed, making: (id) => making.has(id), state })
           .catch(stopped).finally(() => sweeps.finish());
       } catch (e) {
         stopped(e);
