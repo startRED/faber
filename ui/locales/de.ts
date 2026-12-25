@@ -616,6 +616,8 @@ export const de: Messages = {
   'window.maximize': 'Maximieren',
   'window.restore': 'Wiederherstellen',
   'window.close': 'Schließen',
+  'window.testEdition': 'Testausgabe',
+  'window.testEditionHint': 'Dieses Faber hat eigene Unterhaltungen und Einstellungen und aktualisiert sich nie von selbst.',
   'tray.open': 'Faber öffnen',
   'tray.quit': 'Faber beenden',
   'tray.running': { one: 'Faber: {n} läuft', other: 'Faber: {n} laufen' },

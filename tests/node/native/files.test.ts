@@ -7,7 +7,7 @@ import { type TestContext, test } from 'node:test';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import {
-  createCloned, lockFile, openCatalogFile, openMemoryDirectory, openPlainFile, openRegular, openRoot, privateDir, removeTree, removeTreeNow, renameNew, swapPaths, unlinked, writeUserOnly,
+  createCloned, lockFile, openCatalogFile, openMemoryDirectory, openPlainFile, openRegular, openRoot, privateDir, removeTree, renameNew, swapPaths, unlinked, writeUserOnly,
 } from '../../../src/native/index.ts';
 import type { ExpectedFile, ProtectedRoot, SwapStage } from '../../../src/native/types.ts';
 import { atEnd, eventually, folder, node, pause, until, windows } from './helpers.ts';
@@ -393,9 +393,7 @@ test('a tree goes whole, a link given as the tree goes alone, and inexact paths 
   await removeTree(link);
   assert.equal(existsSync(link), false);
 
-  type Way = (dir: string, options: { keepRoot: boolean }) => Promise<void>;
-  const now: Way = async (dir, options) => { removeTreeNow(dir, options); };
-  for (const [way, keepRoot] of [[removeTree, true], [removeTree, false], [now, true], [now, false]] as const satisfies [Way, boolean][]) {
+  for (const keepRoot of [true, false]) {
     const dir = path.join(outer, 'tree');
     mkdirSync(path.join(dir, 'a', 'b'), { recursive: true });
     writeFileSync(path.join(dir, 'a', 'b', 'read-only'), 'x');
@@ -403,44 +401,17 @@ test('a tree goes whole, a link given as the tree goes alone, and inexact paths 
     writeFileSync(path.join(dir, 'file'), 'x');
     symlinkSync(outside, path.join(dir, 'a', 'link'), 'junction');
     symlinkSync(outside, path.join(dir, 'link'), 'junction');
-    await way(dir, { keepRoot });
+    await removeTree(dir, { keepRoot });
     assert.deepEqual(readdirSync(outer).sort(), keepRoot ? ['outside', 'tree'] : ['outside']);
     if (keepRoot) assert.deepEqual(readdirSync(dir), []);
   }
   await assert.rejects(removeTree(path.join(outer, 'nothing')), { code: 'NotFound' });
-  assert.throws(() => { removeTreeNow(path.join(outer, 'nothing')); }, { code: 'NotFound' });
-  assert.throws(() => { removeTreeNow(`${outside}.`); }, { code: 'InvalidInput' });
   await assert.rejects(removeTree(path.join(outside, 'kept')), { code: 'NotADirectory' });
   // Windows reads each of these as `outside`, or as a whole drive.
   for (const inexact of [`${outside}.`, `${outside} `, `${outer}\\x\\..\\outside`, 'outside', path.parse(outer).root, `${outside}\0x`]) {
     for (const keepRoot of [true, false]) await assert.rejects(removeTree(inexact, { keepRoot }), { code: 'InvalidInput' }, JSON.stringify(inexact));
   }
   assert.deepEqual(readdirSync(outside), ['kept']);
-});
-
-test('removeTreeNow does its work on a thread in background mode, before it returns', { skip: !windows }, async (t) => {
-  const outer = folder(t);
-  const trees = ['whole', 'kept'].map((name) => path.join(outer, name));
-  for (const tree of trees) {
-    mkdirSync(path.join(tree, 'a', 'b'), { recursive: true });
-    writeFileSync(path.join(tree, 'a', 'b', 'file'), 'x');
-  }
-  const worker = new Worker(`
-    const { parentPort, workerData: [whole, kept] } = require('node:worker_threads');
-    const { existsSync, readdirSync } = require('node:fs');
-    import(${JSON.stringify(new URL('../../../src/native/index.ts', import.meta.url).href)}).then((native) => {
-      const normal = native.threadPriority();
-      native.backgroundThread();
-      const background = native.threadPriority();
-      native.removeTreeNow(whole);
-      native.removeTreeNow(kept, { keepRoot: true });
-      let code;
-      try { native.removeTreeNow(whole); } catch (error) { code = error.code; }
-      parentPort.postMessage({ lower: background < normal, same: native.threadPriority() === background, whole: existsSync(whole), kept: readdirSync(kept), code });
-    });`, { eval: true, workerData: trees });
-  atEnd(t, async () => { await worker.terminate(); });
-  const said = await new Promise((resolve, reject) => { worker.once('message', resolve).once('error', reject); });
-  assert.deepEqual(said, { lower: true, same: true, whole: false, kept: [], code: 'NotFound' });
 });
 
 test('a locked file is held by one at a time, until it is closed or its process ends', async (t) => {

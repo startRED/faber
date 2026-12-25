@@ -10,7 +10,9 @@ import type { Settings } from '../shared/model.ts';
 import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { adoptAutostart, windowsAutostart } from './autostart.ts';
+import { dataOf, installedPlaces } from '../edition.ts';
 import { hearErrors, recordCrashes } from './crashes.ts';
+import { editionWords, firstStart, refuseInstalled } from './edition/first.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
 import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
@@ -56,14 +58,28 @@ if (app.isPackaged && kept.length < args.length) {
   process.exit(0);
 }
 
+const { edition } = testmode;
+const NAME = edition?.name ?? 'Faber';
+if (edition) {
+  // Before anything is made: a test edition that would come near the installed Faber's data does not start. From here on all it
+  // starts, its engine and the AIs' own programs too, hears the folder it has.
+  try {
+    process.env.FABER_DATA_DIR = dataOf(edition, process.env, app.getPath('appData'));
+  } catch (error) {
+    console.error('Faber did not start:', error instanceof Error ? error.message : error);
+    if (!testmode.hidden) refuseInstalled(NAME, String((error as { folder?: unknown }).folder ?? ''), app.getPreferredSystemLanguages()[0] ?? '');
+    process.exit(1);
+  }
+}
 const dataDir = dataFolder(process.env, app.getPath('appData'));
 mkdirSync(dataDir, { recursive: true });
 const localFolder = process.env.LOCALAPPDATA ?? path.join(app.getPath('appData'), '..', 'Local');
 const profile = profileFolder(process.env, localFolder);
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
-// A second launch brings the open window forward. Runs with their own data folder (tests) stay separate.
-if (!process.env.FABER_DATA_DIR && !app.requestSingleInstanceLock()) process.exit(0);
+// A second launch brings the open window forward. Runs with their own data folder (tests) stay separate. Which Faber is open is
+// told by the profile, so the test edition's second launch finds the test edition.
+if ((!process.env.FABER_DATA_DIR || edition) && !app.requestSingleInstanceLock()) process.exit(0);
 hearErrors();
 if (!testmode.sandboxed) recordCrashes(dataDir, app.getVersion(), COMMIT);
 
@@ -72,9 +88,6 @@ registerSchemes();
 // Features Faber does not use stay off: each one costs memory in every page. With the last one Chromium takes the pages that wait
 // out of sight (pane/lot.ts) for covered and draws nothing of them, so the agent would read a page before it drew itself.
 app.commandLine.appendSwitch('disable-features', ['SpareRendererForSitePerProcess', 'MediaRouter', 'Translate', 'CalculateNativeWinOcclusion'].join(','));
-// The screen drops a whole conversation each time another is opened: collected early, it does not pile up (src/host/heap.ts does
-// the same for the engine, which these do not reach).
-app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=2 --initial-old-space-size=32 --heap-growing-percent=50');
 app.commandLine.appendSwitch('disable-spell-checking');
 app.commandLine.appendSwitch('dns-prefetch-disable');
 app.commandLine.appendSwitch('disable-preconnect');
@@ -82,7 +95,7 @@ app.commandLine.appendSwitch('disable-preconnect');
 app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
 testmode.prepare();
 // Windows groups notices and the taskbar by this id, the one Faber 2.0 has.
-if (process.platform === 'win32') app.setAppUserModelId(BUNDLE);
+if (process.platform === 'win32') app.setAppUserModelId(edition?.id ?? BUNDLE);
 Menu.setApplicationMenu(null);
 
 /** The settings as the file has them, until the engine tells: enough for the first colour and the language. */
@@ -112,7 +125,8 @@ let wanted = false;
 /** While the message of a broken engine is up: opens Faber again, as its button does. */
 let startAgain: (() => void) | null = null;
 const pages = createPages();
-const autostart = askedAhead(testmode.sandboxed ? fakeAutostart() : windowsAutostart(process.execPath));
+// The start with Windows is one value that the installed Faber owns.
+const autostart = askedAhead(testmode.sandboxed || edition ? fakeAutostart() : windowsAutostart(process.execPath));
 const holds = new Map<number, () => void>();
 
 let blocker: number | null = null;
@@ -129,6 +143,7 @@ const windowFailure = refusal.oneAtATime();
 const window = createFaberWindow({
   root,
   dataDir,
+  ...(edition && { edition: edition.name }),
   frame: () => frameColor(settings.appearance),
   seen: () => engine?.link.note('attention', { visible: true, focused: true }),
   left: () => engine?.link.note('mediaClear', null),
@@ -146,7 +161,7 @@ const window = createFaberWindow({
   },
   failed: () => windowFailure(async () => {
     const said = words();
-    await dialog.showMessageBox({ type: 'error', title: 'Faber', message: said.window ?? '', buttons: [said.close ?? ''], noLink: true });
+    await dialog.showMessageBox({ type: 'error', title: NAME, message: said.window ?? '', buttons: [said.close ?? ''], noLink: true });
   }),
   // Its screen will ask.
   made: () => autostart.ahead(),
@@ -206,7 +221,7 @@ const views = createViews({
   },
   leave: ({ title, text, go, stay }) => {
     const own = window.current();
-    return !own || dialog.showMessageBoxSync(own, { type: 'question', title: 'Faber', message: title, detail: text, buttons: [go, stay], defaultId: 1, cancelId: 1, noLink: true }) === 0;
+    return !own || dialog.showMessageBoxSync(own, { type: 'question', title: NAME, message: title, detail: text, buttons: [go, stay], defaultId: 1, cancelId: 1, noLink: true }) === 0;
   },
   attended: () => window.current()?.isFocused() === true,
   testing: testmode.testing,
@@ -276,7 +291,7 @@ async function waitForOlder(): Promise<void> {
     if (testmode.hidden) return;
     await app.whenReady();
     const said = words();
-    void dialog.showMessageBox({ type: 'info', title: 'Faber', message: said.closing ?? '', buttons: [said.close ?? ''], noLink: true, signal: over.signal })
+    void dialog.showMessageBox({ type: 'info', title: NAME, message: said.closing ?? '', buttons: [said.close ?? ''], noLink: true, signal: over.signal })
       .then(() => over.signal.aborted || app.exit(1));
   };
   await olderGone({ dataDir, exe: process.execPath, waiting });
@@ -285,9 +300,9 @@ async function waitForOlder(): Promise<void> {
 
 /** Makes sure that no 2.0 has this data or will open it; answers why this Faber cannot. */
 async function alone(): Promise<refusal.Refusal | null> {
-  if (!sharedWith2(process.platform, dataDir, dataFolder({}, app.getPath('appData')))) return null;
+  if (edition || !sharedWith2(process.platform, dataDir, dataFolder({}, app.getPath('appData')))) return null;
   try {
-    place = await holdPlace({ id: BUNDLE, front: comeForward });
+    place = await holdPlace({ id: BUNDLE, front: comeForward, hears: app.whenReady() });
   } catch (error) {
     return { why: null, path: null, detail: error instanceof Error ? error.message : 'unknown' };
   }
@@ -364,7 +379,7 @@ async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
   const buttons = reopen ? [said.again ?? '', said.close ?? ''] : [...(folder ? [said.open ?? ''] : []), said.close ?? ''];
   const close = buttons.length - 1;
   for (;;) {
-    const { response } = await dialog.showMessageBox({ type: 'error', title: 'Faber', message, buttons, defaultId: 0, cancelId: close, noLink: true, signal: again.signal });
+    const { response } = await dialog.showMessageBox({ type: 'error', title: NAME, message, buttons, defaultId: 0, cancelId: close, noLink: true, signal: again.signal });
     if (response === close && !again.signal.aborted) return app.exit(1);
     if (reopen) {
       session.defaultSession.flushStorageData();
@@ -515,6 +530,16 @@ void app.whenReady().then(async () => {
   hearSessionEnd(endWithWindows, () => quitting !== 'no');
   const why = await inTheWay;
   if (why) return giveUp(why, false);
+  if (edition) {
+    const words = editionWords(app.getPreferredSystemLanguages()[0] ?? '');
+    const from = path.join(app.getPath('appData'), 'Faber');
+    const go = await firstStart({
+      name: NAME, data: dataDir, from, installed: installedPlaces(process.env, app.getPath('appData')), words, hidden: testmode.hidden,
+      log: (stage, detail) => log(dataDir, stage, detail),
+    });
+    if (!go) return app.exit(0);
+    settings = storedSettings();
+  }
   engine = startEngine({
     // The package holds plain scripts: the engine's ends as this one does.
     entry: testmode.engineEntry(path.join(root, 'src', 'host', `main${path.extname(import.meta.filename)}`)),
@@ -525,7 +550,7 @@ void app.whenReady().then(async () => {
       test: testmode.sandboxed,
       version: app.getVersion(),
       commit: COMMIT,
-      installedDataDir: testmode.sandboxed ? null : path.join(app.getPath('appData'), 'Faber'),
+      installedDataDir: testmode.sandboxed || edition ? null : path.join(app.getPath('appData'), 'Faber'),
       languages: app.getPreferredSystemLanguages(),
       windowsPid: process.pid,
     },
@@ -545,6 +570,7 @@ void app.whenReady().then(async () => {
   if (!testmode.hidden) {
     tray = createTray({
       dataDir,
+      ...(edition && { name: edition.name }),
       icons: path.join(root, 'assets'),
       window: window.current,
       show: comeForward,
@@ -558,7 +584,7 @@ void app.whenReady().then(async () => {
   if (createsWindow(args) || asked) await window.show();
   else if (testmode.checksOut) (await import('node:fs')).writeFileSync(testmode.checksOut, JSON.stringify({ windowCount: 0 }));
   updates.keep();
-  if (process.platform === 'win32' && app.isPackaged && !testmode.sandboxed) await adoptAutostart(process.execPath).catch(() => {});
+  if (process.platform === 'win32' && app.isPackaged && !testmode.sandboxed && !edition) await adoptAutostart(process.execPath).catch(() => {});
 }).catch((error: unknown) => {
   if (opened || refused) throw error;
   // No window and no icon yet: without a word there would be nothing to see and nothing to close.
