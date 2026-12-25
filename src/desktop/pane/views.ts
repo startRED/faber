@@ -182,7 +182,8 @@ export function createViews(host: ViewsHost): Views {
         nodeIntegration: false,
         webviewTag: false,
         spellcheck: false,
-        // Parked where nobody sees it (`lot.ts`), a page keeps drawing so its pictures stay fresh.
+        // Parked where nobody sees it (`lot.ts`), a page keeps drawing so its pictures stay fresh. In Faber's window it rests
+        // while that is minimized (`place`).
         backgroundThrottling: false,
         // A question of a page nobody sees would hold it for good.
         disableDialogs: name !== 'main',
@@ -336,6 +337,7 @@ export function createViews(host: ViewsHost): Views {
       if (name === 'main') questions.place(null);
       find?.place(null);
       const focused = contents.isFocused();
+      contents.setBackgroundThrottling(false);
       host.lot.park(view);
       if (focused) window?.webContents.focus();
       return;
@@ -345,6 +347,7 @@ export function createViews(host: ViewsHost): Views {
     if (host.lot.holds(view)) {
       host.lot.leave(view);
       window.contentView.addChildView(view);
+      contents.setBackgroundThrottling(true);
     }
     if (name === 'main') questions.place(whole(at));
     find?.place(whole(at));
