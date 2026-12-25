@@ -107,6 +107,13 @@ async function proof() {
       response.end('<title>a</title>');
     });
     await new Promise((ready) => strict.listen(0, '127.0.0.1', ready));
+    // The agent's page meets it first, with nobody to ask: that no must not be the next conversation's answer.
+    const unseen = finished;
+    await paneOpen({ view: 'behind', opening: ++opening, profile: { kind: 'private', name: `faber-pane-${opening}` } });
+    await paneLoad({ view: 'behind', url: `https://127.0.0.1:${strict.address().port}/` });
+    for (const over = performance.now() + 30_000; finished === unseen; await wait(50)) assert.ok(performance.now() < over, 'the page nobody sees loaded');
+    await paneClose({ view: 'behind' });
+    await wait(500);
     let shown = 0;
     for (let turn = 0; turn < 6; turn += 1) {
       await paneOpen({ view: 'main', opening: ++opening, profile: { kind: 'private', name: `faber-pane-${opening}` } });
@@ -128,7 +135,7 @@ async function proof() {
       await paneClose({ view: 'main' });
       await wait(200);
     }
-    assert.deepEqual([shown, seen], [6, Array(6).fill('faber-proof')], 'asked each time');
+    assert.deepEqual([shown, seen], [6, ['nobody', ...Array(6).fill('faber-proof')]], 'asked each time');
     console.log('a certificate of the person: ok');
   }
 }
