@@ -127,18 +127,26 @@ test('revoking one session never brings it back, and leaves the next one of its 
 const START = 1000;
 test('an AI runs two turns at once, and a third waits until one ends', () => {
   const guard = turnGuard();
-  guard.answered(guard.admit(START)!, { req: {} }, 'c1');
-  guard.answered(guard.admit(START)!, { id: 'c2' }, null);
+  guard.answered(guard.admit(START)!, 'start_conversation', { req: {} }, 'c1');
+  guard.answered(guard.admit(START)!, 'start_conversation', { id: 'c2' }, null);
   assert.equal(guard.admit(START), undefined);
   guard.running(['c2', 'person']);
   assert.ok(guard.admit(START), 'c1 ended, and the person\'s own turn does not count');
+});
+test('a turn that a message starts counts for the conversation it went to, whatever else the request says', () => {
+  const guard = turnGuard();
+  guard.answered(guard.admit(START)!, 'message_conversation', { id: 'c1', conversationId: 'none' }, 'Sent. Its answer comes later.');
+  guard.answered(guard.admit(START)!, 'resume_conversation', { id: 'c2' }, 'It goes on.');
+  assert.equal(guard.admit(START), undefined);
+  guard.running(['c2']);
+  assert.ok(guard.admit(START));
 });
 test('turns sent together count before their answers, and a refused one frees its place', () => {
   const guard = turnGuard();
   const one = guard.admit(START)!;
   guard.admit(START);
   assert.equal(guard.admit(START), undefined);
-  guard.answered(one, {});
+  guard.answered(one, 'start_conversation', {});
   assert.ok(guard.admit(START));
 });
 test('at most twenty turns start in an hour, and a refused request gives back its place', () => {
@@ -146,9 +154,9 @@ test('at most twenty turns start in an hour, and a refused request gives back it
   for (let i = 0; i < MAX_PER_HOUR * 2; i++) {
     const ticket = guard.admit(START)!;
     guard.refund(ticket);
-    guard.answered(ticket, {});
+    guard.answered(ticket, 'start_conversation', {});
   }
-  for (let i = 0; i < MAX_PER_HOUR; i++) guard.answered(guard.admit(START)!, {});
+  for (let i = 0; i < MAX_PER_HOUR; i++) guard.answered(guard.admit(START)!, 'start_conversation', {});
   assert.equal(guard.admit(START + 60_000), undefined);
   assert.ok(guard.admit(START + 3_600_000));
 });
@@ -157,11 +165,11 @@ test('a turn that ended before its answer came does not count, and a list from b
   const quick = guard.admit(START)!;
   guard.running(['c1']);
   guard.running([]);
-  guard.answered(quick, {}, 'c1');
-  guard.answered(guard.admit(START)!, {}, 'c2');
+  guard.answered(quick, 'start_conversation', {}, 'c1');
+  guard.answered(guard.admit(START)!, 'start_conversation', {}, 'c2');
   const third = guard.admit(START);
   assert.ok(third, 'only c2 runs');
   guard.running(['person', 'c2']);
-  guard.answered(third, {}, { id: 'c3' });
+  guard.answered(third, 'start_conversation', {}, { id: 'c3' });
   assert.equal(guard.admit(START), undefined, 'c2 and c3 still run');
 });

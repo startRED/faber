@@ -30,8 +30,8 @@ export interface Backend {
   startsTurn(command: string): boolean;
   /** Runs a command. It throws `Fail`. `revoked` ends with the caller's right to ask. */
   dispatch(who: Who, command: string, args: unknown, revoked?: AbortSignal): Promise<unknown>;
-  /** The events from now on, or only those that say a state changed. The answer stops them. */
-  subscribe(heard: (event: Heard) => void, stateOnly: boolean): () => void;
+  /** The events from now on, or only those that say a state changed. The answer stops them. An AI hears of no private chat. */
+  subscribe(heard: (event: Heard) => void, stateOnly: boolean, who: Who): () => void;
   /** Somebody missed events: what goes in parts goes whole once more. */
   missed(): void;
   /** The conversations that run, each time that changes. The answer stops it. */
@@ -196,7 +196,7 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
     if (limited && !ticket) return replyLine(id, { error: { key: 'error.channel.agentTurns' } });
     let held = ticket;
     const settle = (answer?: unknown): void => {
-      if (held) guard.answered(held, args, answer);
+      if (held) guard.answered(held, cmd, args, answer);
       held = undefined;
     };
     const cancels: (() => void)[] = [];
@@ -285,7 +285,7 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
     }
     if (cmd === 'hello') await refuse(id, 'error.channel.hello');
     else if (cmd === 'subscribe') {
-      unsubscribe ??= backend.subscribe(forward(), isRecord(args) && args.stateOnly === true);
+      unsubscribe ??= backend.subscribe(forward(), isRecord(args) && args.stateOnly === true, who);
       await send(replyLine(id, { ok: true }));
     } else if (who.kind === 'agent' && who.depth >= MAX_AGENT_DEPTH && backend.startsTurn(cmd)) await refuse(id, 'error.channel.agentDepth');
     else {
