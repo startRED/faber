@@ -59,6 +59,19 @@ const until = async (what: () => unknown): Promise<void> => {
   assert.ok(what(), 'it never came');
 };
 
+test('a blank chat leaves before disk cleanup and returns if it fails', async (t) => {
+  const { files, port } = await opened(t);
+  const draft = port.create({ area: 'chat' });
+  let absent = false;
+  files.remove = () => {
+    absent = port.get(draft.id) === undefined;
+    return busy();
+  };
+  await assert.rejects(port.remove(draft.id), { key: 'error.chat.deleteFailed' });
+  assert.ok(absent);
+  assert.equal(port.get(draft.id), draft);
+});
+
 test('a deletion that is refused still saves what was not saved yet', async (t) => {
   const { engine, files, port, saved } = await opened(t);
   const { id } = port.create({ area: 'chat', title: 'Kept' });

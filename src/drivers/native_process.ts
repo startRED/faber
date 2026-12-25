@@ -10,6 +10,7 @@ import { type DriverProcess, LineSplitter, STDERR_KEPT, WriteError } from './pro
 export type Child = Pick<NativeChild, 'stdin' | 'stdout' | 'stderr' | 'exited' | 'kill' | 'close' | 'tree'>;
 
 const LF = 10;
+const QUEUE_BYTES = 1024 * 1024;
 /** How long an ended process has to say its code. */
 const CODE_MS = 1_000;
 /** The program that keeps a copy of itself for file searches. Codex starts itself too, to change files: that one is work. */
@@ -108,8 +109,19 @@ export const driverProcess = (child: Child, processes: () => Promise<readonly Pr
   child.stdin.on('error', () => {});
   const code = child.exited.then(String, () => 'unknown');
   let reading = false;
+  let queued = 0;
   return {
     stdin: { write: writer(child.stdin) },
+    holdLine(line) {
+      // Count UTF-16 storage and a minimum per entry so even empty lines fill the queue.
+      const bytes = Math.max(128, line.length * 2);
+      queued += bytes;
+      if (queued >= QUEUE_BYTES) child.stdout.pause();
+      return () => {
+        queued -= bytes;
+        if (queued <= QUEUE_BYTES / 2 && child.stdout.isPaused()) child.stdout.resume();
+      };
+    },
     onLine: (listener) => {
       lineListeners.push(listener);
     },

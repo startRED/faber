@@ -8,7 +8,7 @@ import type { Clock } from './service.ts';
 
 /** First in, first out, without moving what is left on every read. */
 class Line<T> {
-  private items: T[] = [];
+  private items: (T | undefined)[] = [];
   private head = 0;
   get size(): number {
     return this.items.length - this.head;
@@ -22,6 +22,7 @@ class Line<T> {
   shift(): T | undefined {
     const item = this.items[this.head];
     if (item === undefined) return undefined;
+    this.items[this.head] = undefined;
     this.head += 1;
     if (this.head > 512 && this.head * 2 > this.items.length) {
       this.items = this.items.slice(this.head);
@@ -32,7 +33,7 @@ class Line<T> {
 }
 
 export type WireEvent =
-  | { readonly kind: 'line'; readonly line: string }
+  | { readonly kind: 'line'; readonly line: string; readonly release?: (() => void) | undefined }
   | { readonly kind: 'exit' }
   | { readonly kind: 'commandDone'; readonly key: number; readonly request: unknown; readonly output: CommandOutput };
 export type InboxEvent = WireEvent | { readonly kind: 'command'; readonly command: ServerCommand };
@@ -43,7 +44,7 @@ export const dropCommand = (command: ServerCommand): void => {
 };
 
 export class Inbox {
-  private readonly wire = new Line<{ readonly at: number; readonly event: WireEvent }>();
+  private wire = new Line<{ readonly at: number; readonly event: WireEvent }>();
   private readonly commands = new Line<{ readonly at: number; readonly command: ServerCommand }>();
   private count = 0;
   private wake: () => void = () => {};
@@ -79,6 +80,7 @@ export class Inbox {
       return { kind: 'command', command: command.command };
     }
     this.wire.shift();
+    if (event?.event.kind === 'line') event.event.release?.();
     return event?.event;
   }
   /** Until something arrives, or `ms` passed. */
@@ -94,6 +96,7 @@ export class Inbox {
   /** Nothing is read from now on. Conversations still in the queue hear `message`. */
   close(message: string): void {
     this.closed = true;
+    this.wire = new Line();
     for (let one = this.commands.shift(); one; one = this.commands.shift()) {
       if (one.command.kind === 'open') refuseOpen(one.command.open, message);
       else dropCommand(one.command);

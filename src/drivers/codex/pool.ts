@@ -110,7 +110,10 @@ export class CodexPool {
     const slot: Slot = { server, live: new Set(), prepared: new Set() };
     this.#slots.set(name, slot);
     this.#running.set(server, slot);
-    const over = (): void => void this.#running.delete(server);
+    const over = (): void => {
+      this.#running.delete(server);
+      if (this.#slots.get(name) === slot) this.#slots.delete(name);
+    };
     server.ended.then(over, over);
     return slot;
   }
