@@ -665,6 +665,16 @@ pub fn with_request(asked: &str, prompt: &str) -> String {
     )
 }
 
+/// The brief of a model on this PC when the person keeps their own words out of it: the other AI is told whose brief it is and
+/// what it did not get, so it can say what is missing instead of guessing.
+pub fn without_request(prompt: &str) -> String {
+    format!(
+        "{prompt}\n\nThe agent that wrote this brief is a model running on the person's PC. By the person's own setting, their \
+         messages were not sent with it: the brief is all you have. Judge the piece by what it says. If you need to know what the \
+         person asked for, ask the agent when you have a way to, and otherwise say so in your report instead of guessing."
+    )
+}
+
 /// Whether a helper of `vendor` may run with `permissions`. Antigravity helps only read-only (a reader, an adviser or a
 /// reviewer, in Plan): its session works from an empty folder and Faber answers every access to the project, allowing reads
 /// alone (`agy::session`). A building piece needs writes inside the project, which agy makes without asking, and a helper

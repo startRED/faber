@@ -172,6 +172,14 @@ impl Core {
         Ok(said)
     }
 
+    /// Whether the person keeps their own words out of what this model hands over. Refused when their choice cannot be read:
+    /// neither way is a safe guess.
+    fn brief_only(&self, model: Option<&str>) -> Result<bool, &'static str> {
+        let saved = self.store.local_models().ok();
+        let model = saved.iter().flat_map(|saved| &saved.models).find(|m| Some(m.id.as_str()) == model);
+        model.map(|m| m.brief_only).ok_or("the settings of the model on this PC could not be read, so this piece stays with you")
+    }
+
     /// The agent called the helper tool. A helper that cannot start answers the call at once with why, so the agent goes on alone.
     pub(super) fn start_helper(&mut self, conv: &str, call: String, mut input: serde_json::Value) {
         if self.live.get(conv).is_some_and(|l| l.vendor == Vendor::Local) {
@@ -260,6 +268,7 @@ impl Core {
         let job = piece.job;
         let requested_skills = helper::requested_skills(input)?;
         let lead_vendor = l.vendor;
+        let l_model = l.model.clone();
         // A model absent from the table stays uncapped: its strength is unknown.
         let lead = crate::route::PROFILES
             .into_iter()
@@ -310,7 +319,13 @@ impl Core {
         }
         let prompt = helper::worker_prompt(input, review.is_none()).ok_or("the brief was empty")?;
         let asked = if lead_vendor == Vendor::Local { Some(self.asked_on_this_pc(conv)?) } else { None };
-        let with_request = |prompt: String| asked.as_deref().map_or_else(|| prompt.clone(), |asked| helper::with_request(asked, &prompt));
+        // Read now, so the person's choice counts from the next piece on, in a conversation already open too.
+        let brief_only = lead_vendor == Vendor::Local && self.brief_only(l_model.as_deref())?;
+        let with_request = |prompt: String| match asked.as_deref() {
+            None => prompt,
+            Some(_) if brief_only => helper::without_request(&prompt),
+            Some(asked) => helper::with_request(asked, &prompt),
+        };
         let prompt = with_request(prompt);
         let economy = self.economy(conv);
         // The person's own choice of AI, which only a model on this PC has a field for.

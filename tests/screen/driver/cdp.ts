@@ -12,7 +12,7 @@ const KEYS: Record<string, [code: string, virtual: number, text?: string]> = {
   Enter: ['Enter', 13, '\r'], Escape: ['Escape', 27], Tab: ['Tab', 9], Backspace: ['Backspace', 8], Delete: ['Delete', 46],
   ArrowLeft: ['ArrowLeft', 37], ArrowUp: ['ArrowUp', 38], ArrowRight: ['ArrowRight', 39], ArrowDown: ['ArrowDown', 40],
   Home: ['Home', 36], End: ['End', 35], PageUp: ['PageUp', 33], PageDown: ['PageDown', 34], ' ': ['Space', 32, ' '],
-  ',': ['Comma', 188, ','], '.': ['Period', 190, '.'], '/': ['Slash', 191, '/'], '+': ['Equal', 187, '+'], '-': ['Minus', 189, '-'],
+  ';': ['Semicolon', 186, ';'], ',': ['Comma', 188, ','], '.': ['Period', 190, '.'], '/': ['Slash', 191, '/'], '+': ['Equal', 187, '+'], '-': ['Minus', 189, '-'],
 };
 
 function keyInfo(key: string): { key: string; code: string; virtual: number; text: string | undefined } {
