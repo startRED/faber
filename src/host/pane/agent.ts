@@ -73,7 +73,11 @@ async function does(pane: Pane, conversation: string, tab: string, request: Requ
   let before = pane.loads.value.started;
   let action: Parameters<typeof runAct>[1] | null = null;
   if (request.kind !== 'open') {
-    if (!pane.open) throw new Error('no page is open; open one with its address first');
+    if (!pane.open) {
+      // It may have died after this call began: then that is what happened.
+      stillAlive(pane, conversation, tab);
+      throw new Error('no page is open; open one with its address first');
+    }
     if (pane.owner !== conversation) throw new Error("the page open in Faber's browser is not this conversation's; open yours again with its address");
   }
   switch (request.kind) {

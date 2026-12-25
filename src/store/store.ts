@@ -23,7 +23,7 @@ import type { AutoLearned, ExportWords, Ledger, LocalModels, Recents } from '../
 import { type Archive, CONVERSATIONS_DIR, openArchive } from './archive.ts';
 import { sanitized as sanitizedLearned } from './auto_learned.ts';
 import { type LedgerFile, claimFolder, ledgerFile } from './budget.ts';
-import { type Exported, exportConversation } from './export.ts';
+import { type Exported, exportConversation, withoutLog } from './export.ts';
 import { fault, plainId } from './fault.ts';
 import { type Groups, groupsFile, moveChatToProject } from './groups.ts';
 import type { StoreJobs } from './jobs.ts';
@@ -89,9 +89,9 @@ export interface Store extends StoreContract, Omit<Trust, 'lessons' | 'decisions
   moveChatToProject(c: Conversation, generation: number, ready?: () => Promise<void>): Promise<boolean>;
   /**
    * A saved conversation as Markdown, for a person to read. `workingFolder` and `home` go out by name alone. Save it first: the
-   * file is what is exported. Throws `error.export.read`.
+   * file is what is exported, or `unsaved` when it could not be written. Throws `error.export.read`.
    */
-  exported(id: string, words: ExportWords, workingFolder: string, home: string): Promise<Exported>;
+  exported(id: string, words: ExportWords, workingFolder: string, home: string, unsaved?: Conversation): Promise<Exported>;
   /** Looks at every conversation file again, for what another program changed. */
   refresh(): Promise<void>;
   /** The side chat kept with a conversation: none when it has no file or a damaged one. An empty one removes its file. */
@@ -260,9 +260,9 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
       search: archive.search,
       conversations: conversationFiles(archive),
       moveChatToProject: moveChatToProject(groups, archive, locks),
-      exported: async (id, words, workingFolder, home) => {
+      exported: async (id, words, workingFolder, home, unsaved) => {
         if (!plainId(id)) throw new Fail('error.export.read');
-        return exportConversation({ directory: inside(CONVERSATIONS_DIR), id, words, workingFolder, home });
+        return exportConversation({ directory: inside(CONVERSATIONS_DIR), id, words, workingFolder, home, ...(unsaved && { unsaved: withoutLog(unsaved) }) });
       },
       refresh,
       sideChat: async (id, turn) => (plainId(id) ? ((await readKept(sideFile(id), list(turn)).catch(() => undefined)) ?? []) : []),

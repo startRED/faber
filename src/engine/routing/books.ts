@@ -234,8 +234,9 @@ export const accountsOf = (s: Services, { env = () => Object.entries(process.env
     claudePlan(found) {
       const held = account('claude');
       if (found === null) return planFailed(held);
-      signals('claude', envBilled && found.billing === 'subscription' ? { ...found, billing: 'usageBilled' } : found);
-      if (found.plan === undefined && found.billing !== 'usageBilled' && !envBilled) planMissing(held);
+      const said: Signals = envBilled && found.billing === 'subscription' ? { ...found, billing: 'usageBilled' } : found;
+      signals('claude', said);
+      if (said.plan === undefined && said.billing !== 'usageBilled') planMissing(held);
     },
     save,
     closeOnDamage,

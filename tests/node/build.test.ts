@@ -4,6 +4,7 @@ import { commandList, specOf } from '../../src/contract/info.ts';
 import type { CommandsOf, ModuleName } from '../../src/contract/commands.ts';
 import type { CallEvent } from '../../src/contract/driver.ts';
 import { type Engine, buildModules } from '../../src/engine/build.ts';
+import { testClock } from '../../src/lib/clock.ts';
 import { Fail } from '../../src/shared/failure.ts';
 import { readdirSync } from 'node:fs';
 
@@ -92,6 +93,35 @@ test('modules stop in the opposite order, and one that fails does not keep the r
   });
   await assert.rejects(engine.stop(), /no/);
   assert.deepEqual(order, ['turns', 'conversations']);
+});
+
+test('a module that never stops is left behind and named, and the last saves still run well before the desktop ends the engine', async () => {
+  const clock = testClock();
+  const lines: string[] = [];
+  const order: string[] = [];
+  const never = new Promise<never>(() => {});
+  const late = Promise.withResolvers<void>();
+  const engine = buildModules({ clock, log: (line) => void lines.push(line) }, {
+    conversations: () => ({ port: {} as never, stop: async () => void order.push('stopped'), last: async () => void order.push('saved') }),
+    sessions: () => ({ port: {} as never, stop: () => never }),
+    turns: () => ({ port: {} as never, stop: () => late.promise }),
+    goals: () => ({ port: {} as never, last: () => never }),
+  });
+  const stopped = engine.stop().then(() => void order.push('closed'));
+  const pass = async (ms: number): Promise<void> => {
+    clock.tick(ms);
+    await new Promise(setImmediate);
+  };
+  await pass(15_000);
+  assert.deepEqual(order, ['stopped'], 'one that is only slow gets its time');
+  await pass(5_000);
+  assert.deepEqual(order, ['stopped', 'saved']);
+  await pass(10_000);
+  await stopped;
+  assert.ok(clock.now() <= 30_000);
+  assert.deepEqual(lines.map((line) => line.split(' ')[0]).sort(), ['goals', 'sessions', 'turns']);
+  late.reject(new Error('too late to matter'));
+  await new Promise(setImmediate);
 });
 
 test('every command names a module that has a file in src/engine', () => {

@@ -51,8 +51,18 @@ function valueEnd(text, at) {
   return text.length;
 }
 const OPEN_POINT = /("id":\s*"[^"]*",\s*"messageId":\s*"[^"]*"[^{}]*"coverage":\s*\{[^{}]*\},\s*)("sealed":\s*)false(,\s*"cursor":\s*)(\{[^{}]*\})/g;
+const GAUGE = /("plan":(?:null|\{[^{}]*\}),"context":)(null|\{"used":\d+,"window":\d+\})(?=,"summary":)/;
+/**
+ * The point of a line handed to a turn under way (nobody can say who writes then): Rust copies the conversation before it opens
+ * the history, here it is copied after, with the files. A reply that says in between how full the AI is leaves that in the point
+ * here and nothing in Rust's. Only that way round.
+ */
+function gaugeAsRust(a, b) {
+  const steered = [a, b].every((text) => text.startsWith('{"info":') && text.endsWith(',"unknown_author":true}'));
+  return steered && GAUGE.exec(a)?.[2] === 'null' ? b.replace(GAUGE, '$1null') : b;
+}
 function openText(a, b) {
-  let text = b;
+  let text = gaugeAsRust(a, b);
   for (const [, point, sealed, cursor, none] of a.matchAll(OPEN_POINT)) {
     const from = text.indexOf(`${point}${sealed}true${cursor}`);
     if (from < 0) continue;

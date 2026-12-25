@@ -23,6 +23,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Area, Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, RunsOn, ToolUse, Vendor, Wake } from '../shared/model.ts';
 import { heldBy } from './auto/held.ts';
 import { commandWakeText } from './command_wait.ts';
+import { messageLater } from './conversations/later.ts';
 import { available as forks, validPoint } from './native_fork.ts';
 import { titleOf } from './conversations/title.ts';
 import type { CopyPort } from './copies.ts';
@@ -104,6 +105,8 @@ interface Turn extends Stream {
   asked?: boolean;
   /** Why it did not end well, as the CLI said before its `done`. */
   why?: string;
+  /** The message never left the driver, whose process ended of something older: another one may take it. */
+  unsent?: boolean;
   /** Messages handed to it and not taken in yet, oldest first. */
   readonly steering: string[];
   /** Its end waits for those: what "Keep going" read when it ended. */
@@ -797,7 +800,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (contextMessages(c as Conversation).findIndex((one) => one.id === turn.reply) > 1) m.note = 'note.historyResent';
       else delete m.note;
     });
+    onNew(turn, work);
+  };
+  const onNew = (turn: Turn, work: Dispatch): void => {
     turn.retried = true;
+    delete turn.unsent;
     dispatch(work).catch((e: unknown) => void (open.get(turn.conversation)?.reply === turn.reply && fail(turn, keyOf(e))));
   };
   const broke = (turn: Turn, event: Extract<EngineEvent, { type: 'error' }>): void => {
@@ -830,6 +837,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       });
       return finish(turn);
     }
+    if (turn.unsent && work && !stopped && !turn.retried && nothingSaid(reply)) return onNew(turn, work);
     // The driver could not take the old thread up again and sent it nothing: what Faber saved may open a new one.
     const unopened = vendor === 'codex' && event.message === IDLE_RESUME_UNCONFIRMED;
     const lost = !rejected && turn.resumed && vendor !== undefined && sessionLost(event.message);
@@ -906,7 +914,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const c = s.conversations.get(conversation);
       // The end of a long failure is what a lead and a check read.
       const failureTail = !event.ok && !event.declined && c?.area === 'project' && !c.temporary && !tool.interrupted ? retainedFailureTail(event.text) : undefined;
-      s.conversations.message(conversation, owner.id, (m) => endStep(m, event, parts, folder, s.clock.now(), failureTail, stepsAfter(conversation, owner.id)));
+      const end = (m: Message): void => void endStep(m, event, parts, folder, s.clock.now(), failureTail, stepsAfter(conversation, owner.id));
+      if (tool.parent === undefined) s.conversations.message(conversation, owner.id, end);
+      else messageLater(s, conversation, owner.id, end);
       screen.show(conversation, owner.id);
       s.news.say('toolEnded', { conversation, reply: owner.id, call: event.id, ok: event.ok, output: event.text });
       watch.ended(conversation, event.id);
@@ -968,11 +978,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const content = (turn: Turn, event: EngineEvent, runsOn?: RunsOn): void => {
     if (event.type === 'tool' && event.name === 'Helper' && (event.input as { to?: unknown } | null)?.to !== undefined) return;
     const now = s.clock.now();
-    change(turn, (m) => {
+    const ofChild = movesReply(event) === false;
+    const work = (m: Message): void => {
       if (movesReply(event) !== undefined) movesOn(m, event);
       take(m, turn, event, now);
       if (runsOn && event.type === 'tool') changeTool(m, event.id, (tool) => ({ ...tool, runsOn }));
-    });
+    };
+    if (ofChild) messageLater(s, turn.conversation, turn.reply, work);
+    else change(turn, work);
     if (event.type === 'tool') watch.started(turn.conversation, event.id);
     if (event.type === 'settled') handOver(turn);
     if (event.type !== 'break') show(turn, event.type === 'settled');
@@ -1007,7 +1020,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // An approved plan ends its reply while the process still closes: it may tell what it used, and starts no more work.
     const over = turn !== undefined && replyOf(turn)?.status === 'done';
     if (over && LATE.has(event.type)) return;
-    if (turn && ENDS.has(event.type)) change(turn, (m) => movesOn(m, event));
+    // The end of a step of the main agent is saved at once by what the step itself keeps.
+    if (turn && ENDS.has(event.type)) messageLater(s, turn.conversation, turn.reply, (m) => movesOn(m, event));
     if (event.type === 'writers') return void writers.set(conversation, { ...event, sid });
     watch.hear(conversation, sid);
     switch (event.type) {
@@ -1092,6 +1106,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return void change(turn, (m) => void (m.cacheWarmUntil = (event.startedMs as number) + event.secs * 1000 - 5000));
       case 'unsent':
         notRead(turn);
+        turn.unsent = event.again === true;
         contextOf(s)?.returned(conversation);
         return void change(turn, (m) => delete m.sent);
       case 'reason':
@@ -1100,7 +1115,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       case 'parked':
         return soft('approvals.parked', () => s.approvals.parked(refOf(turn), event), undefined);
       case 'injected':
-        return takenIn(turn, event.tag);
+        // A team's own note is no message of the person's: an unknown tag would take the first one on its way.
+        return event.tag?.startsWith('team:') ? undefined : takenIn(turn, event.tag);
       case 'done':
         return done(turn, event);
       case 'error':
@@ -1756,6 +1772,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     open.delete(conversation);
     ending.delete(conversation);
     names.forget(conversation, removed);
+    // Deleted in the middle of a reply: the folder still held would keep its copy on the disk until Faber closes.
+    written.letGo(conversation);
     watch.over(conversation);
     writers.delete(conversation);
     undone.delete(conversation);
