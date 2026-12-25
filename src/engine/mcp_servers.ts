@@ -85,6 +85,8 @@ interface Reading {
 
 export interface McpServers extends Pick<Tools, 'delivery' | 'servers'> {
   readonly handlers: Pick<HandlersOf<'tools'>, 'mcp_servers' | 'set_mcp_server'>;
+  /** The servers this CLI listed at its latest start in this very folder that Faber did not give it. */
+  outside(project: string, vendor: Vendor, folder: string): readonly string[];
 }
 
 export function mcpServers(s: Services, { settings, skills, catalog }: { settings: ProjectSettings; skills: ProjectSkills; catalog: CatalogKit }): McpServers {
@@ -205,6 +207,10 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
 
   return {
     delivery,
+    outside(project, vendor, folder) {
+      const reading = readings.get(keyOf(project, vendor));
+      return reading?.folder === folder ? reading.servers.filter((server) => !reading.added.has(server.name)).map((server) => server.name) : [];
+    },
     servers: heard,
     handlers: {
       async mcp_servers({ projectId }) {
