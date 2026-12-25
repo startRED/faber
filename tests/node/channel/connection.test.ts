@@ -231,6 +231,26 @@ test('a turn keeps its place until it really ends, also when its AI is gone: thr
   assert.ok(channel.guard.admit(0), 'the other was refused');
 });
 
+test('a turn that hangs after its AI is gone gives its place back after ten minutes, and the log says so', async () => {
+  const clock = testClock();
+  const { backend } = fakeBackend();
+  const logged: string[] = [];
+  const channel = channelOver({ ...backend, dispatch: () => new Promise(() => {}) }, clock, undefined, (line) => logged.push(line));
+  const [token, other] = [channel.secret.token('c1'), channel.secret.token('c2')];
+  void (await channel.greet({ token })).call('send', {}).catch(() => {});
+  void (await channel.greet({ token: other })).call('send', {}).catch(() => {});
+  await settled();
+  clock.tick(3_600_000);
+  channel.secret.revoke(token);
+  clock.tick(599_999);
+  assert.deepEqual([channel.guard.admit(clock.now()), logged], [undefined, []]);
+  clock.tick(1);
+  assert.ok(channel.guard.admit(clock.now()), 'one place came back');
+  assert.equal(channel.guard.admit(clock.now()), undefined, 'the AI that is still there keeps its own');
+  assert.equal(logged.length, 1);
+  assert.match(logged[0]!, /place of send/);
+});
+
 test('events come in order, once for each client, and state notices only where they were asked for', async () => {
   const fake = fakeBackend();
   const channel = channelOver(fake.backend);

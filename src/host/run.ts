@@ -174,7 +174,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     throw e;
   }
   // Without it Faber works, only the command line and what the AIs send through it find nobody.
-  serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock }).catch((e: unknown) => {
+  serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock, log }).catch((e: unknown) => {
     const why = e instanceof Error ? e.message : 'unknown';
     log(`the command line's channel did not open: ${why}`);
     logTo(dataDir, STARTUP_LOG, 'channel', why);

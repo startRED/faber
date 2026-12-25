@@ -127,7 +127,7 @@ test('each session of a conversation has a token of its own, which dies with it'
 
 const served = async (data: string) => {
   const secret = freshSecret();
-  return { secret, ...(await serveChannel(data, { backend: host().backend, secret, clock: systemClock })) };
+  return { secret, ...(await serveChannel(data, { backend: host().backend, secret, clock: systemClock, log: () => {} })) };
 };
 test('one Faber serves a data folder: a second is refused and leaves the secret of the first', windows, async (t) => {
   const data = temporaryFolder('channel');
@@ -164,7 +164,7 @@ test('a client let in as the channel closes is not served', windows, async () =>
   const data = temporaryFolder('channel');
   const { backend } = host();
   let asked = 0;
-  const { close } = await serveChannel(data, { backend: { ...backend, commands: () => (asked++, []) }, secret: freshSecret(), clock: systemClock });
+  const { close } = await serveChannel(data, { backend: { ...backend, commands: () => (asked++, []) }, secret: freshSecret(), clock: systemClock, log: () => {} });
   const hello = `${JSON.stringify({ id: 1, cmd: 'hello', args: { client: 'late', secret: readFileSync(secretFile(data), 'utf8') } })}\n`;
   const flag = new Int32Array(new SharedArrayBuffer(4));
   // Another thread, since this one's loop is held until the pipe let the client in.
