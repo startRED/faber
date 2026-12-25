@@ -120,7 +120,9 @@ async function proof() {
           if (pressed.has(one.id) || one.getURL() !== 'about:blank') continue;
           // A card that is closing never answers.
           const said = await Promise.race([wait(1000, false), one.executeJavaScript('(() => { const send = document.getElementById("send"); if (!globalThis.faberCard || !send || send.disabled) return false; document.querySelector("input[type=radio]").checked = true; setTimeout(() => send.click()); return true; })()').catch(() => false)]);
-          if (said) shown += 1, pressed.add(one.id);
+          if (!said) continue;
+          shown += 1;
+          pressed.add(one.id);
         }
       }
       await paneClose({ view: 'main' });

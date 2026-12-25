@@ -42,7 +42,7 @@ export type PressedKey = { type: string; key: string; code: string; control: boo
 export function siteKey({ type, key, code, control, shift, alt, meta }: PressedKey): string | null {
   if (type !== 'keyDown' || meta) return null;
   // An alphabet without a to z has other letters on the same keys, and Hebrew a quote on W.
-  const plain = /^Key[A-Z]$/.test(code) && (/^[^\x00-\x7f]$/.test(key) || (key === "'" && code === 'KeyW')) ? code.slice(3) : key;
+  const plain = /^Key[A-Z]$/.test(code) && (key > '\x7f' || (key === "'" && code === 'KeyW')) ? code.slice(3) : key;
   const held = `${control ? 'c' : ''}${shift ? 's' : ''}${alt ? 'a' : ''}`;
   const digit = /^Digit([1-9])$/.exec(code)?.[1];
   if (held === 'c' && digit) return `tab${digit}`;
