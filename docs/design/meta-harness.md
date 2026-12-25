@@ -3,28 +3,12 @@
 How Faber acts as the expert who uses the AI for the person (R602–R605). The living idea and thesis are in
 [meta-harness.md](../ideas/meta-harness.md).
 
-## Declarative plan of action
+## What a request gets
 
-One pure data table (`engine-core/src/action_plan.rs`, wired by `engine/src/engine/action_plan.rs`) maps a request's
-`Situation` to its `ActionPlan`:
-
-- **Small, low-risk, fresh, non-bug requests**: zero extra prompt overhead (`turn_guidance` returns `None`, `CoordinationMode::Direct`), no
-  auto-plan, no independent review (`ReviewDepth::None`). Opening or adding a project starts zero CLI sessions.
-- **On-demand coordination with adaptive effort (R619)**: preserves New conversation and direct chats; when a follow-up matches an active child conversation in the same project, `CoordinationMode::FollowUpChild` routes it back to that child without an extra model call; large or open medium work uses `CoordinationMode::DelegateWithBrief` (5-part brief: deliverable, scope/non-goals, proof check, stop on missing access/data, approval boundary); user-initiated open-hard turns step up to `TurnRole::Planning` even while a plan is under way so decomposition is never pinned to low effort.
-- **Auto-plan by size (R603)**: medium and large project requests (or manual Plan mode) receive a concise 3–5 line
-  planning prompt and attach the one-read `RequestContract` (`goal`, `limits`, `done_when`).
-- **New subject with cold cache**: rotates cleanly to a fresh CLI session (`Conversation::fresh_after`), drops stale
-  prior-subject history, clears consecutive debug failure counters, records a quiet `wake.cleared` act, and passes a
-  1-line non-code handoff.
-- **Carry on to the end by default (R603)**: project requests with a `done_when` contract or medium/large size carry on
-  automatically up to `AUTO_CARRY_ON_MAX` (20) turns in `src/engine/carry_on.ts`, while preserving all safety
-  guards (Stop, unanswered questions, unchanged files, failing checks, and quota pacing).
-- **Debugging with confidence and second opinion**: project bug reports ask the AI to reproduce first and report its
-  root cause with a confidence percentage. A failed check escalates the plan (`escalate_after_failure`). When confidence
-  is below 80% or two consecutive fixes fail and another maker's AI is available, Faber runs one bounded, read-only
-  cross-maker consultation tagged `UsagePart::SecondOpinion` using the cheapest eligible non-Gemini profile.
-- **Resuming stale work**: resuming a project conversation idle for at least 24 hours instructs the AI to check current
-  files against base and confirm the problem still exists before editing.
+R602 and R603 describe one table with a plan per kind of request (coordination mode, a planning prompt by size, a second
+opinion on low confidence). No such table was in the code when the engine moved, on either engine. What is there is
+below: the routing answer's size and risk (`src/core/route.ts`) size the review, and a new subject names the conversation
+again (`src/engine/auto/turn.ts`).
 
 ## Risk-sized review (R604)
 
@@ -42,8 +26,8 @@ it (R146).
 ## Auto-discovered project checks (R603)
 
 When a project has no `## Proof commands` block in `AGENTS.md` or `CLAUDE.md`, `src/projects/project/checks.ts`
-discovers safe standard checks using `symlink_metadata` (never following repo symlinks) and validates every command
-through `command_tokens`:
+discovers safe standard checks without following repo symlinks and validates every command
+through `commandTokens`:
 
 - `package.json`: `npm test` (ignoring npm's default `"no test specified"` placeholder), `npm run typecheck`,
   `npm run lint`, `npm run build`
@@ -52,14 +36,14 @@ through `command_tokens`:
 - `pytest.ini` or `pyproject.toml` mentioning `pytest`: `pytest`
 - `Makefile` with a `test:` target (excluding `:=` variable assignments) when nothing else was found: `make test`
 
-Discovered checks that pass validation are marked `ProofView::auto_found = true`.
+Discovered checks that pass validation are marked `autoFound`.
 
 ## Compact project map at start
 
 `src/projects/project_map.ts` scans a project root deterministically with zero LLM calls, zero child processes,
-and `symlink_metadata` (never following symlinks) to produce a compact summary (`<= 1,500` bytes: stack, top-level
+and never follows symlinks to produce a compact summary (`<= 1,500` bytes: stack, top-level
 folders, entry points, key config files, and discovered checks). Results are cached per project root by structural
-fingerprint (`CACHE_CAP = 32`) and injected once into the 6 KiB `faber-start-card` at session start (`rules::card_with_context`),
+fingerprint (`CACHE_CAP = 32`) and injected once into the 6 KiB `faber-start-card` at session start (`cardWithContext`),
 adding zero per-turn overhead.
 
 ## Global preferences memory
@@ -68,26 +52,26 @@ adding zero per-turn overhead.
 `<data_dir>/global-memory.json`, never touching `~/.claude`, `~/.codex`, or CLI credentials. Mutations require
 `Write Person` host commands (`global_memory_add`, `global_memory_remove`, `global_memory_promote`, `global_memory_dismiss`),
 viewable and editable inside a closed fold under Settings > General > You (`ui/GlobalMemory.tsx`, zero DOM when closed).
-Every preference is validated on both write and read (`validate_text` + defense-in-depth in `for_card`), rejecting URLs,
+Every preference is validated on both write and read (`validateText`, `src/store/global_memory.ts`), rejecting URLs,
 secrets, credentials, private CLI paths, control/bidi characters, backtick fences, and permission-widening or check-skipping
 instructions. Repeating patterns seen across 3 distinct projects (`PROMOTION_PROJECTS = 3`) surface as promotion suggestions
 for the person to keep or dismiss.
 
 ## Off hours: expiring quota and script-gated morning summary (R605)
 
-Background AI work runs only on expiring subscription quota (`engine-core/src/budget.rs::expiring_quota_candidate`):
+Background AI work runs only on expiring subscription quota (`expiringQuotaCandidate` in `src/core/budget.ts`):
 `Billing::Subscription`, fresh reading (`<= 1 h`), no overage/paid fallback/counting/shared-account jump,
 all vendor-wide windows below 80%, and a live window with `<= 20%` remaining (`> 10 min` left) and `>= 30%` unused quota.
-`src/engine/expiring_quota.ts` rides on the existing 30-second `watch_accounts` tick (checked every 5 minutes,
+`src/engine/expiring_quota.ts` rides on the existing 30-second look (checked every 5 minutes,
 at most once per expiring window via cooldown, zero new timers/processes at rest) and runs one bounded read-only pass
-tagged `UsagePart::Watcher` on a quiet, unpaused project with off-hours watching enabled. Standing goals record zero-spend
+tagged `watcher` on a quiet, unpaused project with off-hours watching enabled. Standing goals record zero-spend
 passing script checks, fixes, and expiring-quota reviews in `Goals::Day` and surface a calm one-line morning summary
 (`away.summary.*`) in the project's Standing goals fold.
 
 ## Engine-enforced limits, durable pause and 1-to-1 approvals (R619)
 
 `src/core/project_guard.ts` and `src/engine/project_guard.ts` enforce project-level limits in code rather
-than prompt hints (`Project::paused`, `Project::limits`, `project_pause` and `project_limits` in `Person` reach):
+than prompt hints (a project's `paused` and `limits`, `project_pause` and `project_limits` in `Person` reach):
 
 - **Durable whole-project pause**: `set_project_paused(id, true)` persists `paused = true` to `projects.json` before
   interrupting active conversations, helpers and PR timers, and blocks schedules, standing goals, quota-reset resumes,

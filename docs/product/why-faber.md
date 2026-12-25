@@ -174,7 +174,8 @@ conversation. [How teams work](../design/helper-team.md).
 
 ## 6. Light on your computer, and yours
 
-- **Light, with no fixed number promised.** A Rust engine in a native window, with no browser bundled. A waiting AI tool
+- **Light, with no fixed number promised.** A TypeScript engine and an Electron window: the browser comes bundled, so
+  Faber downloads and rests heavier than 2.0 did. A waiting AI tool
   is closed after two idle minutes and resumed on your next message.
 - **Your login stays yours.** You sign in through each tool's own sign-in. Faber reads none of the tools' credential
   files; it only asks each tool whether you are signed in. Installing a tool from inside Faber downloads the official
@@ -213,7 +214,7 @@ tool used on its own, without Faber. Where a goal is not met yet, the table says
 
 | What | Result | Read more |
 | :--- | :--- | :--- |
-| Memory with no AI tool running | The end-to-end test fails any build above 400 MB | [architecture](./architecture.md#architecture) |
+| Memory with no AI tool running | The end-to-end test fails any build above 500 MB | [architecture](./architecture.md#architecture) |
 | Auto picking the right model | 81 of 88 picks right in October 2026, on 22 requests with the real router; half the routes under 2.8 s. The table has changed since | [models](./models.md) |
 | Prompt cache across a change of effort, Claude Code | The whole earlier conversation still read from the cache (10,876 tokens read both times); Codex showed no loss beyond its usual variance | [cache and router](./cache-router.md) |
 | Rereading a page in Faber's browser | 67 tokens, against 899 and 2,254 for the whole page again; the first read is larger | [benchmark](../dev/benchmark.md#browser-reads) |
@@ -229,7 +230,7 @@ What Faber holds itself to, from the public [roadmap](./README.md#goals):
 | Quality in Chat | Win or tie 8 of 10 against the same question asked in the makers' own chat apps, with zero invented citations |
 | Quota and tokens | No more than 70% of the plain tool's cost for the same approved task |
 | Precision | Half the corrections you have to ask for after "done" |
-| Memory | Under 500 MB with no AI tool running |
+| Memory | Under 625 MB with no AI tool running |
 
 Of these, the rows above measure two: memory is met and cost is not. This page will say so until it is. The
 [benchmark](../dev/benchmark.md) runs with one command and uses a blind judge.

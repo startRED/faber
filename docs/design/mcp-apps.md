@@ -29,7 +29,7 @@ When an MCP server's tool carries an app (`_meta.ui.resourceUri`, the `io.modelc
 
 - The same frame as a [view](show-view.md): single-use address on the visual origin, `sandbox="allow-scripts"`, the
   three live frames shared with views, 40 to 640 px high, and no height change while something waits for the person.
-- The policy is built by the shell from `_meta.ui.csp` (`src-tauri/src/visual_page.rs`). Nothing declared means no
+- The policy is built by the shell from `_meta.ui.csp` (`src/desktop/visual-page.ts`). Nothing declared means no
   network. `connectDomains` and `resourceDomains` widen only their directives, each entry `https://host[:port]`, `*.`
   allowed above two names; anything else is dropped. No frames, plugins, forms or base address whatever is declared, and
   private addresses stay blocked. With Web search off, or before the address filter is in place, the app is offline.

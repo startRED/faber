@@ -49,8 +49,8 @@ catch-up run per schedule inside its grace period. A one-time run stays pending 
 runs. Local times repeated by a clock change get one occurrence, and a skipped wall-clock time uses the next valid
 time. Run now has its own occurrence and leaves the recurrence unchanged.
 
-Use the same `Engine::watch_accounts` Tokio task in `engine/src/engine.rs` that calls `Core::goals_tick` about every
-30 seconds. Add one due check beside that call and use the engine's existing admission and unattended billing rules.
+The engine's look about every 30 seconds (`src/engine/goals.ts`) runs the due check of schedules
+(`src/engine/schedules.ts`) beside the standing goals, and both use the engine's existing admission and unattended billing rules.
 Nothing runs when the engine is closed. A schedule below its cap can wait for a known subscription with room, or
 use an eligible alternative if set to Auto. Unknown billing, per-use billing and paid fallback cannot start unattended
 work (R86/R199). Keep a short reason and the next chance to run. A click on Run now still uses the automation's cap
@@ -159,5 +159,5 @@ checks one cached next-due value and returns when nothing is due. Load one compa
 and keep bounded run records on disk. Usage loads on demand and can release the response when the view closes.
 Running agents and confirmed commands use the existing worker limits; waiting for a result or a question holds no
 running child merely to wait. Measure idle RAM and CPU against the base with and without configured schedules, a
-waiting workflow and a closed Usage view. R125 remains under 500 MB idle with the existing 400 MB test gate.
+waiting workflow and a closed Usage view. The memory budget stays: under 625 MB idle with the 500 MB test gate (R125, R630).
 Record measurements in each change that adds resident state or changes work done by a process.

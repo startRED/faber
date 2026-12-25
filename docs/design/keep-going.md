@@ -110,7 +110,7 @@ again without changing anything meant it, and the person gets the question.
 
 With or without Keep going, a turn whose AI is out of quota tries another model of the same AI, then every other connected
 AI in turn, Antigravity too, and waits only when none that can run the conversation has room (`Core::recover`, `may_run`;
-`engine/tests/quota.rs`). An AI picked by hand moves only on "Move to another subscription", or by itself with Keep going
+`tests/node/engine/recovery.test.ts`, `tests/node/engine/routing.test.ts`). An AI picked by hand moves only on "Move to another subscription", or by itself with Keep going
 on. It never moves to an AI billed per use. The conversation carries its earlier messages, or their summary when they are long
 (`src/core/handover.ts`); with no AI free to write one (Antigravity writes none), its first message and its newest ones,
 and the answer's tooltip says so (`reason.moved.recent`). The message's pictures go with it; pictures of earlier messages do not, and the AI is

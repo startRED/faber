@@ -16,7 +16,7 @@ Three arms run on the same model:
 | :--- | :--- |
 | `layperson-direct` | One long plain-CLI session across all 12 requests (reusing the same CLI session id) |
 | `expert-direct` | Manual fresh sessions on subject switches, plans on medium/large work, verification and cross-maker review on high risk |
-| `layperson-faber` | The exact same layperson texts in one Faber project conversation via `done_gate_turn` |
+| `layperson-faber` | The exact same layperson texts in one Faber project conversation via `scripts/bench/faber-turn.mjs` |
 
 ## Commands
 
@@ -35,7 +35,7 @@ node scripts/bench/week-test.mjs --run --budget <usd> [--plain claude|codex] [--
   `risk-review`, `brevity`, `project-map`, `lessons`, `debug-confidence`, `resume-stale-check`) for ablation runs.
 - `--run --budget <usd>` requires an explicit positive budget approved by the owner, executes the arms sequentially through
   the real CLI/Faber runners, stops before exceeding `--budget`, writes `week-test-receipt.json` and
-  `week-test-scorecard.md` when `--out` is set, and never runs in `cargo t` or CI.
+  `week-test-scorecard.md` when `--out` is set, and never runs in tests or CI.
 
 ## Scoreboard contract (R619)
 

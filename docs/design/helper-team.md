@@ -24,9 +24,8 @@ while one runs. They stay in view when the steps fold, because a conversation go
 start step leaves so the conversation shows once. No new state, clock or request: the rows read the conversation list
 the screen already holds (`tests/ui/team.check.ts`).
 
-Completed-reply coverage in `engine/tests/engine.rs` exercises a Codex lead with each of read and build, checks the
-first helper uses Claude, and verifies both makers and the successful helper report remain after the reply ends.
-The existing Claude-lead replay covers the reverse direction. Disabling first-piece mixing must fail the Codex-lead check.
+`tests/node/drivers/helper.test.ts` checks that the first read and build go to the other maker for either lead and the
+next ones to the price; disabling first-piece mixing must fail it.
 
 Design sources, read 2026-11-11: [Anthropic, Mixing models](https://claude.dev/blog/which-claude-model-should-you-build-with/#mixing-models)
 and [OpenAI, Codex Models](https://developers.openai.com/codex/models/); their recommendations and Faber's limits are
@@ -44,9 +43,9 @@ change your brief:" and quote every line of the helper's text. Lead tells begin 
 quoted, as instructions within the helper's brief. Questions prefer an open helper tool call over steering.
 Reviewers receive no team tool or team prompt; a stray call is refused with "Nobody can answer: decide yourself."
 Every review helper, a Review round's included, is told before its brief to judge substance before craft
-(`helper::SUBSTANCE`): name what was asked and for whom, meet the result as that audience will (open, run, watch or read
+(`SUBSTANCE` in `src/drivers/helper.ts`): name what was asked and for whom, meet the result as that audience will (open, run, watch or read
 it), and list first what is missing, unclear on a first pass or contradicts its own point. The lead's helper note
-(`helper::HELPERS`) asks it to open any plan of more than one piece with one sentence of what the person or their named
+(`HELPERS` in `src/drivers/persona.ts`) asks it to open any plan of more than one piece with one sentence of what the person or their named
 audience must get from the result, to have a review helper check the plan against it before building, and to pass it to
 every reviewer. Reviewers grade by what that audience would notice on a first pass, never by kind, and treat an
 unchecked risk with a safer known way as a problem; the lead fixes every finding a person would notice, whatever its
@@ -106,5 +105,5 @@ exchanges as quiet sender-to-recipient lines, using its existing type and colour
 A waiting helper retains its existing CLI process, estimated 230–260 MB, for at most 15 minutes from a question's
 arrival, allowing up to five minutes once the lead can answer. This physical cost is unmeasured here. Each question schedules
 a hard deadline and, once the lead can answer, a five-minute deadline; stale deadlines cannot answer it again.
-Records and timer tasks are bounded by the message limit; there is no CLI process or team polling at rest. Checks: `engine/src/engine/helpers/team_tests.rs`, both driver suites, and the
+Records and timer tasks are bounded by the message limit; there is no CLI process or team polling at rest. Checks: `tests/node/engine/helpers_team.test.ts`, both driver suites, and the
 "team messages" check in `tests/ui/agents.check.ts`.

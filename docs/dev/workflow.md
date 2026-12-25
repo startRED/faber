@@ -27,7 +27,7 @@ root before it touches a file; git ignores the file:
 ```text
 area: Settings screen
 own: ui/Settings.tsx
-own: engine/src/settings/
+own: src/engine/
 share: ui/locales/
 ```
 
@@ -77,7 +77,7 @@ next task while the question waits. It stops when `next` says no task is free.
 ## Process freeze
 
 Until 2026-11-14 (R489) the process machinery changes only to fix a red base or a landing that is blocked:
-`scripts/land.mjs`, `scripts/tasks.mjs`, `scripts/pace.mjs`, `testkit/` and `.github/`. The W9 audit
+`scripts/land.mjs`, `scripts/tasks.mjs`, `scripts/pace.mjs` and `.github/`. The W9 audit
 (`reports/reforma/workflow-audit.md` outside the repository) found 38% of the commits since 10-24 spent on that machinery,
 task files and CI, and 124 task files written in one day while 122 waited. A change it does need names the red run or the
 blocked pull request in its body. On 2026-11-05 the owner let the lean plan
@@ -121,18 +121,18 @@ A commit pushed onto a red `dev` waits behind the failure, and `main` cannot fol
 macOS-only check kept it red for three hours while ten commits landed on top. So the red base shows before a push
 (R164). `scripts/base.mjs` asks GitHub through `gh` for the newest finished push or dispatched run of `ci.yml` on `dev`
 (cancelled runs say nothing). A complete, successful queue check on the current base tip also clears an older red run;
-an incomplete check or a failed run on that tip does not. When red, it reads the runner's `FAIL` lines and compiler errors from its failed log,
+an incomplete check or a failed run on that tip does not. (That rule still names the jobs of the Rust CI, so today it clears nothing.) When red, it reads the runner's `FAIL` lines and compiler errors from its failed log,
 each with its job, or the failed jobs and steps when the log names none. It keeps the answer three minutes in the shared
-git folder (`.git/faber-base.json`). Every `cargo t` outside CI prints those lines first, marked `BASE`, and writes the
-`pre-push` hook (`testkit/src/base.rs`) unless the person has a hook of their own. The hook refuses a push to
+git folder (`.git/faber-base.json`). `npm run proof` outside CI (through `scripts/lanes.mjs`) prints those lines and
+writes the `pre-push` hook unless the person has a hook of their own. The hook refuses a push to
 `dev` while it is red, or one that carries a number placeholder; `FABER_PUSH_ON_RED=1 git push` pushes the fix,
 and a push to any other branch only prints the warning. Offline, signed out, or without Node or `gh`, it says nothing and
 refuses nothing: it is a warning light, not a gate.
 
-Local proofs run on Windows, so a check that holds only there turns the base red on macOS. A check that measures text or
-pixels measures the glyphs (`Range.getBoundingClientRect()`), never the box that holds them, waits for
-`document.fonts.ready`, and keeps a margin wide enough for the other system's font rendering; the bound and the worst
-value seen on Windows go in its comment.
+Local proofs and CI run on Windows, but the hosted machine is not the PC. A check that measures text or pixels
+measures the glyphs (`Range.getBoundingClientRect()`), never the box that holds them, waits for `document.fonts.ready`,
+and keeps a margin wide enough for another machine's font rendering; the bound and the worst value seen on the PC go in
+its comment.
 
 ## Owed work
 
@@ -141,7 +141,7 @@ queue runs had failed since 2026-10-25 (a macOS compile error, a broken test, li
 of them for three days, so none of it could land; the red `queue` status had woken it, and nothing held it. Each
 `land.mjs` run on a PC records the pull request in the worktree's own git folder (`faber-queued.json`, beside its
 `HEAD`). A recorded pull request that is still open is owed while its `queue` status is red, or missing because it was
-pushed after queueing and not queued again; one that landed or was closed is forgotten. While one is owed, `cargo t`
+pushed after queueing and not queued again; one that landed or was closed is forgotten. While one is owed, `npm run proof`
 prints it, `node scripts/tasks.mjs next` gives no task, `land.mjs` queues no other pull request, and the `pre-push`
 hook refuses a push of any branch but the owed pull requests' own (deleting a branch always goes through).
 `FABER_IGNORE_OWED=1` goes past it for work an owed pull request waits on. Like the red base, offline or without `gh`
@@ -217,7 +217,7 @@ base had: the base's new lines first, then the pull request's (`insertions` in `
 added block is already contained in the other's whole lines, it is kept once with the surrounding additions intact.
 Anything else stops
 the landing with its files: a conflict in code, a file one side deleted, or a line both sides changed, which is a real
-disagreement for the lane to settle. The squash is checked like any other, `engine/tests/product_map.rs` included. A
+disagreement for the lane to settle. The squash is checked like any other, the product-map check of `tests/node/projects/guide.test.ts` included. A
 conflict that GitHub shows on a pull request in those files alone needs nothing: the landing settles it.
 
 ## Real-use check

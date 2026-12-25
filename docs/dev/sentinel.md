@@ -4,7 +4,7 @@ The screen sentinel and the visual critique.
 
 ## UX sentinel
 
-The sentinel (`testkit/src/sentinel.rs`, `testkit/src/probe.js`, `testkit/src/screen/sentinel.rs`) judges what a person
+The sentinel (`tests/screen/scenarios/sentinel.ts`, `tests/screen/driver/probe.js`) judges what a person
 would see, not what the page says. It is a set of screen scenarios, so it runs hidden, sandboxed and audited like the
 rest. The design is in `docs/history/superpowers/specs/2026-10-12-ux-sentinel-design.md`; this is slice S0.
 
@@ -62,7 +62,7 @@ no interval or gap over 500 ms, and successful file writes; streaming also needs
 completed reply. Missing or incomplete evidence never passes. The contact sheet says `ready-for-review`, not visually
 passed: an independent reviewer still inspects alignment, clipping and continuity. The original geometry rules and
 planted-defect gates continue to run. Run only this scenario with
-`node scripts/cargo.mjs t --filter "sentinel: panels move through frames"`; all scenarios run in CI as before.
+`node tests/screen/run.ts "sentinel: panels move through frames"`; all scenarios run in CI as before.
 
 ## Visual critique
 

@@ -139,6 +139,6 @@ the folder.
 
 Code: `src/projects/project_skills.ts` (reading, hashing, copies, the count), `src/store/store.ts` (the
 record), `src/engine/project_skills.ts` (list, on and off, remove), `src/engine/mcp_servers.ts` (a
-session's set), `src/drivers/claude.ts`, `codex.rs` and `agy/session.rs` (delivery), `ui/ProjectSkills.tsx`.
+session's set), `src/drivers/claude.ts`, `codex.ts` and `agy/session.ts` (delivery), `ui/ProjectSkills.tsx`.
 Checks: the tests of `src/engine/project_skills.ts` (one recorded tool per maker) and of the files above,
 `tests/ui/project-skills.check.ts`.

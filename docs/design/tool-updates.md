@@ -54,7 +54,7 @@ At rest this costs no process and no timer; the file is a few hundred bytes and 
 
 ## Checks
 
-`src/core/sentinels.ts` (the rows), `engine/src/engine.rs` (`a_tool_update_that_drops_a_part_says_so_until_a_newer_version_passes`:
-one line, the switch, no second read, a restart, the next version), `engine/tests/claude_session.rs`
-(`the_first_start_report_reaches_the_engine_once_with_what_was_passed`), `engine/tests/agy_session.rs`
-(`agy_start_report_feeds_the_update_sentinels`), `host/src/setup.rs` and `tests/ui/settings.check.ts` (`tool update`).
+`src/core/sentinels.ts` (the rows), `tests/node/engine/start_reports.test.ts` (what a tool update broke, said until a newer version
+passes), `tests/node/drivers/claude_session.test.ts` (the first start report reaches the engine once),
+`tests/node/drivers/agy_session.test.ts`, `tests/node/engine/tools_commands.test.ts` (the check after an install) and
+`tests/ui/settings.check.ts` (`tool update`).

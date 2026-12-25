@@ -13,7 +13,7 @@ A file list or patch read replaced while it waits returns a read error with a re
 
 ## Projects
 
-The engine types live in `src/projects/project.ts` and its modules (`checks.rs`, `copy.rs`, `git.rs`, `remote.rs`, `lease.rs`).
+The engine types live in `src/projects/project.ts` and its modules (`checks.ts`, `copy.ts`, `git.ts`, `remote.ts`, `lease.ts`).
 
 ### Screens
 
@@ -137,7 +137,7 @@ housekeeping and safe retirement at startup and turn boundaries, with no extra s
 
 A project conversation works in a separate copy of the repository (R201, `src/projects/project/copy.ts`): a git
 worktree in `<data>/copies/<conversation id>` on the branch `faber/<a few words>-<4 characters of the id>`, made with the
-git runner of `project/git.rs` (fixed argv, no shell, hooks and filters off) from the head the person has checked out, before
+git runner of `project/git.ts` (fixed argv, no shell, hooks and filters off) from the head the person has checked out, before
 the first message reaches the CLI. The agent starts in the same place of the copy as the project folder is in the
 repository. The copy is made outside the engine's lock and in a blocking task of the shell, so a slow checkout holds
 neither the screen nor the other conversations. Nothing polls: a copy is removed when its conversation is deleted, and

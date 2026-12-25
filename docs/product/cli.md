@@ -4,13 +4,13 @@
 terminal, or a person at a terminal do what a person does on the screen. Every CLI session Faber starts gets `bin` first
 on its `PATH` and the full path in `FABER_CLI`.
 
-One command table (`host/src/table.rs`, R459) sits behind the screen, the command line and the AI's tools. A command added
+One command table (`src/contract/commands.ts`, R459) sits behind the screen, the command line and the AI's tools. A command added
 to the table is immediately callable through `faber call <command>` and listed in `faber help --json`.
 
 `faber mcp` serves the running app's table as MCP tools over standard input and output. Configure the AI client to
 start it and send JSON-RPC `initialize`, `tools/list` and `tools/call`. Tool failures carry an error key and detail.
 Schemas describe required arguments, array item types and supported conversation states. Complex objects name their
-Rust type instead of expanding nested fields. Both the terminal and MCP refuse numbered reads or exact state filters
+type instead of expanding nested fields. Both the terminal and MCP refuse numbered reads or exact state filters
 the connected app does not support. The process passes its own `FABER_AGENT_TOKEN` and `FABER_CONVERSATION` to the
 channel. A valid token establishes a conversation, an absent token leaves an unbound agent, and an invalid token is
 refused. The AI client starts the process on demand.
@@ -61,11 +61,11 @@ suffix, rather than the channel library's package version. The protocol number r
 From `hello` and the OS peer process ID, Faber knows who is calling (`Caller` in `src/host/reach.ts`):
 
 1. A valid token from this run's secret names `Agent { conversation: Some(id) }`.
-2. Otherwise, a process inside one of Faber's CLI jobs on Windows (`winproc::in_any_cli_job`) or with `agentDepth >= 1` is
+2. Otherwise, a process inside one of Faber's CLI jobs on Windows (the native addon tells it) or with `agentDepth >= 1` is
    `Agent { conversation: None }` (an AI with no conversation family).
 3. Otherwise, the caller is `Person` (a person, or an outside AI, in the user's terminal). The window is `Screen`.
 
-Every command in `host/src/table.rs` names one of five reaches, checked in `Host::dispatch_as`:
+Every command in `src/contract/commands.ts` names one of five reaches, checked by the dispatcher (`src/host/dispatch.ts`):
 
 | Reach | Who may run it | What uses it |
 | :--- | :--- | :--- |
@@ -135,7 +135,7 @@ Global flags work anywhere on the line: `--json`, `--human`, `--no-start`, `--ti
 | `asks` | | `asks` (the calling conversation's permission requests) |
 | `watch` | `[--id <id>] [--family <id>] [--project <id>]` | Subscribes to channel events and emits state-transition JSON lines |
 | `wait` | `<id> [--timeout <s>]` | Waits until `<id>` reaches an ending state, prints `conversation {id, last: 1}` (default timeout 300 s; `0` = none) |
-| `call` | `<command> [<arguments as JSON> \| -]` | Any non-`screen` command in `host/src/table.rs` |
+| `call` | `<command> [<arguments as JSON> \| -]` | Any non-`screen` command in `src/contract/commands.ts` |
 
 `projects` and `quota` read their own records independently of the conversation list.
 
@@ -189,7 +189,7 @@ line carries its exact end state. Only a `concluded` state includes a closing bo
   **16 requests in flight** per connection, and **1 MiB** per request line (64 MiB for responses).
 - An AI caller may have at most **2 turns** it started running at once and start at most **20 turns per hour**
   (`error.channel.agentTurns`); at `agentDepth >= 2` it may start none (`error.channel.agentDepth`).
-- Commands marked `Window` in `host/src/table.rs` return `error.host.noWindow` over the channel.
+- Commands marked `Window` in `src/contract/commands.ts` return `error.host.noWindow` over the channel.
 
 ## How an AI uses `faber`
 

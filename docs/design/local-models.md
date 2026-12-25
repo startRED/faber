@@ -37,7 +37,7 @@ anyway only leaves its answer. What
 would wait for a plan goes to the person's card with the command in view, and runs in Full access; its last words are how its
 work ends, unless Faber refused what it called done or the last checks failed. With no plan before it, an "Always allow" covers its
 everyday work alone: a command that deletes, rewrites history, publishes or goes online, a file outside the folder, `.git`,
-sign-ins and Faber's own data show their card each time, in Chat too (`risky_on_this_pc`, `engine/src/engine/plan.rs`). The command's
+sign-ins and Faber's own data show their card each time, in Chat too (`riskyOnThisPc`, `src/engine/approvals/boundary.ts`). The command's
 words decide; what a script it runs does is not looked into, and installing packages follows the "Always allow". With no block there is no "done" to hold against the project's checks, so
 Faber's own run of them does not start when *Keep going* ends.
 
@@ -155,7 +155,7 @@ Nothing is asked of any site before the person presses a button, no account is u
   Windows. It goes to `faber-trust/local-engine` in Faber's data folder, among the records no agent may write to in any mode, because
   what is there runs without a card. A model downloaded on a PC without an engine brings it along. When a
   new Faber fixes a newer build the page offers "Update"; nothing changes by itself. Other systems choose the file.
-- Only the person reaches these commands (`Reach::Person`, `host/src/table.rs`). Faber's AI may open the page.
+- Only the person reaches these commands (`Person` reach, `src/contract/commands.ts`). Faber's AI may open the page.
 
 ## Costs
 

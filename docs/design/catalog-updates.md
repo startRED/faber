@@ -37,7 +37,7 @@ what failed are held outside the page (`ui/Catalog.tsx`), so the next visit show
 or the result. An item on its way says Downloading, with its size on its page when the catalog knows it, and one waiting in
 the batch says so; neither offers Install again. A line above the list names the single downloads. A download holds only its
 own item: other items can be switched, removed or installed meanwhile. A replacement checks only its own item's switches
-again before it publishes, so switching another during the download never refuses it (`tools/replacement.rs`). Its end
+again before it publishes, so switching another during the download never refuses it (`src/projects/tools/replacement.ts`). Its end
 moves the focus only from its own button. A failure names its item, with Try again, and stays until that item's page is
 seen or the item is tried again, installed or removed.
 Checks: `tests/ui/catalog.check.ts` (`catalog background`).

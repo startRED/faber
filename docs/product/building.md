@@ -47,7 +47,7 @@ describes natural handoffs, smaller workers and consulting a stronger adviser. I
 are their experiments, not Faber measurements. OpenAI's [Codex Models](https://developers.openai.com/codex/models/)
 (now redirects to Models) distinguishes focused repeatable work, fast writing/visual/computer work and sustained
 complex work. Faber applies these patterns through its existing task bars, quota gates and team rather than changing
-models during a running task. Checks: `helper::mixing_tests`, the engine helper tests and `tests/ui/team.check.ts`.
+models during a running task. Checks: `tests/node/drivers/helper.test.ts`, the engine helper tests and `tests/ui/team.check.ts`.
 
 - **The lead keeps the thread.** One live session plans, splits the work and answers the user. Workers get a short
   brief and return a short report; a worker that stays on a part keeps its session while the prompt cache is warm, and
@@ -77,7 +77,7 @@ models during a running task. Checks: `helper::mixing_tests`, the engine helper 
 - "Stop" pauses, and the work resumes from where it stopped.
 - Going 50% over the estimate only warns and switches to economy mode: cheaper models for support work, extras put
   off. Faber preserves unfinished work. Projects narrows or pauses before its live worker, mission and daily cost caps;
-  an estimate overrun only warns. R88/R90/R91 govern admission, not the estimate. Built for a project agent that gives an estimate in its plan: past half again it, the screen says so once, helpers run one rung cheaper and no conversation starts (`engine/src/engine/plan.rs`, R414).
+  an estimate overrun only warns. R88/R90/R91 govern admission, not the estimate. Built for a project agent that gives an estimate in its plan: past half again it, the screen says so once, helpers run one rung cheaper and no conversation starts (`src/engine/plans.ts`, R414).
 - A stuck attempt is dropped while what it produced stays. The lead tries another path (another approach, a stronger
   model or one from the other vendor, a clean session) and only then asks the user about that one point, while the rest
   goes on.
@@ -162,14 +162,13 @@ Since R160 the person reaches this through the project conversation, not a missi
 the sessions that build it work. The project's agent starts conversations of its own for separate pieces (R198,
 "Conversation started by the agent" in the product map), each conversation can work in its own copy of the folder, a
 conversation can keep going while the person is away, and a red check on its pull request wakes it. A landed change
-reaches the installed app through the public updater (R156). A live probe on the real Claude Code CLI
-(`engine/examples/selfdev_probe.rs`, two small Haiku turns) checked it on 2026-10-17: the agent started a conversation,
-read it back, and the new conversation wrote its file in 16 s. A second probe (`engine/examples/selfdev_accept.rs`, by
-hand, never in CI) runs one whole task: the agent fixes a failing test in a throwaway crate in its own separate copy,
-checks its work with the `verify` tool and commits on its `faber/…` branch while the person's checkout stays untouched,
-and Faber's own checks under the reply end `passed`. A second scenario has the person confirm a check the agent cannot
-see (`cargo fmt --check`): Faber's check fails on the reply, Faber sends the fix turn by itself and the next ends
-`passed`. On 2026-10-17 both passed on Haiku (26 s and 44 s, about US$0.01 each), and with `--review` the helper from the
+reaches the installed app through the public updater (R156). Live probes on the real Claude Code CLI
+(`node scripts/bench/selfdev.mjs start`, two small Haiku turns; then a Rust example) checked it on 2026-10-17: the agent started a
+conversation, read it back, and the new conversation wrote its file in 16 s. A second probe (`selfdev.mjs task`; `--review` asks for the other AI's helper) ran one whole task: the
+agent fixed a failing test in a throwaway crate in its own separate copy, checked its work with the `verify` tool and
+committed on its `faber/…` branch while the person's checkout stayed untouched, and Faber's own checks under the reply
+ended `passed`. A second scenario had the person confirm a check the agent could not see: Faber's check failed on the
+reply, Faber sent the fix turn by itself and the next ended `passed`. Both passed on Haiku (26 s and 44 s, about US$0.01 each), and with `--review` the helper from the
 other AI sent its report back.
 
 Partly built (R190): the engine's `verify` tool runs a project's declared checks on the PC, summarizes failures and

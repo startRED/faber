@@ -4,7 +4,7 @@ What the real CLIs did with the prompt cache and how accurate the routers were; 
 
 ## Cache and router, measured on 13/10/2026
 
-`engine/examples/cache_probe.rs` ran against the real CLIs on a Claude Max subscription (Sonnet 5.5) and a ChatGPT
+A probe (it left with the Rust engine) ran against the real CLIs on a Claude Max subscription (Sonnet 5.5) and a ChatGPT
 subscription (GPT-6 Luna). Every question carries about 3,800 new tokens, so a second turn that reads the whole earlier
 prefix still shows about 72%: the new question is written, not read. The table now has a `1h written` column.
 
@@ -31,7 +31,7 @@ unknown or cold. The lifetime counts from the start of the last request (its ass
 not from the result; a turn whose start was not seen shows nothing. It is display only: Auto does not route by it, because a change of model starts a new cache anyway. Codex names no
 lifetime, so it shows nothing.
 
-`engine/examples/route_eval.rs` sends 30 hand-labelled requests (kind, difficulty and the new `check`) to each router,
+`node scripts/bench/route-eval.mjs` sends the labelled requests (kind, difficulty and the new `check`) to each router,
 one fresh session each, the way Auto asks:
 
 | Router | Valid JSON | Kind | Difficulty | Check | Median / slowest |
@@ -86,7 +86,7 @@ Checks: `src/drivers/claude.ts` (`each_role_starts_without_the_text_it_never_use
   sign-in and a recognized subscription tier. The Gemini group's five-hour and weekly readings pace its Gemini models
   as the `gemini` family (`budget::family_of`), so a full group never blocks a third-party model picked by hand. Without a
   reading the quota factor stays neutral, and an out-of-quota error excludes Antigravity until the reported reset or
-  the default backoff. Turns and long reads are priced at Google's standard token rates (`usage.rs`). The small
+  the default backoff. Turns and long reads are priced at Google's standard token rates (`src/core/usage.ts`). The small
   classifier still uses Luna or Haiku.
 - Gemini 4 Argon left Antigravity on 2026-11-30: its rows are gone, and a saved conversation held on it starts on Neon
   (`agy::RETIRED`). Gemini 3.8 Flash was gone on 2026-12-21; a conversation held on it starts on Gemini Helium, which is
