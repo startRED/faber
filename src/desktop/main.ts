@@ -186,6 +186,15 @@ const views = createViews({
   language: spoken,
   news: (news) => engine?.link.note('paneNews', news),
   appControl: (params) => appView.act(params),
+  menu: (items) => {
+    const own = window.current();
+    if (own && !testmode.hidden) Menu.buildFromTemplate(items).popup({ window: own });
+  },
+  leave: ({ title, text, go, stay }) => {
+    const own = window.current();
+    return !own || dialog.showMessageBoxSync(own, { type: 'question', title: 'Faber', message: title, detail: text, buttons: [go, stay], defaultId: 1, cancelId: 1, noLink: true }) === 0;
+  },
+  attended: () => window.current()?.isFocused() === true,
   testing: testmode.testing,
 });
 

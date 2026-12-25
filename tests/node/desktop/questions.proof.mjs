@@ -2,9 +2,10 @@
 // the messages of a page, a certificate, a sign-in and the rest of `src/desktop/pane`. No certificate of this Windows is read:
 // the list is this script's own. Run by hand: `node tests/node/desktop/questions.proof.mjs`.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createSecure } from 'node:https';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -13,10 +14,16 @@ if (!process.versions.electron) {
   rmSync(place, { recursive: true, force: true });
   mkdirSync(place, { recursive: true });
   const { SystemRoot = 'C:\\Windows' } = process.env;
+  // A certificate no computer trusts, made for this run (Git for Windows brings openssl).
+  execFileSync(process.env.OPENSSL ?? 'C:/Program Files/Git/mingw64/bin/openssl.exe', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
+    '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', path.join(place, 'key.pem'), '-out', path.join(place, 'cert.pem')], { stdio: 'ignore', env: { SystemRoot, OPENSSL_CONF: 'C:/Program Files/Git/mingw64/etc/ssl/openssl.cnf' } });
   const child = spawn(path.resolve(import.meta.dirname, '../../../node_modules/electron/dist/electron.exe'), [import.meta.filename], {
     stdio: 'inherit', env: { SystemRoot, PATH: path.join(SystemRoot, 'System32'), TEMP: place, TMP: place, FABER_PROOF_DIR: path.dirname(place) },
   });
-  const late = setTimeout(() => child.kill(), 90_000);
+  const late = setTimeout(() => {
+    console.error('the time was over');
+    child.kill();
+  }, 600_000);
   const code = await new Promise((done) => child.once('exit', done));
   clearTimeout(late);
   await wait(1500);
@@ -31,7 +38,8 @@ const { createViews } = await import('../../../src/desktop/pane/views.ts');
 app.setPath('userData', path.join(place, 'profile'));
 app.on('window-all-closed', () => {});
 
-const until = async (what, look, ms = 8000) => {
+// A new page process took 7 seconds here while this PC was short of memory: the limit is for what never comes.
+const until = async (what, look, ms = 30_000) => {
   const over = performance.now() + ms;
   for (;;) {
     const value = await look();
@@ -40,9 +48,16 @@ const until = async (what, look, ms = 8000) => {
     await wait(25);
   }
 };
-const server = createServer((request, response) => {
-  response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<title>${request.url}</title><body>page ${request.url}</body>`);
-});
+// The smallest page of PDF there is.
+const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj trailer<</Root 1 0 R>>';
+const answer = (request, response) => {
+  if (request.url === '/closed' && request.headers.authorization !== `Basic ${Buffer.from('ana:open sesame').toString('base64')}`) {
+    return response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="the shop"' }).end('closed');
+  }
+  if (request.url === '/paper') return response.writeHead(200, { 'Content-Type': 'application/pdf' }).end(PDF);
+  response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<title>${request.url}</title><body>page ${request.url} apple apple <input><a href="/elsewhere">go</a></body>`);
+};
+const server = createServer(answer);
 
 async function proof() {
   await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
@@ -51,8 +66,13 @@ async function proof() {
   window.showInactive();
   await window.loadURL('data:text/html,the screen');
   const news = [];
+  const menus = [];
+  const left = [];
+  let goes = true;
+  let attended = true;
   const views = createViews({
     lot: createLot(), window: () => window, dataDir: place, frame: () => '#08080a', language: () => 'en', news: (said) => news.push(said.what), appControl: () => {}, testing: true,
+    menu: (items) => menus.push(items), attended: () => attended, leave: (asked) => { left.push(asked); return goes; },
   });
   guardIdentity(views);
   /** As Chromium asks when a server wants one. */
@@ -128,10 +148,10 @@ async function proof() {
   const none = certificate(page, list);
   await press('');
   assert.equal(await none, null);
-  const left = certificate(page, list);
+  const unanswered = certificate(page, list);
   await asked('certificate');
   await load('main', `http://${host}/b`);
-  assert.equal(await left, null, 'the page went, and its question with it');
+  assert.equal(await unanswered, null, 'the page went, and its question with it');
 
   // One after another, each card as the last one goes.
   const pageB = pageOf(`http://${host}/b`);
@@ -154,6 +174,124 @@ async function proof() {
   await panePlace({ view: 'main', place: box });
   await paneClose({ view: 'behind' });
   console.log('certificate: ok');
+
+  // A site behind a user name and a password.
+  const here = () => page;
+  await paneLoad({ view: 'main', url: `http://${host}/closed` });
+  const signing = await asked('sign-in');
+  assert.match(signing.text, new RegExp(`${host} asks for a user name and password`));
+  assert.doesNotMatch(signing.text, /not protected/, 'this computer needs no protection from itself');
+  await press('send', 'const [user, word] = document.querySelectorAll(".field"); user.value = "ana"; word.value = "open sesame"');
+  await until('the page behind it', () => here().executeJavaScript('document.body.innerText.includes("page /closed")').catch(() => false));
+  console.log('sign-in: ok');
+
+  // A site with a certificate this computer does not trust.
+  const secure = createSecure({ key: readFileSync(path.join(place, 'key.pem')), cert: readFileSync(path.join(place, 'cert.pem')) }, answer);
+  await new Promise((ready) => secure.listen(0, '127.0.0.1', ready));
+  const own = `127.0.0.1:${secure.address().port}`;
+  await paneOpen({ view: 'behind', opening: 2, profile: { kind: 'private', name: 'one' } });
+  await paneLoad({ view: 'behind', url: `https://${own}/agent` });
+  await paneLoad({ view: 'main', url: `https://${own}/a` });
+  const risky = await asked('not private');
+  assert.match(risky.text, new RegExp(`${own} is not private[^]*ERR_CERT_AUTHORITY_INVALID`));
+  await press('');
+  await wait(300);
+  assert.ok(!webContents.getAllWebContents().some((one) => one.getTitle() === '/a' || one.getTitle() === '/agent'), 'nothing of it was shown');
+  await paneLoad({ view: 'main', url: `https://${own}/b` });
+  await press('pass');
+  await until('the site', () => here().getTitle() === '/b');
+  await load('main', `https://${own}/c`);
+  assert.equal(await card(), null, 'the same certificate is not asked about twice');
+  await paneClose({ view: 'behind' });
+  console.log('untrusted certificate: ok');
+
+  // What a page asks the person for.
+  const now = () => { const page = here(); return (source) => page.executeJavaScript(source, true); };
+  assert.equal(await now()('Notification.permission'), 'default');
+  const notices = now()('Notification.requestPermission()');
+  assert.match((await asked('notifications')).text, new RegExp(`${own} wants to show you notifications`));
+  await press('allow');
+  assert.equal(await notices, 'granted');
+  assert.equal(await now()('Notification.permission'), 'granted');
+  const where = now()('new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))');
+  assert.match((await asked('location')).text, new RegExp(`${own} wants to know where you are`));
+  await press('block');
+  assert.equal(await where, 1, 'refused');
+  assert.equal(await now()('new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))'), 1, 'and it stays so, unasked');
+  console.log('permissions: ok');
+
+  // A film shown whole stays in the page's box.
+  assert.equal(await now()('document.body.requestFullscreen().then(() => !!document.fullscreenElement, String)'), true);
+  assert.equal(window.isFullScreen(), false);
+  assert.deepEqual(await now()('[innerWidth, innerHeight]'), [600, 500]);
+  await now()('document.exitFullscreen()');
+  console.log('fullscreen: ok');
+
+  // Words not saved.
+  const guarded = 'addEventListener("beforeunload", (event) => event.preventDefault())';
+  await load('main', `http://${host}/form`);
+  await now()(guarded);
+  goes = false;
+  await paneLoad({ view: 'main', url: `http://${host}/next` });
+  await until('the question', () => left.length === 1);
+  assert.match(left[0].text, new RegExp(host));
+  await wait(200);
+  assert.equal(here().getTitle(), '/form', 'they stayed');
+  goes = true;
+  await load('main', `http://${host}/next`);
+  assert.equal(left.length, 2);
+  await now()(guarded);
+  attended = false;
+  await load('main', `http://${host}/alone`);
+  assert.equal(left.length, 2, 'nobody there, nobody asked');
+  console.log('leaving: ok');
+
+  // Words looked for, by the keys the page leaves.
+  // A page hears keys only when it has the focus, which this run never takes from anybody.
+  await page.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+  const key = async (keyCode, modifiers = []) => {
+    here().sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+    here().sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+    await wait(150);
+  };
+  // Chromium drops the keys of a page that has not drawn yet.
+  const drawn = () => now()('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 200))))');
+  await drawn();
+  await key('F', ['control']);
+  const bar = await until('the bar', card);
+  const tall = () => window.contentView.children.find((view) => view.webContents === bar)?.getBounds().height ?? 0;
+  await until('the bar at its height', () => tall() > 30 && tall() < 80);
+  await bar.executeJavaScript('const field = document.querySelector("input"); field.value = "apple"; field.dispatchEvent(new Event("input"))');
+  const count = (text) => until(`${text} of the bar`, () => bar.executeJavaScript(`document.querySelector("output").textContent === ${JSON.stringify(text)}`));
+  await count('1 of 2');
+  await bar.executeJavaScript('document.getElementById("next").click()');
+  await count('2 of 2');
+  await bar.executeJavaScript('document.getElementById("close").click()').catch(() => {});
+  await until('the bar went', async () => !(await card()));
+  await now()('addEventListener("keydown", (event) => event.preventDefault())');
+  await key('F', ['control']);
+  await wait(600);
+  assert.equal(await card(), null, 'a page that takes the key keeps it');
+  assert.equal(await now()('typeof faberKey'), 'undefined', 'and cannot press the browser\'s');
+  news.length = 0;
+  await key('F5');
+  assert.deepEqual(news.filter(({ kind }) => kind === 'key'), [{ kind: 'key', key: 'reload' }]);
+  console.log('keys: ok');
+
+  // The right button.
+  for (const button of ['mouseDown', 'mouseUp']) here().sendInputEvent({ type: button, x: 300, y: 300, button: 'right', clickCount: 1 });
+  const menu = await until('the menu', () => menus.at(-1));
+  assert.deepEqual(menu.map((item) => item.label ?? '-'), ['Back', 'Forward', 'Reload', '-', 'Find…', 'Print…']);
+  assert.equal(menu[0].enabled, true);
+  console.log('menu: ok');
+
+  // A paper.
+  await paneLoad({ view: 'main', url: `http://${host}/paper` });
+  await until('the paper', () => here().mainFrame.framesInSubtree.some((frame) => frame.url.startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/')));
+  await wait(500);
+  const viewer = here().mainFrame.framesInSubtree.find((frame) => frame.url.startsWith('chrome-extension://'));
+  assert.equal(await viewer.executeJavaScript('!!document.querySelector("pdf-viewer")'), true);
+  console.log('paper: ok');
 
   await paneClose({ view: 'main' });
 }
