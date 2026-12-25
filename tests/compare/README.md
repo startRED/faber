@@ -24,6 +24,10 @@ The Rust program is `../ts-refbin/reference.exe`, or the path in `FABER_REFERENC
 folders copied from the checkout, and folders that become git repositories with one commit. `site(origin)` answers pages by
 path, on a loopback address given to both engines as `FABER_SETUP_SOURCE`: every download of theirs has to come from there.
 
+`seed.programs` puts a program of the case's own where an engine only starts a real `.exe`: `{ 'fake/bin/gh.exe': script }` runs
+that script with Node, and `fake/bin` comes first on the engines' `PATH`. The scripts are in `programs/`; what they note down goes
+outside `fake/`, so it is compared. `env` adds names to the engines' environment.
+
 | Step | What it does |
 | --- | --- |
 | `{ cmd, args }` | Calls a command; it has to answer. `bad: true`: it has to refuse. `either: true`: only the comparison judges |
