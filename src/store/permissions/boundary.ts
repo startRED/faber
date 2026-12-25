@@ -178,7 +178,8 @@ function changeStep(here: Here, input: unknown, start: Demand): Demand {
     const found = here.judge(raw);
     if (kind === 'delete' && (!here.inCopy || found[0] !== 'small' || place === here.root)) return risky('delete');
     const how = field(change, 'kind');
-    if (has(how, 'movePath') || has(how, 'move_path')) return risky('unknown');
+    // Codex writes `move_path: null` on a change that moves nothing.
+    if (has(how, 'movePath') || (has(how, 'move_path') && field(how, 'move_path') !== null)) return risky('unknown');
     demand = higher(demand, found);
   }
   return demand;

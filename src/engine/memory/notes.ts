@@ -4,6 +4,7 @@ import type { Services } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { MemoryEdit, MemoryList } from '../../shared/store.ts';
 import { type RemovedReview, type StaleWork, keptMatches, moveKept, refreshStale, writing } from '../../store/project_memory.ts';
+import type { WithTakenBack } from '../sessions.ts';
 import { projectOf, reasonOf, trusted } from './trusted.ts';
 
 // The notes come with the repository, so all their reading is the worker's; the writes are ordered here with the others.
@@ -51,6 +52,7 @@ export async function editProjectMemory(s: Services, id: string, edit: MemoryEdi
     throw e;
   });
   if (record) await store.keepDecision(id, record, (await store.projects.checked()).map((project) => project.id));
+  await (s.sessions as Partial<WithTakenBack>).neverTouch?.(id);
 }
 
 /** Marks the notes about files that are gone, after a conclusion. The person's own words are never rewritten. */
