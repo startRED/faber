@@ -346,10 +346,26 @@ const LOADED: readonly string[] = ['.claude', '.mcp.json', '.codex', '.agents', 
  * `GIT_VARIABLES` as the main thread has them. `atOnce` throws `HEAVY` rather than hold the main loop. */
 export function landing(asked: readonly string[], cwd: string | null, edits: boolean = true, variables?: Readonly<Record<string, string | null>>, atOnce: boolean = false): Landing {
   const read: Var = variables ? (name) => variables[name] ?? null : environment;
-  const paths = asked.flatMap((path) => spellings(path, cwd, read));
+  const paths: string[] = [];
+  const places: (string | null)[] = [];
+  const land = lander(cwd);
+  let unknown = false;
+  for (const word of asked) {
+    for (const path of spellings(word, cwd, read)) {
+      const place = land(path);
+      paths.push(path);
+      places.push(place);
+      if (place !== null) continue;
+      // A missing Git Bash drive cannot open a file, but its spelling still counts in git.names.
+      if (WINDOWS && /^[a-z]:\//i.test(path) && /^[\\/](?![\\/][^\\/])/.test(unspaced(word))) {
+        const drive = canonicalize(path.slice(0, 3));
+        if (!drive.ok && drive.why === 'missing') continue;
+      }
+      unknown = true;
+    }
+  }
   // Windows opens `.Claude`, `.claude.` and `.claude::$INDEX_ALLOCATION` as the same folder.
   const loaded = (path: string): boolean => path.split(/[/\\:]/).some((part) => LOADED.includes(trimEndOf(part, '. ').toLowerCase()));
-  const places = paths.map(lander(cwd));
   const byGit = (): boolean => {
     try {
       const git = gitPlaces(cwd, (word, from) => placesOf(word, from, read), read, places.filter((place) => place !== null), atOnce);
@@ -359,7 +375,7 @@ export function landing(asked: readonly string[], cwd: string | null, edits: boo
       return true;
     }
   };
-  return { loaded: edits && (paths.some(loaded) || places.some((place) => loaded(place ?? '.claude')) || byGit()), at: digestOf(places) };
+  return { loaded: edits && (unknown || paths.some(loaded) || places.some((place) => place !== null && loaded(place)) || byGit()), at: digestOf(places) };
 }
 const digestOf = (places: readonly (string | null)[]): string =>
   createHash('sha256').update(JSON.stringify(places.map((place) => place && normal(place)))).digest('hex');

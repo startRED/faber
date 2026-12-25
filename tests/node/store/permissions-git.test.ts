@@ -1,6 +1,7 @@
 // Which files git runs or reads its settings from: an edit of one is asked every time, and one of any other file never for this.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import fs, { mkdirSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { landing as landingSoon, namesProtected } from '../../../src/store/permissions.ts';
@@ -87,6 +88,24 @@ test('a folder is known by every spelling of its path', windows, (t) => {
     assert.ok(asks(root, `${start}/ci/pre-commit`), start);
     assert.ok(!asks(root, `${start}/src/a.ts`), start);
   }
+});
+
+test('a one-letter folder on the current drive also names a Git Bash drive', windows, (t) => {
+  const missing = (): never => {
+    throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+  };
+  t.mock.method(fs, 'lstatSync', missing);
+  t.mock.method(fs, 'statSync', missing);
+  t.mock.method(fs.realpathSync, 'native', (at: string) => (at === 'D:\\' ? at : missing()));
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const closed = (config: string): boolean => landing(['/a/_temp/x/file'], 'D:/a/_temp/x', true, { GIT_CONFIG_GLOBAL: config }).loaded;
+  assert.ok(!closed('D:/a/_temp/x/other'));
+  assert.ok(closed('D:/a/_temp/x/file'));
+  assert.ok(closed('A:/_temp/x/file'));
 });
 
 test('without a HOME, git takes its settings from the home drive', windows, (t) => {
