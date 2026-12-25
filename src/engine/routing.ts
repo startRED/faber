@@ -9,6 +9,13 @@ import type { EngineEvent } from '../contract/driver.ts';
 import { VENDOR_ORDER } from '../core/model.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
 import { autoOf } from './auto.ts';
+import { clarifyOf } from './clarify.ts';
+import { expiringQuota } from './expiring_quota.ts';
+import { overloadOf } from './overload.ts';
+import { type Stronger, strongerOf } from './stronger.ts';
+import { cleanTitle } from './turns/naming.ts';
+import type { QueuedReads } from './auto/queued.ts';
+import type { TurnRef } from '../contract/state.ts';
 import { guesses as guessesOf } from './auto/guess.ts';
 import { busyOf } from './auto/held.ts';
 import { learning } from './auto/learned.ts';
@@ -37,6 +44,16 @@ export interface RoutingPlus extends Routing {
   antigravityModels(): readonly ModelInfo[] | undefined;
   /** An answer was asked again (`again`: the first request, word for word) on this choice. */
   redone(answer: Readonly<Message>, again: boolean, choice: Choice): void;
+  /** The turn ended for `why` (`reason.fail.*`). True: it rests and goes on by itself in the same session and reply. */
+  overloaded(turn: TurnRef, why: string | undefined): boolean;
+  /** Nobody waits for that any more. True while it rested: the caller ends the reply, for no CLI is at work. */
+  stopRest(conversation: string): boolean;
+  /** The text that goes to the CLI, with what the read of a first request adds after the person's words. */
+  noted(conversation: string, reply: string, text: string): string;
+  /** What was read of the messages that wait. `sent`: right after one was added. */
+  readonly queued: Pick<QueuedReads, 'sent' | 'newSubject' | 'apart' | 'tidy'>;
+  /** Counts the end of a handed-out conversation's turn; answers the line its report adds, or null. */
+  emptyEnd: Stronger['emptyEnd'];
 }
 
 /** Letters kept of a plan's name the person typed. */
@@ -67,9 +84,28 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     s.launcher.cli(vendor) !== undefined && (vendor !== 'codex' || listed(model)) && accounts.whyNot(vendor, model, 'router') === null;
 
   const guesses = guessesOf(s, auto, mayAsk);
-  const router = routerOf(s, auto, guesses, busyOf(s), () => {});
+  const clarify = clarifyOf(s, mayAsk);
+  const titled = (id: string, title: string | null): void => {
+    const c = s.conversations.get(id);
+    const name = cleanTitle(title ?? '');
+    if (!c || name === '' || c.messages.length !== 2 || c.branchOf !== undefined || c.startedBy !== undefined) return;
+    if (!s.switches.off('title') && s.switches.automatic('title')) s.conversations.title(id, name, 'router');
+  };
+  const router = routerOf(s, auto, guesses, busyOf(s), {
+    unread: clarify.ask,
+    read(id, reply, text, read) {
+      clarify.read(id, reply, text, read.clarify);
+      titled(id, read.title);
+    },
+  });
   const recovery = recoveryOf(s, { accounts, auto, mayRun: mayRunOf(s, auto.guarded), mayAsk, confidence: (id) => router.lastRead(id)?.asked.confidence });
   const stopPaid = paidStop(s, accounts, recovery);
+  const overload = overloadOf(s, {
+    accounts,
+    approved: recovery.approved,
+    paying: (id, vendor) => flight.begin(id, s.turns.current(id)?.reply ?? '', vendor),
+  });
+  const expiring = expiringQuota(s, { accounts, vendors: auto.vendors });
 
   const spent: Routing['spent'] = (work) => {
     if (work.part === 'main') flight.settled(work.vendor, work.startedAt);
@@ -113,7 +149,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       changed(vendor);
     },
     keepWindows,
-    ticks: [recovery.due],
+    ticks: [recovery.due, expiring.tick],
   });
 
   const learned = learning(s);
@@ -172,9 +208,17 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     },
     antigravityModels: antigravity.models,
     redone: learned.redone,
+    overloaded: overload.again,
+    stopRest: overload.stop,
+    noted: clarify.noted,
+    queued: router.queued,
+    emptyEnd: strongerOf(s).emptyEnd,
   };
 
-  s.news.on('gone', ({ conversation }) => router.forget(conversation));
+  s.news.on('gone', ({ conversation }) => {
+    router.forget(conversation);
+    clarify.forget(conversation);
+  });
   s.news.on('clis', ({ vendors }) => void check(vendors));
   const handlers: Handlers = {
     async approve_credits({ id, turnId, vendor }) {
@@ -221,6 +265,8 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       closing = true;
       guesses.close();
       recovery.close();
+      overload.close();
+      expiring.close();
       watch.stop();
       await accounts.close();
     },

@@ -47,7 +47,12 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
   const { installed = ['claude', 'codex'], settings = {}, projects = [], env = [], ledger = newLedger(), status = SUBSCRIBED, codexModels = CODEX } = options;
   const clock = testClock(NOW * 1000);
   const records = new Map<string, Conversation & { stopped?: boolean }>();
-  const live = new Map<string, { sid: number; vendor: Vendor; model?: string; effort?: string }>();
+  const live = new Map<string, { sid: number; vendor: Vendor; model?: string; effort?: string; retiring?: boolean }>();
+  const wrote: string[] = [];
+  const titles: string[] = [];
+  const sent: { id: string; text: string; why: string }[] = [];
+  const watching = { project: null as string | null, reviewed: [] as string[] };
+  const off = new Set<string>();
   const running = new Map<string, { conversation: string; reply: string; sid: number }>();
   const background = new Map<string, { commands: number; agents: number; label: string; since: number }>();
   const told: AppEvent[] = [];
@@ -95,15 +100,22 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
       },
     },
     drivers: { codex: { models: async () => codexModels, ...(options.codexAccount ? { readAccount: options.codexAccount } : {}) } },
-    switches: { automatic: () => true, off: () => false },
+    switches: { automatic: () => true, off: (part: string) => off.has(part) },
+    tools: { busy: () => false },
     store: { settings: { now: () => settings }, projects: { now: () => projects }, ledger: kept('ledger'), learned: kept('learned'), localModels: { now: () => ({ models: [] }) } },
     waits: { anotherMove: () => (moves.left -= 1) >= 0, switched: () => void (moves.switched += 1) },
-    goals: { outOfMoney: () => moves.outOfMoney },
+    goals: { outOfMoney: () => moves.outOfMoney, watched: () => watching.project, reviewed: (id: string) => void watching.reviewed.push(id) },
     conversations: {
       open: async (id: string) => records.get(id),
       folder: async () => { throw new Error('no folder in this test'); },
       get: (id: string) => records.get(id),
       loaded: () => records.values(),
+      edit(id: string, _owner: string, change: (c: Conversation) => void) {
+        const found = records.get(id);
+        if (found) change(found);
+        return found !== undefined;
+      },
+      title: (_id: string, title: string) => void titles.push(title),
       message(id: string, message: string, change: (m: Message) => void) {
         const found = records.get(id)?.messages.find((m) => m.id === message);
         if (found) change(found);
@@ -117,6 +129,10 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
         if (event.type === 'done') running.delete(id);
       },
       show: () => {},
+      async sendByItself(id: string, text: string, wake: { why: string }) {
+        if (moves.outOfMoney) throw new Fail('reason.goal.cap');
+        sent.push({ id, text, why: wake.why });
+      },
       /** Asks the gate and marks the reply as the real one does; the CLI is up at once, unless the test holds or refuses it. */
       async dispatch(work: Dispatch) {
         const { conversation, reply, pick } = work;
@@ -140,7 +156,10 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
       },
     },
     sessions: {
-      live: (id: string) => live.get(id),
+      live(id: string) {
+        const found = live.get(id);
+        return found && Object.assign(found, { session: { send: ({ text }: { text: string }) => void wrote.push(text) } });
+      },
       background: (id: string) => background.get(id) ?? null,
       retire: (id: string) => void (retired.push(id), live.delete(id)),
       ask: (question: SideQuestion) => {
@@ -165,7 +184,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
   };
   let messages = 0;
   const desk = {
-    s, clock, port, module, told, logged, heard, retired, asked, ran, answers, dispatched, opened, moves, saves, disk, records, live, running, background, subscribe,
+    s, wrote, titles, wakes: sent, watching, off, clock, port, module, told, logged, heard, retired, asked, ran, answers, dispatched, opened, moves, saves, disk, records, live, running, background, subscribe,
     /** A conversation as it stands when a message was just sent: its question and the reply that waits for a model. */
     sent(id: string, text: string, more: Partial<Conversation> = {}, earlier: readonly Partial<Message>[] = []): string {
       const reply = `reply-${(messages += 1)}`;

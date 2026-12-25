@@ -288,7 +288,7 @@ test('work a lead already sized is not read again', async () => {
   const d = await routingDesk();
   d.subscribe('claude');
   d.subscribe('codex');
-  d.sent('c', 'Do your part.');
+  d.sent('c', 'Do your part.', { startedBy: 'lead' });
   d.port.given('c', { kind: 'writing', difficulty: 'easy', check: 'glance', scope: 'tight', confidence: 1 });
   assert.equal((await d.route('c', 'Do your part.'))?.reason, 'reason.route.writing.easy');
   assert.equal(d.asked.length, 0);
