@@ -7,7 +7,7 @@ export interface Workers {
   close(): Promise<void>;
 }
 
-const IDLE_MS = 30_000;
+const IDLE_MS = 5_000;
 
 type Broken = { message: string; code?: string; key?: string; detail?: string };
 const rebuilt = ({ message, code, key, detail }: Broken): Error => (key ? new Fail(key, detail) : Object.assign(new Error(message), code ? { code } : {}));
