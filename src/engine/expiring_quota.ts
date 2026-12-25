@@ -7,6 +7,7 @@ import { candidates } from '../core/route.ts';
 import { trim } from '../lib/text.ts';
 import { renderCached } from '../projects/project_map.ts';
 import type { Vendor } from '../shared/model.ts';
+import { installHold } from './install_gate.ts';
 import type { Accounts } from './routing/books.ts';
 
 /** Seconds between two looks, and before the first. */
@@ -33,12 +34,13 @@ const plainName = (raw: string): string => trim(Array.from(raw.replace(/[\p{Cc}`
 export const expiringQuota = (s: Services, { accounts, vendors, map = renderCached }: ExpiringParts): Expiring => {
   const used = new Map<string, number>();
   const stop = new AbortController();
+  const held = installHold(s);
   let checked: number | undefined;
   let running = false;
 
   const watched = (): string | null => {
     try {
-      if ([...s.conversations.loaded()].some(({ id }) => s.turns.current(id)) || s.tools.busy()) return null;
+      if (held() || [...s.conversations.loaded()].some(({ id }) => s.turns.current(id)) || s.tools.busy()) return null;
       return s.goals.watched();
     } catch {
       // Whoever cannot say that the project is quiet may be hiding work.
