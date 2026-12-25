@@ -105,6 +105,20 @@ const kept = (): NonNullable<typeof texts> => {
   return (texts ??= { messages: new WeakMap(), steps: new WeakMap() });
 };
 
+/**
+ * A finished step is frozen, but what it holds is not: changed in there after a save, it would go on being saved as it was, and
+ * nobody would be told. Under the test runner its kept bytes are compared with what it says now, and a difference ends the test.
+ */
+export const guard = { steps: process.env.NODE_TEST_CONTEXT !== undefined };
+const unchanged = (step: ToolUse, bytes: Buffer): void => {
+  if (bytes.equals(Buffer.from(encode(toolUse, step)))) return;
+  const error = new Error(`the step ${step.id} changed in place after it was saved: put a new one in its place`);
+  // Apart from the save, whose failures the engine tells the person and goes on from.
+  setImmediate(() => {
+    throw error;
+  });
+};
+
 /** A message ready for text. A reply with many steps has them apart: they are written a step at a time. */
 interface Written {
   readonly message: Ready;
@@ -123,7 +137,9 @@ const messagePieces = async ({ message, steps }: Written, rest: Rest): Promise<P
   const pieces: Buffer[] = [Buffer.from(before)];
   for (const [i, { step, now }] of steps.entries()) {
     const known = kept().steps;
-    const bytes = now ? Buffer.from(encode(ready, now)) : (known.get(step) ?? Buffer.from(encode(toolUse, step)));
+    const saved = now ? undefined : known.get(step);
+    const bytes = saved ?? Buffer.from(now ? encode(ready, now) : encode(toolUse, step));
+    if (guard.steps && saved) unchanged(step, saved);
     if (!now) known.set(step, bytes);
     if (i) pieces.push(COMMA);
     pieces.push(bytes);
