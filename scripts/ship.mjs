@@ -19,7 +19,9 @@ const COMMAND_LIST = /^(host\/src\/(table|reach|agent_commands)\.rs|engine-core\
 export function proofsFor(files, locale = false) {
   if (files.every(words)) return [['npm', 'run', 'docs']];
   const proofs = [['npm', 'run', 'lint'], ['npm', 'run', 'typecheck'], ['npm', 'run', 'docs'],
-    ['npm', 'run', 'build'], ['cargo', 'fmt', '--all', '--check']];
+    ['npm', 'run', 'build'], ['cargo', 'fmt', '--all', '--check'],
+    // The app loads the committed addon: a change to its Rust without a rebuild would pass every other proof and do nothing.
+    ['node', 'scripts/native-build.mjs', '--check']];
   // The script tests also read the workflows and Dependabot's settings: a pinned action once turned the base red.
   if (files.some((f) => f.startsWith('scripts/') || f.startsWith('.github/'))) proofs.push(['npm', 'run', 'test:scripts']);
   // The list check CI failed on most (the command line's list): seconds here, a revert there.

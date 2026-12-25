@@ -3,7 +3,7 @@
 import { at } from './at.ts';
 import { bin, uniform, type Shape } from './budget.ts';
 import type { UsageLearned as Learned, UsagePoint as Point, UsageSpan as Span, UsageStretch as Stretch, UsageWeights as Weights } from '../shared/model.ts';
-import { byCodePoint } from './pending_a.ts';
+import { byCodePoint } from '../lib/text.ts';
 
 /** Two readings of one window further apart than this say nothing about when the use happened. */
 export const GAP_MAX = 12 * 3600;

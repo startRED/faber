@@ -3,7 +3,9 @@
 // plan. These are facts shown with a done conclusion, never a block.
 import { of as changeOf, type ChangedLine } from './change.ts';
 import type { Plan, ToolUse } from '../shared/model.ts';
-import { asText, byCodePoint, command, edited, field, isRecord, isSource, nativePowershell, program, segments } from './pending_a.ts';
+import { asText, field, isRecord } from '../lib/json.ts';
+import { command, edited, isSource, nativePowershell, program, segments } from './nudge.ts';
+import { byCodePoint } from '../lib/text.ts';
 
 /** One thing Faber noticed. `file` is the path as the agent's tool named it, shortened to the project for the screen. */
 export type Fact =

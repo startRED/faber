@@ -8,7 +8,7 @@
 // when to look again. `engine/pr_watch.ts` runs it. Times are in milliseconds.
 import type { Follow } from '../shared/model.ts';
 import { program, segments, successfulSegments } from './nudge.ts';
-import { asciiLower, count, lines, trim, trimStart } from './text.ts';
+import { asciiLower, charCount as count, lines, trim, trimStart } from '../lib/text.ts';
 
 /** The first look after a pull request is bound or changes: CI takes minutes, so sooner would only find it pending. */
 export const FIRST = 90_000;

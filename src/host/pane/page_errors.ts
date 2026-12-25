@@ -2,10 +2,10 @@
 // log and failed requests, read from the DevTools events of a view. Each becomes a short message and where it came from,
 // every address cut to its host and path (a query often carries a token), and is masked before it leaves here: these words
 // reach the person's screen, the agent's next answer and, when the person asks, the model.
+import { mask } from '../../core/browser/mask.ts';
 import { charCount, lines, takeChars, trim, words as wordsOf } from '../../lib/text.ts';
 import type { PageError } from '../../shared/host.ts';
 import { field, listAt, numberAt, textAt } from './fields.ts';
-import { mask } from './pending.ts';
 
 export type { PageError } from '../../shared/host.ts';
 

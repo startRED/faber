@@ -12,14 +12,15 @@ import type { Clock } from '../lib/clock.ts';
 import type { Workers } from '../lib/workers.ts';
 import type { DriverProcess } from '../drivers/process.ts';
 import type { NativeApi, ProcessTree } from '../native/types.ts';
-import type { SendRequest } from '../shared/engine.ts';
-import type { Area, BackgroundWait, Choice, Conversation, Effort, FollowUpTask, Message, Permission, PermissionMode, Pick as ModelPick, Plan, Project, RunState, RunningItem, ToolUse, Vendor, VendorUsage, Wake, WebSearch, WorkCopy, WrapUp } from '../shared/model.ts';
+import type { ModelInfo, SendRequest } from '../shared/engine.ts';
+import type { Area, BackgroundWait, Choice, Conversation, Effort, FollowUpTask, Message, Permission, PermissionMode, Pick as ModelPick, Plan, Project, RunState, RunningList, Summary, ToolUse, Vendor, VendorUsage, Wake, WebSearch, WorkCopy, WrapUp } from '../shared/model.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import type { ModuleName } from './commands.ts';
-import type { CallEvent, CallType, Driver, EventSink, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, ToolDelivery, Tuning } from './driver.ts';
-import type { ShellCalls } from './events.ts';
+import type { CallEvent, CallType, Driver, EngineEvent, EventSink, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, ToolDelivery, Tuning } from './driver.ts';
+import type { ScreenEventName, ScreenEvents, ShellCalls } from './events.ts';
 import type { HandlersOf } from './handlers.ts';
 import type { EngineNews } from './news.ts';
+import type { PaneNews } from './pane.ts';
 import type { Editable, Owner, Read, TurnRef } from './state.ts';
 import type { Store } from './store.ts';
 
@@ -95,6 +96,8 @@ export interface Conversations {
   message(id: string, message: string, change: (message: Message) => void): boolean;
   tool(id: string, call: string, change: (tool: ToolUse) => void): boolean;
   append(id: string, messages: readonly Message[]): void;
+  /** On the disk when it settles, or not in the record at all: it throws the save's failure. */
+  appendSaved(id: string, messages: readonly Message[]): Promise<void>;
   /** What was changed so far is on the disk. Throws the save's own failure; the memory keeps the change either way. */
   saved(id: string): Promise<void>;
   create(first: { readonly area: Area; readonly projectId?: string; readonly id?: string } & Partial<Conversation>): Read;
@@ -106,6 +109,8 @@ export interface Conversations {
   title(id: string, title: string, why: 'first' | 'router' | 'newSubject'): void;
   /** The most recent state of its last turn, also for one not in memory. */
   state(id: string): RunState | null;
+  /** The rows of the sidebar: the store's, with what is newer in memory laid over them. No temporary or untitled ones. */
+  listed(): readonly Summary[];
 }
 
 // ---- Turns: sending, the queue, the reply as it streams, and what runs now ----
@@ -128,11 +133,17 @@ export interface Turns {
   drain(conversation: string): void;
   /** The reply ends with this error and never ran. */
   fail(turn: Pick<TurnRef, 'conversation' | 'reply'>, error: string): void;
+  /**
+   * What the conversation's own session reports, in order. `sessions` owns the sink: it keeps what is its own, drops what a
+   * replaced session still says, and gives a `done` the cost of that turn alone.
+   */
+  heard(conversation: string, sid: number, event: EngineEvent): void;
   /** The checks that held the end of this turn are over: the end goes on. */
   checked(turn: TurnRef): void;
   /** Starts the CLI on a reply already in the record (after a route, a copy, a move to another vendor). */
   dispatch(work: Dispatch): Promise<void>;
-  running(): readonly RunningItem[];
+  /** What runs now, with the number of the list the screen last heard: `state` answers both together. */
+  running(): RunningList;
 }
 export interface Dispatch {
   readonly conversation: string;
@@ -184,6 +195,8 @@ export interface Sessions {
   start(conversation: string, pick: ModelPick, mode: StartMode): Promise<{ readonly live: LiveSession; readonly fresh: boolean }>;
   /** Takes the session away from the conversation; `now` ends its work too, instead of letting it finish. */
   retire(conversation: string, now: boolean): void;
+  /** The saved session of this vendor is gone or may not be used again: the next start opens a new one, with the history. */
+  forget(conversation: string, vendor: Vendor): void;
   compact(conversation: string): Promise<void>;
   /** Compaction due at this boundary starts and answers true: the caller sends nothing now. */
   compactAtBoundary(conversation: string, reply: string): boolean;
@@ -225,7 +238,8 @@ export interface Waits {
   off(conversation: string): void;
   /** The reply waits for a background command it left. */
   waitForCommand(conversation: string, reply: string): void;
-  waitingCommand(conversation: string): { readonly running: boolean; readonly ceiled: boolean } | null;
+  /** `until`: when Faber stops waiting, in the unit of `KeepWait.until`. */
+  waitingCommand(conversation: string): { readonly running: boolean; readonly ceiled: boolean; readonly until: number } | null;
   /** The turn stopped short with nothing for the person to answer: it goes on by itself, or it is asked for a conclusion. */
   carryOn(conversation: string): boolean;
   /** Parks the conversation until the others end, a pull request moves or a time comes. */
@@ -251,6 +265,11 @@ export interface Routing {
   usage(): readonly VendorUsage[];
   /** Vendors that are installed and signed in. */
   vendors(): readonly Vendor[];
+  /**
+   * The models the Codex account lists, as last read; empty until then. `candidates` and `resolved` (src/core) take their ids,
+   * and `isDefault` marks the recommended one.
+   */
+  codexModels(): readonly ModelInfo[];
   quota(vendor: Vendor, reading: { readonly window: string; readonly used: number; readonly resetsAt: number }): void;
   signals(vendor: Vendor, signals: Signals): void;
   /** The CLI said a limit was reached, in its own words. */
@@ -372,6 +391,8 @@ export interface Browser {
   /** The agent changed files: the visible local page reloads. */
   edited(conversation: string): void;
   clear(conversation: string): void;
+  /** What a view of the pane reports, in the order it happened. */
+  heard(news: PaneNews): void;
 }
 export interface Local {
   /** The server of a model on this PC, started when needed. */
@@ -396,6 +417,8 @@ export interface Services {
   readonly dataDir: string;
   readonly chatDir: string;
   readonly test: boolean;
+  /** Faber's own version. */
+  readonly version: string;
   readonly clock: Clock;
   readonly newId: () => string;
   readonly native: NativeApi;
@@ -407,6 +430,8 @@ export interface Services {
   readonly workers: Workers;
   /** To the screen. Everything on it is already allowed to be there. */
   readonly tell: (event: AppEvent) => void;
+  /** Any other event the screen listens to (the browser pane's `faber:site…`). The engine's own go through `tell`. */
+  readonly show: <N extends ScreenEventName>(name: N, payload: ScreenEvents[N]) => void;
   readonly news: Bus<EngineNews>;
   /** One line in the log, never with a person's words, paths of theirs or a key. */
   readonly log: (line: string) => void;
@@ -414,6 +439,11 @@ export interface Services {
   /** One for each CLI Faber knows, installed or not (`launcher.cli` says). */
   readonly drivers: Readonly<Record<Vendor, Driver>>;
   readonly switches: Switches;
+  /**
+   * Hands an agent's call to the module that answers it (`Built.calls` and `Built.tools`). It never throws, `answer` is called
+   * at most once, and a call nobody answers is refused in words the agent reads.
+   */
+  readonly answer: CallAnswerer;
 
   readonly conversations: Conversations;
   readonly turns: Turns;
@@ -438,7 +468,7 @@ export interface Services {
 export type PortName = 'conversations' | 'turns' | 'sessions' | 'approvals' | 'waits' | 'routing' | 'helpers' | 'siblings' | 'plans' | 'checks' | 'changes' | 'projects' | 'copies' | 'goals' | 'pulls' | 'tools' | 'browser' | 'local';
 
 /** An agent's call to one of Faber's tools. `answer` may be called once; a call whose turn ended is dropped by the session. */
-export type CallAnswerer = (turn: TurnRef, call: CallEvent, answer: (ok: boolean, text: string, pictures?: readonly string[]) => void) => void;
+export type CallAnswerer = (turn: TurnRef, call: CallEvent, answer: (ok: boolean, text: string, pictures?: readonly string[]) => void) => void | Promise<void>;
 
 /**
  * What a module gives when it is built. While it builds it may keep `services` but use only what stands above the ports
@@ -457,5 +487,5 @@ export interface Built<N extends PortName | ModuleName> {
   stop?(): Promise<void>;
 }
 export type ModuleFactory<N extends PortName> = (services: Services) => Built<N>;
-/** The same for a module nobody calls: it only answers commands (app, apps, dictation, lessons, shell, storage, terminals, testing). */
+/** The same for a module nobody calls: it only answers commands (app, apps, commits, dictation, library, memory, shell, storage, terminals, testing). */
 export type LeafFactory<M extends ModuleName> = (services: Services) => Omit<Built<M>, 'port'>;

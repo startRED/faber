@@ -69,11 +69,17 @@ export interface ProcessInfo extends ProcessIdentity {
   readonly privateBytes: number;
 }
 
-/** Changes to the inherited environment: a string sets the variable, null removes it. Names ignore case on Windows. */
+/**
+ * Changes to the inherited environment: a string sets the variable, null removes it. Names ignore case on Windows, where of two
+ * spellings of one name (`{ ...process.env, PATH }` has `Path` too) the last one counts.
+ */
 export type EnvChanges = Readonly<Record<string, string | null>>;
 
 export interface SpawnOptions {
-  /** The executable itself, as an absolute path. A `.cmd` or `.bat` is refused: Windows would run it through a shell. */
+  /**
+   * The executable itself, as an absolute path to a file that exists (`NotFound` otherwise). A path that comes down to a `.cmd` or
+   * `.bat` is refused (`InvalidInput`): Windows would run it through a shell.
+   */
   readonly file: string;
   readonly args?: readonly string[];
   readonly cwd?: string;
@@ -99,8 +105,8 @@ export interface JobAccounting {
 }
 
 /**
- * Everything a process started, held in a job object nothing in it can leave. Closing it, forgetting it or ending Faber in
- * any way ends every process in it.
+ * Everything a process started, held in a job object nothing in it can leave. Closing it or ending Faber in any way ends every
+ * process in it. Forgetting it does not: while its root runs it runs on, so close it in a `finally` or hold it with `using`.
  */
 export interface ProcessTree extends Closable {
   readonly root: ProcessIdentity;
@@ -123,6 +129,10 @@ export interface ProcessTree extends Closable {
   finish(withinMs?: number): Promise<boolean>;
 }
 
+/**
+ * A running program. It is never ended because nobody refers to it any more: whoever starts one closes it, on every path
+ * (`using child = await spawn(...)`, or a `finally`). When `spawn` itself rejects, nothing is left running.
+ */
 export interface NativeChild extends Closable {
   readonly pid: number;
   readonly tree: ProcessTree;
@@ -293,6 +303,9 @@ export interface ProtectedRoot extends Closable {
    * before the step it names happens; if it rejects, the swap stops there and `mutate` rejects with that same error. The
    * file it gets is closed when it settles. The displaced file stays beside the target for the caller to clean up.
    * `temporary` must start with `.faber-rewind-`.
+   *
+   * Nothing is undone here. After a failure at `displaced` or `beforeInstall` the file is missing from its name and is only at
+   * `swapPaths(path, temporary).displaced`: the caller runs its recovery after every rejected `mutate`, as after a crash.
    */
   mutate(
     path: string,

@@ -1,0 +1,22 @@
+// What the CLI is told for a turn: the person's words, with what it cannot know of the conversation before them.
+import { transcript } from '../../core/handover.ts';
+import { contextMessages, resumable, vendorDriver } from '../../core/model.ts';
+import { isAlphanumeric } from '../../lib/text.ts';
+import type { Read } from '../../contract/state.ts';
+import type { Conversation, Message, Vendor } from '../../shared/model.ts';
+
+/** `/compact` and the like are the CLI's own: nothing may stand before them. */
+export const isCliCommand = (vendor: Vendor, text: string): boolean => vendorDriver(vendor) === 'claude' && text.startsWith('/') && isAlphanumeric(Array.from(text)[1] ?? '');
+
+const attached = (m: Message, place: (file: string) => string): string => {
+  const files = (m.attachments ?? []).map((file) => `\n[attached file: ${place(file)}]`).join('');
+  return m.images?.length ? `${files}\n[${m.images.length} image(s) sent here are not included]` : files;
+};
+/** The words behind everything said before, for a CLI that has none of it. */
+export const withHistory = (history: readonly Message[], text: string, temporary: boolean, place: (file: string) => string): string => {
+  const intro = temporary ? 'Earlier in this temporary conversation:' : 'Earlier in this conversation, with another assistant:';
+  return `${intro}\n\n${history.map((m) => transcript([m]) + attached(m, place)).join('\n\n')}\n\nNow the user says:\n${text}`;
+};
+/** This CLI already answered here and has no session to go on from: the reply says that the history was sent again. */
+export const sessionWasLost = (c: Read, vendor: Vendor): boolean =>
+  !c.temporary && resumable(c as Conversation, vendor) === null && contextMessages(c as Conversation).some((m) => m.role === 'assistant' && m.vendor === vendor);

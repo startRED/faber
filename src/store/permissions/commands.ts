@@ -1,0 +1,236 @@
+// What an isolated session may do without being asked: a few tools inside its folder, and a few commands of plain words.
+// Anything that is not understood here is refused.
+import { readdir } from 'node:fs/promises';
+import { setImmediate as breathe } from 'node:timers/promises';
+import type { Cli } from '../../shared/store.ts';
+import { canonicalizeLater, isDir } from './disk.ts';
+import { workingRoot } from './folders.ts';
+import { quoted, sandboxArgv, withCommand, type Resolve } from './guarded.ts';
+import { localLinks, target } from './links.ts';
+import { deniesDataWrite } from './names.ts';
+import { WINDOWS, isAbsolute, join, relative } from './path.ts';
+import { sandboxConfig } from './sandbox.ts';
+import { asciiLower, sameAscii, textField } from './text.ts';
+import { programOf, words } from './words.ts';
+
+const withoutVerbatim = (path: string): string => path.replaceAll('\\\\?\\', '');
+const isOneOf = (arg: string, flags: readonly string[]): boolean => flags.some((flag) => sameAscii(arg, flag));
+
+/** Git accepts abbreviated long options, so a blacklist of full names cannot constrain their effects. */
+const GIT_OPTIONS: ReadonlySet<string> = new Set([
+  '--', '--no-ext-diff', '--no-textconv', '--stat', '--numstat', '--shortstat', '--name-only', '--name-status', '--check', '--patch', '--no-patch',
+  '--raw', '--summary', '--oneline', '--graph', '--all', '--decorate', '--no-decorate', '--abbrev-commit', '--no-abbrev-commit', '--color',
+  '--no-color', '--max-count', '--grep', '--short', '--porcelain', '--branch', '--show-toplevel', '--show-prefix', '--verify', '--cached', '--others',
+  '--exclude-standard', '-n', '-p', '-s', '-z', '-b',
+]);
+
+function git(folder: string, args: readonly string[]): boolean {
+  const root = workingRoot(folder);
+  if (root === null) return false;
+  // Validate user operands relative to the canonical root. A trusted Windows root can contain an 8.3 spelling (RUNNER~1), or
+  // a literal tilde, without making a relative operand a shell expansion.
+  const checked = (cwd: string, operand: string): string | null => {
+    const path = isAbsolute(operand) ? operand : join(cwd, operand);
+    const below = relative(path, root);
+    return target(root, below === null ? withoutVerbatim(path) : below || '.', false, false);
+  };
+  let at = 0;
+  let cwd = root;
+  for (; args[at] !== undefined; at++) {
+    if (args[at] === '--no-pager') continue;
+    if (args[at] === '-C') {
+      const dir = args[++at];
+      const next = dir === undefined ? null : checked(cwd, dir);
+      if (next === null) return false;
+      cwd = next;
+      continue;
+    }
+    // Configuration, alternate metadata directories and aliases can run arbitrary programs.
+    if (args[at]?.startsWith('-')) return false;
+    break;
+  }
+  const sub = args[at];
+  const rest = args.slice(at + 1);
+  if (sub === undefined || rest.some((arg) => arg.startsWith('-') && !GIT_OPTIONS.has(arg.split('=', 1)[0] ?? '') && !/^-n[0-9]+$/.test(arg))) return false;
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i] ?? '';
+    if (['--grep', '-n', '--max-count'].includes(arg)) {
+      if (++i >= rest.length) return false;
+    } else if (!arg.startsWith('-') && checked(cwd, arg) === null) {
+      // A second diff operand outside the worktree implicitly enables --no-index in Git.
+      return false;
+    }
+  }
+  if (['status', 'log', 'rev-parse', 'ls-files'].includes(sub)) return true;
+  // Faber owns git mutations. Local history inspection stays available; even a safe-looking commit writes .git.
+  return ['diff', 'show'].includes(sub) && rest.includes('--no-ext-diff') && rest.includes('--no-textconv');
+}
+
+const DELETE_FLAGS: readonly string[] = ['-r', '-f', '-rf', '-fr', '--recursive', '--force', '-Recurse', '-Force', '-LiteralPath'];
+const DELETES: readonly string[] = ['rm', 'rmdir', 'unlink', 'remove-item'];
+/** The options and the operands of a delete: after `--` everything is an operand. */
+function deletion(args: readonly string[]): { flags: string[]; operands: string[] } {
+  const end = args.indexOf('--');
+  const [before, after] = end < 0 ? [args, []] : [args.slice(0, end), args.slice(end + 1)];
+  const flag = (arg: string): boolean => arg.startsWith('-');
+  return { flags: before.filter(flag), operands: [...before.filter((arg) => !flag(arg)), ...after] };
+}
+
+async function command(root: string, line: string): Promise<boolean> {
+  const args = words(line, false);
+  if (!args) return false;
+  const program = programOf(args);
+  if (program === 'git' || program === 'git.exe') return git(root, args.slice(1));
+  // No unsandboxed interpreter, build script, executable wrapper or remote CLI is approved automatically.
+  if (!DELETES.includes(program)) return false;
+  const { flags, operands } = deletion(args.slice(1));
+  if (!operands.length || !flags.every((arg) => isOneOf(arg, DELETE_FLAGS))) return false;
+  for (const operand of operands) if (!(await safeTree(root, operand, true, true))) return false;
+  return true;
+}
+
+const MAX_TREE = 10_000;
+/** Inspect descendants too: recursive deletion and search must not follow a junction into secrets or .git. */
+async function safeTree(root: string, value: string, writing: boolean, strict: boolean): Promise<boolean> {
+  const start = target(root, value, writing, strict);
+  if (start === null) return false;
+  const pending = [start];
+  const seen = new Set<string>();
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    // shortcut: inspect at most 10,000 paths; larger trees require an OS sandbox or Ask mode.
+    if (seen.size >= MAX_TREE) return false;
+    if (seen.size % 32 === 31) await breathe();
+    const path = target(root, withoutVerbatim(next), writing, strict);
+    if (path === null) return false;
+    if (seen.has(path)) continue;
+    seen.add(path);
+    if (!isDir(path)) continue;
+    const names = await readdir(path).catch(() => null);
+    if (!names || pending.length + seen.size + names.length > MAX_TREE) return false;
+    for (const name of names) pending.push(join(path, name));
+  }
+  return true;
+}
+
+/** Whether an isolated session may use this tool so, without being asked. */
+export async function allows(root: string, tool: string, input: unknown): Promise<boolean> {
+  const reaches = (key: string, writing: boolean): boolean => {
+    const path = textField(input, key);
+    return path !== null && target(root, path, writing, writing) !== null;
+  };
+  switch (tool) {
+    case 'WebSearch':
+    case 'TodoWrite':
+      return true;
+    case 'Read':
+      return reaches('file_path', false);
+    case 'Write':
+    case 'Edit':
+      return reaches('file_path', true);
+    case 'NotebookEdit':
+      return reaches('notebook_path', true);
+    case 'Grep':
+      return safeTree(root, textField(input, 'path') ?? '.', false, false);
+    case 'Glob':
+      return target(root, textField(input, 'path') ?? '.', false, false) !== null;
+    case 'Bash':
+    case 'PowerShell':
+      return command(root, textField(input, 'command') ?? '');
+    default:
+      return false;
+  }
+}
+
+export interface Checked {
+  root: string;
+  tool: string;
+  input: unknown;
+  /** The CLI that has the sandbox. */
+  sandbox: Cli | null;
+  resolve: Resolve;
+}
+
+/** Build tools execute project code only inside an OS sandbox; never approve the original command as a fallback. */
+export async function checkedInput(asked: Checked): Promise<unknown> {
+  const { root, tool, input } = asked;
+  if (deniesDataWrite('isolated', tool, input, root)) return null;
+  if (!['Bash', 'PowerShell'].includes(tool)) return (await allows(root, tool, input)) ? structuredClone(input) : null;
+  const argv = await commandArgv(asked);
+  return argv && withCommand(tool, input, argv);
+}
+
+const PACKAGERS: readonly string[] = ['npm', 'pnpm', 'yarn', 'bun'];
+/** Whether these words start a build, a test or a script of the folder. */
+function builds(root: string, args: readonly string[]): boolean {
+  const program = programOf(args);
+  const sub = args[1] ?? '';
+  const script = (path: string, writing = false): boolean => target(root, path, writing, true) !== null;
+  switch (program) {
+    case 'cargo':
+    case 'cargo.exe':
+      return ['build', 'check', 'test', 'clippy', 'fmt', 't'].includes(sub);
+    case 'npm':
+    case 'pnpm':
+    case 'yarn':
+    case 'bun':
+      return ['run', 'test', 'build', 'ci', 'install'].includes(sub);
+    case 'dotnet':
+    case 'go':
+      return ['build', 'test', 'run'].includes(sub);
+    case 'ls':
+    case 'rg':
+    case 'pwd':
+      return true;
+    case 'node':
+    case 'python':
+    case 'python3':
+    case 'bash':
+      return !sub.startsWith('-') && script(sub);
+    case 'pwsh':
+    case 'powershell':
+      return (
+        args.some((arg, i) => i + 1 < args.length && sameAscii(arg, '-File') && script(args[i + 1] ?? '')) &&
+        !args.some((arg) => isOneOf(arg, ['-c', '-Command', '-EncodedCommand']))
+      );
+    default:
+      return program.startsWith('./') && script(args[0] ?? '', true);
+  }
+}
+/** A delete as PowerShell spells it, for a sandbox without `rm`. */
+function removal(args: readonly string[]): string[] {
+  const { flags, operands } = deletion(args);
+  const asks = (names: readonly string[]): boolean => flags.some((arg) => isOneOf(arg, names));
+  const recurse = asks(['-r', '-rf', '-fr', '--recursive', '-Recurse']) ? ' -Recurse' : '';
+  const force = asks(['-f', '-rf', '-fr', '--force', '-Force']) ? ' -Force' : '';
+  const script = `Microsoft.PowerShell.Management\\Remove-Item -LiteralPath @(${operands.map((arg) => quoted(arg, true)).join(',')})${recurse}${force}`;
+  return ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script];
+}
+
+/** The same validated argv feeds both vendors' sandboxed command tools. */
+export async function commandArgv({ root, tool, input, sandbox, resolve }: Checked): Promise<string[] | null> {
+  if (!['Bash', 'PowerShell'].includes(tool) || deniesDataWrite('isolated', tool, input, root)) return null;
+  const args = words(textField(input, 'command') ?? '', false);
+  if (!args || !(builds(root, args) || (await allows(root, tool, input)))) return null;
+  // A JavaScript launcher could execute host NODE_OPTIONS before the sandbox exists.
+  if (!sandbox || sandbox.prefix.length) return null;
+  let argv: readonly string[] = args;
+  const program = programOf(args);
+  if (WINDOWS && PACKAGERS.includes(program)) {
+    // Windows cannot execute npm's .cmd shim directly; reuse the driver's native executable resolution.
+    const native = await resolve(args[0] ?? '');
+    if (!native) return null;
+    argv = [native.command, ...native.prefix, ...args.slice(1)];
+  } else if (WINDOWS && DELETES.includes(program)) argv = removal(args.slice(1));
+  if (WINDOWS && !localLinks(root)) return null;
+  const real = await canonicalizeLater(root);
+  if (!real.ok) return null;
+  const folder = withoutVerbatim(real.value);
+  const options = await sandboxConfig(folder, true);
+  return [...sandboxArgv(sandbox, options, String(options.default_permissions), folder), ...argv];
+}
+
+/** The shipped command reaches only the host's checked command table. */
+export function faberCommand(input: unknown, executable: string): string[] | null {
+  const args = words(textField(input, 'command') ?? '', false);
+  return args && ['faber', 'faber.exe'].includes(asciiLower(args[0] ?? '')) ? [executable, ...args.slice(1)] : null;
+}

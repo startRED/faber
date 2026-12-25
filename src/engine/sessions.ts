@@ -1,6 +1,359 @@
-// The CLI processes behind conversations: start, keep warm, compact, watch, let go.
-// contract: a stub until its lane fills it. Keep the exported name and type.
-import type { ModuleFactory } from '../contract/ports.ts';
+// The CLI processes behind the conversations: one for each at most, started for a turn or a little before it, kept while
+// it is useful, and replaced when what it was started with no longer holds.
+//
+// A session's events come here first. Those of a session that was replaced are dropped, except the ones about processes it
+// still owns; what is about the turn goes on to `turns.heard`.
+import { isDeepStrictEqual } from 'node:util';
+import { contextMessages, resumable } from '../core/model.ts';
+import { resolved } from '../core/router.ts';
+import { settle as settleCost } from '../core/usage.ts';
+import { keyedMutex } from '../lib/mutex.ts';
+import type { HandlersOf } from '../contract/handlers.ts';
+import type { EngineEvent, Permissions, SessionOpen, Tuning } from '../contract/driver.ts';
+import type { LiveSession, ModuleFactory, Sessions, StartMode } from '../contract/ports.ts';
+import type { Read } from '../contract/state.ts';
+import { Fail } from '../shared/failure.ts';
+import type { Conversation, Pick, Vendor } from '../shared/model.ts';
 import { notPorted } from './not_ported.ts';
 
-export const sessions: ModuleFactory<'sessions'> = () => ({ port: notPorted('sessions') });
+/** How many idle processes stay warm, and how long one waits for the next message. */
+const MAX_WARM = 3;
+const IDLE = 120_000;
+
+interface Held extends LiveSession {
+  /** What was asked for; `model` is what the CLI said it runs. */
+  readonly asked: string | null;
+  model?: string;
+  retiring: boolean;
+  readonly tuning: Tuning;
+  /** The CLI it was started with: an updated one replaces it at the next turn. */
+  readonly cli: string;
+  readonly group: string;
+  readonly resumed: boolean;
+  /** The CLI named its session, and no turn ran on it yet: only one that shows output can be gone back to. */
+  unsaved?: string;
+  /** The CLI has heard nothing of this conversation yet: the first turn brings the history along. */
+  untold: boolean;
+  used: number;
+  cancelIdle?: () => void;
+  readonly letGo: () => void;
+}
+
+/** Nothing in these shows that a turn ran on the session. */
+const BEFORE_WORK: ReadonlySet<EngineEvent['type']> = new Set(['started', 'commands', 'mcpServers', 'turnStarted', 'quota', 'signals', 'context', 'contextParts', 'error', 'startReport', 'capabilities', 'reason']);
+const read = (c: Read): Conversation => c as Conversation;
+
+export const sessions: ModuleFactory<'sessions'> = (s) => {
+  const open = new Map<string, Held>();
+  /** The two halves of how full a context is, as each was last reported. */
+  const reported = new Map<string, { readonly used?: number; readonly window?: number }>();
+  const starts = keyedMutex();
+  let lastSid = 0;
+  let closing = false;
+  const probed = new Map<Vendor, Promise<void>>();
+  const known = (vendor: Vendor): Promise<void> => {
+    const under = probed.get(vendor) ?? s.drivers[vendor].probe();
+    probed.set(vendor, under);
+    return under;
+  };
+
+  const retire = (conversation: string, now: boolean): void => {
+    const held = open.get(conversation);
+    if (!held) return;
+    open.delete(conversation);
+    held.cancelIdle?.();
+    held.letGo();
+    if (now) held.session.close();
+    else held.session.retire();
+    s.news.say('sessionEnded', { conversation, sid: held.sid, vendor: held.vendor });
+    s.news.say('work', { conversation });
+  };
+  /** An idle process closes after a while, and at once when it was only waiting to be replaced. */
+  const rest = (conversation: string): void => {
+    const held = open.get(conversation);
+    if (!held) return;
+    held.cancelIdle?.();
+    delete held.cancelIdle;
+    if (s.turns.busy(conversation)) return;
+    if (held.retiring) return retire(conversation, true);
+    held.cancelIdle = s.clock.after(IDLE, () => {
+      if (open.get(conversation) === held && !s.turns.busy(conversation)) retire(conversation, true);
+    });
+  };
+  const makeRoom = (keep: string): void => {
+    const warm = [...open].filter(([id]) => id !== keep && !s.turns.busy(id)).sort(([, a], [, b]) => a.used - b.used);
+    for (const [id] of warm.slice(0, Math.max(0, open.size - MAX_WARM))) retire(id, false);
+  };
+
+  // ---- What a session says ----
+
+  const saveSession = (conversation: string, held: Held, event: EngineEvent): void => {
+    const id = held.unsaved;
+    if (id === undefined || (BEFORE_WORK.has(event.type) && event.type !== 'turnStarted')) return;
+    if (event.type === 'turnStarted') {
+      if (s.conversations.get(conversation)?.sessions?.[held.vendor] !== id) s.conversations.edit(conversation, 'sessions', (c) => void (c.tentative = { ...c.tentative, [held.vendor]: id }));
+      return;
+    }
+    delete held.unsaved;
+    s.conversations.edit(conversation, 'sessions', (c) => {
+      c.sessions = { ...c.sessions, [held.vendor]: id };
+      const { [held.vendor]: _, ...others } = c.tentative ?? {};
+      c.tentative = others;
+    });
+  };
+  /** Claude Code counts a session's whole cost: this turn's own is what came on top of what was seen before. */
+  const ownCost = (conversation: string, held: Held, event: Extract<EngineEvent, { type: 'done' }>): EngineEvent => {
+    const { costTotalUsd, ...rest } = event;
+    if (held.vendor === 'local') return { ...rest, costTotalUsd: 0 };
+    if (held.vendor === 'codex') return event;
+    const record = s.conversations.get(conversation);
+    const { cost, base } = settleCost(record?.costBase?.[held.vendor] ?? null, record?.sessions?.[held.vendor] ?? '', !held.resumed, costTotalUsd);
+    if (base) s.conversations.edit(conversation, 'sessions', (c) => void (c.costBase = { ...c.costBase, [held.vendor]: base }));
+    return { ...rest, ...(cost === null ? {} : { costTotalUsd: cost }) };
+  };
+  /** How full the context is, once both halves are known: a CLI may report either alone. */
+  const heardContext = (conversation: string, event: Extract<EngineEvent, { type: 'context' }>): void => {
+    const before = reported.get(conversation);
+    const [used, window] = [event.used ?? before?.used, event.window ?? before?.window];
+    reported.set(conversation, { ...(used !== undefined && { used }), ...(window !== undefined && { window }) });
+    if (used === undefined || window === undefined) return;
+    if (isDeepStrictEqual(s.conversations.get(conversation)?.context, { used, window })) return;
+    s.conversations.edit(conversation, 'sessions', (c) => void (c.context = { used, window }));
+    s.tell({ type: 'context', conversationId: conversation, context: { used, window } });
+  };
+  /** The size before a compaction is no longer true: the meter goes blank until the CLI says the new one. */
+  const compacted = (conversation: string, vendor: Vendor, after: number | undefined): void => {
+    if (after !== undefined) return heardContext(conversation, { type: 'context', used: after });
+    if (vendor === 'codex' || !s.conversations.get(conversation)?.context) return;
+    const { window } = reported.get(conversation) ?? {};
+    reported.set(conversation, window === undefined ? {} : { window });
+    s.conversations.edit(conversation, 'sessions', (c) => void delete c.context);
+    s.tell({ type: 'context', conversationId: conversation, context: null });
+  };
+  /** True when the event was about the session and not about its turn. */
+  const own = (conversation: string, held: Held, event: EngineEvent): boolean => {
+    const { sid, vendor } = held;
+    switch (event.type) {
+      case 'started':
+        held.model = event.model;
+        held.unsaved = event.sessionId;
+        return false;
+      case 'turnStarted':
+      case 'startReport':
+      case 'capabilities':
+        return true;
+      case 'context':
+        heardContext(conversation, event);
+        return true;
+      case 'compacted':
+        compacted(conversation, vendor, event.after);
+        return true;
+      case 'commands':
+        s.conversations.edit(conversation, 'sessions', (c) => void (c.commands = { ...c.commands, [vendor]: event.commands.map((command) => ({ ...command })) }));
+        s.tell({ type: 'commands', conversationId: conversation, vendor });
+        return true;
+      case 'mcpServers':
+        s.tools.servers(conversation, sid, event.servers);
+        return true;
+      case 'quota':
+        s.routing.quota(vendor, event);
+        return true;
+      case 'signals':
+        s.routing.signals(vendor, event.signals);
+        return true;
+      default:
+        return false;
+    }
+  };
+  const hear = (conversation: string, sid: number, event: EngineEvent): void => {
+    if (event.type === 'writers') return s.changes.writers(conversation, sid, event.active, event.unknown);
+    if (event.type === 'writerExit') {
+      if (event.confirmed) s.news.say('writersGone', { conversation, sid });
+      return;
+    }
+    const held = open.get(conversation);
+    if (held?.sid !== sid) return;
+    saveSession(conversation, held, event);
+    if (own(conversation, held, event)) return;
+    // A session that cannot serve another turn is gone before the turn hears why, so what the turn starts next is a new one.
+    if (event.type === 'error' && event.fatal) retire(conversation, true);
+    s.turns.heard(conversation, sid, event.type === 'done' ? ownCost(conversation, held, event) : event);
+  };
+  /** One conversation's failure stays its own: whatever breaks while an event is handled ends that turn alone. */
+  const sinkOf = (conversation: string, sid: number) => (event: EngineEvent): void => {
+    try {
+      hear(conversation, sid, event);
+    } catch (e) {
+      const key = e instanceof Fail ? e.key : 'error.driverStopped';
+      s.log(`an event of a session failed (${event.type}): ${e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? e.stack : 'unknown'}`);
+      if (open.get(conversation)?.sid !== sid) return;
+      const turn = s.turns.current(conversation);
+      retire(conversation, true);
+      if (turn) s.turns.fail(turn, key);
+    }
+  };
+
+  // ---- Starting one ----
+
+  const groupOf = (conversation: string, record: Read): { instructions: string; files: string } => {
+    const group = record.area === 'chat' ? s.store.groups.now().find((g) => g.conversationIds.includes(conversation)) : undefined;
+    // The files of a group are copied into the working folder first, which the library module brings.
+    if (group?.files?.length) throw new Fail('error.host.notPorted', 'the files of a chat group');
+    return { instructions: group?.instructions ?? '', files: '' };
+  };
+  const launchOf = async (conversation: string, record: Read, pick: Pick, permissions: Permissions, folder: string, tuning: Tuning, group: string, resume: string | null): Promise<SessionOpen['launch']> => {
+    const { area } = record;
+    const project = area === 'project';
+    const full = permissions === 'dontAsk';
+    const local = pick.vendor === 'local';
+    const helper = project ? 'offers' : 'off';
+    const request = record.messages.findLast((m) => m.role === 'user')?.text ?? '';
+    const tools = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
+    const settings = s.store.settings.now();
+    return {
+      area,
+      cwd: folder,
+      permissions,
+      tuning,
+      tools,
+      helper,
+      ...(pick.model === null ? {} : { model: pick.model }),
+      effort: pick.effort,
+      ...(resume === null ? {} : { resume }),
+      temporary: record.temporary ?? false,
+      // With full access the person's hooks always run, as in the CLI itself; the switch matters only while asking.
+      userHooks: (settings.userHooks ?? false) && !full,
+      ...(record.title === '' ? {} : { title: record.title }),
+      ...(record.userName === undefined ? {} : { userName: record.userName }),
+      ...(group === '' ? {} : { groupInstructions: group }),
+      browse: !local && project && full,
+      conversations: !local && project,
+      leads: !local && project && record.startedBy === undefined && record.goalFix === undefined,
+      verify: project && full,
+      progress: !local && project,
+      faber: !local,
+    };
+  };
+  /** Whether the history goes with this turn. A session that was only prepared keeps owing it. */
+  const heardFirst = (held: Held, record: Read, mode: StartMode): boolean => {
+    const fresh = held.untold && contextMessages(read(record)).length > 0;
+    if (mode === 'turn') held.untold = false;
+    return fresh;
+  };
+  const begin = async (conversation: string, asked: Pick, mode: StartMode): Promise<{ live: LiveSession; fresh: boolean }> => {
+    const pick = resolved(asked, null, []);
+    const { vendor } = pick;
+    const cli = s.launcher.cli(vendor);
+    const permissions = s.approvals.mode(conversation);
+    // The folder is checked at every turn: a link in its path may lead elsewhere since the last one.
+    const folder = await s.conversations.folder(conversation).catch((e: unknown) => {
+      retire(conversation, true);
+      throw e;
+    });
+    await known(vendor);
+    const tuning = await s.tools.tuning(conversation, vendor, folder);
+    const record = s.conversations.get(conversation);
+    if (closing || !record) throw new Fail('error.conversationGone');
+    const runs = s.drivers[vendor].runs(permissions);
+    const group = groupOf(conversation, record);
+    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, runs, folder, group: group.instructions };
+    const held = open.get(conversation);
+    if (held && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning)) {
+      held.used = s.clock.steady();
+      held.cancelIdle?.();
+      return { live: held, fresh: heardFirst(held, record, mode) };
+    }
+    if (held) retire(conversation, false);
+    if (!cli) throw new Fail('error.notConnected');
+    const resume = resumable(read(record), vendor);
+    const launch = await launchOf(conversation, record, pick, permissions, folder, tuning, group.instructions, resume);
+    if (closing || !s.conversations.get(conversation)) {
+      launch.tools.release();
+      throw new Fail('error.conversationGone');
+    }
+    const sid = ++lastSid;
+    const hold = s.conversations.hold(conversation);
+    const letGo = (): void => {
+      hold();
+      launch.tools.release();
+    };
+    let session;
+    try {
+      session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, sid), identity: { id: conversation, revoke: () => {} } });
+    } catch (e) {
+      letGo();
+      throw e;
+    }
+    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, retiring: false, resumed: resume !== null, untold: resume === null, used: s.clock.steady(), letGo };
+    open.set(conversation, live);
+    makeRoom(conversation);
+    s.news.say('sessionStarted', { conversation, sid, vendor });
+    if (mode === 'prepare') rest(conversation);
+    return { live, fresh: heardFirst(live, record, mode) };
+  };
+
+  s.news.on('work', ({ conversation }) => rest(conversation));
+  s.news.on('gone', ({ conversation }) => {
+    retire(conversation, true);
+    reported.delete(conversation);
+  });
+  s.news.on('clis', ({ vendors }) => {
+    for (const vendor of vendors) probed.delete(vendor);
+    for (const [id, held] of open) {
+      if (!vendors.includes(held.vendor)) continue;
+      held.retiring = true;
+      rest(id);
+    }
+  });
+
+  const waiting = notPorted<Sessions>('sessions');
+  const port: Sessions = {
+    live: (conversation) => open.get(conversation),
+    start: (conversation, pick, mode) => starts.run(conversation, () => begin(conversation, pick, mode)),
+    retire,
+    forget(conversation, vendor) {
+      s.conversations.edit(conversation, 'sessions', (c) => {
+        const { [vendor]: _session, ...sessions } = c.sessions;
+        const { [vendor]: _tentative, ...tentative } = c.tentative ?? {};
+        c.sessions = sessions;
+        c.tentative = tentative;
+      });
+    },
+    compact: (conversation) => waiting.compact(conversation),
+    // A compaction starts only when one was asked for, and nothing can ask for one yet.
+    compactAtBoundary: () => false,
+    ask: async () => null,
+    background: () => null,
+    openApart: (apart) => waiting.openApart(apart),
+    room: (key, conversation, stop) => waiting.room(key, conversation, stop),
+  };
+  const handlers: HandlersOf<'sessions'> = {
+    /** The person started to type: the CLI starts now, so the first words come sooner. It never fails the typing. */
+    async warm({ req }) {
+      const { area, projectId, choice, conversationId } = req;
+      if (choice.vendor === 'auto' || area === 'project' || projectId) return;
+      const id = conversationId ?? undefined;
+      if (id === undefined || s.turns.busy(id)) return;
+      const record = await s.conversations.open(id).catch(() => undefined);
+      if (!record) return;
+      try {
+        await port.start(id, s.routing.fallback(choice, record.area), 'prepare');
+      } catch (e) {
+        s.log(`a session could not be prepared: ${e instanceof Fail ? e.key : 'unknown'}`);
+      }
+    },
+  };
+  return {
+    port,
+    handlers,
+    async start() {
+      // The help of the CLI is read before the first message needs it.
+      void known('claude').catch(() => probed.delete('claude'));
+    },
+    async stop() {
+      closing = true;
+      for (const id of [...open.keys()]) retire(id, true);
+      await Promise.all(Object.values(s.drivers).map((driver) => driver.close()));
+    },
+  };
+};

@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { promisify } from 'node:util';
+import { Worker } from 'node:worker_threads';
 import {
   createCloned, openCatalogFile, openMemoryDirectory, openPlainFile, openRegular, openRoot, privateDir, renameNew, swapPaths, unlinked, writeUserOnly,
 } from '../../../src/native/index.ts';
 import type { ExpectedFile, ProtectedRoot, SwapStage } from '../../../src/native/types.ts';
-import { atEnd, folder, windows } from './helpers.ts';
+import { atEnd, eventually, folder, pause, windows } from './helpers.ts';
 
 const run = promisify(execFile);
 
@@ -275,4 +276,53 @@ test('a read-only file opened by its folder still says it is read-only', async (
   }
   chmodSync(file, 0o644);
   await rm(file);
+});
+
+test('a journal that fails late leaves the file under its aside name, for the recovery to put back', { skip: !windows }, async (t) => {
+  for (const failing of ['displaced', 'beforeInstall'] as const) {
+    const { dir, root } = await rooted(t);
+    writeFileSync(path.join(dir, 'file'), 'old');
+    const expected = await now(root, 'file');
+    const temporary = '.faber-rewind-late-0';
+    const { displaced } = swapPaths('file', temporary);
+    const full = new Error('the journal disk is full');
+    await assert.rejects(root.mutate('file', expected, { bytes: Buffer.from('new'), protection: expected.protection }, temporary, (stage) => {
+      if (stage === failing) throw full;
+    }), (error) => error === full, failing);
+    assert.equal(existsSync(path.join(dir, 'file')), false, failing);
+    assert.equal(readFileSync(path.join(dir, displaced), 'utf8'), 'old', failing);
+    await root.renameNew(displaced, 'file');
+    assert.equal(readFileSync(path.join(dir, 'file'), 'utf8'), 'old', failing);
+  }
+});
+
+test('a swap whose worker ended lets the folder go', { skip: !windows }, async (t) => {
+  const outer = folder(t);
+  const dir = path.join(outer, 'project');
+  mkdirSync(dir);
+  writeFileSync(path.join(dir, 'file'), 'old');
+  const worker = new Worker(`
+    import(${JSON.stringify(new URL('../../../src/native/index.ts', import.meta.url).href)}).then(async ({ openRoot }) => {
+      const root = await openRoot(${JSON.stringify(dir)});
+      const { file, fingerprint, protection } = await root.openCaptured('file');
+      file.close();
+      const old = { fingerprint, bytes: Buffer.from('old') };
+      root.mutate('file', old, { bytes: Buffer.from('new'), protection }, '.faber-rewind-worker-0', () => {});
+      for (;;); // The swap's first question stays in the queue.
+    });`, { eval: true });
+  await eventually(() => readdirSync(dir).length === 2, 'the swap reaches its first step');
+  await pause(50);
+  await worker.terminate();
+  await eventually(() => { try { renameSync(dir, path.join(outer, 'moved')); return true; } catch { return false; } }, 'the folder can be renamed');
+  assert.equal(readFileSync(path.join(outer, 'moved', 'file'), 'utf8'), 'old');
+});
+
+test('a zero byte never cuts a name short', async (t) => {
+  const dir = folder(t);
+  const at = (name: string): string => path.join(dir, name);
+  writeFileSync(at('a'), 'a');
+  await assert.rejects(renameNew(at('a'), at('b\0x')), { code: 'InvalidInput' });
+  await assert.rejects(renameNew(at('a\0x'), at('b')), { code: 'InvalidInput' });
+  await assert.rejects(writeUserOnly(at('c\0x'), Buffer.from('c')), { code: 'InvalidInput' });
+  assert.deepEqual(readdirSync(dir), ['a']);
 });

@@ -1,0 +1,224 @@
+// The one place that starts git: the program itself, never a shell, in an environment made of a short list of names, with
+// every filter and hook the repository's settings declare switched off. No credential is asked for, read or logged.
+import { isUtf8 } from 'node:buffer';
+import type { Finished, Git } from '../contract/ports.ts';
+import { spawn as nativeSpawn, type EnvChanges, type NativeChild, type SpawnOptions } from '../native/index.ts';
+import {
+  CONFIG_QUERY, FIXED_ARGS, GitError, NULL_DEVICE, PERSON_ARGS, configOverrides, invocation, past, personInvocation, repositoryOptions, successful,
+  type Executor, type Invocation,
+} from '../projects/project/git.ts';
+import { maintenanceCall } from '../projects/project/maintenance.ts';
+import { findCli, resolveCli, type Cli, type Computer } from '../store/cli.ts';
+import { WINDOWS, isAbsolute } from '../store/permissions/path.ts';
+import { isFile } from '../store/permissions/disk.ts';
+
+export interface GitService extends Git, Executor {
+  /** Looks for git again: when the window comes back to the front and after a setup installed it. */
+  refresh(): void;
+}
+
+const COMMAND_TIME = 10_000;
+const MAINTENANCE_TIME = 60_000;
+const MAINTENANCE_MEMORY = 256 * 1024 * 1024;
+const QUERY_LIMIT = 64 * 1024;
+const TAIL = 4096;
+
+const NAMES = ['PATH', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR', 'LANG'];
+/** The person's home folder and user name, so git finds their identity and settings, and hooks run as git runs them. */
+const PERSON_NAMES = [
+  ...NAMES, 'ComSpec', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)',
+  'XDG_CONFIG_HOME', 'USERNAME', 'USER', 'COMPUTERNAME',
+];
+const PERSON_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' };
+const OWN_ENV = {
+  ...PERSON_ENV, GIT_CONFIG_GLOBAL: NULL_DEVICE, GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1',
+};
+
+type Env = Readonly<Record<string, string | undefined>>;
+const same = (name: string): string => (WINDOWS ? name.toUpperCase() : name);
+/** Everything Faber itself was started with is taken away but the names given. */
+export function onlyThese(env: Env, names: readonly string[], set: Readonly<Record<string, string>>): EnvChanges {
+  const kept = new Set(names.map(same));
+  const removed = Object.keys(env).filter((name) => !kept.has(same(name)));
+  return { ...Object.fromEntries(removed.map((name) => [name, null])), ...set };
+}
+
+/** Git for Windows' own folders: an installer changes the PATH of later programs only. */
+export const installDirs = (windows: boolean, env: (name: string) => string | undefined): string =>
+  !windows
+    ? ''
+    : [['ProgramFiles', 'Git\\cmd'] as const, ['LOCALAPPDATA', 'Programs\\Git\\cmd'] as const]
+        .flatMap(([name, sub]) => (env(name) === undefined ? [] : [`${env(name)}\\${sub}`]))
+        .join(';');
+
+const thisPc: Computer = { windows: WINDOWS, exists: isFile, read: () => '' };
+/** Only git itself: never a script, a shim or a name to look up again. */
+export function locate(find: (name: string) => Cli | null = findCli, env: Env = process.env, computer: Computer = thisPc): string | null {
+  const cli = find('git') ?? resolveCli('git', installDirs(computer.windows, (name) => env[name]), computer);
+  if (!cli || cli.prefix.length > 0 || !isAbsolute(cli.command) || (computer.windows && !/\.exe$/i.test(cli.command))) return null;
+  return cli.command;
+}
+
+export interface GitParts {
+  readonly spawn?: (options: SpawnOptions) => Promise<NativeChild>;
+  readonly find?: () => string | null;
+  readonly env?: Env;
+}
+
+/** Keeps what comes after `skip`, up to `limit + 1` bytes, and says when there is more than `limit`. */
+function windowOf(stream: NodeJS.ReadableStream, skip: number, limit: number, full: () => void): () => Buffer {
+  const pieces: Buffer[] = [];
+  let toSkip = skip;
+  let kept = 0;
+  stream.on('data', (piece: Buffer) => {
+    const rest = piece.subarray(Math.min(toSkip, piece.length));
+    toSkip -= piece.length - rest.length;
+    const taken = rest.subarray(0, limit + 1 - kept);
+    if (taken.length === 0) return;
+    pieces.push(taken);
+    kept += taken.length;
+    if (kept > limit) full();
+  });
+  return () => Buffer.concat(pieces);
+}
+function tailOf(stream: NodeJS.ReadableStream): () => Buffer {
+  let tail = Buffer.alloc(0);
+  stream.on('data', (piece: Buffer) => {
+    tail = Buffer.concat([tail, piece]).subarray(-TAIL);
+  });
+  return () => tail;
+}
+
+interface Run {
+  readonly options: SpawnOptions;
+  /** On `performance.now()`'s clock; none means as long as it takes. */
+  readonly deadline: number | undefined;
+  /** Reads what the program says. `enough` stops it at once. */
+  readonly read: (child: NativeChild, enough: () => void) => void;
+}
+type Ending = { readonly how: 'ended'; readonly code: number } | { readonly how: 'enough' } | { readonly how: 'late' };
+
+/** Runs one program to its end, or ends its whole tree. */
+async function run(spawn: (options: SpawnOptions) => Promise<NativeChild>, { options, deadline, read }: Run): Promise<Ending> {
+  if (past(deadline)) return { how: 'late' };
+  const child = await spawn(options).catch(() => {
+    throw new GitError('process');
+  });
+  let stopped: 'enough' | 'late' | null = null;
+  const stop = (why: 'enough' | 'late'): void => {
+    if (stopped) return;
+    stopped = why;
+    child.tree.terminate();
+  };
+  const timer = deadline === undefined ? undefined : setTimeout(() => stop('late'), Math.min(Math.max(deadline - performance.now(), 0), 2_147_483_647));
+  try {
+    const over = Promise.all([child.stdout, child.stderr].map((stream) => new Promise<void>((done) => stream.once('close', done))));
+    for (const stream of [child.stdout, child.stderr]) stream.on('error', () => {});
+    read(child, () => stop('enough'));
+    child.stdin.end();
+    const code = await child.exited;
+    if (!stopped) await over;
+    else await child.tree.finish();
+    return stopped ? { how: stopped } : { how: 'ended', code };
+  } catch {
+    throw new GitError('process');
+  } finally {
+    clearTimeout(timer);
+    child.close();
+  }
+}
+
+export function gitService({ spawn = nativeSpawn, find = locate, env = process.env }: GitParts = {}): GitService {
+  // A git that is not there is remembered too, until `refresh`.
+  let known: string | null | undefined;
+  const look = (): string | null => {
+    if (known === undefined) known = find();
+    return known;
+  };
+  const program = (): string => {
+    const found = look();
+    if (found === null) throw new GitError('process');
+    return found;
+  };
+  const own = onlyThese(env, NAMES, OWN_ENV);
+  const person = onlyThese(env, PERSON_NAMES, PERSON_ENV);
+
+  const window = async (cwd: string, args: readonly string[], skip: number, limit: number, deadline: number | undefined): Promise<{ code: number | null; stdout: Buffer }> => {
+    let taken = (): Buffer => Buffer.alloc(0);
+    const ending = await run(spawn, {
+      options: { file: program(), args, cwd, env: own }, deadline,
+      read: (child, enough) => {
+        child.stderr.resume();
+        taken = windowOf(child.stdout, skip, limit, enough);
+      },
+    });
+    if (ending.how === 'late') throw new GitError('command');
+    return { code: ending.how === 'ended' ? ending.code : null, stdout: taken() };
+  };
+  /** Asked before every call, about the same repository the call names. Without an answer nothing runs. */
+  const overrides = async ({ cwd, args }: Invocation, deadline: number): Promise<string[]> => {
+    const { code, stdout } = await window(cwd, [...repositoryOptions(args), ...CONFIG_QUERY], 0, QUERY_LIMIT, deadline);
+    if ((code !== 0 && code !== 1) || stdout.length > QUERY_LIMIT || !isUtf8(stdout)) throw new GitError('command');
+    return configOverrides(stdout.toString());
+  };
+  const soon = (): number => performance.now() + COMMAND_TIME;
+
+  const service: GitService = {
+    async execute(call) {
+      // Making a copy can take longer than a read for the screen.
+      if (call.deadline !== undefined) return service.executeWindow(call, 0, Number.MAX_SAFE_INTEGER - 1);
+      const args = [...(await overrides(call, soon())), ...call.args];
+      const { code, stdout } = await window(call.cwd, args, 0, Number.MAX_SAFE_INTEGER - 1, undefined);
+      return { success: successful(call.args, code), stdout };
+    },
+    async executeWindow(call, skip, limit) {
+      if (past(call.deadline)) throw new GitError('command');
+      const deadline = Math.min(call.deadline ?? Infinity, soon());
+      const args = [...(await overrides(call, deadline)), ...call.args];
+      const { code, stdout } = await window(call.cwd, args, skip, limit, deadline);
+      return { success: successful(call.args, code) || stdout.length > limit, stdout };
+    },
+    async executePerson(call) {
+      if (call.deadline === undefined) throw new GitError('command');
+      // The repository's own filters and the hooks its settings declare never run on a click; those in its hooks folder do.
+      const args = [...(await overrides(call, soon())), ...call.args];
+      let said: (() => Buffer)[] = [];
+      const ending = await run(spawn, {
+        options: { file: program(), args, cwd: call.cwd, env: person }, deadline: call.deadline,
+        read: (child) => { said = [tailOf(child.stdout), tailOf(child.stderr)]; },
+      });
+      if (ending.how !== 'ended') throw new GitError('timeout');
+      return { success: ending.code === 0, stdout: Buffer.concat(said.map((tail) => tail())) };
+    },
+    async maintain(root) {
+      const call = maintenanceCall(root);
+      const args = [...(await overrides(call, soon())), ...call.args];
+      const ending = await run(spawn, {
+        options: { file: program(), args, cwd: root, env: own, memoryCap: MAINTENANCE_MEMORY }, deadline: performance.now() + MAINTENANCE_TIME,
+        read: ({ stdout, stderr }) => { stdout.resume(); stderr.resume(); },
+      });
+      if (ending.how !== 'ended' || ending.code !== 0) throw new GitError('command');
+    },
+
+    async run({ root, args, withinMs, limit }) {
+      const bare = startsWith(args, FIXED_ARGS) ? args.slice(FIXED_ARGS.length) : args;
+      const call = invocation(root, bare, withinMs === undefined ? undefined : performance.now() + withinMs);
+      const { success, stdout } = limit === undefined ? await service.execute(call) : await service.executeWindow(call, 0, limit);
+      return finished(success, stdout.subarray(0, limit), limit !== undefined && stdout.length > limit);
+    },
+    async asPerson({ root, args, withinMs = COMMAND_TIME }) {
+      const bare = startsWith(args, PERSON_ARGS) ? args.slice(PERSON_ARGS.length) : args;
+      const { success, stdout } = await service.executePerson(personInvocation(root, bare, performance.now() + withinMs));
+      return finished(success, stdout, false);
+    },
+    missing: () => look() === null,
+    refresh() {
+      known = undefined;
+    },
+  };
+  return service;
+}
+
+const startsWith = (args: readonly string[], fixed: readonly string[]): boolean => fixed.every((arg, i) => args[i] === arg);
+/** Git's own words on a failure stay here: they can name a person's files. A caller learns only that it failed. */
+const finished = (success: boolean, stdout: Uint8Array, cut: boolean): Finished => ({ code: success ? 0 : 1, stdout, stderr: new Uint8Array(), cut });

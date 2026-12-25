@@ -25,10 +25,14 @@ export interface LiveConversation extends Conversation {
   reported?: { session?: string; costUsd?: number };
 }
 
-/** Which fields of the record a module writes. `conversations` makes, moves, copies and branches whole records. */
+/**
+ * Which fields of the record a module writes. `conversations` makes, moves, copies and branches whole records. One field has two
+ * writers: `waits` sets `waitingOn`, and `turns` ends it in the same change as the turn, because a send that could not be saved
+ * puts it back. A turn that begins deletes it; a Stop sets only its `problem`.
+ */
 export interface FieldsOf {
   conversations: keyof LiveConversation;
-  turns: 'choice' | 'queued' | 'stopped' | 'sendAfterStop' | 'ended' | 'updatedAt' | 'projectStartPending' | 'reported';
+  turns: 'choice' | 'queued' | 'stopped' | 'sendAfterStop' | 'ended' | 'updatedAt' | 'projectStartPending' | 'reported' | 'waitingOn';
   sessions:
     | 'sessions'
     | 'sessionKits'
@@ -51,6 +55,7 @@ export interface FieldsOf {
   projects: 'copy' | 'workingFolder';
   goals: 'goalFix';
   browser: 'browser';
+  library: 'pieceValues';
   changes: 'rewindNotice' | 'rewindSummary' | 'rewindNative';
 }
 export type Owner = keyof FieldsOf;
