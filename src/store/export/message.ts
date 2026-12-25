@@ -7,8 +7,28 @@ import { linkTarget, pictureName } from './links.ts';
 import type { Paths } from './paths.ts';
 import { type Block, type Inline, written } from './writer.ts';
 
-/** Bare addresses stay text: only what the writer marked as a link is one. */
-const reader = new Marked({ gfm: true, tokenizer: { url: () => undefined } });
+/** More signs of emphasis than this in one paragraph are data somebody pasted, a crontab or code. */
+const MANY_SIGNS = 1000;
+/** The reader looks at the rest of the paragraph for each sign, so many of them would take it minutes. */
+const pasted = (): ((paragraph: string) => boolean) => {
+  let last = '';
+  let many = false;
+  return (paragraph) => {
+    if (paragraph !== last) [last, many] = [paragraph, (paragraph.match(/[*_~]/g)?.length ?? 0) > MANY_SIGNS];
+    return many;
+  };
+};
+const isPasted = pasted();
+const reader = new Marked({
+  gfm: true,
+  tokenizer: {
+    // Bare addresses stay text: only what the writer marked as a link is one.
+    url: () => undefined,
+    // `false` leaves the sign to the reader's own rule.
+    emStrong: (_, paragraph) => (isPasted(paragraph) ? undefined : false),
+    del: (_, paragraph) => (isPasted(paragraph) ? undefined : false),
+  },
+});
 
 interface Reading {
   paths: Paths;
