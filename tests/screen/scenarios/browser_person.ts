@@ -52,7 +52,7 @@ async function moves(app: Opened, site: Site): Promise<void> {
   const label = await page.textOf('site.size', undefined, { screen: await page.textOf('site.screen.phone'), width: String(phone.width), height: String(phone.height) });
   const own = await page.textOf('site.size.own');
   const pick = async (from: string, to: string): Promise<void> => {
-    await page.click(await page.named('button', 'site.more'));
+    await page.click(css('.site-more'));
     await page.click(css('[role=menuitem]').hasText(await page.textOf('site.screenSize', undefined, { size: from })));
     await page.click(css('[role=menuitem]').hasText(to));
   };
@@ -62,7 +62,7 @@ async function moves(app: Opened, site: Site): Promise<void> {
   await pick(label, own);
   await page.waitFor('the page to have its own width again', `window.__faberInvoke('test_site_probe', {capture:false}).then(p => p.page?.width === ${wide})${PROBE_GONE}`);
 
-  await page.click(await page.named('button', 'site.more'));
+  await page.click(css('.site-more'));
   await page.click(await page.named('menuitem', 'site.clear'));
   // A press right after the first is the same gesture, and confirms nothing.
   await new Promise((done) => setTimeout(done, 700));
@@ -89,7 +89,7 @@ async function signIns(app: Opened, site: Site): Promise<void> {
   const { page } = app;
   const cookies = (): Promise<string[]> => inPage(app, async (one) => ((await one.call('Network.getCookies', { urls: ['https://example.org/'] })) as { cookies: { name: string; value: string }[] }).cookies.map(({ name, value }) => `${name}=${value}`));
   const dialog = async (): Promise<void> => {
-    await page.click(await page.named('button', 'site.more'));
+    await page.click(css('.site-more'));
     await page.click(await page.named('menuitem', 'cookies.open'));
     await page.waitVisible(css('dialog.cookies'));
   };
@@ -141,6 +141,8 @@ async function extension(ctx: Ctx, app: Opened, site: Site): Promise<void> {
   const profile = path.join(ctx.sandbox.data, 'browser-developer-profile');
   ensure(existsSync(profile), 'the developer profile is on disk');
   await page.click(css('.site-extensions-mode .sw2'));
+  // The browser took the sidebar's place.
+  await page.click(await page.named('button', 'side.show'));
   await openSettings(page);
   await openSection(page, 'set.nav.browser');
   await page.click(await page.named('button', 'set.extensionProfileDelete'));
