@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createDesktop, processes, residentBytes, spawn, spawnDetached } from '../../../src/native/index.ts';
 import {
-  alive, all, atEnd, batchFolder, cmd, eventually, folder, garbageCollector, kidOf, node, ownChildren, parent, pause, until, windows, withBrokenSocket,
+  alive, all, atEnd, batchFolder, eventually, folder, garbageCollector, kidOf, node, ownChildren, parent, pause, until, windows, withBrokenSocket,
 } from './helpers.ts';
 
 const hash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
@@ -169,14 +169,13 @@ test('a detached program runs outside every tree', async (t) => {
 
 test('of two spellings of one variable the last one counts, every time', { skip: !windows }, async (t) => {
   const read = async (env: Record<string, string | null>): Promise<string> => {
-    const child = await spawn({ file: cmd, args: ['/d', '/c', 'set', 'FABER_CASE'], env });
+    const child = await spawn({ file: process.execPath, args: ['-p', 'process.env.FABER_CASE'], env });
     atEnd(t, () => { child.close(); });
     return (await all(child.stdout)).toString().trim();
   };
   for (let i = 0; i < 10; i++) {
     const [set, removed] = await Promise.all([read({ Faber_Case: 'first', FABER_CASE: 'last' }), read({ Faber_Case: 'first', FABER_CASE: null })]);
-    assert.match(set, /=last$/);
-    assert.equal(removed, '');
+    assert.deepEqual([set, removed], ['last', 'undefined']);
   }
 });
 
