@@ -169,6 +169,61 @@ test('nothing goes back while something writes in the folder, and the point wait
   assert.equal(await keyOf(desk.restore(id, message)), 'ok');
 });
 
+test('a process the AI left behind holds the files back; an AI that only waits for the next message does not', async () => {
+  const desk = await bench();
+  desk.write('a.txt', 'before');
+  const { id } = await desk.working('project');
+  await until(() => desk.s.turns.current(id)?.sid);
+  const sid = sidOf(desk, id);
+  desk.port.writers(id, sid, ['process-tree:99'], true);
+  desk.write('a.txt', 'after');
+  desk.done(id);
+  await settled();
+  const message = desk.s.conversations.get(id)?.messages[0]?.id ?? '';
+  assert.equal(desk.point(id)?.sealed, false);
+  assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.running');
+  assert.equal(desk.read('a.txt'), 'after');
+  desk.port.writers(id, sid, [], false);
+  await desk.sealed(id);
+  assert.ok(desk.live.has(id), 'its CLI still runs');
+  assert.deepEqual((await desk.preview(id, message)).running, []);
+  assert.equal(await keyOf(desk.restore(id, message)), 'ok');
+  assert.equal(desk.read('a.txt'), 'before');
+});
+
+test('a message sent as the last turn ends waits for its closing, and its own files are saved', async () => {
+  const [reading, gate] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const desk = await bench({
+    open: around(async (name, run) => {
+      if (name !== 'scan') return run();
+      reading.resolve();
+      await gate.promise;
+      return run();
+    }),
+  });
+  desk.write('a.txt', 'before');
+  const { id } = await desk.working('project');
+  await until(() => desk.s.turns.current(id)?.sid);
+  desk.write('a.txt', 'one');
+  desk.done(id);
+  await reading.promise;
+  const first = desk.point(id)?.id;
+  void desk.s.turns.sendByItself(id, 'And then?', { why: 'wake.asked' });
+  await settled();
+  assert.ok(!desk.s.turns.current(id)?.sid, 'it waits');
+  gate.resolve();
+  await until(() => desk.s.turns.current(id)?.sid);
+  assert.notEqual(desk.point(id)?.id, first);
+  assert.equal(desk.point(id)?.coverage.unavailable, false);
+  desk.write('a.txt', 'two');
+  desk.done(id);
+  await desk.sealed(id);
+  const asked = desk.s.conversations.get(id)?.messages.filter((m) => m.role === 'user') ?? [];
+  assert.deepEqual(asked.map((m) => m.rewind?.sealed), [true, true]);
+  assert.equal(await keyOf(desk.restore(id, asked[1]?.id ?? '')), 'ok');
+  assert.equal(desk.read('a.txt'), 'one');
+});
+
 test('a session that was let go counts until its processes are known to have ended', async () => {
   const desk = await bench();
   const { id, message } = await worked(desk);
@@ -356,6 +411,8 @@ test('a restore whose end was not saved holds everything until it is finished', 
   assert.equal(desk.port.blocked(id), true);
   assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.recovery');
   assert.equal(await keyOf(desk.port.mayRemove(id)), 'error.rewind.deleteRecovery');
+  assert.equal(await keyOf(desk.s.conversations.remove(id)), 'error.rewind.deleteRecovery');
+  assert.ok(desk.s.conversations.get(id), 'nothing of it went');
   assert.equal(await keyOf(desk.call('rewind_recover', { id })), 'error.rewind.recovery');
   fails = false;
   await desk.call('rewind_recover', { id });

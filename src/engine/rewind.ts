@@ -17,6 +17,8 @@ import { type Writers, writersOf } from './rewind/writers.ts';
 
 /** The thread goes after this long with nothing to do and no point to close: an idle Faber holds none. */
 const IDLE = 5 * 60_000;
+/** The most a message waits for the closing of the turn before it, which reads for as long at most. */
+const SEAL_WAIT = 10_000;
 /** How long a closing Faber waits for a restore under way. What a cut leaves is finished at the next start. */
 const CLOSING = 5_000;
 
@@ -63,8 +65,10 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   const cursors = new Map<string, ScanAsked['cursors'][number]>();
   const steers = steering(s, (id, message, turn) => baseline(id, message, turn, true), (id) => writers.observe(id));
   const writers = writersOf(s, (id) => capturing.has(id) || steers.preparing(id));
-  /** A baseline or a closing has the history: the next one never waits behind it. */
+  /** A baseline or a closing has the history: the next baseline never waits behind another one. */
   let busy = false;
+  /** The closing under way. The next message often comes as the last turn ends, so its baseline waits for this. */
+  let sealed: Promise<void> | undefined;
   let closing = false;
   let thread: Promise<HistoryThread | null> | undefined;
   let leaving: Promise<void> = Promise.resolve();
@@ -161,6 +165,11 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     };
     try {
       const root = await writers.locate(id);
+      const late = Promise.withResolvers<void>();
+      const cancel = s.clock.after(SEAL_WAIT, late.resolve);
+      let waits = true;
+      while (sealed && waits) waits = await Promise.race([sealed.then(() => true), late.promise.then(() => false)]);
+      cancel();
       // Asked for first: opening it may take a while, and everything after must be one step.
       const now = !busy && gitOf(s) ? await history() : null;
       const others = await writers.located(() => {
@@ -224,6 +233,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     const root = await writers.locate(id).catch(() => null);
     if (root === null || !unsealed.has(root)) return;
     const blocked = (): boolean => [...admission].some((folder) => overlap(folder, root)) || writers.running(root).length > 0;
+    const over = Promise.withResolvers<void>();
     const before = await writers.located(() => {
       if (blocked() || sealing.has(root) || !gitOf(s)) return null;
       if (busy) {
@@ -232,6 +242,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       }
       busy = true;
       sealing.add(root);
+      sealed = over.promise;
       return writers.revision(root);
     });
     if (before === null) return;
@@ -258,7 +269,9 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       s.log(`a rewind point was not closed: ${wordsOf(error)}`);
     } finally {
       sealing.delete(root);
+      sealed = undefined;
       release();
+      over.resolve();
     }
   };
   const seal = (id: string): void => {
