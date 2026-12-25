@@ -259,6 +259,17 @@ async function measure(which, note, { rounds, trace }) {
   add('memory at rest (MB)', (await memory(app)).total);
   if (which === 'before' || !trace) parts.push({ which, at: 'rest', ...(await memory(app)) });
 
+  const ask = async (loop, words) => (await loop.call('Runtime.evaluate', { expression: words, returnByValue: true, awaitPromise: true })).result?.value;
+  const tree = async (when) => { const rows = (await probe.tree(app.child.pid)).filter((row) => row.bytes >= 0 && !/^(node|conhost|git|cmd)\.exe$/i.test(row.name)); console.log('@@', which, when, rows.map((row) => `${KIND[row.kind] ?? row.kind ?? row.name} ${(row.bytes / 1048576).toFixed(1)}`).join(', ')); };
+  const parts1 = "(() => { const v8 = process.getBuiltinModule('node:v8'), mb = (n) => Math.round(n / 104857.6) / 10; const m = process.memoryUsage(), h = v8.getHeapStatistics(); return JSON.stringify({ rss: mb(m.rss), heapTotal: mb(m.heapTotal), heapUsed: mb(m.heapUsed), external: mb(m.external), arrayBuffers: mb(m.arrayBuffers), mallocedByV8: mb(h.malloced_memory), code: v8.getHeapCodeStatistics && Object.fromEntries(Object.entries(v8.getHeapCodeStatistics()).map(([k, n]) => [k, mb(n)])), spaces: Object.fromEntries(v8.getHeapSpaceStatistics().filter((s) => s.space_size > 5e5).map((s) => [s.space_name, [mb(s.space_size), mb(s.space_used_size)]])), threads: process.getBuiltinModule('node:worker_threads').threadId, uptime: Math.round(process.uptime()) }); })()";
+  await tree('at rest');
+  for (const [name, loop] of Object.entries(loops)) if (loop) console.log('@@', name, await ask(loop, parts1));
+  for (const [, loop] of Object.entries(loops)) if (loop) { await loop.call('HeapProfiler.enable'); await loop.call('HeapProfiler.collectGarbage'); await loop.call('HeapProfiler.collectGarbage'); }
+  await page.call('HeapProfiler.collectGarbage'); await sleep(3000);
+  await tree('after collecting everything');
+  for (const [name, loop] of Object.entries(loops)) if (loop) console.log('@@', name, await ask(loop, parts1));
+  console.log('@@ screen', JSON.stringify(await page.call('Runtime.getHeapUsage')), JSON.stringify(await page.call('Memory.getDOMCounters').catch(() => null)));
+  await sleep(35_000); await tree('35 s later');
   await during('at rest', () => sleep(short ? 2000 : 10_000));
 
   const clicks = async (name, targets) => {
