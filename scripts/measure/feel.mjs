@@ -17,7 +17,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { HUGE, LONG, PROJECT, recording, seed, SHORT, STREAM, USED, WORK, ALL } from './feel-seed.mjs';
+import { HUGE, LONG, PROJECT, recording, seed, SHORT, STREAM, TEXT, USED, WORK, ALL } from './feel-seed.mjs';
 import { environment, openPage, ROOT, sleep } from './lib.mjs';
 
 const { values: options } = parseArgs({
@@ -35,16 +35,20 @@ const quick = !!options.try;
 // ---- the app under measure -----------------------------------------------------------------------------------------------
 
 async function build() {
-  const patch = (file, change) => {
+  const patch = (file, ...changes) => {
     const full = path.join(ROOT, file);
-    const before = readFileSync(full, 'utf8');
-    const after = change(before);
-    if (after === before) throw new Error(`${file} is not as this script knows it`);
-    writeFileSync(full, after);
+    let text = readFileSync(full, 'utf8');
+    for (const [from, to] of changes) {
+      if (!from.test(text)) throw new Error(`${file} is not as this script knows it: ${from}`);
+      text = text.replace(from, to);
+    }
+    writeFileSync(full, text);
   };
-  patch('src/desktop/main.ts', (text) => `import { open as openInspector } from 'node:inspector';\n${text}`
-    .replace(/^if \(app\.isPackaged && \['remote-debugging-port'.*$/m, `openInspector(${INSPECT.window});`));
-  patch('src/host/main.ts', (text) => `${text}\nimport { open as openInspector } from 'node:inspector';\nopenInspector(${INSPECT.engine});\n`);
+  const inspector = "import { open as openInspector } from 'node:inspector';\n";
+  patch('src/desktop/main.ts', [/^/, inspector], [/^if \(app\.isPackaged && \['remote-debugging-port'.*$/m, `openInspector(${INSPECT.window});`],
+    // It starts itself again without the words it does not know, the port among them.
+    [/^const kept = keptArgs\(args\);$/m, 'const kept = args;']);
+  patch('src/host/main.ts', [/$/, `\n${inspector}openInspector(${INSPECT.engine});\n`]);
   const { dist } = await import(pathToFileURL(path.join(ROOT, 'scripts/dist.mjs')).href);
   const { app } = await dist({ version: '2.1.0', installer: false });
   console.log(app);
@@ -267,11 +271,16 @@ async function measure(which, note, { rounds, trace }) {
     await clicks('open a row\'s menu', Array.from({ length: some }, () => [row, `document.querySelector('.cmenu')`, 'right', escape]));
     await clicks('open the model menu', Array.from({ length: some }, () => [`document.querySelector('.composer .model-chip')`, `document.querySelector('.model-menu:popover-open')`, 'left', escape]));
     await clicks('open Settings', Array.from({ length: some }, () => [`document.querySelector('[data-restore=settings]')`, `document.querySelector('.settings')`, 'left', async () => { await escape(); await gone('.settings'); }]));
+    await clicks('open the Catalog', Array.from({ length: some }, () => [`document.querySelector('.side-place[data-catalog-tab]')`, `document.querySelector('.side-place[data-catalog-tab]').getAttribute('aria-pressed') === 'true'`, 'left', () => click(ROW(SHORT[0].title), SHOWS(SHORT[0].marker))]));
     await clicks('go to Projects', [[area('projects'), PRESSED('projects')]]);
     await clicks('open a project chat', opens(WORK.slice(0, some)));
     await clicks('go to Chat', [[area('chat'), PRESSED('chat')]]);
   });
   await shot('clicked');
+  for (let i = 0; i < some; i += 1) {
+    add('the engine gives the list of tools (ms)', await page.run(`window.__feel.ask('tools_list')`));
+    await sleep(300);
+  }
 
   const scroll = async (one, name) => {
     await click(ROW(one.title), SHOWS(one.marker));
@@ -337,12 +346,23 @@ async function measure(which, note, { rounds, trace }) {
   await click(`document.querySelector('.composer .send.stop')`);
   await settle(3000);
 
+  // One long text without steps: the screen reads its last stretch again at every piece.
+  say('text');
+  await click(ROW(TEXT.title), SHOWS(TEXT.marker));
+  await settle(3000);
+  await send('Please write it all in one go', 'export function step0');
+  await during('while one long text streams', () => sleep(quick ? 3000 : 15_000));
+  await during('typing while one long text streams', () => type('type a letter while one long text streams (ms)', letters));
+  if (await page.run(SHOWS('END-TEXT-END'))) throw new Error('the long text ended before the measure did');
+  await click(`document.querySelector('.composer .send.stop')`);
+  await settle(3000);
+
   // An hour with Faber, without its pauses: a message every minute and a half, and around it chats, a menu, Settings, scrolling.
   say('short');
   await click(ROW(USED.title), SHOWS(USED.marker));
   await during('use', async () => {
     for (let i = 0; i < rounds; i += 1) {
-      const open = [...SHORT, ...LONG][(i * 7) % 77];
+      const open = [...SHORT, ...LONG][(i * 7) % 76];
       await click(ROW(open.title), SHOWS(open.marker));
       if (i % 4 === 3) {
         await click(area('projects'), PRESSED('projects'));
@@ -400,6 +420,7 @@ async function prepare() {
   mkdirSync(work, { recursive: true });
   standIn(npm, fake);
   recording(path.join(work, 'long.jsonl'), 90, 'END-REPLY-END');
+  recording(path.join(work, 'text.jsonl'), 90, 'END-TEXT-END', true);
   recording(path.join(work, 'short.jsonl'), 2, 'END-SHORT-END');
   say('long');
   seed(data, site);
