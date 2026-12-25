@@ -4,10 +4,10 @@ import * as n from '../../../src/core/nudge.ts';
 import { PROFILES, type Profile } from '../../../src/core/route/profiles.ts';
 import { candidates } from '../../../src/core/route.ts';
 import type { Pick } from '../../../src/core/router.ts';
-import type { Area, Message, ToolUse, Vendor } from '../../../src/shared/model.ts';
+import type { Area, Effort, Message, ToolUse, Vendor } from '../../../src/shared/model.ts';
 
-const pick = (vendor: Vendor, model: string | null, effort: string): Pick => ({ vendor, model, effort, reason: '', pace: null });
-const rung = (vendor: Vendor, model: string, effort: string, allowed: readonly Profile[] = PROFILES): string | null => {
+const pick = (vendor: Vendor, model: string | null, effort: Effort): Pick => ({ vendor, model, effort, reason: '', pace: null });
+const rung = (vendor: Vendor, model: string, effort: Effort, allowed: readonly Profile[] = PROFILES): string | null => {
   const p = n.nextRung(pick(vendor, model, effort), allowed);
   return p && `${p.model} ${p.effort}`;
 };
@@ -44,7 +44,7 @@ test('effort rises first, and from high the cheaper of the next effort and the n
   }
   assert.equal(rung('claude', 'claude-opus-5-6', 'xhigh'), null);
   assert.equal(rung('codex', 'gpt-6.3-astra', 'xhigh'), null);
-  assert.equal(rung('claude', 'claude-haiku-5-5', 'max'), null);
+  assert.equal(rung('claude', 'claude-haiku-5-5', 'max' as Effort), null);
   assert.equal(rung('claude', 'sonnet', 'medium'), null);
   assert.equal(n.nextRung(pick('codex', null, 'medium'), PROFILES), null);
 });
