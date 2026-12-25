@@ -115,6 +115,16 @@ export class Ctx {
     return lines.map((line) => JSON.parse(line) as { args?: string[] }).filter((row): row is { args: string[] } => Array.isArray(row.args));
   }
 
+  /** What a failure prints beside its message: the app's last words and what the fake CLI did not expect. */
+  diagnosis(): string {
+    const mismatches = path.join(this.sandbox.state, 'mismatches.log');
+    return [
+      ...this.#live.map((live) => live.output.trim().slice(-1500)),
+      existsSync(mismatches) ? readFileSync(mismatches, 'utf8').trim().slice(-1500) : '',
+      ...this.records().map((r) => `cli ${r.args.join(' ').slice(0, 200)}`),
+    ].filter(Boolean).join('\n');
+  }
+
   async shot(app: Opened, name: string): Promise<void> {
     await app.page.cdp.screenshot(path.join(this.shots, `${name}.png`));
   }

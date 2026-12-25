@@ -66,7 +66,11 @@ async function session(entries: Entry[], options: { models?: string; waits: bool
       else say(answer);
     }
   }
-  if (replay.mismatches.length) console.error(replay.mismatches.join('\n'));
+  if (replay.mismatches.length) {
+    console.error(replay.mismatches.join('\n'));
+    // The app keeps a CLI's errors to itself; a failed scenario prints these.
+    if (state) appendFileSync(path.join(state, 'mismatches.log'), `${args.join(' ')}\n${replay.mismatches.join('\n')}\n`);
+  }
   return options.strict && replay.mismatches.length ? 1 : 0;
 }
 
