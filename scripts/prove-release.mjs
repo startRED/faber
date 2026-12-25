@@ -32,6 +32,11 @@ export function checked(folder, version, key) {
   return { feed, release, file };
 }
 
+/** TEMPORARY: names the step, sends time to the recorder, and lets it send before the next one. */
+const stage = async (name) => {
+  appendFileSync(path.join(process.env.RUNNER_TEMP, 'tries.log'), `${new Date().toISOString()} did: ${name}\n`);
+  await new Promise((done) => setTimeout(done, 7000));
+};
 async function prove(folder, version, two, trial) {
   assert.ok(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted', 'Only on a fresh GitHub-hosted Windows');
   const key = trial ? readFileSync(path.join(folder, 'trial.pub'), 'utf8').trim() : RELEASE_KEY;
@@ -47,6 +52,7 @@ async function prove(folder, version, two, trial) {
   // ---- 2.0.0 with a person's conversation in it
   assert.equal(createHash('sha256').update(readFileSync(two)).digest('hex'), TWO.sha256, 'the public 2.0.0');
   assert.equal(run(two, ['/S']).status, 0);
+  await stage('installed 2.0.0');
   assert.equal(installed(), TWO.version);
   if (trial) {
     const bytes = readFileSync(here.exe);
@@ -69,6 +75,7 @@ async function prove(folder, version, two, trial) {
     Export-PfxCertificate -Cert $cert -FilePath '${pfx}' -Password (ConvertTo-SecureString 'proof' -Force -AsPlainText) | Out-Null
     Export-Certificate -Cert $cert -FilePath '${pfx}.cer' | Out-Null
     Import-Certificate -FilePath '${pfx}.cer' -CertStoreLocation 'Cert:\\LocalMachine\\Root' | Out-Null`);
+  await stage('made and trusted the certificate');
   const asked = [];
   const server = createServer({ pfx: readFileSync(pfx), passphrase: 'proof' }, (req, res) => {
     asked.push(req.url);
@@ -80,10 +87,13 @@ async function prove(folder, version, two, trial) {
     } else res.writeHead(404).end();
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(443, '127.0.0.1', resolve); });
+  await stage('listens on 443');
   const hosts = path.join(SystemRoot, 'System32/drivers/etc/hosts');
   const before = readFileSync(hosts);
   appendFileSync(hosts, '\r\n127.0.0.1 github.com\r\n');
+  await stage('changed the hosts file');
   run('ipconfig.exe', ['/flushdns']);
+  await stage('emptied the name cache');
 
   // Scripts and other programs call the command line all through the swap: none of them may open 2.0 in the middle of it.
   const callers = calling(path.join(path.dirname(here.exe), 'bin/faber.exe'), ['--json', '--no-start', '--data', data, 'status'], process.env);
@@ -108,11 +118,15 @@ async function prove(folder, version, two, trial) {
     }, null, 2));
     throw error;
   } finally {
+    await stage('the update is over');
     await callers.stop();
+    await stage('stopped the callers');
     writeFileSync(hosts, before);
+    await stage('put the hosts file back');
     server.closeAllConnections();
     server.close();
     run('taskkill.exe', ['/F', '/IM', 'faber.exe', '/IM', 'msedgewebview2.exe']);
+    await stage('ended every Faber');
   }
 }
 

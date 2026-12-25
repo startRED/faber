@@ -1,7 +1,7 @@
 name: release trial
 
-# TEMPORARY, only on check/ts-release-9: the update repeated as in run 51759452117, with a recorder that sends out what the
-# machine does every few seconds, because 2 of 8 machines went silent there without a log.
+# TEMPORARY, only on check/ts-release-11: run 51769388046 with every step of the proof between updates apart, since the
+# machines went silent there.
 on:
   push:
     branches: ['check/ts-release-*']
@@ -15,7 +15,7 @@ jobs:
       matrix:
         machine: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 26
     env:
       MACHINE: ${{ matrix.machine }}
     steps:
@@ -37,11 +37,11 @@ jobs:
       - shell: bash
         run: |
           set -o pipefail
-          for i in $(seq 1 12); do
+          for i in $(seq 1 11); do
             echo "==== try $i $(date -u +%T)" | tee -a "$RUNNER_TEMP/tries.log"
             node scripts/prove-release.mjs signed 99.0.1-preview.1 "$RUNNER_TEMP/two.exe" --trial 2>&1 | tee -a "$RUNNER_TEMP/tries.log"
-            sleep 3
-            rm -rf "$APPDATA"/Faber* "$LOCALAPPDATA/io.github.startred.faber"
+            rm -rf "$APPDATA"/Faber*; echo "$(date -u +%T) did: removed the data" >> "$RUNNER_TEMP/tries.log"; sleep 7
+            rm -rf "$LOCALAPPDATA/io.github.startred.faber"; echo "$(date -u +%T) did: removed the profile" >> "$RUNNER_TEMP/tries.log"; sleep 7
           done
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

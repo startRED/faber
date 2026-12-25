@@ -17,7 +17,7 @@ const send = (what) => new Promise((done) => {
   sent += 1;
   const out = path.join(folder, `${what}.log`);
   // The end of each: what came last is what counts.
-  writeFileSync(out, `${read(file).slice(-60_000)}\n=== tries\n${read(path.join(RUNNER_TEMP, 'tries.log')).slice(-3000)}\n=== update.log\n${read(path.join(APPDATA, 'Faber/update.log'))}\n=== startup.log\n${read(path.join(APPDATA, 'Faber/startup.log'))}`);
+  writeFileSync(out, `${read(file).slice(-60_000)}\n=== tries\n${read(path.join(RUNNER_TEMP, 'tries.log')).slice(-5000)}\n=== update.log\n${read(path.join(APPDATA, 'Faber/update.log'))}\n=== startup.log\n${read(path.join(APPDATA, 'Faber/startup.log'))}`);
   execFile(process.execPath, [upload], { windowsHide: true, timeout: 40_000, env: { ...process.env, INPUT_NAME: `m${MACHINE}-${what}-${String(sent).padStart(3, '0')}`, INPUT_PATH: out, 'INPUT_IF-NO-FILES-FOUND': 'warn', INPUT_OVERWRITE: 'false', 'INPUT_COMPRESSION-LEVEL': '6', 'INPUT_RETENTION-DAYS': '1', 'INPUT_INCLUDE-HIDDEN-FILES': 'false', INPUT_ARCHIVE: 'true' } },
     (error, stdout) => { note(`sent ${sent}: ${error ? `FAILED ${error.message.slice(0, 200)} ${stdout.slice(-300)}` : 'ok'}`); done(!error); });
 });
@@ -48,7 +48,7 @@ for (let i = 0; ; i += 1) {
     }
     before = now;
   } catch (error) { note(`look failed: ${error}`); }
-  if (!sending && Date.now() - last > 3000) {
+  if (!sending && Date.now() - last > 1500) {
     last = Date.now();
     sending = true;
     void send('live').finally(() => { sending = false; });
