@@ -4,6 +4,8 @@ import * as faberTool from '../drivers/faber_tool.ts';
 import type { DriverParts } from '../drivers/index.ts';
 import * as native from '../native/index.ts';
 import { codexFolders } from '../projects/project_settings.ts';
+import * as toolbox from '../projects/toolbox.ts';
+import * as verify from '../projects/verify.ts';
 import { Fail } from '../shared/failure.ts';
 
 type CodexParts = NonNullable<DriverParts['codex']>;
@@ -17,19 +19,17 @@ const waiting = (NAME: string, TOOL: string) => ({
     throw new Fail('error.host.notPorted', `the tool ${NAME}`);
   },
 });
-const TOOLBOX: Readonly<Record<string, string>> = { judge_creative: 'CreativeJudge', settings: 'Settings', quota: 'Quota', catalog: 'Catalog', memory_search: 'MemorySearch', offer_bigger: 'OfferBigger' };
 const VIEWS: Readonly<Record<string, string>> = { show_view: 'ShowView', view_guide: 'ViewGuide' };
-const named = (tools: Readonly<Record<string, string>>) => (name: string): string | undefined => (Object.hasOwn(tools, name) ? tools[name] : undefined);
 
-/** contract-request: the words of these tools, from src/drivers/{helper,sibling,show_view}.ts and src/projects/{verify,toolbox}.ts. */
+/** contract-request: the words of these tools, from src/drivers/{helper,sibling,show_view}.ts. */
 const tools: Offered = {
   helper: { ...waiting('helper', 'Helper'), TEAM_NAME: 'team', teamCodexTool: waiting('team', 'Team').codexTool },
   sibling: waiting('conversation', 'Conversation'),
-  verify: waiting('verify', 'Verify'),
+  verify,
   faberTool,
-  toolbox: { CREATIVE: 'judge_creative', codexTools: waiting('settings', 'Settings').codexTool, toolOf: named(TOOLBOX) },
+  toolbox,
   // A chat starts without them: it only draws nothing.
-  showView: { codexTools: () => [], toolOf: named(VIEWS) },
+  showView: { codexTools: () => [], toolOf: (name) => (Object.hasOwn(VIEWS, name) ? VIEWS[name] : undefined) },
 };
 
 /** `apps`: whether the person lets the window draw the apps of tool servers. */

@@ -75,6 +75,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const texts = sentTexts(s.dataDir);
   /** Conversations whose next turn looks at its folder first: what comes meanwhile waits behind it. Each with what to do if none starts. */
   const starting = new Map<string, (() => void)[]>();
+  let installing = false;
   /** Records of what was sent that are still being written. */
   const recording = new Set<Promise<void>>();
 
@@ -139,9 +140,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     return inTheirLanguage(text, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
   };
   const inTheirLanguage = (text: string, words: string): string => withLanguageNote(text, words, resolveLanguage(s.store.settings.now().language, systemLanguages()));
+  /** An update of Faber or of a tool is being put in: the restart would cut what starts now. */
+  const nothingHeld = (): void => {
+    if (installing || s.tools.busy()) throw new Fail('error.update.activeOperations');
+  };
   /** Why no turn of this conversation may start now, whoever asks for it. */
   const mayStart = (id: string): void => {
-    if (s.tools.busy()) throw new Fail('error.update.activeOperations');
+    nothingHeld();
     if (unlessMissing(() => s.changes.blocked(id), false)) throw new Fail('error.rewind.busy');
   };
   /** Keeps what Faber added around the person's words, without holding the turn: the reply shows it once it is on the disk. */
@@ -957,7 +962,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
 
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
   const send = async (req: Parameters<Turns['send']>[0], level?: PermissionMode): Promise<string> => {
-    if (s.tools.busy()) throw new Fail('error.update.activeOperations');
+    nothingHeld();
     const known = req.conversationId ? await s.conversations.open(req.conversationId) : undefined;
     const area = known?.area ?? req.area;
     const projectId = known ? known.projectId : (req.projectId ?? undefined);
@@ -1033,6 +1038,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     running: screen.running,
   };
 
+  s.news.on('held', ({ on }) => void (installing = on));
   s.news.on('listed', screen.refresh);
   s.news.on('work', screen.refresh);
   s.news.on('gone', ({ conversation, removed }) => {
@@ -1046,12 +1052,23 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   });
 
   const loaded = async (id: string): Promise<Read> => s.conversations.open(id);
+  /** An AI stops only what came from it, at any depth: not itself, nor the one that started it. */
+  const startedBy = async (by: string, id: string): Promise<boolean> => {
+    const seen = new Set<string>();
+    for (let at: string | undefined = id; at !== undefined && !seen.has(at); ) {
+      seen.add(at);
+      at = (await loaded(at).catch(() => undefined))?.startedBy;
+      if (at === by) return true;
+    }
+    return false;
+  };
   const handlers: HandlersOf<'turns'> = {
     async set_choice({ id, choice }) {
       await loaded(id);
       s.conversations.edit(id, 'turns', (c) => void (c.choice = choice));
     },
-    async interrupt({ id }) {
+    async interrupt({ id, by }) {
+      if (by && !(await startedBy(by, id))) throw new Fail('error.session.refused', 'that conversation was not started by you');
       if (await loaded(id).catch(() => undefined)) interrupt(id, true);
     },
     send: ({ req, access }) => send(req, access ?? undefined),

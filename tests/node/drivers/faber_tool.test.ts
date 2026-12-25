@@ -13,9 +13,9 @@ test('one small definition stands for the whole table', () => {
 test('a call is read, or refused with why', () => {
   assert.deepEqual(request({ action: 'find', words: ' rename ' }), { find: 'rename' });
   const long = request({ action: 'find', words: 'word '.repeat(500) });
-  assert.equal('find' in long && long.find.split(' ').length, MAX_WORDS);
+  assert.equal(typeof long === 'object' && 'find' in long && long.find.split(' ').length, MAX_WORDS);
   assert.deepEqual(request({ action: 'find', words: 'x'.repeat(5000) }), { find: 'x'.repeat(MAX_WORDS_CHARS) });
   assert.deepEqual(request({ action: 'run', command: 'projects' }), { run: 'projects', args: {} });
   assert.deepEqual(request({ action: 'run', command: ' rename ', args: { id: 'c1' } }), { run: 'rename', args: { id: 'c1' } });
-  for (const bad of [{ action: 'find' }, { action: 'run', command: 'rename', args: ['c1'] }, { action: 'run' }, { action: 'delete' }, null, 'find']) assert.ok('wrong' in request(bad), JSON.stringify(bad));
+  for (const bad of [{ action: 'find' }, { action: 'run', command: 'rename', args: ['c1'] }, { action: 'run' }, { action: 'delete' }, null, 'find']) assert.equal(typeof request(bad), 'string', JSON.stringify(bad));
 });

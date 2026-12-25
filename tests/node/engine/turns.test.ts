@@ -311,3 +311,30 @@ test('while the folder of the next turn is looked at the conversation is taken, 
   answer(desk.project);
   await settled();
 });
+
+test('nothing starts, and nothing joins a queue, while an update of Faber is being put in', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working();
+  desk.s.news.say('held', { on: true });
+  const count = desk.s.conversations.listed().length;
+  for (const more of [{}, { conversationId: id }]) assert.equal(await keyOf(desk.s.turns.send(asks('Hello', more))), 'error.update.activeOperations');
+  assert.deepEqual([desk.s.conversations.listed().length, desk.s.conversations.get(id)?.queued ?? []], [count, []]);
+  ends(desk, id);
+  await settled();
+  assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Go on.', { why: 'wake.asked' })), 'error.update.activeOperations');
+  desk.s.news.say('held', { on: false });
+  assert.equal(await keyOf(desk.s.turns.send(asks('Hello', { conversationId: id }))), 'ok');
+});
+
+test('an AI stops what came from it, and neither itself nor the one that started it', async (t) => {
+  const desk = await deskOf(t);
+  const { id: lead } = await desk.working();
+  const { id: child } = await desk.working('chat', { startedBy: lead });
+  const { id: grandchild } = await desk.working('chat', { startedBy: child });
+  const stop = (id: string, by: string) => keyOf(desk.call('interrupt', { id, by }));
+  const stopped = () => [lead, child, grandchild].map((id) => desk.s.conversations.get(id)?.stopped ?? false);
+  for (const [id, by] of [[lead, child], [child, child], [lead, grandchild]] as const) assert.equal(await stop(id, by), 'error.session.refused');
+  assert.deepEqual(stopped(), [false, false, false]);
+  assert.equal(await stop(grandchild, lead), 'ok');
+  assert.deepEqual(stopped(), [false, false, true]);
+});

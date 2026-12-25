@@ -32,6 +32,7 @@ interface Held extends LiveSession {
   /** The CLI it was started with: an updated one replaces it at the next turn. */
   readonly cli: string;
   readonly group: string;
+  readonly userHooks: boolean;
   readonly resumed: boolean;
   /** The CLI named its session, and no turn ran on it yet: only one that shows output can be gone back to. */
   unsaved?: string;
@@ -223,7 +224,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
    * The level a start runs at, once nothing forbids it. It is asked again after every wait of the start: the person may
    * have chosen a stricter one meanwhile, and no session may open at the old one.
    */
-  const allowed = (conversation: string, vendor: Vendor): { readonly permissions: Permissions; readonly toPublish: boolean } => {
+  const allowed = (conversation: string, vendor: Vendor): { readonly permissions: Permissions; readonly toPublish: boolean; readonly userHooks: boolean } => {
     const record = s.conversations.get(conversation);
     if (closing || !record) throw new Fail('error.conversationGone');
     const { projectId } = record;
@@ -234,9 +235,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     // Its default mode does not promise a request for every command.
     if (vendor === 'gemini' && toPublish) throw new Fail('error.antigravity.publishApproval');
     if (vendor === 'gemini' && permissions !== 'ask' && permissions !== 'dontAsk') throw new Fail('error.antigravity.permissions');
-    return { permissions, toPublish };
+    // With full access the person's hooks always run, as in the CLI itself; the switch matters only while asking.
+    return { permissions, toPublish, userHooks: (s.store.settings.now().userHooks ?? false) && guarded(permissions) && !toPublish };
   };
-  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, toPublish }: ReturnType<typeof allowed>, folder: string, tuning: Tuning, group: string, resume: string | null): Promise<SessionOpen['launch']> => {
+  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, toPublish, userHooks }: ReturnType<typeof allowed>, folder: string, tuning: Tuning, group: string, resume: string | null): Promise<SessionOpen['launch']> => {
     const { area } = record;
     const project = area === 'project';
     const full = permissions === 'dontAsk';
@@ -248,7 +250,6 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       tools.release();
       throw new Fail('error.skills.uncovered');
     }
-    const settings = s.store.settings.now();
     return {
       area,
       cwd: folder,
@@ -260,8 +261,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       effort: pick.effort,
       ...(resume === null ? {} : { resume }),
       temporary: record.temporary ?? false,
-      // With full access the person's hooks always run, as in the CLI itself; the switch matters only while asking.
-      userHooks: (settings.userHooks ?? false) && guarded(permissions) && !toPublish,
+      userHooks,
+      // The person approved a plan that Codex made: its saved thread still plans until it is told once.
+      leavePlan: record.codexPlan === true && permissions !== 'plan',
       ...(record.title === '' ? {} : { title: record.title }),
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
@@ -301,7 +303,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const { vendor } = pick;
     const cli = s.launcher.cli(vendor);
     const level = allowed(conversation, vendor);
-    const { permissions } = level;
+    const { permissions, userHooks } = level;
     const moved = (): boolean => !isDeepStrictEqual(allowed(conversation, vendor), level);
     // The folder is checked at every turn: a link in its path may lead elsewhere since the last one.
     const folder = await s.conversations.folder(conversation).catch((e: unknown) => {
@@ -315,7 +317,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (!record) throw new Fail('error.conversationGone');
     const runs = s.drivers[vendor].runs(permissions);
     const group = groupOf(conversation, record);
-    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, runs, folder, group: group.instructions };
+    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group.instructions };
     const held = open.get(conversation);
     if (held && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning)) {
       held.used = s.clock.steady();

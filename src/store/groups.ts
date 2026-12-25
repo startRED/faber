@@ -13,7 +13,7 @@ import { chatGroup, groupMove } from '../shared/codec/store.ts';
 import type { Area, Conversation } from '../shared/model.ts';
 import type { ChatGroup, GroupMove } from '../shared/store.ts';
 import { type ConversationsInside, MOVE_LOCK, conversationLock, snapshotOf } from './conversations.ts';
-import { fault } from './fault.ts';
+import { fault, isFault } from './fault.ts';
 import { type KeptFile, keptFile, readKept, writeKept } from './kept.ts';
 import { paced } from './pace.ts';
 import { look } from './plain.ts';
@@ -50,23 +50,43 @@ export interface Groups extends KeptFile<readonly ChatGroup[]> {
   without(id: string, commit: () => Promise<void>): Promise<void>;
 }
 
+type Pending = GroupMove & { area: Area | undefined };
+
 export const groupsFile = async (dataDir: string, conversations: string, disk: Disk, locks: KeyedMutex): Promise<Groups> => {
   const path = join(dataDir, 'chat-groups.json');
   const folder = join(dataDir, 'chat-groups');
   const journal = join(dataDir, 'chat-group-move.json');
   const all = list(chatGroup);
 
-  const pendingMove = async (): Promise<(GroupMove & { area: Area }) | undefined> => {
-    const pending = await readKept(journal, groupMove);
-    if (!pending) return undefined;
-    if (!uuid(pending.conversationId)) throw fault('corrupt');
-    const c = await loadMain(conversations, pending.conversationId, paced());
-    if (!c) throw fault('corrupt');
-    return { ...pending, area: c.area };
+  /** The journal of a move that was cut. One that says nothing is set aside: it must not stop what has no part in it. */
+  const cutMove = async (): Promise<GroupMove | undefined> => {
+    try {
+      const pending = await readKept(journal, groupMove);
+      if (pending && !uuid(pending.conversationId)) throw fault('corrupt');
+      return pending;
+    } catch (e) {
+      if (!isFault(e, 'corrupt')) throw e;
+      await rename(journal, `${journal}.damaged`).catch(() => {});
+      return undefined;
+    }
   };
-  const finish = async ({ area, groups }: GroupMove & { area: Area }): Promise<void> => {
+  /** What to do with it, by the area its conversation has on the disk. */
+  const settled = async (move: GroupMove): Promise<Pending> => {
+    try {
+      return { ...move, area: (await loadMain(conversations, move.conversationId, paced()))?.area };
+    } catch (e) {
+      if (!isFault(e, 'corrupt')) throw e;
+      return { ...move, area: undefined };
+    }
+  };
+  const pendingMove = async (): Promise<Pending | undefined> => {
+    const move = await cutMove();
+    return move && settled(move);
+  };
+  /** A conversation that is gone or damaged tells nothing, and the groups' own file, whole either way, stays as it is. */
+  const finish = async ({ area, groups }: Pending): Promise<void> => {
     if (area === 'chat') await writeKept(disk, path, all, groups);
-    await rm(journal).catch((e: unknown) => {
+    await rm(journal, { force: true }).catch((e: unknown) => {
       throw writeFault(e);
     });
   };
@@ -112,8 +132,11 @@ export const groupsFile = async (dataDir: string, conversations: string, disk: D
     current,
     recover: () => locks.run(MOVE_LOCK, recover),
     async settle(id, area) {
-      const pending = await pendingMove();
-      if (pending?.conversationId === id && pending.area !== area) await finish(pending);
+      // Every save of every conversation comes by here: only the one the journal names has to wait for it.
+      const move = await cutMove().catch(() => undefined);
+      if (move?.conversationId !== id) return;
+      const pending = await settled(move);
+      if (pending.area !== area) await finish(pending);
     },
     async without(id, commit) {
       const groups = await current();
@@ -147,7 +170,7 @@ export const groupsFile = async (dataDir: string, conversations: string, disk: D
  */
 export const moveChatToProject =
   (groups: Groups, { saves, write, exists }: ConversationsInside, locks: KeyedMutex) =>
-  (c: Conversation, generation: number, ready: () => Promise<void> = async () => {}): Promise<boolean> => {
+  async (c: Conversation, generation: number, ready: () => Promise<void> = async () => {}): Promise<boolean> => {
     const snapshot = snapshotOf(c);
     const mine = saves(c.id);
     mine.next = Math.max(mine.next, generation);

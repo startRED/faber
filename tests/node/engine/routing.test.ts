@@ -189,6 +189,7 @@ test('a turn that starts to spend credits nobody approved ends at once', async (
   const d = await routingDesk();
   d.subscribe('claude');
   d.sent('c', 'Fix it.');
+  d.last('c').reason = 'reason.chosen';
   d.turn('c', 'claude');
   d.port.signals('claude', { creditBalance: 10 });
   assert.equal(d.heard.length, 0);

@@ -84,17 +84,13 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
   await locked();
   const chat = id ?? s.conversations.create({ area: 'chat' }).id;
   s.sessions.retire(chat, true);
-  // contract-request: `workingFolder` is a field of `projects`, and nothing on its port sets it.
+  // Until src/engine/projects.ts is written: then `s.projects.workIn(chat, folder ?? null)`.
   s.conversations.edit(chat, 'projects', (record) => {
     if (folder === undefined) delete record.workingFolder;
     else record.workingFolder = folder;
   });
-  // contract-request: a session belongs to one folder; `Sessions.forget` takes one vendor at a time and leaves the cost base.
-  s.conversations.edit(chat, 'sessions', (record) => {
-    record.sessions = {};
-    record.tentative = {};
-    record.costBase = {};
-  });
+  // A session belongs to the folder it began in.
+  s.sessions.forgetAll(chat);
   s.news.say('listed', { conversation: chat });
   if (folder !== undefined) await noteFolder(s, folder);
   const { sessionStartCards: _cards, codexGoalIntent: _intent, ...shown } = s.conversations.get(chat) ?? (await s.conversations.open(chat));
@@ -104,8 +100,16 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
 async function noteFolder(s: Services, folder: string): Promise<void> {
   const rules = recentsRules(checkedFolder);
   try {
-    const used = await rules.used(s.store.recents.now(), folder);
-    if (used) await s.store.recents.change(() => used.recents);
+    for (let kept = false; !kept; ) {
+      const before = s.store.recents.now();
+      const used = await rules.used(before, folder);
+      if (!used) return;
+      // Looking at the folders takes a while: what another folder or environment added meanwhile is taken in first.
+      await s.store.recents.change((now) => {
+        kept = now === before;
+        return kept ? used.recents : now;
+      });
+    }
   } catch {
     s.log('the recent folders were not saved');
   }

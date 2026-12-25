@@ -129,7 +129,7 @@ test('the control of the computer is delivered only with what holds it', async (
   const held = await bench(goods);
   assert.deepEqual((await held.ask()).servers, []);
   assert.deepEqual((await held.ask()).disabledServers, ['faber-computer-control']);
-  const given = await bench(goods, { computer: { withheld: async (vendor) => vendor === 'codex', why: async () => undefined, launch: (id, one) => ({ ...one, env: { FABER_STATE: id } }) } });
+  const given = await bench(goods, { computer: { withheld: async (vendor) => vendor === 'codex', why: async () => undefined, launch: (id, one) => ({ ...one, env: { FABER_STATE: id } }), revoke: () => {}, endAll: () => {} } });
   assert.deepEqual((await given.ask()).servers.map(({ name, env }) => [name, env]), [['faber-computer-control', { FABER_STATE: 'c' }]]);
   assert.deepEqual((await given.ask({ vendor: 'codex' })).servers, []);
 });

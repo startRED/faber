@@ -194,6 +194,18 @@ test('a session the CLI no longer has is said to be lost, and the next message s
   assert.ok(JSON.stringify(last?.sent).includes(ASKED), 'the history went along');
 });
 
+test('a second engine on the same data is refused and the first goes on', async (t) => {
+  const world = worldOf('two');
+  const first = await started(world, t.after.bind(t));
+  const second = new Engine('ts', world, ['claude']);
+  await assert.rejects(second.started());
+  assert.equal(second.ended, 1);
+  assert.match(second.stderr, /error\.store\.write/);
+  assert.deepEqual((await first.call('conversations', {})).ok, []);
+  assert.equal(await first.stop(), 0);
+  assert.equal(await (await started(world, t.after.bind(t))).stop(), 0, 'and the folder is free again');
+});
+
 test('Auto reads who may work, picks for each message, and keeps the conversation with the AI it chose', async (t) => {
   const world = worldOf('auto');
   // The recorded reply names a model that the recorded list of the account leaves out.
