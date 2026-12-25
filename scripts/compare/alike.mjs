@@ -21,9 +21,17 @@ const timeless = (value) => {
   return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, TOOK.has(name) && item !== null ? '<time it took>' : timeless(item)])) : value;
 };
 
+/** Answers are written down as they end, and a title is asked while the next turn runs: which of the two ends first is chance. */
+const paid = (held) =>
+  Object.fromEntries(Object.entries(held).map(([vendor, one]) => {
+    if (!Array.isArray(one?.spans) || !Array.isArray(one.work)) return [vendor, one];
+    const sorted = (list) => list.toSorted((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+    return [vendor, { ...one, spans: sorted(one.spans), work: sorted(one.work) }];
+  }));
+
 const FILES = [
   // Rust writes its ledger as it closes, also when nothing was ever spent.
-  [/^data\/budget\.json$/, (text) => { const held = parsed(text); return held === undefined ? text : blank(held) ? undefined : held; }],
+  [/^data\/budget\.json$/, (text) => { const held = parsed(text); return held === undefined ? text : blank(held) ? undefined : paid(held); }],
   // A list made again by any program that finds it was not its own, with the time each record was last written, whoever let
   // it go. A chat nobody wrote in has a row in Rust's.
   [/^data\/conversation-list\.json$/, (text) => {
