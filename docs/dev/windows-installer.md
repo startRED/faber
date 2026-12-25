@@ -63,7 +63,12 @@ once, because both names belong to one session; and macOS and Linux.
 
 ## Proof
 
+`dist.mjs` reads the packed scripts and fails when a file they import or open is not in the package
+(`scripts/package-files.mjs`). `node scripts/prove-package.mjs --work <empty folder>` opens the unpacked app in folders of its
+own and holds a conversation in it.
+
 Never run a Faber installer on a PC with a real Faber: both share the keys above. `--product <Name>` builds one with keys of
 its own for a sandbox folder. The real proof runs on a hosted Windows when a branch `check/ts-installer-<n>` is pushed
-(`.github/workflows/installer-proof.yml`, `scripts/prove-install.mjs`). It signs with a key made in the run and changes the
-public key inside its installed copy of the public 2.0.0, so it does not prove the owner's signature on a real release.
+(`.github/workflows/installer-proof.yml`, `scripts/prove-install.mjs`), with the real app and a stand-in for the AI CLI. It
+signs with a key made in the run and changes the public key inside its installed copy of the public 2.0.0 and inside the new
+packages, so it does not prove the owner's signature on a real release.
