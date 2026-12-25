@@ -62,6 +62,13 @@ const tooMuch = (line: string): boolean => {
   return false;
 };
 
+/** The id of a line past those limits, to answer why: the first or the last thing it says, as Faber's own clients write it. */
+export const idPastLimits = (line: string): number | undefined => {
+  const id = /^\{"id":(\d{1,15}),/.exec(line.slice(0, 40)) ?? /,"id":(\d{1,15})\}$/.exec(line.slice(-40));
+  return id && tooMuch(line) ? Number(id[1]) : undefined;
+};
+export const PAST_LIMITS: WireError = { key: 'error.host.badArgs', detail: `a request holds at most ${MAX_NAMED} names, ${MAX_COMMAS} commas and ${MAX_DEPTH} levels` };
+
 /** The request of a line, or undefined for a line that is none: it has no id to answer. */
 export const parseRequest = (line: string): Request | undefined => {
   if (tooMuch(line)) return undefined;
