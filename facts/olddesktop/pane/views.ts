@@ -1,0 +1,299 @@
+// The browser pane's views (`PaneCalls` of src/contract/pane.ts): this process opens, places, loads and asks, and reports
+// what the views tell. A view is a page of the main window with no preload and no Node, sandboxed, that opens no window,
+// starts no download and goes nowhere the engine's last list of blocked hosts refuses.
+import { type BrowserWindow, screen, type WebContents, WebContentsView } from 'electron';
+import { PARKED, type PaneCalls, type PaneNews, type PanePlace, type PaneView } from '../../contract/pane.ts';
+import { field, textAt } from '../../host/pane/fields.ts';
+import { worth } from '../../host/pane/page_errors.ts';
+import { localAppUrl } from '../../core/browser.ts';
+import type { Lot } from './lot.ts';
+import { allowedUrl } from '../../host/pane/rules.ts';
+import type { HandlersOf } from '../link.ts';
+import { mayCall, mayCapture, mayNavigate, refusedLine, siteKey, whole } from './policy.ts';
+import { createProfiles, type Held } from './profiles.ts';
+
+export type ViewsHost = {
+  window: () => BrowserWindow | null;
+  dataDir: string;
+  news: (news: PaneNews) => void;
+  /** The conversation's own view of the app. */
+  appControl: HandlersOf<PaneCalls>['paneAppControl'];
+  lot: Lot;
+  /** A hidden test run: a view says where it really is (`Faber.testProbe`). */
+  testing: boolean;
+};
+
+type What = PaneNews['what'];
+type Entry = {
+  name: PaneView;
+  opening: number;
+  held: Held;
+  view: WebContentsView;
+  contents: WebContents;
+  /** Never true again once it closes: from then on it reports nothing and answers no call. */
+  open: boolean;
+  /** A page started and has not finished, as far as the engine was told. */
+  loading: string | null;
+};
+/** What the capture view may load: set once its one address is known. */
+type Capture = { origin: string | null; blockedHosts: string[] };
+
+export interface Views {
+  handlers: HandlersOf<PaneCalls>;
+  /** The window went: every view went with it. */
+  windowClosed(): void;
+}
+
+export function createViews(host: ViewsHost): Views {
+  const views = new Map<PaneView, Entry>();
+  /** Counts the opens and closes of a view, so an open a close overtook never makes its view. */
+  const turns: Record<PaneView, number> = { main: 0, behind: 0, capture: 0 };
+  let blockedHosts: readonly string[] = [];
+  let capture: Capture = { origin: null, blockedHosts: [] };
+
+  const entryOf = (contents: WebContents) => [...views.values()].find((entry) => entry.contents === contents);
+  const mayGo = (url: string) => mayNavigate(url, blockedHosts);
+  const profiles = createProfiles(host.dataDir, mayGo, (contents, url) => {
+    const entry = entryOf(contents);
+    if (entry) tell(entry, { kind: 'saw', line: refusedLine('a download', url) });
+  });
+
+  function tell(entry: Entry, what: What): void {
+    if (entry.open && entry.name !== 'capture') host.news({ view: entry.name, opening: entry.opening, what });
+  }
+
+  function need(name: PaneView): Entry {
+    const entry = views.get(name);
+    if (!entry?.open) throw new Error('the browser is not open');
+    return entry;
+  }
+
+  function close(name: PaneView): void {
+    turns[name] += 1;
+    const entry = views.get(name);
+    if (!entry) return;
+    views.delete(name);
+    entry.open = false;
+    const { contents, view, held } = entry;
+    const window = host.window();
+    if (!contents.isDestroyed()) {
+      const focused = contents.isFocused();
+      if (contents.debugger.isAttached()) contents.debugger.detach();
+      host.lot.leave(view);
+      if (window && !window.isDestroyed()) {
+        window.contentView.removeChildView(view);
+        // The keys go back to the screen, never to nothing.
+        if (focused) window.webContents.focus();
+      }
+      contents.close();
+    }
+    profiles.leave(held);
+  }
+
+  /** The view died or lost its page: the engine hears it once. */
+  function gone(entry: Entry): void {
+    if (!entry.open) return;
+    tell(entry, { kind: 'gone' });
+    if (views.get(entry.name) === entry) close(entry.name);
+  }
+
+  async function open(name: PaneView, opening: number, profile: Parameters<typeof profiles.take>[0]): Promise<void> {
+    close(name);
+    const mine = turns[name];
+    if (name === 'capture') capture = { origin: null, blockedHosts: [] };
+    const overtaken = () => turns[name] !== mine || !host.window() || host.window()?.isDestroyed() === true;
+    const held = await profiles.take(profile, name === 'capture' ? capture.blockedHosts : null);
+    const window = host.window();
+    if (overtaken() || !window) {
+      profiles.leave(held);
+      throw new Error('the browser closed');
+    }
+    const view = new WebContentsView({
+      webPreferences: {
+        session: held.session,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webviewTag: false,
+        spellcheck: false,
+        // Parked where nobody sees it (`lot.ts`), a page keeps drawing so its pictures stay fresh.
+        backgroundThrottling: false,
+        // A question of a page nobody sees would hold it for good.
+        disableDialogs: name !== 'main',
+        navigateOnDragDrop: false,
+      },
+    });
+    const entry: Entry = { name, opening, held, view, contents: view.webContents, open: true, loading: null };
+    views.set(name, entry);
+    guard(entry);
+    // A page with no colour of its own is white, as in any browser.
+    view.setBackgroundColor('#ffffff');
+    host.lot.park(view);
+    try {
+      await prepare(entry);
+      if (overtaken()) throw new Error('the browser closed');
+    } catch (error) {
+      if (views.get(name) === entry) close(name);
+      throw error;
+    }
+  }
+
+  async function prepare(entry: Entry): Promise<void> {
+    const { contents, name } = entry;
+    // The first page starts the renderer, which the DevTools domains wait for.
+    await contents.loadURL('about:blank');
+    contents.debugger.attach('1.3');
+    contents.debugger.on('message', (_event, method: string, params: unknown) => {
+      const kept = worth(method, params);
+      if (kept) tell(entry, { kind: 'devtools', method, params: kept });
+    });
+    contents.debugger.on('detach', () => gone(entry));
+    await contents.debugger.sendCommand('Page.enable');
+    if (name !== 'main') await contents.debugger.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true, cancel: true });
+  }
+
+  function guard(entry: Entry): void {
+    const { contents, name } = entry;
+    const permits = (url: string, mainFrame: boolean) => {
+      if (name !== 'capture') return !mainFrame || mayGo(url);
+      return mayCapture(url, capture.blockedHosts) && (!mainFrame || localAppUrl(url)?.origin === capture.origin);
+    };
+    contents.setWindowOpenHandler(({ url }) => {
+      tell(entry, { kind: 'saw', line: refusedLine('a new window', url) });
+      return { action: 'deny' };
+    });
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+    contents.on('will-prevent-unload', (event) => event.preventDefault());
+    const refuse = (event: { url: string; isMainFrame: boolean; preventDefault: () => void }) => {
+      if (!permits(event.url, event.isMainFrame)) event.preventDefault();
+    };
+    contents.on('will-frame-navigate', refuse);
+    contents.on('will-redirect', refuse);
+    contents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
+      if (!isMainFrame || isSameDocument || !allowedUrl(url)) return;
+      // One the events above do not see (a step back, a reload); its request is refused by the session too.
+      if (!permits(url, true)) {
+        // Stopping inside this event ends the whole app: Chromium is still at work on the navigation.
+        setImmediate(() => void (entry.open && !contents.isDestroyed() && contents.isLoadingMainFrame() && contents.stop()));
+        return;
+      }
+      entry.loading = url;
+      tell(entry, { kind: 'started', url });
+    });
+    contents.on('did-redirect-navigation', ({ url, isMainFrame }) => {
+      if (isMainFrame && entry.loading !== null) entry.loading = url;
+    });
+    contents.on('did-stop-loading', () => {
+      if (entry.loading === null || contents.isLoading()) return;
+      const now = contents.getURL();
+      const url = allowedUrl(now) ? now : entry.loading;
+      entry.loading = null;
+      tell(entry, { kind: 'finished', url });
+    });
+    contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      if (isMainFrame && allowedUrl(url)) tell(entry, { kind: 'moved', url });
+    });
+    contents.on('page-title-updated', () => tell(entry, { kind: 'titled' }));
+    contents.on('render-process-gone', () => gone(entry));
+    if (name === 'main') {
+      contents.on('before-input-event', (event, input) => {
+        const key = siteKey(input);
+        if (key === null) return;
+        event.preventDefault();
+        // A held key repeats: Ctrl+W held down closes one tab, not one after another.
+        if (!input.isAutoRepeat) tell(entry, { kind: 'key', key });
+      });
+    }
+  }
+
+  /** On the screen's box, over the page of the main window, or away from every eye. */
+  function place({ view, contents }: Entry, at: PanePlace): void {
+    const window = host.window();
+    if (at === 'parked') {
+      const focused = contents.isFocused();
+      host.lot.park(view);
+      if (focused) window?.webContents.focus();
+      return;
+    }
+    if (!window || window.isDestroyed()) throw new Error('the browser closed');
+    view.setBounds(whole(at));
+    if (!host.lot.holds(view)) return;
+    host.lot.leave(view);
+    window.contentView.addChildView(view);
+  }
+
+  /** Where the view really is, in the screen's own pixels, and unless `quick` what its page and its profile say. */
+  async function probe(name: PaneView, params: unknown): Promise<unknown> {
+    const { view, contents, held } = need(name);
+    const window = host.window();
+    if (!window) throw new Error('the browser closed');
+    const scale = screen.getDisplayMatching(window.getBounds()).scaleFactor;
+    const { x, y, width, height } = host.lot.holds(view) ? PARKED : view.getBounds();
+    const pixels = { x: Math.round(x * scale), y: Math.round(y * scale), width: Math.round(width * scale), height: Math.round(height * scale), scale };
+    if (field(params, 'quick') === true) return pixels;
+    const ask = (method: string, given: object = {}) => contents.debugger.sendCommand(method, given) as Promise<unknown>;
+    const page = await ask('Runtime.evaluate', {
+      expression: "({url:location.href,title:document.title,text:(document.body?.innerText||'').slice(0,2000),width:innerWidth,height:innerHeight})",
+      returnByValue: true,
+    });
+    return {
+      ...pixels,
+      url: contents.getURL(),
+      page: field(page, 'result', 'value'),
+      history: await ask('Page.getNavigationHistory'),
+      private: !held.session.isPersistent(),
+      hostMinimized: window.isMinimized(),
+      ...(field(params, 'capture') === true ? { picture: field(await ask('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }), 'data') } : {}),
+    };
+  }
+
+  /** The calls that are Faber's own, on no page. */
+  async function ownCall(name: PaneView, method: string, params: unknown): Promise<unknown> {
+    if (method === 'Faber.extensionForget') return profiles.forgetDeveloper(textAt(params, 'folder') ?? '');
+    if (method === 'Faber.testProbe' && host.testing) return probe(name, params);
+    const { held } = need(name);
+    if (!held.developer) throw new Error('extensions load in the developer profile only');
+    const { extensions } = held.session;
+    if (method === 'Faber.extensionLoad') return { id: (await extensions.loadExtension(textAt(params, 'folder') ?? '')).id };
+    if (method === 'Faber.extensionRemove') return extensions.removeExtension(textAt(params, 'id') ?? '');
+    throw new Error('that call is not one Faber makes');
+  }
+
+  return {
+    handlers: {
+      paneOpen: ({ view, opening, profile }) => open(view, opening, profile),
+      paneClose: ({ view }) => close(view),
+      panePlace: ({ view, place: at }) => place(need(view), at),
+      paneLoad: ({ view, url }) => {
+        const { contents } = need(view);
+        if (view === 'capture' || !mayGo(url)) throw new Error("only web pages open in Faber's browser");
+        // Its end, or its failure, comes as news.
+        void contents.loadURL(url).catch(() => {});
+      },
+      paneLoadCapture: async ({ url, blockedHosts: blocked }) => {
+        const { contents } = need('capture');
+        const local = localAppUrl(url);
+        if (!local || !mayCapture(url, blocked)) throw new Error('a picture is taken of a local app only');
+        // The same list the session's guard reads.
+        capture.blockedHosts.splice(0, Infinity, ...blocked);
+        capture.origin = local.origin;
+        await contents.loadURL(url);
+      },
+      paneCall: ({ view, method, params }) => {
+        if (method.startsWith('Faber.')) return ownCall(view, method, params);
+        const { contents, held } = need(view);
+        if (!mayCall(method, held.developer)) throw new Error('that DevTools call is not one Faber makes');
+        return contents.debugger.sendCommand(method, params as object);
+      },
+      paneAppControl: host.appControl,
+      paneClear: ({ view }) => profiles.clear(need(view).held),
+      paneCookies: () => {
+        throw new Error('sign-ins are set by DevTools calls');
+      },
+      paneBlockedHosts: ({ hosts }) => {
+        blockedHosts = [...hosts];
+      },
+    },
+    windowClosed: () => [...views.values()].forEach(gone),
+  };
+}
