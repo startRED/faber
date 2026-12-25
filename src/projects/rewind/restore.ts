@@ -624,12 +624,13 @@ export class Restorer extends Store {
 
   // ------------------------------------------------------------------------------------------------------------ recovery
 
-  /** Finishes the restores of a conversation that were cut. */
-  async recoverConversation({ id, saved }: Conversing): Promise<Recovered> {
+  /** Finishes the restores of a conversation that were cut. What they saved can be asked for as long as after any other. */
+  async recoverConversation({ id, saved }: Conversing, at: number): Promise<Recovered> {
     let changed: RewindSavedConversation | null = null;
     let mixed = false;
     for (const pending of this.pending(id).sort((a, b) => a.at - b.at)) {
       const journal = copyOf(pending);
+      journal.expires = Math.max(journal.expires, at + RETENTION);
       await this.#recoverTemporaries(journal);
       // The cut can be between a file's step and the journal's word of it, so the disk is asked. A version nobody expected
       // is kept, never replaced here.

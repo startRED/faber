@@ -598,3 +598,26 @@ test('of a conversation that is gone, a version left aside goes only where the r
     assert.deepEqual([readdirSync(s.folder), s.read('a'), s.read('kept')], [['a', 'b', 'kept'], 'after', 'of the person']);
   }
 });
+
+test('a cut restore that is finished after a month can still be undone for a month', async (t) => {
+  const s = await Desk.start();
+  for (const name of ['a', 'b']) s.write(name, 'before');
+  s.git.names = ['a', 'b'];
+  await s.capture('m1', 1);
+  for (const name of ['a', 'b']) s.write(name, 'after');
+  await s.seal(2);
+  const undo = endsAt(t, 'prepared', 'b');
+  await s.restore('m1', 'both', 3).catch(() => {});
+  undo();
+  const late = 3 + RETENTION + 1;
+  await s.reopen(late);
+  assert.equal(await s.recover(late), true);
+  const [{ id }] = s.history.pending(CONVERSATION) as [{ id: string }];
+  await s.history.acknowledge(id);
+  const last = late + RETENTION - 1;
+  await s.reopen(last);
+  assert.deepEqual(s.history.redos(s.conversation, last).map((redo) => redo.id), [id]);
+  // Nobody noted which file it became, so it has to be chosen.
+  assert.equal((await s.redo(id, last, ['a'])).recovery, false);
+  assert.deepEqual([s.read('a'), s.read('b')], ['after', 'after']);
+});
