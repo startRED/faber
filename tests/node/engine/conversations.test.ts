@@ -201,6 +201,16 @@ test('a save that failed is tried again by itself, and the screen hears of it on
   assert.equal(told.filter((e) => e.type === 'saveFailed').length, 1);
 });
 
+test('a chat whose file is damaged opens as none, and its file stays for the person to decide', async (t) => {
+  const dataDir = join(root, 'damaged');
+  mkdirSync(join(dataDir, 'conversations'), { recursive: true });
+  const file = join(dataDir, 'conversations', 'broken.json');
+  writeFileSync(file, '{"id":"broken","title":"Damaged');
+  const { engine } = await opened(t, dataDir);
+  assert.equal(await engine.handlers.open?.({ id: 'broken' }, { by: undefined } as never), null);
+  assert.equal(readFileSync(file, 'utf8'), '{"id":"broken","title":"Damaged');
+});
+
 test('an id in other letters opens and removes nothing', async (t) => {
   const { store, port, dataDir } = await opened(t);
   const { id } = port.create({ id: 'abc-def', area: 'chat', title: 'Small letters' });

@@ -342,6 +342,8 @@ test('the person stops one helper and the other goes on', async (t) => {
   assert.equal(await keyOf(d.call('stop_helper', { id, callId: 'h0' })), 'error.helperOver');
   assert.equal(await keyOf(d.call('tell_helper', { id, callId: 'h0', text: 'Hi' })), 'error.helperDone');
   assert.equal(await keyOf(d.call('tell_helper', { id, callId: 'h1', text: '  ' })), 'error.helperEmpty');
+  assert.equal(await keyOf(d.call('stop_helper', { id: 'gone', callId: 'h0' })), 'error.helperOver', 'nor in a conversation that is gone');
+  assert.equal(await keyOf(d.call('tell_helper', { id: 'gone', callId: 'h0', text: 'Hi' })), 'error.helperDone');
   assert.ok(!h1?.commands.some((c) => c.kind === 'interrupt'));
   await d.call('stop_helper', { id, callId: 'h1' });
   assert.ok(h1?.commands.some((c) => c.kind === 'interrupt'));
