@@ -80,7 +80,7 @@ reverts it or stops at its target (36 of 40). `scripts/council.test.mjs` keeps t
 ## First-user review
 
 Checks and the critique know what Faber should look like; a newcomer only knows what the screen says (R244).
-`node scripts/first-user.mjs` starts the hidden test build through `testkit/examples/ux_audit.rs` (first run, no CLI,
+`node scripts/first-user.mjs` starts the app hidden and sandboxed (`scripts/app.mjs`; first run, no CLI,
 720x480, pt-BR by default; `--size`, `--lang`, `--steps`, `--no-build`) and gives a fresh AI one step at a time: a
 screenshot and the controls a screen reader would name, numbered. Text is read from the image, never copied from the
 page body: that would also reveal text below the viewport. It answers with one action (click a

@@ -180,6 +180,8 @@ export interface StorageMove {
   pending: boolean;
   /** What the originals kept from moves take; None when it could not be read. */
   oldBytes: number | null;
+  /** What the originals waiting to go back to their place take; absent when there are none. Faber never deletes them. */
+  heldBytes?: number;
   /** How the last move ended. */
   last: StorageMoveOutcome | null;
 }

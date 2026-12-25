@@ -36,7 +36,7 @@ import { DELIVERY_UNKNOWN, SHARED_STOPPED, SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
 import type { WithDraft } from './sessions/warm.ts';
-import { widerThanNow } from './sessions/level.ts';
+import { hasTakenBack, widerThanNow } from './sessions/level.ts';
 import { reopen } from './archive.ts';
 import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
@@ -177,9 +177,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }, undefined);
     screen.showQueue(id);
   };
-  /** Whether the question of a reply reached its CLI, while nothing else in the reply shows it. One nobody can vouch for did not. */
+  /**
+   * Whether the question of a reply reached its CLI, while nothing else in the reply shows it. One nobody can vouch for did
+   * not: also one that an earlier run handed over, and Faber closed before a word came back.
+   */
   const reach = new Map<string, boolean>();
-  const reached = (m: Message): boolean => reach.get(m.id) ?? m.sent !== undefined;
+  const reached = (m: Message): boolean => reach.get(m.id) ?? (m.sent !== undefined && !(m.closed && nothingSaid(m)));
   /** News of files taken back that a message carried without reaching its CLI: the next one says it. */
   const undone = new Map<string, string>();
   /** Records of what was sent that are still being written. */
@@ -1269,7 +1272,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         const queued = s.conversations.get(conversation)?.queued?.find((q) => q.id === item.id);
         if (!queued) return history().forgetSteer?.(item.id);
         if (open.get(conversation) !== turn || !queued.sending) return;
-        if (s.sessions.live(conversation)?.sid === live.sid && live.sid === turn.sid && !s.conversations.get(conversation)?.stopped && !s.changes.blocked(conversation)) hand(turn, live, item);
+        if (s.sessions.live(conversation)?.sid === live.sid && live.sid === turn.sid && !hasTakenBack(live) && !s.conversations.get(conversation)?.stopped && !s.changes.blocked(conversation)) hand(turn, live, item);
         else notTaken(conversation, item.id);
       },
       (e: unknown) => {
@@ -1518,7 +1521,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const turn = open.get(id);
     const live = s.sessions.live(id);
     const now = s.conversations.get(id);
-    if (!stopped && turn && live?.sid === turn.sid && now && item.wake?.why !== 'wake.wait' && researchQuestion(item.text) === undefined && [live.vendor, 'auto'].includes(item.choice.vendor)) steer(turn, live, item);
+    if (!stopped && turn && live?.sid === turn.sid && !hasTakenBack(live) && now && item.wake?.why !== 'wake.wait' && researchQuestion(item.text) === undefined && [live.vendor, 'auto'].includes(item.choice.vendor)) steer(turn, live, item);
     showQueue(id);
   };
 
