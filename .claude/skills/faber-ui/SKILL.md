@@ -6,12 +6,12 @@ description: Use when adding, changing or reviewing Faber's own screen (ui/). Ap
 # Faber screen: motion and polish
 
 The rules and numbers live in `docs/design/looks.md` ("One structure, many looks" and "Motion"); the tokens live in `ui/styles.css` and
-`src-tauri/src/themes.json`. This skill is the order to think in and the list to check. If it disagrees with the docs, the
+`assets/themes.json`. This skill is the order to think in and the list to check. If it disagrees with the docs, the
 docs win.
 
 Before implementing an interaction, read Faber's original
-[frontend-craft](../../../engine-projects/src/frontend-skills/frontend-craft/SKILL.md); before delivering it, use
-[frontend-proof](../../../engine-projects/src/frontend-skills/frontend-proof/SKILL.md). Load the parts relevant to the change.
+[frontend-craft](../../../src/projects/guide/skills/frontend-craft/SKILL.md); before delivering it, use
+[frontend-proof](../../../src/projects/guide/skills/frontend-proof/SKILL.md). Load the parts relevant to the change.
 Those skills complement this one; they do not replace Faber's tokens, taste cards or visual critique rubric.
 
 ## Interaction before polish

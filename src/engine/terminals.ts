@@ -269,8 +269,11 @@ export interface Terminals {
   resize(conversation: string, cols: number, rows: number): void;
   detach(conversation: string): void;
   isOpen(conversation: string): boolean;
+  /** Open, or being opened: its folder is in use either way. */
+  holds(conversation: string): boolean;
   close(conversation: string): Promise<void>;
   end(conversation: string): void;
+  endWhere(matches: (conversation: string) => boolean): void;
   closeAll(withinMs: number): Promise<boolean>;
 }
 
@@ -352,6 +355,11 @@ export const terminalRegistry = (s: Pick<Services, 'clock' | 'tell'>, backend: B
     return session;
   };
 
+  const end = (conversation: string): void => {
+    sessions.get(conversation)?.pty.end();
+    sessions.delete(conversation);
+  };
+
   return {
     async open(conversation, spec, shell) {
       const [cols, rows] = clampSize(spec.cols, spec.rows);
@@ -388,6 +396,7 @@ export const terminalRegistry = (s: Pick<Services, 'clock' | 'tell'>, backend: B
       if (session) session.attached = false;
     },
     isOpen: (conversation) => sessions.has(conversation),
+    holds: (conversation) => sessions.has(conversation) || opening.has(conversation),
     async close(conversation) {
       await opening.get(conversation)?.catch(() => {});
       const session = sessions.get(conversation);
@@ -399,9 +408,9 @@ export const terminalRegistry = (s: Pick<Services, 'clock' | 'tell'>, backend: B
       sessions.set(conversation, session);
       throw new Fail('error.terminal.close');
     },
-    end(conversation) {
-      sessions.get(conversation)?.pty.end();
-      sessions.delete(conversation);
+    end,
+    endWhere(matches) {
+      for (const conversation of [...sessions.keys()].filter(matches)) end(conversation);
     },
     async closeAll(withinMs) {
       await Promise.allSettled(opening.values());
@@ -450,9 +459,30 @@ export async function resumeCommand(s: Services, id: string): Promise<TerminalCo
   return { command: cli.command, args: [...cli.prefix, vendor === 'claude' ? '--resume' : 'resume', session], cwd: folder };
 }
 
+// contract-request: a port `terminals`: a project's removal ends the ones of its conversations, and the sweep of copies respects
+// the folder one stands in. Until then they find them here.
+export interface OpenTerminals {
+  holds(conversation: string): boolean;
+  endOf(project: string): void;
+}
+const kept = new WeakMap<Services['conversations'], OpenTerminals>();
+/** The terminals of this engine; undefined in one built without them. */
+export const terminalsOf = (s: Pick<Services, 'conversations'>): OpenTerminals | undefined => kept.get(s.conversations);
+
 export const terminals: LeafFactory<'terminals'> = (s) => {
   const registry = terminalRegistry(s, nativeBackend(s));
-  s.news.on('gone', ({ conversation, removed }) => void (removed && registry.end(conversation)));
+  /** The project of each when it opened, for a conversation that left memory and is in no list (it has no title yet). */
+  const places = new Map<string, string | undefined>();
+  const projectOf = (conversation: string): string | undefined => {
+    const known = s.conversations.get(conversation) ?? s.conversations.listed().find(({ id }) => id === conversation);
+    return known ? known.projectId : places.get(conversation);
+  };
+  kept.set(s.conversations, { holds: registry.holds, endOf: (project) => registry.endWhere((conversation) => projectOf(conversation) === project) });
+  s.news.on('gone', ({ conversation, removed }) => {
+    if (!removed) return;
+    registry.end(conversation);
+    places.delete(conversation);
+  });
   return {
     handlers: {
       async open_terminal({ id }) {
@@ -468,11 +498,15 @@ export const terminals: LeafFactory<'terminals'> = (s) => {
         const choice = shownSettings(s.store.settings.now()).terminalShell;
         const shell = await resolveShell(choice, process.platform === 'win32', process.platform === 'darwin', (name) => process.env[name], isFile, cwd);
         if (!shell) throw new Fail('error.terminal.noShell');
+        const project = s.conversations.get(id)?.projectId;
+        places.set(id, project);
         const opened = await registry.open(id, { program: shell.program, args: shell.args, cwd, cols, rows }, shell.name);
-        // The conversation may have been deleted while the shell started: its deletion ended terminals before this one existed.
-        if (await temporary(s, id)) {
+        // The conversation may have been deleted while the shell started, or its project removed: both ended the terminals there
+        // were before this one existed.
+        const gone = (await temporary(s, id)) ? 'error.conversationGone' : project !== undefined && !s.projects.get(project) ? 'error.projectGone' : null;
+        if (gone !== null) {
           registry.end(id);
-          throw new Fail('error.conversationGone');
+          throw new Fail(gone);
         }
         return opened;
       },

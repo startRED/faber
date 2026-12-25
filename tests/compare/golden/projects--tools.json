@@ -1,6 +1,6 @@
 {
 "steps":[
-{"$value":"3fef6a6d1143e65f"},
+{"$value":"30e187c35fc28ff7"},
 {"command":"tools_search","error":"error.tools.searchUnavailable"},
 {"command":"tools_inventory","ok":[{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[],"vendor":"claude"},{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[],"vendor":"codex"},{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[],"vendor":"gemini"}]},
 {"command":"tools_in_use","ok":[]},
@@ -40,7 +40,7 @@
 {"command":"dictation_model_remove","error":"error.dictation.model"}
 ],
 "says":{
-"everywhere":[{"kind":"catalog"},{"kind":"list"}],
+"everywhere":[{"kind":"catalog"},{"kind":"list"},{"kind":"usage","vendors":[]}],
 "orders":[{"filter":{"extensions":["gguf"],"name":"GGUF"},"kind":"pick","mode":"file","name":null},{"filter":null,"kind":"pick","mode":"folder","name":null}]
 },
 "calls":[

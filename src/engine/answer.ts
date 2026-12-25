@@ -314,7 +314,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     if (!full) return touchesCredentials(action, folder, environment);
     // A command that names its own working folder runs there.
     const own = asText(field(input, 'cwd'));
-    return (await touchesSignIn(action, folder, environment)) || (own !== null && touchesSignIn(action, folder === null ? own : join(folder, own), environment));
+    return (await touchesSignIn(action, folder, environment, tool)) || (own !== null && touchesSignIn(action, folder === null ? own : join(folder, own), environment, tool));
   };
   const decide = (turn: TurnRef, live: LiveSession, request: Permission, folder: string | null, refused: boolean): void => {
     const { conversation: id } = turn;

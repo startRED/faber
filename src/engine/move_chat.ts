@@ -8,6 +8,7 @@ import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message } from '../shared/model.ts';
+import { nativePath } from '../projects/project/git.ts';
 import { folderOf } from './library/folder.ts';
 
 const fault = (e: unknown): never => {
@@ -17,12 +18,13 @@ const fault = (e: unknown): never => {
 /** Copies referenced attachments before a move or branch publishes their new project locations; the originals stay. */
 export async function copyProjectAttachments(s: Services, source: Read, id: string, messages: readonly Readonly<Message>[]): Promise<void> {
   const chat = source.area === 'chat';
-  const root = chat ? (folderOf(s, source) as string) : s.dataDir;
+  // The rules read plain paths, and the chat folder may come in Windows' long form.
+  const root = nativePath(chat ? (folderOf(s, source) as string) : s.dataDir);
   const target = join(s.dataDir, 'attachments', id);
   for (const name of new Set(messages.flatMap((m) => m.attachments ?? []))) {
     const from = await insideFolder(root, chat ? `attachments/${name}` : `attachments/${source.id}/${name}`);
     const relative = `attachments/${id}/${name}`;
-    if (from === undefined || !hostWriteAllowed(s.dataDir, relative)) throw new Fail('error.projectSandbox');
+    if (from === undefined || !hostWriteAllowed(nativePath(s.dataDir), relative)) throw new Fail('error.projectSandbox');
     await mkdir(target, { recursive: true }).catch(fault);
     const temporary = join(target, `${s.newId()}.tmp`);
     try {

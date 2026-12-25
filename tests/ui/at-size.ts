@@ -1,4 +1,4 @@
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { frames } from './check.ts';
 
 /** Draws markup with the real stylesheet and the factory look in a window of this size, whatever size the test window has, so

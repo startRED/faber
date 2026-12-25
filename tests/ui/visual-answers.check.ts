@@ -1144,8 +1144,10 @@ check('visual answers: the real frame runs offline, blocks fetch and Faber acces
   const probe = crypto.randomUUID();
   const navigation = new URL(`visual-navigation-${probe}`, location.href).href;
   let navigationBlocked = false;
+  // Chromium reports only the scheme of a blocked address outside HTTP, as the Electron screen's `faber://app` is.
+  const reported = navigation.startsWith('http') ? new URL(navigation).origin : new URL(navigation).protocol.slice(0, -1);
   const violation = (e: SecurityPolicyViolationEvent) => {
-    if (e.effectiveDirective === 'frame-src' && e.originalPolicy.includes("frame-src faber-visual:") && e.blockedURI.startsWith(new URL(navigation).origin)) navigationBlocked = true;
+    if (e.effectiveDirective === 'frame-src' && e.originalPolicy.includes("frame-src faber-visual:") && e.blockedURI.startsWith(reported)) navigationBlocked = true;
   };
   document.addEventListener('securitypolicyviolation', violation);
   let result: Record<string, boolean> | undefined;

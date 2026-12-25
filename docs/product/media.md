@@ -21,8 +21,8 @@ media checklist. They add no setting, card, tool, process or permission.
 
 | Skill | When it applies | Source |
 | :--- | :--- | :--- |
-| media-craft | Before making narration, voice-over, music or sound effects | [Instructions](../../engine-projects/src/frontend-skills/media-craft/SKILL.md) |
-| media-proof | Before saying narration, music or effects are done | [Instructions](../../engine-projects/src/frontend-skills/media-proof/SKILL.md) |
+| media-craft | Before making narration, voice-over, music or sound effects | [Instructions](../../src/projects/guide/skills/media-craft/SKILL.md) |
+| media-proof | Before saying narration, music or effects are done | [Instructions](../../src/projects/guide/skills/media-proof/SKILL.md) |
 
 The request always wins: a voice, tool or method it names is used. The agent never asks the person for their voice,
 a recording or consent; it uses the engine's built-in voices or voice design, and clones only from a real recording

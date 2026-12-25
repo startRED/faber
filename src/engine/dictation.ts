@@ -4,6 +4,7 @@ import type { LeafFactory, Services } from '../contract/ports.ts';
 import { lineCutter } from '../lib/jsonl.ts';
 import { queue } from './dictation/lines.ts';
 import { Fail } from '../shared/failure.ts';
+import type { WithRuntime } from './tools/shop.ts';
 import { whileInstalling } from './tools/install_hold.ts';
 import { decodePiece, Dictation, machine, type Spawn, workerArgs, workerEnv } from './dictation/index.ts';
 import { find, install, remove, type Download } from './dictation/models.ts';
@@ -32,9 +33,10 @@ export const spawnWorker = (s: Services): Spawn => async (launch) => {
 };
 
 export interface Sources {
-  /** contract-request: where the `faster-whisper` kit is, and what the catalog says of installing it (lanes tools and installs). */
+  /** Where the kit is, when it is installed and whole. */
   kit(s: Services): Promise<{ readonly root: string; readonly python: string } | undefined>;
-  facts(s: Services): KitFacts;
+  /** What the catalog says of installing it here. */
+  facts(s: Services): Promise<KitFacts>;
   spawn(s: Services): Spawn;
   download?: Download;
 }
@@ -53,7 +55,7 @@ export const dictationWith = (sources: Sources): LeafFactory<'dictation'> => (s)
     handlers: {
       async dictation_status({ appLanguage }) {
         const loaded = service.loaded;
-        return statusOf(s.store.settings.now(), appLanguage, await service.installed(), loaded, machine(), sources.facts(s));
+        return statusOf(s.store.settings.now(), appLanguage, await service.installed(), loaded, machine(), await sources.facts(s));
       },
       dictation_start({ appLanguage, hints }) {
         const settings = s.store.settings.now();
@@ -64,9 +66,8 @@ export const dictationWith = (sources: Sources): LeafFactory<'dictation'> => (s)
       dictation_end: ({ session, release }) => service.end(session, release),
       async dictation_model_install({ id }, call) {
         const model = modelOf(id);
-        // No update ends the process while this runs, and no restart either. With no window there is nothing to hold.
-        const windowless = { log: s.log, shell: ((name, args) => s.shell(name, args).catch((e: unknown) => (e instanceof Fail && e.key === 'error.host.noWindow' ? undefined : Promise.reject(e)))) as Services['shell'] };
-        await whileInstalling(windowless, async () => {
+        // No update ends the process while this runs, and no restart either.
+        await whileInstalling(s, async () => {
           call.checkRevoked();
           // A test names its own source; a download never reaches the network from one without it.
           const source = process.env['FABER_SETUP_SOURCE']?.replace(/(?<!\/)\/+$/, '');
@@ -87,4 +88,15 @@ export const dictationWith = (sources: Sources): LeafFactory<'dictation'> => (s)
   };
 };
 
-export const dictation: LeafFactory<'dictation'> = dictationWith({ kit: async () => undefined, facts: () => ({ available: false, uv: false, size: 0 }), spawn: spawnWorker });
+/** The catalog's speech kit. */
+const KIT = 'faster-whisper';
+// contract-request: `runtime` belongs in the port of tools.
+const runtimeOf = (s: Services): Partial<WithRuntime> => s.tools as Partial<WithRuntime>;
+export const dictation: LeafFactory<'dictation'> = dictationWith({
+  async kit(s) {
+    const place = await runtimeOf(s).runtime?.place(KIT);
+    return place && { root: place.folder, python: place.command };
+  },
+  facts: async (s) => (await runtimeOf(s).runtime?.facts(KIT)) ?? { available: false, uv: false, size: 0 },
+  spawn: spawnWorker,
+});

@@ -87,7 +87,7 @@ export function mentions(text) {
   return [...text.matchAll(/(?<!["'\w/.-])docs\/[\w./-]+?\.md(#[\w-]+)?/g)].map((m) => m[0]);
 }
 
-const CATALOG = 'engine-projects/src/tools.json';
+const CATALOG = 'src/projects/tools/tools.json';
 const SMALL = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 
 /**

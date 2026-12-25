@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from 'solid-js';
-import themes from '../src-tauri/src/themes.json';
+import themes from '../assets/themes.json';
 import { api, type Look, type PermissionMode, type Profile, type Settings, type Vendor } from './api.ts';
 import { applyLook } from './appearance.ts';
 import { Collapse } from './controls.tsx';

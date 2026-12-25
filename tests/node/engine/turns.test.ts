@@ -632,3 +632,18 @@ test('the end of a long failure is kept for a project, masked, and never shown',
   assert.equal(messages.at(-1)?.tools?.[0]?.failure_tail, undefined);
   for (const [area, event] of [['chat', {}], ['project', { declined: true }], ['project', { ok: true }], ['project', { text: 'Permission denied' }]] as const) assert.equal((await fails(area, event)).tail, undefined);
 });
+
+test('a conversation opened from the disk still says that its last reply needs the person, and one with a plan to approve is in the running list again', async (t) => {
+  const saved = (id: string, reply: object) => [id, { id, title: id, area: 'chat', sessions: {}, createdAt: 1, updatedAt: 1, messages: [{ id: `${id}-q`, role: 'user', text: 'x', at: 1 }, { id: `${id}-r`, role: 'assistant', text: 'y', at: 2, status: 'done', ...reply }] }] as const;
+  const desk = await deskOf(t, {
+    disk: new Map([
+      saved('done', { wrapUp: { recap: 'All of it', done: true } }),
+      saved('blocked', { wrapUp: { recap: 'Half of it', done: false, outcome: 'needsYou' } }),
+      saved('plan', { vendor: 'codex', permissions: [{ id: 'p1', tool: 'ExitPlanMode', input: { plan: 'The plan' } }] }),
+    ] as never),
+  });
+  const opened = async (id: string) => ((await desk.engine.handlers.open?.({ id }, { outside: false, checkRevoked: () => {} })) as { messages: Message[] }).messages.at(-1)?.needsYou ?? false;
+  assert.equal(await opened('plan'), true);
+  assert.deepEqual(desk.s.turns.running().items.map((item) => [item.conversationId, item.state]), [['plan', 'needsYou']]);
+  assert.deepEqual([await opened('done'), await opened('blocked')], [false, true]);
+});

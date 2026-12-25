@@ -24,7 +24,7 @@ const TOUCHES = [
   [/^ui\/Composer\.tsx$/, ['chat-home', 'project-home', 'conversation', 'project-conversation']],
   [/^ui\/(Thread|Markdown|Steps|FaberAct|Run|Team|Details)\.tsx$|^ui\/(worklog|foot)\.ts$/, ['conversation', 'project-conversation']],
   [/^ui\/Settings[A-Za-z]*\.tsx$/, ['settings']],
-  [/^ui\/|^src-tauri\/src\/themes\.json$|^index\.html$/, [ALL]],
+  [/^ui\/|^assets\/themes\.json$|^index\.html$/, [ALL]],
 ];
 
 /** The main screens a list of changed files can change, in the scenario's order. */

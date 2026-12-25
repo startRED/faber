@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { Composer } from '../../ui/Composer.tsx';
 import { Sidebar } from '../../ui/Sidebar.tsx';
 import { Thread } from '../../ui/Thread.tsx';

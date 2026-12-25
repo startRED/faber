@@ -561,6 +561,20 @@ test('the build folders of old stopped copies go, those of a recent one or one b
   assert.ok(existsSync(old.path));
 });
 
+test('nothing is read or removed while a game is in front', async () => {
+  let games = 0;
+  const s = setup({ room: async () => 2 ** 50, inUse: () => false, playing: async () => ++games > 0 });
+  const { path } = await idle(s, 'old', { updatedAt: 1 });
+  mkdirSync(join(path, 'target'));
+  s.git.ignored = true;
+  const before = s.git.said().length;
+  s.clock.tick(3_600_000);
+  s.port.sweep();
+  await until(() => games > 0);
+  await new Promise(setImmediate);
+  assert.deepEqual([s.git.said().length, existsSync(join(path, 'target'))], [before, true]);
+});
+
 test('two stopped copies of a project keep their builds for a week, the rest and those on a full drive for an hour', () => {
   const room = (root: string, has = true) => ({ root, room: has });
   assert.deepEqual(buildWaits(['/p/app', '/p/site', '/p/app', '/p/app', '/p/site'].map((root) => room(root))), [BUILD_KEEP, BUILD_KEEP, BUILD_KEEP, PRESSED_WAIT, BUILD_KEEP]);
