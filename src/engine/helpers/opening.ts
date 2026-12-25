@@ -17,7 +17,7 @@ import { unlessMissing } from '../not_ported.ts';
 import { GOAL_CAP } from '../siblings/rules.ts';
 import { type Level, levelOf, looking } from '../sessions/level.ts';
 import { askedHere, choose, type Chosen, modeOf } from './choice.ts';
-import { type Crew, NoHelper, type Start } from './run.ts';
+import { counted, type Crew, NoHelper, type Start } from './run.ts';
 
 /** What changes while the tools are made ready is asked again this often; a helper that never settles does not start. */
 const ROUNDS = 5;
@@ -143,10 +143,14 @@ export const opening = (crew: Crew) => {
       const copy = vendor === 'claude' ? unlessMissing(() => s.copies.guarded(conversation, before.permissions), null) : null;
       const session = s.drivers[vendor].open({ launch, sink: sink(), ...(copy ? { copy } : {}) });
       given = true;
+      const disown = counted(s, session);
       enter({
         ...chosen, job: piece.job, permissions: before.permissions, web: settings.web ?? 'live', hsid, session,
         prompt: vendor === 'claude' ? withResources(prompt, tools.skillInstructions) : prompt,
-        release: () => tools.release(),
+        release: () => {
+          disown();
+          tools.release();
+        },
       });
       return true;
     } finally {

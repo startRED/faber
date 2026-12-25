@@ -84,6 +84,12 @@ const human = (value: unknown, words: Words, indent = ''): string => {
     .join('');
 };
 
+/**
+ * Text for a person's terminal. An AI wrote part of it: a title, a note, a whole reply. What a terminal obeys instead of
+ * showing (clear the screen, write the clipboard, turn the text around) comes out as a mark.
+ */
+const plain = (text: string): string => text.replace(/(?!\r\n|[\n\t])\p{Cc}|[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '\ufffd');
+
 export interface Out {
   readonly json: boolean;
   /** Only for a person: a program gets the keys. */
@@ -101,12 +107,12 @@ export const output = (io: Io, json: boolean): Out => {
   return {
     json,
     words,
-    text: io.print,
+    text: (text) => io.print(json ? text : plain(text)),
     line,
     async result(value) {
       if (json) return line(value);
       const said = await words();
-      return io.print(value === null || value === undefined ? `${said('cli.done')}\n` : human(value, said));
+      return io.print(value === null || value === undefined ? `${said('cli.done')}\n` : plain(human(value, said)));
     },
     async stopped({ key, code, detail, request }) {
       if (request !== undefined) {
@@ -115,7 +121,7 @@ export const output = (io: Io, json: boolean): Out => {
       }
       const said = await (json ? wordsIn('en') : words());
       const text = said(key) === key ? said('cli.error.refused') : said(key);
-      await (json ? line({ error: key, message: text, ...(detail === undefined ? {} : { detail }) }) : io.warn(`${text}\n${detail === undefined ? '' : `${detail}\n`}`));
+      await (json ? line({ error: key, message: text, ...(detail === undefined ? {} : { detail }) }) : io.warn(plain(`${text}\n${detail === undefined ? '' : `${detail}\n`}`)));
       return code;
     },
   };

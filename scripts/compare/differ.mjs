@@ -9,8 +9,13 @@ function parted(a, b) {
   return [cut(a), cut(b)];
 }
 
+/** Guides and seeded conversations have the line ends of the checkout the answers were recorded from. A project's files count as they are. */
+const GUIDES = /^\/files\/data\/(guide(-plugin)?|conversations)\//;
+const plain = (text) => text.replaceAll('\r\n', '\n');
+
 export function differences(a, b, where = '', out = []) {
   if (out.length > 400 || Object.is(a, b)) return out;
+  if (typeof a === 'string' && typeof b === 'string' && GUIDES.test(where) && plain(a) === plain(b)) return out;
   if (typeof a === 'string' && typeof b === 'string') {
     const [left, right] = parted(a, b);
     out.push({ where, a: left, b: right });

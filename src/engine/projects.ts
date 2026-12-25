@@ -11,6 +11,7 @@ import type { Project } from '../shared/model.ts';
 import { checkedFolder } from '../store/permissions.ts';
 import { environment, forgetEnvironment } from '../store/recents.ts';
 import { type Choice, choiceOf } from '../host/storage_choice.ts';
+import { appsOf } from './apps.ts';
 import { projectLimits } from './project_guard.ts';
 import { answerPictures, projectRooms } from './projects/answers.ts';
 import { cards } from './projects/card.ts';
@@ -18,16 +19,16 @@ import { folders } from './projects/folders.ts';
 import { changeRecents, remember, rules } from './projects/recents.ts';
 import { changeProject, notFound, projectsFile, readable } from './projects/records.ts';
 import { type Seeds, seedsOf } from './projects/seeds.ts';
+import { terminalsOf } from './terminals.ts';
 
 const PAUSED = 'reason.project.paused';
 const isFolder = (path: string): Promise<boolean> => stat(path).then((s) => s.isDirectory(), () => false);
 
-/** What the end of a project needs from lanes whose ports do not say it yet. */
-// contract-request: these belong in src/contract/ports.ts; until then `projectsWith` receives them.
+/** What the end of a project needs from modules without a port. */
 export interface ProjectNeeds {
-  /** Ends the apps Faber runs for the project (lane checks, `stop_apps`). Throws the reason one cannot be ended. */
+  /** Ends the apps Faber runs for the project (apps.ts). Throws the reason one cannot be ended. */
   stopApps(project: string): Promise<void>;
-  /** Closes the terminals of its conversations, once the project left the list (lane leaves). */
+  /** Closes the terminals of its conversations, once the project left the list (terminals.ts). */
   endTerminals(project: string): void;
 }
 /** contract-request: these belong in the port. Until then a caller narrows `services.projects` to this. */
@@ -251,4 +252,7 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     },
   };
 };
-export const projects: ModuleFactory<'projects'> = projectsWith(() => ({}));
+export const projects: ModuleFactory<'projects'> = projectsWith((s) => ({
+  stopApps: async (project) => appsOf(s)?.end({ project }),
+  endTerminals: (project) => terminalsOf(s)?.endOf(project),
+}));

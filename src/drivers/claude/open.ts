@@ -53,7 +53,13 @@ const checks: PermissionChecks = {
   guardedCopyInput: async (root, mode, tool, input, sandbox, copy) => (await guardedCopyInput({ root, mode, tool, input, sandbox: own(sandbox), resolve }, copy)) ?? undefined,
 };
 
-export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts: ClaudeParts): Driver => {
+/** contract-request: belongs in `Driver`. Only Claude Code has it. */
+export interface TakesPlugins {
+  /** Whether the installed CLI takes a plugin folder (`--plugin-dir`); undefined until its help was read. */
+  takesPlugins(): boolean | undefined;
+}
+
+export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts: ClaudeParts): Driver & TakesPlugins => {
   const { launcher } = parts;
   let flags = flagsFromHelp('');
   let forks = false;
@@ -127,6 +133,7 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
       return givenAtStart(claudeArgs(options.launch, options.world), launch);
     },
     canFork: () => forks,
+    takesPlugins: () => (Object.values(flags).some(Boolean) ? flags.pluginDir : undefined),
     runs: (mode) => modeForClaude(mode, { ...flags, autoMode: flags.autoMode && vendor !== 'local' }),
     async probe() {
       const cli = launcher.cli(vendor);

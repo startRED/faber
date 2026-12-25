@@ -49,7 +49,10 @@ test('chat_folder: the person picks where a chat works, before its first message
   const world = await opened(t);
   const folder = join(root, 'work');
   mkdirSync(folder);
+  let dropped = 0;
+  Object.assign(world.s.sessions, { dropDraft: () => void (dropped += 1) });
   const made = (await world.ask('chat_folder', { scratch: false, path: folder })) as Conversation;
+  assert.equal(dropped, 1, 'what got ready while the person typed is in another folder');
   assert.equal(made.workingFolder, folder);
   assert.deepEqual(made.messages, []);
   assert.equal(world.s.store.recents.now().folders[0], folder);

@@ -1,9 +1,9 @@
 // One scenario's world: its sandbox, the apps it launched, and the audit when it ends (testkit/src/app.rs).
 //
-// Which app it drives is the run's choice: an Electron main file (`src/desktop/main.ts`, or the stand-in of
-// tests/runner/host.ts) or a program (the Rust test build, the reference while both exist).
+// Which app it drives is the run's choice: an Electron main file (`src/desktop/main.ts`) or a program (the Rust test build, the
+// reference while both exist).
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -106,6 +106,13 @@ export class Ctx {
   /** The processor time the app and its tree have used so far; two readings give the cost of what ran between them. */
   async cpuMs(app: Opened): Promise<number> {
     return (await this.#record(this.#of(app))).reduce((sum, p) => sum + p.cpuMs, 0);
+  }
+
+  /** What the setup replays noted: one row for each CLI call. */
+  records(): Array<{ args: string[] }> {
+    const file = path.join(this.sandbox.state, 'commands.jsonl');
+    const lines = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+    return lines.map((line) => JSON.parse(line) as { args?: string[] }).filter((row): row is { args: string[] } => Array.isArray(row.args));
   }
 
   async shot(app: Opened, name: string): Promise<void> {

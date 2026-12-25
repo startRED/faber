@@ -77,6 +77,7 @@ test('nothing is kept of a temporary chat, a page of another scheme, or once app
     assert.equal(a.app(), undefined);
     assert.ok(!existsSync(join(a.dataDir, 'child-transcripts')));
     assert.equal(await keyOf(a.view()), 'error.messageGone');
+    assert.equal(await keyOf(a.call('mcp_app', { id: 'gone', callId: 'call' })), 'error.messageGone', 'a conversation that is gone reads the same');
   }
   const a = await drawn();
   await a.kept();

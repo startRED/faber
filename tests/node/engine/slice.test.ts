@@ -1,75 +1,11 @@
 // The first end-to-end slice, with the engine as the desktop starts it (`src/host/main.ts`, every module its own): a process
 // spoken to in lines, and the comparator's fake CLIs behind it.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { after, test } from 'node:test';
-import { calls, Engine, type Said } from '../../../scripts/compare/engine.mjs';
-import { temporaryFolder } from '../temp.ts';
-
-const ROOT = temporaryFolder('slice');
-// A program that just ended may keep its folder for a moment.
-after(() => rm(ROOT, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
-
-const CHAT = readFileSync(resolve(import.meta.dirname, '../../fixtures/claude/chat.jsonl'), 'utf8').trim().split('\n');
-/** The recorded chat, each word some milliseconds after the one before. */
-const slowly = (world: string, ms: number): void => {
-  const pause = JSON.stringify({ dir: 'out', msg: { faber_pause: ms } });
-  const file = join(world, 'fake/slow.jsonl');
-  writeFileSync(file, CHAT.flatMap((line) => (line.includes('text_delta') ? [line, pause] : [line])).join('\n'));
-  use(world, { file, any: true });
-};
-const CODEX = readFileSync(resolve(import.meta.dirname, '../../fixtures/codex/chat.jsonl'), 'utf8').trim().split('\n');
-const useOf = (world: string, vendor: string, how: unknown): void => writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ [vendor]: how }));
-/** The recorded chat, which stops after its first words until `release`. */
-const holdingFile = (world: string, vendor = 'claude') => {
-  const file = join(world, `fake/holding-${vendor}.jsonl`);
-  const [lines, words] = vendor === 'claude' ? [CHAT, 'text_delta'] : [CODEX, 'agentMessage/delta'];
-  const at = lines.findIndex((line) => line.includes(words)) + 1;
-  rmSync(join(world, 'fake/release'), { force: true });
-  writeFileSync(file, [...lines.slice(0, at), JSON.stringify({ dir: 'out', msg: { faber_hold: true } }), ...lines.slice(at)].join('\n'));
-  return { file, any: true };
-};
-const holding = (world: string, vendor = 'claude'): void => useOf(world, vendor, holdingFile(world, vendor));
-const textOf = (file: string): string | null => (existsSync(file) ? readFileSync(file, 'utf8') : null);
-const release = (world: string): void => writeFileSync(join(world, 'fake/release'), '');
-const use = (world: string, claude: unknown): void => writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ claude }));
-
-/** The conversations' own processes, without the ones asked for a title. */
-const talks = (world: string) => calls(world).filter((call) => call.args.includes('stream-json') && !call.args.join(' ').includes('Name the conversation'));
-
-const ASKED = 'In one sentence: why is the sky blue?';
-const worldOf = (name: string): string => {
-  const world = join(ROOT, name);
-  for (const folder of ['home', 'tmp', 'data', 'fake']) mkdirSync(join(world, folder), { recursive: true });
-  return world;
-};
-/** An engine that ends with its test, also one that failed. */
-const started = async (world: string, stop: (end: () => Promise<unknown>) => void, clis = ['claude']): Promise<Engine> => {
-  const engine = new Engine('ts', world, clis);
-  stop(async () => engine.ended ?? engine.stop());
-  await engine.started();
-  return engine;
-};
-const request = (text: string, conversationId?: string) => ({ req: { ...(conversationId && { conversationId }), area: 'chat', text, images: [], files: [], choice: { vendor: 'claude' } } });
-const send = async (engine: Engine, text: string, id?: string): Promise<string> => {
-  const { ok, error } = await engine.call('send', request(text, id));
-  assert.equal(error, undefined);
-  return ok as string;
-};
-const messagesOf = (said: readonly Said[], id: string, role: string) => said.flatMap(({ event }) => (event?.type === 'message' && event.conversationId === id && event.message.role === role ? [event.message] : []));
-/** The words a screen ends with when it puts the pieces together as they come. */
-const followed = (said: readonly Said[], id: string): string => messagesOf(said, id, 'assistant').reduce((text, m) => (m.textFrom === undefined ? m.text : text.slice(0, m.textFrom) + m.text), '');
-
-/** The title a small model gives after the first answer; nothing waits for it. */
-const named = async (engine: Engine, id: string, title: string): Promise<void> => {
-  for (let left = 100; (await engine.call('open', { id })).ok.title !== title; left -= 1) {
-    assert.ok(left > 0, 'the title never came');
-    await new Promise((over) => setTimeout(over, 50));
-  }
-};
+import { test } from 'node:test';
+import { calls, Engine } from '../../../scripts/compare/engine.mjs';
+import { ASKED, closedPoint, followed, holding, holdingFile, lastOf, messagesOf, named, read, release, repository, request, restore, savedText, send, slowly, started, streaming, talks, use, useOf, worldOf } from './support/live.ts';
 
 test('a message is answered as it streams, saved, and there again after a restart', async (t) => {
   const world = worldOf('happy');
@@ -102,10 +38,6 @@ test('a message is answered as it streams, saved, and there again after a restar
   assert.equal(starts.at(-1)?.args[starts.at(-1)!.args.indexOf('--resume') + 1], before.sessions.claude);
   assert.equal((await again.call('open', { id })).ok.messages.length, 4);
 });
-
-const lastOf = async (engine: Engine, id: string) => (await engine.call('open', { id })).ok.messages.at(-1);
-/** The reply on the screen has words, and is still coming. */
-const streaming = (engine: Engine, id: string): Promise<unknown> => engine.when(() => messagesOf(engine.said, id, 'assistant').find((m) => m.status === 'streaming' && m.text !== ''), 'the first words');
 
 test('a reply that is stopped keeps its words, and the conversation goes on', async (t) => {
   const world = worldOf('stopped');
@@ -229,9 +161,6 @@ test('a session the CLI no longer has is said to be lost, and the next message s
   assert.ok(JSON.stringify(last?.sent).includes(ASKED), 'the history went along');
 });
 
-/** What the disk has of a conversation's last message: a streaming reply is saved again a moment after each change. */
-const savedText = (world: string, id: string): string => JSON.parse(textOf(join(world, 'data/conversations', `${id}.json`)) ?? '{"messages":[{"text":""}]}').messages.at(-1).text;
-
 test('Faber ended by force in the middle of a reply keeps its words, and the next start says it was cut', async (t) => {
   const world = worldOf('forced');
   holding(world);
@@ -345,33 +274,6 @@ test('a message sent in a project works in its folder, with its start card', asy
   assert.match(JSON.stringify(calls(world)) + readFileSync(join(site, '.faber/rules.md'), 'utf8'), /npm run test/);
   assert.equal((await inside('gone')).error, 'error.project.missing');
 });
-
-const git = (cwd: string, ...args: string[]): void => void execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' });
-/** A repository with one saved file, known to Faber under its name. */
-const repository = (world: string, name: string, separateCopies: boolean) => {
-  const path = join(world, name);
-  mkdirSync(path);
-  writeFileSync(join(path, 'a.txt'), 'before');
-  git(path, 'init', '-q');
-  git(path, 'add', '.');
-  git(path, 'commit', '-qm', 'first');
-  return { id: name, name, path, separateCopies };
-};
-const read = (folder: string, name = 'a.txt'): string | null => textOf(join(folder, name));
-/** The point of the last message, once nothing that began before it may still write. */
-const closedPoint = async (engine: Engine, id: string): Promise<{ messageId: string }> => {
-  for (let left = 400; ; left -= 1) {
-    const point = (await engine.call('rewind_points', { id })).ok?.at(-1);
-    if (point?.sealed) return point;
-    assert.ok(left > 0, `the point never closed: ${engine.stderr}`);
-    await new Promise((over) => setTimeout(over, 50));
-  }
-};
-const restore = async (engine: Engine, id: string, mode: 'files' | 'both'): Promise<void> => {
-  const { messageId } = await closedPoint(engine, id);
-  const { ok, error } = await engine.call('rewind_restore', { request: { conversationId: id, messageId, mode, savedVersions: [] } });
-  assert.deepEqual([error, ok?.failed, ok?.kept, ok?.partial, ok?.recovery], [undefined, [], [], false, false]);
-};
 
 for (const vendor of ['claude', 'codex']) {
   test(`what a turn changed in a project is shown and undone, whatever ended it (${vendor})`, async (t) => {

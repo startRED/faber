@@ -139,13 +139,14 @@ async function makeRoom(sweeping: Sweeping, stopped: Stopped[]): Promise<void> {
 
 export async function sweepAll(sweeping: Sweeping): Promise<void> {
   const { s, git, needs, storage, allowed, making } = sweeping;
-  if (!allowed()) return;
+  // Reading every copy would slow a game down: the next sweep looks again.
+  if (!allowed() || (await needs.playing())) return;
   const counts = { retired: 0, unmerged: 0, busy: 0 };
   const stopped: Stopped[] = [];
   for (const data of [s.dataDir, ...needs.storage().roots].filter(storage.available)) {
     await needs.seed.sweepLeftovers(data);
     for (const id of await found(git, data, allowed)) {
-      if (!allowed()) break;
+      if (!allowed() || (await needs.playing())) break;
       // A copy whose build folders are being copied in stays as it is until that ends.
       if (needs.seed.seeding(join(home(data), id))) continue;
       // The file counts whatever is in it: a conversation that cannot be read has not been deleted.
@@ -155,7 +156,7 @@ export async function sweepAll(sweeping: Sweeping): Promise<void> {
       if (outcome) counts[outcome]++;
     }
   }
-  await makeRoom(sweeping, stopped);
+  if (!(await needs.playing())) await makeRoom(sweeping, stopped);
   const idle = (): boolean => allowed() && !needs.goalRunning() && [...s.conversations.loaded()].every(({ id }) => !s.turns.busy(id));
   if (idle()) await tidy(git, s.store.projects.now().map(({ path }) => path), idle);
   s.log(`copy sweep retired ${counts.retired}, kept ${counts.unmerged} without a confirmed merge, kept ${counts.busy} busy`);

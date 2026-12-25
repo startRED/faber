@@ -62,8 +62,13 @@ export interface Readers {
 }
 export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, readers: Readers): Router => {
   const givens = new Map<string, Asked>();
-  const lastReads = new Map<string, OneRead>();
+  /** The read of each conversation's last request that had one, with the reply it was for: a later request is unread until its own. */
+  const lastReads = new Map<string, { readonly reply: string; readonly read: OneRead }>();
 
+  const lastRead: Router['lastRead'] = (id) => {
+    const last = lastReads.get(id);
+    return last && s.conversations.get(id)?.messages.findLast((m) => m.role === 'assistant')?.id === last.reply ? last.read : undefined;
+  };
   const turnOf = (id: string): Turn | undefined => {
     const c = s.conversations.get(id);
     const at = c?.messages.findLastIndex((m) => m.role === 'assistant') ?? -1;
@@ -160,7 +165,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
       // The light model answers the small request Faber read, not the ones after it.
       const attached = (question?.images?.length ?? 0) + (question?.attachments?.length ?? 0);
       const small = question !== undefined && lighterRead(question.text, attached) !== null;
-      const judged = routed !== null || lastReads.has(t.id);
+      const judged = routed !== null || lastRead(t.id) !== undefined;
       return [!small && !judged && light ? raises(row(usual(project))) : undefined, 'reason.autoImmediate'];
     })();
     if (!target || (current && same(target, current) && !switched)) return {};
@@ -252,7 +257,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
   return {
     next, light, queued,
     given: (id, asked) => void givens.set(id, asked),
-    lastRead: (id) => lastReads.get(id),
+    lastRead,
     forget(id) {
       givens.delete(id);
       lastReads.delete(id);
@@ -289,7 +294,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
       const reading = readingAt(now.c, Array.from(text).length, attached, fileBytes, held);
       const routed = verdict && tableAt(now, verdict.asked, held, inside, reading);
       if (verdict) {
-        lastReads.set(id, verdict);
+        lastReads.set(id, { reply: now.reply, read: verdict });
         if (first && !unread) readers.read(id, now.reply, text, verdict);
       }
       return settle(now, routed, { pick: without(), actor: answer?.actor ?? FABER, failed });
