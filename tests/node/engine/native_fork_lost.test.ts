@@ -43,6 +43,7 @@ const forked = async () => {
       tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ own: undefined, all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], guide: { kind: 'off' }, projectSkills: { uncovered: false }, release: () => {} }), computer: { due: async () => false } }),
       turns: port({ busy: () => true, current: () => undefined, heard: (_: string, __: number, event: EngineEvent) => void heard.push(event), compacting: { betweenSteps: () => false }, startAgain: () => ((again += 1), true) }),
       changes: port({ writers: () => {}, blocked: () => false }),
+      copies: port({ guarded: () => null }),
     },
   );
   await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');

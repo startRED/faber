@@ -247,6 +247,9 @@ test('test_app_control: only a run nobody sees has it', async (t) => {
   }) as never;
   const did = (await w.ask('test_app_control', { input: app })) as { text: string };
   assert.match(did.text, /did true/);
+  await w.shown();
+  assert.equal(await w.ask('test_app_control', { input: 'crash' }), null);
+  assert.equal(w.methods().at(-1), 'Faber.testCrash');
 });
 
 test('the test commands are not there in a run of the person', async (t) => {

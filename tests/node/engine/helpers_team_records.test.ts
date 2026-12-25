@@ -22,9 +22,9 @@ for (const [language, names] of [['en', ['Check config', 'Helper 2', 'Helper 3']
     h0.report();
     await d.hire(id, 'h2', piece);
     assert.deepEqual(['h0', 'h1', 'h2'].map((call) => d.tool(id, call)?.team?.name), names);
-    d.control(id, 'old-report', { to: names[0], wait: true });
+    d.control(id, 'old-report', { to: names[0] as string, wait: true });
     const answer = d.replies().find(([call]) => call === 'old-report');
-    assert.ok(answer?.[1] === true && answer[2].includes('check passed'), answer?.[2]);
+    assert.ok(answer?.[1] === true && answer[2].includes('check passed'), String(answer?.[2]));
   });
 }
 

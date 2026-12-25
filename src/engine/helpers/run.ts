@@ -91,6 +91,8 @@ export interface Start {
   readonly sid: number;
   readonly reviewer: boolean;
   readonly stop: AbortController;
+  /** It was let in: until then it takes nobody's place. */
+  placed?: boolean;
 }
 export interface Ending {
   readonly conversation: string;

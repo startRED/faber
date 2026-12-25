@@ -156,7 +156,7 @@ test('a saved conversation moved to another project while it was being read is n
   const page = files.page.bind(files);
   files.page = async (...asked) => {
     const read = await page(...asked);
-    if (asked[0] === 'kid') await desk.s.conversations.open('kid').then(() => desk.s.conversations.edit('kid', 'turns', (c) => void (c.projectId = 'different')));
+    if (asked[0] === 'kid') await desk.s.conversations.open('kid').then(() => desk.s.conversations.edit('kid', 'turns', (c) => void ((c as { projectId?: string }).projectId = 'different')));
     return read;
   };
   const said = await calls(desk, id, { id: 'kid' });
@@ -206,10 +206,10 @@ test('an Auto lead that names another AI’s model gets that AI, and hears when 
 
 test('the state word of a child, and a stopped or waiting conversation with a queue, follow what is really going on', () => {
   const c = (reply: Partial<Message>, more: Partial<Conversation> = {}): Conversation =>
-    ({ id: 'c', title: 'Work', area: 'project', createdAt: 0, updatedAt: 0, messages: [answered('r', 'Done', reply)], ...more });
+    ({ id: 'c', title: 'Work', area: 'project', sessions: {}, createdAt: 0, updatedAt: 0, messages: [answered('r', 'Done', reply)], ...more }) as Conversation;
   const queued = [{ id: 'q', text: 'Next', choice: { vendor: 'claude' as const }, at: 0 }];
-  assert.equal(stateOf(false, c({}, { queued, stopped: true })), 'stopped');
-  assert.equal(stateOf(true, c({}, { queued, stopped: true })), 'working');
+  assert.equal(stateOf(false, c({}, { queued, stopped: true } as Partial<Conversation>)), 'stopped');
+  assert.equal(stateOf(true, c({}, { queued, stopped: true } as Partial<Conversation>)), 'working');
   assert.equal(stateOf(false, c({ status: 'stopped' }, { queued })), 'stopped');
   assert.equal(stateOf(false, c({ status: 'stopped', permissions: [{ requestId: 'q', tool: 'AskUserQuestion', input: null }] }, { queued })), 'waiting');
   assert.equal(childState(c({ status: 'streaming' })), 'working');
@@ -218,7 +218,7 @@ test('the state word of a child, and a stopped or waiting conversation with a qu
 });
 
 test('a finished turn leaves the running list, unless it waits for others', () => {
-  const done: Conversation = { id: 'c', title: 'Work', area: 'project', createdAt: 0, updatedAt: 0, messages: [answered('r', 'Done')] };
+  const done: Conversation = { id: 'c', title: 'Work', area: 'project', sessions: {}, createdAt: 0, updatedAt: 0, messages: [answered('r', 'Done')] };
   const around = { paused: false, resumesPlan: false, command: null, background: null };
   assert.equal(runningItem(done, around), null);
   const waitingOn = { ids: ['child'], note: 'Waiting for the two lanes to land', since: 7, until: 300_007 };

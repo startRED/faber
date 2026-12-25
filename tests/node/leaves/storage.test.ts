@@ -6,7 +6,7 @@ import test, { after } from 'node:test';
 import { allowedFolder, openChoice } from '../../../src/host/storage_choice.ts';
 import { workers } from '../../../src/lib/workers.ts';
 import { CHOICE_FILE } from '../../../src/store/storage.ts';
-import { atStart, cancelMove, FOLDER, type Hold, lastOutcome, type Mover, moveStatus, removeOld, requestMove } from '../../../src/host/storage_choice/storage_move.ts';
+import { AnotherFaber, atStart, cancelMove, FOLDER, type Hold, lastOutcome, type Mover, moveStatus, removeOld, requestMove } from '../../../src/host/storage_choice/storage_move.ts';
 import { holdWith } from '../../../src/host/storage_choice/hold.ts';
 import { localFolder } from '../../../src/host/folder.ts';
 import type { StorageMoveProgress } from '../../../src/shared/host.ts';
@@ -118,7 +118,7 @@ test('a move runs at a start, once, only for the folder still chosen and outside
   assert.equal((await lastOutcome(data))?.stopped, 'error.storage.moveStopped', 'nothing was interrupted, so nothing is said to be');
   const before = moved.length;
   await requestMove(data, choice, true, fakeMover(moved));
-  (await atStart(data, choice, shell, async () => undefined, fakeMover(moved))).close();
+  await assert.rejects(atStart(data, choice, shell, async () => undefined, fakeMover(moved)), AnotherFaber);
   assert.deepEqual([moved.length, existsSync(request)], [before, true], 'without the lock nothing is touched');
 });
 
@@ -148,7 +148,7 @@ test('closing Faber stops a move at its next step, and ends the wait for another
   const asked: number[] = [];
   const busy: Hold = holdWith(async () => null);
   const started = performance.now();
-  (await atStart(data, choice, shell, async (file, within, stop) => (asked.push(within), busy(file, within, stop)), fakeMover(moved), quit.signal)).close();
+  await assert.rejects(atStart(data, choice, shell, async (file, within, stop) => (asked.push(within), busy(file, within, stop)), fakeMover(moved), quit.signal), AnotherFaber);
   assert.ok(performance.now() - started < 5_000);
   assert.deepEqual(asked.slice(0, 2), [0, 120_000]);
 });
@@ -176,4 +176,24 @@ test('an unreadable choice has the conversations read off the loop, and finds th
   const real = workers();
   const choice = await openChoice(data, false, () => ({ run: (name, ...args) => (ran.push(name), real.run(name, ...args)), close: () => real.close() }));
   assert.deepEqual([ran, choice.configuration().roots], [['copyRoots'], [root]]);
+});
+
+test('the request stays until the move is written down, and never opens beside another Faber', async () => {
+  const { data, chosen } = profile();
+  const choice = await openChoice(data, false);
+  const target = (await choice.save(chosen)).folder;
+  const request = join(data, FOLDER, 'request.json');
+  const shell = { storageMove: () => {} };
+  const seen: boolean[] = [];
+  const mover = fakeMover([], { run: async (_, __, step) => {
+    seen.push(existsSync(request));
+    await step({ at: 'item', id: 'notes', number: 1, total: 1, bytes: 5 });
+    seen.push(existsSync(request));
+    return { moved: ['notes'], bytes: 5, left: [], stopped: null };
+  } });
+  await requestMove(data, choice, true, mover);
+  await assert.rejects(atStart(data, choice, shell, async () => undefined, mover), AnotherFaber);
+  assert.ok(existsSync(request));
+  await atStart(data, choice, shell, held, mover);
+  assert.deepEqual([seen, existsSync(request), target.length > 0], [[true, false], false, true]);
 });

@@ -1,4 +1,5 @@
 // Who may be writing in a folder, and what waits for them: a restore, a move to a project, a line handed to a turn.
+import type { RewindMode } from '../../../src/shared/projects.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

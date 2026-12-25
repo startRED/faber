@@ -22,7 +22,7 @@ const world = () => {
   writeFileSync(join(folder, 'picture.png'), PNG);
   const open = () => {
     const media = mediaWith({ native, conversations: { folder: async () => folder }, store: { settings: { now: () => ({}) } } } as never, offline);
-    const call = <T>(name: 'media_enter' | 'media_grant' | 'media_leave' | 'media_release', args: object) => Promise.resolve(media.handlers[name](args as never, CALL)) as Promise<T>;
+    const call = <T>(name: 'media_enter' | 'media_grant' | 'media_leave' | 'media_release', args: object) => Promise.resolve(media.handlers[name]!(args as never, CALL)) as Promise<T>;
     return {
       enter: (id = 'first') => call<string>('media_enter', { id }),
       grant: (path = 'picture.png', id = 'first') => call<string>('media_grant', { id, path }),
@@ -98,7 +98,7 @@ test('a grant does not follow a folder that took the place of the one it was giv
 
 const answer = (status: number, headers: Record<string, string>, body: Buffer): Answer => {
   let left: Buffer | null = body;
-  return { status, header: (name) => headers[name], chunk: async () => ([left, (left = null)][0]), close: () => {} };
+  return { status, header: (name) => headers[name], chunk: async () => ([left, (left = null)][0] ?? null), close: () => {} };
 };
 const check = (url: URL) => policy('live', [], url);
 const public_ = async () => ['8.8.8.8'];
@@ -125,7 +125,7 @@ test('an SVG whose comment is longer than what is looked at first comes whole', 
   const svg = Buffer.from(`<!--${'a'.repeat(4096)}--><svg xmlns="http://www.w3.org/2000/svg"></svg>`);
   const net: Net = { resolve: public_, send: async () => answer(200, { 'content-length': String(svg.length) }, svg) };
   const chunk = await fetchWith(new URL('https://example.com/image'), undefined, false, check, net, new AbortController().signal);
-  assert.deepEqual([chunk.type, chunk.bytes.equals(svg)], ['image/svg+xml', true]);
+  assert.deepEqual([chunk.type, svg.equals(chunk.bytes)], ['image/svg+xml', true]);
 });
 
 test('the first opening of a video takes one request for the bytes it serves', async () => {
@@ -139,14 +139,14 @@ test('the first opening of a video takes one request for the bytes it serves', a
   };
   const chunk = await fetchWith(new URL('https://p.invalid/v'), 'bytes=0-', false, check, net, new AbortController().signal);
   assert.deepEqual(asked, [`bytes=0-${CHUNK - 1}`]);
-  assert.deepEqual([chunk.type, chunk.bytes.equals(file), chunk.contentRange], ['video/webm', true, `bytes 0-${CHUNK - 1}/${CHUNK + 1}`]);
+  assert.deepEqual([chunk.type, file.equals(chunk.bytes), chunk.contentRange], ['video/webm', true, `bytes 0-${CHUNK - 1}/${CHUNK + 1}`]);
 });
 
 test('an https request speaks TLS from its first byte and takes no plain answer', async (t) => {
   const first: number[] = [];
   const server = createServer((connection) => {
     connection.once('data', (bytes) => {
-      first.push(bytes[0]!);
+      first.push((bytes as Buffer)[0]!);
       connection.end('HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n\x89PNG\r\n\x1a\n', 'latin1');
     });
     connection.on('error', () => {});

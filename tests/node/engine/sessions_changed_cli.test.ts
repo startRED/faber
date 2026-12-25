@@ -49,6 +49,7 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
       helpers: port({ running: () => [] }),
       waits: port({ waitingCommand: () => null, ceiled: () => ceiled }),
       changes: port({ writers: () => {}, blocked: () => false }),
+      copies: port({ guarded: () => null }),
     },
   );
   const start = () => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');

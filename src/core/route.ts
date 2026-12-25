@@ -4,6 +4,7 @@
 // The router never sees a model or company name, not even as anonymous candidates: each vendor's models tend to prefer
 // that vendor's models. It judges requests well; weighing price against quality is the table's job.
 import { at } from './at.ts';
+import { visible } from '../lib/text.ts';
 import { LOW_M } from './budget.ts';
 import type { ClarifyDecision, Effort, PaceNote, Pick, Vendor, WorkRisk, WorkSize } from '../shared/model.ts';
 import { RUNNABLE } from './model.ts';
@@ -127,13 +128,10 @@ export function weakerThan(r: Routed, current: Pick): boolean {
   return p !== undefined && byStrength(p, r.profile) > 0;
 }
 
-// Characters that never show: controls, zero-width marks and bidirectional overrides.
-const UNSEEN = /[\p{Cc}\u{AD}\u{34F}\u{61C}\u{180E}\u{200B}-\u{200F}\u{202A}-\u{202E}\u{2060}-\u{206F}\u{FEFF}\u{FFF9}-\u{FFFB}]/gu;
-
 const words = (text: string): string[] => text.split(/\p{White_Space}+/u).filter(Boolean);
 
 const cleanOneLine = (text: string, max: number): string =>
-  first(words(text.replace(UNSEEN, '').replace(/["'`“”‘’«»]/g, '')).join(' '), max);
+  first(words(visible(text).replace(/["'`“”‘’«»]/g, '')).join(' '), max);
 
 /** serde's reading of the router's object: the typed fields must have their type when present. */
 /** The fields of the router's answer: serde refuses one of them written twice. */
@@ -190,7 +188,7 @@ export function oneRead(answer: string): OneRead | null {
   if (a.clarify === 'directions') clarify = 'directions';
   else if (a.clarify === 'ask') {
     const joined = words(typeof a.question === 'string' ? a.question : '').join(' ');
-    const kept = Array.from(joined.replace(UNSEEN, '')).filter((c) => /[\p{Alphabetic}\p{N} ?!,.:;\-']/u.test(c));
+    const kept = Array.from(visible(joined)).filter((c) => /[\p{Alphabetic}\p{N} ?!,.:;\-']/u.test(c));
     if (Math.min(kept.length, 300) >= 3) clarify = { ask: kept.slice(0, 300).join('') };
   }
   const title = words(cleanOneLine(typeof a.title === 'string' ? a.title : '', 120)).slice(0, 6).join(' ');

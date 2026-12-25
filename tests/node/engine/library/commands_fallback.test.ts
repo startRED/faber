@@ -10,7 +10,8 @@ test('each AI offers the conversation’s own commands, else its last announced 
     chats.create({ id, area: 'chat', messages: [] });
     chats.edit(id, 'sessions', (c) => void (c.commands = Object.fromEntries(Object.entries(commands).map(([vendor, names]) => [vendor, names.map((name) => ({ name, skill: true }))]))));
   };
-  talk('other', { claude: ['latest'], codex: ['other-ai'] });
+  // What the sessions of each AI last announced, in whichever conversation.
+  Object.assign(w.services.sessions, { advertised: new Map([['codex', [{ name: 'other-ai', skill: true }]], ['claude', [{ name: 'latest', skill: true }]]]) });
   talk('mine', { claude: ['own'] });
   const names = async (id: string | null, vendor: 'claude' | 'codex' | null = null) => (await w.run('commands', { id, vendor })).map((c) => `${c.vendor}:${c.name}`);
   assert.deepEqual(await names('mine'), ['claude:own', 'codex:other-ai']);

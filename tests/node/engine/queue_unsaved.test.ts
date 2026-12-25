@@ -96,8 +96,8 @@ test('a queued send refused by the disk leaves an archived conversation as it wa
   const d = await deskOf();
   const { id } = await d.working('chat');
   const card = { repo: 'example/project', number: 1, url: 'https://example.invalid/work/1', state: 'merged', since: 1 };
+  d.s.conversations.edit(id, 'conversations', (c) => void (c.archivedAt = 10));
   d.s.conversations.edit(id, 'turns', (c) => {
-    c.archivedAt = 10;
     c.updatedAt = 20;
     (c.messages.at(-1) as { follow?: unknown }).follow = card;
   });

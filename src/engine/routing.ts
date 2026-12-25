@@ -1,5 +1,6 @@
 // Auto, the quota windows, the ledger and moving work to another vendor.
 import type { Choice, Message, QuotaReading, Vendor } from '../shared/model.ts';
+import type { WithLast } from './build.ts';
 import type { Built, Routing, Services } from '../contract/ports.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { ModelInfo } from '../shared/engine.ts';
@@ -8,7 +9,7 @@ import { pick as pickOf, type Asked, type Factor, type OneRead, type Profile } f
 import type { EngineEvent } from '../contract/driver.ts';
 import { VENDOR_ORDER } from '../core/model.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
-import { autoOf } from './auto.ts';
+import { type Auto, autoOf } from './auto.ts';
 import { clarifyOf } from './clarify.ts';
 import { expiringQuota } from './expiring_quota.ts';
 import { overloadOf } from './overload.ts';
@@ -22,7 +23,7 @@ import { learning } from './auto/learned.ts';
 import { routerOf } from './auto/turn.ts';
 import { quotaWatch } from './quota_watch.ts';
 import { recoveryOf } from './recovery.ts';
-import { type AccountParts, accountsOf } from './routing/books.ts';
+import { type AccountParts, type WithAlone, accountsOf } from './routing/books.ts';
 import { antigravityOf } from './routing/antigravity.ts';
 import { mayRunOf } from './routing/may_run.ts';
 import { paidStop, type QuotaNews } from './routing/paid.ts';
@@ -31,11 +32,15 @@ import { usageOf } from './usage_view.ts';
 
 /** How long the person waits for "is it signed in?". */
 const SIGN_IN_LIMIT = 20_000;
+/** Seconds a list of Codex's models serves before a sign-in check asks for it again. */
+const MODELS_FOR = 600;
 
 /** contract-request: these belong in the port. Until then a caller narrows `services.routing` to this. */
-export interface RoutingPlus extends Routing {
+export interface RoutingPlus extends Routing, WithAlone {
   /** Reads the accounts again (after a sign-in). */
   checkPlans(): Promise<void>;
+  /** Asks Codex for its models in the background, while there are none or they were read long ago. */
+  renewModels(): void;
   /** The reply of a plan limit waits in its place until the quota is back. */
   waitForReset(conversation: string, reply: string): Promise<void>;
   /** Asks the CLI whether it is signed in, and learns its plan on the way. For the setup's own check. */
@@ -58,6 +63,8 @@ export interface RoutingPlus extends Routing {
   noted(conversation: string, reply: string, text: string): string;
   /** What was read of the messages that wait. `sent`: right after one was added. */
   readonly queued: Pick<QueuedReads, 'sent' | 'newSubject' | 'apart' | 'drop' | 'tidy'>;
+  /** The pick, or another AI's when it is Antigravity and that level is not one it may run at. Throws when there is no other. */
+  offAntigravity: Auto['offAntigravity'];
   /** Counts the end of a handed-out conversation's turn; answers the line its report adds, or null. */
   emptyEnd: Stronger['emptyEnd'];
   /** What a row of the table costs the quota of this moment: a helper's model is priced as Auto prices it. */
@@ -71,10 +78,12 @@ export interface RoutingPlus extends Routing {
 const PLAN_NAME = 40;
 type Handlers = Pick<HandlersOf<'routing'>, 'quota' | 'quota_attention' | 'answer_plan' | 'approve_credits' | 'move_turn' | 'forget_auto_learned' | 'route_draft'>;
 
-export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & { readonly port: RoutingPlus; readonly handlers: Handlers } => {
+export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & WithLast & { readonly port: RoutingPlus; readonly handlers: Handlers } => {
   const accounts = accountsOf(s, parts);
   const auto = autoOf(s, accounts);
   let models: readonly ModelInfo[] = [];
+  let modelsReadAt = Number.NEGATIVE_INFINITY;
+  let readingModels = false;
   let closing = false;
   /** The latest reading of each window, as its CLI said it: what an earlier run read counts until its window is over. */
   const readings = new Map<string, QuotaReading>();
@@ -181,14 +190,25 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     s.tell({ type: 'list' });
   });
 
+  /** Its one server tells the account too. Asked for again while it runs, it starts no second one: that answer serves both. */
   const readModels = async (): Promise<void> => {
     if (!s.launcher.cli('codex')) models = [];
-    else models = (await s.drivers.codex.models?.(watch.codexSaid)) ?? models;
+    else {
+      if (readingModels) return;
+      readingModels = true;
+      try {
+        const found = (await s.drivers.codex.models?.(watch.codexSaid)) ?? models;
+        models = s.launcher.cli('codex') ? found : [];
+        modelsReadAt = accounts.now();
+      } finally {
+        readingModels = false;
+      }
+    }
     if (!closing) s.tell({ type: 'list' });
   };
+  const readModelsAside = (): void => void readModels().catch((e: unknown) => s.log(`the models of an account were not read: ${e instanceof Error ? e.message : 'unknown'}`));
   /** One account that does not answer never keeps the others from being read. */
-  const check = async (vendors: readonly Vendor[]): Promise<void> => {
-    const jobs = [...(vendors.includes('claude') ? [() => watch.checkClaude(true)] : []), ...(vendors.includes('codex') ? [watch.checkCodex, readModels] : [])];
+  const check = async (jobs: readonly (() => Promise<void>)[]): Promise<void> => {
     for (const end of await Promise.allSettled(jobs.map((job) => job()))) {
       if (end.status === 'rejected') s.log(`an account was not read: ${end.reason instanceof Error ? end.reason.message : 'unknown'}`);
     }
@@ -224,7 +244,10 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     waitForReset: recovery.waitForReset,
     paying: flight.aside,
     spent,
-    checkPlans: () => check(['claude', 'codex']),
+    checkPlans: () => check([() => watch.checkClaude(true), watch.checkCodex]),
+    renewModels() {
+      if (s.launcher.cli('codex') && (models.length === 0 || accounts.now() - modelsReadAt > MODELS_FOR)) readModelsAside();
+    },
     async account(vendor) {
       if (vendor === 'gemini') return antigravity.check(SIGN_IN_LIMIT);
       const cli = s.launcher.cli(vendor);
@@ -241,14 +264,19 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     queued: router.queued,
     emptyEnd: strongerOf(s).emptyEnd,
     factor: auto.factor,
+    offAntigravity: auto.offAntigravity,
     lastRead: router.lastRead,
+    mayWorkAlone: accounts.mayWorkAlone,
   };
 
   s.news.on('gone', ({ conversation }) => {
     router.forget(conversation);
     clarify.forget(conversation);
   });
-  s.news.on('clis', ({ vendors }) => void check(vendors));
+  s.news.on('clis', ({ vendors }) => {
+    if (vendors.includes('claude')) void check([() => watch.checkClaude(true)]);
+    if (vendors.includes('codex')) readModelsAside();
+  });
   const handlers: Handlers = {
     // Without the conversation no turn of it waits for this answer: the card is stale.
     async approve_credits({ id, turnId, vendor }) {
@@ -291,7 +319,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     async start() {
       await accounts.open();
       // Nobody waits for the CLIs: until an account answered, Auto does not spend on it.
-      void readModels().catch((e: unknown) => s.log(`the models of an account were not read: ${e instanceof Error ? e.message : 'unknown'}`));
+      readModelsAside();
       watch.start();
     },
     async stop() {
@@ -303,6 +331,8 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       watch.stop();
       await accounts.close();
     },
+    // A reply that the close cuts is counted by whoever ran it, after this module stopped.
+    last: () => accounts.close(),
   };
 };
 export const routing = routingWith();

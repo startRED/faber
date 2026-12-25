@@ -86,6 +86,8 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
     host.then(
       () => void link.call('ready', null).catch(() => {}),
       (e: unknown) => {
+        // Faber was closed while the engine waited to open: there is nothing to tell.
+        if (quit.signal.aborted) return;
         console.error('faber: the engine did not start:', e);
         void link.call('refused', refusedStart(e)).catch(() => {});
       },

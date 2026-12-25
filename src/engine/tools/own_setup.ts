@@ -1,7 +1,8 @@
 // What the setup guide needs in the running app: the accounts of the routing, the start reports the store keeps, the person's
 // terminal and the installers' downloads.
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 import type { Services } from '../../contract/ports.ts';
 import { broken } from '../../core/sentinels.ts';
 import { loginArgs } from '../../drivers/account.ts';
@@ -16,14 +17,19 @@ import { testSource } from './test_source.ts';
 const PLAN_LIMIT = 5000;
 /** The key of the person's own environment, under `HKEY_CURRENT_USER`. */
 const PERSON = 'Environment';
-/** Every Faber of this person, whatever its data folder, finds the same one: the PATH is one too. */
-const PATH_LOCK = 'faber-user-path.lock';
+/** Every Faber of this person, whatever its data folder or its TEMP, finds the same one: the PATH is one too. */
+async function lockPath(native: Services['native']): Promise<{ close(): void } | null> {
+  const given = process.env['LOCALAPPDATA'];
+  const local = given !== undefined && isAbsolute(given) ? given : join(homedir(), 'AppData', 'Local');
+  await mkdir(local, { recursive: true });
+  return native.lockFile(join(local, 'faber-user-path.lock'));
+}
 
 /** `openTerminal`: for a test. */
 export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = openTerminalWindow): SetupParts {
   const source = testSource(s);
   const reach: Reach = { version: s.version, loopback: source ?? null };
-  // contract-request: `account` and `checkPlans` belong in the port.
+  // contract-request: `account`, `checkPlans` and `renewModels` belong in the port.
   const routing = (): RoutingPlus => s.routing as RoutingPlus;
   let dropped = false;
   return {
@@ -31,9 +37,13 @@ export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = ope
       check: (vendor) => routing().account(vendor),
       // Antigravity's plan came with its check.
       async signedIn(vendor) {
-        if (vendor === 'gemini' || routing().snap(vendor).billing !== 'unknown') return;
-        let cancel = (): void => {};
-        await Promise.race([routing().checkPlans(), new Promise<void>((done) => void (cancel = s.clock.after(PLAN_LIMIT, done)))]).finally(() => cancel());
+        if (vendor === 'gemini') return;
+        if (routing().snap(vendor).billing === 'unknown') {
+          let cancel = (): void => {};
+          await Promise.race([routing().checkPlans(), new Promise<void>((done) => void (cancel = s.clock.after(PLAN_LIMIT, done)))]).finally(() => cancel());
+        }
+        // The guide checks again on every focus and step, so the models are asked for only when they are missing or old.
+        routing().renewModels();
       },
       // The routing drops what it knew of an Antigravity that is not there, and says so to the screen: once, until it knows
       // something of it again. The others are asked nothing.
@@ -56,8 +66,8 @@ export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = ope
       register: (dir) =>
         registerPath(dir, {
           read: () => s.native.readUserPath(PERSON),
-          write: (value) => s.native.writeUserPath(PERSON, value),
-          lock: () => s.native.lockFile(join(tmpdir(), PATH_LOCK)),
+          change: (seen, value) => s.native.changeUserPath(PERSON, seen, value),
+          lock: () => lockPath(s.native),
         }),
     },
   };

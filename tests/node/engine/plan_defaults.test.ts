@@ -27,6 +27,7 @@ test('a plan the agent entered by itself offers the level it came from, never th
 test('a Codex turn accepted outside Plan has left Plan for good, also when it is stopped before it ends', async () => {
   const d = await deskOf({ vendor: 'codex', settings: { permissions: 'ask' } as Settings });
   const { id } = await d.working('chat', { codexPlan: true });
+  d.says(id, { type: 'turnStarted' });
   assert.equal(d.s.conversations.get(id)?.codexPlan, undefined);
   await d.s.conversations.saved(id);
   assert.equal(d.disk.get(id)?.codexPlan, undefined, 'a restart does not send a second change of mode');

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { EngineEvent } from '../../../src/drivers/contract.ts';
+import type { WithMoves } from '../../../src/engine/move_chat.ts';
 import type { Conversation } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type Desk, openDesk, settled } from './support/desk.ts';
@@ -11,9 +12,16 @@ const root = temporaryFolder('own-turn');
 let desks = 0;
 const OWN: EngineEvent = { type: 'ownTurn' };
 const DONE: EngineEvent = { type: 'done', ok: true, reason: '', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false };
+/** The default level of the Settings, as the application changes it. */
+const settle = async (d: Desk, permissions: 'dontAsk' | 'ask'): Promise<void> => {
+  const before = d.s.store.settings.now();
+  const after = await d.s.store.settings.change((now) => ({ ...now, permissions }));
+  d.s.news.say('settings', { before, after });
+};
 /** A conversation whose turn ended, with its session still open. */
-const atRest = async (vendor: 'claude' | 'codex' = 'claude') => {
+const atRest = async (vendor: 'claude' | 'codex' = 'claude', permissions?: 'dontAsk' | 'ask') => {
   const d: Desk = await openDesk({ folder: join(root, String((desks += 1))), vendor });
+  if (permissions) await settle(d, permissions);
   const { id } = await d.working('project');
   d.says(id, { type: 'text', text: 'Started.' });
   d.says(id, DONE);
@@ -54,12 +62,37 @@ test('is stopped where none may run, so nothing works unseen', async () => {
     ['the person stopped it', (d, id) => d.s.conversations.edit(id, 'turns', (c) => void (c.stopped = true))],
     ['it is archived', (d, id) => d.s.conversations.edit(id, 'conversations', (c) => void (c.archivedAt = 1))],
     ['it is being compacted', (d, id) => d.s.conversations.edit(id, 'sessions', (c) => void (c.compacting = true))],
+    ['it moves to a project', (d, id) => void (d.s.turns as unknown as WithMoves).moving(id)],
+    ['its files go back', (d) => void Object.assign(d.s.changes, { blocked: () => true })],
   ];
   for (const [why, refuse] of cases) {
     const { d, id, messages, interrupts, before } = await atRest();
     refuse(d, id);
     d.says(id, OWN);
     assert.deepEqual([messages().length, d.s.turns.current(id), interrupts()], [before, undefined, 1], why);
+  }
+});
+
+test('is stopped when the person chose a stricter level since its session opened, and goes on at a looser one', async () => {
+  const chosen = (level: 'ask' | 'plan' | 'dontAsk') => async (d: Desk, id: string) => void (await d.call('set_access', { id, level }));
+  const byDefault = (permissions: 'ask') => (d: Desk) => settle(d, permissions);
+  const cases: [string, 'dontAsk' | 'ask', (d: Desk, id: string) => Promise<void>, boolean][] = [
+    ['Ask was picked in the chat', 'dontAsk', chosen('ask'), true],
+    ['Plan was picked in the chat', 'ask', chosen('plan'), true],
+    ['Ask is the new default', 'dontAsk', byDefault('ask'), true],
+    ['Full access was picked in the chat', 'ask', chosen('dontAsk'), false],
+    ['nothing changed', 'dontAsk', async () => {}, false],
+  ];
+  for (const vendor of ['claude', 'codex'] as const) {
+    for (const [why, from, change, stopped] of cases) {
+      const { d, id, messages, interrupts, before } = await atRest(vendor, from);
+      assert.equal(d.live.get(id)?.permissions, from);
+      await change(d, id);
+      d.says(id, OWN);
+      assert.deepEqual([messages().length, d.s.turns.current(id) === undefined, interrupts()], stopped ? [before, true, 1] : [before + 2, false, 0], `${vendor}: ${why}`);
+      d.says(id, DONE);
+      await settled();
+    }
   }
 });
 

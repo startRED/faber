@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { snap } from '../../../src/core/budget.ts';
 import { compaction } from '../../../src/engine/compact.ts';
 import type { SendRequest } from '../../../src/shared/engine.ts';
-import type { Wake, WakeWhy } from '../../../src/shared/model.ts';
+import type { Wake } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type DeskOptions, openDesk, settled } from './support/desk.ts';
 
@@ -14,7 +14,7 @@ let desks = 0;
 const deskOf = (options: Partial<DeskOptions> = {}) => openDesk({ folder: `${root}/${(desks += 1)}`, ...options });
 type Desk = Awaited<ReturnType<typeof deskOf>>;
 const asks = (text: string, conversationId?: string): SendRequest => ({ area: 'chat', text, images: [], files: [], choice: { vendor: 'claude' }, ...(conversationId ? { conversationId } : {}) }) as SendRequest;
-const wake = (why: WakeWhy): Wake => ({ why });
+const wake = (why: Wake['why']): Wake => ({ why });
 /** A conversation at work on a session that says its level of effort, as the real ones do. */
 const working = async (d: Desk) => {
   const made = await d.working('chat');
@@ -88,7 +88,7 @@ test('an agent’s message waits after Stop, after the agent finished, behind an
     'billed per use': (d) => void (d.around.snaps.claude = snap({ billing: 'usageBilled' as never })),
     'no quota': (d) => void (d.around.snaps.claude = snap({ billing: 'subscription', reach: { out: null } as never })),
     'a goal with no money left': (d, id) => {
-      d.s.conversations.edit(id, 'turns', (c) => void (c.goalFix = 'p'));
+      d.s.conversations.edit(id, 'turns', (c) => void ((c as { goalFix?: string }).goalFix = 'p'));
       d.around.capped = true;
     },
   };

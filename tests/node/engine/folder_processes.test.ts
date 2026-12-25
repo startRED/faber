@@ -5,7 +5,7 @@ import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import type { Services } from '../../../src/contract/ports.ts';
+import type { ModuleFactory, Services } from '../../../src/contract/ports.ts';
 import { buildApps } from '../../../src/engine/apps.ts';
 import { nativeBackend, terminalRegistry, terminals, terminalsOf } from '../../../src/engine/terminals.ts';
 import { testClock } from '../../../src/lib/clock.ts';
@@ -31,7 +31,8 @@ const settled = async (): Promise<void> => {
 test('two names of one folder, a link among them, cannot run two apps', async () => {
   const started: ReturnType<typeof program>[] = [];
   const apps = buildApps({ npm: () => ({ command: 'node', prefix: [] }), spawn: async () => (started.push(program()), started.at(-1)!.child), budget: () => ({ env: {}, release: () => {} }) });
-  const b = await projectsBench({ leaves: [apps] });
+  const routing = (() => ({ port: { mayWorkAlone: () => true } })) as unknown as ModuleFactory<'routing'>;
+  const b = await projectsBench({ leaves: [apps], more: { routing } });
   await b.engine.start();
   const app = b.folder('app', { 'package.json': '{"scripts":{"dev":"vite"}}' });
   const alias = join(app, '..', 'alias');

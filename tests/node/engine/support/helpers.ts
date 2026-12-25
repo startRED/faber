@@ -157,7 +157,7 @@ export type CrewDesk = Awaited<ReturnType<typeof crewDesk>>;
 export type { Desk };
 /** The real routing in the place of the stand-in, over an account book in memory, for what an account says of its credits. */
 export const realRouting: NonNullable<DeskOptions['replaced']>['routing'] = (s) => {
-  const kept = <T>(now: T) => ({ now: () => now, change: async (make: (now: T) => T) => (now = make(now)) });
+  const kept = <T>(now: T) => ({ now: () => now, forSpending: async () => now, change: async (make: (now: T) => T) => (now = make(now)) });
   Object.assign(s.store, { ledger: kept(newLedger()), learned: kept({ kinds: {} }) });
   return routing(s) as never;
 };
