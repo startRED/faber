@@ -573,9 +573,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     async stop() {
       cancelLetGo();
       for (const id of retries.keys()) stopRetry(id);
-      await closeOtherTemporary();
-      // At once: the end of a Windows session gives a few seconds, and another module may take them all.
+      // At once: the end of a Windows session gives a few seconds, and another module may take them all, as may a temporary
+      // chat, which goes only after its app, git and a restore.
       await saves.flushAll().catch(() => {});
+      await closeOtherTemporary();
       await leftovers.stop();
     },
     async last() {

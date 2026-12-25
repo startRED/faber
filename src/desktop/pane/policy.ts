@@ -41,14 +41,16 @@ export type PressedKey = { type: string; key: string; code: string; control: boo
  * them by. Every other key is the page's. */
 export function siteKey({ type, key, code, control, shift, alt, meta }: PressedKey): string | null {
   if (type !== 'keyDown' || meta) return null;
+  // An alphabet without a to z has other letters on the same keys, and Hebrew a quote on W.
+  const plain = /^Key[A-Z]$/.test(code) && (key > '\x7f' || (key === "'" && code === 'KeyW')) ? code.slice(3) : key;
   const held = `${control ? 'c' : ''}${shift ? 's' : ''}${alt ? 'a' : ''}`;
   const digit = /^Digit([1-9])$/.exec(code)?.[1];
   if (held === 'c' && digit) return `tab${digit}`;
   const keys: Readonly<Record<string, string>> = {
-    't c': 'new', 't cs': 'reopen', 'w c': 'close', 'tab c': 'next', 'tab cs': 'previous', 'l c': 'address', 'r c': 'reload',
+    't c': 'new', 't cs': 'reopen', 'w c': 'close', 'tab c': 'next', 'tab cs': 'previous', 'l c': 'address', 'r c': 'reload', 'f5 ': 'reload',
     'arrowleft a': 'back', 'arrowright a': 'forward',
   };
-  return keys[`${key.toLowerCase()} ${held}`] ?? null;
+  return keys[`${plain.toLowerCase()} ${held}`] ?? null;
 }
 
 /** A box for a view: whole pixels, never empty. */

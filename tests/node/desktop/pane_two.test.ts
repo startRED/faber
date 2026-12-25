@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { paneBrowser } from '../../../src/host/pane/agent.ts';
-import { park, place, showPage } from '../../../src/host/pane/person.ts';
-import { forgetCookies } from '../../../src/host/pane/signins.ts';
+import { forgetCookies, park, place, showPage } from '../../../src/host/pane/person.ts';
 import { A, B, makeWorld } from './pane-world.ts';
 
 const box = { x: 0, y: 0, width: 400, height: 300 };
@@ -14,7 +13,9 @@ test('forgetting sign-ins also closes the agent’s page behind, which ran signe
   await world.open('c', 't2', B);
   await world.wait(forgetCookies(world.pane, 'c'));
   assert.equal(world.logged('close behind'), 1);
-  assert.equal(world.logged('clear main'), 1);
+  // The page on view opens again on a profile that was never signed in.
+  assert.equal(world.logged('close main'), 1);
+  assert.equal(new Set(world.profiles('main')).size, 2);
 });
 
 test('two conversations keep their own pending edit and their own interval between live pictures', async () => {

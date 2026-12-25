@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { EngineEvent } from '../../../src/contract/driver.ts';
 import type { SendRequest } from '../../../src/shared/engine.ts';
+import type { Conversation } from '../../../src/shared/model.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { type DeskOptions, keyOf, openDesk, settled } from './support/desk.ts';
@@ -147,4 +148,20 @@ test('the screen hears that its message was taken before the files are looked th
   looked.resolve();
   await settled();
   assert.deepEqual([desk.lastOf(id).status, desk.lastOf(id).error, desk.s.turns.busy(id)], ['error', 'error.notConnected', false]);
+});
+
+test('a question handed over as Faber was killed goes along with the next one, unless its reply had begun', async (t) => {
+  for (const [text, along] of [['', true], ['Because', false]] as const) {
+    const id = 'closed';
+    const cut = { id, title: 'Sky', area: 'chat', choice: { vendor: 'claude', effort: 'medium' }, createdAt: 1, updatedAt: 2, sessions: { claude: 'its-session' }, messages: [
+      { id: 'q', role: 'user', text: 'Why is the sky blue?', at: 1 },
+      { id: 'r', role: 'assistant', text, at: 1, vendor: 'claude', status: 'stopped', closed: true, sent: [{ kind: 'text', text: 'x' }] },
+    ] } as unknown as Conversation;
+    const desk = await deskOf(t, { disk: new Map([[id, cut]]) });
+    await desk.s.turns.send(asks('Go on.', id));
+    await settled();
+    const sent = desk.commands.flatMap(({ command }) => (command.kind === 'send' ? [command.turn.text] : [])).at(-1) ?? '';
+    assert.ok(sent.endsWith('Go on.'));
+    assert.equal(/may not have reached you:\s+[^]*Why is the sky blue\?/.test(sent), along, sent);
+  }
 });

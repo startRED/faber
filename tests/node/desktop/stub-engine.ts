@@ -1,5 +1,7 @@
 // An engine of a few answers, for tests of the desktop alone: the screen opens on it, and a test makes it break or refuse.
 import type { MessagePortMain } from 'electron';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createLink, refusalOf } from '../../../src/desktop/link.ts';
 import type { EngineCalls, EngineStart, ScreenRequest, ShellCalls } from '../../../src/contract/events.ts';
 import type { Shell } from '../../../src/contract/ports.ts';
@@ -10,13 +12,18 @@ const parent = (process as unknown as { parentPort: Parent }).parentPort;
 const screens = new Set<MessagePortMain>();
 
 let pane: StubPane | null = null;
+let dataDir = '';
 const say = (event: string, payload: unknown) => screens.forEach((port) => port.postMessage({ event, payload }));
 const agentAnswers: Record<string, (conversation: string, args: Record<string, unknown>) => unknown> = {
   app_control_state: (conversation) => `the agent of ${conversation}`,
 };
 
 const link = createLink<ShellCalls>((frame) => parent.postMessage(frame), {
-  shutDown: () => void setTimeout(() => process.exit(0), 20),
+  // Saving takes a moment, so one that is ended meanwhile leaves no file.
+  shutDown: () => void setTimeout(() => {
+    writeFileSync(join(dataDir, 'saved'), '');
+    process.exit(0);
+  }, 300),
   mediaRead: () => ({ bytes: new Uint8Array([1, 2, 3]), type: 'image/png', range: null }),
   mediaClear: () => {},
   attention: () => {},
@@ -46,6 +53,7 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
 parent.on('message', ({ data, ports }) => {
   const kind = (data as { k?: string } | null)?.k;
   if (kind === 'start') {
+    ({ dataDir } = data as EngineStart);
     pane = stubPane((data as EngineStart).dataDir, link.call as Shell, say);
     if (process.env.FABER_STUB_REFUSE) link.note('refused', { why: 'link', path: (data as EngineStart).dataDir, detail: 'a link' });
     else link.note('ready', null);
