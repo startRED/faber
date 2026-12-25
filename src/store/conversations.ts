@@ -444,7 +444,6 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
       await rows.ready();
       const found: string[] = [];
       for (const id of await rows.ids()) {
-        if (rows.pending(id)) continue;
         if ((await rows.current(id))?.temporary === false) continue;
         if (!(await mainMentions(id, ['"temporary"']))?.[0]) continue;
         const flag = await flagged(path(id));

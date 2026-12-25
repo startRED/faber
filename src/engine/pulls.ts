@@ -56,9 +56,6 @@ export const pullsWith = ({ gh = (s) => ghOver({ programs: s.programs, neutral: 
       // In the background: reading a week of conversations never holds the start back.
       void watch.resume();
     },
-    async rechecked(_id, row) {
-      if (row) await watch.resume([row]);
-    },
     async stop() {
       for (const silence of silences) silence();
       watch.close();

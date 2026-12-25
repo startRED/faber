@@ -3,7 +3,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { sanitizeLedger } from '../store/ledger.ts';
 import { STORE_JOBS, type StoreJobs } from '../store/jobs.ts';
 import { openStore, type Store, type StoreParts } from '../store/store.ts';
-import type { Workers } from '../lib/workers.ts';
+import { type Workers, workers } from '../lib/workers.ts';
 
 export type HostStore = Store;
 
@@ -16,5 +16,26 @@ const onWorker = (pool: Workers): StoreJobs =>
 
 /** `claim`: the folder is this engine's alone until it closes, and a second one is refused before it reads anything.
  * `claimed`: that claim, made already. */
-export const hostStore = (dataDir: string, pool: Workers, { claim = false, claimed }: { claim?: boolean; claimed?: FileHandle } = {}): Promise<HostStore> =>
-  openStore(dataDir, { parts, claim, jobs: onWorker(pool), ...(claimed ? { claimed } : {}) });
+export const hostStore = async (dataDir: string, pool: Workers, { claim = false, claimed }: { claim?: boolean; claimed?: FileHandle } = {}): Promise<HostStore> => {
+  const jobs = onWorker(pool);
+  // A crash or timeout ends every job on that thread. Give each simultaneous read its own.
+  const readers = [pool];
+  jobs.rowOf = async (directory, id, signal) => {
+    const thread = readers.pop() ?? workers();
+    const stop = (): void => void thread.close();
+    signal?.addEventListener('abort', stop);
+    try {
+      return await thread.run('rowOf', directory, id);
+    } finally {
+      signal?.removeEventListener('abort', stop);
+      readers.push(thread);
+    }
+  };
+  try {
+    return await openStore(dataDir, { parts, claim, jobs, ...(claimed ? { claimed } : {}) });
+  } finally {
+    // After start the host's worker also serves other callers.
+    for (const thread of readers) if (thread !== pool) void thread.close();
+    readers.length = 0;
+  }
+};

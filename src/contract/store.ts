@@ -11,7 +11,6 @@ import type { Exported } from '../store/export.ts';
 import type { ProjectHistory } from '../store/history.ts';
 import type { KeptFile } from '../store/kept.ts';
 import type { Newest } from '../store/records.ts';
-import type { Rows } from '../store/list.ts';
 import type { Search } from '../store/search.ts';
 import type { TranscriptStore } from '../store/transcript.ts';
 import type { Trust } from '../store/trust.ts';
@@ -54,9 +53,8 @@ export interface KeptByProject<T> {
 }
 
 export interface ConversationFiles {
-  /** Only the screen may preview rows whose rules are unknown. */
-  list(preview?: boolean): readonly Summary[];
-  recheck?: Rows['recheck'];
+  /** The list as its index says, without reading conversations. */
+  list(): readonly Summary[];
   /** The rows in memory changed: the index is written soon, or `now`. */
   keepList(now: boolean): Promise<void>;
   exists(id: string): boolean;

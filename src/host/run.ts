@@ -247,14 +247,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   // With the store's claim held no other Faber runs here, so the marker found is of a run that ended without closing.
   if (!test) await startRun(dataDir, version, commit);
   try {
-    const recovering = Promise.withResolvers<void>();
-    recovery = recovering.promise;
-    await engine.start(() =>
-      resumeAtStart(services, gate).finally(() => {
-        recovery = undefined;
-        recovering.resolve();
-      }),
-    );
+    await engine.start();
     // Without it Faber works, only the command line and what the AIs send through it find nobody.
     serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock, log }).catch((e: unknown) => {
       const why = e instanceof Error ? e.message : 'unknown';
@@ -262,6 +255,9 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       logTo(dataDir, STARTUP_LOG, 'channel', why);
       return undefined;
     });
+    recovery = resumeAtStart(services, gate);
+    await recovery;
+    recovery = undefined;
   } catch (e) {
     await close().catch(() => log('the engine that could not start did not close well'));
     throw e;

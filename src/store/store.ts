@@ -62,7 +62,7 @@ export interface StoreOptions {
   clock?: Clock;
   /** Tests can stand in for other row rules. */
   build?: string;
-  /** Where whole conversations are read for search: a worker, or this loop when nothing is said. */
+  /** Where whole conversations are read for rows and search. */
   jobs?: StoreJobs;
 }
 
@@ -134,9 +134,6 @@ const versionOf = (stamp: Stamp | undefined): Version => {
 
 const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): ConversationFiles => ({
   list: rows.now,
-  get recheck() {
-    return rows.pending() ? rows.recheck : undefined;
-  },
   keepList: rows.keep,
   exists: rows.has,
   async read(id: string, newest?: Newest) {
@@ -240,12 +237,13 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
       archive.branchLinks(),
     ]);
     const refresh = async (): Promise<void> => {
-      await archive.list(true);
+      await archive.list();
     };
     await refresh();
     if (archive.rows.unsure()) {
       await new Promise((done) => setTimeout(done, SECOND_LOOK_MS));
       await refresh();
+      if (archive.rows.unsure()) await archive.keepList(true);
     }
 
     const { lessons, decisions, ...trust } = trustFiles(dataDir, disk, locks);

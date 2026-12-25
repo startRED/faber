@@ -2,12 +2,14 @@
 // in a worker. Each takes and answers plain values and keeps nothing.
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
+import { retryBusy } from '../lib/files.ts';
 import { byteLength, isBlank } from '../lib/text.ts';
 import { type Codec, bool, def, json, opt, req, str, struct, u64 } from '../shared/codec/codec.ts';
 import { fromWire } from '../shared/codec/json.ts';
 import { area as areaCodec, role as roleCodec } from '../shared/codec/model.ts';
 import type { Area, Role } from '../shared/model.ts';
 import type { MessageHit } from '../shared/store.ts';
+import { fault, isFault } from './fault.ts';
 import { paced } from './pace.ts';
 import { type Opened, type Run, load, withRecord } from './records.ts';
 import { type Indexed, indexOf } from './row.ts';
@@ -48,7 +50,7 @@ export interface PromptsAsked {
 
 /** What each answers undefined for: a conversation that is not there, cannot be read or is not asked for. */
 export interface StoreJobs {
-  rowOf(directory: string, id: string): Promise<Indexed | undefined>;
+  rowOf(directory: string, id: string, signal?: AbortSignal): Promise<Indexed | undefined>;
   wordsOf(directory: string, id: string): Promise<Words | undefined>;
   hitIn(directory: string, id: string, asked: Asked): Promise<Hit | undefined>;
   /** The person's own prompts, the newest first, and how much was read to find them. */
@@ -167,8 +169,10 @@ const promptsOf: StoreJobs['promptsOf'] = async (directory, id, asked) => {
 };
 
 const rowOf: StoreJobs['rowOf'] = async (directory, id) => {
-  const c = (await load(directory, id, paced()).catch(() => undefined))?.conversation;
-  return c?.id === id ? indexOf(c) : undefined;
+  const c = (await retryBusy(() => load(directory, id, paced()), { when: (e) => isFault(e, 'read') }))?.conversation;
+  if (!c) return undefined;
+  if (c.id !== id) throw fault('corrupt');
+  return indexOf(c);
 };
 
 export const STORE_JOBS: StoreJobs = { rowOf, wordsOf, hitIn, promptsOf };

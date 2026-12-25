@@ -164,5 +164,5 @@ export const siblings = ((s: Services): Omit<Built<'siblings'>, 'port'> & { read
     looked: quiet.looked,
     archive: (by, id) => refusedAs(() => talk.archive(asking(by), id)),
   };
-  return { port, handlers, calls: { conversationCall }, needsList: true, start: back.start, stop: back.stop };
+  return { port, handlers, calls: { conversationCall }, start: back.start, stop: back.stop };
 }) satisfies ModuleFactory<'siblings'>;

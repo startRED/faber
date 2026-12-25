@@ -423,7 +423,6 @@ export const indexedSummary: Codec<IndexedSummary> = struct<IndexedSummary>({
 
 export const listRow: Codec<ListRow> = struct<ListRow>({
   file: req(str),
-  pending: opt(bool),
   len: req(u64),
   modified: nullable(tuple(u64, u32)),
   temporary: req(bool),

@@ -139,7 +139,7 @@ export interface Conversations {
   /** The most recent state of its last turn, also for one not in memory. */
   state(id: string): RunState | null;
   /** The rows of the sidebar: the store's, with what is newer in memory laid over them. No temporary or untitled ones. */
-  listed(preview?: boolean): readonly Summary[];
+  listed(): readonly Summary[];
 }
 
 // ---- Turns: sending, the queue, the reply as it streams, and what runs now ----
@@ -1035,10 +1035,6 @@ export interface Built<N extends PortName | ModuleName> {
   readonly tools?: Readonly<Record<string, CallAnswerer>>;
   /** After every module was built, in the order of `PortName`: read the disk, set timers, go on with interrupted work. */
   start?(): Promise<void>;
-  /** Starting this module needs the whole list, including other members of a team. */
-  readonly needsList?: boolean;
-  /** A row unavailable at start has been read again. A temporary chat has no public summary. */
-  rechecked?(id: string, row: Summary | null): Promise<void>;
   /** The engine closes: end what runs, save. At most a few seconds. */
   stop?(): Promise<void>;
   /** The other modules have stopped: what they still changed here meanwhile is saved. */

@@ -12,7 +12,7 @@ import { command } from '../core/nudge.ts';
 import { pickModel } from '../core/router.ts';
 import { cloned } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Follow, FollowState, Message, Summary, ToolUse, Vendor, WaitPr, WaitingOn, Wake } from '../shared/model.ts';
+import type { Follow, FollowState, Message, ToolUse, Vendor, WaitPr, WaitingOn, Wake } from '../shared/model.ts';
 
 /** Reads one pull request: `owner/name` and its number. Throws `reason.*` keys. */
 export type PrReader = (repo: string, number: number) => Promise<Look>;
@@ -105,7 +105,7 @@ export interface Watcher {
   /** The conversation left: its timer goes too. */
   forget(conversation: string): void;
   /** At start: the project conversations of the past week that still follow an open pull request go on following it. */
-  resume(rows?: readonly Summary[]): Promise<void>;
+  resume(): Promise<void>;
   close(): void;
 }
 
@@ -322,9 +322,9 @@ export function watcher(s: Services, reader: PrReader, archiveFinished: (convers
       const at = followedIn(get(id));
       if (at && watched(at.follow.state)) stopAt(id, at);
     },
-    async resume(rows = s.store.conversations.list()) {
+    async resume() {
       const since = s.clock.now() - WEEK;
-      const recent = rows.filter((row) => row.area === 'project' && row.updatedAt >= since);
+      const recent = s.store.conversations.list().filter((row) => row.area === 'project' && row.updatedAt >= since);
       // One that cannot be read says so when the person opens it.
       for (const { id } of recent) if (!closing) await resumeOne(id).catch(() => {});
     },

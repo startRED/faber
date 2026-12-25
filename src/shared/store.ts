@@ -548,7 +548,6 @@ export interface ListFile {
 
 export interface ListRow {
   file: string;
-  pending?: boolean;
   len: number;
   /** The file's last change, in seconds and nanoseconds since 1970. */
   modified: [number, number] | null;

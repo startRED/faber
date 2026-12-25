@@ -42,7 +42,7 @@ export const openArchive = (dataDir: string, { disk = realDisk, clock = systemCl
     file: join(dataDir, 'conversation-list.json'),
     clock,
     ...(build === undefined ? {} : { build }),
-    read: (id) => jobs.rowOf(directory, id),
+    read: (id, signal) => jobs.rowOf(directory, id, signal),
   });
   const search = searchOf(directory, jobs);
   const before = around.before ?? (async () => {});

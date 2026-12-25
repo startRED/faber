@@ -165,10 +165,6 @@ export const waits: ModuleFactory<'waits'> = (s) => {
       for (const { id } of waiting) await saved.restore(id).catch(t.lost);
       for (const { id } of going) await keep.resume(id).catch(t.lost);
     },
-    async rechecked(id, row) {
-      if (row?.waitingOn && !t.closing() && !s.turns.current(id)) await saved.restore(id).catch(t.lost);
-      if (row?.keepGoing && !t.closing() && !s.turns.current(id)) await keep.resume(id).catch(t.lost);
-    },
     async stop() {
       t.close();
     },

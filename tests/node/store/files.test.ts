@@ -15,6 +15,7 @@ import type { KeptDecision } from '../../../src/shared/kept.ts';
 import type { ChatGroup, Lesson } from '../../../src/shared/store.ts';
 import { MOVE_LOCK } from '../../../src/store/conversations.ts';
 import { groupsFile } from '../../../src/store/groups.ts';
+import { STORE_JOBS } from '../../../src/store/jobs.ts';
 import { keptFile, readKept } from '../../../src/store/kept.ts';
 import { file as methodFile, note } from '../../../src/store/method_log.ts';
 import { storeRoots } from '../../../src/store/permissions/ports.ts';
@@ -53,6 +54,28 @@ const noReplace: Disk = {
 };
 
 describe('the store of the contract', () => {
+  test('startup writes the list only after retrying a passing read failure', async () => {
+    const dir = root();
+    const file = join(dir, 'conversation-list.json');
+    mkdirSync(join(dir, 'conversations'));
+    for (const id of ['a', 'b']) writeFileSync(join(dir, 'conversations', `${id}.json`), JSON.stringify({ id, title: id, area: 'chat', createdAt: 1, updatedAt: 2, messages: [] }));
+    const reads: string[] = [];
+    const early: boolean[] = [];
+    const store = await openStore(dir, { parts, jobs: { ...STORE_JOBS, async rowOf(folder, id) {
+      early.push(existsSync(file));
+      const locked = id === 'a' && !reads.includes(id);
+      reads.push(id);
+      if (locked) throw new Fail('error.store.read');
+      return STORE_JOBS.rowOf(folder, id);
+    } } });
+    assert.deepEqual(reads.sort(), ['a', 'a', 'b']);
+    assert.deepEqual(early, [false, false, false]);
+    assert.deepEqual(store.conversations.list().map((r) => r.id).sort(), ['a', 'b']);
+    assert.equal((JSON.parse(text(dir, 'conversation-list.json')) as { rows: unknown[] }).rows.length, 2);
+    assert.ok(!existsSync(join(dir, 'conversations', 'a.json.damaged')));
+    await store.close();
+  });
+
   test('writes, lists, reads and removes, and tells one that is damaged from one that is not there', async () => {
     const dir = root();
     const store = await opened(dir);

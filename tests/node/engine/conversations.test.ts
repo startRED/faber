@@ -582,7 +582,7 @@ test('a temporary chat with a file that is not as Faber left it stays, and nothi
   assert.equal(readFileSync(other, 'utf8'), 'keep', 'another chat may work in that folder');
 });
 
-test('the screen previews old rows before recovery and cleanup', async (t) => {
+test('the screen and recovery see the same verified rows before cleanup', async (t) => {
   const dataDir = join(root, `w${++worlds}`);
   const first = await openStore(dataDir, { parts: { sanitizeLedger }, build: '2.0.0-123-456' });
   const chat = (id: string): Conversation => ({ id, title: id, area: 'chat', sessions: {}, createdAt: 1, updatedAt: 2, messages: [] });
@@ -601,22 +601,19 @@ test('the screen previews old rows before recovery and cleanup', async (t) => {
   const { engine, port, told, files, clock } = await opened(t, dataDir, { siblings, waits, copies: copiesWith(() => ({})), pulls: fixed({ waitRestored: (id: string) => restored.push(id) }) });
   let sweeps = 0;
   Object.assign(engine.services, { git: { missing: () => (++sweeps, true) } });
-  let ready = false;
-  await engine.start(async () => { ready = true; });
-  clock.tick(0);
   assert.equal(sweeps, 0);
-  assert.equal(ready, false);
-  assert.deepEqual(port.listed(true).map((r) => r.title), ['Old', 'Old']);
-  assert.deepEqual(port.listed(), []);
+  assert.deepEqual(restored, []);
+  assert.deepEqual(port.listed().map((r) => r.title).sort(), ['lead', 'member']);
+  assert.deepEqual(files.list().map((r) => r.title).sort(), ['lead', 'member']);
   assert.deepEqual([...port.loaded()], []);
   assert.ok(files.exists('private'));
-  await until(() => ready);
+  await engine.start();
   clock.tick(0);
   assert.equal(sweeps, 1);
   assert.ok(told.some((e) => e.type === 'list'));
   assert.deepEqual(restored, ['lead']);
   assert.deepEqual([...engine.services.siblings.quietTeams()], [['lead', ['member']]]);
-  assert.deepEqual(port.listed(true).map((r) => r.title).sort(), ['lead', 'member']);
+  assert.deepEqual(port.listed().map((r) => r.title).sort(), ['lead', 'member']);
   assert.ok(!files.exists('private'));
 });
 

@@ -278,7 +278,6 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
         await s.projects.edit(projectId, (project) => ({ ...project, separateCopies: on }));
       },
     },
-    needsList: true,
     async start() {
       silence = s.news.on('turnEnded', () => port.sweep());
       s.clock.after(0, () => port.sweep());
