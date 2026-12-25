@@ -304,8 +304,9 @@ const exported = async (world) => {
   const words = { you: 'You', auto: 'Auto', attachments: 'Attachments', files: 'Files changed', view: 'View: {name}' };
   const saved = await openArchive(data).get('exported');
   const { answer: ours, line } = await timed(() => markdown(saved, words, new Paths('', home, process.platform === 'win32')));
+  // The default of a calculation is `5.0` in one and `5` in the other: one number in JSON.
   const sections = (text) => text.split(/\n(?=## [^\n]* · \d{4}-\d\d-\d\dT)/);
-  const [a, b] = [sections(theirs), sections(ours)];
+  const [a, b] = [sections(theirs.replace(/^( {2}"value": -?\d+)\.0$/gm, '$1')), sections(ours)];
   assert.equal(b.length, a.length);
   const spaced = [];
   const different = [];
@@ -321,6 +322,7 @@ const exported = async (world) => {
     }
   }
   console.log(`export: of ${a.length} parts ${a.length - spaced.length - different.length} are byte for byte alike, ${spaced.length} say the same with other signs, ${different.length} differ; ${line}`);
+  assert.deepEqual(different, [], 'an export that says something else (see --show)');
 };
 
 // ---- A very long conversation ----
