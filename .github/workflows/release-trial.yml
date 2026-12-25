@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [install-1, two-1, new-1, kill-1, files-1, restart-1, install-2, two-2, new-2, kill-2, files-2, install-3, two-3, new-3, two-4]
+        machine: [holder-1, watch-1, wait-1, watch-2, wait-2, watch-3, wait-3, wait-4]
     runs-on: windows-latest
     timeout-minutes: 16
     env:

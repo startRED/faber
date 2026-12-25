@@ -12,10 +12,37 @@ const exe = path.join(LOCALAPPDATA, 'Faber/faber.exe');
 const end = () => run('taskkill.exe', ['/F', '/IM', 'faber.exe', '/IM', 'msedgewebview2.exe']);
 const clear = () => { for (const [folder, mine] of [[APPDATA, /^Faber/], [LOCALAPPDATA, /^io\.github\.startred\.faber$/]]) for (const name of readdirSync(folder)) if (mine.test(name)) rmSync(path.join(folder, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); };
 const open = () => spawn(exe, ['--autostart'], { detached: true, stdio: 'ignore' }).unref();
+const holds = path.join(RUNNER_TEMP, 'holders.log');
+const powershell = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.resolve('scripts/holders.ps1'), '-File', exe];
+if (PART !== 'restart') { spawn('powershell.exe', [...powershell, '-Out', holds], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); await wait(4000); }
+/** Until nobody has had Faber's program open for a while. */
+const free = async () => {
+  for (let since = null, i = 0; i < 1200; i += 1) {
+    const last = readFileSync(holds, 'utf8').trim().split('\n').at(-1) ?? '';
+    if (/holds: (no file)?\s*$/.test(last)) { since ??= Date.now(); if (Date.now() - since > 1500) return; } else since = null;
+    await wait(50);
+  }
+  did('somebody still has it open after a minute');
+};
+const reader = () => spawn(process.execPath, ['-e', 'require("fs").openSync(process.argv[1], "r"); setInterval(() => {}, 1000)', exe], { stdio: 'ignore' });
 const until = Date.now() + 10 * 60_000;
 const setup = (what, program) => { did(`${what}: starts`); did(`${what}: ${run(program, ['/S'])}`); };
 const openAndEnd = async () => { open(); did('opened'); await wait(4000); did('ends every Faber'); did(`ended every Faber: ${end()}`); await wait(1000); clear(); did('removed the data'); };
 const parts = {
+  // A program that only reads faber.exe while an installer runs over it: is it ended?
+  async holder() {
+    for (const [name, program] of [['2.0', two], ['the new one', next]]) {
+      setup(name, program); await free();
+      const child = reader(); await wait(1500);
+      did(`${name}: a program that only reads faber.exe runs: ${child.exitCode === null && child.signalCode === null}`);
+      setup(`${name} over itself`, program); await wait(500);
+      did(`${name}: IT STILL RUNS: ${child.exitCode === null && child.signalCode === null} (${child.exitCode} ${child.signalCode})`);
+      child.kill(); await wait(1000);
+    }
+  },
+  async watch() { await parts.install(); },
+  // The same, but no installer starts while somebody else has Faber's program open.
+  async wait() { await free(); setup('2.0', two); await free(); setup('the new one', next); await openAndEnd(); },
   // Both, one over the other, the new one opened.
   async install() { setup('2.0', two); setup('the new one', next); await openAndEnd(); },
   // The new Faber is never on this machine.
