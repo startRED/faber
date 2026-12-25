@@ -9,6 +9,7 @@ import type { RewindPort } from '../../../src/engine/rewind.ts';
 import type { HistoryCalls } from '../../../src/engine/rewind/calls.ts';
 import { type HistoryThread, type OpenHistory, openHistory } from '../../../src/engine/rewind/history.ts';
 import { newId } from '../../../src/lib/ids.ts';
+import { GitError } from '../../../src/projects/project/git.ts';
 import { type Verifier, verifier } from '../../../src/projects/verify.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation, RewindPoint } from '../../../src/shared/model.ts';
@@ -356,6 +357,17 @@ test('without git, or while the history is busy, the turn goes on and its point 
   assert.equal(desk.point(first)?.coverage.unavailable, false);
   const preview = await keyOf(desk.preview(second, desk.s.conversations.get(second)?.messages[0]?.id ?? '', 'files'));
   assert.equal(preview, 'error.rewind.unavailable');
+});
+
+test('a git that ran out of time is told as such, not as a disk that failed', async () => {
+  const desk = await bench();
+  desk.write('a.txt', 'before');
+  desk.git.fail = new GitError('timeout');
+  const { id } = await desk.working('project');
+  await until(() => desk.s.turns.current(id)?.sid);
+  assert.equal(desk.point(id)?.coverage.unavailable, true);
+  assert.match(desk.logged.join('\n'), /git did not list the files of a project: timeout, after \d+ of \d+ ms/);
+  assert.ok(desk.logged.includes('the files before a turn were not saved: reason.git.command'));
 });
 
 test('a turn whose end could not be read says so, now and after a restart, and an older point stays good', async () => {

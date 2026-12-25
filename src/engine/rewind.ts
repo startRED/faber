@@ -2,6 +2,7 @@
 // here is who may start, when, and what the conversation shows of it.
 import type { Changes, Services } from '../contract/ports.ts';
 import type { TurnRef } from '../contract/state.ts';
+import { GitError } from '../projects/project/git.ts';
 import { gitNames } from '../projects/rewind/names.ts';
 import { newId } from '../lib/ids.ts';
 import { Fail } from '../shared/failure.ts';
@@ -105,11 +106,20 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   };
   const start = async (): Promise<HistoryThread> => {
     await leaving;
-    const names = gitNames({ executeWindow: (...args: Parameters<Services['git']['executeWindow']>) => {
+    const listed = gitNames({ executeWindow: (...args: Parameters<Services['git']['executeWindow']>) => {
       const git = gitOf(s);
       if (!git) throw new Fail('error.rewind.git');
       return git.executeWindow(...args);
     } } as Services['git']);
+    // Only the key crosses to the thread, and the log has to tell a git that ran out of time from a disk that failed.
+    const names: typeof listed = (asked, withinMs) => {
+      const from = performance.now();
+      return listed(asked, withinMs).catch((error: unknown) => {
+        const why = error instanceof GitError ? error.why : wordsOf(error);
+        s.log(`git did not list the files of a project: ${why}, after ${Math.round(performance.now() - from)} of ${Math.round(withinMs)} ms`);
+        throw error instanceof Fail ? error : new Fail('error.rewind.git');
+      });
+    };
     const now = await open({ data: s.dataDir, at: s.clock.now(), names, lost });
     brokenRoots = await now.call('broken');
     if (brokenRoots.length > 0) s.log(`a restore's record cannot be read, so its folder waits: ${brokenRoots.length}`);
