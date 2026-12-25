@@ -22,7 +22,7 @@ import { learning } from './auto/learned.ts';
 import { routerOf } from './auto/turn.ts';
 import { quotaWatch } from './quota_watch.ts';
 import { recoveryOf } from './recovery.ts';
-import { type AccountParts, accountsOf } from './routing/books.ts';
+import { type AccountParts, type WithAlone, accountsOf } from './routing/books.ts';
 import { antigravityOf } from './routing/antigravity.ts';
 import { mayRunOf } from './routing/may_run.ts';
 import { paidStop, type QuotaNews } from './routing/paid.ts';
@@ -35,7 +35,7 @@ const SIGN_IN_LIMIT = 20_000;
 const MODELS_FOR = 600;
 
 /** contract-request: these belong in the port. Until then a caller narrows `services.routing` to this. */
-export interface RoutingPlus extends Routing {
+export interface RoutingPlus extends Routing, WithAlone {
   /** Reads the accounts again (after a sign-in). */
   checkPlans(): Promise<void>;
   /** Asks Codex for its models in the background, while there are none or they were read long ago. */
@@ -262,6 +262,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     emptyEnd: strongerOf(s).emptyEnd,
     factor: auto.factor,
     lastRead: router.lastRead,
+    mayWorkAlone: accounts.mayWorkAlone,
   };
 
   s.news.on('gone', ({ conversation }) => {

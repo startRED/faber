@@ -16,6 +16,7 @@ import { Fail } from '../shared/failure.ts';
 import type { RunAppOutput, RunAppView } from '../shared/engine.ts';
 import type { Project } from '../shared/model.ts';
 import type { Cli } from '../store/cli.ts';
+import { mayWorkAlone } from './routing/books.ts';
 import { follow, type Run } from './run_app/run.ts';
 
 /** How long a deletion, a project's removal or the close of Faber waits for an app it stopped. */
@@ -98,7 +99,7 @@ export const runningApps = (s: Services, parts: RunAppParts = {}): RunningApps =
   const begin = async (id: string, seen: string | null): Promise<RunAppView> => {
     const running = runs.find((run) => run.owner === id && run.active());
     if (running) return running.view();
-    if (closing) throw new Fail(LAUNCH);
+    if (closing || !mayWorkAlone(s)) throw new Fail(LAUNCH);
     runs = runs.filter((run) => run.owner !== id);
     const c = await s.conversations.open(id);
     if (c.area !== 'project') throw new Fail('error.conversationGone');

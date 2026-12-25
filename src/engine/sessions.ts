@@ -33,7 +33,7 @@ import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit,
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
-import { serversIn, staleAreas } from './sessions/shared.ts';
+import { EVERY_SERVER, serversIn, staleAreas } from './sessions/shared.ts';
 import { warming, type WithDraft } from './sessions/warm.ts';
 import type { WaitsPlus } from './waits.ts';
 import { type MemoryParts, type WithWorkWaits, workerMemory } from './worker_memory.ts';
@@ -747,6 +747,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   });
   s.news.on('clis', ({ vendors }) => {
     for (const vendor of vendors) probed.delete(vendor);
+    // A shared process is still the old program: the next thread opens the new one, and the threads at work end where they are.
+    if (vendors.includes('codex')) for (const key of EVERY_SERVER) s.drivers.codex.retireServer?.(key);
     for (const [id, held] of open) {
       if (!vendors.includes(held.vendor)) continue;
       held.retiring = true;
