@@ -9,7 +9,7 @@ import { settle as settleCost } from '../core/usage.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import { type EngineEvent, type Given, guarded, type Permissions, type SessionOpen, type Tuning } from '../contract/driver.ts';
-import type { LiveSession, ModuleFactory, Sessions, StartMode } from '../contract/ports.ts';
+import type { LiveSession, ModuleFactory, Sessions, StartMode, Tools } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Pick, Vendor } from '../shared/model.ts';
@@ -17,7 +17,10 @@ import { notPorted, unlessMissing } from './not_ported.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
 import { compaction, type CompactHooks, type WithContext, type WithHooks } from './compact.ts';
+import type { KitDelivery, WithStanding } from './mcp_servers.ts';
+import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
+import { firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
 import { available } from './turns/pick.ts';
 
@@ -36,6 +39,14 @@ interface Held extends LiveSession {
   readonly group: string;
   readonly research: ReturnType<typeof researchPhase>;
   readonly userHooks: boolean;
+  /** The person's own servers it was started with, by name and version. */
+  readonly own: string | undefined;
+  kit: SessionKit;
+  given: readonly Given[];
+  /** Started while the person typed: what it should have is chosen again once the words are known. */
+  prepared: boolean;
+  /** The native session it goes on from without being it. */
+  readonly fork?: string;
   readonly resumed: boolean;
   /** The CLI named its session, and no turn ran on it yet: only one that shows output can be gone back to. */
   unsaved?: string;
@@ -51,6 +62,19 @@ interface Held extends LiveSession {
 /** Nothing in these shows that a turn ran on the session. */
 const BEFORE_WORK: ReadonlySet<EngineEvent['type']> = new Set(['started', 'commands', 'mcpServers', 'turnStarted', 'quota', 'signals', 'context', 'contextParts', 'error', 'startReport', 'capabilities', 'reason']);
 const read = (c: Read): Conversation => c as Conversation;
+/** These show that the session read the message it was sent. */
+const READ_IT: ReadonlySet<EngineEvent['type']> = new Set(['text', 'thinking', 'tool', 'childWords', 'toolDetached', 'toolResult', 'helperDone', 'done']);
+// contract-request: `Sessions.first`.
+export interface WithFirst {
+  /** The message as it goes to the open session: what it was not told yet stands ahead. */
+  first(conversation: string, text: string): string;
+}
+
+// contract-request: `Turns.startAgain`.
+export interface WithAgain {
+  /** The reply under way holds nothing yet and starts again on a new session. False when it cannot. */
+  startAgain(conversation: string): boolean;
+}
 
 export const sessions: ModuleFactory<'sessions'> = (s) => {
   const open = new Map<string, Held>();
@@ -103,11 +127,15 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const id = held.unsaved;
     if (id === undefined || (BEFORE_WORK.has(event.type) && event.type !== 'turnStarted')) return;
     if (event.type === 'turnStarted') {
-      if (s.conversations.get(conversation)?.sessions?.[held.vendor] !== id) s.conversations.edit(conversation, 'sessions', (c) => void (c.tentative = { ...c.tentative, [held.vendor]: id }));
+      s.conversations.edit(conversation, 'sessions', (c) => {
+        saveKit(c, id, held.kit);
+        if (c.sessions?.[held.vendor] !== id) c.tentative = { ...c.tentative, [held.vendor]: id };
+      });
       return;
     }
     delete held.unsaved;
     s.conversations.edit(conversation, 'sessions', (c) => {
+      saveKit(c, id, held.kit);
       c.sessions = { ...c.sessions, [held.vendor]: id };
       const { [held.vendor]: _, ...others } = c.tentative ?? {};
       c.tentative = others;
@@ -122,6 +150,30 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const { cost, base } = settleCost(record?.costBase?.[held.vendor] ?? null, record?.sessions?.[held.vendor] ?? '', !held.resumed, costTotalUsd);
     if (base) s.conversations.edit(conversation, 'sessions', (c) => void (c.costBase = { ...c.costBase, [held.vendor]: base }));
     return { ...rest, ...(cost === null ? {} : { costTotalUsd: cost }) };
+  };
+  /** The branch goes on from the saved messages instead of from the CLI's own session. */
+  const dropFork = (conversation: string, vendor: Vendor): void => {
+    s.conversations.edit(conversation, 'conversations', (c) => {
+      delete c.nativeFork;
+      c.rewindNotice = 'note.rewind.savedMessages';
+    });
+    port.forget(conversation, vendor);
+  };
+  /** A fork that opened as its source, or did not open at all, is no fork: true when the reply starts again without it. */
+  const forkLost = (conversation: string, held: Held, event: EngineEvent): boolean => {
+    if (held.fork === undefined || !s.conversations.get(conversation)?.nativeFork) return false;
+    if (event.type === 'started' && event.sessionId !== held.fork) {
+      s.conversations.edit(conversation, 'sessions', (c) => {
+        delete c.nativeFork;
+        c.tentative = { ...c.tentative, [held.vendor]: event.sessionId };
+      });
+      return false;
+    }
+    if (event.type !== 'started' && !(event.type === 'error' && event.fatal)) return false;
+    const again = (s.turns as Partial<WithAgain>).startAgain?.(conversation) ?? false;
+    // The new start reads the record after a wait, so it finds no fork.
+    if (again) dropFork(conversation, held.vendor);
+    return again;
   };
   /** How full the context is, once both halves are known: a CLI may report either alone. */
   const heardContext = (conversation: string, event: Extract<EngineEvent, { type: 'context' }>): void => {
@@ -167,6 +219,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
         heardContext(conversation, event);
         return true;
       case 'compacted':
+        s.conversations.edit(conversation, 'sessions', (c) => kitCompacted(c, held.kit));
         context.compacted(conversation);
         compacted(conversation, vendor, event.after);
         return true;
@@ -207,7 +260,12 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     }
     const held = open.get(conversation);
     if (held?.sid !== sid) return;
+    if (forkLost(conversation, held, event)) return;
     saveSession(conversation, held, event);
+    if (held.kit.unread && READ_IT.has(event.type)) {
+      held.kit.unread = false;
+      s.conversations.edit(conversation, 'sessions', (c) => saveDigests(c, held.kit));
+    }
     // The turn hears those too, as a sign of life. What is said of the account is no word from this answer.
     if (own(conversation, held, event) && (event.type === 'quota' || event.type === 'signals')) return;
     // While its context is compacted only the end of that matters.
@@ -256,7 +314,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     // With full access the person's hooks always run, as in the CLI itself; the switch matters only while asking.
     return { permissions, toPublish, userHooks: (s.store.settings.now().userHooks ?? false) && guarded(permissions) && !toPublish };
   };
-  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, toPublish, userHooks }: ReturnType<typeof allowed>, folder: string, tuning: Tuning, group: string, resume: string | null): Promise<SessionOpen['launch']> => {
+  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, userHooks }: ReturnType<typeof allowed>, folder: string, tuning: Tuning, group: string, from: string | null, mode: StartMode): Promise<Omit<Planned, 'tools'> & { launch: SessionOpen['launch'] }> => {
     const { area } = record;
     const research = researchPhase(record.messages, permissions);
     const project = area === 'project';
@@ -264,12 +322,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const local = pick.vendor === 'local';
     const helper = project ? 'offers' : 'off';
     const request = record.messages.findLast((m) => m.role === 'user')?.text ?? '';
-    const tools = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
-    if (tools.projectSkills?.uncovered && !['claude', 'local'].includes(pick.vendor)) {
-      tools.release();
+    const delivery: KitDelivery = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
+    if (delivery.projectSkills?.uncovered && !['claude', 'local'].includes(pick.vendor)) {
+      delivery.release();
       throw new Fail('error.skills.uncovered');
     }
-    return {
+    const { kit, resume, tools } = sessionKit({ vendor: pick.vendor, record, delivery, resume: from, mode });
+    const launch: SessionOpen['launch'] = {
       area,
       cwd: folder,
       permissions,
@@ -294,6 +353,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       progress: !local && project,
       faber: !local,
     };
+    return { kit, resume, launch };
   };
   /** What Faber gives the CLI for every reply of this session, by name. */
   const givenOf = async (launch: SessionOpen['launch'], vendor: Vendor, runs: Permissions): Promise<readonly Given[]> => {
@@ -315,7 +375,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   /** Whether the history goes with this turn. A session that was only prepared keeps owing it. */
   const heardFirst = (held: Held, record: Read, mode: StartMode): boolean => {
     const fresh = held.untold && contextMessages(read(record)).length > 0;
-    if (mode === 'turn') held.untold = false;
+    if (mode === 'turn') {
+      held.untold = false;
+      held.prepared = false;
+    }
     return fresh;
   };
   const begin = async (conversation: string, asked: Pick, mode: StartMode): Promise<{ live: LiveSession; fresh: boolean }> => {
@@ -331,28 +394,45 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       throw e;
     });
     await known(vendor);
-    const tuning = await s.tools.tuning(conversation, vendor, folder);
+    const settings = await s.tools.tuning(conversation, vendor, folder);
+    // Its server first: another address or another size of context is another session, as any other setting is.
+    const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
+    const standing = () => (s.tools as Tools & WithStanding).standing({ conversation, vendor, permissions, folder });
+    const before = await standing();
     if (moved()) return begin(conversation, asked, mode);
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
     const runs = s.drivers[vendor].runs(permissions);
     const group = groupOf(conversation, record);
-    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group.instructions, research: researchPhase(record.messages, permissions) };
+    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group.instructions, research: researchPhase(record.messages, permissions), own: before.own };
     const held = open.get(conversation);
-    if (held && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning)) {
-      held.used = s.clock.steady();
-      held.cancelIdle?.();
-      return { live: held, fresh: heardFirst(held, record, mode) };
-    }
-    if (held) retire(conversation, false);
+    const same = held !== undefined && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning);
+    const reused = (live: Held): { live: LiveSession; fresh: boolean } => {
+      live.used = s.clock.steady();
+      live.cancelIdle?.();
+      return { live, fresh: heardFirst(live, record, mode) };
+    };
+    // One that was only prepared did not know the words yet: its tools are chosen again. Codex keeps those a thread began with.
+    const again = same && held.prepared && mode === 'turn';
+    if (same && !again) return reused(held);
+    if (held && (!again || vendor === 'codex')) retire(conversation, false);
     if (!cli) throw new Fail('error.notConnected');
-    const resume = resumable(read(record), vendor);
-    const launch = await launchOf(conversation, record, pick, level, folder, tuning, group.instructions, resume);
+    const forked = record.nativeFork;
+    const forks = forked !== undefined && supported(forked, pick, s.drivers[vendor].canFork());
+    if (forked && !forks && mode === 'turn') {
+      dropFork(conversation, vendor);
+      const reply = s.turns.current(conversation)?.reply;
+      if (reply !== undefined) s.conversations.message(conversation, reply, (m) => void (m.note = 'note.rewind.savedMessages'));
+    }
+    const from = resumable(read(record), vendor) ?? (forks ? forked.point.session : null);
+    const { launch, kit, resume } = await launchOf(conversation, record, pick, level, folder, tuning, group.instructions, from, mode);
     let given: readonly Given[];
     let stale: boolean;
     try {
       given = await givenOf(launch, vendor, runs);
-      stale = moved();
+      // What the person took back while the tools were made ready is not handed over: everything is asked again.
+      const [tuned, now] = [await s.tools.tuning(conversation, vendor, folder), await standing()];
+      stale = moved() || now.all !== before.all || !isDeepStrictEqual(tuned, settings);
     } catch (e) {
       launch.tools.release();
       throw e;
@@ -362,6 +442,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       launch.tools.release();
       return begin(conversation, asked, mode);
     }
+    if (again && open.get(conversation) === held && held.kit.identity === kit.identity) {
+      launch.tools.release();
+      Object.assign(held, { kit, given });
+      return reused(held);
+    }
+    if (open.has(conversation)) retire(conversation, false);
+    const fork = forks && resume === forked.point.session ? forked.point : undefined;
     const sid = ++lastSid;
     const hold = s.conversations.hold(conversation);
     const letGo = (): void => {
@@ -370,12 +457,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     };
     let session;
     try {
-      session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, sid), identity: { id: conversation, revoke: () => {} } });
+      session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, sid), identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
+      if (vendor === 'local') session = s.local.untilLoaded(session);
     } catch (e) {
       letGo();
       throw e;
     }
-    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), letGo };
+    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
@@ -399,8 +487,12 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
 
   const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known);
-  const port: Sessions & WithContext = {
+  const port: Sessions & WithContext & WithFirst = {
     live: (conversation) => open.get(conversation),
+    first(conversation, text) {
+      const held = open.get(conversation);
+      return held ? firstOf(held.kit, text) : text;
+    },
     start: (conversation, pick, mode) => starts.run(conversation, () => begin(conversation, pick, mode)),
     retire,
     forget(conversation, vendor) {
@@ -439,7 +531,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       const record = await s.conversations.open(id).catch(() => undefined);
       if (!record) return;
       try {
-        await port.start(id, s.routing.fallback(choice, record.area, record.projectId), 'prepare');
+        const pick = s.routing.fallback(choice, record.area, record.projectId);
+        // Gigabytes of memory wait for a message, not for a choice in the list.
+        if (pick.vendor !== 'local') await port.start(id, pick, 'prepare');
       } catch (e) {
         s.log(`a session could not be prepared: ${e instanceof Fail ? e.key : 'unknown'}`);
       }
