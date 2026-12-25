@@ -127,17 +127,21 @@ test('one server runs at a time, and a changed setting starts it again', plain(a
   assert.throws(() => port.environment(), { key: 'error.localModel.gone' }, 'an agent never starts without the address of a server');
 }));
 
-test('a server stopped while it starts is ended as soon as it is up', async () => {
-  let up = (): void => {};
-  await withDesk({ starts: () => new Promise<void>((resolve) => void (up = resolve)) }, async (desk) => {
-    const model = desk.model('first');
-    const serving = keyOf(desk.port.serve('a', model.id));
-    await new Promise((done) => setImmediate(done));
-    const stopping = desk.port.stop();
-    up();
+test('a server stopped while it starts is ended as soon as it is up, and the next waits for that', async () => {
+  const up: (() => void)[] = [];
+  await withDesk({ starts: () => new Promise<void>((resolve) => void up.push(resolve)) }, async (desk) => {
+    const [first, second] = [desk.model('first'), desk.model('second')];
+    const serving = keyOf(desk.port.serve('a', first.id));
+    await until('the first one starts', () => up.length === 1);
+    const next = desk.port.serve('a', second.id);
+    await new Promise((done) => setTimeout(done, 20));
+    assert.equal(up.length, 1, 'two models never sit in the memory together');
+    up[0]!();
     assert.equal(await serving, 'error.localModel.stopped');
-    await stopping;
-    assert.deepEqual(desk.starts.map((s) => s.ended), [true]);
+    await until('the second one starts', () => up.length === 2);
+    up[1]!();
+    assert.equal((await next).name, 'second');
+    assert.deepEqual(desk.starts.map((s) => s.ended), [true, false]);
   })();
 });
 
