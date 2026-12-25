@@ -100,17 +100,25 @@ const oneFile = (root: string, old: string, now: string): boolean => {
   const [a, b] = [old, now].map((name) => onDisk(join(root, name)));
   return b ? a !== undefined && a.ino === b.ino && a.dev === b.dev : old.toUpperCase() === now.toUpperCase();
 };
-/** `Name` became `name`: to Windows that is one file, and removing the new name would remove the person's only one. It keeps
- * the name it has now and gets the bytes it had. */
-function joinRenamed(root: string, changes: Map<string, Change>): Map<string, Change> {
-  const gone = new Map([...changes].filter(([, { target, post }]) => target && !post).map(([path]) => [path.toLowerCase(), path]));
+/** `Name` became `name`: to Windows that is one file, and removing the new name would remove the person's only one. Git may
+ * list the new name, or both. What went under the old name comes back under the new one; a file still listed under the old
+ * name is put back by that name alone. */
+function joinRenamed(root: string, before: Snapshot, changes: Map<string, Change>): Map<string, Change> {
+  const recorded = new Map<string, string[]>();
+  for (const names of [before.files.keys(), before.skipped]) for (const name of names) recorded.set(anyCase(name), [...(recorded.get(anyCase(name)) ?? []), name]);
   for (const [path, change] of changes) {
-    const earlier = change.target ? undefined : gone.get(path.toLowerCase());
-    const from = earlier === undefined ? undefined : changes.get(earlier);
-    if (earlier === undefined || !from || !oneFile(root, earlier, path)) continue;
-    changes.delete(earlier);
-    if (sameBytes(from.target, change.post)) changes.delete(path);
-    else changes.set(path, { target: from.target, post: change.post, unknown: change.unknown || from.unknown });
+    const earlier = recorded.get(anyCase(path))?.find((name) => name !== path && oneFile(root, name, path));
+    if (earlier === undefined) continue;
+    const from = changes.get(earlier);
+    // Both names were there before the message: one of them is enough.
+    if (change.target) {
+      if (from?.target) changes.delete(change.post && !from.post ? earlier : path);
+      continue;
+    }
+    const moved = from?.target && !from.post ? from : undefined;
+    if (moved) changes.delete(earlier);
+    if (!moved || sameBytes(moved.target, change.post)) changes.delete(path);
+    else changes.set(path, { target: moved.target, post: change.post, unknown: change.unknown || moved.unknown });
   }
   return changes;
 }
@@ -239,7 +247,7 @@ export class Restorer extends Store {
       if (post !== undefined && sameBytes(target, post)) continue;
       changes.set(path, { target, post: post ?? null, unknown: unknown || post === undefined || changedBetween(later, path) });
     }
-    return WINDOWS ? joinRenamed(first.root, changes) : changes;
+    return WINDOWS ? joinRenamed(first.root, first.before, changes) : changes;
   }
   /** Is the file no longer what the turns left? */
   #differs(now: Current | null, post: Image | null): boolean {

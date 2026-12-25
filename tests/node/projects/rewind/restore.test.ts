@@ -406,23 +406,28 @@ test('a protected or ignored file that a turn deleted cannot come back, and the 
   assert.equal((await s.history.previewRestore(s.request('m1', 'files'))).coverage.incomplete, false, 'what is there again is not missing');
 });
 
-test('what the person wrote between two turns is a conflict, and stays: the sequence of the second review', async () => {
-  const s = await Desk.start();
-  s.git.names = ['a.txt', 'other'];
-  for (const name of s.git.names) s.write(name, 'before');
-  await s.capture('m1', 1);
-  s.write('a.txt', 'of the AI');
-  await s.seal(2);
-  s.write('a.txt', 'of the person');
-  s.write('mine.txt', 'of the person');
-  s.git.names = ['a.txt', 'mine.txt', 'other'];
-  await s.capture('m2', 3);
-  s.write('other', 'of the AI');
-  await s.seal(4);
-  const { files } = await s.history.previewRestore(s.request('m1', 'files'));
-  assert.deepEqual(files.map(({ path, conflict }) => [path, conflict]), [['a.txt', true], ['mine.txt', true], ['other', false]]);
-  const { restored, kept } = await s.restore('m1', 'files', 5);
-  assert.deepEqual([restored, kept, s.read('a.txt'), s.read('mine.txt')], [['other'], ['a.txt', 'mine.txt'], 'of the person', 'of the person']);
+test('a change of case that git lists under both names is one file, which going back never removes', { skip: process.platform !== 'win32' }, async () => {
+  // Git goes on listing the name it tracks, and lists the new one too where its own rule for case is not the disk's.
+  for (const [old, now, both] of [['Índice.md', 'índice.md', true], ['Ícones/a.svg', 'ícones/a.svg', true], ['Plain.md', 'plain.md', true], ['ΟΔΟΣ', 'οδοσ', false]] as const) {
+    for (const text of ['before', 'after']) {
+      const s = await Desk.start();
+      s.write(old, 'before');
+      s.git.names = [old];
+      await s.capture('m1', 1);
+      const [from, to] = [old.split('/')[0] as string, now.split('/')[0] as string];
+      renameSync(s.path(from), s.path(to));
+      s.write(now, text);
+      s.git.names = both ? [old, now] : [now];
+      await s.seal(2);
+      const preview = await s.history.previewRestore(s.request('m1', 'files'));
+      assert.deepEqual([preview.removals, preview.conflicts, preview.files.length], [0, 0, text === 'after' ? 1 : 0], `${old}, ${text}`);
+      const result = await s.restore('m1', 'files', 3);
+      assert.deepEqual([result.partial, s.has(now), s.read(now)], [false, true, 'before'], `${old}, ${text}`);
+      await s.history.acknowledge(result.id);
+      await s.redo(result.id, 4);
+      assert.equal(s.read(now), text, `${old}, ${text}`);
+    }
+  }
 });
 
 test('a folder whose case is not the one git recorded goes back whole, and nothing private stays beside its files', { skip: process.platform !== 'win32' }, async () => {
@@ -440,6 +445,25 @@ test('a folder whose case is not the one git recorded goes back whole, and nothi
   await s.history.acknowledge(result.id);
   assert.equal((await s.redo(result.id, 4)).partial, false);
   assert.deepEqual([readdirSync(s.path('docs')).sort(), readdirSync(s.path('docs/deep')), s.read('docs/deep/x.txt')], [['deep', 'new.txt'], ['x.txt'], 'after']);
+});
+
+test('what the person wrote between two turns is a conflict, and stays: the sequence of the second review', async () => {
+  const s = await Desk.start();
+  s.git.names = ['a.txt', 'other'];
+  for (const name of s.git.names) s.write(name, 'before');
+  await s.capture('m1', 1);
+  s.write('a.txt', 'of the AI');
+  await s.seal(2);
+  s.write('a.txt', 'of the person');
+  s.write('mine.txt', 'of the person');
+  s.git.names = ['a.txt', 'mine.txt', 'other'];
+  await s.capture('m2', 3);
+  s.write('other', 'of the AI');
+  await s.seal(4);
+  const { files } = await s.history.previewRestore(s.request('m1', 'files'));
+  assert.deepEqual(files.map(({ path, conflict }) => [path, conflict]), [['a.txt', true], ['mine.txt', true], ['other', false]]);
+  const { restored, kept } = await s.restore('m1', 'files', 5);
+  assert.deepEqual([restored, kept, s.read('a.txt'), s.read('mine.txt')], [['other'], ['a.txt', 'mine.txt'], 'of the person', 'of the person']);
 });
 
 test('the AI\'s own session goes back too only when it made the last answer and the messages go back', async () => {
