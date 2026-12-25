@@ -407,7 +407,8 @@ void app.whenReady().then(async () => {
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });
   listenToScreen();
   engine = startEngine({
-    entry: testmode.engineEntry(path.join(root, 'src', 'host', 'main.ts')),
+    // The package holds plain scripts: the engine's ends as this one does.
+    entry: testmode.engineEntry(path.join(root, 'src', 'host', `main${path.extname(import.meta.filename)}`)),
     start: {
       k: 'start',
       dataDir,
