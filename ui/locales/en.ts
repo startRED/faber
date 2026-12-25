@@ -783,6 +783,8 @@ export const en = {
   'window.maximize': 'Maximize',
   'window.restore': 'Restore',
   'window.close': 'Close',
+  'window.testEdition': 'Test edition',
+  'window.testEditionHint': 'This Faber has its own conversations and settings, and it never updates itself.',
   'tray.open': 'Open Faber',
   'tray.quit': 'Quit Faber',
   'tray.running': { one: 'Faber: {n} running', other: 'Faber: {n} running' },

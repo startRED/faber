@@ -5,6 +5,8 @@ type Unlisten = () => void;
 
 /** What the preload exposes. */
 interface ElectronShell {
+  /** The name of the test edition; undefined in the real Faber. */
+  edition?: string;
   connect(): void;
   invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
   listen(event: string, listener: (payload: unknown) => void): Unlisten;
@@ -20,6 +22,9 @@ interface ElectronShell {
 }
 
 const electron = (globalThis as { faberShell?: ElectronShell }).faberShell;
+
+/** The name this Faber was packed under when it is the test edition (docs/dev/dev-edition.md). */
+export const testEdition = electron?.edition;
 
 /** The commands the window answers itself (`src/desktop/main.ts`); every other one is the engine's. */
 const WINDOW_COMMANDS = new Set([
