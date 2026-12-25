@@ -91,6 +91,12 @@ export interface Host {
   stop(): Promise<void>;
 }
 
+export function toShell(shell: Shell, event: AppEvent): void {
+  if (event.type === 'running' || event.type === 'halted') {
+    void shell(event.type, event).catch(() => console.error('faber: the shell did not hear what runs'));
+  }
+}
+
 const words: ClaudeParts['words'] = persona.WORDS;
 /** The last word on it, where the world is made: a test never learns where the person's real data is. */
 export const installedOf = (test: boolean, folder: string | null): string | null => (test ? null : folder);
@@ -153,9 +159,8 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   let privateChat = (_id: string): boolean => false;
   let access: Access | undefined;
   const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), familyOf: (id) => access?.familyOf(id), feed: feed() });
-  const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
   const tell = (event: AppEvent): void => {
-    if (event.type === 'running') toShell('running', event);
+    toShell(outside.shell, event);
     outside.tell(screen.shrink(event));
     outside.overheard?.(event);
     channel.tell(event);

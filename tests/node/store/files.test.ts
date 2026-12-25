@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import syncFs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
-import { open } from 'node:fs/promises';
+import fs, { open } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -244,6 +246,25 @@ describe('settings', () => {
 });
 
 describe('projects and the other small files', () => {
+  test('project order refreshes without a synchronous stat', async (t) => {
+    const dir = root();
+    const store = await opened(dir);
+    const file = join(dir, 'projects.json');
+    writeFileSync(file, '[{"id":"a","name":"A","path":"a"}]');
+    const stat = t.mock.method(syncFs, 'statSync');
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual(store.projects.now(), []);
+      assert.ok(!stat.mock.calls.some((call) => call.arguments[0] === file));
+      await store.settled();
+      assert.equal(store.projects.now()[0]?.id, 'a');
+    } finally {
+      stat.mock.restore();
+      syncBuiltinESMExports();
+      await store.close();
+    }
+  });
+
   test('a damaged project list shows none and takes no change', async () => {
     const dir = root();
     writeFileSync(join(dir, 'projects.json'), '[{');
@@ -276,6 +297,22 @@ describe('projects and the other small files', () => {
     await store.toolChecks.change((c) => ({ ...c }));
     await store.recents.change((r) => ({ ...r, folders: ['F:/a'] }));
     assert.deepEqual((await opened(dir)).recents.now(), { folders: ['F:/a'], environments: [] });
+  });
+
+  test('a failed side read blocks writes until reload', async () => {
+    const dir = root();
+    const store = await opened(dir);
+    const file = join(dir, 'side-chats', 'c.json');
+    await store.saveSideChat('c', str, ['old']);
+    renameSync(file, file + '.saved');
+    mkdirSync(file);
+    await rejects(store.sideChat('c', str), 'error.store.read');
+    rmSync(file, { recursive: true });
+    renameSync(file + '.saved', file);
+    await rejects(store.saveSideChat('c', str, ['new']), 'error.store.read');
+    assert.deepEqual(await store.sideChat('c', str), ['old']);
+    await store.saveSideChat('c', str, ['old', 'new']);
+    await store.close();
   });
 
   test('a side chat is kept beside its conversation, goes when empty and with it', async () => {
@@ -608,6 +645,57 @@ describe('what the person approved', () => {
     const again = await opened(dir);
     assert.deepEqual(await again.decisions.read('project'), [...old, item]);
     assert.deepEqual([await again.decisions.read('other'), await again.decisions.read('gone')], [['theirs'], []]);
+  });
+
+  test('an inaccessible damage marker counts as present', async (t) => {
+    const store = await opened(root());
+    t.mock.method(fs, 'lstat', async () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); });
+    syncBuiltinESMExports();
+    try {
+      assert.equal(await store.decisionsLost(), true);
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  });
+
+  test('abandoned recovery stops before probing backup names', async () => {
+    const dir = root();
+    const store = await opened(dir);
+    writeFileSync(join(dir, 'decisions-kept.json'), '{');
+    let checks = 0;
+    assert.equal(await store.setDecisionsAside(() => ++checks === 1), false);
+    assert.equal(text(dir, 'decisions-kept.json'), '{');
+  });
+
+  test('damage recovery stops on inspection errors and a full set of backup names', async (t) => {
+    const dir = root();
+    const store = await opened(dir);
+    const record = join(dir, 'decisions-kept.json');
+    writeFileSync(record, '{');
+    let attempts = 0;
+    const denied = Object.assign(new Error('denied'), { code: 'EACCES' });
+    const inspect = async () => {
+      if (++attempts <= 10) throw denied;
+      throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+    };
+    t.mock.method(fs, 'stat', inspect);
+    t.mock.method(fs, 'lstat', inspect);
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(store.setDecisionsAside(), denied);
+      assert.equal(attempts, 1);
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    const aside = join(dir, 'faber-trust/decisions-kept.damaged');
+    for (let n = 1; n <= 64; n++) writeFileSync(aside + (n === 1 ? '' : '-' + n) + '.json', 'old');
+    await rejects(store.setDecisionsAside(), 'error.store.write');
+    assert.equal(text(dir, 'decisions-kept.json'), '{');
+    unlinkSync(aside + '-2.json');
+    assert.equal(await store.setDecisionsAside(), true);
+    assert.equal(readFileSync(aside + '-2.json', 'utf8'), '{');
   });
 
   test('records upgrade only while they are still the ones that were read', async () => {

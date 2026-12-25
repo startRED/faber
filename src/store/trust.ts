@@ -1,11 +1,11 @@
 // What the person approved of each project: decisions, notes, skills, the places of its files. Kept with Faber and not in the
 // project, so no agent and no repository can write an approval. A record that cannot be read approves nothing, and is never
 // written over: a change to it is refused.
-import { mkdir, stat } from 'node:fs/promises';
+import { lstat, mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { keptDecisionMatches } from '../core/model.ts';
-import { type Disk, missing, retryBusy } from '../lib/files.ts';
+import { type Disk, retryBusy } from '../lib/files.ts';
 import { validId } from '../lib/ids.ts';
 import type { KeyedMutex } from '../lib/mutex.ts';
 import { type Codec, list, map, str } from '../shared/codec/codec.ts';
@@ -15,7 +15,7 @@ import { adoptions, learningRecords, lesson, rulesRecord } from '../shared/codec
 import { Fail } from '../shared/failure.ts';
 import type { KeptDecision } from '../shared/kept.ts';
 import type { AdoptedKind, LearningKind, Lesson, RulesRecord } from '../shared/store.ts';
-import { fault, isFault } from './fault.ts';
+import { fault, isFault, unlessMissing } from './fault.ts';
 import { type ByProject, byProject, readKept, writeKept } from './kept.ts';
 import { trim as trimLessons } from './lessons.ts';
 import { type AdoptedTasks, readAdoptedSource, readAdoptedTasks } from './project_memory/adopted.ts';
@@ -37,7 +37,7 @@ export interface Trust {
    * Moves a damaged record of kept decisions to a name of its own, where no agent may write either: it would refuse every start and
    * every Keep for good. Nothing of it is deleted. False when the record can be read.
    */
-  setDecisionsAside(): Promise<boolean>;
+  setDecisionsAside(active?: () => boolean): Promise<boolean>;
   /** A damaged record was set aside, so nobody knows which decisions the person had kept. */
   decisionsLost(): Promise<boolean>;
   /** Adds one, in place of its older form. The projects that are gone (not in `live`) lose theirs. */
@@ -72,7 +72,7 @@ export const trustFiles = (dataDir: string, disk: Disk, locks: KeyedMutex): Trus
   const decisions = records<readonly KeptDecision[]>('decisions-kept.json', list(keptDecision) as Codec<readonly KeptDecision[]>, () => []);
   const keptAt = join(dataDir, 'decisions-kept.json');
   const aside = (n: number): string => join(dataDir, `faber-trust/decisions-kept.damaged${n > 1 ? `-${n}` : ''}.json`);
-  const there = (path: string): Promise<boolean> => stat(path).then(() => true, (e: unknown) => !missing(e));
+  const there = async (path: string): Promise<boolean> => (await unlessMissing(lstat(path))) !== undefined;
   const learning = records<LearningRecords>('faber-trust/learning-kept.json', learningRecords, () => ({}));
   const skills = records<SkillRecords>('faber-trust/skills-kept.json', map(list(str)) as Codec<SkillRecords>, () => ({}));
   const lessons = records<readonly Lesson[]>('faber-trust/lessons.json', list(lesson) as Codec<readonly Lesson[]>, () => [], (l) => !l.length);
@@ -122,20 +122,27 @@ export const trustFiles = (dataDir: string, disk: Disk, locks: KeyedMutex): Trus
       });
       return done;
     },
-    setDecisionsAside: () =>
+    setDecisionsAside: (active = () => true) =>
       locks.run(keptAt, async () => {
         const damaged = await readKept(keptAt, map(list(keptDecision))).then(() => false, (e: unknown) => {
           if (isFault(e, 'corrupt')) return true;
           throw e;
         });
-        if (!damaged) return false;
+        if (!damaged || !active()) return false;
         await mkdir(join(dataDir, 'faber-trust'), { recursive: true });
-        let n = 1;
-        while (await there(aside(n))) n += 1;
-        await retryBusy(() => disk.rename(keptAt, aside(n)));
-        return true;
+        for (let n = 1; n <= 64; n++) {
+          if (!active()) return false;
+          const backup = aside(n);
+          if (await there(backup)) continue;
+          await retryBusy(() => {
+            if (!active()) throw fault('read');
+            return disk.rename(keptAt, backup);
+          });
+          return true;
+        }
+        throw fault('write');
       }),
-    decisionsLost: () => there(aside(1)),
+    decisionsLost: () => there(aside(1)).catch(() => true),
     keepDecision: (project, record, live) =>
       decisions.changeAll((all) => {
         for (const id of Object.keys(all)) if (!live.includes(id)) delete all[id];

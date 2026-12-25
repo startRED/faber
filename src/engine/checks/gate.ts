@@ -6,7 +6,7 @@
 // One smaller case comes first: a done refused only because a pipe or a `;` hid the exit of the checks it names. Faber runs
 // those itself instead of sending the agent back for them.
 import { TOOL_OUTPUT_CHARS } from '../../contract/driver.ts';
-import type { Services } from '../../contract/ports.ts';
+import type { RefusedDone, Services } from '../../contract/ports.ts';
 import type { Read, TurnRef } from '../../contract/state.ts';
 import { TOOL } from '../../core/nudge.ts';
 import { hasCheckReceiptAfterLastEdit, hasPassingVerifyAfterLastEdit, hasSourceEdits, MAX_ASKS, OWN_RUN, REFUSED, refusals, rerun } from '../../core/proof.ts';
@@ -19,7 +19,7 @@ import { notOfTheWork } from '../../projects/verify/outcome.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Conversation, FailedCheck, Message, QueuedTurn, ToolUse } from '../../shared/model.ts';
 import type { VerifyLevel, VerifyOutcome } from '../../shared/projects.ts';
-import { type Job, needsYou, NO_CHECKS, orNull, plansOf, type Prepared, Refusal, type RefusedDone, STOPPED, unverified, type Verifying, verdictsOf } from '../verifying.ts';
+import { type Job, needsYou, NO_CHECKS, orNull, type Prepared, Refusal, STOPPED, unverified, type Verifying, verdictsOf } from '../verifying.ts';
 
 const HALT = 'reason.keepGoing.checks';
 /** The short failures of one check shown under the reply. */
@@ -175,7 +175,7 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
 
   /** The checks a refused done names, when Faber can run them itself and nothing came after the block. */
   const named = (turn: TurnRef, root: string): { commands: string[]; done: RefusedDone } | null => {
-    const done = orNull(() => plansOf(s).refusedDone?.(turn.conversation)) ?? null;
+    const done = orNull(() => s.plans.refusedDone(turn.conversation)) ?? null;
     const c = get(turn.conversation) as Conversation;
     if (done?.reply !== turn.reply || (c.messages.at(-1)?.tools?.length ?? 0) !== done.tools) return null;
     let summary;
@@ -220,8 +220,8 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
     if (!ran || !s.sessions.live(turn.conversation)) return;
     // The refusal that asked for this run never reached the agent, so it is not one of its tries.
     change(turn, (m) => void (m.proofAsks = Math.max(0, (m.proofAsks ?? 0) - 1)));
-    plansOf(s).conclude?.(turn, done.input);
-    orNull(() => plansOf(s).refusedDone?.(turn.conversation));
+    s.plans.conclude(turn, done.input);
+    orNull(() => s.plans.refusedDone(turn.conversation));
   };
 
   const settle = async (turn: TurnRef, root: string, asked: ReturnType<typeof named>, job: Job): Promise<void> => {

@@ -39,13 +39,13 @@ const rowOf = (s: Summary, state: State, family: string): ConversationRow => ({
 export const rowsOf = (list: readonly Summary[], running: ReadonlyMap<string, RunState>, filter: RowFilter): ConversationRow[] => {
   const starters = new Map(list.map((s) => [s.id, s.startedBy ?? null]));
   const family = (id: string): string | undefined => familyRoot(id, (at) => starters.get(at));
-  const wantedFamily = filter.family ? family(filter.family) : undefined;
-  if (filter.family && wantedFamily === undefined) return [];
+  const wantedFamily = filter.family == null ? undefined : family(filter.family);
+  if (filter.family != null && wantedFamily === undefined) return [];
   const wanted = new Set<string>(filter.state ?? []);
   const query = filter.query?.toLowerCase();
   const rows = list
     .filter((s) => filter.archived === false || (s.archived ?? false) === (filter.archived ?? false))
-    .filter((s) => !filter.projectId || s.projectId === filter.projectId)
+    .filter((s) => filter.projectId == null || s.projectId === filter.projectId)
     .filter((s) => query === undefined || s.title.toLowerCase().includes(query))
     .map((s) => {
       const ending = s.replyState !== undefined && wanted.has(s.replyState) ? s.replyState : undefined;

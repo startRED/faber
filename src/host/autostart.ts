@@ -29,13 +29,16 @@ const AHEAD_MS = 10_000;
 
 /** The same keeper with the first question asked before anybody needs the answer: Windows takes a tenth of a second for it, and
  * a new screen shows nothing until it has everything. */
-export function askedAhead(keeper: AutostartKeeper, now: () => number = () => performance.now()): AutostartKeeper & { ahead(): void } {
+export function askedAhead(keeper: AutostartKeeper, now: () => number = () => performance.now()): AutostartKeeper & { ahead(): void; ready(): void } {
   let early: { answer: Promise<boolean>; at: number } | null = null;
   return {
     ahead() {
       early = { answer: keeper.registered(), at: now() };
       // Whoever asks hears of it.
       early.answer.catch(() => {});
+    },
+    ready() {
+      early = null;
     },
     async registered() {
       if (early && now() - early.at < AHEAD_MS) return early.answer;

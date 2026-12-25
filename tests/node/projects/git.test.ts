@@ -44,6 +44,7 @@ test('every program the settings name is switched off, and what is not understoo
     '-c', 'filter.trap.process=', '-c', 'filter.trap.required=false', '-c', 'hook.lint.enabled=false', '-c', 'hook.ref.enabled=false',
   ]);
   assert.deepEqual(configOverrides(''), []);
+  assert.deepEqual(configOverrides('hook.unsafe name.command'), ['-c', 'hook.unsafe name.enabled=false']);
   // Names with a space are as good as any: nothing here passes through a shell. How many hooks run at once starts nothing.
   assert.deepEqual(configOverrides('filter.my crypt.clean\nhook.run tests.command\nhook.jobs\n'), ['-c', 'filter.my crypt.clean=', '-c', 'hook.run tests.enabled=false']);
   for (const bad of ['hook..command', 'hook.x.command\nremote.x.url', 'filter.a=b.clean', 'hook.a\tb.command', 'filter.a.clean\n\n']) {
@@ -107,6 +108,7 @@ test('nothing Faber was started with reaches git but the names on the list', () 
 // ---- the service, over programs that never start ----
 
 interface Fake {
+  readonly stdin: PassThrough;
   readonly options: SpawnOptions;
   readonly out: PassThrough;
   readonly err: PassThrough;
@@ -120,7 +122,7 @@ const computer = (says: (args: readonly string[], program: Fake) => void) => {
     const { promise: exited, resolve } = Promise.withResolvers<number>();
     const [out, err] = [new PassThrough(), new PassThrough()];
     const fake: Fake = {
-      options, out, err, ended: false,
+      options, out, err, stdin: new PassThrough(), ended: false,
       exit(code) {
         out.end();
         err.end();
@@ -134,7 +136,7 @@ const computer = (says: (args: readonly string[], program: Fake) => void) => {
     started.push(fake);
     setImmediate(() => says(options.args ?? [], fake));
     return {
-      pid: 1, stdin: new PassThrough(), stdout: out, stderr: err, exited, kill: terminate, close: () => {}, [Symbol.dispose]: () => {},
+      pid: 1, stdin: fake.stdin, stdout: out, stderr: err, exited, kill: terminate, close: () => {}, [Symbol.dispose]: () => {},
       tree: { terminate, finish: async () => (terminate(), true) },
     } as unknown as NativeChild;
   };
@@ -188,6 +190,13 @@ test('a command that says nothing is ended at its deadline', async () => {
   const { git, started } = service(() => {});
   await assert.rejects(git.execute(invocation('w', ['status'], performance.now() + 60)), failsAs('command'));
   assert.ok(started.at(-1)?.ended);
+});
+
+test('only the save receives the literal path list on stdin', async () => {
+  const { git, started } = service((_args, program) => program.exit(0));
+  const stdin = ':(top,literal)a b\0:(top,literal)c\0';
+  await git.executePerson({ ...personInvocation('w', ['add', '--pathspec-from-file=-', '--pathspec-file-nul'], performance.now() + 5000), stdin });
+  assert.deepEqual(started.map((program) => program.stdin.read()), [null, Buffer.from(stdin)]);
 });
 
 test("the person's save has their environment, its last words and an end", async () => {

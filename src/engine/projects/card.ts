@@ -1,7 +1,9 @@
 // What a session of a project starts with: its rules file made again, the start card and what the person said never to touch.
 import { lstat } from 'node:fs/promises';
-import type { Services } from '../../contract/ports.ts';
+import type { Projects, Services } from '../../contract/ports.ts';
+import { keptDecisionMatches } from '../../core/model.ts';
 import { missing } from '../../lib/files.ts';
+import { keyedMutex } from '../../lib/mutex.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { KeptDecision } from '../../shared/kept.ts';
 import type { Project } from '../../shared/model.ts';
@@ -9,51 +11,36 @@ import { renderCached } from '../../projects/project_map.ts';
 import { forCard, load } from '../../store/global_memory.ts';
 import { checkedFolder } from '../../store/permissions.ts';
 import { join, samePath } from '../../store/permissions/path.ts';
+import type { protectedRules } from '../../store/project_memory/card.ts';
 import { type Facts, cardWithContext, facts, noFacts } from '../../store/project_rules.ts';
-import type { Store } from '../../store/store.ts';
 import { overDecisions, reasonOf } from '../memory/trusted.ts';
+import { RULE_WAIT } from '../sessions/taken_back.ts';
 
 /** Rules that could not be read are read once more after this long. */
 const READ_AGAIN = 250;
 
 const isGone = (path: string): Promise<boolean> => lstat(path).then(() => false, missing);
 
-// contract-request: `Projects.changing`.
-export interface WithFreshRules {
-  /**
-   * A save of the project's notes begins, and is over with the answer. While it is under way the approvals and the notes may say two
-   * things, so `neverTouch` answers what held before and what is read, both. After it no list read before is the answer for notes
-   * that cannot be read.
-   */
-  changing(project: string): Promise<() => void>;
-}
-// contract-request: `turns` asks this in `Projects`.
-export interface WithRulesFile {
-  /** `.faber/rules.md` made again for a turn that is about to begin. Never throws: the rules are an addition, never a condition. */
-  rulesFile(conversation: string): Promise<void>;
-}
-/** The last lists read of a project's notes. */
-interface Known {
-  /** By folder: a separate copy may still have the notes from before a rule. Under `NOTHING` when the person kept no decision at all. */
-  readonly last: Map<string, { readonly names: readonly string[]; readonly round: number }>;
-  /** Goes up with each save, which makes the lists before it old. */
-  round: number;
-  /** Saves under way. */
-  saving: number;
-}
+type Rules = Awaited<ReturnType<typeof protectedRules>>;
+type Snapshot = { rules: Rules; current: boolean };
+type Known = Map<string, Snapshot>;
 const NOTHING = '';
-const union = (...lists: readonly (readonly string[] | undefined)[]): string[] => [...new Set(lists.flatMap((names) => names ?? []))];
 
-export interface Cards extends WithFreshRules, WithRulesFile {
-  neverTouch(project: string, folder: string): Promise<readonly string[]>;
+const together = (copy: Rules | undefined, main: Rules): Rules => {
+  if (!copy?.length || copy === main) return main;
+  const paths = new Map(copy);
+  for (const [name, approvals] of main) paths.set(name, [...(paths.get(name) ?? []), ...approvals]);
+  return [...paths];
+};
+
+export interface Cards extends Pick<Projects, 'neverTouch' | 'changing' | 'rulesFile'> {
   card(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
   /** The rules files being written now are whole. */
   settled(): Promise<unknown>;
 }
 
 export function cards(s: Services): Cards {
-  // contract-request: the person's approvals (`approvedLearning`, `refreshRules`) on the contract's `Store`.
-  const store = s.store as Store;
+  const { store } = s;
   const projectOf = (conversation: string): Project | undefined => {
     const c = s.conversations.get(conversation);
     return c?.area === 'project' ? s.store.projects.now().find((p) => p.id === c.projectId) : undefined;
@@ -63,89 +50,113 @@ export function cards(s: Services): Cards {
   const refresh = (project: Project): Promise<Facts | undefined> => store.refreshRules(project.id, project.path).catch(() => undefined);
   const writing = new Set<Promise<unknown>>();
 
+  const locks = keyedMutex();
   const known = new Map<string, Known>();
-  const knownOf = (project: string): Known => {
-    const now = known.get(project) ?? { last: new Map(), round: 0, saving: 0 };
-    known.set(project, now);
-    return now;
-  };
   s.news.on('projects', ({ project, removed }) => void (removed && project !== undefined && known.delete(project)));
   const mainOf = (id: string): string | undefined => s.store.projects.now().find((p) => p.id === id)?.path;
   const again = (): Promise<void> => new Promise((done) => void s.clock.after(READ_AGAIN, done));
   const goneFrom = (folder: string): Promise<boolean> => isGone(join(folder, '.faber/decisions.md'));
-  /** A list of now, never one from before a save. */
-  const fresh = ({ last, round }: Known, folder: string): readonly string[] | undefined => {
-    const list = last.get(folder);
-    return list?.round === round ? list.names : undefined;
-  };
-  /** Nothing says what the person forbade, so the start does not happen. The person hears which file it is about. */
   const refuse = (key: string, why: unknown): never => {
     s.log(`what nobody may touch could not be read: ${reasonOf(why)}`);
     throw new Fail(key);
   };
 
-  /** What the notes of one folder protect, `undefined` when it has none. Only what was read there is remembered as its list. */
-  const inFolder = async (now: Known, folder: string, kept: readonly KeptDecision[], lost: boolean): Promise<readonly string[] | undefined> => {
-    const { round, saving } = now;
-    const read = () => s.workers.run('keptProtected', folder, kept, lost);
-    try {
-      const names = await read().catch(async (e: unknown) => {
-        if (await goneFrom(folder)) throw e;
-        // Another program may hold the file for a moment, and who asks ends work over this.
-        await again();
-        return read();
-      });
-      if (!saving && !now.saving && now.round === round) {
-        now.last.delete(NOTHING);
-        now.last.set(folder, { names, round });
-      }
-      return names;
-    } catch (e) {
-      const before = fresh(now, folder);
-      if (before) return before;
-      if (await goneFrom(folder)) return undefined;
-      throw e;
-    }
+  const inFolder = async (folder: string, kept: readonly KeptDecision[], lost: boolean): Promise<Rules> => {
+    const read = () => s.workers.run('protectedRules', folder, kept, lost);
+    return read().catch(async (e: unknown) => {
+      if (await goneFrom(folder)) throw e;
+      await again();
+      return read();
+    });
   };
-  /**
-   * The person's own "never touch", read in the folder of the work; a copy without the notes follows the project's. Notes that
-   * disappear lift nothing: the last list seen of them holds, as it does while they cannot be read.
-   */
-  const forbidden = async (now: Known, id: string, folder: string): Promise<readonly string[]> => {
-    const main = mainOf(id) ?? folder;
-    const { round, saving } = now;
+
+  const lookup = async (last: Known, id: string, folder: string, main: string, active: () => boolean): Promise<Rules | undefined> => {
+    const current = (path: string) => {
+      const entry = last.get(path);
+      return entry?.current ? entry.rules : undefined;
+    };
     let kept: readonly KeptDecision[];
     let lost: boolean;
     try {
-      // Read as it is, never as empty when it cannot be read: that would lift every rule.
       const read = () => store.decisions.checked(id);
-      kept = await read().catch(async () => {
+      kept = await read().catch(async (e: unknown) => {
+        if (!active()) throw e;
         await again();
-        return overDecisions(s, read);
+        if (!active()) throw e;
+        return overDecisions(s, read, active);
       });
+      if (!active()) return undefined;
       lost = await store.decisionsLost();
+      if (!active()) return undefined;
     } catch (e) {
-      const before = fresh(now, folder) ?? ((await goneFrom(folder)) ? fresh(now, main) : undefined) ?? fresh(now, NOTHING);
-      return before ?? refuse('error.memory.approvalsRead', e);
-    }
-    if (kept.length === 0 && !lost) {
-      if (!saving && !now.saving && now.round === round) {
-        now.last.clear();
-        now.last.set(NOTHING, { names: [], round });
+      if (!active()) return undefined;
+      const before = current(folder) ?? current(NOTHING);
+      if (before) return before;
+      if (await goneFrom(folder)) {
+        const copy = last.get(folder)?.rules;
+        return together(copy, current(main) ?? copy ?? refuse('error.memory.approvalsRead', e));
       }
+      return refuse('error.memory.approvalsRead', e);
+    }
+    if (!lost && !kept.length) {
+      last.clear();
+      last.set(NOTHING, { rules: [], current: true });
       return [];
     }
-    let failed: unknown;
-    const own = await inFolder(now, folder, kept, lost).catch((e: unknown) => void (failed = e));
-    if (own) return own;
-    const before = now.last.get(folder)?.names;
-    if (main !== folder) {
-      const theirs = await inFolder(now, main, kept, lost).catch((e: unknown) => refuse('error.memory.rulesRead', e));
-      if (theirs) return failed === undefined ? theirs : union(theirs, before);
+    last.delete(NOTHING);
+    // A damaged copy still needs the main folder checked after a save, but its own paths hold too.
+    let copy: Rules | undefined;
+    for (const path of folder === main ? [folder] : [folder, main]) {
+      try {
+        const rules = await inFolder(path, kept, lost);
+        last.set(path, { rules, current: true });
+        return together(copy, rules);
+      } catch (e) {
+        const before = last.get(path);
+        const gone = await goneFrom(path);
+        if (before) {
+          // A path can have several approvals. Damage to their record revokes none of them.
+          const rules = lost ? before.rules : before.rules.filter(([, decisions]) => decisions.some((d) => kept.some((k) => keptDecisionMatches(k, d))));
+          last.set(path, { ...before, rules });
+          if (path === main && (gone || before.current)) return together(copy, rules);
+          copy = rules;
+        }
+        if (!gone && (path === main || !before)) return refuse('error.memory.rulesRead', e);
+      }
     }
-    if (failed !== undefined) return refuse('error.memory.rulesRead', failed);
-    return union(before, now.last.get(main)?.names);
+    return copy ?? [];
   };
+
+  /** The deadline covers time in the queue too. An abandoned read can finish, but only its private copy changes. */
+  const readRules = async (id: string, folder: string, deadline: number, inside = false): Promise<Rules> => {
+    const main = mainOf(id) ?? folder;
+    const fallback = () => {
+      const last = known.get(id);
+      if (!last?.get(folder)?.current && !last?.get(main)?.current && !last?.get(NOTHING)?.current) return refuse('error.memory.rulesRead', undefined);
+      const copy = last?.get(folder)?.rules;
+      return together(copy, last?.get(main)?.rules ?? copy ?? last?.get(NOTHING)?.rules ?? refuse('error.memory.rulesRead', undefined));
+    };
+    if (deadline <= s.clock.steady()) return fallback();
+    const late = Promise.withResolvers<undefined>();
+    let abandoned = false;
+    const active = () => !abandoned && s.clock.steady() < deadline;
+    const cancel = s.clock.after(deadline - s.clock.steady(), () => {
+      abandoned = true;
+      late.resolve(undefined);
+    });
+    const read = async () => {
+      if (!active()) return undefined;
+      const previous = known.get(id);
+      const next = new Map(previous);
+      const rules = await Promise.race([lookup(next, id, folder, main, active), late.promise]);
+      if (!active()) return undefined;
+      if (rules && known.get(id) === previous) known.set(id, next);
+      return rules;
+    };
+    const work = inside ? read() : locks.run(id, read);
+    return (await Promise.race([work, late.promise]).finally(cancel)) ?? fallback();
+  };
+
   return {
     settled: () => Promise.all(writing),
     async rulesFile(conversation) {
@@ -171,27 +182,26 @@ export function cards(s: Services): Cards {
       ]);
       return { text: cardWithContext(known, decisions, taste, map, preferences), stacks: known.stacks };
     },
-    async neverTouch(project, folder) {
-      const now = knownOf(project);
-      const { round, saving } = now;
-      let names = await forbidden(now, project, folder);
-      if (saving || now.saving || now.round !== round) {
-        const before = now.last.get(folder) ?? now.last.get(mainOf(project) ?? folder) ?? now.last.get(NOTHING);
-        if (!before) return refuse('error.memory.rulesRead', undefined);
-        names = union(before.names, names);
-      }
-      return names.map((name) => join(folder, name));
+    async neverTouch(project, folder, deadline = s.clock.steady() + RULE_WAIT) {
+      return (await readRules(project, folder, deadline)).map(([name]) => join(folder, name));
     },
-    async changing(project) {
-      const now = knownOf(project);
-      const main = mainOf(project);
-      // What holds before the save is known before any of it is written.
-      if (main !== undefined) await forbidden(now, project, main).catch(() => undefined);
-      now.saving += 1;
-      return () => {
-        now.saving -= 1;
-        now.round += 1;
-      };
+    changing(project, deadline = s.clock.steady() + RULE_WAIT) {
+      const ready = Promise.withResolvers<() => void>();
+      const done = Promise.withResolvers<void>();
+      void locks.run(project, async () => {
+        const main = mainOf(project);
+        if (main) await readRules(project, main, deadline, true).catch((e: unknown) => {
+          // Never enter the gap between revoking and replacing a rule without a safe answer for a start.
+          const last = known.get(project);
+          if (!last?.has(main) && !last?.has(NOTHING)) throw e;
+        });
+        ready.resolve(() => {
+          for (const entry of known.get(project)?.values() ?? []) entry.current = false;
+          done.resolve();
+        });
+        await done.promise;
+      }).catch(ready.reject);
+      return ready.promise;
     },
   };
 }

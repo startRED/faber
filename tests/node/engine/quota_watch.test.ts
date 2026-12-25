@@ -260,6 +260,7 @@ test('what Auto learned is forgotten, and a forget that was not saved says so', 
   d.disk.learned = { kinds: { code: { marks: [], lifted: true, at: NOW } } };
   d.saves.fails = true;
   await assert.rejects(async () => d.module.handlers.forget_auto_learned?.({}, PERSON), (e) => e instanceof Fail && e.key === 'error.autoLearned.forget');
+  assert.deepEqual(d.s.store.learned.now(), { kinds: {} });
   d.saves.fails = false;
   await d.module.handlers.forget_auto_learned?.({}, PERSON);
   assert.deepEqual(d.disk.learned, { kinds: {} });

@@ -75,8 +75,8 @@ const later = async (path: string): Promise<string | null> => {
 };
 
 /** `split_paths`: on Windows a quoted part may hold a `;`. */
-function splitPath(value: string): string[] {
-  if (!WINDOWS) return value.split(':');
+export function splitPath(value: string, windows = WINDOWS): string[] {
+  if (!windows) return value.split(':');
   return value.split('"').reduce<string[]>((found, part, i) => {
     const [first = '', ...rest] = i % 2 ? [part] : part.split(';');
     found.push(`${found.pop() ?? ''}${first}`, ...rest);

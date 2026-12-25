@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { learning } from '../../../src/engine/auto/learned.ts';
 import { branch } from '../../../src/engine/branch.ts';
-import type { RoutingPlus } from '../../../src/engine/routing.ts';
 import { pinned } from '../../../src/core/router.ts';
 import type { Message } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -42,7 +41,7 @@ test('only the first question asked again word for word, in a resend that was ac
   const d = await openDesk({ folder: `${root}/${(desks += 1)}` });
   Object.assign(d.s.store, { archive: { transcripts: { copyCalls: async () => {}, copyDetails: async () => {}, removeConversation: async () => {} } } });
   const told: [string, boolean][] = [];
-  (d.s.routing as Partial<RoutingPlus>).redone = (answer, again) => void told.push([answer.id, again]);
+  d.s.routing.redone = (answer, again) => void told.push([answer.id, again]);
   const { id } = d.s.conversations.create({ area: 'chat', title: 'T' });
   d.s.conversations.append(id, [
     { id: 'q0', role: 'user', text: 'question', at: 1 }, answered({ id: 'a0' }),

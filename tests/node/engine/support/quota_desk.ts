@@ -1,13 +1,13 @@
 // The desk with the real routing over accounts the test sets: for turns whose account runs out while they work.
-import type { SideQuestion } from '../../../../src/contract/ports.ts';
-import { routingWith, type RoutingPlus } from '../../../../src/engine/routing.ts';
+import type { Routing, SideQuestion } from '../../../../src/contract/ports.ts';
+import { routingWith } from '../../../../src/engine/routing.ts';
 import type { Conversation, Vendor } from '../../../../src/shared/model.ts';
 import { newLedger } from '../../../../src/store/ledger.ts';
 import { type Desk, type DeskOptions, openDesk, settled } from './desk.ts';
 import { CODEX, NOW } from './routing_desk.ts';
 
 export interface QuotaDesk extends Desk {
-  readonly routing: RoutingPlus;
+  readonly routing: Routing;
   /** What was asked on the side; nobody answers. */
   readonly asked: SideQuestion[];
   /** The person's own message, on the model they picked or in Auto. */
@@ -44,7 +44,7 @@ export const quotaDesk = async (folder: string, accounts: readonly Vendor[] = ['
   });
   Object.assign(d.s.sessions, { ask: async (question: SideQuestion) => (asked.push(question), null) });
   await settled();
-  const routing = d.s.routing as RoutingPlus;
+  const routing = d.s.routing;
   for (const vendor of accounts) routing.signals(vendor, { billing: 'subscription', paidFallback: false, plan: 'max' });
   return {
     ...d, routing, asked,

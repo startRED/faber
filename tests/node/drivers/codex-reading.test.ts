@@ -13,12 +13,13 @@ import { treeGone, writeLine } from '../../../src/drivers/codex/process.ts';
 import { questionAnswers, questionCard } from '../../../src/drivers/codex/questions.ts';
 import { redactSink } from '../../../src/drivers/codex/redact.ts';
 import { cardAnswer, cardDropped, elicitationCard, PERMISSIONS, refusal } from '../../../src/drivers/codex/replies.ts';
+import { CodexServer } from '../../../src/drivers/codex/server.ts';
 import { childNews, subagentsAtWork, subagentWriters, trackSubagent } from '../../../src/drivers/codex/subagents.ts';
 import type { Subagents } from '../../../src/drivers/codex/subagents.ts';
 import { commandsUnknown, confirmGone, stoppable, trackCommand, turnState } from '../../../src/drivers/codex/turn-state.ts';
 import type { NativeChild } from '../../../src/native/types.ts';
 import { rules } from './codex-rules.ts';
-import { TestClock } from './codex-wire.ts';
+import { flush, optionsWith, TestClock } from './codex-wire.ts';
 
 const read = (message: unknown, state = turnState(false)): EngineEvent[] => parseCodexNotification(message, state, rules);
 const completed = (item: object): unknown => ({ method: 'item/completed', params: { threadId: 'thread', item: { id: 'step', ...item } } });
@@ -54,6 +55,18 @@ const childOver = (stdin: Writable, live: { count: number }): NativeChild => {
   return { pid: 1, stdin, stdout, stderr, tree, exited: Promise.resolve(3), kill: () => {}, close: () => {} } as unknown as NativeChild;
 };
 
+test('Codex pauses queued output until the server reads it', async () => {
+  const child = childOver(new PassThrough(), { count: 0 });
+  const stdout = child.stdout as PassThrough;
+  CodexServer.start(optionsWith(() => driverProcess(child), new TestClock()));
+  stdout.write(`{"method":"unused","params":"${'x'.repeat(524_288)}"}\n`);
+  assert.ok(stdout.isPaused());
+  await flush();
+  assert.ok(!stdout.isPaused());
+  stdout.end();
+  await flush();
+});
+
 test('a server of a real process gives its lines and says whether its tree is gone', async () => {
   const live = { count: 2 };
   const child = childOver(new PassThrough(), live);
@@ -88,6 +101,16 @@ const words = (events: readonly EngineEvent[]): string[] => events.flatMap((even
 const output = (text: string, capture: 'delta' | 'terminal'): EngineEvent => ({
   type: 'background',
   update: { kind: 'output', id: 'cmd', text, capture, sourceTruncated: false },
+});
+
+test('a fatal error follows held text and thoughts', () => {
+  const [events, sink] = collect();
+  const safe = redactSink(sink, 'fa1.secret');
+  safe({ type: 'text', text: 'fa' });
+  safe({ type: 'thinking', text: 'fa1.' });
+  safe({ type: 'error', fatal: true, message: 'gone' });
+  assert.deepEqual(events.map((event) => event.type), ['text', 'thinking', 'error']);
+  assert.deepEqual(words(events), ['fa']);
 });
 
 test('a token streamed in pieces never shows, and held words come out before a break', () => {
@@ -191,6 +214,16 @@ const form = (properties: object, more: object = {}): object => ({
   serverName: 's',
   message: 'Run it?',
   requestedSchema: { type: 'object', properties, ...more },
+});
+
+test('integer forms send exact signed 64-bit numbers', () => {
+  const card = elicitationCard(form({ rows: { type: 'integer' } }));
+  assert.ok(card);
+  const answer = (rows: string) => cardAnswer(card.reply, true, { 'Run it?\nrows': rows });
+  for (const value of ['9007199254740993', '9223372036854775807', '-9223372036854775808']) {
+    assert.equal(JSON.stringify(at(answer(value), 'content')), `{"rows":${value}}`);
+  }
+  for (const value of ['9223372036854775808', '-9223372036854775809']) assert.equal(at(answer(value), 'action'), 'decline');
 });
 
 test('a simple form is a question card and answers with typed content', () => {

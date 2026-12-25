@@ -15,8 +15,7 @@ import { lessonsOf } from './lessons.ts';
 import { projectOf } from './project_settings.ts';
 
 /** The records of the skills a person approved. */
-// contract-request: `keptSkills`, `keepSkill` and `revokeSkill` of src/store/trust.ts on the contract's `Store`.
-export const approvals = ({ store }: Pick<Services, 'store'>): Pick<Store, 'keptSkills' | 'keepSkill' | 'revokeSkill'> => store as Store;
+export const approvals = ({ store }: Pick<Services, 'store'>): Pick<Store, 'keptSkills' | 'keepSkill' | 'revokeSkill'> => store;
 
 /** The lessons a skill is written from (`engine/lessons.ts` of the lane memory), whose writer works one project at a time. */
 export interface LessonSkills {

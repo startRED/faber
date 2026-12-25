@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { installGate, RESUME_WAIT } from '../../../src/engine/install_gate.ts';
-import type { WaitsPlus } from '../../../src/engine/waits.ts';
 import type { Conversation, QueuedTurn } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { openDesk, settled } from './support/desk.ts';
@@ -33,7 +32,7 @@ for (const [name, why] of [['an update', 'wake.updated'], ['a crash', 'wake.resu
     const write = store.write.bind(store);
     store.write = (c) => (saves.push(structuredClone(c.queued)), write(c));
     if (why === 'wake.updated') await installGate(d.s, async () => null).resumeAfterUpdate();
-    else await (d.s.waits as WaitsPlus).resumeCut({ updated: [], leaders: new Set() });
+    else await d.s.waits.resumeCut({ updated: [], leaders: new Set() });
     d.clock.tick(RESUME_WAIT);
     await settled();
     await d.s.conversations.saved(at.id);

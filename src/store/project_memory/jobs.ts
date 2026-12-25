@@ -2,7 +2,7 @@
 // may hold the engine. A job that writes runs inside `writing` of the engine's side, which orders it with the other writers.
 import type { KeptDecision } from '../../shared/kept.ts';
 import type { MemoryList } from '../../shared/store.ts';
-import { type LearningRecords, keptForCard, keptProtected, markLearning, tasteForCard } from './card.ts';
+import { type LearningRecords, keptForCard, markLearning, protectedRules, tasteForCard } from './card.ts';
 import { apply, markNote, removes } from './edit.ts';
 import { foldState } from './fold.ts';
 import { markKept, upgradeKept } from './kept.ts';
@@ -25,4 +25,4 @@ export const faberNotes = async (path: string, kept: readonly KeptDecision[], le
   return found;
 };
 
-export const NOTE_JOBS = { projectNotes, foldState, staleNotes, markNote, applyEdit: apply, removedReview: removes, keptForCard, keptProtected, tasteForCard };
+export const NOTE_JOBS = { projectNotes, foldState, staleNotes, markNote, applyEdit: apply, removedReview: removes, keptForCard, protectedRules, tasteForCard };

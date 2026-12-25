@@ -5,6 +5,7 @@ import { type Backend, clampSize, EVENT_MAX, eventPieces, REPLAY_BYTES, resolveS
 import { isSafe, ownSessionEnv, shellWord, windowsLine } from '../../../src/host/terminal.ts';
 import { testClock } from '../../../src/lib/clock.ts';
 import type { AppEvent } from '../../../src/shared/screen.ts';
+import { temporaryFolder } from '../temp.ts';
 
 const fake = () => {
   const state = { written: [] as string[], sizes: [] as [number, number][], ended: 0, gone: true, sinks: [] as Sink[] };
@@ -91,6 +92,8 @@ test('the replay keeps the last bytes from a whole line and drops what would ans
   assert.equal(clean('\x1b]52;c;aGk=\x07\x1b]11;?\x07\x1bPzz\x1b\\\x1bZ'), '');
   assert.equal(clean('\x1b[31mred\x1b]0;title\x07\x1b]8;;http://x\x1b\\'), '\x1b[31mred\x1b]0;title\x07\x1b]8;;http://x\x1b\\');
   assert.equal(clean('a\u009b6nb'), 'a6nb');
+  for (const c of '\u009b\u009d\u0090\u0085\u009f') assert.equal(clean(`a${c}6nb${c}c`), 'a6nbc');
+  assert.equal(clean('ä Ā \u00a0'), 'ä Ā \u00a0');
   assert.equal(clean('a\x1b]0;never closed'), 'a');
 });
 
@@ -98,6 +101,15 @@ test('events are cut inside no character, and sizes are clamped', () => {
   const pieces = eventPieces(`${'a'.repeat(EVENT_MAX - 1)}é!`);
   assert.deepEqual([pieces.length, pieces[1]], [2, 'é!']);
   assert.deepEqual(clampSize(1, 900), [2, 200]);
+});
+
+test('PowerShell accepts a quoted PATH containing a semicolon', async () => {
+  const root = temporaryFolder('quoted-shell');
+  const project = join(root, 'project');
+  const tools = join(root, 'Power;Shell');
+  const program = join(tools, 'pwsh.exe');
+  const shell = await resolveShell('pwsh', true, false, (name) => (name === 'PATH' ? `"${project}";"${tools}"` : undefined), async (path) => path === program, project);
+  assert.equal(shell?.program, program);
 });
 
 test('the shell is chosen by the setting and never one found inside the project', async () => {

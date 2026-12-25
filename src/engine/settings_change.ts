@@ -118,7 +118,6 @@ export const settingsChange = (s: Services, levels: Levels, cards: Cards, own: (
       open.delete(id);
       showStep(asked, text);
       if (byCard && how === 'always' && levels.epoch(id) === asked.epoch) levels.remember(id, WEB_SEARCH_CARD);
-      // contract-request: one way to save settings, which says this for everybody.
       s.tell({ type: 'settings', settings: await shown(s, saved.after) });
       s.news.say('settings', saved);
       if (!(await record('saved'))) s.log('the result of a web-search change could not be recorded');

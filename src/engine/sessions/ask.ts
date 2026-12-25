@@ -13,7 +13,7 @@ export const NO_TOOLS: ToolDelivery = {
 };
 /** A longer answer is no answer: it is cut off, not paid for to its end. */
 const LONGEST: Partial<Record<SideQuestion['part'], number>> = { creativeJudge: 4096, lesson: 4096 };
-const longestOf = ({ part, conversation }: SideQuestion): number => (conversation === undefined ? Infinity : (LONGEST[part] ?? 2048));
+const longestOf = ({ part, conversation }: SideQuestion): number => (conversation === undefined && part !== 'watcher' ? Infinity : (LONGEST[part] ?? 2048));
 
 /** Who will read, before there is a question. */
 type Reader = Pick<SideQuestion, 'vendor' | 'model' | 'effort' | 'instructions'>;
@@ -152,6 +152,7 @@ export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Pr
     }
     paid = s.routing.paying?.(vendor) ?? paid;
     session.send({ text: question.text, ...(question.images && { images: question.images }) });
+    question.sent?.();
     return promise;
   };
   return {

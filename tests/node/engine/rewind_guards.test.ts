@@ -4,9 +4,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
-import type { ModuleFactory } from '../../../src/contract/ports.ts';
+import type { Changes, ModuleFactory } from '../../../src/contract/ports.ts';
 import { changesWith } from '../../../src/engine/changes.ts';
-import type { RewindPort } from '../../../src/engine/rewind.ts';
 import type { HistoryCalls } from '../../../src/engine/rewind/calls.ts';
 import { type HistoryThread, type OpenHistory, openHistory } from '../../../src/engine/rewind/history.ts';
 import { newId } from '../../../src/lib/ids.ts';
@@ -32,7 +31,7 @@ afterEach(async () => {
 
 interface Bench extends Desk {
   readonly git: Listing;
-  readonly port: RewindPort;
+  readonly port: Changes;
   write(name: string, text: string): void;
   read(name: string): string | null;
   /** The point of the last message the person sent. */
@@ -53,7 +52,7 @@ const bench = async (options: Partial<DeskOptions> & { readonly open?: OpenHisto
   const asked = (id: string) => desk.s.conversations.get(id)?.messages.findLast((m) => m.role === 'user');
   const made: Bench = Object.assign(desk, {
     git,
-    port: desk.s.changes as RewindPort,
+    port: desk.s.changes,
     write: (name: string, text: string) => writeFileSync(path(name), text),
     read: (name: string) => (existsSync(path(name)) ? readFileSync(path(name), 'utf8') : null),
     point: (id: string) => asked(id)?.rewind,

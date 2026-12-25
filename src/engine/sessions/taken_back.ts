@@ -1,31 +1,11 @@
 // What the person takes back while a session is getting ready. Its start asks these counts before it reads and once more right
 // before it opens, with nothing waiting in between: one that moved means that what it read may be no longer true.
-import type { Clock } from '../../lib/clock.ts';
 
 type Project = string | undefined;
 const more = (counts: Map<Project, number>, of: Project): void => void counts.set(of, (counts.get(of) ?? 0) + 1);
 
-/** What one start still waits for saves of the notes, all of them together. */
-export class Patience {
-  readonly #end = Promise.withResolvers<void>();
-  readonly #clock: Pick<Clock, 'after'>;
-  readonly #ms: number;
-  #begun = false;
-  over = false;
-  constructor(clock: Pick<Clock, 'after'>, ms: number) {
-    this.#clock = clock;
-    this.#ms = ms;
-  }
-  /** Until this save is over, or the start has waited long enough. */
-  async wait(save: Promise<void>): Promise<void> {
-    if (!this.#begun) this.#clock.after(this.#ms, () => {
-      this.over = true;
-      this.#end.resolve();
-    });
-    this.#begun = true;
-    await Promise.race([save, this.#end.promise]);
-  }
-}
+/** One start's budget for all saves and reads of the project's rules, in milliseconds. */
+export const RULE_WAIT = 10_000;
 
 export class Takings {
   readonly #servers = new Map<Project, number>();
