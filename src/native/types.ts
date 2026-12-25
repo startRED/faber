@@ -471,8 +471,9 @@ export interface SystemApi {
    * Rejects for one that cannot be read, is of another kind or is not valid text (`InvalidData`). A test names a key of its own.
    */
   readUserPath(key: string): Promise<UserPathValue | null>;
-  /** Writes it whole, in the kind given. Like the first engine, it tells no other program: those already open keep the old one. */
-  writeUserPath(key: string, value: UserPathValue): Promise<void>;
+  /** Writes it whole, in the kind given, only while it is still `seen`, looked at and written in one call; false when it is not.
+   * Like the first engine, it tells no other program: those already open keep the old one. */
+  changeUserPath(key: string, seen: UserPathValue | null, value: UserPathValue): Promise<boolean>;
   /** Windows' `QUERY_USER_NOTIFICATION_STATE` number. */
   notificationState(): number;
   /** The window in front; `ownPid` is the process whose windows are Faber's. Null when Windows does not say. */

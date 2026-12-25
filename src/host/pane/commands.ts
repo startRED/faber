@@ -26,6 +26,8 @@ export interface BrowserPane {
   close(): void;
   /** Tests only: where the view really is, and a look at its page. `quick` answers only where it is. */
   probe(asked: { capture: boolean; quick: boolean }): Promise<unknown>;
+  /** Tests only: ends the process that draws each view's page, as a crash does. */
+  crash(): Promise<void>;
 }
 
 /** What a tab step's name asks for; null for one that names no tab it needs. */
@@ -94,6 +96,9 @@ export function browserPane(home: Home): BrowserPane {
         if (!pane.open || pane.made !== made) throw new Error('the test browser closed', { cause: error });
         throw error;
       }
+    },
+    async crash() {
+      for (const each of [pane, pane.behind]) if (each?.open) await home.shell('paneCall', { view: each.view, method: 'Faber.testCrash', params: {} });
     },
   };
 }

@@ -1,20 +1,30 @@
 // `faber`, the local command line: the installed Electron started as plain Node on this file (installer/cli/faber.c), or
 // `node src/cli/main.ts` in the repository. It imports only what a command needs: most of its time is the start.
+import { createWriteStream } from 'node:fs';
+import type { Writable } from 'node:stream';
 import { REFUSED, STOPPED } from './out.ts';
 import { run } from './run.ts';
-import { stdioMode } from '../drivers/agy/stdio.ts';
+import { FLAG, stdioMode } from '../drivers/agy/stdio.ts';
 
 // Said to this process alone: a Faber started from here with it would open no window.
 delete process.env.ELECTRON_RUN_AS_NODE;
 
+/**
+ * The output of the tool server. On Windows Node's own `process.stdout` stops the whole program while nobody reads the pipe:
+ * no timer runs and no end is seen, so the server would outlive its owner. Written as a file, only that write waits.
+ */
+const serverOutput = (): Writable => (process.platform === 'win32' ? createWriteStream('', { fd: 1 }) : process.stdout);
+
 // Started by Antigravity as the tool server of one conversation: it joins this program to that Faber and does nothing else.
-const server = stdioMode(process.argv.slice(2), { env: (name) => process.env[name], stdin: process.stdin, stdout: process.stdout });
-if (server) {
-  const code = await server;
-  // What was said last still leaves, unless nobody reads it any more.
-  process.stdout.on('error', () => process.exit(code));
-  await new Promise<void>((done) => void process.stdout.write('', () => done()));
-  process.exit(code);
+if (process.argv[2] === FLAG) {
+  const stdout = serverOutput();
+  const code = (await stdioMode(process.argv.slice(2), { env: (name) => process.env[name], stdin: process.stdin, stdout })) ?? REFUSED;
+  // What was said last still leaves, unless nobody reads it any more: after a second it is given up. This process then ends
+  // itself by force, since an ordinary exit waits for the write.
+  stdout.on('error', () => process.exit(code));
+  setTimeout(() => process.kill(process.pid, 'SIGKILL'), 1_000);
+  stdout.write('', () => process.exit(code));
+  await new Promise(() => {});
 }
 
 const writer = (stream: NodeJS.WriteStream) => {

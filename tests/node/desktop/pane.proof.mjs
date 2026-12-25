@@ -130,6 +130,7 @@ try {
   at("A page that dies is told once, and the next open is fresh");
   void fresh.send('Page.crash');
   await wait(800);
+  await assert.rejects(agent({ kind: 'read' }, 'c2', 't1'), /the page crashed; open it again/);
   assert.match((await agent({ kind: 'open', url: `${base}/two` }, 'c2', 't1')).text, /Second page/);
 
   at("Extension developer mode");

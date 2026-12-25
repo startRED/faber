@@ -11,7 +11,7 @@ import { discard, listed } from './plain.ts';
 import { recoverRestores } from './receipts.ts';
 import { recoverAt } from './replacement.ts';
 import { verifyState } from './runtime.ts';
-import { disabledCopy, folderAt, itemOf, present, shelfOf, standing, taken, verifyItem, writtenLedger } from './stock.ts';
+import { disabledCopy, folderAt, itemOf, present, relist, shelfOf, standing, taken, verifyItem, writtenLedger } from './stock.ts';
 
 const SHELVES = ['plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled'] as const;
 type Verdict = 'keep' | 'leave' | 'out';
@@ -50,12 +50,6 @@ async function adopt(depot: Depot, roots: readonly string[], item: ToolItem): Pr
     if (whole || (await plainFolder(join(root, 'disabled', item.id)))) return record(depot, item.id, root);
   }
 }
-/** How many tools of the catalog have a folder on any shelf of any store. */
-async function onShelves(depot: Depot, roots: readonly string[]): Promise<number> {
-  const found = new Set<string>();
-  for (const root of roots) for (const shelf of SHELVES) for (const name of (await listed(join(root, shelf))) ?? []) if (itemOf(depot, name)) found.add(name);
-  return found.size;
-}
 /** Nothing but the skills and the right manifest may lie in the folder Claude Code loads as a plugin. */
 async function cleanPlugin(depot: Depot): Promise<void> {
   const plugin = join(depot.root, 'plugin');
@@ -77,11 +71,10 @@ export async function prune(depot: Depot): Promise<Set<string> | undefined> {
   try {
     await checkShelves(depot, 'runtimes');
     const stuck = await recoverRestores(depot);
+    await relist(depot);
     // One that cannot be read throws: taken for an empty one, it would cost the person every tool.
     const written = await writtenLedger(depot);
     const roots = await fileRoots(depot);
-    // No list and more than one tool: the list was lost, not the tools. One alone is an install that was cut.
-    if (!(await taken(join(depot.root, 'installed.json'))) && (await onShelves(depot, roots)) > 1) return undefined;
     for (const item of depot.items) if (Object.hasOwn(written, item.id)) await adopt(depot, roots, item);
     const ledger = await standing(depot, written);
     for (const root of roots) {

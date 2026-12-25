@@ -11,7 +11,8 @@ export const STALE = 'error.permission.stale';
 export const stale = (): Fail => new Fail(STALE);
 
 export interface Known {
-  readonly reply: string;
+  /** Where it waits: a message that joins the turn moves it to the reply the turn goes on in, also while its answer travels. */
+  reply: string;
   readonly sid: number;
   readonly card: Permission;
   readonly epoch: string | undefined;
@@ -100,9 +101,9 @@ export const cards = (s: Services): Cards => {
     },
     follow({ conversation: id, reply, sid }) {
       for (const [request, known] of desks.get(id) ?? []) {
-        if (known.reply === reply || known.sid !== sid || known.own || known.answering || known.card.tool === 'ExitPlanMode') continue;
+        if (known.reply === reply || known.sid !== sid || known.own || known.card.tool === 'ExitPlanMode') continue;
         if (!clear(id, known.reply, [request])) continue;
-        desks.get(id)?.set(request, { ...known, reply });
+        known.reply = reply;
         add(id, reply, structuredClone(known.card));
       }
     },

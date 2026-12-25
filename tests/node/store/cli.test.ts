@@ -60,7 +60,7 @@ test('a long PATH is asked without holding the main loop, and the answer is the 
   const file = join(folder, windows ? 'faber-tool.exe' : 'faber-tool');
   writeFileSync(file, '');
   process.env.PATH = [...empty, folder].join(windows ? ';' : ':');
-  const asked = mock.method(fs, 'statSync');
+  const [asked, read] = [mock.method(fs, 'statSync'), mock.method(fs, 'readFileSync')];
   syncBuiltinESMExports();
   try {
     assert.deepEqual([await findCliSoon('faber-tool'), await findCliSoon('faber-gone'), asked.mock.callCount()], [{ command: file, prefix: [] }, null, 0]);
@@ -68,12 +68,17 @@ test('a long PATH is asked without holding the main loop, and the answer is the 
       writeFileSync(join(folder, 'node.exe'), '');
       writeFileSync(join(folder, 'npmtool.cmd'), '"%~dp0\\node.exe" "%~dp0\\tool.js" %*');
       writeFileSync(join(folder, 'tool.js'), '');
-      assert.deepEqual(await findCliSoon('npmtool'), findCli('npmtool'));
-      assert.deepEqual((await findCliSoon('npmtool'))?.prefix, [join(folder, 'tool.js')]);
+      const found = await findCliSoon('npmtool');
+      assert.deepEqual([asked.mock.callCount(), read.mock.callCount()], [0, 0], 'npm\'s shim and its Node too');
+      assert.deepEqual(found, findCli('npmtool'));
+      assert.deepEqual(found?.prefix, [join(folder, 'tool.js')]);
+      writeFileSync(join(folder, 'broken.cmd'), Buffer.from([0xff, 0xfe, 0x22]));
+      assert.equal(await findCliSoon('broken'), null);
     }
   } finally {
     process.env.PATH = before;
     asked.mock.restore();
+    read.mock.restore();
     syncBuiltinESMExports();
   }
 });
