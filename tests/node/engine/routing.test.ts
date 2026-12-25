@@ -1,5 +1,6 @@
 // What a send asks of the routing: who may answer, on which model, and that nobody's money is spent without their word.
 import assert from 'node:assert/strict';
+import type { Message } from '../../../src/shared/model.ts';
 import test from 'node:test';
 import { Fail } from '../../../src/shared/failure.ts';
 import { newLedger, of, newBooks } from '../../../src/store/ledger.ts';
@@ -211,6 +212,27 @@ test('a turn Auto started ends when the account turns out to be billed per use; 
   d.port.signals('claude', { billing: 'usageBilled' });
   assert.deepEqual(d.retired, ['auto']);
   assert.deepEqual(d.heard[0]?.event, { type: 'reason', key: 'error.billedPerUse' });
+});
+
+test('a conversation an agent started spends no money by use on its brief, and does once the person writes there', async () => {
+  const d = await routingDesk();
+  d.subscribe('claude');
+  const chosen = { reason: 'reason.chosen' };
+  const earlier = [{ role: 'user', text: 'The brief.' }, chosen] as const;
+  d.sent('brief', 'Fix it.', { startedBy: 'lead' });
+  d.sent('person', 'And this too.', { startedBy: 'lead' }, earlier);
+  // The person's words went into the brief's own turn: it is still the agent's.
+  d.sent('joined', 'And this too.', { startedBy: 'lead' }, earlier);
+  const { messages = [] } = d.records.get('joined') ?? {};
+  (messages.at(-2) as Message).joins = true;
+  d.sent('mine', 'Fix it.');
+  for (const id of ['brief', 'person', 'joined', 'mine']) {
+    d.last(id).reason = 'reason.chosen';
+    d.turn(id, 'claude');
+  }
+  d.port.signals('claude', { billing: 'usageBilled' });
+  assert.deepEqual(d.retired, ['brief', 'joined']);
+  assert.deepEqual(d.heard.flatMap(({ event }) => (event.type === 'reason' ? [event.key] : [])), ['error.billedPerUse', 'error.billedPerUse']);
 });
 
 test('a first message is read once and the table picks for what it says', async () => {
