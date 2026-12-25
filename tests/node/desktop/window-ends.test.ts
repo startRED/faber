@@ -80,6 +80,15 @@ test('nothing brings the window back while Faber ends, and who asked is remember
   assert.deepEqual([window.current(), now.later], [null, 1]);
 });
 
+test('neither paint nor the failsafe reveals a window while Faber ends', async (t) => {
+  const { window, now } = windowOf(t);
+  await window.show();
+  now.quitting = true;
+  window.reveal('paint');
+  window.reveal('failsafe');
+  assert.equal(window.revealed(), false);
+});
+
 test('a screen that broke comes back while Faber stays', async (t) => {
   const { window } = windowOf(t);
   await window.show();

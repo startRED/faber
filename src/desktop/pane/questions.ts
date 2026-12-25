@@ -7,7 +7,7 @@ import type { Box } from './question-rules.ts';
 export interface Questions {
   /** What the person answers, with no id when they closed it; null when nobody saw it, or the page went meanwhile.
    * `patience`: how long, in milliseconds, a page out of sight may take to come into view. */
-  ask(question: Question, patience?: number): Promise<Said | null>;
+  ask(question: Question, patience?: number, unseen?: () => void): Promise<Said | null>;
   /** The page's box; null while nobody sees it. */
   place(over: Box | null): void;
   /** The page moved on: nothing it asked matters any more. */
@@ -18,7 +18,7 @@ export interface Questions {
 export const SOON = 1500;
 
 export interface Patience {
-  ask(question: Question): Promise<Said | null>;
+  ask(question: Question, unseen?: () => void): Promise<Said | null>;
   /** The page went elsewhere: it may ask again. */
   again(): void;
 }
@@ -28,10 +28,10 @@ export interface Patience {
 export function createPatience(questions: Questions): Patience {
   let mine = { closed: 0 };
   return {
-    async ask(question) {
+    async ask(question, unseen) {
       const asked = mine;
       if (asked.closed >= 3) return null;
-      const said = await questions.ask(question, SOON);
+      const said = await questions.ask(question, SOON, unseen);
       // One nobody saw, or that went with its page, is no answer of theirs.
       if (said) asked.closed = said.id ? 0 : asked.closed + 1;
       return said;
@@ -80,7 +80,8 @@ export function createQuestions(open: (over: Box, drawn: { question: Question } 
     }
     shown = card;
     card.place(box);
-    const said = await card.next();
+    const timer = question.timeout ? setTimeout(() => card.close(), question.timeout) : undefined;
+    const said = await card.next().finally(() => clearTimeout(timer));
     shown = null;
     card.close();
     after();
@@ -88,9 +89,12 @@ export function createQuestions(open: (over: Box, drawn: { question: Question } 
   }
 
   return {
-    async ask(question, patience = 0) {
+    async ask(question, patience = 0, unseen) {
       const mine = turn;
-      if (!(await inView(patience))) return null;
+      if (!(await inView(patience))) {
+        if (mine === turn) unseen?.();
+        return null;
+      }
       const answer = line.then(() => show(question, mine)).catch((error: unknown) => {
         console.error('faber: a question was not shown:', error);
         return null;

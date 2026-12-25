@@ -223,7 +223,7 @@ const views = createViews({
     const own = window.current();
     return !own || dialog.showMessageBoxSync(own, { type: 'question', title: NAME, message: title, detail: text, buttons: [go, stay], defaultId: 1, cancelId: 1, noLink: true }) === 0;
   },
-  attended: () => window.current()?.isFocused() === true,
+  attended: () => quitting === 'no' && window.current()?.isFocused() === true,
   testing: testmode.testing,
 });
 

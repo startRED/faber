@@ -30,3 +30,11 @@ test('a load that failed, or that another one overtook, is not asked again', asy
   assert.deepEqual(await run(page('fails')), [true, 1]);
   assert.deepEqual(await run(page('dropped', 'overtaken')), [true, 2]);
 });
+
+test('a navigation during the retry pause wins', async () => {
+  const one = page('dropped', 'goes');
+  let stirs = 0;
+  one.stirs = () => stirs;
+  setTimeout(() => stirs++, 0);
+  assert.deepEqual(await run(one), [true, 1]);
+});

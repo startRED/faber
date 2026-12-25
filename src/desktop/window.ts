@@ -151,7 +151,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       if (revealed && !testmode.hidden) forward(current);
     },
     reveal(by) {
-      if (revealed) return;
+      if (revealed || host.quitting()) return;
       revealed = true;
       if (current) forward(current);
       shownOnce(host.dataDir, by);

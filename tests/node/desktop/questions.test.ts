@@ -77,6 +77,18 @@ test('a page that asks before it is in view is waited for, for a moment', async 
   assert.equal(cards.length, 1);
 });
 
+test('only an unseen timeout offers another chance on the same page', async () => {
+  const { questions } = world();
+  let missed = 0;
+  const ask = () => questions.ask(question('certificate'), 5, () => missed++);
+  const old = ask();
+  questions.drop();
+  await old;
+  assert.equal(missed, 0);
+  await ask();
+  assert.equal(missed, 1);
+});
+
 test('three questions the person closes silence a page, and ones nobody saw do not', async () => {
   const { questions, cards } = world();
   const patience = createPatience(questions);

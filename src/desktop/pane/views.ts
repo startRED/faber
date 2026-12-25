@@ -7,7 +7,9 @@ import { field, textAt } from '../../host/pane/fields.ts';
 import { worth } from '../../host/pane/page_errors.ts';
 import { localAppUrl } from '../../core/browser.ts';
 import type { Lot } from './lot.ts';
-import { allowedUrl } from '../../host/pane/rules.ts';
+import { allowedUrl, CALL, LOAD } from '../../host/pane/rules.ts';
+import { LATE, within } from '../../host/pane/wait.ts';
+import { systemClock } from '../../lib/clock.ts';
 import { neverBar } from '../bar.ts';
 import type { HandlersOf } from '../link.ts';
 import { mayCall, mayCapture, mayNavigate, refusedLine, siteKey, whole } from './policy.ts';
@@ -58,6 +60,9 @@ type Entry = {
   /** Counts the loads asked for, and the times the page started to go somewhere or asked whether it may. */
   loads: number;
   stirs: number;
+  leaving?: (leave: boolean) => void;
+  live?: 'waiting' | 'reloading';
+  missedCertificate?: string;
   /** The bar that looks for words; the person's view only. */
   find: Find | null;
 };
@@ -138,6 +143,7 @@ export function createViews(host: ViewsHost): Views {
     if (!entry) return;
     views.delete(name);
     entry.open = false;
+    entry.leaving?.(false);
     if (name === 'main') questions.place(null);
     entry.find?.close();
     const { contents, view, held } = entry;
@@ -194,7 +200,12 @@ export function createViews(host: ViewsHost): Views {
       },
     });
     const entry: Entry = { name, opening, held, view, contents: view.webContents, open: true, loading: null, loads: 0, stirs: 0, find: null };
-    if (name === 'main') entry.find = createFind(entry.contents, words, (over, bar) => draw(over, { find: bar }), pageAgain);
+    if (name === 'main') {
+      entry.find = createFind(entry.contents, words, (over, bar) => draw(over, { find: bar }), pageAgain);
+      const focused = () => { if (entry.live === 'waiting') liveReload(entry); };
+      window.on('focus', focused);
+      entry.contents.once('destroyed', () => window.removeListener('focus', focused));
+    }
     views.set(name, entry);
     guard(entry);
     neverBar(entry.contents);
@@ -237,9 +248,24 @@ export function createViews(host: ViewsHost): Views {
     await contents.debugger.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true, cancel: true });
   }
 
-  /** Whether the person keeps a page that says something on it is not saved. Without them there it is left, as nobody answers. */
-  function staysOn({ name, view, contents }: Entry): boolean {
-    if (name !== 'main' || host.lot.holds(view) || !host.attended()) return false;
+  function liveReload(entry: Entry): void {
+    if (!entry.open || entry.leaving || !mayGo(entry.contents.getURL())) return;
+    if (!host.attended() || host.lot.holds(entry.view)) {
+      entry.live = 'waiting';
+      return;
+    }
+    entry.live = 'reloading';
+    entry.contents.reload();
+  }
+
+  function staysOn(entry: Entry): boolean {
+    const { name, view, contents, leaving } = entry;
+    if (entry.live === 'reloading' && (!host.attended() || host.lot.holds(view))) {
+      entry.live = 'waiting';
+      return true;
+    }
+    if (name !== 'main' || (host.lot.holds(view) && !leaving)) return false;
+    if (!host.attended()) return !!leaving;
     const word = words();
     return !host.leave({ title: word('leaveTitle'), text: word('leaveText', { site: siteName(contents.getURL(), word) }), go: word('leaveGo'), stay: word('leaveStay') });
   }
@@ -267,7 +293,8 @@ export function createViews(host: ViewsHost): Views {
     contents.on('will-attach-webview', (event) => event.preventDefault());
     contents.on('will-prevent-unload', (event) => {
       entry.stirs += 1;
-      if (!staysOn(entry)) return event.preventDefault();
+      if (!entry.open || !staysOn(entry)) return event.preventDefault();
+      entry.leaving?.(false);
       entry.loading = null;
       tell(entry, { kind: 'stayed', url: contents.getURL() });
     });
@@ -277,13 +304,16 @@ export function createViews(host: ViewsHost): Views {
     contents.on('will-frame-navigate', refuse);
     contents.on('will-redirect', refuse);
     contents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
+      if (isMainFrame && entry.live === 'waiting') delete entry.live;
       if (!isMainFrame || isSameDocument) return;
       entry.stirs += 1;
       if (name === 'main') {
+        delete entry.missedCertificate;
         questions.drop();
         patience.again();
       }
       entry.find?.close();
+      if (entry.leaving && url === 'about:blank') entry.loading = null;
       if (!allowedUrl(url)) return;
       // One the events above do not see (a step back, a reload); its request is refused by the session too.
       if (!permits(url, true)) {
@@ -298,6 +328,7 @@ export function createViews(host: ViewsHost): Views {
       if (isMainFrame && entry.loading !== null) entry.loading = url;
     });
     contents.on('did-stop-loading', () => {
+      if (entry.live === 'reloading' && !contents.isLoading()) delete entry.live;
       if (entry.loading === null || contents.isLoading()) return;
       const now = contents.getURL();
       const url = allowedUrl(now) ? now : entry.loading;
@@ -334,7 +365,8 @@ export function createViews(host: ViewsHost): Views {
   }
 
   /** On the screen's box, over the page of the main window, or away from every eye. */
-  function place({ name, view, contents, find }: Entry, at: PanePlace): void {
+  function place(entry: Entry, at: PanePlace): void {
+    const { name, view, contents, find } = entry;
     const window = host.window();
     if (at === 'parked') {
       if (name === 'main') questions.place(null);
@@ -354,6 +386,19 @@ export function createViews(host: ViewsHost): Views {
     }
     if (name === 'main') questions.place(whole(at));
     find?.place(whole(at));
+    if (entry.missedCertificate) {
+      const word = words();
+      const site = entry.missedCertificate;
+      delete entry.missedCertificate;
+      const url = entry.loading ?? contents.getURL();
+      void questions.ask({
+        title: word('certificateTitle', { site }), text: word('certificateRetry'), timeout: LOAD,
+        buttons: [{ id: 'reopen', label: word('reopen') }, { id: '', label: word('leaveStay'), main: true }],
+      }).then((said) => {
+        if (said?.id === 'reopen' && entry.open && (entry.loading ?? contents.getURL()) === url && mayGo(url)) tell(entry, { kind: 'reopen', url });
+      });
+    }
+    if (entry.live === 'waiting') liveReload(entry);
   }
 
   /** Where the view really is, in the screen's own pixels, and unless `quick` what its page and its profile say. */
@@ -386,6 +431,22 @@ export function createViews(host: ViewsHost): Views {
     if (method === 'Faber.extensionForget') return profiles.forgetDeveloper(textAt(params, 'folder') ?? '');
     if (method === 'Faber.testProbe' && host.testing) return probe(name, params);
     if (method === 'Faber.testCrash' && host.testing) return need(name).contents.forcefullyCrashRenderer();
+    if (method === 'Faber.leave' && name === 'main') {
+      const entry = need(name);
+      delete entry.live;
+      entry.loads += 1;
+      // Unload through Chromium without losing the shared profile when another tab takes this view.
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      entry.leaving = resolve;
+      try {
+        void entry.contents.loadURL('about:blank').then(() => resolve(true), () => resolve(false));
+        // The synchronous Leave dialog stops this clock's callbacks, but not the engine's.
+        const left = await within(systemClock, CALL, promise);
+        return left === LATE ? 'timeout' : left;
+      } finally {
+        delete entry.leaving;
+      }
+    }
     const { held } = need(name);
     if (!held.developer) throw new Error('extensions load in the developer profile only');
     const { extensions } = held.session;
@@ -401,12 +462,13 @@ export function createViews(host: ViewsHost): Views {
       panePlace: ({ view, place: at }) => place(need(view), at),
       paneLoad: ({ view, url }) => {
         const entry = need(view);
+        delete entry.live;
         if (view === 'capture' || !mayGo(url)) throw new Error("only web pages open in Faber's browser");
         const { contents } = entry;
         const mine = ++entry.loads;
         // Its end, or its failure, comes as news. One that never began is over where the page is.
         void began({ load: () => contents.loadURL(url), stirs: () => entry.stirs, over: () => !entry.open || entry.loads !== mine })
-          .then((went) => { if (!went) tell(entry, { kind: 'finished', url: contents.getURL() }); });
+          .then((went) => { if (!went && entry.open && entry.loads === mine) tell(entry, { kind: 'failed', url: contents.getURL() }); });
       },
       paneLoadCapture: async ({ url, blockedHosts: blocked }) => {
         const { contents } = need('capture');
@@ -419,8 +481,10 @@ export function createViews(host: ViewsHost): Views {
       },
       paneCall: ({ view, method, params }) => {
         if (method.startsWith('Faber.')) return ownCall(view, method, params);
-        const { contents, held } = need(view);
+        const entry = need(view);
+        const { contents, held } = entry;
         if (!mayCall(method, held.developer)) throw new Error('that DevTools call is not one Faber makes');
+        if (method === 'Page.reload' && view === 'main' && field(params, 'live') === true) return liveReload(entry);
         return contents.debugger.sendCommand(method, params as object);
       },
       paneAppControl: host.appControl,
@@ -436,8 +500,9 @@ export function createViews(host: ViewsHost): Views {
       const entry = entryOf(from);
       // Said for every view, also one that asks nobody: Chromium keeps its no as well, and the next conversation must be asked.
       if (!entry || !profiles.mayIdentify(entry.held) || entry.name !== 'main') return null;
-      const question = certificateQuestion(words(), host.language(), siteName(address, words()), list);
-      return pickedCertificate(await patience.ask(question), list);
+      const site = siteName(address, words());
+      const question = certificateQuestion(words(), host.language(), site, list);
+      return pickedCertificate(await patience.ask(question, () => { entry.missedCertificate = site; }), list);
     },
     async signIn(from, { url, isRequestForNavigation }, { isProxy, host: name, port }) {
       const entry = entryOf(from);

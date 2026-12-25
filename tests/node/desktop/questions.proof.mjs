@@ -188,6 +188,9 @@ async function proof() {
   assert.equal(await run('confirm("nobody")'), false);
   assert.equal(await card(), null);
   await panePlace({ view: 'main', place: box });
+  assert.match((await asked('a fresh profile after an unseen certificate')).text, /fresh profile/);
+  await press('reopen');
+  assert.ok(news.some((what) => what.kind === 'reopen' && what.url === page.getURL()));
   await paneClose({ view: 'behind' });
   console.log('certificate: ok');
 
@@ -282,6 +285,25 @@ async function proof() {
   await load('main', `http://${host}/alone`);
   assert.equal(left.length, 2, 'nobody there, nobody asked');
   console.log('leaving: ok');
+
+  await now()(guarded);
+  goes = false;
+  await views.handlers.paneCall({ view: 'main', method: 'Page.reload', params: { live: true } });
+  await wait(200);
+  assert.equal(left.length, 2);
+  attended = true;
+  window.emit('focus');
+  await until('live reload waits for focus before asking', () => left.length === 3);
+  await wait(200);
+  const leave = () => views.handlers.paneCall({ view: 'main', method: 'Faber.leave', params: {} });
+  assert.equal(await leave(), false, 'Stay keeps the tab');
+  assert.equal(here().getTitle(), '/alone');
+  await wait(200);
+  goes = true;
+  assert.equal(await leave(), true, 'Leave unloads the tab');
+  assert.equal(left.length, 5);
+  attended = false;
+  await load('main', `http://${host}/alone`);
 
   // Words looked for, by the keys the page leaves.
   // A page hears keys only when it has the focus, which this run never takes from anybody.

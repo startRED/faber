@@ -17,6 +17,6 @@ export async function began({ load, stirs, over }: Going, limit = 5000, step = 1
     if (await load().then(() => true, () => false) || stirs() !== before || over()) return true;
     if (left <= 0) return false;
     await pause(step);
-    if (over()) return true;
+    if (stirs() !== before || over()) return true;
   }
 }
