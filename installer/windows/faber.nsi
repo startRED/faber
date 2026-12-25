@@ -77,8 +77,10 @@ Var DeleteData
 !define MUI_HEADERIMAGE_BITMAP "installer-header.bmp"
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckFolder
-!insertmacro MUI_PAGE_DIRECTORY
+!ifndef EDITION
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckFolder
+  !insertmacro MUI_PAGE_DIRECTORY
+!endif
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\faber.exe"
 !define MUI_FINISHPAGE_SHOWREADME
@@ -193,6 +195,9 @@ Function .onInit
   ${GetOptions} $R0 "/STATE=" $State
   ClearErrors
 
+  !ifdef EDITION ; one folder, never asked: any other could be the installed Faber's, and this would replace it
+    StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCT}"
+  !endif
   ${If} $INSTDIR == "placeholder\${PRODUCT}"
     StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCT}"
     ReadRegStr $0 HKCU "${PLACEKEY}" ""
@@ -234,6 +239,7 @@ Function FolderFits
   Exch $0
 FunctionEnd
 
+!ifndef EDITION
 Function CheckFolder
   Call FolderFits
   Pop $0
@@ -242,6 +248,7 @@ Function CheckFolder
     Abort
   ${EndIf}
 FunctionEnd
+!endif
 
 ; Adds `<seconds> <text>` to the data folder's update.log, in 2.0's format.
 Function Note

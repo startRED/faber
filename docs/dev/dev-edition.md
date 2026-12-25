@@ -45,7 +45,8 @@ lands: `dist-installer/FaberTest_<version>_x64-setup.exe`. Run it with `npm ci` 
 once. What makes it an edition is the `edition` field in the packed `package.json` ([src/edition.ts](../../src/edition.ts)), which
 no variable or switch takes away.
 
-- **Its own everything.** Program in `%LOCALAPPDATA%\FaberTest`, data in `%APPDATA%\FaberTest`, and an app id, a
+- **Its own everything.** Program in `%LOCALAPPDATA%\FaberTest` (the installer asks for no folder: another could be the
+  installed Faber's), data in `%APPDATA%\FaberTest`, and an app id, a
   single-instance lock, a start-menu and an uninstall entry, and a command line (`fabertest`) of its own. It never updates
   itself, never starts with Windows, and the top bar and Settings say it is the test edition.
 - **It refuses the installed Faber's data.** The window, the engine and the command line each stop before they make
@@ -61,3 +62,6 @@ no variable or switch takes away.
   the edition keeps the branch, and `git worktree prune` clears the entry.
 
 Its program is still called `faber.exe`, so an installer that closes Faber by that name may close the edition too.
+
+The whole path is proven on a hosted Windows beside the public 2.0.0 (`scripts/prove-edition.mjs`,
+`.github/workflows/edition-proof.yml`, on a `check/edition-*` branch).

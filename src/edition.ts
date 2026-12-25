@@ -109,7 +109,6 @@ export function dataOf(edition: Edition, env: Env, config: string): string {
     if (closed.some((place) => touches(folder, place))) throw new InstalledData(folder);
   };
   refuse(data);
-  refuse(`${data}-chat-work`);
   for (const folder of [data, path.dirname(data)]) {
     for (const entry of links(folder)) refuse(path.join(folder, entry));
   }
