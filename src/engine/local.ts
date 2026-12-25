@@ -12,6 +12,8 @@ import { pcFrom } from '../store/local_models/pc.ts';
 import { type FetchParts, localFetches } from './local/fetch.ts';
 import { localList, valid } from './local/list.ts';
 import { localServer, sameRun, type ServerParts, serverParts } from './local/server.ts';
+import { localTrial } from './local/trial.ts';
+import { localUse } from './local/usage.ts';
 
 /** contract-request: these belong on `Local`. */
 export interface LocalPlus extends Local {
@@ -68,11 +70,13 @@ export const localWith =
     const list = localList(s, parts);
     const server = localServer(s, parts);
     const fetches = localFetches(s, parts, list);
+    const trial = localTrial(s, parts, list, server);
+    const use = localUse(s, server, parts.wait);
     const driven = (): boolean => s.launcher.cli('claude') !== undefined;
 
     /** Gives the model's memory back now, unless it is answering. A test under way ends without a result. */
     const stopModel = (): void => {
-      if (server.busy()) throw new Fail('error.localModel.busy');
+      if (!trial.stop() && server.busy()) throw new Fail('error.localModel.busy');
       server.stop();
     };
 
@@ -80,6 +84,7 @@ export const localWith =
       async serve(conversation, id): Promise<LocalRun> {
         const saved = list.now();
         const model = valid(list.named(saved, id));
+        if (trial.testing() !== undefined) throw new Fail('error.localModel.testing');
         const runner = list.runner(saved);
         if (!runner) throw new Fail('error.localModel.engine');
         let served = server.current();
@@ -95,13 +100,14 @@ export const localWith =
       whyMissing: (id) => (!list.now().models.some((m) => m.id === id) ? 'error.localModel.gone' : driven() ? null : 'error.localModel.driver'),
       untilLoaded: server.untilLoaded,
       async stop() {
+        trial.stop();
         server.stop();
         await Promise.all([server.over(), fetches.close()]);
       },
       environment: server.environment,
       status: server.status,
       choices: () => (driven() ? list.now().models.map(({ id, name }) => ({ id, name })) : []),
-      working: fetches.working,
+      working: () => fetches.working() || trial.testing() !== undefined,
     };
 
     const handlers: HandlersOf<'local'> = {
@@ -119,11 +125,13 @@ export const localWith =
           ownEngine: await list.ownEngine(engine),
           driver: driven(),
           status: status ?? null,
-          testing: null,
+          testing: trial.testing() ?? null,
           folder: list.folder(saved),
           downloads: fetches.all(),
         };
       },
+      test_local_model: ({ id }) => trial.test(id),
+      local_use: () => use(),
       search_local_models: ({ words }) => fetches.search(words),
       // Only what the page shows: the files of each version stay here.
       local_model_versions: async ({ repo }) => (await fetches.versions(repo)).map(({ name, size, fit, best }) => ({ name, size, fit, best })),
