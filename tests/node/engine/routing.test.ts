@@ -418,3 +418,15 @@ test('a reply that was stopped while the router read is left alone', async () =>
   assert.equal(await routing, null);
   assert.equal(d.last('c').acts, undefined);
 });
+
+test('what a reply cut by the close spent is in the ledger, though it is counted after the accounts stopped and its first save fails', async () => {
+  const d = await routingDesk();
+  await d.module.stop?.();
+  d.saves.fails = true;
+  d.port.spent({ part: 'main', conversation: 'c', vendor: 'claude', model: 'claude-sonnet-5-6', startedAt: 2, incomplete: true });
+  await settle();
+  const before = d.saves.ledger;
+  d.saves.fails = false;
+  await d.module.last?.();
+  assert.equal(d.saves.ledger, before + 1);
+});

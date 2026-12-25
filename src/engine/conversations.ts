@@ -553,8 +553,12 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       cancelLetGo();
       for (const id of retries.keys()) stopRetry(id);
       await closeOtherTemporary();
-      await saveAll();
+      // At once: the end of a Windows session gives a few seconds, and another module may take them all.
+      await saves.flushAll().catch(() => {});
       await Promise.all(cleaning);
+    },
+    async last() {
+      await saveAll();
       await s.store.conversations.keepList(true);
       await s.store.settled();
     },
