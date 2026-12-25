@@ -44,6 +44,7 @@ import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
 import { computerOf } from './computer.ts';
+import { unattended } from './worker_memory.ts';
 import type { WithAgain, WithCommands, WithFirst } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
@@ -60,6 +61,10 @@ interface Turn extends Stream {
   /** It was started again once on a new session, after the old one could not be found. */
   retried: boolean;
   resumed: boolean;
+  /** Nobody is there for it, and the memory had room when it was measured. */
+  admitted: boolean;
+  /** It waits for that room: this gives the wait up. */
+  stopWaiting?: () => void;
   /** Why it did not end well, as the CLI said before its `done`. */
   why?: string;
   /** Messages handed to it and not taken in yet, oldest first. */
@@ -228,7 +233,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // Money first: an account that is billed by use, or has no quota left, is not spent on without the person.
     const why = s.routing.whyNot(pick.vendor, available(s, pick).model ?? undefined, work.byHand, 'turn', { conversation, reply });
     if (why !== null) return elsewhere(work, why);
-    const turn: Turn = { ...newStream(message), conversation, reply, sid: 0, work, retried: before?.reply === reply && before.retried, resumed: false, steering: [] };
+    const turn: Turn = { ...newStream(message), conversation, reply, sid: 0, work, retried: before?.reply === reply && before.retried, resumed: false, admitted: before?.reply === reply && before.admitted, steering: [] };
     open.set(conversation, turn);
     const cleaning = scratch.get(conversation);
     change(turn, (m) => {
@@ -243,7 +248,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       delete m.error;
       delete m.finishedAt;
     });
-    const { area } = s.conversations.get(conversation) as Read;
+    const now = s.conversations.get(conversation) as Read;
+    // A model on this PC fills the memory by itself, and would wait for what only it can free.
+    if (pick.vendor !== 'local' && !turn.admitted && unattended(now, reply)) return waitForRoom(turn, work);
+    const { area } = now;
     // Its own copy of the project is made before anything runs or is looked at there.
     if (area === 'project') await s.copies.ready(conversation, reply);
     // The last turn's temporary files go before this one makes its own.
@@ -268,6 +276,21 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     s.news.say('turnStarted', { ...refOf(turn), vendor: pick.vendor });
     s.news.say('work', { conversation });
     show(turn, true);
+  };
+  /** Work nobody is there for starts once the memory has room. Whoever sent it goes on; everything is asked again after the wait. */
+  const waitForRoom = (turn: Turn, work: Dispatch): void => {
+    const waiting = new AbortController();
+    turn.stopWaiting = () => waiting.abort();
+    show(turn, true);
+    s.sessions.room(turn.conversation, turn.conversation, waiting.signal).then(
+      () => {
+        if (open.get(turn.conversation) !== turn) return;
+        turn.admitted = true;
+        dispatch(work).catch((e: unknown) => void (stands(turn) && fail(turn, keyOf(e))));
+      },
+      // Given up: whoever did that ended the turn.
+      () => {},
+    );
   };
   /** The model that answers, and the one it was started with when that is another. */
   const named = (m: Message, pick: ModelPick | undefined, model: string): void => {
@@ -307,7 +330,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       tools: [],
       status: 'streaming',
     };
-    const turn: Turn = { ...newStream(reply), conversation: id, reply: reply.id, sid: 0, retried: false, resumed: false, steering: [] };
+    const turn: Turn = { ...newStream(reply), conversation: id, reply: reply.id, sid: 0, retried: false, resumed: false, admitted: false, steering: [] };
     open.set(id, turn);
     s.conversations.edit(id, 'turns', (r) => {
       if (!keepChoice) r.choice = { ...asked.choice, ...(auto ? {} : { effort: asked.choice.effort ?? 'medium' }) };
@@ -377,6 +400,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const turn = open.get(conversation) ?? ending.get(conversation);
     const ref: TurnRef = { conversation, reply, sid: turn?.reply === reply ? turn.sid : 0 };
     if (turn?.reply === reply) {
+      turn.stopWaiting?.();
       open.delete(conversation);
       ending.delete(conversation);
     }
@@ -410,6 +434,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   const finish = (turn: Turn): void => {
     const { conversation } = turn;
+    turn.stopWaiting?.();
     computerOf(s)?.endTurn(conversation);
     (s.sessions as Partial<WithCommands>).commands?.turnOver?.(conversation, turn.sid);
     const reply = replyOf(turn);
