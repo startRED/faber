@@ -3,7 +3,7 @@ import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { after } from 'node:test';
 import type { EngineNews } from '../../../../src/contract/news.ts';
-import type { LiveSession, ModuleFactory, Projects, Services, Tools } from '../../../../src/contract/ports.ts';
+import type { Conversations, LiveSession, ModuleFactory, Projects, Services, Tools, Turns } from '../../../../src/contract/ports.ts';
 import { sessionFrom } from '../../../../src/contract/driver.ts';
 import { buildModules, type Engine } from '../../../../src/engine/build.ts';
 import { buildTools, type ToolsParts } from '../../../../src/engine/tools.ts';
@@ -25,6 +25,10 @@ export interface ToolsBench {
   readonly told: AppEvent[];
   readonly records: Map<string, Partial<Conversation>>;
   readonly live: Map<string, LiveSession>;
+  /** The reply each conversation works on. */
+  readonly working: Map<string, string>;
+  /** The replies the screen was told of. */
+  readonly shown: string[];
   start(over?: Partial<Parameters<Tools['delivery']>[0]>): ReturnType<Tools['delivery']>;
 }
 
@@ -41,7 +45,24 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
   const told: AppEvent[] = [];
   const records = new Map<string, Partial<Conversation>>([['c', { id: 'c', area: 'project', projectId: 'p' }], ['chat', { id: 'chat', area: 'chat' }]]);
   const live = new Map<string, LiveSession>();
-  const conversations = { get: (id: string) => records.get(id), open: async (id: string) => records.get(id), folder: async () => project };
+  const [working, shown] = [new Map<string, string>(), [] as string[]];
+  const conversations: Partial<Conversations> = {
+    get: (id) => records.get(id) as Conversation | undefined,
+    async open(id) {
+      if (!records.has(id)) throw new Fail('error.conversationGone');
+      return records.get(id) as Conversation;
+    },
+    folder: async () => project,
+    message(id, message, change) {
+      const found = records.get(id)?.messages?.find((m) => m.id === message);
+      if (found) change(found);
+      return found !== undefined;
+    },
+  };
+  const turns: Partial<Turns> = {
+    current: (conversation) => (working.has(conversation) ? { conversation, reply: working.get(conversation)!, sid: 1 } : undefined),
+    show: (_, reply) => void shown.push(reply),
+  };
   const port: Partial<Projects> = {
     get: (id) => store.projects.now().find((one) => one.id === id),
     async edit(id, change) {
@@ -68,15 +89,16 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
     switches: { automatic: () => true, off: () => false },
     launcher: { cli: (vendor: Vendor) => (vendor === 'gemini' ? undefined : { command: vendor, prefix: [] }) },
   } as unknown as Partial<Services>;
-  const standIn = <N extends 'conversations' | 'projects' | 'sessions'>(made: object): ModuleFactory<N> => (() => ({ port: made })) as unknown as ModuleFactory<N>;
+  const standIn = <N extends 'conversations' | 'projects' | 'sessions' | 'turns'>(made: object): ModuleFactory<N> => (() => ({ port: made })) as unknown as ModuleFactory<N>;
   const engine = buildModules(world, {
     conversations: standIn(conversations),
     projects: standIn(port),
+    turns: standIn(turns),
     sessions: standIn({ live: (id: string) => live.get(id) }),
     tools: (s) => buildTools(s, parts),
   });
   return {
-    data, project, store, engine, told, records, live,
+    data, project, store, engine, told, records, live, working, shown,
     tools: engine.services.tools,
     start: (over) => engine.services.tools.delivery({ conversation: 'c', vendor: 'claude', permissions: 'dontAsk', folder: project, request: 'hello', helper: 'offers', ...over }),
   };
@@ -84,7 +106,7 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
 
 /** A live session that answers what its servers are. */
 export const liveCodex = (sid: number, folder: string, servers: readonly { name: string; status?: string }[]): LiveSession => ({
-  sid,
+  sid, given: [],
   vendor: 'codex',
   permissions: 'dontAsk',
   runs: 'dontAsk',
