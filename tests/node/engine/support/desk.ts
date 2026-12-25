@@ -23,6 +23,7 @@ import { Fail } from '../../../../src/shared/failure.ts';
 import type { Area, Conversation, Message, Permission, Project, Settings, Vendor } from '../../../../src/shared/model.ts';
 import type { AppEvent } from '../../../../src/shared/screen.ts';
 import { connectStoreRoots } from '../../../../src/store/permissions.ts';
+import { summary } from '../../../../src/store/row.ts';
 import { standIns } from './modules.ts';
 
 /** Lets everything that is due at once happen, writes of a small file included. */
@@ -88,7 +89,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     projects: kept<readonly Project[]>(projects),
     groups: kept([]),
     conversations: {
-      list: () => [],
+      list: () => [...disk.values()].map(summary),
       startScan: async () => ({ keepGoing: [...disk.values()].filter((c) => c.keepGoing).map((c) => c.id), waitingOn: [...disk.values()].filter((c) => c.waitingOn).map((c) => c.id) }),
       keepList: async () => {},
       exists: (id: string) => disk.has(id),
@@ -153,7 +154,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     dataDir, chatDir, test: true, version: '0', clock, store,
     newId: (() => {
       // Never one an earlier run gave.
-      let n = disk.size * 1000;
+      let n = Math.max(disk.size * 1000, ...[...JSON.stringify([...disk.values()]).matchAll(/"id-(\d+)"/g)].map((found) => Number(found[1])));
       return () => `id-${(n += 1)}`;
     })(),
     launcher: { cli: () => ({ command: 'none', prefix: [] }), refresh: async () => {} },

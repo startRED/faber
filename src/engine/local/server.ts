@@ -1,0 +1,284 @@
+// The one `llama-server` that runs at a time. It starts when a conversation on it sends, gives the memory back after the idle
+// minutes of its settings, and ends with Faber.
+// Cost: none until then. Running, it is the model itself (its settings say how much), a listener on its log, and one line kept
+// for each change of state.
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:net';
+import { finished } from 'node:stream/promises';
+import { isDeepStrictEqual } from 'node:util';
+import { type Session, type SessionCommand, sessionFrom } from '../../contract/driver.ts';
+import type { Services } from '../../contract/ports.ts';
+import { lineCutter } from '../../lib/jsonl.ts';
+import type { NativeChild } from '../../native/types.ts';
+import type { LocalStatus } from '../../shared/engine.ts';
+import { Fail } from '../../shared/failure.ts';
+import type { LocalModel } from '../../shared/store.ts';
+import { agentEnvironment, argumentsOf, environment } from '../../store/local_models.ts';
+import type { Runner } from '../../store/local_models/pc.ts';
+import { type Answered, type Asked, askServer } from './ask.ts';
+import { type Said, speedOf, stateOf } from './log.ts';
+
+export const GONE = 'error.localModel.gone';
+/** The characters of the engine's log that a failed start shows. */
+const TAIL = 600;
+const LONGEST_LINE = 64 * 1024;
+/** How often a server that is loading is asked whether it is done, and how often one that fell asleep under a reply is looked at. */
+const LOOK_MS = 500;
+const ASLEEP_LOOK_MS = 60_000;
+
+export interface ServerParts {
+  readonly ask: (asked: Asked) => Promise<Answered>;
+  /** A port nobody uses now. Another program could take it before the engine does; the start then fails and says so. */
+  readonly freePort: () => Promise<number>;
+  readonly env: (name: string) => string | undefined;
+}
+export const serverParts: ServerParts = {
+  ask: askServer,
+  freePort: () =>
+    new Promise((resolve, reject) => {
+      const listener = createServer();
+      listener.on('error', reject);
+      listener.listen(0, '127.0.0.1', () => {
+        const at = listener.address();
+        listener.close(() => (at !== null && typeof at === 'object' ? resolve(at.port) : reject(new Error('no port'))));
+      });
+    }),
+  env: (name) => process.env[name],
+};
+
+/** What one agent was told while the model loads; null once it is loaded. */
+interface Waiting {
+  told: SessionCommand[] | null;
+  readonly session: Session;
+}
+const release = (waiting: Waiting): void => {
+  const told = waiting.told ?? [];
+  waiting.told = null;
+  for (const command of told) waiting.session.command(command);
+};
+
+export interface Served {
+  readonly number: number;
+  readonly model: LocalModel;
+  readonly program: string;
+  readonly key: string;
+  port: number;
+  child?: NativeChild;
+  asleep: boolean;
+  loaded: boolean;
+  readonly waiting: Waiting[];
+  status: LocalStatus;
+  /** Settles when the program is up (its model may still be loading), or with the reason it is not. */
+  started: Promise<void>;
+}
+
+/** The same program with the same settings: a new name reads nothing again. */
+export const sameRun = (served: Served, model: LocalModel, runner: Runner): boolean =>
+  served.program === runner.program && isDeepStrictEqual(argumentsOf(served.model, 0), argumentsOf(model, 0));
+
+export type LocalServer = ReturnType<typeof localServer>;
+export const localServer = (s: Services, parts: ServerParts) => {
+  let current: Served | undefined;
+  /** How the last one ended, when it stopped by itself. */
+  let failed: LocalStatus | undefined;
+  let last = 0;
+  /** The end of the one before: two models never sit in the memory together. */
+  let ending: Promise<unknown> = Promise.resolve();
+
+  const tell = (status: LocalStatus): void => s.tell({ type: 'localModel', status });
+  const agents = (): { id: string; sid: number; busy: boolean }[] =>
+    [...s.conversations.loaded()].flatMap(({ id, compacting }) => {
+      const live = s.sessions.live(id);
+      return live?.vendor === 'local' ? [{ id, sid: live.sid, busy: s.turns.current(id) !== undefined || compacting === true }] : [];
+    });
+  /** Whether a conversation other than `except` has the model answering or summing it up. */
+  const busy = (except?: string): boolean => agents().some((agent) => agent.busy && agent.id !== except);
+  /** Ends the agents that wait for the person. The next message goes through `serve` again. */
+  const retireIdle = (): void => {
+    for (const agent of agents()) if (!agent.busy) s.sessions.retire(agent.id, false);
+  };
+
+  const end = (child: NativeChild): Promise<unknown> => {
+    child.tree.terminate();
+    return (ending = child.tree.finish().catch(() => false).finally(() => child.close()));
+  };
+  /** Gives the memory back now. */
+  const stop = (): void => {
+    failed = undefined;
+    const served = current;
+    if (!served) return;
+    current = undefined;
+    // One still starting ends as soon as it is up, and the next waits for that too.
+    if (served.child) void end(served.child);
+    else ending = served.started.catch(() => {});
+    const { progress: _, ...rest } = served.status;
+    tell({ ...rest, state: 'off' });
+    // Their agents only know the address that just closed; the next message starts them on the new one.
+    retireIdle();
+  };
+
+  /** Keeps what the running server does now, and tells the screen when it is news. */
+  const now = (served: Served, status: LocalStatus): void => {
+    if (isDeepStrictEqual(served.status, status)) return;
+    served.status = status;
+    tell(status);
+  };
+  /** Asleep it still holds almost a gigabyte (measured 2026-12-22): it ends instead, and the next message starts it. A reply in a
+   * long command may still need it, so that one is looked at again. */
+  const endAsleep = (served: Served): void => {
+    if (current !== served || !served.asleep) return;
+    if (busy()) s.clock.after(ASLEEP_LOOK_MS, () => endAsleep(served));
+    else stop();
+  };
+  const said = (served: Served, { state, progress, speed }: Said): void => {
+    if (current !== served) return;
+    if (state !== 'loading' && state !== 'off' && !served.loaded) {
+      served.loaded = true;
+      served.waiting.splice(0).forEach(release);
+    }
+    const already = served.asleep;
+    served.asleep = state === 'off';
+    if (served.asleep) {
+      if (!already) endAsleep(served);
+      return;
+    }
+    const { progress: _, ...rest } = served.status;
+    now(served, {
+      ...rest,
+      state,
+      ...(progress !== undefined && { progress }),
+      ...(speed !== undefined && state === 'reading' && { read: speed }),
+      ...(speed !== undefined && state === 'writing' && { write: speed }),
+    });
+    // Reading a long conversation is minutes of work without a word from the agent: this counts as one.
+    for (const { id, sid, busy: works } of agents()) if (works) s.turns.heard(id, sid, { type: 'signals', signals: {} });
+  };
+  /** One line of its log. How fast the step that just ended was, all of it, is said nowhere else for a short one. */
+  const heard = (served: Served, line: string): void => {
+    const state = stateOf(line);
+    if (state) return said(served, state);
+    const timed = speedOf(line);
+    if (timed && current === served) now(served, { ...served.status, [timed.state === 'reading' ? 'read' : 'write']: timed.speed });
+  };
+
+  /** The server ended by itself. The replies that waited for it say so instead of asking a closed door again and again. */
+  const ended = (served: Served, tail: string): void => {
+    if (current !== served) return;
+    current = undefined;
+    if (served.child) void end(served.child);
+    s.log('the engine of the model on this PC stopped by itself');
+    const { progress: _, ...rest } = served.status;
+    failed = { ...rest, state: 'failed', detail: tail };
+    tell(failed);
+    // As if each agent had died with it: its helpers stop, its summary ends and its waiting messages go on.
+    for (const { id, sid, busy: works } of agents()) {
+      s.sessions.retire(id, works);
+      if (works) s.turns.heard(id, sid, { type: 'error', message: 'error.localModel.stopped', fatal: true });
+    }
+  };
+
+  const read = async (served: Served, child: NativeChild): Promise<void> => {
+    const cutter = lineCutter(LONGEST_LINE);
+    let tail = '';
+    const line = (text: string): void => {
+      tail = `${tail}${text.trimEnd()}\n`;
+      if (tail.length > TAIL) tail = Array.from(tail).slice(-TAIL).join('');
+      heard(served, text);
+    };
+    child.stderr.on('data', (chunk: Buffer) => cutter.push(chunk).forEach(line));
+    // It logs on one of the two; an unread pipe that fills would stop it.
+    child.stdout.resume();
+    // Its input stays open: an engine whose input closes may take it as the end.
+    child.stdin.on('error', () => {});
+    child.exited.catch(() => {});
+    await Promise.allSettled([child.stderr, child.stdout].map((stream) => finished(stream, { writable: false })));
+    cutter.end().forEach(line);
+    ended(served, tail);
+  };
+  /** Its log says first that the model is loaded; an engine that words it another way is asked. */
+  const watch = (served: Served): void => {
+    s.clock.after(LOOK_MS, () => {
+      if (current !== served || served.loaded) return;
+      void parts.ask({ port: served.port, path: '/health', withinMs: 2000 }).then(({ status }) => status === 200, () => false).then((up) => {
+        if (current !== served || served.loaded) return;
+        if (up) said(served, { state: 'ready' });
+        else watch(served);
+      });
+    });
+  };
+  const launch = async (served: Served, runner: Runner): Promise<void> => {
+    const stopped = (): boolean => current !== served;
+    try {
+      await ending;
+      served.port = await parts.freePort();
+      if (stopped()) throw new Fail('error.localModel.stopped');
+      const child = await s.native.spawn({ file: runner.program, args: argumentsOf(served.model, served.port), cwd: s.dataDir, env: environment(runner, served.key, parts.env('PATH')) });
+      if (stopped()) {
+        await end(child);
+        throw new Fail('error.localModel.stopped');
+      }
+      served.child = child;
+      tell(served.status);
+      void read(served, child);
+      watch(served);
+    } catch (e) {
+      if (current === served) current = undefined;
+      if (e instanceof Fail) throw e;
+      s.log(`the engine of the model on this PC did not start: ${(e as { code?: string }).code ?? 'unknown'}`);
+      throw new Fail('error.localModel.start');
+    }
+  };
+  /** Starts the server on `model`, in place of the one that runs. */
+  const start = (model: LocalModel, runner: Runner): Served => {
+    stop();
+    last += 1;
+    const served: Served = {
+      number: last, model, program: runner.program, port: 0, asleep: false, loaded: false, waiting: [], started: Promise.resolve(),
+      // Only in the environment of the two programs, never on a command line or in the log.
+      key: randomBytes(16).toString('hex'),
+      status: { id: model.id, state: 'loading' },
+    };
+    current = served;
+    served.started = launch(served, runner);
+    served.started.catch(() => {});
+    return served;
+  };
+
+  return {
+    current: () => current,
+    status: (): LocalStatus | undefined => current?.status ?? failed,
+    /** The last words of one that failed no longer matter. */
+    forgive: () => void (failed = undefined),
+    busy, retireIdle, start, stop,
+    over: () => ending,
+    /**
+     * The agent's session, which keeps what it is told until the model is loaded. The CLI would ask a loading server again and
+     * again, up to 36 seconds apart, and give up after 6 minutes (measured 2026-12-22).
+     */
+    untilLoaded(session: Session): Session {
+      if (!current || current.loaded) return session;
+      const waiting: Waiting = { told: [], session };
+      current.waiting.push(waiting);
+      return sessionFrom(
+        (command) => {
+          // Stopped before the model is there: the agent hears what it was asked first, so it has a turn to end.
+          if (command.kind === 'interrupt' || command.kind === 'retire') release(waiting);
+          else if (command.kind === 'close') waiting.told = null;
+          else if (waiting.told) return void waiting.told.push(command);
+          // Its own way to end takes back what the agent's tools were allowed too.
+          if (command.kind === 'retire') session.retire();
+          else if (command.kind === 'close') session.close();
+          else session.command(command);
+        },
+        undefined,
+        session.tree,
+      );
+    },
+    /** What an agent whose requests go to the running server gets in its environment. With no server it is refused: started
+     * without this, it would send the conversation to the maker with the person's own sign-in. */
+    environment(): Readonly<Record<string, string | null>> {
+      if (!current?.child) throw new Fail(GONE);
+      return agentEnvironment(current.model, current.port, current.key, parts.env('NO_PROXY') || parts.env('no_proxy'));
+    },
+  };
+};

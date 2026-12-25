@@ -55,7 +55,8 @@ export function fakeInstaller(shop: Shop): Bench {
       await shop.remove(id);
     },
     restore: (id) => act(`restore ${id}`),
-    clearRemoved: () => act('clear'),
+    clearRemoved: () => act('clear all'),
+    clearRemovedForCatalog: () => act('clear'),
     capture: async (id): Promise<ReplacementPlan> => ({ item: found(id), plugin: null, old_commit: state.old, enabled: true, disabled_location: false, old_digest: 'd', selection: null, previous_receipt: null }),
     async check() {
       if (state.moved) throw new Error('moved');
@@ -69,6 +70,10 @@ export function fakeInstaller(shop: Shop): Bench {
         },
         discard: async () => void did.push(`discard ${item.id}`),
       };
+    },
+    async replace(plan) {
+      if (state.moved) throw new Error('moved');
+      await act(`replace ${plan.item.id} person`);
     },
   };
   return { installer, did, state };

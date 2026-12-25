@@ -106,7 +106,7 @@ test('a replacement goes from the confirmed copy to today’s pin, and a changed
   assert.equal(await keyOf(a.call('tools_replace', { plan })), 'error.tools.install');
   a.state.moved = false;
   await a.call('tools_replace', { plan });
-  assert.deepEqual(a.did, ['download careful', 'replace careful', 'discard careful']);
+  assert.deepEqual(a.did, ['replace careful person']);
   await a.call('tools_replace', { plan: ((await a.call('tools_prepare_replacement', { id: 'computer-control' })) as PreparedReplacement).plan });
   assert.deepEqual(a.computer, ['end']);
 });

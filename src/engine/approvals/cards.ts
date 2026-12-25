@@ -30,7 +30,7 @@ export interface OwnCard {
   /** It went away with no answer: the turn ended, or another one began. */
   dropped?(): void;
 }
-interface Known {
+export interface Known {
   readonly reply: string;
   readonly sid: number;
   readonly card: Permission;

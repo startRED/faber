@@ -1,6 +1,6 @@
 // Faber's desktop shell: one window, a tray icon, Faber's browser, and the engine in a process of its own. Nothing here
 // decides what a person sees; the commands and their rules are the engine's (`src/host`). This file joins the parts.
-import { app, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, powerSaveBlocker, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, net, powerSaveBlocker, session, shell } from 'electron';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
@@ -11,19 +11,20 @@ import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { windowsAutostart } from './autostart.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
-import { importOldProfile, legacyDrafts } from './legacy-profile.ts';
+import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
 import { frontReads } from './native.ts';
 import { isolatedData } from './pane/app-rules.ts';
 import { createAppView } from './pane/app-view.ts';
+import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
 import * as refusal from './refusal.ts';
-import { answerTo, dataFolder, frameColor, isScreen, PROFILE } from './rules.ts';
-import { installScreen, registerSchemes } from './screen.ts';
+import { answerTo, dataFolder, frameColor, isScreen, profileFolder } from './rules.ts';
+import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
 import { createTray, type FaberTray } from './tray.ts';
-import { noUpdater, type Updater } from './updates.ts';
+import { desktopUpdates } from './updates.ts';
 import { type AppCsp, createPages } from './visual-page.ts';
 import { createFaberWindow } from './window.ts';
 
@@ -44,8 +45,10 @@ if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe', 'remote
 
 const dataDir = dataFolder(process.env, app.getPath('appData'));
 mkdirSync(dataDir, { recursive: true });
-app.setPath('userData', path.join(dataDir, PROFILE));
-app.setPath('sessionData', path.join(dataDir, PROFILE));
+const localFolder = process.env.LOCALAPPDATA ?? path.join(app.getPath('appData'), '..', 'Local');
+const profile = profileFolder(process.env, localFolder);
+app.setPath('userData', profile);
+app.setPath('sessionData', profile);
 // A second launch brings the open window forward. Runs with their own data folder (tests) stay separate.
 if (!process.env.FABER_DATA_DIR && !app.requestSingleInstanceLock()) process.exit(0);
 
@@ -62,7 +65,7 @@ app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
 app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
 testmode.prepare();
 // Windows groups notices and the taskbar by this id, the one Faber 2.0 has.
-if (process.platform === 'win32') app.setAppUserModelId('io.github.startred.faber');
+if (process.platform === 'win32') app.setAppUserModelId(BUNDLE);
 Menu.setApplicationMenu(null);
 
 /** The settings as the file has them, until the engine tells: enough for the first colour and the language. */
@@ -79,7 +82,6 @@ let engine: EngineProcess | null = null;
 let tray: FaberTray | null = null;
 let pendingConversation: string | null = null;
 let quitting: 'no' | 'stopping' | 'done' = 'no';
-const updater: Updater = noUpdater;
 const pages = createPages();
 const autostart = testmode.sandboxed ? fakeAutostart() : windowsAutostart(process.execPath);
 const holds = new Map<number, () => void>();
@@ -103,12 +105,14 @@ const window = createFaberWindow({
   closed: () => {
     appView.close();
     views.windowClosed();
-    if (quitting !== 'no') return;
+    if (quitting !== 'no') return false;
     // The screen is gone: the quota is read at the slower pace until the window comes back.
     engine?.link.note('attention', { visible: false, focused: false });
     tray?.windowClosed();
     // A test run ends with its window; only the tray keeps Faber.
-    if (testmode.hidden && createsWindow(args)) app.quit();
+    if (!testmode.hidden || !createsWindow(args)) return true;
+    app.quit();
+    return false;
   },
   failed: () => windowFailure(async () => {
     const said = words();
@@ -117,8 +121,33 @@ const window = createFaberWindow({
   made: () => {},
 });
 
+const updates = desktopUpdates({
+  version: app.getVersion(),
+  exe: process.execPath,
+  dataDir,
+  packaged: app.isPackaged,
+  hidden: testmode.hidden,
+  customData: !!process.env.FABER_DATA_DIR,
+  fetch: (url, init) => net.fetch(url, init),
+  previews: () => settings.previews === true,
+  engine: () => engine?.link ?? null,
+  window: () => {
+    const own = window.current();
+    return own && { revealed: window.revealed(), visible: own.isVisible(), minimized: own.isMinimized() };
+  },
+  shutDown: windDown,
+  exit: () => endNow(),
+  relaunch: (inTray) => {
+    app.relaunch({ args: [...startArgs(), ...(inTray ? [AUTOSTART_FLAG] : [])] });
+    endNow();
+  },
+  announce: (shown) => window.current()?.webContents.send('faber:update', shown),
+});
+
 const screenFolder = testmode.screenFolder(path.join(root, 'dist'));
+const lot = createLot();
 const appView = createAppView({
+  lot,
   window: () => window.current(),
   screen: screenFolder,
   testing: testmode.testing,
@@ -130,6 +159,7 @@ const appView = createAppView({
   watch: (port) => engine?.watch(port),
 });
 const views = createViews({
+  lot,
   window: () => window.current(),
   dataDir,
   news: (news) => engine?.link.note('paneNews', news),
@@ -184,10 +214,28 @@ async function pick(mode: 'folder' | 'file' | 'save', filter: PickFilter | null,
   }
 }
 
+/** How this Faber was started, without the flag of a start with the system. */
+const startArgs = (): string[] => process.argv.slice(1).filter((arg) => arg !== AUTOSTART_FLAG);
+
 /** Closes Faber the usual way and opens it again. A start with the system becomes a start with a window. */
 function relaunch(): void {
-  app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== AUTOSTART_FLAG) });
+  app.relaunch({ args: startArgs() });
   app.quit();
+}
+
+/** Saves and stops everything behind the window: all that quitting does before the process may end. */
+async function windDown(): Promise<void> {
+  quitting = 'stopping';
+  session.defaultSession.flushStorageData();
+  awake.shutdown();
+  await engine?.stop(ENGINE_STOP_MS);
+  quitting = 'done';
+}
+
+/** After `windDown`: the installer waits for this process to be gone. An icon left behind would stay in the tray. */
+function endNow(): void {
+  tray?.destroy();
+  app.exit(0);
 }
 
 /** The engine would not open: Faber says why, and stays only until the person closes the message. Opening the folder brings
@@ -237,7 +285,7 @@ const shellHandlers: HandlersOf<ShellCalls> = {
   settings: (now) => {
     settings = now;
     awake.setEnabled(now.keepAwake !== false);
-    updater.settings(now);
+    updates.settingsChanged();
   },
   autostartRegistered: () => autostart.registered(),
   autostartSet: ({ on }) => autostart.set(on),
@@ -254,19 +302,31 @@ const shellHandlers: HandlersOf<ShellCalls> = {
     tray?.setTexts(texts);
     lastTexts = tray?.texts() ?? null;
   },
-  updateStatus: () => updater.status(),
-  updateCheck: () => updater.check(),
-  updateRestart: () => updater.restart(),
-  holdInstall: ({ hold }) => void holds.set(hold, updater.holdInstall()),
+  updateStatus: () => updates.status(),
+  updateCheck: () => updates.check(),
+  updateRestart: () => updates.restart(),
+  holdInstall: ({ hold }) => void holds.set(hold, updates.holdInstall()),
   releaseInstall: ({ hold }) => {
     holds.get(hold)?.();
     holds.delete(hold);
   },
-  draftDirty: ({ dirty }) => updater.draftDirty(dirty),
+  draftDirty: ({ dirty }) => updates.draftDirty(dirty),
   // The test build never waits for a game, as the screen's own reading never changes there.
   gameInFront: async () => !testmode.testing && gameNow(frontReads(), process.pid),
   relaunch,
 };
+
+/** Where an earlier Faber left its drafts, and the screen that gets them. A run with its own data folder looks only there: the
+ * installed Faber's profile is not its to read. */
+const oldDrafts = (): Move => ({
+  electron: { BrowserWindow, session },
+  dataDir,
+  localAppData: process.env.FABER_DATA_DIR ? dataDir : localFolder,
+  profile,
+  temp: app.getPath('temp'),
+  into: { session: session.defaultSession, page: BLANK },
+  log: (stage, detail) => log(dataDir, stage, detail),
+});
 
 type Given = Record<string, unknown>;
 /** The commands only the window answers. The screen's list of them is in `ui/shell.ts`. */
@@ -278,7 +338,7 @@ const windowCommands: testmode.WindowCommands = new Map<string, (given: Given) =
     pendingConversation = null;
     return id;
   }],
-  ['legacy_draft_export', ({ completed }) => legacyDrafts(dataDir, Array.isArray(completed) ? completed.map(String) : [])],
+  ['legacy_draft_export', ({ completed }) => draftsFrom1(oldDrafts(), Array.isArray(completed) ? completed.map(String) : [])],
   ['visual_open', () => pages.open()],
   ['visual_close', ({ id }) => pages.close(String(id))],
   ['visual_page', async ({ id, revision, document, offline, csp }) => {
@@ -331,12 +391,9 @@ app.on('before-quit', (event) => {
   if (quitting === 'done') return;
   event.preventDefault();
   if (quitting === 'stopping') return;
-  quitting = 'stopping';
-  session.defaultSession.flushStorageData();
-  awake.shutdown();
   // The window goes first, so quitting is felt at once; the engine saves behind it.
   window.current()?.hide();
-  void (engine?.stop(ENGINE_STOP_MS) ?? Promise.resolve()).finally(() => {
+  void windDown().finally(() => {
     quitting = 'done';
     tray?.destroy();
     window.current()?.destroy();
@@ -350,7 +407,8 @@ void app.whenReady().then(async () => {
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });
   listenToScreen();
   engine = startEngine({
-    entry: testmode.engineEntry(path.join(root, 'src', 'host', 'main.ts')),
+    // The package holds plain scripts: the engine's ends as this one does.
+    entry: testmode.engineEntry(path.join(root, 'src', 'host', `main${path.extname(import.meta.filename)}`)),
     start: {
       k: 'start',
       dataDir,
@@ -366,13 +424,8 @@ void app.whenReady().then(async () => {
       void giveUp({ why: null, path: null, detail }, true);
     },
   });
-  try {
-    const brought = await importOldProfile(dataDir, process.env.FABER_DATA_DIR ? null : (process.env.LOCALAPPDATA ?? null));
-    if (brought !== null) log(dataDir, 'imported', brought);
-  } catch (error) {
-    // The old profile is untouched, and the next start tries again.
-    log(dataDir, 'import', String(error));
-  }
+  // Before the screen loads for the first time, and once: what it never sent, and its layout.
+  await moveFrom2(oldDrafts());
   if (!testmode.hidden) {
     tray = createTray({
       dataDir,
@@ -386,4 +439,5 @@ void app.whenReady().then(async () => {
   }
   if (createsWindow(args)) await window.show();
   else if (testmode.checksOut) (await import('node:fs')).writeFileSync(testmode.checksOut, JSON.stringify({ windowCount: 0 }));
+  updates.keep();
 });

@@ -49,9 +49,21 @@ const vendorsOf = (s: Services): Vendor[] =>
     (['claude', 'codex'] as const).filter((v) => s.launcher.cli(v) !== undefined),
   );
 
+const PATCHED: readonly (keyof Settings)[] = [
+  'defaultModel', 'blockedHosts', 'appearance', 'userHooks', 'permissions', 'webSearch', 'reasoningSummary', 'replyStyle', 'replyStyleText', 'notifications',
+  'notificationSound', 'language', 'setup', 'experience', 'tutorialDone', 'userName', 'keepAwake', 'resumeInterrupted', 'strongerWhenStuck', 'automationsOff',
+  'autostart', 'previews', 'faberTrust', 'seeOtherWindows', 'programsOutOfReach', 'showAssumptions', 'mcpApps', 'dictation', 'terminalShell',
+  'terminalFontSize', 'terminalScrollback', 'extensionDevMode', 'extensionReload', 'profile',
+];
+
+/** And what only Faber writes. */
+const SHOWN: readonly (keyof Settings)[] = [...PATCHED, 'grantsEpoch', 'beforePlan', 'permissionsRevision', 'browserExtensions'];
+
 /** The settings as the screen shows them: each switch with its value, and whether the system will really start Faber. */
 const shown = async (s: Services, settings: Settings): Promise<Settings> => {
-  const out: Settings = shownSettings(settings);
+  // A field this version does not know stays in the file and is never shown.
+  const known = Object.fromEntries(Object.entries(settings).filter(([name]) => (SHOWN as readonly string[]).includes(name))) as Settings;
+  const out: Settings = shownSettings(known);
   const appearance = usableAppearance(out.appearance);
   if (appearance === undefined) delete out.appearance;
   out.autostart = await shownAutostart({ registered: () => s.shell('autostartRegistered', null), set: async () => {} }, out.autostart ?? false);
@@ -117,13 +129,6 @@ const appState = async (s: Services, since: number): Promise<AppState> => {
     version: s.version,
   };
 };
-
-const PATCHED: readonly (keyof Settings)[] = [
-  'defaultModel', 'blockedHosts', 'appearance', 'userHooks', 'permissions', 'webSearch', 'reasoningSummary', 'replyStyle', 'replyStyleText', 'notifications',
-  'notificationSound', 'language', 'setup', 'experience', 'tutorialDone', 'userName', 'keepAwake', 'resumeInterrupted', 'strongerWhenStuck', 'automationsOff',
-  'autostart', 'previews', 'faberTrust', 'seeOtherWindows', 'programsOutOfReach', 'showAssumptions', 'mcpApps', 'dictation', 'terminalShell',
-  'terminalFontSize', 'terminalScrollback', 'extensionDevMode', 'extensionReload', 'profile',
-];
 
 /** What the person saves of the settings; fields left out keep what they were. Refuses what the first engine refused. */
 export const merged = (before: Settings, patch: Settings): Settings => {

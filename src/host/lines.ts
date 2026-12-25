@@ -1,5 +1,6 @@
 // The engine with no window: one JSON request in each line of the standard input, and answers, events and what a shell would
 // be asked, one in each line of the output (channel/examples/reference.rs speaks the same). The input's end closes Faber.
+import { COMMANDS } from '../contract/commands.ts';
 import type { ShellCalls } from '../contract/events.ts';
 import type { Shell } from '../contract/ports.ts';
 import { lineCutter } from '../lib/jsonl.ts';
@@ -63,6 +64,18 @@ const shellOf = (order: (order: Order) => void): Shell => {
 
 const failureOf = (e: unknown): unknown => (e instanceof Fail ? failureOnWire(e) : 'error.host.badReply');
 
+/** The pane's commands that move or read its views: with no window there are none, as the first engine answered. */
+const PANE = Object.entries(COMMANDS)
+  .filter(([name, spec]) => spec.kind === 'window' && spec.module === 'browser' && name !== 'site_errors' && name !== 'site_extensions')
+  .map(([name]) => name);
+const noWindow = (): never => {
+  throw new Fail('error.host.noWindow');
+};
+const windowless = (parts: HostParts): HostParts => ({
+  ...parts,
+  handlers: (engine) => ({ ...parts.handlers?.(engine), ...Object.fromEntries(PANE.map((name) => [name, noWindow])) }),
+});
+
 /** Far above the largest message with its files. */
 const MAX_REQUEST = 256 * 1024 * 1024;
 
@@ -70,7 +83,7 @@ export const serveLines = async (start: HostStart, parts: HostParts): Promise<vo
   const say = (line: unknown): void => void process.stdout.write(`${JSON.stringify(line)}\n`);
   // A reader that went away takes no answer, and the input's end follows.
   process.stdout.on('error', () => {});
-  const host: Host = await startHost(start, parts, { shell: shellOf((order) => say({ order })), tell: (event) => say({ event }), show: () => {} });
+  const host: Host = await startHost(start, windowless(parts), { shell: shellOf((order) => say({ order })), tell: (event) => say({ event }), show: () => {} });
   say({ ready: true });
   const answer = async (line: string): Promise<void> => {
     let request: { id?: unknown; command?: unknown; args?: unknown; by?: unknown };

@@ -1,0 +1,96 @@
+// What a session of a project starts with: its rules file made again, the start card and what the person said never to touch.
+import { lstat } from 'node:fs/promises';
+import type { Services } from '../../contract/ports.ts';
+import { missing } from '../../lib/files.ts';
+import type { Project } from '../../shared/model.ts';
+import { renderCached } from '../../projects/project_map.ts';
+import { forCard, load } from '../../store/global_memory.ts';
+import { checkedFolder } from '../../store/permissions.ts';
+import { join, samePath } from '../../store/permissions/path.ts';
+import { keptForCard, keptProtected, tasteForCard } from '../../store/project_memory.ts';
+import { type Facts, cardWithContext, facts, noFacts } from '../../store/project_rules.ts';
+import type { Store } from '../../store/store.ts';
+
+const isGone = (path: string): Promise<boolean> => lstat(path).then(() => false, missing);
+
+export interface Cards {
+  card(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
+  neverTouch(project: string, folder: string): Promise<readonly string[]>;
+  /** The rules files being written now are whole. */
+  settled(): Promise<unknown>;
+}
+
+export function cards(s: Services): Cards {
+  // contract-request: the person's approvals (`approvedLearning`, `refreshRules`) on the contract's `Store`.
+  const store = s.store as Store;
+  const projectOf = (conversation: string): Project | undefined => {
+    const c = s.conversations.get(conversation);
+    return c?.area === 'project' ? s.store.projects.now().find((p) => p.id === c.projectId) : undefined;
+  };
+  /** `.faber/rules.md` follows its sources. A project that refuses it (a link, a read-only file) keeps its turn: the rules are
+   * an addition, never a condition. */
+  const refresh = (project: Project): Promise<Facts | undefined> => store.refreshRules(project.id, project.path).catch(() => undefined);
+  const writing = new Set<Promise<unknown>>();
+  // A session that goes on starts nothing, and its rules file is still made again at each turn.
+  s.news.on('turnStarted', ({ conversation }) => {
+    const project = projectOf(conversation);
+    if (!project) return;
+    const work = refresh(project).finally(() => writing.delete(work));
+    writing.add(work);
+  });
+
+  /** The last rules read of each project. */
+  const seen = new Map<string, readonly string[]>();
+  s.news.on('projects', ({ project, removed }) => void (removed && project !== undefined && seen.delete(project)));
+  /** The person's own "never touch", read in the folder of the work; a copy without the notes follows the project's. */
+  const forbidden = async (id: string, folder: string): Promise<readonly string[]> => {
+    // Read as it is, never as empty when it cannot be read: that would lift every rule.
+    const kept = await store.decisions.checked(id);
+    const main = s.store.projects.now().find((p) => p.id === id)?.path;
+    if (kept.length === 0) return [];
+    let failed: unknown;
+    for (const place of new Set([folder, main ?? folder])) {
+      try {
+        return await keptProtected(place, kept);
+      } catch (e) {
+        if (!(await isGone(join(place, '.faber/decisions.md')))) failed ??= e;
+      }
+    }
+    if (failed !== undefined) throw failed;
+    return [];
+  };
+  return {
+    settled: () => Promise.all(writing),
+    async card(conversation) {
+      const project = projectOf(conversation);
+      if (!project) return { stacks: [] };
+      const folder = await s.conversations.folder(conversation);
+      const main = await refresh(project);
+      const real = main && (await checkedFolder(project.path));
+      // A separate copy may hold other files: it is read by itself.
+      const known = main && real && samePath(real, folder) ? main : await facts(folder).catch(noFacts);
+      const [decisions, taste, map, preferences] = await Promise.all([
+        s.store.decisions.read(project.id).then((kept) => keptForCard(folder, kept)).catch(() => []),
+        store.approvedLearning(project.id).then((kept) => tasteForCard(folder, kept)).catch(() => []),
+        renderCached(folder).catch(() => undefined),
+        load(s.dataDir).then(forCard).catch(() => []),
+      ]);
+      return { text: cardWithContext(known, decisions, taste, map, preferences), stacks: known.stacks };
+    },
+    async neverTouch(project, folder) {
+      const names = await forbidden(project, folder).then(
+        (read) => {
+          seen.set(project, read);
+          return read;
+        },
+        (e: unknown) => {
+          const before = seen.get(project);
+          // Nothing says what the person forbade: a start that would forget it does not happen.
+          if (!before) throw e;
+          return before;
+        },
+      );
+      return names.map((name) => join(folder, name));
+    },
+  };
+}
