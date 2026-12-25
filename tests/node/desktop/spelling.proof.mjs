@@ -92,7 +92,7 @@ try {
   await page.waitVisible(css('.cmenu'));
   const offered = await page.eval(MENU);
   assert.ok(offered.length > 4 && offered.length <= 8 && offered.includes('wrong'), `the Menu key offers it too: ${offered}`);
-  await page.click(css('.cmenu [role=menuitem]').hasText('wrong'));
+  await page.eval("[...document.querySelectorAll('.cmenu [role=menuitem]')].find((b) => b.textContent === 'wrong').click()");
   await page.waitFor('the word corrected', `${FIELD}.value === 'this sentence is wrong today '`);
   await page.waitGone(css('.cmenu'));
   await wait(1000);
