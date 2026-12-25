@@ -1,7 +1,7 @@
 // The Rust engine and the TypeScript one, given the same work and compared: answers, events, what the CLIs were sent and the
 // files left on disk. How to write a case: tests/compare/README.md.
 //
-//   node scripts/compare/run.mjs [--cases <text or glob>] [--engine both|rust|ts|golden] [--workers 4] [--all] [--report <file>]
+//   node scripts/compare/run.mjs [--cases <texts or globs, with commas>] [--engine both|rust|ts|golden] [--workers 4] [--all] [--report <file>]
 //   node scripts/compare/run.mjs record [--cases ...]     stores the Rust answers in tests/compare/golden/
 //   node scripts/compare/run.mjs coverage                 the commands no stored answer covers
 //
@@ -46,7 +46,7 @@ export async function cases(wanted = '') {
     const stem = file.replace(/\.case\.\w+$/, '');
     for (const test of [held].flat()) found.push({ ...test, name: test.name ? `${stem}/${test.name}` : stem });
   }
-  const rule = wanted && new RegExp(wanted.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.'));
+  const rule = wanted && new RegExp(wanted.split(',').map((one) => one.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')).join('|'));
   return found.filter((test) => !rule || rule.test(test.name));
 }
 
@@ -116,6 +116,7 @@ export function coverage(list) {
 async function main() {
   const opts = options(process.argv.slice(2));
   const list = await cases(opts.cases);
+  if (!list.length) throw new Error(`no case is called ${opts.cases}`);
   if (opts.mode === 'coverage') return console.log(JSON.stringify(coverage(list), null, 2));
   const kinds = opts.mode === 'record' ? ['rust'] : { both: ['rust', 'ts'], golden: ['ts'], rust: ['rust', 'rust'], ts: ['ts', 'ts'] }[opts.engine];
   for (const kind of new Set(kinds)) {
@@ -140,10 +141,12 @@ async function main() {
       const plays = await Promise.all(kinds.map((kind, k) => play({ ...test, alone: alone && opts.engine !== 'golden' }, kind, path.join(run, `${i}${'ab'[k]}`), { keep: opts.keep })));
       const problems = plays.flatMap((one, k) => one.problems.map((problem) => `${kinds[k]}: ${problem}`));
       let found = [];
-      if (opts.mode === 'record') {
+      const golden = goldenFile(test.name);
+      if (opts.engine === 'golden' && opts.mode === 'run' && !existsSync(golden)) problems.push('no answer of Rust is stored: run record');
+      else if (opts.mode === 'record') {
         if (!problems.length) kept.push([test.name, plays[0].transcript]);
       } else {
-        const [a, b] = opts.engine === 'golden' ? [unpack(JSON.parse(readFileSync(goldenFile(test.name), 'utf8'))), plays[0].transcript] : plays.map((one) => one.transcript);
+        const [a, b] = opts.engine === 'golden' ? [unpack(JSON.parse(readFileSync(golden, 'utf8'))), plays[0].transcript] : plays.map((one) => one.transcript);
         found = unexplained(test.name, differences(a, b), accepted);
         judge(tally, a, b, found);
       }
@@ -162,7 +165,8 @@ async function main() {
     for (const [, transcript] of kept) for (const part of Object.values(transcript)) for (const item of Object.values(part)) count(item, met);
     for (const [name, transcript] of kept) writeFileSync(goldenFile(name), lines(pack(transcript, texts, met)));
     for (const [digest, text] of texts) writeFileSync(path.join(GOLDEN, 'texts', `${digest}.txt`), text);
-    if (!opts.cases) {
+    // A case that failed keeps what was stored of it, and the texts with it.
+    if (!opts.cases && kept.length === list.length) {
       const used = new Set(texts.keys());
       for (const name of readdirSync(path.join(GOLDEN, 'texts'))) if (!used.has(name.slice(0, -4))) rmSync(path.join(GOLDEN, 'texts', name));
       const named = new Set(list.map((test) => path.basename(goldenFile(test.name))));
