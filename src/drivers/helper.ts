@@ -328,6 +328,14 @@ export const withRequest = (asked: string, prompt: string): string => {
     `Judge the piece by it, and if the brief and the person's words disagree, follow the person's words:\n<person_request>\n${kept}\n</person_request>`
   );
 };
+/**
+ * The brief of a model on this PC when the person keeps their own words out of it: the other AI is told whose brief it is and
+ * what it did not get, so it can say what is missing instead of guessing.
+ */
+export const withoutRequest = (prompt: string): string =>
+  `${prompt}\n\nThe agent that wrote this brief is a model running on the person's PC. By the person's own setting, their ` +
+  'messages were not sent with it: the brief is all you have. Judge the piece by what it says. If you need to know what the ' +
+  'person asked for, ask the agent when you have a way to, and otherwise say so in your report instead of guessing.';
 /** Ahead of an Antigravity helper's prompt: its folder is empty, and only reading is allowed in the project. */
 export const fromOutside = (project: string, prompt: string): string =>
   `Your working folder is empty on purpose. The project is at ${project}: read its files by their full path there. You can only read files in the project. ` +

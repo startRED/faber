@@ -91,8 +91,10 @@ export const crewDesk = async (t: TestContext, { on = 'codex', ...options }: Cre
   Object.assign(desk.s.routing, { codexModels: () => ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map((id) => ({ id, isDefault: id === 'gpt-6.2-sol' })) });
   desk.around.vendors = [on];
   // The store's files of these modules, in memory.
+  const models: { id: string; briefOnly?: boolean }[] = [];
   const files = { side: new Map<string, unknown>(), creative: [] as Record<string, unknown>[] };
   Object.assign(desk.s.store, {
+    localModels: { now: () => ({ models }) },
     archive: { transcripts: { appendCall: async () => {}, appendTool: async () => {}, appendPage: async () => {}, removeConversation: async () => {} } },
     sideChat: async (id: string) => structuredClone(files.side.get(id) ?? []),
     saveSideChat: async (id: string, _codec: unknown, thread: unknown) => void files.side.set(id, structuredClone(thread)),
@@ -120,7 +122,7 @@ export const crewDesk = async (t: TestContext, { on = 'codex', ...options }: Cre
   const piece = (n: number): unknown => ({ job: 'build', title: `Piece ${n}`, brief: BRIEF });
   return {
     ...desk,
-    tools, kept: files, opened, asks, hire, tool, piece,
+    tools, models, kept: files, opened, asks, hire, tool, piece,
     /** An agent whose reply runs, with this many helpers at work, called `h0`, `h1`… */
     async crew(count: number, more: Partial<Conversation> = {}): Promise<{ id: string; team: Helper[] }> {
       const { id } = await desk.working('project', more);

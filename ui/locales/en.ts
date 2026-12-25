@@ -3990,7 +3990,7 @@ export const en = {
   // Models on this PC (R622).
   "model.thisPc": "This PC",
   "set.nav.local": "Local models",
-  "local.lead": "Use a model file from this PC in any conversation. What it reads stays here, unless it opens a web page, uses a tool you connected, or another AI reads or takes over the conversation. A piece it hands to another AI carries your request, word for word.",
+  "local.lead": "Use a model file from this PC in any conversation. What it reads stays here, unless it opens a web page, uses a tool you connected, or another AI reads or takes over the conversation. A piece it hands to another AI carries your request, word for word, unless you turn that off for the model.",
   "local.looking": "Looking for models on this PC…",
   "local.noDriver": "A local model works through Claude Code's program. Install it in Settings, AI and models; it needs no Claude plan.",
   "local.models": "Models",
@@ -4096,6 +4096,8 @@ export const en = {
   "local.pace.faster": "Speed",
   "local.pace.balanced": "Balanced",
   "local.pace.longer": "Long conversations",
+  "local.request": "Send your request to the AI that helps",
+  "local.request.line": "In projects, this model can hand a piece to a connected AI. On, your messages in the conversation go with it. Off, only what the model wrote goes, and the other AI is told so.",
   "local.advanced": "Advanced",
   "local.advanced.line": "Every setting of the engine. Empty fields are chosen for this PC.",
   "local.expertCache": "Expert cache",
