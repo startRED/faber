@@ -1,22 +1,13 @@
 // A real child process as the drivers see one. The child and its tree come from `src/native`, which starts the unmodified CLI
 // inside its own job and never through a shell.
 import type { Readable, Writable } from 'node:stream';
-import { type DriverProcess, LineSplitter, type ProcessIdentity, WriteError } from './process.ts';
+import type { NativeChild, ProcessTree } from '../native/types.ts';
+import { type DriverProcess, LineSplitter, WriteError } from './process.ts';
 
-/** contract-request: the part this file uses of `NativeChild` in src/native/types.ts. */
-export interface Child {
-  readonly stdin: Writable;
-  readonly stdout: Readable;
-  readonly stderr: Readable;
-  readonly exited: Promise<number>;
-  readonly tree: {
-    descendants(): readonly ProcessIdentity[];
-    terminate(): void;
-    finish(withinMs?: number): Promise<boolean>;
-  };
-  kill(): void;
-  close(): void;
-}
+/** The part of a native child this file uses. */
+export type Child = Pick<NativeChild, 'stdin' | 'stdout' | 'stderr' | 'exited' | 'kill' | 'close'> & {
+  readonly tree: Pick<ProcessTree, 'descendants' | 'terminate' | 'finish'>;
+};
 
 const STDERR_KEPT = 2_000;
 
