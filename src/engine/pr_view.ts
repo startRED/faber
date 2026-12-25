@@ -37,19 +37,24 @@ export function prTab(s: Services, gh: Gh, watch: Pick<Watcher, 'following' | 'l
     views.set(key, view);
     return view;
   };
+  const mergeNow = async (id: string, head: string, method: string): Promise<void> => {
+    const pr = await followed(id);
+    const view = await readNow(pr);
+    if (view.blocked) throw new Fail('error.pr.blocked');
+    if (view.headOid !== head || view.method !== method) throw new Fail('error.pr.changed');
+    await merge(gh, pr.repo, pr.number, head, method);
+    // Following reads it soon, so its line ends as merged and the conversation is put away as after any merge.
+    if (watch.following(id)) watch.lookLater(id, AFTER_MERGE);
+  };
   return {
     async view(id, fresh) {
       const pr = await followed(id);
       return (fresh ? undefined : views.get(pr.key)) ?? readNow(pr);
     },
-    async merge(id, head, method) {
-      const pr = await followed(id);
-      const view = await readNow(pr);
-      if (view.blocked) throw new Fail('error.pr.blocked');
-      if (view.headOid !== head || view.method !== method) throw new Fail('error.pr.changed');
-      await merge(gh, pr.repo, pr.number, head, method);
-      // Following reads it soon, so its line ends as merged and the conversation is put away as after any merge.
-      if (watch.following(id)) watch.lookLater(id, AFTER_MERGE);
-    },
+    // Every refusal of a merge carries a detail, empty when GitHub said nothing.
+    merge: (id, head, method) =>
+      mergeNow(id, head, method).catch((e: unknown) => {
+        throw e instanceof Fail ? new Fail(e.key, e.detail ?? '', e.data) : e;
+      }),
   };
 }

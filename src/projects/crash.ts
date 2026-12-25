@@ -91,6 +91,9 @@ export function crashLine({ at, version, commit, thread, message, location, home
   };
 }
 
+/** On the disk the names are in the order Rust always wrote them. */
+const inOrder = (line: object): string => JSON.stringify(Object.fromEntries(Object.entries(line).sort(([a], [b]) => (a < b ? -1 : 1))));
+
 /** Adds one line, and says whether it is on the disk. At the cap the oldest half goes and the newest lines stay. At once: the
  * process may be ending. */
 function append(path: string, line: object): boolean {
@@ -101,7 +104,7 @@ function append(path: string, line: object): boolean {
       writeFileSync(`${path}.part`, start < 0 ? '' : old.subarray(start + 1));
       renameSync(`${path}.part`, path);
     }
-    appendFileSync(path, `${JSON.stringify(line)}\n`);
+    appendFileSync(path, `${inOrder(line)}\n`);
     return true;
   }) ?? false;
 }
@@ -248,7 +251,7 @@ export async function startRun(dir: string, version: string, commit: string, now
   else if (at !== undefined) unclean.set(dir, { at, panic: true, panicOnly: true });
   else unclean.delete(dir);
   startedIn.add(dir);
-  tryNow(() => writeFileSync(join(dir, MARKER), JSON.stringify({ at: now, version, commit })));
+  tryNow(() => writeFileSync(join(dir, MARKER), inOrder({ at: now, version, commit })));
   started = true;
   return last !== undefined;
 }
