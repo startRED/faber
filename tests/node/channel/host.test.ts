@@ -77,6 +77,15 @@ test('an AI is held to its own conversation, asks for the rest, and speaks in no
   assert.ok(!ran.some(([name]) => name === 'save_settings'));
 });
 
+test("no subscriber hears the person's own terminal", async () => {
+  const { backend, tell } = host();
+  const heard = await (await channelOver(backend).greet()).subscribe();
+  tell({ type: 'terminal', conversationId: 'c', data: 'a password' });
+  tell({ type: 'terminalExit', conversationId: 'c' } as AppEvent);
+  tell({ type: 'list' });
+  assert.deepEqual(await heard.next(), { type: 'list' });
+});
+
 test('subscribers hear what changed of a reply that streams, and state notices carry nothing else', async () => {
   const { backend, tell } = host();
   const channel = channelOver(backend);
