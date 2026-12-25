@@ -160,9 +160,9 @@ test('a process started while the person types still hears what was said before'
   const added = (await lastOf(engine, id)).sent.find((part: { kind: string }) => part.kind === 'before');
   assert.ok((await engine.call('sent_text', { id, text: added.text })).ok.includes(ASKED), 'and the reply shows that it did');
 
-  // Research runs at a level of its own, which is not here yet: it must not run at this one.
+  // A research that asks nothing starts nothing.
   const known = (await engine.call('conversations', {})).ok.length;
-  for (const one of [id, undefined]) assert.equal((await engine.call('send', request('/research the sky', one))).error?.key ?? 'sent', 'error.host.notPorted');
+  for (const one of [id, undefined]) assert.equal((await engine.call('send', request('/research ', one))).error, 'error.research.question');
   assert.deepEqual([talks(world).length, (await engine.call('conversations', {})).ok.length], [2, known]);
 });
 
@@ -192,6 +192,18 @@ test('a session the CLI no longer has is said to be lost, and the next message s
   const last = talks(world).at(-1);
   assert.equal(last?.args.includes('--resume'), false);
   assert.ok(JSON.stringify(last?.sent).includes(ASKED), 'the history went along');
+});
+
+test('a second engine on the same data is refused and the first goes on', async (t) => {
+  const world = worldOf('two');
+  const first = await started(world, t.after.bind(t));
+  const second = new Engine('ts', world, ['claude']);
+  await assert.rejects(second.started());
+  assert.equal(second.ended, 1);
+  assert.match(second.stderr, /error\.store\.write/);
+  assert.deepEqual((await first.call('conversations', {})).ok, []);
+  assert.equal(await first.stop(), 0);
+  assert.equal(await (await started(world, t.after.bind(t))).stop(), 0, 'and the folder is free again');
 });
 
 test('Auto reads who may work, picks for each message, and keeps the conversation with the AI it chose', async (t) => {

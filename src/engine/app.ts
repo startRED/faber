@@ -163,7 +163,8 @@ const save = async (s: Services, patch: Settings): Promise<Settings> => {
   const files = s.store.conversations as typeof s.store.conversations & { clearGrants?(loaded: (id: string) => boolean): Promise<void> };
   if (stricter) await files.clearGrants?.((id) => s.conversations.get(id) !== undefined).catch(() => s.log('the grants of closed conversations were not cleared'));
   // contract-request: a new `userName` drops the blank conversation being typed, and computer control is revoked.
-  s.tell({ type: 'settings', settings: after });
+  // The screen hears them as Settings shows them.
+  s.tell({ type: 'settings', settings: await shown(s, after) });
   // Turns under way stop, grants in memory go and the pane follows from this news (approvals, browser, sessions).
   s.news.say('settings', { before: old, after, picked: Object.keys(patch) });
   if (webStrictness(after.webSearch ?? 'live') !== webStrictness(old.webSearch ?? 'live')) s.news.say('work', { conversation: '' });

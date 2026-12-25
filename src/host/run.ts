@@ -78,7 +78,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
   const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
   const pool = workers();
-  const store = await hostStore(dataDir, pool).catch(async (e: unknown) => {
+  const store = await hostStore(dataDir, pool, { claim: true }).catch(async (e: unknown) => {
     held.close();
     await pool.close();
     throw e;
