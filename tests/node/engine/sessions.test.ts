@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { temporaryFolder } from '../temp.ts';
 import { type EngineEvent, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
@@ -20,7 +23,7 @@ test('forgetting a session drops its saved and its unproven id, and leaves the o
 });
 
 /** A conversation with one session open, a clock moved by hand and the session's own sink. */
-const withSession = async (ceiled = false) => {
+const withSession = async (ceiled = false, command = 'c') => {
   let now = 0;
   const timers = new Set<{ at: number; then: () => void }>();
   const clock = { now: () => now, steady: () => now, after: (ms: number, then: () => void) => (timers.add({ at: now + ms, then }), () => [...timers].forEach((one) => one.then === then && timers.delete(one))) };
@@ -32,7 +35,8 @@ const withSession = async (ceiled = false) => {
   let sink: (event: EngineEvent) => void = () => {};
   const sinks: ((event: EngineEvent) => void)[] = [];
   let opened = 0;
-  const driver = { probe: async () => {}, runs: (mode: string) => mode, open: (start: SessionOpen) => {
+  let probes = 0;
+  const driver = { probe: async () => void (probes += 1), runs: (mode: string) => mode, open: (start: SessionOpen) => {
     const of = opened++ ? ` ${opened}` : '';
     sinks.push((sink = start.sink));
     return sessionFrom((command) => {
@@ -45,7 +49,7 @@ const withSession = async (ceiled = false) => {
   const record = { id: 'x', area: 'chat', title: '', messages: [{ id: 'r', role: 'assistant', text: '', at: 0, status: 'done' }], sessions: {} };
   const port = (made: object) => (() => ({ port: made })) as never;
   const { services, handlers } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
+    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command, prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
     {
       sessions,
       routing: port({ codexModels: () => [] }),
@@ -59,9 +63,22 @@ const withSession = async (ceiled = false) => {
       changes: port({ writers: () => {}, blocked: () => false }),
     },
   );
-  await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
-  return { done, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
+  const start = () => services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
+  await start();
+  return { start, probes: () => probes, done, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
 };
+
+test('a CLI updated in its place is asked again what it can do, before the next start', async () => {
+  const program = join(temporaryFolder('sessions-cli'), 'claude.exe');
+  writeFileSync(program, 'one');
+  const { start, probes } = await withSession(false, program);
+  await start();
+  assert.equal(probes(), 1);
+  writeFileSync(program, 'another');
+  await start();
+  await start();
+  assert.equal(probes(), 2);
+});
 
 test('an idle process closes after two minutes', async () => {
   const { done, pass, services } = await withSession();
