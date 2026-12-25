@@ -32,7 +32,7 @@ import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
-import { atStart, claimData, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
+import { AnotherFaber, atStart, claimData, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
 import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
@@ -108,7 +108,12 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
   const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;
   const moving = await atStart(dataDir, choice, outside.storage?.shell ?? desktop, outside.storage?.hold ?? storageHold, undefined, outside.quit)
-    .catch((e: unknown) => {
+    .catch(async (e: unknown) => {
+      if (e instanceof AnotherFaber) {
+        await claimed.close();
+        held.close();
+        throw e;
+      }
       log(`the storage move was left for the next start: ${e instanceof Fail ? e.key : e instanceof Error ? e.message : 'unknown'}`);
       return undefined;
     });
