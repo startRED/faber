@@ -337,6 +337,39 @@ test('what a crash left of a temporary chat goes at the next start, transcripts 
   assert.deepEqual([own, join(dataDir, 'conversations', `${id}.json`), join(dataDir, 'child-transcripts', id)].map(existsSync), [false, false, false]);
 });
 
+test('closing a temporary chat never deletes a record another program put in its place, and the screen hears why it stayed', async (t) => {
+  const w = await opened(t);
+  const id = await temporaryChat(w);
+  const file = join(w.dataDir, 'conversations', `${id}.json`);
+  writeFileSync(file, JSON.stringify({ ...w.saved(id), temporary: undefined, title: 'Kept' }));
+  await assert.rejects(async () => w.engine.handlers.close_chat?.({ id }, { by: undefined } as never), { key: 'error.chat.deleteFailed' });
+  await w.port.closeOtherTemporary();
+  assert.deepEqual([w.told.filter((e) => e.type === 'saveFailed'), w.saved(id).title], [[{ type: 'saveFailed', key: 'error.chat.deleteFailed' }], 'Kept']);
+});
+
+test('a temporary chat does not begin while an update installs', async (t) => {
+  const w = await opened(t);
+  const start = async (): Promise<unknown> => w.engine.handlers.start_temporary_chat?.({}, { by: undefined } as never);
+  w.engine.services.news.say('held', { on: true });
+  await assert.rejects(start(), { key: 'error.update.activeOperations' });
+  assert.deepEqual([...w.port.loaded()], []);
+  w.engine.services.news.say('held', { on: false });
+  assert.equal(typeof (await start()), 'string');
+});
+
+test('a conversation nobody uses goes back to its file, and comes again with the commands its CLI named', async (t) => {
+  const w = await opened(t);
+  const { id } = w.port.create({ area: 'chat', title: 'Quiet' });
+  await w.port.appendSaved(id, [says('one')]);
+  const commands = { claude: [{ name: 'review', skill: false } as never] };
+  w.port.edit(id, 'sessions', (c) => void (c.commands = commands));
+  await w.engine.start();
+  w.clock.tick(20 * 60_000);
+  await until(() => w.port.get(id) === undefined);
+  assert.equal('commands' in w.saved(id), false, 'only memory ever has them');
+  assert.deepEqual((await w.port.open(id)).commands, commands);
+});
+
 test('a copy with work found nowhere else keeps its conversation until the person says so', async (t) => {
   const asked: boolean[] = [];
   const dropped: string[] = [];

@@ -4,7 +4,6 @@ import { chooseExecutionMode, preflightBatch } from '../../core/batch.ts';
 import { batchCheckPassed } from '../../core/proof.ts';
 import type { Services } from '../../contract/ports.ts';
 import type { BatchMode, BatchPreflight, Conversation, Plan } from '../../shared/model.ts';
-import { unlessMissing } from '../not_ported.ts';
 
 export interface Batch {
   readonly preflight: BatchPreflight;
@@ -13,15 +12,22 @@ export interface Batch {
 /** What only the disk knows, read before the plan is weighed. */
 export interface Ground {
   readonly folder: boolean;
+  /** The catalog's installed tools, by id. Not known, a piece that names a tool is blocked: it never starts on a guess. */
+  readonly tools: readonly string[];
 }
-// contract-request: `Tools.installed()`, the ids of the catalog's installed tools. Without it a piece that names a tool is
-// blocked: it never starts on a guess.
-type Installed = { installed?(): readonly string[] };
+// contract-request: `Tools.installed`.
+export interface WithInstalled {
+  installed(): Promise<readonly string[]>;
+}
 
 export const groundOf = async (s: Services, id: string): Promise<Ground> => {
   const project = s.conversations.get(id)?.projectId;
   const path = project === undefined ? undefined : s.projects.get(project)?.path;
-  return { folder: path !== undefined && (await stat(path).then((found) => found.isDirectory(), () => false)) };
+  const [folder, tools] = await Promise.all([
+    path !== undefined && stat(path).then((found) => found.isDirectory(), () => false),
+    (s.tools as Partial<WithInstalled>).installed?.().catch(() => []) ?? [],
+  ]);
+  return { folder, tools };
 };
 
 export const batchOf = (s: Services, id: string, plan: Plan, ground: Ground): Batch | null => {
@@ -30,7 +36,6 @@ export const batchOf = (s: Services, id: string, plan: Plan, ground: Ground): Ba
   const items = Object.entries(batch.items);
   const projectId = s.conversations.get(id)?.projectId;
   const project = projectId === undefined ? undefined : s.projects.get(projectId);
-  const tools = items.some(([, item]) => item.requiredTools?.length) && project ? unlessMissing(() => (s.tools as Installed).installed?.() ?? [], []) : [];
   const done = new Set(plan.steps.filter((step) => step.state === 'done').map((step) => step.id));
   const preflight = preflightBatch(
     plan.steps.flatMap((step) => {
@@ -49,7 +54,7 @@ export const batchOf = (s: Services, id: string, plan: Plan, ground: Ground): Ba
     }),
     {
       folderPresent: ground.folder,
-      availableTools: tools.filter((tool) => !project?.disabledMcpServers?.includes(tool)),
+      availableTools: ground.tools.filter((tool) => !project?.disabledMcpServers?.includes(tool)),
       availableAccounts: s.routing.vendors().filter((vendor) => s.routing.snap(vendor).billing === 'subscription'),
     },
   );

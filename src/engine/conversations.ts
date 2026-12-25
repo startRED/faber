@@ -12,6 +12,7 @@ import { validId } from '../lib/ids.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
 import type { WithClose } from './helpers.ts';
+import { installHold } from './install_gate.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import type { WithInputs } from './turns.ts';
 import { moveToProject } from './move_chat.ts';
@@ -68,6 +69,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   /** The ones whose last save failed: the screen hears of the first, and of another only once all of them were saved. */
   const failing = new Set<string>();
   const retries = new Map<string, () => void>();
+  /** What the CLIs of one that left memory said their commands are: only a session hears it, and the file never has it. */
+  const commandsOf = new Map<string, LiveConversation['commands']>();
+  const installing = installHold(s);
   /** Deleted in this run. One that was being opened meanwhile must not come back without a file. */
   const removed = new Set<string>();
   const cleaning = new Set<Promise<void>>();
@@ -140,6 +144,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     if (made) return made.record;
     if (!found) throw gone();
     const record: LiveConversation = afterReading(found.conversation, s.clock.now(), s.newId);
+    const commands = commandsOf.get(id);
+    if (commands && commandsOf.delete(id)) record.commands = commands;
     memory.set(id, { record, holds: 0, kept: true });
     changed();
     return record;
@@ -211,6 +217,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     failing.delete(id);
     stopRetry(id);
     if (deleted) removed.add(id);
+    if (deleted) commandsOf.delete(id);
     if (onScreen === id) onScreen = undefined;
     s.news.say('gone', { conversation: id, removed: deleted });
   };
@@ -272,13 +279,19 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
-    const known = memory.get(id)?.record ?? (validId(id) ? await s.store.conversations.head(id).catch(() => null) : null);
-    if (known?.temporary) await remove(id);
+    const saved = validId(id) ? await s.store.conversations.head(id).catch(() => undefined) : undefined;
+    const known = memory.get(id)?.record ?? saved;
+    if (!known?.temporary) return;
+    // A record another program put there is not the one the person closed: what is in memory says nothing of it.
+    if (saved && !saved.temporary) throw new Fail('error.chat.deleteFailed');
+    await remove(id);
   };
   const closeOtherTemporary: WithTemporary['closeOtherTemporary'] = async (keep?: string): Promise<void> => {
     const others = [...memory.values()].filter((e) => e.record.temporary && e.record.id !== keep);
-    for (const { record } of others) await remove(record.id).catch((e: unknown) => s.tell({ type: 'saveFailed', key: e instanceof Fail ? e.key : 'error.chat.deleteFailed' }));
+    for (const { record } of others) await closeSaying(record.id);
   };
+  /** One nobody asked to close: what stays behind is said to the screen. */
+  const closeSaying = (id: string): Promise<void> => closeTemporary(id).catch((e: unknown) => s.tell({ type: 'saveFailed', key: e instanceof Fail ? e.key : 'error.chat.deleteFailed' }));
 
   /** `needed`: at work, or the one that started a conversation still in memory, which reports to it. */
   const unused = ({ record, holds, kept }: Entry, needed: ReadonlySet<string>): boolean => {
@@ -293,7 +306,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     for (const entry of [...memory.values()].filter((e) => unused(e, needed()))) {
       const { id } = entry.record;
       if (!(await saves.flush(id).then(() => true, () => false))) continue;
-      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, needed())) forget(id, false);
+      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, needed())) {
+        if (entry.record.commands) commandsOf.set(id, entry.record.commands);
+        forget(id, false);
+      }
     }
   };
   const letGoLater = (): void => {
@@ -476,6 +492,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     tool_detail: reads.toolDetail,
     start_card: reads.startCard,
     async start_temporary_chat() {
+      if (installing()) throw new Fail('error.update.activeOperations');
       const { id } = port.create({ area: 'chat', temporary: true });
       try {
         await saveNow(id);
@@ -545,7 +562,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     async start() {
       letGoLater();
       // The previous run ended before it could remove them.
-      for (const id of await s.store.conversations.temporaryIds()) await closeTemporary(id).catch(() => {});
+      for (const id of await s.store.conversations.temporaryIds()) await closeSaying(id);
     },
     async stop() {
       cancelLetGo();
