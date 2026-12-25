@@ -622,6 +622,16 @@ test('a lost tool server lets the answer finish, then the session ends for the n
   assert.equal((await idle.heard.until('error')).message, 'error.driverStopped');
 });
 
+test('the token of the conversation does not reach the log', async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const token = 'fa1.the-token.the-tag';
+  const { process, heard } = await withTool(t, { identity: { id: 'c1', token, revoke: () => {} } });
+  process.ending = { code: '1', stderr: `started with ${token}` };
+  process.exit();
+  await heard.until('writerExit');
+  assert.ok(JSON.stringify(log.mock.calls.map((call) => call.arguments)).includes('started with [redacted]'));
+});
+
 test('the secret of the relay reaches neither the screen nor the log', async (t) => {
   const log = t.mock.method(console, 'error', () => {});
   const { process, heard, launch, faber } = await withTool(t);
