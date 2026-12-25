@@ -5,7 +5,7 @@ import { driverProcess } from '../drivers/native_process.ts';
 import { processes, spawn, type NativeChild } from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Vendor } from '../shared/model.ts';
-import { findCli } from '../store/cli.ts';
+import { findCliSoon } from '../store/cli.ts';
 import type { Cli } from '../shared/store.ts';
 
 /** The Chat's folders stand beside the data folder, never in it: an agent works in one, and the data is closed to agents. */
@@ -23,14 +23,25 @@ export interface LauncherOptions {
   readonly standIns: boolean;
   readonly changed: (vendors: readonly Vendor[]) => void;
 }
-export const launcher = ({ standIns, changed }: LauncherOptions): Launcher => {
+export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<Launcher> => {
   const vendors = Object.keys(COMMANDS) as Vendor[];
-  const look = (vendor: Vendor): Cli | undefined => (standIns ? named(vendor) : undefined) ?? (standIns && named(vendor) === null ? undefined : (findCli(COMMANDS[vendor]) ?? undefined));
-  let found = new Map(vendors.map((vendor) => [vendor, look(vendor)]));
+  // Where an install of a test run puts its program: no PATH names that folder.
+  const bin = standIns && process.env['FABER_DATA_DIR'] ? join(process.env['FABER_DATA_DIR'], 'bin') : undefined;
+  const look = async (vendor: Vendor): Promise<Cli | undefined> => {
+    const given = standIns ? named(vendor) : undefined;
+    return given === undefined ? ((await findCliSoon(COMMANDS[vendor], bin)) ?? undefined) : (given ?? undefined);
+  };
+  const lookAll = async (): Promise<Map<Vendor, Cli | undefined>> => new Map(await Promise.all(vendors.map(async (vendor) => [vendor, await look(vendor)] as const)));
+  let found = await lookAll();
+  let [asked, shown] = [0, 0];
   return {
     cli: (vendor) => found.get(vendor),
     async refresh() {
-      const now = new Map(vendors.map((vendor) => [vendor, look(vendor)]));
+      const mine = ++asked;
+      const now = await lookAll();
+      // One that began later has already answered, and knows more.
+      if (mine < shown) return;
+      shown = mine;
       const moved = vendors.filter((vendor) => JSON.stringify(now.get(vendor)) !== JSON.stringify(found.get(vendor)));
       found = now;
       if (moved.length > 0) changed(moved);
@@ -68,7 +79,7 @@ const collect = (stream: NodeJS.ReadableStream, limit: number): { bytes(): Uint8
 export const programs: Programs = {
   async run({ file, args, cwd, env, input, withinMs, limit = KEPT, background, stop }) {
     stop?.throwIfAborted();
-    const cli = /[\\/]/.test(file) ? { command: file, prefix: [] } : findCli(file);
+    const cli = /[\\/]/.test(file) ? { command: file, prefix: [] } : await findCliSoon(file);
     if (!cli) throw new Fail('error.notConnected', file);
     const child = await spawn({ file: cli.command, args: [...cli.prefix, ...args], cwd, ...(env && { env }), ...(background && { belowNormal: true }) });
     let failed: unknown;
