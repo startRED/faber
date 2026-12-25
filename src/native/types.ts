@@ -176,6 +176,21 @@ export interface ProcessApi {
   createDesktop(name: string): Closable;
   /** Holds the PC's one build budget (a named semaphore), making it with `tokens` when nobody holds it. */
   openBuildBudget(name: string, tokens: number): Closable;
+  /**
+   * Takes the place of "the Faber that is open" where Faber 2.0 looks for it: the mutex `<id>-sim` and a hidden window, class
+   * `<id>-sic`, title `<id>-siw`. Null while another program has it. Held until `close()` or the end of this process, also when
+   * forgotten. `onLaunch` is called when a second start wants to see Faber; nothing it sent comes along. Windows only.
+   */
+  holdInstance(id: string, onLaunch: () => void): Promise<Closable | null>;
+  /**
+   * Whether a program holds `folder` so that nobody may delete it, as every 2.0 does with its data folder until its process
+   * ends. A terminal that stands in the folder does it too: ask `programsNamed` as well. Windows only.
+   */
+  folderHeld(folder: string): Promise<boolean>;
+  /** The full paths of the other programs that run under this file name, empty for one that cannot be asked. Windows only. */
+  programsNamed(name: string): Promise<string[]>;
+  /** Ends the child process `pid`, and only it, when this process ends, however that happens. Windows only. */
+  endWithThis(pid: number): Promise<Closable | null>;
   /** Puts the calling thread in background mode for good: for a worker of its own, never the main thread. */
   backgroundThread(): void;
   /** The calling thread's priority, as Windows reports it. */
@@ -360,7 +375,7 @@ export interface MemoryDirectory extends Closable {
  */
 export interface Removal extends Closable {
   /**
-   * Removes all that will go, past what will not, for `limitMs` at most. Rejects with the first refusal (`TimedOut` when there
+   * Removes all that will go, past what will not, for `limitMs` at most, on a thread of its own. Rejects with the first refusal (`TimedOut` when there
    * was none), `NotFound` when nothing is there and `NotADirectory` for a file in the folder's place. On other systems it stops
    * at the first refusal, and finds the folder by its path.
    */
@@ -383,7 +398,7 @@ export interface FileApi {
    * Removes a folder and everything in it, or with `keepRoot` (Windows only) everything in it. A link in it is removed, never
    * followed, also when it takes a folder's place while this runs. `path` that is itself a link: the link goes, and `keepRoot`
    * refuses it (`NotADirectory`). Links above `path` are followed: the caller answers for those. Stops at the first thing that
-   * will not go. `InvalidInput` for a path Windows would read as another one (relative, `..`, a final dot or space) or a drive.
+   * will not go. It works on a thread of its own, so it keeps no other call waiting. `InvalidInput` for a path Windows would read as another one (relative, `..`, a final dot or space) or a drive.
    */
   removeTree(path: string, options?: { keepRoot?: boolean }): Promise<void>;
   /** The same on the calling thread: for a worker in background mode, never the main thread. */
