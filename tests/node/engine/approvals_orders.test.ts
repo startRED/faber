@@ -337,3 +337,50 @@ test('a plan is not approved on a process that replaced its own, nor while a no 
   assert.equal(await no, 'ok');
   assert.deepEqual([busy.approvals.mode(two.id), busy.answers()], ['plan', ['plan:no']]);
 });
+
+test('a request too large to be read is refused at once, and a long file is not', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working('chat', { allowAlways: ['Write'] });
+  const at = performance.now();
+  for (const [name, input] of [['text', { content: 'a b '.repeat(2_500_000) }], ['pieces', { list: Array.from({ length: 1_000_000 }, () => 'four') }]] as const) {
+    await d.approvals.asked(turn, { requestId: name, tool: 'Write', input });
+  }
+  assert.ok(performance.now() - at < 2_000);
+  assert.deepEqual([d.answers(), d.waiting(id)], [['text:no', 'pieces:no'], []]);
+  await d.asks(id, 'file', 'Write', { file_path: 'a.txt', content: 'word '.repeat(100_000) });
+  assert.deepEqual(d.answers().at(-1), 'file:yes');
+});
+
+test('a click never answers another request that took the id of the card while the folder was read', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, 'x', 'Bash', { command: 'npm test' });
+  const folders = holdFolders(d);
+  const click = answer(d, id, turn.reply, 'x');
+  await until(() => folders.looks.length === 1);
+  d.approvals.withdrawn(id, 'x');
+  d.s.conversations.message(id, turn.reply, (m) => delete m.permissions);
+  void d.approvals.asked(turn, { requestId: 'x', tool: 'Bash', input: rm });
+  await until(() => folders.looks.length === 2);
+  await folders.let(1);
+  assert.deepEqual(d.card(id, 'x')?.input, rm);
+  await folders.let(0);
+  assert.equal(await click, STALE);
+  assert.deepEqual([d.answers(), d.waiting(id)], [[], ['x']]);
+});
+
+test('a card the plan stopped covering while an Always travelled waits for the contract', async () => {
+  const { d, plan } = await planned();
+  plan.holds = false;
+  const { id, turn } = await d.working('project', covered);
+  await d.asks(id, '0', 'Bash', { command: 'npm test' });
+  d.script.delivery = undefined;
+  const call = answer(d, id, turn.reply, '0', true, true);
+  await until(() => d.heard.length === 1);
+  await d.asks(id, 'late', 'Bash', rm);
+  plan.holds = true;
+  d.s.conversations.edit(id, 'plans', (c) => delete c.plan);
+  d.heard[0]?.ack.send('delivered');
+  assert.equal(await call, 'ok');
+  assert.deepEqual([d.answers(), d.card(id, 'late')?.tool], [['0:yes'], 'AskUserQuestion']);
+});
