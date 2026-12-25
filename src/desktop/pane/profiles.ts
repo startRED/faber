@@ -47,7 +47,7 @@ export interface Held {
 type Kept = Held & { key: string; users: number; ready: Promise<void> };
 
 /** What is known of a session beside Electron: `last` is its newest request, and no answer to one up to `old` is let in. */
-interface Known { trust: Trust; last: number; old: number; tls: boolean }
+interface Known { trust: Trust; last: number; old: number; tls: boolean; spent: boolean }
 
 export interface Profiles {
   /** The session of `profile`, clean if no view is on it. `capture` holds its
@@ -56,6 +56,9 @@ export interface Profiles {
   /** A view no longer uses it, and its page is gone once `gone` is. */
   leave(held: Held, gone: Promise<void>): void;
   clear(held: Held): Promise<void>;
+  /** Whether a site may ask the person for a certificate in it. Chromium gives that site the same answer, unasked, for as long
+   * as the profile lives, and nothing clears it: such a private profile is not used again, and the developer one gets none. */
+  mayIdentify(held: Held): boolean;
   /** Clears the developer profile for good: its data and the extensions it loaded. */
   forgetDeveloper(folder: string): Promise<void>;
 }
@@ -71,7 +74,7 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
   let slots = 0;
   const known = new WeakMap<Session, Known>();
   const of = (made: Session): Known => {
-    const one = known.get(made) ?? { trust: createTrust(), last: 0, old: 0, tls: false };
+    const one = known.get(made) ?? { trust: createTrust(), last: 0, old: 0, tls: false, spent: false };
     known.set(made, one);
     return one;
   };
@@ -156,10 +159,14 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
       void gone.then(async () => {
         if (kept.developer && held.has(kept.key)) return;
         await clean(kept.session);
-        if (!kept.developer) spare.push(kept.session);
+        if (!kept.developer && !of(kept.session).spent) spare.push(kept.session);
       }).catch(() => {});
     },
     clear: (one) => clean(one.session),
+    mayIdentify({ session: made, developer }) {
+      if (!developer) of(made).spent = true;
+      return !developer;
+    },
     async forgetDeveloper(folder) {
       const made = developerSession(folder);
       for (const { id } of made.extensions.getAllExtensions()) made.extensions.removeExtension(id);

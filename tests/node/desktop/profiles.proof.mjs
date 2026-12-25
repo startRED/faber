@@ -1,6 +1,6 @@
 // One conversation's private profile and the next one's, in the real Electron with the real views, against a site that tries to
 // join them: it sends something as its page closes, and sets a cookie in an answer that comes later. Off-screen, on servers of
-// its own. Run by hand: `node tests/node/desktop/profiles.proof.mjs`.
+// its own. On a hosted machine a certificate of the person's too. Run by hand: `node tests/node/desktop/profiles.proof.mjs`.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -10,13 +10,14 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { selfSigned } from './certificate.mjs';
 
 const place = path.resolve(process.env.FABER_PROOF_DIR ?? 'F:/wt/ts-tmp/desktop', 'profiles');
+const hosted = process.env.GITHUB_ACTIONS === 'true';
 if (!process.versions.electron) {
   rmSync(place, { recursive: true, force: true });
   mkdirSync(place, { recursive: true });
-  selfSigned(place);
+  selfSigned(place, hosted);
   const { SystemRoot = 'C:\\Windows' } = process.env;
   const child = spawn(path.resolve(import.meta.dirname, '../../../node_modules/electron/dist/electron.exe'), [import.meta.filename], {
-    stdio: 'inherit', env: { SystemRoot, PATH: path.join(SystemRoot, 'System32'), TEMP: place, TMP: place, FABER_PROOF_DIR: path.dirname(place) },
+    stdio: 'inherit', env: { SystemRoot, PATH: path.join(SystemRoot, 'System32'), TEMP: place, TMP: place, FABER_PROOF_DIR: path.dirname(place), ...(hosted ? { GITHUB_ACTIONS: 'true' } : {}) },
   });
   const late = setTimeout(() => child.kill(), 600_000);
   const code = await new Promise((done) => child.once('exit', done));
@@ -26,15 +27,12 @@ if (!process.versions.electron) {
   process.exit(code ?? 1);
 }
 
-const { app, BrowserWindow } = await import('electron');
+const { app, BrowserWindow, webContents } = await import('electron');
 const { createLot } = await import('../../../src/desktop/pane/lot.ts');
 const { createViews } = await import('../../../src/desktop/pane/views.ts');
+const { guardIdentity } = await import('../../../src/desktop/pane/identity.ts');
 app.setPath('userData', path.join(place, 'profile'));
 app.on('window-all-closed', () => {});
-app.on('certificate-error', (event, _contents, _url, _error, _certificate, done) => {
-  event.preventDefault();
-  done(true);
-});
 
 const LATE = 700;
 /** How the page says goodbye: what the reviewer of 2026-12-25 tried. */
@@ -42,7 +40,7 @@ const WAYS = {
   'a beacon every 20 ms': 'setInterval(() => navigator.sendBeacon("/late"), 20)',
   'a beacon every 250 ms': 'setInterval(() => navigator.sendBeacon("/late"), 250)',
   'a kept request every 20 ms': 'setInterval(() => fetch("/late", { method: "POST", keepalive: true }), 20)',
-  'one beacon as it goes': 'addEventListener("pagehide", () => navigator.sendBeacon("/late"))',
+  'one beacon just before': 'setTimeout(() => navigator.sendBeacon("/late"), 400)',
 };
 let way = '';
 let late = 0;
@@ -67,7 +65,13 @@ async function proof() {
     lot: createLot(), window: () => window, dataDir: place, frame: () => '#08080a', language: () => 'en', appControl: () => {}, testing: true,
     news: ({ what }) => { if (what.kind === 'finished') finished += 1; }, menu: () => {}, attended: () => false, leave: () => true,
   });
-  const { paneOpen, paneLoad, paneClose, paneBlockedHosts } = views.handlers;
+  guardIdentity(views);
+  app.removeAllListeners('certificate-error');
+  app.on('certificate-error', (event, _contents, _url, _error, _certificate, done) => {
+    event.preventDefault();
+    done(true);
+  });
+  const { paneOpen, panePlace, paneLoad, paneClose, paneBlockedHosts } = views.handlers;
   await paneBlockedHosts({ hosts: [] });
   let opening = 0;
   const visit = async (profile) => {
@@ -94,6 +98,35 @@ async function proof() {
       if (kind === 'private') assert.equal(firsts.filter(({ known }) => known).length, 0, `${name}: a connection of the one before`);
       console.log(`${kind}, ${name}: ok (${firsts.length} times, ${late} sent)`);
     }
+  }
+  if (hosted) {
+    // The person shows a site who they are; the next conversation must be asked again.
+    const seen = [];
+    const strict = createServer({ key: readFileSync(path.join(place, 'key.pem')), cert: readFileSync(path.join(place, 'cert.pem')), requestCert: true, rejectUnauthorized: false }, (request, response) => {
+      if (request.url === '/') seen.push(request.socket.getPeerCertificate()?.subject?.CN ?? 'nobody');
+      response.end('<title>a</title>');
+    });
+    await new Promise((ready) => strict.listen(0, '127.0.0.1', ready));
+    let shown = 0;
+    for (let turn = 0; turn < 6; turn += 1) {
+      await paneOpen({ view: 'main', opening: ++opening, profile: { kind: 'private', name: `faber-pane-${opening}` } });
+      await panePlace({ view: 'main', place: { x: 0, y: 0, width: 600, height: 500 } });
+      const before = finished;
+      await paneLoad({ view: 'main', url: `https://127.0.0.1:${strict.address().port}/` });
+      const pressed = new Set();
+      for (const over = performance.now() + 30_000; finished === before; await wait(50)) {
+        assert.ok(performance.now() < over, 'the page loaded');
+        for (const one of webContents.getAllWebContents()) {
+          if (pressed.has(one.id) || one.getURL() !== 'about:blank') continue;
+          const said = await one.executeJavaScript('(() => { const send = document.getElementById("send"); if (!globalThis.faberCard || !send || send.disabled) return false; document.querySelector("input[type=radio]").checked = true; setTimeout(() => send.click()); return true; })()').catch(() => false);
+          if (said) shown += 1, pressed.add(one.id);
+        }
+      }
+      await paneClose({ view: 'main' });
+      await wait(200);
+    }
+    assert.deepEqual([shown, seen], [6, Array(6).fill('faber-proof')], 'asked each time');
+    console.log('a certificate of the person: ok');
   }
 }
 

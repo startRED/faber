@@ -89,14 +89,14 @@ export function createViews(host: ViewsHost): Views {
     if (page && !page.isDestroyed() && host.window()?.isFocused()) page.focus();
   };
   const questions = createQuestions(draw, pageAgain);
-  /** How often the person closed a question of the page that is up, without answering it. */
+  /** How often in a row the person closed a question of the page that is up, without answering it. */
   let asked = { closed: 0 };
-  /** Asks for something a page may go on asking for: closed three times, it is no until the page goes elsewhere. */
+  /** Asks for something a page may go on asking for: closed three times in a row, it is no until the page goes elsewhere. */
   const askPatiently = async (question: Question) => {
     const mine = asked;
     if (mine.closed >= 3) return null;
     const said = await questions.ask(question);
-    if (!said?.id) mine.closed += 1;
+    mine.closed = said?.id ? 0 : mine.closed + 1;
     return said;
   };
   const words = () => wordsIn(host.language());
@@ -426,7 +426,8 @@ export function createViews(host: ViewsHost): Views {
       },
     },
     async certificate(from, address, list) {
-      if (entryOf(from)?.name !== 'main') return null;
+      const entry = entryOf(from);
+      if (entry?.name !== 'main' || !profiles.mayIdentify(entry.held)) return null;
       const question = certificateQuestion(words(), host.language(), siteName(address, words()), list);
       return pickedCertificate(await askPatiently(question), list);
     },
