@@ -34,6 +34,7 @@ import { rowsOf } from './conversations/rows.ts';
 import { typedTitle } from './conversations/title.ts';
 import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
 import { unlessMissing } from './not_ported.ts';
+import { waitsForCommand } from './plans/members.ts';
 
 const SAVE_AFTER = 100;
 /** What was read or written this recently is likely to be asked for again. */
@@ -170,7 +171,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
 
   const summaryOf = (record: LiveConversation): Summary => {
     const { ended, state: _state, ...row } = summary(record);
-    const working = record.messages.length > 0 ? { state: runState(record, s.turns.busy(record.id)) } : {};
+    // One that left a command running (a dev server) is not at work; one that waits for its command is.
+    const working = record.messages.length > 0 ? { state: runState(record, s.turns.current(record.id) !== undefined || waitsForCommand(s, record)) } : {};
     return { ...row, ...working, ...(ended && endedCurrent(ended, s.clock.now()) ? { ended } : {}) };
   };
   const build = (): Summary[] => {
@@ -573,8 +575,12 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       cancelLetGo();
       for (const id of retries.keys()) stopRetry(id);
       await closeOtherTemporary();
-      await saveAll();
+      // At once: the end of a Windows session gives a few seconds, and another module may take them all.
+      await saves.flushAll().catch(() => {});
       await Promise.all(cleaning);
+    },
+    async last() {
+      await saveAll();
       await s.store.conversations.keepList(true);
       await s.store.settled();
     },

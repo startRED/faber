@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -288,10 +288,21 @@ test('the running app asks the routing of an account, and its plan only while th
     lockFile: async (file: string) => (keys.push(file), { close: () => void keys.push('let go') }),
   };
   const { accounts, breaks, install } = ownSetup({ routing, clock, version: '1', native, store: { toolChecks: checks } } as unknown as Services);
-  const temp = process.env.TEMP;
-  process.env.TEMP = 'C:\\another';
-  await install.register('C:\\new').finally(() => (temp === undefined ? delete process.env.TEMP : (process.env.TEMP = temp)));
-  assert.deepEqual(keys, ['Environment', join(homedir(), 'AppData', 'Local', 'faber-user-path.lock'), 'Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }, 'Environment', 'let go']);
+  const before = { TEMP: process.env.TEMP, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE };
+  const home = temporaryFolder('home');
+  const local = join(home, 'moved', 'Local');
+  try {
+    Object.assign(process.env, { TEMP: 'C:\\another', LOCALAPPDATA: local, USERPROFILE: home });
+    await install.register('C:\\new');
+    assert.deepEqual(keys, ['Environment', join(local, 'faber-user-path.lock'), 'Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }, 'Environment', 'let go']);
+    assert.ok(existsSync(local), 'the folder is made');
+    keys.length = 0;
+    process.env.LOCALAPPDATA = 'relative';
+    await install.register('C:\\newer');
+    assert.equal(keys[1], join(homedir(), 'AppData', 'Local', 'faber-user-path.lock'));
+  } finally {
+    for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  }
   assert.equal(await accounts.check('codex', 1), 'signedIn');
   const waited = accounts.signedIn('codex');
   fired!();

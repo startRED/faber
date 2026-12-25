@@ -208,7 +208,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   /** Nothing of the conversation needs its process now. Closing it earlier would cut a background command. */
   const atRest = (id: string, held: Held): boolean => !leftAtWork(id, held) && quiet(id);
   const quiet = (id: string): boolean =>
-    !s.turns.busy(id) && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
+    // On Keep going it rests only until its next turn.
+    s.conversations.get(id)?.keepGoing === undefined && !s.turns.busy(id) && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
   /** The saved thread of a Codex session that nothing here needs. One that is not saved could not be taken up again. */
   const idleThread = (id: string, held: Held): string | undefined => {
     const record = s.conversations.get(id);

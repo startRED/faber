@@ -20,7 +20,7 @@ import type { DoneEvent, EngineEvent } from '../contract/driver.ts';
 import type { Dispatch, LiveSession, ModuleFactory, Turns } from '../contract/ports.ts';
 import type { Read, TurnRef } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Area, Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, RunsOn, Vendor, Wake } from '../shared/model.ts';
+import type { Area, Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, RunsOn, ToolUse, Vendor, Wake } from '../shared/model.ts';
 import { heldBy } from './auto/held.ts';
 import { commandWakeText } from './command_wait.ts';
 import { available as forks, validPoint } from './native_fork.ts';
@@ -35,6 +35,7 @@ import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
 import type { WithDraft } from './sessions/warm.ts';
 import { widerThanNow } from './sessions/level.ts';
+import { reopen } from './archive.ts';
 import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
 import { partsOf } from './parts.ts';
@@ -67,7 +68,7 @@ import { changeTool, endStep, newStream, readsCommands, release, settleFacts, ty
 import { endKind } from './turns/running.ts';
 import { turnScreen } from './turns/screen.ts';
 import { viewTools } from './turns/views.ts';
-import { TOOL_OUTPUT_CHARS } from '../contract/driver.ts';
+import { movesReply, TOOL_OUTPUT_CHARS } from '../contract/driver.ts';
 import { takeChars } from '../lib/text.ts';
 import { childPages, type WithChildPages } from './turns/child_pages.ts';
 import { type LongInputs, longInputs } from './turns/inputs.ts';
@@ -119,6 +120,8 @@ interface Asked {
 }
 /** What stands in the conversation for a turn Codex began, and what goes out if that turn has to move to another AI. */
 const NATIVE_CONTINUATION = 'Continue the task from where you left off.';
+/** Work of the reply that ends: it moves the reply too. */
+const ENDS: ReadonlySet<EngineEvent['type']> = new Set(['toolResult', 'toolDetached', 'helperDone']);
 /** What would go on with a reply that is over. */
 const LATE: ReadonlySet<EngineEvent['type']> = new Set(['text', 'thinking', 'tool', 'childWords']);
 const KEPT_REASONS = new Set(['reason.interrupted', 'reason.complete']);
@@ -872,6 +875,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       deny();
     });
   };
+  const stepsAfter = (conversation: string, reply: string): ToolUse[] => {
+    const { messages = [] } = s.conversations.get(conversation) ?? {};
+    return messages.slice(messages.findLastIndex((m) => m.id === reply) + 1).flatMap((m) => m.tools ?? []);
+  };
   /** The result goes to the reply that holds the call, which may be an earlier one. */
   const stepEnded = (conversation: string, turn: Turn | undefined, said: Extract<EngineEvent, { type: 'toolResult' }>, folder: string): void => {
     turn?.openTools.delete(said.id);
@@ -895,7 +902,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const c = s.conversations.get(conversation);
       // The end of a long failure is what a lead and a check read.
       const failureTail = !event.ok && !event.declined && c?.area === 'project' && !c.temporary && !tool.interrupted ? retainedFailureTail(event.text) : undefined;
-      s.conversations.message(conversation, owner.id, (m) => endStep(m, event, parts, folder, s.clock.now(), failureTail));
+      s.conversations.message(conversation, owner.id, (m) => endStep(m, event, parts, folder, s.clock.now(), failureTail, stepsAfter(conversation, owner.id)));
       screen.show(conversation, owner.id);
       s.news.say('toolEnded', { conversation, reply: owner.id, call: event.id, ok: event.ok, output: event.text });
       watch.ended(conversation, event.id);
@@ -909,7 +916,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     pages.keep(conversation, event.id, 'result', event.text, event.id);
     s.conversations.message(conversation, owner.id, (m) => {
       if (toolIn(m, event.id)?.ok === undefined) changeTool(m, event.id, (tool) => ({ ...tool, ok: event.ok, ended: s.clock.now(), output: takeChars(event.text, TOOL_OUTPUT_CHARS) }));
-      settleFacts(m, event.id);
+      settleFacts(m, event.id, stepsAfter(conversation, owner.id));
     });
     watch.ended(conversation, event.id);
     screen.show(conversation, owner.id);
@@ -947,18 +954,18 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       turn.trailer.begin(replyOf(turn)?.text.length ?? 0);
     } else if (event.type === 'settled' || event.type === 'mainIdle' || event.type === 'done') flush(turn, event.type !== 'done' || event.ok);
   };
-  /** Words and steps: the reply moves, and it is not over after all when the main thread goes on. `runsOn`: the model Faber
-   * set for the subagent this step starts. */
+  /** What the reply says or does moves it, and it is not over after all when the main thread goes on. */
+  const movesOn = (m: Message, event: EngineEvent): void => {
+    m.movedAt = s.clock.now();
+    delete m.overloadRetry;
+    if (movesReply(event)) delete m.finishedAt;
+  };
+  /** Words and steps. `runsOn`: the model Faber set for the subagent this step starts. */
   const content = (turn: Turn, event: EngineEvent, runsOn?: RunsOn): void => {
     if (event.type === 'tool' && event.name === 'Helper' && (event.input as { to?: unknown } | null)?.to !== undefined) return;
     const now = s.clock.now();
     change(turn, (m) => {
-      const moves = event.type === 'text' || event.type === 'thinking' || event.type === 'tool' || event.type === 'childWords';
-      if (moves) {
-        m.movedAt = now;
-        delete m.overloadRetry;
-        if (event.type !== 'childWords' && !(event.type === 'tool' && event.parent !== undefined)) delete m.finishedAt;
-      }
+      if (movesReply(event) !== undefined) movesOn(m, event);
       take(m, turn, event, now);
       if (runsOn && event.type === 'tool') changeTool(m, event.id, (tool) => ({ ...tool, runsOn }));
     });
@@ -996,6 +1003,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // An approved plan ends its reply while the process still closes: it may tell what it used, and starts no more work.
     const over = turn !== undefined && replyOf(turn)?.status === 'done';
     if (over && LATE.has(event.type)) return;
+    if (turn && ENDS.has(event.type)) change(turn, (m) => movesOn(m, event));
     if (event.type === 'writers') return void writers.set(conversation, { ...event, sid });
     watch.hear(conversation, sid);
     switch (event.type) {
@@ -1076,8 +1084,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       }
       case 'cacheWarm':
         // Counted from the start of the request, which the CLI says some seconds late.
-        change(turn, (m) => void (m.cacheWarmUntil = (event.startedMs ?? s.clock.now()) + event.secs * 1000 - 5000));
-        return;
+        if (event.startedMs === undefined) return;
+        return void change(turn, (m) => void (m.cacheWarmUntil = (event.startedMs as number) + event.secs * 1000 - 5000));
       case 'unsent':
         notRead(turn);
         contextOf(s)?.returned(conversation);
@@ -1149,6 +1157,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // The return and the end of its wait are kept together, or neither is.
     const returns = wake?.why === 'wake.wait' && waitingOn !== undefined;
     if (returns) s.conversations.edit(id, 'turns', (r) => delete r.waitingOn);
+    const putAway = wake ? undefined : reopen(s, id);
     s.conversations.edit(id, 'turns', (r) => {
       r.queued = ahead ? [item, ...(r.queued ?? [])] : [...(r.queued ?? []), item];
       if (!wake) r.updatedAt = item.at;
@@ -1165,11 +1174,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         if (sendAfterStop === undefined && r.sendAfterStop === item.id) delete r.sendAfterStop;
       });
       if (returns) s.conversations.edit(id, 'turns', (r) => void (r.waitingOn ??= waitingOn));
+      putAway?.();
       // What stood behind it may have waited for that.
       drain(id);
       throw e;
     }
     saving.delete(turnId);
+    if (putAway) s.news.say('listed', { conversation: id });
     if (!wake) timedByFaber.set(turnId, id);
     soft('routing.queued', () => router().queued?.sent(id), undefined);
     showQueue(id);
@@ -1518,7 +1529,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         }
       });
       if (c.waitingOn) {
-        s.conversations.edit(id, 'turns', (r) => void (r.waitingOn && (r.waitingOn = { ...r.waitingOn, problem: 'reason.wait.stopped' })));
+        s.conversations.edit(id, 'turns', (r) => {
+          if (!r.waitingOn) return;
+          const { storageBlocked: _, ...waiting } = r.waitingOn;
+          r.waitingOn = { ...waiting, problem: 'reason.wait.stopped' };
+        });
         s.news.say('listed', { conversation: id });
       }
     }
