@@ -145,6 +145,36 @@ test('while the rules of the project are read no turn begins by itself, and one 
   await looked[0];
 }, ['claude']));
 
+test('a goal that goes on while the notes are being read is cut once, also when nothing was taken back', both(async (w) => {
+  const { id } = await rested(w, 'codex', KEEPS['nothing changed']!);
+  const read = Promise.withResolvers<string[]>();
+  const taking = forbids(w, () => read.promise);
+  await flush();
+  const server = w.wires[0]!;
+  server.emit(turnStarted('thread', 'two'));
+  server.reply(await server.expect('turn/interrupt'), {});
+  read.resolve([]);
+  await taking;
+  server.emit(turnEnded('thread', 'two', 'interrupted'));
+  await until('it is let go of', () => w.d.s.sessions.live(id) === undefined);
+}, ['codex']));
+
+for (const [name, waits] of Object.entries({
+  'Keep going waits for its next turn': (w: World, id: string): void => void w.d.s.conversations.edit(id, 'waits', (c) => void (c.keepGoing = { since: 1, work: 1, idle: 0, failed: 0, switches: 0, answered: 0 } as never)),
+  'its helpers work': (w: World, id: string): void => void w.d.around.helpers.set(id, ['helper']),
+})) {
+  test(`a Codex goal cut for its wider level is let go of also while ${name}`, both(async (w) => {
+    const { id } = await rested(w, 'codex', NARROWS['the level of the conversation']!);
+    waits(w, id);
+    const server = w.wires[0]!;
+    server.emit(turnStarted('thread', 'two'));
+    server.reply(await server.expect('turn/interrupt'), {});
+    assert.notEqual(w.d.s.sessions.live(id), undefined, 'not before it is over');
+    server.emit(turnEnded('thread', 'two', 'interrupted'));
+    await until('it is let go of', () => w.d.s.sessions.live(id) === undefined);
+  }, ['codex']));
+}
+
 test('a message typed after something was taken back waits for a turn of its own, in a session without it', async () => {
   for (const [joins, paths] of [[true, []], [false, ['F:/two']], [false, undefined]] as const) {
     for (const now of [false, true]) {

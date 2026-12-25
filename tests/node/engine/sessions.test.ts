@@ -6,6 +6,7 @@ import { temporaryFolder } from '../temp.ts';
 import { type EngineEvent, type IdleThreadRelease, type ServerKey, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory, Services } from '../../../src/contract/ports.ts';
+import { BRIDGE_CLOSED } from '../../../src/drivers/agy/driver.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import { heldBy } from '../../../src/engine/auto/held.ts';
@@ -250,6 +251,24 @@ test("the process its peers share does not keep an idle Codex thread, a writer o
   at.say({ type: 'writers', active: ['process-tree'], unknown: true });
   at.pass(120_000);
   assert.equal(at.releases.length, 2);
+});
+
+test('a Codex session that is to go closes beside the work of its peers, and not while something of its own runs', async () => {
+  const ways: readonly ((at: Awaited<ReturnType<typeof idleCodex>>) => void)[] = [
+    (at) => {
+      Object.assign(at.services.sessions.live('x') as object, { given: [{ kind: 'server', name: 'files' }] });
+      takenBack(at).serverGone('files');
+    },
+    (at) => at.say({ type: 'reason', key: BRIDGE_CLOSED }),
+  ];
+  for (const goes of ways) {
+    const at = await idleCodex();
+    at.say({ type: 'writers', active: ['native-command:1', 'process-tree'], unknown: true });
+    goes(at);
+    assert.equal(at.open(), true);
+    at.say({ type: 'writers', active: ['process-tree'], unknown: true });
+    assert.deepEqual([at.open(), at.done.at(-1)], [false, 'close']);
+  }
 });
 
 const takenBack = (at: { services: Services }) => at.services.sessions as unknown as WithTakenBack;

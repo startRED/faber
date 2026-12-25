@@ -238,6 +238,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (held.prepared || !record || record.temporary || (held.writing && !held.peers) || background.work(id) !== null || !quiet(id)) return undefined;
     return record.sessions.codex;
   };
+  /** Nothing of a Codex thread that is to go runs in its process. Helpers and a rest of Keep going need the conversation, not that
+   * process, and a goal would begin again and be cut each time meanwhile. */
+  const doneThere = (id: string, held: Held): boolean => {
+    const c = s.conversations.get(id);
+    const answers = s.turns.current(id) !== undefined || c?.compacting === true || c?.messages.at(-1)?.status === 'streaming';
+    return held.vendor === 'codex' && !answers && !(held.writing && !held.peers) && background.work(id) === null && !unlessMissing(() => s.checks.running(id), false) && s.waits.waitingCommand(id) === null;
+  };
   /** After a while the process closes. Codex is asked about its thread first: a goal, or a writer Faber cannot see, keeps it. */
   const waitIdle = (conversation: string, held: Held, delay: number, again: boolean): void => {
     const off = s.clock.after(delay, () => {
@@ -270,8 +277,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (!held) return;
     held.cancelIdle?.();
     delete held.cancelIdle;
-    // The process its thread shares may work for others: that keeps no narrowed one, whose goal would go on and be cut each time.
-    const free = (): boolean => atRest(conversation, held) || (held.narrowed === true && held.vendor === 'codex' && idleThread(conversation, held) !== undefined);
+    // The process its thread shares may work for others: that keeps none that is to go, whose goal would go on and be cut each time.
+    const free = (): boolean => atRest(conversation, held) || (held.vendor === 'codex' && idleThread(conversation, held) !== undefined) || (held.narrowed === true && doneThere(conversation, held));
     if (held.retiring) return void (free() && retire(conversation, true));
     if (held.vendor === 'codex' ? idleThread(conversation, held) !== undefined : atRest(conversation, held)) waitIdle(conversation, held, IDLE, true);
   };
@@ -294,7 +301,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const takenBack: WithTakenBack = {
     wider(conversation) {
       const held = open.get(conversation);
-      if (held) narrow(conversation, held);
+      // The end of the turn that was cut closes it (`work`). Also one that was only being looked at: after a cut the driver of Codex
+      // cuts every turn of the goal until the person writes, so an open thread would only cost.
+      if (held) held.narrowed = held.retiring = true;
     },
     serverGone(name, project) {
       takings += 1;
