@@ -25,13 +25,13 @@ export interface LongInputs {
 }
 
 export const longInputs = (s: Services): LongInputs => {
-  // contract-request: `Store.transcripts`.
-  const pages = (): TranscriptStore => (s.store as unknown as { readonly archive: { readonly transcripts: TranscriptStore } }).archive.transcripts;
+  const pages = (): TranscriptStore => s.store.archive.transcripts;
   const under = new Set<Promise<void>>();
   const looked = new WeakSet<Read>();
   let closing = false;
 
   const page = async (conversation: string, message: string, { id, name, input }: ToolUse): Promise<void> => {
+    if (s.conversations.leaving(conversation)) return;
     const kept = await pages().keepInput(conversation, id, name, input);
     // Held in memory until here, so it is gone only when it was deleted: a page written meanwhile goes too.
     if (!s.conversations.get(conversation)) return kept && pages().removeConversation(conversation);
@@ -68,8 +68,12 @@ export const longInputs = (s: Services): LongInputs => {
       during(conversation, async () => {
         for (const [n, { message, tool }] of old.entries()) {
           if (n % AT_ONCE === 0) await breath();
-          if (closing || !s.conversations.get(conversation)) return;
-          if (mayBeLong(tool)) await page(conversation, message, tool);
+          const c = s.conversations.get(conversation);
+          if (closing || !c) return;
+          if (!mayBeLong(tool)) continue;
+          // Taken fresh: the preview of a step before it made a copy of the message, with every step in it.
+          const now = toolIn(c.messages.find((m) => m.id === message), tool.id);
+          if (now && !now.detail) await page(conversation, message, now);
         }
       });
     },

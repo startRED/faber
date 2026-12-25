@@ -14,6 +14,15 @@ let desks = 0;
 const deskOf = (options: Partial<DeskOptions> = {}) => openDesk({ folder: `${root}/${(desks += 1)}`, ...options });
 const card = (requestId: string, tool: string): Permission => ({ requestId, tool, input: {} });
 
+test('only one simultaneous plan takes the previous default', async () => {
+  const d = await deskOf({ settings: { permissions: 'plan', beforePlan: 'dontAsk' } });
+  const a = await d.working();
+  const b = await d.working();
+  const plan = card('plan', 'ExitPlanMode');
+  await Promise.all([d.approvals.asked(a.turn, plan), d.approvals.asked(b.turn, plan)]);
+  assert.deepEqual([a, b].map(({ id }) => (d.card(id, 'plan')?.input as { mode: string }).mode), ['dontAsk', 'ask']);
+});
+
 test('a plan the agent entered by itself offers the level it came from, never the one saved before an earlier Plan', async () => {
   for (const current of ['ask', 'acceptEdits'] as const) {
     const d = await deskOf({ settings: { permissions: current, beforePlan: 'dontAsk' } as Settings });

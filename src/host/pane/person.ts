@@ -9,9 +9,10 @@ import { field, listAt, numberAt, textAt } from './fields.ts';
 import { call, checkNavigation, close, keepPage, load, lookCall, touch, world } from './lifecycle.ts';
 import { resumeLiveReload } from './live_reload.ts';
 import { type Clip, picked, pickExpression, sameDocument } from './pick.ts';
-import { checked, fitScale, MAX_RADIUS, metrics, roundSource } from './rules.ts';
+import { CALL, checked, fitScale, MAX_RADIUS, metrics, roundSource } from './rules.ts';
 import { bringIn, clearData, dropHeld } from './signins.ts';
 import { holds, type Pane, type TabStep } from './state.ts';
+import { within } from './wait.ts';
 
 export interface Box {
   x: number;
@@ -157,18 +158,29 @@ function loadable(pane: Pane, url: string): boolean {
 /** The person did `step` to the conversation's tabs: the tab in front then shows, its page loaded again from its record when
  * the pane holds another (a blank one shows only the address field). Answers the tabs and the tab the step concerns. */
 export async function stepTabs(pane: Pane, conversation: string, step: TabStep): Promise<{ tabs: SiteTabs; tab: string | null } | null> {
-  const answer = await tabStep(pane, conversation, step);
+  const answer = step.kind !== 'close' && step.kind !== 'closeOthers' ? await tabStep(pane, conversation, step) : await pane.opening.run(async () => {
+    const { tab, made } = pane;
+    if (tab && holds(pane, conversation, tab) && (step.kind === 'close' ? step.tab === tab : step.tab !== tab)) {
+      if (step.kind === 'closeOthers' && !(await pane.home.tabs(conversation))?.tabs.some((t) => t.id === step.tab)) return null;
+      const leaving = pane.home.shell('paneCall', { view: pane.view, method: 'Faber.leave', params: {} });
+      const left = await within(pane.home.clock, CALL, leaving).catch(() => false);
+      if ((left !== true && left !== 'timeout') || pane.made !== made || !holds(pane, conversation, tab)) return null;
+      const changed = await tabStep(pane, conversation, step);
+      if (!changed || pane.made !== made || !holds(pane, conversation, tab)) return changed;
+      if (!frontTab(changed.tabs)?.url || left === 'timeout') close(pane);
+      else if (!await call(pane, 'Faber.leave', { confirmed: true }).catch(() => false) && pane.made === made) close(pane);
+      return changed;
+    }
+    return tabStep(pane, conversation, step);
+  });
   if (!answer) return null;
-  if (step.kind === 'close' && answer.tabs.tabs.length === 0) {
-    // The last tab closed: nothing of its page stays, unless another came meanwhile.
-    await pane.opening.run(async () => {
-      if (holds(pane, conversation, step.tab) && (await pane.home.tabs(conversation))?.tabs.length === 0) close(pane);
-    });
-  }
   const { behind } = pane;
   if (behind && behind.tab !== null && holds(behind, conversation, behind.tab) && !getTab(answer.tabs, behind.tab)) close(behind);
   const front = frontTab(answer.tabs);
-  if (front && front.url !== '' && !holds(pane, conversation, front.id)) await showIn(pane, conversation, front.id, front.url);
+  if (front && front.url !== '' && !holds(pane, conversation, front.id)) {
+    const shown = await showIn(pane, conversation, front.id, front.url);
+    if (shown && !holds(pane, conversation, front.id)) return null;
+  }
   return answer;
 }
 
@@ -214,12 +226,26 @@ export async function freshFor(pane: Pane, conversation: string): Promise<void> 
   close(pane);
 }
 
+/** With extension developer mode on, the agent of `conversation` works alone in the pane behind, on a profile of its own that
+ * the first pane does not close: what it signed in to goes with it. */
+async function closeAlone({ behind }: Pane, conversation: string): Promise<void> {
+  if (!behind?.open || !behind.alone || behind.bound?.conversation !== conversation) return;
+  await clearData(behind);
+  close(behind);
+}
+
 /** Forgets the sign-ins brought over in `conversation`. Its page on view is signed out of everything, not only of the cookies
  * that came over: sites renew their sessions with new cookies and keep more in their storage. Both views close and the page
  * opens again on a profile of its own, since what an old page still sends could sign the old one in again. */
-export const forgetCookies = (pane: Pane, conversation: string): Promise<void> =>
+export const forgetCookies = (pane: Pane, conversation: string, retry?: { opening: number; url: string }): Promise<void> =>
   pane.opening.run(async () => {
-    dropHeld(pane, conversation);
+    if (retry) {
+      // A certificate needs a fresh profile, but the person did not ask to forget imported sign-ins.
+      if (pane.made !== retry.opening || pane.url !== retry.url || !pane.shown || pane.home.settings().extensionDevMode) return;
+    } else {
+      dropHeld(pane, conversation);
+      await closeAlone(pane, conversation);
+    }
     if (!pane.open || pane.owner !== conversation) return;
     const { url, tab, shown, placed } = pane;
     const box = pane.boxes.visible();
@@ -240,6 +266,7 @@ export const clearConversation = (pane: Pane, conversation: string): Promise<voi
   // Held until the pane closed, so no page of the conversation loads while its data goes.
   pane.opening.run(async () => {
     dropHeld(pane, conversation);
+    await closeAlone(pane, conversation);
     if (pane.open && pane.owner === conversation) {
       await clearData(pane);
       close(pane);

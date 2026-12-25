@@ -6,6 +6,7 @@ import { type TestContext, test } from 'node:test';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { inputHash } from '../../../src/core/model.ts';
+import { parseJson } from '../../../src/shared/codec/codec.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { conversations } from '../../../src/engine/conversations.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
@@ -16,6 +17,7 @@ import type { RunningItem } from '../../../src/shared/model.ts';
 import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { openStore } from '../../../src/store/store.ts';
 import { temporaryFolder } from '../temp.ts';
+import { quietChanges, quietSessions } from './support/quiet.ts';
 
 const root = temporaryFolder('conversation-reads');
 let worlds = 0;
@@ -35,7 +37,7 @@ const opened = async (t: TestContext, records: readonly object[]) => {
       tell: () => {},
       log: () => {},
     },
-    { conversations, turns: fixed({ busy: () => false, current: () => undefined, running: () => ({ items, revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }) },
+    { conversations, turns: fixed({ shrink: () => {}, busy: () => false, current: () => undefined, running: () => ({ items, revision: 0 }) }), sessions: fixed({ ...quietSessions, retire: () => {}, live: () => undefined }), changes: fixed({ ...quietChanges, mayRemove: async () => {}, blocked: () => false }) },
   );
   t.after(async () => {
     await engine.stop();
@@ -167,6 +169,16 @@ test('steps are for the agent of a project alone, within its project, and withou
   await assert.rejects(world.call('conversation_steps', { by: 'lead', id: 'other', from: 1 }), { key: 'error.session.refused' });
   await assert.rejects(world.call('conversation_steps', { by: 'lead', id: 'child', from: 1, limit: 1, tool: 'build' }), { key: 'error.session.refused' });
   for (const command of ['conversation_steps', 'conversation_command_results']) for (const by of [undefined, null, ' ']) await assert.rejects(world.call(command, { by, id: 'child', from: 1 }), { key: 'error.session.agentOnly' });
+});
+
+test('tool detail verifies 2.0 decimal spelling', async (t) => {
+  const text = `{"content":"${'x'.repeat(5000)}","n":1.0}`;
+  const world = await opened(t, [base('chat')]);
+  const pages = await world.store.archive.transcripts.appendDetail('chat', 'call', text);
+  const detail = { pages, bytes: text.length, hash: inputHash(parseJson(text)) };
+  const tools = [{ id: 'call', name: 'Write', input: {}, detail }];
+  world.save({ ...base('chat'), messages: [{ id: 'r', role: 'assistant', text: '', at: 1, tools }] });
+  assert.deepEqual(await world.call('tool_detail', { id: 'chat', callId: 'call' }), JSON.parse(text));
 });
 
 test('a call’s whole input is read back, and never one that is not what the call was given', async (t) => {

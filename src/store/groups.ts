@@ -84,7 +84,9 @@ export const groupsFile = async (dataDir: string, conversations: string, disk: D
     return move && settled(move);
   };
   /** A conversation that is gone or damaged tells nothing, and the groups' own file, whole either way, stays as it is. */
-  const finish = async ({ area, groups }: Pending): Promise<void> => {
+  const finish = async ({ area, groups, conversationId }: Pending): Promise<void> => {
+    // A later group edit must not be overwritten when the missing chat comes back.
+    if (area === undefined && groups.some((g) => g.conversationIds.includes(conversationId))) throw fault('corrupt');
     if (area === 'chat') await writeKept(disk, path, all, groups);
     await rm(journal, { force: true }).catch((e: unknown) => {
       throw writeFault(e);
@@ -105,7 +107,7 @@ export const groupsFile = async (dataDir: string, conversations: string, disk: D
       const pending = await pendingMove();
       const groups = pending?.area === 'chat' ? pending.groups : await readKept(path, all);
       // A way back that is blocked still shows the groups as they were; a change must first get through it.
-      if (pending) await finish(pending).catch(() => {});
+      if (pending?.area !== undefined) await finish(pending).catch(() => {});
       if (!groups) return undefined;
       if (!groups.every(sound)) throw fault('corrupt');
       for (const { id, files } of groups) {
@@ -136,7 +138,7 @@ export const groupsFile = async (dataDir: string, conversations: string, disk: D
       const move = await cutMove().catch(() => undefined);
       if (move?.conversationId !== id) return;
       const pending = await settled(move);
-      if (pending.area !== area) await finish(pending);
+      if (area === undefined || pending.area !== area) await finish(pending);
     },
     async without(id, commit) {
       const groups = await current();

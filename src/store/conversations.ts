@@ -2,7 +2,8 @@
 // in memory.
 import { mkdirSync } from 'node:fs';
 import { open as openFile, readFile, readdir, realpath, rm } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { openMemoryDirectory } from '../native/index.ts';
 import { type Disk, missing, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import type { KeyedMutex } from '../lib/mutex.ts';
 import { fromWire } from '../shared/codec/json.ts';
@@ -10,11 +11,11 @@ import { bool, def, parseJson, req, str, struct } from '../shared/codec/codec.ts
 import type { Conversation, Message, Role, RunStateName, Summary } from '../shared/model.ts';
 import type { ChildOnStart, ConversationHeaders } from '../shared/store.ts';
 import { savedState } from '../core/conversation_state.ts';
-import { fault, plainId, utf8 } from './fault.ts';
+import { fault, isFault, plainId, utf8 } from './fault.ts';
 import { type Row, type Rows, stampOf } from './list.ts';
 import { type Page, type ProjectHistory, type Selection, inProject, readHeaders, readLatest, readPage } from './history.ts';
 import { type Rest, paced } from './pace.ts';
-import type { Stamp } from './plain.ts';
+import { type Stamp, look } from './plain.ts';
 import { fieldBefore } from './scan.ts';
 import { type Frozen, type Known, type Loaded, type Newest, type Opened, exists, freezeRecord, load, loadMain, nothingKnown, prepare, recordBytes, sweep, tidy, withRecord } from './records.ts';
 import { type Indexed, childOnStartOf, indexOf } from './row.ts';
@@ -62,7 +63,7 @@ export interface Conversations {
   /** With the version of its file, which is missing when the file changed while it was read. */
   getAsOf(id: string, newest?: Newest): Promise<{ conversation: Conversation; version: Version | undefined } | undefined>;
   /** Every field but, when it is long, its earlier messages. */
-  head(id: string): Promise<Conversation | undefined>;
+  head(id: string, strict?: boolean): Promise<Conversation | undefined>;
   /** Whether the file is still the one `version` was read from. */
   still(id: string, version: Version): Promise<boolean>;
   /** Whether the file is still the one this store last listed or wrote. */
@@ -84,7 +85,7 @@ export interface Conversations {
   /** Deletes the record, or says why it stayed. One that is not there is already removed. */
   removeChecked(id: string): Promise<void>;
   /** The same for a temporary conversation alone: anything else under that id is refused. */
-  removeTemporaryChecked(id: string): Promise<void>;
+  removeTemporaryChecked(id: string, owned?: () => Promise<string[]>): Promise<void>;
 
   temporaryIds(): Promise<string[]>;
   /** Which conversation branched from which: child, then parent. Looks at the start of every file. */
@@ -111,7 +112,7 @@ export interface Around {
   saved(row: Summary, temporary: boolean): void;
   removed(id: string): void;
   /** Removes the side chat kept beside a conversation. */
-  removeSideChat(id: string): Promise<void>;
+  removeSideChat(id: string, together?: (side?: string) => Promise<void>): Promise<void>;
 }
 
 export interface ConversationsOptions {
@@ -248,23 +249,12 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     const real = basename(await realpath(path(id)).catch(() => name));
     return real !== name && real.toLowerCase() === name.toLowerCase();
   };
-  const remove = async (id: string, temporaryOnly: boolean): Promise<void> => {
+  const remove = async (id: string, temporaryOnly: boolean, owned?: () => Promise<string[]>): Promise<void> => {
     if (!plainId(id)) return;
     const mine = saves(id);
     if (await underAnotherName(id)) throw fault('corrupt');
-    await locks.run(conversationLock(id), () =>
-      locks.run(MOVE_LOCK, async () => {
-        await around.before(id);
-        if (temporaryOnly) {
-          const c = await loadMain(directory, id, paced());
-          if (c && (c.id !== id || !c.temporary)) throw fault('corrupt');
-          await around.removeSideChat(id);
-        }
-        try {
-          await retryBusy(() => rm(path(id)));
-        } catch (e) {
-          if (!missing(e)) throw writeFault(e);
-        }
+    await locks.run(conversationLock(id), async () => {
+      const removed = async (): Promise<void> => {
         around.removed(id);
         rows.forget(id);
         links.delete(id);
@@ -274,8 +264,42 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
         await tidy(directory, id, []);
         // An ordinary side chat goes with its record; the conversation is gone already whatever happens to it.
         if (!temporaryOnly) await around.removeSideChat(id).catch(() => {});
-      }),
-    );
+      };
+      if (!temporaryOnly) return locks.run(MOVE_LOCK, async () => {
+        await around.before(id);
+        try {
+          await retryBusy(() => rm(path(id)));
+        } catch (e) {
+          if (!missing(e)) throw writeFault(e);
+        }
+        await removed();
+      });
+      // Moves take this conversation's lock first. Other conversations need not wait for private files.
+      await locks.run(MOVE_LOCK, () => around.before(id));
+      const c = await loadMain(directory, id, paced());
+      if (c && (c.id !== id || !c.temporary)) throw fault('corrupt');
+      await transcripts.removeConversation(id, 'temporary', (clear) => around.removeSideChat(id, async (side) => {
+        const files = (await owned?.()) ?? [];
+        if (side && (await look(side))) files.push(side);
+        if (c) files.push(path(id));
+        // A locked file must refuse the whole close before the first private page goes.
+        using held = new DisposableStack();
+        const discard: (() => Promise<void>)[] = [];
+        for (const file of files) {
+          const found = await look(file);
+          if (!found?.isFile()) throw fault('write');
+          if (process.platform === 'win32') {
+            if (!(found.mode & 0o222n)) throw fault('write');
+            const dir = held.use(await openMemoryDirectory(dirname(file)));
+            const handle = held.use(await retryBusy(() => dir.removalFile(basename(file))));
+            discard.push(() => dir.discard(handle));
+          } else discard.push(() => retryBusy(() => rm(file, { force: true })));
+        }
+        await clear();
+        for (const drop of discard) await drop();
+      }));
+      await removed();
+    });
   };
 
   const mentions = async (id: string, words: readonly string[]): Promise<boolean[]> => {
@@ -394,8 +418,13 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     conversationWrites: () => writes,
     get: async (id) => (await getAsOf(id))?.conversation,
     getAsOf,
-    async head(id) {
-      const c = plainId(id) ? await loadMain(directory, id, paced()).catch(() => undefined) : undefined;
+    async head(id, strict) {
+      if (!plainId(id)) return undefined;
+      const c = await loadMain(directory, id, paced()).catch((e: unknown) => {
+        if (!strict && isFault(e, 'corrupt')) return undefined;
+        throw e;
+      });
+      if (strict && c && c.id !== id) throw fault('corrupt');
       return c?.id === id ? c : undefined;
     },
     still: async (id, version) => (await stampOf(path(id))) === version,
@@ -410,7 +439,7 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
         return headers.id === id && (project === undefined || inProject(page, project)) ? { headers, version: record.stamp } : undefined;
       }),
     removeChecked: (id) => remove(id, false),
-    removeTemporaryChecked: (id) => remove(id, true),
+    removeTemporaryChecked: (id, owned) => remove(id, true, owned),
     async temporaryIds() {
       await rows.ready();
       const found: string[] = [];

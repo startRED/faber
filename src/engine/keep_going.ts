@@ -12,7 +12,6 @@ import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, KeepGoing, KeepWait, Message, Wake } from '../shared/model.ts';
-import type { WithGoal } from './sessions.ts';
 import { DELIVERY_UNKNOWN } from './silence.ts';
 import { needsSend, permissionHoldsReturn } from './wait/rules.ts';
 import { awayOf, BUSY_RETRY, COMMAND_GRACE, COMMAND_OWN, failure, MAX_MOVES, next, type Next, QUICK_MS, RETRY, START_WAIT } from './waits/next.ts';
@@ -266,9 +265,12 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
       .catch(t.lost);
   };
   /** What a refused conclusion is told, when the reply had one. */
-  const repairOf = (c: Read, reply: string): string | undefined => {
-    const refused = c.messages.find((m) => m.id === reply)?.conclusionError;
-    return refused?.startsWith(REFUSED) ? `${others.correctConclusion(c.id) ?? CLOSE_AGAIN}\n${[...refused].slice(0, 2000).join('')}` : undefined;
+  const repairOf = (c: Read, reply: string): [string, Wake] | undefined => {
+    const message = c.messages.find((m) => m.id === reply);
+    const refused = message?.conclusionError;
+    if (!refused?.startsWith(REFUSED)) return undefined;
+    if (message?.checks?.state === 'failed') return [refused, { why: 'wake.checksFixing', checks: (message.checks.failed ?? []).map((f) => f.command) }];
+    return [`${others.correctConclusion(c.id) ?? CLOSE_AGAIN}\n${[...refused].slice(0, 2000).join('')}`, { why: 'wake.conclusion' }];
   };
   const sendNext = (id: string, reply: string): void => {
     if (sending.has(id) || haltForQuestion(id, reply)) return;
@@ -276,21 +278,20 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
     if (s.sessions.compactAtBoundary(id, reply)) return;
     const c = get(id);
     if (!c) return;
-    let [text, why] = [repairOf(c, reply), 'wake.conclusion'];
-    if (text === undefined) {
+    let nextTurn = repairOf(c, reply);
+    if (!nextTurn) {
       const gate = others.dry.gate(id);
       if (gate === 'halt') return halt(id, reply, 'reason.keepGoing.stuck');
-      if (gate === 'go') [text, why] = [onThisPc(c as Conversation) ? CONTINUE_ON_THIS_PC : CONTINUE, 'wake.keepGoing'];
-      else [text, why] = [gate.ask, 'wake.stuck'];
+      nextTurn = gate === 'go' ? [onThisPc(c as Conversation) ? CONTINUE_ON_THIS_PC : CONTINUE, { why: 'wake.keepGoing' }] : [gate.ask, { why: 'wake.stuck' }];
     }
     edit(id, (kg) => {
       kg.turns += 1;
       delete kg.failedOn;
     });
     moves.delete(id);
-    const [said, wakes]: [string, Wake] = [text, { why }];
+    const [said, wakes] = nextTurn;
     // An ask that never went out has not been made: the next end of a turn asks again.
-    send(id, reply, () => t.send(id, said, wakes), () => void (why === 'wake.stuck' && others.dry.unask(id)));
+    send(id, reply, () => t.send(id, said, wakes), () => void (wakes.why === 'wake.stuck' && others.dry.unask(id)));
   };
   /** After the queue went out. A message still waiting after a failure is the next turn once the rest ends. */
   const after = (id: string, reply: string): void => {
@@ -466,7 +467,7 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
       if (!on) return off(id, false);
       s.conversations.edit(id, 'waits', (r) => void (r.keepGoing = { turns: 0, work: 0, failed: 0, idle: 0, since: s.clock.now(), switches: 0, answered: 0 }));
       // The goal that a Stop held in Codex's own thread may go on again.
-      (s.sessions as Partial<WithGoal>).rearmGoal?.(id);
+      s.sessions.rearmGoal(id);
       others.dropOwnTurns(id);
       s.turns.showQueue(id);
       moved(id);

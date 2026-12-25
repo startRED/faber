@@ -4,7 +4,7 @@
 // The checks run code the agent may have written, so only a conversation in full access, where the agent already runs commands
 // without asking, may start them.
 import { TOOL } from '../core/nudge.ts';
-import type { CallAnswerer, Plans, Services } from '../contract/ports.ts';
+import type { CallAnswerer, PartMark, Services } from '../contract/ports.ts';
 import type { Permissions } from '../contract/driver.ts';
 import type { TurnRef } from '../contract/state.ts';
 import { proving } from '../projects/project/checks.ts';
@@ -16,28 +16,6 @@ import { Fail } from '../shared/failure.ts';
 
 export const STOPPED = 'reason.verify.stopped';
 export const NO_CHECKS = 'reason.verify.noChecks';
-
-// contract-request: these on the `Plans` port, whose lane owns the plan's parts and the conclusion.
-export interface PlansPlus extends Plans {
-  /** The parts under way, each with a mark that changes when its tries start again: a check from before it counts on none. */
-  partUnderWay(conversation: string): PartMark | null;
-  /** Counts a run on that part (`tried` below), saves and tells `plan` when something changed. */
-  tried(conversation: string, part: PartMark, failed: boolean): void;
-  /** The done Faber refused on this reply, taken once: what the block said and how many calls the reply had by then. */
-  refusedDone(conversation: string): RefusedDone | null;
-  /** Weighs a closing block again, as when it came with the reply. */
-  conclude(turn: TurnRef, input: unknown): void;
-}
-export const plansOf = (s: Services): Partial<PlansPlus> => s.plans as Partial<PlansPlus>;
-export interface PartMark {
-  readonly id: string;
-  readonly epoch: number;
-}
-export interface RefusedDone {
-  readonly reply: string;
-  readonly tools: number;
-  readonly input: unknown;
-}
 
 const PASSED: readonly VerifyVerdict[] = ['passed', 'unchanged'];
 const FAILED: readonly VerifyVerdict[] = ['failed', 'notFinished'];
@@ -169,7 +147,7 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
   };
   const count = (conversation: string, part: PartMark | null, outcome: VerifyOutcome): void => {
     const said = countsAs(outcome);
-    if (part && said) orNull(() => plansOf(s).tried?.(conversation, part, said === 'failed'));
+    if (part && said) orNull(() => s.plans.tried(conversation, part, said === 'failed'));
   };
   const verifyCall: CallAnswerer = async (turn, call, answer) => {
     const { conversation } = turn;
@@ -180,7 +158,7 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
     if (!level) return refuse(BAD_LEVEL);
     if (s.switches.off('checks') || !offers(s.conversations.get(conversation)?.area ?? 'chat', live.permissions)) return refuse(ONLY_FULL);
     // The part the call started on: the plan may move on while the checks run.
-    const part = orNull(() => plansOf(s).partUnderWay?.(conversation)) ?? null;
+    const part = orNull(() => s.plans.partUnderWay(conversation)) ?? null;
     const job = begin(conversation);
     try {
       const outcome = await run(conversation, await prepare(conversation, level), job);

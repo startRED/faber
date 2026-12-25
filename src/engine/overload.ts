@@ -27,7 +27,7 @@ export interface OverloadParts {
 }
 
 export const overloadOf = (s: Services, { accounts, approved, paying }: OverloadParts): Overload => {
-  const retries = new Map<string, number>();
+  const retries = new Map<string, { reply: string; count: number }>();
   const rests = new Map<string, () => void>();
   const stop = (id: string): boolean => {
     rests.get(id)?.();
@@ -65,10 +65,11 @@ export const overloadOf = (s: Services, { accounts, approved, paying }: Overload
       const live = s.sessions.live(conversation);
       // A process about to be replaced takes no new turn, and a model on this PC that went away does not come back by waiting.
       if (kind === undefined || why === undefined || live?.sid !== sid || live.retiring || live.vendor === 'local' || whyNot(turn, live) !== null) return false;
-      const before = retries.get(conversation) ?? 0;
+      const previous = retries.get(conversation);
+      const before = previous?.reply === reply ? previous.count : 0;
       const rest = overloadRetryDelay(kind, before);
       if (rest === null) return false;
-      retries.set(conversation, before + 1);
+      retries.set(conversation, { reply, count: before + 1 });
       s.conversations.message(conversation, reply, (m: Message) => {
         m.overloadRetry = before + 1;
         m.status = 'streaming';

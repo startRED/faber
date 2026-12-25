@@ -1,7 +1,7 @@
 // Files, media and the window: what the engine answers with the desktop's main process. A command the window answers by itself
 // (`screen_ready`, `visual_*`) never comes here (src/desktop/main.ts).
 import { constants } from 'node:fs';
-import { copyFile, rename, rm, stat } from 'node:fs/promises';
+import { chmod, copyFile, open, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
@@ -9,11 +9,10 @@ import { localFolder } from '../host/folder.ts';
 import { failedView, view } from '../projects/fileview.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Project } from '../shared/model.ts';
-import { checked, folderOf } from './library/folder.ts';
+import { folderOf } from './library/folder.ts';
 import { mediaOf } from './media.ts';
 import { openFolders } from './projects.ts';
 import { remember, rules } from './projects/recents.ts';
-import type { WithDraft } from './sessions/warm.ts';
 import { checkedFolder, forbiddenFolder, workingRoot } from '../store/permissions.ts';
 import { insideFolder } from '../store/workspace.ts';
 
@@ -41,6 +40,13 @@ async function saveCopy(source: string, target: string): Promise<void> {
   const beside = join(dirname(target), `.faber-${newEpoch().slice(0, 12)}`);
   try {
     await copyFile(source, beside, constants.COPYFILE_EXCL);
+    if (process.platform === 'win32') await chmod(beside, 0o600);
+    const file = await open(beside, 'r+');
+    try {
+      await file.sync();
+    } finally {
+      await file.close();
+    }
     await rename(beside, target);
   } catch {
     await rm(beside, { force: true }).catch(() => {});
@@ -53,7 +59,8 @@ async function chatFiles(s: Services, id: string): Promise<string | null> {
   try {
     const c = await s.conversations.open(id);
     if (c.area === 'chat') return await s.conversations.folder(id);
-    return (await checked(folderOf(s, { ...c, area: 'chat' }))) ?? null;
+    const folder = await folderOf(s, { ...c, area: 'chat' });
+    return folder == null ? null : await checkedFolder(folder);
   } catch (error) {
     if (error instanceof Fail && error.key !== 'error.host.notPorted') return null;
     throw error;
@@ -88,7 +95,7 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
   const folder = path === null ? undefined : await chosenFolder(path);
   // The disk took a while: a message may have been sent since.
   await locked();
-  if (id === null) (s.sessions as Partial<WithDraft>).dropDraft?.();
+  if (id === null) s.sessions.dropDraft();
   const chat = id ?? s.conversations.create({ area: 'chat' }).id;
   s.sessions.retire(chat, true);
   s.projects.workIn(chat, folder ?? null);
@@ -164,7 +171,7 @@ export const shell: LeafFactory<'shell'> = (s) => ({
       const found = kind === undefined ? null : await chatFile(s, id, path);
       if (!found) return null;
       const under = relative(found.root, found.file);
-      if (under === '' || under.startsWith('..') || isAbsolute(under)) return null;
+      if (under === '' || under === '..' || /^\.\.[\\/]/.test(under) || isAbsolute(under)) return null;
       // An agent writes in this folder: a link named `x.png` must not hand the screen a key file from elsewhere.
       const file = await s.native.openPlainFile(found.root, under).catch(() => null);
       if (!file) return null;

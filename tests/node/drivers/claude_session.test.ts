@@ -618,6 +618,18 @@ test('one it never says to begin with is stopped after a while, and a process th
   }
 });
 
+test('a retired session stays for the stopped message it is still to begin with, and stops it', async () => {
+  const { process, session, heard, clock } = await crossedAndStopped();
+  session.retire();
+  await clock.advance(1_000);
+  assert.ok(!process.killed, 'the CLI would answer it with nobody there');
+  process.say(echo('And the tests?'), begins);
+  assert.equal((await process.read()).request.subtype, 'interrupt');
+  process.say(stopped);
+  await heard.until('writerExit');
+  assert.ok(process.killed);
+});
+
 test('while a stopped message is still to begin, another ended command is not taken for its end', async () => {
   const { process, session } = await crossedAndStopped();
   session.send({ text: 'What is the weather?' });
@@ -646,6 +658,78 @@ test('while a stopped message is still to begin, a stop of the next one keeps it
   assert.match((await process.read()).message.content, /^\/compact /);
   await settle();
   assert.equal(process.unread, 0, 'what was stopped never goes');
+});
+
+test('a queued exit beats an overdue Stop', async () => {
+  let now = 1000;
+  const { process, session, heard } = play(launch('chat'), undefined, { timers: { ...heldClock(), now: () => now } });
+  session.send({ text: 'work' });
+  await settle();
+  session.interrupt();
+  process.ending = { code: '7', stderr: 'already exited' };
+  process.exit();
+  now += 5001;
+  await settle();
+  assert.match(heard.of('error')[0]?.message ?? '', /exit 7.*already exited/);
+});
+
+test('an overdue Stop runs before the next queued line', async () => {
+  let now = 1000;
+  const { process, session, heard } = play(launch('chat'), undefined, { timers: { ...heldClock(), now: () => now } });
+  session.send({ text: 'work' });
+  await settle();
+  session.interrupt();
+  process.say(result());
+  now += 5001;
+  await settle();
+  assert.equal(heard.of('error')[0]?.message, 'error.cli.interruptTimeout');
+});
+
+test('an answer queued during exit is dropped immediately', async () => {
+  const { process, session } = play(launch('chat'));
+  await settle();
+  process.exit();
+  const answer = session.answer('late', true);
+  await settle();
+  assert.equal(await Promise.race([answer.value, Promise.resolve('pending')]), undefined);
+});
+
+test('queued command output beats its deadline within the first 500 inputs', async () => {
+  for (const ahead of [499, 500]) {
+    let now = 0;
+    const played = play(launch('project'), undefined, { timers: { ...heldClock(), now: () => now } });
+    const { process, session, heard } = played;
+    await registered(played);
+    session.send({ text: 'work' });
+    await process.read();
+    process.say(tool('Bash', { command: 'echo ready', run_in_background: true }));
+    process.say(system('task_started', { task_type: 'local_bash', task_id: 'task', tool_use_id: 'call', is_backgrounded: true }));
+    const first = await process.read();
+    await settle();
+    for (let i = 0; i < ahead; i++) process.say({ type: 'keep_alive' });
+    process.say(success(first.request_id, { output: 'ready' }));
+    now = 5_000;
+    await settle();
+    const outputs = heard.of('background').flatMap(({ update }) => (update.kind === 'output' ? [update.text] : []));
+    assert.deepEqual(outputs, ahead === 500 ? [] : ['ready']);
+  }
+});
+
+test('the driver releases unread lines on exit and never holds late lines', async () => {
+  const { process } = play(launch('chat'));
+  const events: string[] = [];
+  Object.assign(process, {
+    holdLine(line: string) {
+      events.push(line);
+      return () => events.push('released');
+    },
+  });
+  await settle();
+  process.exit();
+  process.say('queued');
+  await settle();
+  process.say('late');
+  assert.deepEqual(events, ['queued', 'released']);
 });
 
 test('an ignored interrupt ends the process after five seconds, and says so when that is not confirmed', async () => {

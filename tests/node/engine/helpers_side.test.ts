@@ -8,8 +8,8 @@ import { newMessage } from '../../../src/core/model.ts';
 import { PROFILES } from '../../../src/core/route.ts';
 import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { carried, recordOf } from '../../../src/engine/aside.ts';
+import { asker } from '../../../src/engine/sessions/ask.ts';
 import { judgesOf } from '../../../src/engine/creative_judges.ts';
-import type { WithAsking } from '../../../src/engine/helpers.ts';
 import { excerpt, instruction, notesText, reviewersFor } from '../../../src/engine/review.ts';
 import type { Aside } from '../../../src/shared/engine.ts';
 import type { Message, Vendor, WrapUp } from '../../../src/shared/model.ts';
@@ -185,10 +185,35 @@ const sideDesk = async (t: Parameters<typeof crewDesk>[0], options: CrewOptions 
   return { d, talk, ask, thread };
 };
 
+test('a side question is refused while its chat moves', async (t) => {
+  const { d, ask } = await sideDesk(t);
+  const { id } = d.s.conversations.create({ area: 'chat', choice: { vendor: 'codex' } });
+  const over = d.s.turns.moving(id);
+  try {
+    assert.equal(await keyOf(ask(id, 'What changed?')), 'error.moveChat.busy');
+    assert.equal(d.opened.length, 0);
+  } finally {
+    over();
+  }
+});
+
+test('a move checks for a side question again before writing', async (t) => {
+  const { d } = await sideDesk(t);
+  const { id } = d.s.conversations.create({ area: 'chat', choice: { vendor: 'codex' } });
+  d.s.store.archive.nextGeneration = () => 1;
+  d.s.store.moveChatToProject = async (_chat, _generation, ready) => {
+    t.mock.method(d.s.helpers, 'asking', () => true);
+    await ready?.();
+    return true;
+  };
+  assert.equal(await keyOf(d.call('move_to_project', { id, projectId: 'p' })), 'error.moveChat.busy');
+  assert.equal(d.s.conversations.get(id)?.area, 'chat');
+});
+
 test('a question on the side reads the record, changes nothing and stays out of the conversation', async (t) => {
   const { d, talk, ask, thread } = await sideDesk(t);
   const id = talk('codex');
-  const { asking } = d.s.helpers as unknown as WithAsking;
+  const { asking } = d.s.helpers;
   assert.equal(asking(id), false);
   const asked = ask(id, ' What was wrong? ');
   await Promise.resolve();
@@ -318,6 +343,20 @@ test('a question stops when the person, the account or its process says so', asy
   assert.deepEqual([await thread(id), d.opened[3]?.closed, d.kept.side.get(id)], [[], true, []]);
 });
 
+test('clearing stops a question opened during the first thread read', async (t) => {
+  const { d, talk, ask, thread } = await sideDesk(t);
+  const id = talk('codex');
+  const read = Promise.withResolvers<Aside[]>();
+  let first = true;
+  Object.assign(d.s.store, { sideChat: async () => first ? ((first = false), read.promise) : [] });
+  const clearing = d.call('clear_asides', { id });
+  await until(() => !first);
+  await ask(id, 'One?');
+  read.resolve([]);
+  await clearing;
+  assert.deepEqual([d.opened[0]?.closed, await thread(id)], [true, []]);
+});
+
 test('paid credit that goes away ends a question of that AI, and only of it', async (t) => {
   const { d, talk, ask, thread } = await sideDesk(t, { replaced: { routing: realRouting } });
   for (const vendor of ['claude', 'codex'] as const) d.s.routing.signals(vendor, { billing: 'subscription', creditBalance: 100 });
@@ -377,12 +416,30 @@ type Asked = { vendor: Vendor; text: string; conversation?: string; part: string
 const judging = async (t: Parameters<typeof crewDesk>[0], says: (asked: Asked) => Promise<string | null>) => {
   const d = await crewDesk(t);
   const asked: Asked[] = [];
-  d.s.sessions.ask = (async (one: Asked) => (asked.push(one), says(one))) as never;
+  d.s.sessions.ask = (one) => new Promise((resolve) => {
+    const send = () => {
+      asked.push(one);
+      resolve(says(one));
+    };
+    if (one.dispatch) one.dispatch(send);
+    else send();
+  });
   const { id, turn } = await d.working('project');
   const got: [boolean, string][] = [];
   const judge = (input: unknown = COMPARISON): Promise<unknown> => Promise.resolve(d.engine.tools.CreativeJudge?.(turn, { id: 'comparison', input } as never, ((ok: boolean, text: string) => void got.push([ok, text])) as never));
   return { d, id, asked, got, judge };
 };
+test('neither judge receives drafts if the second session cannot open', async (t) => {
+  const { d, judge, got } = await judging(t, async () => null);
+  Object.assign(d.s.drivers.codex, { open: () => { throw new Error('unavailable'); } });
+  d.s.sessions.ask = asker(d.s, async () => {}, () => () => {}, 1000).ask;
+  const work = judge();
+  await settled();
+  assert.deepEqual(d.opened.map((one) => [one.sent, one.closed]), [[[], true]]);
+  await work;
+  assert.deepEqual([got[0]?.[0], d.kept.creative], [false, []]);
+});
+
 for (const second of ['{"a":2,"b":8,"reason":"B is clearer."}', 'invalid', null])
   test(`the second judge sees the texts the other way round, and the whole of both is kept (${second?.slice(0, 7) ?? 'no answer'})`, async (t) => {
     const { d, asked, got, judge } = await judging(t, async ({ vendor }) => (vendor === 'claude' ? '{"a":8,"b":2,"reason":"A is clearer."}' : second));

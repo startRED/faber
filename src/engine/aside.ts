@@ -15,7 +15,6 @@ import { aside as codec } from '../shared/codec/engine.ts';
 import type { Aside } from '../shared/engine.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message, Vendor } from '../shared/model.ts';
-import type { Store as OpenStore } from '../store/store.ts';
 import { counted } from './helpers/run.ts';
 import { withLanguageNote } from './reply_language.ts';
 import type { QuotaNews } from './routing/paid.ts';
@@ -54,11 +53,8 @@ interface Question {
   unsent: boolean;
 }
 
-// contract-request: `Store.sideChat` and `Store.saveSideChat`, which the real store has.
-type SideStore = Pick<OpenStore, 'sideChat' | 'saveSideChat'>;
-
 export const asides = (s: Services) => {
-  const store = s.store as unknown as SideStore;
+  const { store } = s;
   const threads = new Map<string, Aside[]>();
   const asking = new Map<string, Question>();
   /** Being opened: one question at a time in a conversation. `dropped`: closed or cleared before it had a process. */
@@ -222,6 +218,7 @@ export const asides = (s: Services) => {
 
   const handlers: Pick<HandlersOf<'helpers'>, 'ask_aside' | 'stop_aside' | 'clear_asides' | 'asides'> = {
     async ask_aside({ id, question, model }) {
+      if (s.turns.isMoving(id)) throw new Fail('error.moveChat.busy');
       const words = trim(question);
       if (words === '') throw new Fail('error.aside.empty');
       if (busy(id)) throw new Fail('error.aside.busy');
@@ -236,6 +233,10 @@ export const asides = (s: Services) => {
     stop_aside: ({ asideId }) => end(asideId, 'stopped'),
     async clear_asides({ id }) {
       close(id);
+      if (!threads.has(id)) {
+        await thread(id);
+        close(id);
+      }
       threads.set(id, []);
       await store.saveSideChat(id, codec, []).catch(() => s.log('a side thread was not cleared'));
       tell(id);

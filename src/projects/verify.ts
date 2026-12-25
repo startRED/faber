@@ -201,7 +201,8 @@ export function verifier(options: VerifierOptions): Verifier {
   const proof = async ({ project, vars }: Turn, check: Planned, content: string): Promise<string> => {
     const { command, tokens } = check;
     const variables = Object.entries(process.env).flatMap(([name, value]) => (value !== undefined && resultVariable(name) ? [[name, value] as const] : []));
-    return proofKey({ content, command, toolchain: `${await toolchain(tokens[0] ?? '', vars)}${onNode(check) ? await toolchain('node', vars) : ''}`, variables: [...variables, ['project', project]] });
+    const program = tokens[0] ?? '';
+    return proofKey({ content, command, toolchain: await toolchain(program, vars), variables: [...variables, ['project', project]] });
   };
   const passedBefore = async (turn: Turn, check: Planned, key: string | undefined): Promise<boolean> =>
     key !== undefined && ledger.has(await proof(turn, check, key));
@@ -216,9 +217,9 @@ export function verifier(options: VerifierOptions): Verifier {
   };
 
   /** The workspace graph of the package at `manifest`, when Cargo gives it in time. */
-  const metadata = async ({ request, vars, runner, stop }: Turn, manifest: string): Promise<string | undefined> => {
+  const metadata = async ({ request, vars, runner, stop, jobs }: Turn, manifest: string): Promise<string | undefined> => {
     const args = ['metadata', '--format-version', '1', '--no-deps', '--manifest-path', manifest];
-    const started = await runner.start({ program: 'cargo', args, cwd: request.folder, env: vars }).catch(() => undefined);
+    const started = await runner.start({ program: 'cargo', args, cwd: request.folder, env: vars }, jobs, stop).catch(() => undefined);
     if (!started) return undefined;
     const done = new AbortController();
     const answer = async (): Promise<string | undefined> => {
@@ -440,8 +441,8 @@ export function verifier(options: VerifierOptions): Verifier {
       // Every launched process keeps the run active until its own end is confirmed.
       const ends: Promise<boolean>[] = [];
       const runner: Runner = {
-        async start(what) {
-          const started = await options.runner.start(what);
+        async start(...args) {
+          const started = await options.runner.start(...args);
           if (started.confirmed) ends.push(started.confirmed.catch(() => false));
           return started;
         },

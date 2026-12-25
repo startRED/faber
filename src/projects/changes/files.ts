@@ -7,7 +7,6 @@ import { secret } from '../../store/permissions.ts';
 import { join } from '../../store/permissions/path.ts';
 import { leadsAway } from '../project/lease.ts';
 
-// contract-request: `verify::own_log` belongs to the checks lane (src/projects/checks); this is its rule until it exports it.
 /** Faber's own check logs, which are no change of the person's. */
 export const ownLog = (path: string): boolean => path.startsWith('.faber/verify/') || path.includes('/.faber/verify/');
 

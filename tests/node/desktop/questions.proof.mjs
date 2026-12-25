@@ -32,6 +32,8 @@ if (!process.versions.electron) {
 }
 
 const { app, BrowserWindow, webContents } = await import('electron');
+// Match desktop/main.ts: Chromium otherwise treats this off-screen window as covered and defers geolocation.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 const { createLot } = await import('../../../src/desktop/pane/lot.ts');
 const { guardIdentity } = await import('../../../src/desktop/pane/identity.ts');
 const { createViews } = await import('../../../src/desktop/pane/views.ts');
@@ -186,6 +188,16 @@ async function proof() {
   assert.equal(await run('confirm("nobody")'), false);
   assert.equal(await card(), null);
   await panePlace({ view: 'main', place: box });
+  assert.match((await asked('a fresh profile after an unseen certificate')).text, /fresh profile/);
+  await press('reopen');
+  assert.ok(news.some((what) => what.kind === 'reopen' && what.url === page.getURL()));
+  await panePlace({ view: 'main', place: 'parked' });
+  assert.equal(await certificate(page, list), null);
+  await paneBlockedHosts({ hosts: ['127.0.0.1'] });
+  await panePlace({ view: 'main', place: box });
+  await wait(200);
+  assert.equal(await card(), null, 'no certificate retry for a blocked address');
+  await paneBlockedHosts({ hosts: [] });
   await paneClose({ view: 'behind' });
   console.log('certificate: ok');
 
@@ -223,19 +235,23 @@ async function proof() {
   const now = () => { const page = here(); return (source) => page.executeJavaScript(source, true); };
   assert.equal(await now()('Notification.requestPermission()'), 'denied', 'a site never speaks under Faber\'s name');
   const look = 'new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))';
+  assert.equal(await now()('document.visibilityState'), 'visible', 'the page can ask for location');
+  // Observe both promises from the start: if the card times out, closing the page rejects the pending request.
+  const location = async (answer) => {
+    const [result] = await Promise.all([now()(look), asked('location').then(answer)]);
+    return result;
+  };
   for (let times = 0; times < 3; times += 1) {
-    const told = now()(look);
-    await asked('location');
-    await escape();
-    assert.equal(await told, 1);
+    assert.equal(await location(escape), 1);
   }
   assert.equal(await now()(look), 1, 'closed three times, it is asked no more');
   await load('main', `https://${own}/d`);
-  const where = now()('new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))');
-  assert.match((await asked('location')).text, new RegExp(`${own} wants to know where you are`));
-  await press('block');
-  assert.equal(await where, 1, 'refused');
-  assert.equal(await now()('new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))'), 1, 'and it stays so, unasked');
+  const where = await location(({ text }) => {
+    assert.match(text, new RegExp(`${own} wants to know where you are`));
+    return press('block');
+  });
+  assert.equal(where, 1, 'refused');
+  assert.equal(await now()(look), 1, 'and it stays so, unasked');
   console.log('permissions: ok');
 
   // A film shown whole stays in the page's box.
@@ -252,6 +268,19 @@ async function proof() {
   goes = false;
   await paneLoad({ view: 'main', url: `http://${host}/next` });
   await until('the question', () => left.length === 1);
+  // They change their mind at once: Chromium drops that load while the page still hears the first answer.
+  for (let turn = 0; turn < 12; turn += 1) {
+    goes = true;
+    await load('main', `http://${host}/next`);
+    await load('main', `http://${host}/form`);
+    await now()(guarded);
+    goes = false;
+    const before = left.length;
+    await paneLoad({ view: 'main', url: `http://${host}/next` });
+    await until('the question again', () => left.length > before);
+    if (turn % 2) await wait(5);
+  }
+  left.splice(1);
   assert.match(left[0].text, new RegExp(host));
   await wait(200);
   assert.equal(here().getTitle(), '/form', 'they stayed');
@@ -263,6 +292,36 @@ async function proof() {
   await load('main', `http://${host}/alone`);
   assert.equal(left.length, 2, 'nobody there, nobody asked');
   console.log('leaving: ok');
+
+  await now()(guarded);
+  goes = false;
+  await views.handlers.paneCall({ view: 'main', method: 'Page.reload', params: { live: true } });
+  await wait(200);
+  assert.equal(left.length, 2);
+  attended = true;
+  window.emit('focus');
+  await until('live reload waits for focus before asking', () => left.length === 3);
+  await wait(200);
+  attended = false;
+  news.length = 0;
+  here().reload();
+  await until('Stay ends the live reload before a later manual reload', () => news.some((what) => what.kind === 'finished'));
+  await now()(guarded);
+  const leave = () => views.handlers.paneCall({ view: 'main', method: 'Faber.leave', params: {} });
+  assert.equal(await leave(), false, 'Stay keeps the tab');
+  assert.equal(left.length, 4, 'an explicit close asks even after focus moved');
+  attended = true;
+  assert.equal(here().getTitle(), '/alone');
+  await wait(200);
+  goes = true;
+  await now()('document.querySelector("input").value = "draft"');
+  assert.equal(await leave(), true, 'Leave permits the tab step');
+  assert.equal(await now()('document.querySelector("input").value'), 'draft', 'Leave preserves the document until the tab step succeeds');
+  assert.equal(await views.handlers.paneCall({ view: 'main', method: 'Faber.leave', params: { confirmed: true } }), true, 'Leave unloads the tab');
+  assert.equal(here().getURL(), 'about:blank');
+  assert.equal(left.length, 5);
+  attended = false;
+  await load('main', `http://${host}/alone`);
 
   // Words looked for, by the keys the page leaves.
   // A page hears keys only when it has the focus, which this run never takes from anybody.

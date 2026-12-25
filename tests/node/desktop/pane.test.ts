@@ -9,7 +9,7 @@ import { close, heard } from '../../../src/host/pane/lifecycle.ts';
 import type { Request, Step } from '../../../src/core/browser.ts';
 import { named, viewportName } from '../../../src/core/screens.ts';
 import { clearConversation, forgetCookies, go, history, park, pick, place, setRound, setSize, showPage, step, stepTabs } from '../../../src/host/pane/person.ts';
-import { IDLE } from '../../../src/host/pane/rules.ts';
+import { CALL, IDLE } from '../../../src/host/pane/rules.ts';
 import { cookieProfiles, cookieSites, heldSites, importCookies } from '../../../src/host/pane/signins.ts';
 import { temporaryFolder } from '../temp.ts';
 import { A, B, makeWorld, settled, type World } from './pane-world.ts';
@@ -24,6 +24,37 @@ const take = async (world: World, id = 1, where = box) => {
   if (id === 1) park(world.pane, 7, 0);
   assert.equal(await world.wait(place(world.pane, 7, id, where)), true);
 };
+
+test('Stay restores the previous tab and preserves both addresses', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  await world.pass(3_000);
+  world.page.stay = true;
+  await world.wait(showPage(world.pane, 'c', B));
+  world.news({ kind: 'titled' });
+  await world.pass(3_000);
+  const tabs = world.tabs.get('c')!;
+  assert.deepEqual([world.pane.tab, tabs.front, ...tabs.tabs.map((t) => t.url)], ['t1', 't1', A, B]);
+  assert.equal(world.callsOf('Page.resetNavigationHistory').length, 0);
+});
+
+test('Stay cannot send the strip a stale selection for an existing tab', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  world.tabs.get('c')!.tabs.push({ id: 't2', url: B });
+  world.page.stay = true;
+  assert.equal(await world.wait(stepTabs(world.pane, 'c', { kind: 'bring', tab: 't2' })), null);
+  assert.equal(world.tabs.get('c')!.front, 't1');
+});
+
+test('an unanswered Runtime.enable does not block opening', async () => {
+  const world = makeWorld();
+  world.page.hang = 'Runtime.enable';
+  const shown = showPage(world.pane, 'c', A);
+  await settled();
+  assert.equal(world.urls.get('main'), A);
+  assert.ok(await shown);
+});
 
 test('the agent opens a page on a private profile and reads it', async () => {
   const world = makeWorld();
@@ -193,6 +224,15 @@ test('a pane whose first page fails closes instead of waiting blank', async () =
   assert.equal(world.logged('open main '), 2);
 });
 
+test('a load that never started releases the agent without reading the previous page', async () => {
+  const world = makeWorld();
+  await world.open('c', 't1', A);
+  world.page.dropped = true;
+  const before = world.pane.home.clock.steady();
+  await assert.rejects(world.open('c', 't1', B), /did not start loading/);
+  assert.equal(world.pane.home.clock.steady(), before);
+});
+
 test('a page that stops answering closes the pane', async () => {
   const world = makeWorld();
   await world.open('c', 't1', A);
@@ -318,6 +358,7 @@ test('live reload pictures the visible tab, waits while it is parked, and keeps 
   await world.pass(3_000);
   assert.deepEqual(world.livePictures, [{ conversation: 'c', part: 'current-part', picture: 'jpeg' }]);
   assert.deepEqual([world.callsOf('Page.reload').length, world.logged('open ')], [1, 1], 'in the view that is there');
+  assert.deepEqual(world.callsOf('Page.reload'), [{ live: true }], 'the desktop can defer an automatic reload until focus returns');
   park(world.pane, 7, 1);
   browser.projectEdited('c');
   await world.pass(3_000);
@@ -366,6 +407,16 @@ test('forgetting sign-ins closes both views and opens the page again on a new pr
   assert.equal(world.log.filter((line) => line.startsWith('place main')).at(-1), 'place main 0 0 400 300');
 });
 
+test('accepting a certificate retry reopens the visible page on a fresh profile', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  await take(world);
+  world.news({ kind: 'reopen', url: A });
+  await settled();
+  assert.equal(new Set(world.profiles('main')).size, 2);
+  assert.deepEqual([world.pane.shown, world.pane.url, world.pane.tab], [true, A, 't1']);
+});
+
 test('a page opened again after forgetting never comes over a column that closed meanwhile', async () => {
   const world = makeWorld();
   const { pane } = world;
@@ -386,6 +437,59 @@ test('clearing a conversation closes its page and empties its tabs', async () =>
   await world.wait(showPage(world.pane, 'd', B));
   await world.wait(clearConversation(world.pane, 'c'));
   assert.equal(world.logged('close main'), 1, "another conversation's page is left as it is");
+});
+
+test('closing onto a blank tab releases the old page', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  await stepTabs(world.pane, 'c', { kind: 'new' });
+  await world.wait(stepTabs(world.pane, 'c', { kind: 'close', tab: 't1' }));
+  assert.equal(world.tabs.get('c')?.front, 't2');
+  assert.deepEqual([world.pane.open, world.pane.tab, world.pane.url], [false, null, null]);
+});
+
+test('a refused closeOthers never clears the live page', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  await stepTabs(world.pane, 'c', { kind: 'new' });
+  world.pane.home.tab = async () => null;
+  for (const answer of [true, 'timeout']) {
+    world.own['Faber.leave'] = () => answer;
+    assert.equal(await world.wait(stepTabs(world.pane, 'c', { kind: 'closeOthers', tab: 't2' })), null);
+    assert.deepEqual([world.pane.open, world.pane.url], [true, A]);
+  }
+  assert.deepEqual(world.callsOf('Faber.leave'), [{}, {}]);
+});
+
+test('a late Leave answer releases the pane and keeps the tab', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  const decision = Promise.withResolvers<boolean>();
+  world.own['Faber.leave'] = () => decision.promise;
+  const closing = stepTabs(world.pane, 'c', { kind: 'close', tab: 't1' });
+  await settled();
+  await world.pass(CALL);
+  decision.resolve(true);
+  assert.equal(await closing, null);
+  assert.equal(world.tabs.get('c')?.front, 't1');
+  assert.ok(world.pane.open);
+});
+
+test('closing the last tab waits for Leave and respects Stay', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  const decision = Promise.withResolvers<boolean>();
+  world.own['Faber.leave'] = () => decision.promise;
+  const closing = stepTabs(world.pane, 'c', { kind: 'close', tab: 't1' });
+  await settled();
+  assert.equal(world.tabs.get('c')!.front, 't1');
+  decision.resolve(false);
+  assert.equal(await closing, null);
+  assert.ok(world.pane.open);
+  world.own['Faber.leave'] = () => 'timeout';
+  await world.wait(stepTabs(world.pane, 'c', { kind: 'close', tab: 't1' }));
+  assert.equal(world.pane.open, false);
+  assert.equal(world.tabs.get('c')!.tabs.length, 0);
 });
 
 test("the person's tab steps show the tab in front, and the last tab closed closes the page", async () => {
@@ -513,7 +617,7 @@ test('developer mode runs the picked extensions in a profile of its own, away fr
   const data = temporaryFolder('developer');
   const folder = path.join(data, 'extension');
   await mkdir(folder);
-  await writeFile(path.join(folder, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Mine', version: '1.0' }));
+  await writeFile(path.join(folder, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Mine', version: '1.0', permissions: ['cookies'] }));
   const world = makeWorld(data);
   const { pane } = world;
   const loads: unknown[] = [];
@@ -531,13 +635,42 @@ test('developer mode runs the picked extensions in a profile of its own, away fr
   await setExtension(pane, folder, 'off');
   assert.deepEqual(drops, ['id1']);
   const rows = await addExtension(pane, folder);
-  assert.deepEqual(rows[0], { folder, name: 'Mine', version: '1.0', error: null, enabled: true, reloaded: false });
+  assert.deepEqual(rows[0], { folder, name: 'Mine', version: '1.0', missing: ['cookies'], error: null, enabled: true, reloaded: false });
   assert.equal(loads.length, 2);
   world.settings.extensionDevMode = false;
   followMode(pane);
   assert.equal(pane.open, false, 'the next page opens on the usual private profile');
   await world.wait(showPage(pane, 'c', A));
   assert.match(world.profiles('main')[1]!, /^faber-pane-/);
+});
+
+test('an extension turned off or removed while it loads does not stay', async () => {
+  const data = temporaryFolder('developer-late');
+  const folders = ['one', 'two'].map((name) => path.join(data, name));
+  for (const folder of folders) {
+    await mkdir(folder);
+    await writeFile(path.join(folder, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Mine', version: '1.0' }));
+  }
+  const world = makeWorld(data);
+  const loaded = new Set<unknown>();
+  const loads: unknown[] = [];
+  world.own['Faber.extensionLoad'] = async ({ folder }) => {
+    loads.push(folder);
+    // While the first is on its way, the person takes it out and turns the second off.
+    if (folder === folders[0]) {
+      await setExtension(world.pane, folders[0]!, 'remove');
+      await setExtension(world.pane, folders[1]!, 'off');
+    }
+    loaded.add(folder);
+    return { id: folder };
+  };
+  world.own['Faber.extensionRemove'] = ({ id }) => void loaded.delete(id);
+  world.settings.extensionDevMode = true;
+  world.settings.browserExtensions = folders.map((folder) => ({ folder, enabled: true }));
+  assert.equal(await world.wait(showPage(world.pane, 'c', A)), true);
+  assert.deepEqual([[...loaded], loads], [[], [folders[0]]]);
+  await setExtension(world.pane, folders[1]!, 'on');
+  assert.deepEqual([...loaded], [folders[1]]);
 });
 
 test('the window commands answer with the shapes the screen reads', async () => {

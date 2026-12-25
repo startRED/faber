@@ -31,6 +31,8 @@ export interface DriverProcess {
   };
   /** Whole lines, whatever the size of the chunks they came in. */
   onLine(listener: (line: string) => void): void;
+  /** Charge a line to the output queue until the reader takes it. Recordings have no pipe to pause. */
+  holdLine?(line: string): () => void;
   /** Its output ended, after the last line: nothing more will come, whether or not the process itself is gone. */
   onExit(listener: () => void): void;
   /** Ends the process and everything it started, then closes its input. True once the system says nothing is left. */

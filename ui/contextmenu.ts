@@ -2,6 +2,7 @@ import { createSignal } from 'solid-js';
 import { t } from './i18n.ts';
 import { browserKey } from './keys.ts';
 import { chosenWords } from './markdown.tsx';
+import { spelling } from './shell.ts';
 
 // Right-click in Faber. The browser's own menu (Back, Reload, Print...) never shows. Where a menu helps, it is Faber's: a
 // row, a message, selected text or a text field opens `openMenu`; anywhere else nothing opens at all.
@@ -51,6 +52,7 @@ function stopLooking(): void {
  * delete), to the first control of the nearest place that is left, so the focus never falls to the page. `follows`: the row
  * takes the focus along (see `MenuItem`). */
 export function closeMenu(refocus = false, follows = false): void {
+  waiting = undefined;
   const open = menu();
   setMenu(undefined);
   const from = open?.focus;
@@ -149,6 +151,24 @@ function selectionAt(e: MouseEvent): [Range, string] | undefined {
   return hit && text ? [range, text] : undefined;
 }
 
+/** The menu of a text field that waits to hear what the word under it could be. */
+let waiting: { field: Element; open: (corrections: string[]) => void } | undefined;
+
+/** Opens a text field's menu, with the corrections of a misspelt word on top. The browser looks the word up only when the page
+ * leaves it the event, and Electron draws no menu of its own for it. The answer takes a few milliseconds; a menu without it
+ * opens all the same. */
+export function openField(e: MouseEvent, field: HTMLInputElement | HTMLTextAreaElement, wait: boolean): void {
+  const open = (corrections: string[] = []) => {
+    if (waiting?.open !== open) return;
+    waiting = undefined;
+    openMenu(e, [...corrections.map((word, i): MenuItem => ({ id: `correct-${i}`, label: word, run: () => spelling?.correct(word) })), ...editItems(field)], field);
+  };
+  waiting = { field, open };
+  if (!wait) return open();
+  e.stopPropagation();
+  setTimeout(open, 250);
+}
+
 let installed = false;
 let keyAt = 0;
 
@@ -167,21 +187,24 @@ export function installContextMenu(): void {
       // A key press gives the page this event too, after the keydown below has opened the menu.
       if (e.isTrusted && e.button !== 2 && performance.now() - keyAt < 500) return (e.preventDefault(), e.stopPropagation());
       const field = fieldOf(target);
-      if (field) return openMenu(e, editItems(field), field);
+      if (field) return openField(e, field, !!spelling && e.isTrusted);
       const chosen = selectionAt(e);
       if (chosen) openMenu(e, [copyChosen(...chosen)]);
     },
     true,
   );
   window.addEventListener('contextmenu', (e) => e.preventDefault());
+  spelling?.onCorrections((words) => waiting?.open(words));
   window.addEventListener(
     'keydown',
     (e) => {
       if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+        // In a field the browser's own event comes at the caret, with the word there looked up.
+        if (spelling && e.isTrusted && fieldOf(document.activeElement)) return;
         e.preventDefault();
         keyAt = performance.now();
         (document.activeElement ?? document.body).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true }));
-      } else if (e.key === 'Escape' && menu()) {
+      } else if (e.key === 'Escape' && (menu() || waiting)) {
         e.preventDefault();
         e.stopPropagation();
         closeMenu(true);
@@ -196,7 +219,7 @@ export function installContextMenu(): void {
   window.addEventListener('blur', () => closeMenu());
   window.addEventListener('resize', () => closeMenu());
   window.addEventListener('scroll', (e) => {
-    const origin = menu()?.origin?.deref();
+    const origin = waiting?.field ?? menu()?.origin?.deref();
     // Tail following in another area must not dismiss a menu whose source has not moved.
     if (!(e.target instanceof Element) || (!e.target.closest('.cmenu') && (!origin || e.target.contains(origin)))) closeMenu();
   }, true);

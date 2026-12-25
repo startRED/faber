@@ -1,13 +1,13 @@
 // A restore cut at each of its steps, as the disk is then: what the next start makes of it.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { closeSync, ftruncateSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, ftruncateSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { openRoot, swapPaths } from '../../../../src/native/index.ts';
 import { FILE_LIMIT, FOLDER_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
 import { LATER, during, endsAt, endsAtWrite, filesOf, leftovers, quickly, wentBack } from './cuts.ts';
-import { CONVERSATION, Desk, json, message } from './support.ts';
+import { CONVERSATION, Desk, json, key, message } from './support.ts';
 
 const blob = (bytes: string): string => createHash('sha256').update(`blob ${bytes.length}\0${bytes}`).digest('hex');
 const identityOf = async (s: Desk, name: string): Promise<number[]> => {
@@ -131,6 +131,109 @@ test('a redo stays offered for the file it could not give back, also after a res
   assert.deepEqual(s.history.redos(s.conversation, 7), []);
 });
 
+test('the messages of a redo that Faber 2.0 closed without them can still be had, and only from the newest record', async () => {
+  const { s, id, whole } = await wentBack();
+  const cut = structuredClone(s.saved);
+  assert.equal((await s.redo(id, 4)).partial, false);
+  s.history.close();
+  // 2.0 finds the files back and no word of it: it keeps the conversation as it is and closes the record.
+  const path = join(s.store, 'journals', `${id}.json`);
+  writeFileSync(path, JSON.stringify({ ...json(path), files_done: true, conversation_done: true }));
+  s.saved = cut;
+  await s.reopen(5);
+  const [offer, ...others] = s.history.redos(s.conversation, 6);
+  assert.deepEqual([offer?.id, offer?.mode, offer?.recovery, others], [id, 'both', false, []]);
+  const preview = await s.history.previewRedo({ conversationId: CONVERSATION, id, savedVersions: [] }, s.conversation, 6);
+  assert.deepEqual([preview.messages, preview.files], [2, []]);
+  assert.deepEqual([(await s.redo(id, 6)).recovery, s.saved.messages, filesOf(s)], [false, whole.messages, LATER]);
+  await s.history.acknowledge(id);
+  assert.deepEqual(s.history.redos(s.conversation, 7), []);
+  // Undone once more, the conversation is again as the first restore left it: the messages are those of the second.
+  s.saved.messages.push(message('m2', { at: 7 }));
+  const again = await s.restore('m1', 'both', 8);
+  await s.history.acknowledge(again.id);
+  assert.deepEqual(s.history.redos(s.conversation, 9).map((one) => one.id), [again.id]);
+  await assert.rejects(s.redo(id, 9), key('unavailable'));
+  await s.redo(again.id, 9);
+  await s.history.acknowledge(again.id);
+  assert.deepEqual([s.saved.messages.map((m) => m.id), s.history.redos(s.conversation, 10)], [['m1', 'r1', 'm2'], []]);
+});
+
+test('an old redo is not offered in the place of a newer restore, whatever the clock says or when nobody can read that one', async () => {
+  const { s, id } = await wentBack();
+  await s.redo(id, 4);
+  await s.history.acknowledge(id);
+  s.saved.messages.push(message('m2', { at: 5 }));
+  // The clock was set back.
+  const newer = await s.restore('m1', 'both', 2);
+  await s.history.acknowledge(newer.id);
+  assert.deepEqual(s.history.redos(s.conversation, 6).map((one) => one.id), [newer.id]);
+  await assert.rejects(s.redo(id, 6), key('unavailable'));
+  writeFileSync(join(s.store, 'journals', `${newer.id}.json`), '{"cut in ha');
+  await s.reopen(7);
+  assert.deepEqual(s.history.redos(s.conversation, 8), []);
+  await s.history.putDamagedApart();
+  assert.deepEqual(s.history.redos(s.conversation, 8), []);
+});
+test('an earlier restore to the same message does not hide the messages of a cut redo that only its record has', async () => {
+  const { s, id } = await wentBack();
+  s.saved.messages.push(message('m2', { at: 4 }));
+  const second = await s.restore('m2', 'conversation', 5);
+  await s.history.acknowledge(second.id);
+  // A restore of only messages is kept beside the project's own history folder, and random names give their order.
+  const path = readdirSync(join(s.data, 'rewind')).map((folder) => join(s.data, 'rewind', folder, 'journals', `${second.id}.json`)).find((one) => existsSync(one));
+  assert.ok(path);
+  // As Faber 2.0 closes a redo that was cut.
+  writeFileSync(path, JSON.stringify({ ...json(path), redo: true, files_done: true, conversation_done: true }));
+  await s.reopen(6);
+  assert.deepEqual(s.history.redos(s.conversation, 7).map((one) => one.id), [second.id, id]);
+  writeFileSync(path, JSON.stringify({ ...json(path), at: 2 }));
+  await s.reopen(8);
+  assert.deepEqual(s.history.redos(s.conversation, 9).map((one) => one.id), [id, second.id], 'the clock was set back');
+});
+
+test('two shorter rewinds never revive a completed redo', async () => {
+  const s = await Desk.start();
+  s.saved.messages.push(message('m1'), message('m2'));
+  const first = await s.restore('m1', 'conversation', 8);
+  await s.history.acknowledge(first.id);
+  await s.redo(first.id, 9);
+  await s.history.acknowledge(first.id);
+  const second = await s.restore('m2', 'conversation', 4);
+  await s.history.acknowledge(second.id);
+  const last = await s.restore('m1', 'conversation', 5);
+  await s.history.acknowledge(last.id);
+  await s.reopen(6);
+  assert.deepEqual(s.history.redos(s.conversation, 6).map((one) => one.id), [last.id]);
+  await assert.rejects(s.redo(first.id, 6), key('unavailable'));
+});
+
+test('a cut redo survives an identical completed redo with a later clock', async () => {
+  const { s, id } = await wentBack();
+  await s.redo(id, 4);
+  await s.history.acknowledge(id);
+  const next = await s.restore('m1', 'conversation', 2);
+  await s.history.acknowledge(next.id);
+  const path = join(s.store, 'journals', `${next.id}.json`);
+  writeFileSync(path, JSON.stringify({ ...json(path), redo: true }));
+  await s.reopen(5);
+  assert.deepEqual(s.history.redos(s.conversation, 5).map((one) => one.id), [next.id]);
+});
+
+test('retrying a file after another rewind leaves the messages alone', async () => {
+  const { s, id } = await wentBack();
+  s.write('b', 'mine');
+  await s.redo(id, 4);
+  await s.history.acknowledge(id);
+  const next = await s.restore('m1', 'conversation', 5);
+  await s.history.acknowledge(next.id);
+  await s.reopen(6);
+  assert.equal(s.history.redos(s.conversation, 6).find((one) => one.id === id)?.mode, 'files');
+  assert.equal((await s.history.previewRedo({ conversationId: CONVERSATION, id, savedVersions: ['b'] }, s.conversation, 6)).messages, 0);
+  await s.redo(id, 6, ['b']);
+  assert.deepEqual(s.saved.messages, []);
+});
+
 test('a redo stays offered for the file the person changed, until they choose it', async () => {
   const { s, id } = await wentBack();
   s.write('b', 'mine');
@@ -217,6 +320,47 @@ test('a restart finishes the messages of a restore whose files were done', async
   await s.history.acknowledge(id);
   await s.redo(id, 5);
   assert.deepEqual([s.saved.messages[0]?.id, s.read('file')], ['m1', 'after']);
+});
+
+test('messages that came after a restore whose end was not saved stay when it is finished', async () => {
+  for (const mode of ['both', 'conversation', 'redo'] as const) {
+    const s = await start();
+    let durable = structuredClone(s.saved);
+    const { id } = await s.restore('m1', mode === 'redo' ? 'both' : mode, 3);
+    if (mode === 'redo') {
+      await s.history.acknowledge(id);
+      durable = structuredClone(s.saved);
+      await s.redo(id, 4);
+    }
+    // A Faber that could not read the record let the conversation go on.
+    s.saved = { ...durable, messages: [...durable.messages, message('new', { at: 5 })] };
+    const now = structuredClone(s.saved.messages);
+    await s.reopen(6);
+    assert.equal(await s.recover(), mode === 'both', 'the files went back and the messages did not');
+    assert.deepEqual(s.saved.messages, now, mode);
+    // Any Faber that finishes it once more, without looking, leaves them there too.
+    const { before, after } = json(join(s.store, 'journals', `${id}.json`));
+    assert.deepEqual([before.messages.length, after.messages.length], [now.length, now.length]);
+    await s.history.acknowledge(id);
+    if (mode !== 'both') continue;
+    assert.deepEqual((await s.redo(id, 7)).restored, ['file']);
+    assert.deepEqual([s.saved.messages, s.read('file')], [now, 'after']);
+  }
+});
+test('a restore is finished over a conversation of which the disk had less', async () => {
+  const s = await start();
+  s.saved.messages.push(message('m2', { at: 3 }));
+  const less = structuredClone(s.saved);
+  s.saved.messages.push(message('r2', { role: 'assistant', at: 3 }));
+  const { id } = await s.restore('m2', 'conversation', 4);
+  // The answer was not on the disk yet; the record has it.
+  s.saved = less;
+  await s.reopen(5);
+  assert.equal(await s.recover(), false);
+  assert.deepEqual(s.saved.messages.map((one) => one.id), ['m1']);
+  await s.history.acknowledge(id);
+  await s.redo(id, 6);
+  assert.deepEqual(s.saved.messages.map((one) => one.id), ['m1', 'm2', 'r2']);
 });
 
 test('a restore waits for a folder that is away, and is finished when it returns', async () => {

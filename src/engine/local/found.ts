@@ -53,12 +53,11 @@ export const found = (roots: readonly string[]): string[] => modelFiles(roots).f
 
 /** The model files under these folders that are not among `known`, by name alone and without a wait of the main loop: the worker
  * opens only where there is something new to read. Undefined for a folder that holds a whole disk, which is the worker's. */
-export async function unlisted(roots: readonly string[], known: readonly string[]): Promise<LocalPassed[] | undefined> {
+export async function unlisted(roots: readonly string[], known: readonly string[], left = 5_000): Promise<LocalPassed[] | undefined> {
   const listed = new Set(known);
   const real = (file: string): Promise<string> => realpath(file).catch(() => file);
   // A library entry may be a link to the file the person added from its own folder.
   let behind: Promise<Set<string>> | undefined;
-  let left = 5_000;
   const out: LocalPassed[] = [];
   const look = async (folder: string, deep: number): Promise<void> => {
     const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);

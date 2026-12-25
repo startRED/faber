@@ -99,8 +99,7 @@ export function limitsAndOffers(s: Services): Toolbox['tools'] {
       answered: ({ allow, answers }) => reply(true, box.biggerReply(card, allow ? box.pickedOf(card, answers) : undefined)),
     });
     if (!put) return reply(false, ENDED);
-    // contract-request: `biggerOffered` belongs to an owner `tools`.
-    s.conversations.edit(conversation, 'approvals', (record) => void (record.biggerOffered = true));
+    s.conversations.edit(conversation, 'tools', (record) => void (record.biggerOffered = true));
   };
   return {
     [box.QUOTA_TOOL]: (_, __, reply) => reply(true, box.quota(s.routing.usage(), s.clock.now() / 1000)),

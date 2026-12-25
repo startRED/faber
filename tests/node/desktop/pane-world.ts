@@ -28,7 +28,7 @@ export interface World {
   livePictures: { conversation: string; part: string | null; picture: string }[];
   settings: { blockedHosts: string[]; extensionDevMode: boolean; extensionReload: boolean; browserExtensions: BrowserExtension[] };
   /** What the page does wrong, or answers, while a test says so. */
-  page: { hang?: string; failLoad?: boolean; followReload?: boolean; pick?: unknown; failClear?: boolean };
+  page: { hang?: string; stay?: boolean; dropped?: boolean; failLoad?: boolean; followReload?: boolean; pick?: unknown; failClear?: boolean };
   /** The methods Faber answers itself, by name. */
   own: Record<string, (params: Record<string, unknown>) => unknown>;
   callsOf(method: string): Record<string, unknown>[];
@@ -78,6 +78,8 @@ export function makeWorld(dataDir = 'F:\\nowhere'): World {
       isOpen(view);
       if (world.page.failLoad) throw new Error('no network');
       world.log.push(`load ${view} ${url}`);
+      if (world.page.stay) return report(view, { kind: 'stayed', url: world.urls.get(view)! });
+      if (world.page.dropped) return report(view, { kind: 'failed', url: world.urls.get(view) ?? 'about:blank' });
       world.urls.set(view, url);
       loaded(view, url);
     },
@@ -205,6 +207,8 @@ const isLoadable = (url: string) => checkBlockedUrl(url, []) === null;
 function answerOf(world: World, view: PaneView, method: string, params: Record<string, unknown>): unknown {
   const url = world.urls.get(view) ?? 'about:blank';
   switch (method) {
+    case 'Faber.leave':
+      return !world.page.stay;
     case 'Page.getFrameTree':
       return { frameTree: { frame: { id: 'frame', url: isLoadable(url) ? url : '' } } };
     case 'Page.createIsolatedWorld':

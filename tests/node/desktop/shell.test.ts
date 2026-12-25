@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { regArgs, startsAnother } from '../../../src/desktop/autostart.ts';
+import { regArgs, startsAnother, windowsAutostart } from '../../../src/desktop/autostart.ts';
 import { chimeWav } from '../../../src/desktop/chime.ts';
-import { language, message, oneAtATime, type Words, words } from '../../../src/desktop/refusal.ts';
+import { language, message, oneAtATime, STOPPED, type Words, words } from '../../../src/desktop/refusal.ts';
 import { askedAhead, AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutostart } from '../../../src/host/autostart.ts';
 import { awakePolicy, keepInStep } from '../../../src/host/awake.ts';
 import { ENGLISH } from '../../../src/host/tray/decide.ts';
+import { realDisk } from '../../../src/lib/files.ts';
 import { loadTexts, saveTexts } from '../../../src/host/tray/texts.ts';
 import { temporaryFolder } from '../temp.ts';
 
@@ -37,6 +38,15 @@ test('a refused start says the folder and what to do in every language', () => {
   // The app says "du" to the person, never the formal "Sie".
   assert.ok(!Object.values(words('de')).some((said) => /(?<!\p{L})(Sie|Ihnen|Ihr|Ihre)(?!\p{L})/u.test(said)), 'formal German');
   assert.equal(new Set(LANGUAGES.map((name) => words(name).window)).size, 5);
+});
+
+test('an engine that broke is not told as a Faber that never opened, and its button is in every language', () => {
+  for (const name of LANGUAGES) {
+    const said = words(name);
+    const text = message(said, { why: STOPPED, path: null, detail: 'engine 0xC0000005' }, 'C:\\data');
+    assert.ok(!text.includes(said.start ?? '?') && text.includes('engine 0xC0000005') && !/[{}]/.test(text), `${name}: ${text}`);
+  }
+  for (const word of ['stopped', 'again']) assert.equal(new Set(LANGUAGES.map((name) => words(name)[word]).filter(Boolean)).size, 5, word);
 });
 
 test('the message speaks the language of Settings, then the system one, then English', () => {
@@ -107,6 +117,38 @@ test('the screen of a new window is answered with what was asked of Windows ahea
   assert.deepEqual([await keeper.registered(), asked], [true, 4], 'later the system is asked again');
 });
 
+test('settings ask Windows again as soon as the screen is ready', async () => {
+  const system = fakeAutostart(true);
+  const keeper = askedAhead(system, () => 0);
+  keeper.ahead();
+  assert.equal(await keeper.registered(), true);
+  keeper.ready();
+  await system.set(false);
+  assert.equal(await shownAutostart(keeper, true), false);
+});
+
+test('an existing Run value cannot mask a refused write', async () => {
+  const keeper = windowsAutostart('Faber', async (args) => args[0] === 'add' ? 1 : 0);
+  await assert.rejects(keeper.set(true));
+});
+
+test('an unreadable Run list cannot confirm removal at sign-in', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const absent = windowsAutostart('Faber', async (args) => args.includes('/v') ? 1 : 0);
+  assert.equal(await absent.registered(), false);
+  const missingKey = windowsAutostart('Faber', async (args) => args.includes('/k') ? 0 : 1);
+  assert.equal(await missingKey.registered(), false);
+  const locked = windowsAutostart('Faber', async (args, heard) => {
+    if (!args.includes('/k')) return 1;
+    heard?.('HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n');
+    return 0;
+  });
+  await assert.rejects(locked.registered());
+  const denied = windowsAutostart('Faber', async () => 1);
+  assert.equal(await shownAutostart(denied, true), true);
+  await assert.rejects(saveAutostart(denied, false, () => assert.fail('saved')), { message: 'error.settings.autostartFailed' });
+});
+
 test('the Run list value is the one Faber 2.0 writes, of this user alone', () => {
   assert.deepEqual(regArgs.add('F:\\A b\\Faber.exe'), [
     'add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Faber', '/t', 'REG_SZ', '/d', '"F:\\A b\\Faber.exe" --autostart', '/f',
@@ -167,11 +209,21 @@ test('the chime is a short, quiet, standard sound that starts and ends silent', 
   assert.ok(peak > 3000 && peak < 14_000, `${peak}`);
 });
 
-test('the words the screen sent last are there after a restart', () => {
+test('tray words survive a busy replacement', { skip: process.platform !== 'win32' }, async (t) => {
+  const data = folder('busy-texts');
+  const rename = t.mock.method(realDisk, 'rename');
+  rename.mock.mockImplementationOnce(async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); });
+  const sent = { ...ENGLISH, open: 'Abrir' };
+  await saveTexts(data, sent);
+  assert.equal(rename.mock.callCount(), 2);
+  assert.deepEqual(loadTexts(data), sent);
+});
+
+test('the words the screen sent last are there after a restart', async () => {
   const data = folder('texts');
   assert.deepEqual(loadTexts(data), ENGLISH);
   const sent = { ...ENGLISH, open: 'Abrir o Faber' };
-  saveTexts(data, sent);
+  await saveTexts(data, sent);
   assert.deepEqual(loadTexts(data), sent);
   assert.deepEqual(readdirSync(data), ['shell-texts.json'], 'nothing half written stays');
   writeFileSync(path.join(data, 'shell-texts.json'), '{"open":1}');

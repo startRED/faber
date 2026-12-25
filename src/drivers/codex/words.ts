@@ -4,7 +4,6 @@ import { at, list, str, text } from '../json.ts';
 import { splitWhitespace, take, trim } from '../text.ts';
 import { said } from './fields.ts';
 import { samePath } from './approvals.ts';
-import type { Helper } from '../contract.ts';
 
 export type Version = readonly [number, number, number];
 
@@ -41,12 +40,6 @@ export const skillCommands = (result: unknown, cwd: string): AdvertisedCommand[]
     const note = take(trim(words), NOTE_CHARS);
     return [{ name, skill: true, note: note === '' ? null : note }];
   });
-};
-
-/** What a stopped helper's error says first, for the agent that called it. */
-export const writerExitDetail = (helper: Helper, confirmed: boolean): string => {
-  if (helper !== 'is') return '';
-  return confirmed ? "The helper's writer exit was confirmed. The CLI stop cause is unknown. " : "The helper's writer exit is unconfirmed. ";
 };
 
 /** The answer to a dynamic tool call: the text, then each JPEG picture (base64) as an image the model sees. */

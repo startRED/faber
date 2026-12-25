@@ -5,6 +5,7 @@ import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { replyStateFrom } from '../../core/conversation_state.ts';
 import { inputHash } from '../../core/model.ts';
+import { parseJson } from '../../shared/codec/codec.ts';
 import { Refused } from '../../drivers/progress/common.ts';
 import { request } from '../../drivers/sibling/request.ts';
 import { isBlank } from '../../lib/text.ts';
@@ -12,7 +13,6 @@ import { Fail } from '../../shared/failure.ts';
 import type { ConversationRead, ViewMessage } from '../../shared/host.ts';
 import type { Conversation, Message, RunningItem, RunState, ToolUse } from '../../shared/model.ts';
 import type { ConversationHeaders } from '../../shared/store.ts';
-import type { Archive } from '../../store/archive.ts';
 import { headersOf, type Page, pageOf } from '../../store/history.ts';
 import { reading } from '../siblings/reading.ts';
 import { settle } from './load.ts';
@@ -79,9 +79,7 @@ const wanted = ({ last, from, limit }: Pick<CommandArgs['conversation'], 'last' 
 };
 
 export const conversationReads = (s: Services) => {
-  // contract-request: `page` of the store's conversations with the title, the wait, the last reply and the conclusion, and
-  // `headers` with a role.
-  const files = (s.store as unknown as { readonly archive: Archive }).archive;
+  const files = s.store.archive;
   const scoped = reading(s);
 
   /** The file as opening it would show it, with nothing of it running. */
@@ -140,7 +138,7 @@ export const conversationReads = (s: Services) => {
       const text = await files.transcripts.readDetail(id, callId, detail.pages, detail.bytes);
       let whole: unknown;
       try {
-        whole = JSON.parse(text);
+        whole = parseJson(text);
       } catch {
         throw new Fail('error.store.corrupt');
       }

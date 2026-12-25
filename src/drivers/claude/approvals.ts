@@ -14,8 +14,7 @@ export interface SandboxCli {
   readonly prefix: readonly string[];
 }
 /**
- * contract-request: src/store/permissions.ts (engine-store/src/permissions.rs), under the same names, so that module can be
- * passed as it is. `checkedInput`, `guardedInput` and `guardedCopyInput` return the input to run, or undefined to refuse.
+ * The checks of src/store/permissions.ts, under the same names. `checkedInput`, `guardedInput` and `guardedCopyInput` return the input to run, or undefined to refuse.
  */
 export interface PermissionChecks {
   namesProtected(tool: string, input: unknown, cwd: string, paths: readonly string[]): Maybe<boolean>;

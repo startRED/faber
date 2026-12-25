@@ -46,6 +46,30 @@ const windowsOnly = { skip: process.platform !== 'win32' && 'only Windows refuse
 /** Another program that lets nobody else open the file. */
 const hold = (path: string): Promise<FileHandle> => open(path, constants.O_RDWR | 0x1000_0000);
 
+test('a locked side chat or transcript leaves temporary pages intact for retry', windowsOnly, async (t) => {
+  const dir = root();
+  const store = await opened(dir);
+  t.after(() => store.close());
+  const id = 'locked';
+  put(dir, 'conversations/locked.json', { id, temporary: true, area: 'chat', title: '', createdAt: 1, updatedAt: 1, messages: [] });
+  put(dir, 'side-chats/locked.json', []);
+  const pages = store.archive.transcripts;
+  await pages.appendDetail(id, 'call', 'private');
+  const last = join(dir, 'child-transcripts', id, 'last.json');
+  writeFileSync(last, 'private');
+  for (const path of [join(dir, 'side-chats/locked.json'), last]) {
+    const held = await hold(path);
+    try {
+      await assert.rejects(store.conversations.remove(id, true));
+      assert.equal(await pages.readDetail(id, 'call', 1, 7), 'private');
+    } finally {
+      await held.close();
+    }
+  }
+  await store.conversations.remove(id, true);
+  assert.equal(existsSync(join(dir, 'conversations/locked.json')), false);
+});
+
 describe('a conversation that changes while it is saved', () => {
   /** A disk that stops at the first part until it is told to go on. */
   const stopping = (): { disk: Disk; reached: Promise<void>; goOn(): void } => {
@@ -255,21 +279,28 @@ describe('settings', () => {
 });
 
 describe('a file that another program holds', windowsOnly, () => {
-  test('is not taken for a damaged one and written over', async () => {
+  test('is not taken for a damaged one and written over', { timeout: 15_000 }, async (t) => {
     const dir = root();
     put(dir, 'settings.json', { userName: 'Ann' });
     put(dir, 'budget.json', { claude: { at: 5 } });
     const before = ['settings.json', 'budget.json'].map((name) => readFileSync(join(dir, name), 'utf8'));
     const held = await Promise.all(['settings.json', 'budget.json'].map((name) => hold(join(dir, name))));
-    const { settings, ledger } = await opened(dir);
-    assert.equal(settings.now().permissions, 'ask');
-    const changes = [settings.change((s) => ({ ...s, userName: 'Bob' })), ledger.change((l) => ({ ...l }))].map((work) => rejects(work, 'error.store.read'));
-    // Let go after the change has given up reading and before it would have given up writing.
-    await pause(1300);
-    await Promise.all(held.map((h) => h.close()));
-    await Promise.all(changes);
+    let store: Store;
+    try {
+      const disk = { ...realDisk };
+      store = await opened(dir, { disk });
+      t.after(() => store.close());
+      const { settings, ledger } = store;
+      const writes = t.mock.method(disk, 'write');
+      assert.equal(settings.now().permissions, 'ask');
+      const changes = [settings.change((s) => ({ ...s, userName: 'Bob' })), ledger.change((l) => ({ ...l }))].map((work) => rejects(work, 'error.store.read'));
+      await Promise.all(changes);
+      assert.equal(writes.mock.callCount(), 0, 'neither file reached the write step');
+    } finally {
+      await Promise.all(held.map((h) => h.close()));
+    }
     assert.deepEqual(['settings.json', 'budget.json'].map((name) => readFileSync(join(dir, name), 'utf8')), before);
-    assert.equal((await settings.change((s) => ({ ...s, language: 'pt-BR' }))).userName, 'Ann');
+    assert.equal((await store.settings.change((s) => ({ ...s, language: 'pt-BR' }))).userName, 'Ann');
   });
 
   test('is read by itself once it is free', async () => {
@@ -303,7 +334,7 @@ describe('two programs on one folder', () => {
   test('the second engine is refused until the first closes', { skip: process.platform === 'linux' && 'Node has no file lock on Linux' }, async () => {
     const dir = root();
     const first = await opened(dir, { claim: true });
-    await rejects(opened(dir, { claim: true }), 'error.store.write');
+    await rejects(opened(dir, { claim: true }), 'error.store.otherFaber');
     // Refusing the second took nothing from the first.
     await first.ledger.change((l) => ({ ...l }));
     await first.close();

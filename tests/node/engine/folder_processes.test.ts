@@ -7,7 +7,7 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import type { ModuleFactory, Services } from '../../../src/contract/ports.ts';
 import { buildApps } from '../../../src/engine/apps.ts';
-import { nativeBackend, terminalRegistry, terminals, terminalsOf } from '../../../src/engine/terminals.ts';
+import { nativeBackend, terminalRegistry, terminals } from '../../../src/engine/terminals.ts';
 import { testClock } from '../../../src/lib/clock.ts';
 import * as native from '../../../src/native/index.ts';
 import type { NativeChild, NativePty } from '../../../src/native/types.ts';
@@ -74,7 +74,22 @@ test('a terminal whose shell starts while its conversation is deleted is ended w
   await b.ask('remove', { id });
   starting.resolve();
   assert.equal(await opening, 'error.conversationGone');
-  assert.deepEqual([terminalsOf(b.s)?.holds(id), shell.ended], [false, true]);
+  assert.deepEqual([b.s.terminals.holds(id), shell.ended], [false, true]);
+});
+
+test('a shell exit keeps the job open through the last tree query', async () => {
+  const { pty } = program();
+  let closed = false;
+  pty.close = () => void (closed = true);
+  pty.tree.finish = async () => {
+    await pty.exited;
+    return !closed;
+  };
+  const registry = terminalRegistry({ clock: testClock(), tell: () => {} }, nativeBackend({ native: { openPty: async () => pty } } as unknown as Services));
+  await registry.open('a', { program: 'sh', args: [], cwd: '.', cols: 80, rows: 24 }, 'sh');
+  await registry.close('a');
+  assert.equal(closed, true);
+  assert.equal(registry.isOpen('a'), false);
 });
 
 test('a shell that floods is made to wait for the screen, and every byte arrives in order', async () => {

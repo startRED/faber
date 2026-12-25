@@ -54,8 +54,7 @@ export const partsOf = (s: Services): Parts => {
 };
 
 function create(s: Services): Parts {
-  // contract-request: `Store.transcripts` (readDetail, copyDetails).
-  const transcripts = (): TranscriptStore => (s.store as unknown as { readonly archive: { readonly transcripts: TranscriptStore } }).archive.transcripts;
+  const transcripts = (): TranscriptStore => s.store.archive.transcripts;
   /** Not on disk yet, by conversation and then digest. */
   const waiting = new Map<string, Map<string, string>>();
   let writing: Promise<void> = Promise.resolve();

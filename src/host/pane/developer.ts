@@ -23,13 +23,17 @@ export async function startExtensions(pane: Pane): Promise<void> {
   pane.extensions.ids.clear();
   pane.extensions.reloaded.clear();
   for (const kept of pane.home.settings().browserExtensions) {
-    if (kept.enabled) await loadExtension(pane, kept.folder).catch((error: unknown) => pane.home.log(`an extension did not load: ${reason(error)}`));
+    // Loading takes a while: one turned off meanwhile stays off.
+    if (isOn(pane, kept.folder)) await loadExtension(pane, kept.folder).catch((error: unknown) => pane.home.log(`an extension did not load: ${reason(error)}`));
   }
   if (!pane.home.settings().extensionDevMode || !isDeveloper(pane) || pane.made !== made) {
     throw new Error('extension developer mode went off, or its pane closed, while the browser opened');
   }
   followSaves(pane, made);
 }
+
+const isOn = (pane: Pane, folder: string): boolean =>
+  pane.home.settings().browserExtensions.some((kept) => kept.enabled && keyOf(kept.folder) === keyOf(folder));
 
 /** Only a key says why in the log: anything else could name the person's folders. */
 const reason = (error: unknown): string => (error instanceof Fail ? error.key : 'the browser refused it');
@@ -44,7 +48,10 @@ async function loadExtension(pane: Pane, folder: string): Promise<void> {
     await call(pane, 'Faber.extensionRemove', { id }).catch(() => close(pane));
     throw new Fail('error.extension.builtIn');
   }
-  if (pane.made === made) pane.extensions.ids.set(keyOf(folder), id);
+  if (pane.made !== made) return;
+  pane.extensions.ids.set(keyOf(folder), id);
+  // Turned off or removed while it loaded, when there was no id yet to take it out by.
+  if (!isOn(pane, folder)) await dropExtension(pane, folder);
 }
 
 async function dropExtension(pane: Pane, folder: string): Promise<void> {
@@ -63,7 +70,7 @@ export const extensionRows = (pane: Pane): Promise<SiteExtension[]> =>
       try {
         return { folder, ...(await readManifest(folder)), error: null, enabled, reloaded };
       } catch (error) {
-        return { folder, name: null, version: null, error: error instanceof Fail ? error.key : 'error.extension.folder', enabled, reloaded };
+        return { folder, name: null, version: null, missing: [], error: error instanceof Fail ? error.key : 'error.extension.folder', enabled, reloaded };
       }
     }),
   );

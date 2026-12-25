@@ -25,6 +25,7 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:pa
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const CRITIQUE = join(ROOT, '.faber', 'verify', 'critique');
 
 /** The eight lines of the visual critique, in the skill's order. */
 export const LINES = ['Main action', 'Said once', 'Type', 'Art and text', 'Alignment', 'Its own area', 'Calm', 'Fits'];
@@ -319,9 +320,7 @@ async function main(argv) {
     console.error('usage: node scripts/council.mjs <label> [--judges codex,agy,claude] [--refs <folder>] [--against <label>] [--target 36]');
     return 2;
   }
-  const configured = process.env.CARGO_TARGET_DIR;
-  const target = join(configured ? (isAbsolute(configured) ? configured : join(ROOT, configured)) : join(ROOT, 'target'), 'faber-test', 'critique');
-  const folder = join(target, label);
+  const folder = join(CRITIQUE, label);
   const photos = existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.png')).sort() : [];
   if (!photos.length) {
     console.error(`no photos in ${folder}: run node scripts/shots.mjs ${label} first`);
@@ -338,7 +337,7 @@ async function main(argv) {
   const goal = Number(option(argv, '--target', '36'));
   // Checked before any judge runs, so a mistyped label spends no quota and never passes for a first round.
   const against = option(argv, '--against');
-  const bestFile = against && LABEL.test(against) ? join(target, against, 'council.json') : null;
+  const bestFile = against && LABEL.test(against) ? join(CRITIQUE, against, 'council.json') : null;
   if (against && !(bestFile && existsSync(bestFile))) {
     console.error(`no council for ${against}: run node scripts/council.mjs ${against} first`);
     return 2;

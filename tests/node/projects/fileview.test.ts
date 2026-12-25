@@ -8,6 +8,12 @@ import { WINDOWS } from '../../../src/store/permissions/path.ts';
 import { temporaryFolder } from '../temp.ts';
 
 const onWindows = { skip: !WINDOWS };
+test('line links accept padded numbers and reject overflow', () => {
+  assert.deepEqual(parse('/work/app', 'README.md#L0000000000000001-L0000000000000002'), { path: 'README.md', line: 1, end: 2 });
+  const path = 'README.md#L18446744073709551616';
+  assert.deepEqual(parse('/work/app', path), { path });
+});
+
 test('every form the agents write gives the file and its line', () => {
   for (const [raw, expected] of [
     ['src/app.ts:42', { path: 'src/app.ts', line: 42 }], ['`src/app.ts:42:7`', { path: 'src/app.ts', line: 42 }], ['src/app.ts:10-20', { path: 'src/app.ts', line: 10, end: 20 }],

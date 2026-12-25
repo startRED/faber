@@ -11,6 +11,7 @@ import { attention } from '../host/tray/front.ts';
 import { loadTexts, saveTexts } from '../host/tray/texts.ts';
 import { chimeWav } from './chime.ts';
 import { frontReads } from './native.ts';
+import { savedSettings } from './rules.ts';
 
 export type TrayHost = {
   dataDir: string;
@@ -28,13 +29,13 @@ export interface FaberTray {
   halted(notice: Halted): void;
   /** The window closed: while something runs, one short note that Faber stays and the work goes on. */
   windowClosed(): void;
-  setTexts(value: unknown): void;
-  texts(): ShellTexts;
+  setTexts(value: unknown): Promise<void>;
   destroy(): void;
 }
 
 export function createTray(host: TrayHost): FaberTray {
   let texts = loadTexts(host.dataDir);
+  let unsaved = false;
   let now: Counts = { running: 0, needsYou: 0 };
   let drawn = '';
   const watch = createWatch();
@@ -82,10 +83,11 @@ export function createTray(host: TrayHost): FaberTray {
 
   async function deliver(notices: readonly Spoken[]): Promise<void> {
     if (notices.length === 0) return;
+    const settings = await savedSettings(host.dataDir) ?? host.settings();
     const reads = frontReads();
     for (const { text, conversationId } of notices) {
       // Read again at delivery, in case the person came back meanwhile.
-      const send = delivery(host.window()?.isFocused() ?? false, attention(reads, process.pid), host.settings());
+      const send = delivery(host.window()?.isFocused() ?? false, attention(reads, process.pid), settings);
       if (send.sound) void playChime(host.window()).catch((error: unknown) => console.error('faber: the attention chime could not play:', error));
       if (!send.toast || !Notification.isSupported()) continue;
       const notice = new Notification({ title: text, silent: true });
@@ -121,20 +123,21 @@ export function createTray(host: TrayHost): FaberTray {
     },
     halted: (notice) => void deliver([haltedNotice(texts, notice)]),
     windowClosed: () => void (now.running > 0 && deliver([{ text: texts.closedNote, conversationId: null }])),
-    setTexts(value) {
+    async setTexts(value) {
       const sent = shellTexts(value);
       if (sent === null) throw new Error('error.host.badArgs');
-      if (JSON.stringify(sent) !== JSON.stringify(texts)) {
-        try {
-          saveTexts(host.dataDir, sent);
-        } catch (error) {
-          console.error("faber: the tray's words could not be kept:", error);
-        }
-        texts = sent;
-      }
+      const changed = unsaved || JSON.stringify(sent) !== JSON.stringify(texts);
+      texts = sent;
       words();
+      if (!changed) return;
+      try {
+        await saveTexts(host.dataDir, sent);
+        unsaved = false;
+      } catch (error) {
+        unsaved = true;
+        console.error("faber: the tray's words could not be kept:", error);
+      }
     },
-    texts: () => texts,
     destroy: () => icon.destroy(),
   };
 }

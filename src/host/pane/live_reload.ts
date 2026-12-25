@@ -60,7 +60,7 @@ async function reload(pane: Pane, owner: string, tab: string, clock: Clock<true>
   if (!still()) return;
   if (!pane.shown) return clock.edited(time.steady(), true);
   clock.reloaded(time.steady());
-  const loaded = await lookCall(pane, made, 'Page.reload', {}).then(() => true, () => false);
+  const loaded = await lookCall(pane, made, 'Page.reload', { live: true }).then(() => true, () => false);
   // The page's own load is not a navigation of anyone's: the pane is free from here.
   release();
   if (!loaded || !(await pane.loads.until(time, ({ finished }) => finished > before, LOAD))) return;

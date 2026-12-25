@@ -2,7 +2,7 @@
 // leaves. No installer ever runs: `spawn` is stood in for.
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
-import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import crypto, { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -74,6 +74,12 @@ const world = (t: TestContext, over: Partial<UpdateHost> = {}): World => {
 };
 const windows = { skip: process.platform !== 'win32' };
 
+/** The updater resolves folders on the disk before it asks anything: how many turns that takes depends on the PC. */
+const reached = async (done: () => boolean): Promise<void> => {
+  for (const limit = performance.now() + 10_000; !done() && performance.now() < limit; ) await new Promise((next) => setImmediate(next));
+  assert.ok(done(), 'the updater never got there');
+};
+
 /** `spawn` answers as Windows would, and only writes down what it was asked to start. */
 const starting = (t: TestContext, started: string[], fails = false): void => {
   t.mock.method(childProcess, 'spawn', ((file: string, args: string[]) => {
@@ -106,11 +112,106 @@ test('a version that would leave its temporary folder is no version', () => {
   assert.throws(() => releaseOf(manifest, 'windows-x86_64'));
 });
 
+test('a missing installer is downloaded again before stopping work', windows, async (t) => {
+  const w = world(t);
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  await fs.unlink(join(temp, downloads()[0]!, 'Faber-setup.exe'));
+  await assert.rejects(updater.restartNow(), /error\.update\.failed/);
+  assert.deepEqual(w.did, []);
+  assert.deepEqual(w.asked, ['feed', 'download', 'feed', 'download']);
+  assert.equal(updater.status().phase, 'ready');
+});
+
+test('a denied installer does not pin the feed or a restart', windows, async (t) => {
+  const w = world(t);
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  let code = 'EACCES';
+  t.mock.method(fs, 'access', async () => { throw Object.assign(new Error('denied'), { code }); });
+  syncBuiltinESMExports();
+  await updater.checkNow();
+  assert.deepEqual(w.asked, ['feed', 'download', 'feed', 'download']);
+  for (code of ['EPERM', 'PermissionDenied', 'EBUSY', 'ResourceBusy']) {
+    await assert.rejects(updater.restartNow(), /error\.update\.failed/);
+    assert.equal(updater.status().phase, 'ready');
+  }
+  assert.deepEqual(w.did, []);
+});
+
+test('a slow rehash reopens admission within three seconds', windows, async (t) => {
+  const w = world(t);
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const hash = crypto.createHash;
+  t.mock.method(crypto, 'createHash', (algorithm: string) => {
+    if (algorithm === 'sha256') t.mock.timers.tick(3_000);
+    return hash(algorithm);
+  });
+  syncBuiltinESMExports();
+  await assert.rejects(updater.restartNow(), /error\.update\.busy/);
+  assert.deepEqual(w.did, ['reserve', 'reopen']);
+});
+
+test('startup announces a saved failure even with updates disabled', async (t) => {
+  const w = world(t, { packaged: false, announce: (shown) => w.did.push(shown.failed?.reason ?? '') });
+  notes.noteFailed(w.data, '2.0.1', 'space');
+  const updater = createUpdater(w.host);
+  await reached(() => w.did.length > 0);
+  assert.deepEqual(w.did, ['space']);
+  assert.deepEqual(updater.status().failed, { version: '2.0.1', reason: 'space' });
+  assert.deepEqual(w.asked, []);
+});
+
+test('progress uses the failure saved at the last check', windows, async (t) => {
+  const w = world(t);
+  notes.noteFailed(w.data, '2.0.1', 'space');
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  notes.noteFailed(w.data, '2.0.1', 'blocked');
+  assert.equal(updater.status().failed?.reason, 'space');
+  assert.equal((await updater.checkNow()).failed?.reason, 'blocked');
+});
+
+test('the saved preview switch selects the feed and gates the finished download', windows, async (t) => {
+  const channels: boolean[] = [];
+  const w = world(t, { feed: (on) => (channels.push(on), 'https://feed.test/latest.json') });
+  w.offered = '2.0.1-preview.1';
+  const file = join(w.data, 'settings.json');
+  writeFileSync(file, '{"previews":true}');
+  const fetch = w.host.fetch;
+  w.host.fetch = async (url, init) => {
+    if (url.startsWith('https://files')) writeFileSync(file, '{"previews":false}');
+    return fetch(url, init);
+  };
+  assert.equal((await createUpdater(w.host).checkNow()).phase, 'none');
+  assert.deepEqual(channels, [true]);
+  assert.deepEqual(w.asked, ['feed', 'download']);
+});
+
 test('a background check downloads a new release and installs nothing', windows, async (t) => {
   const w = world(t);
   const updater = createUpdater(w.host);
   assert.deepEqual(await updater.checkNow(), { phase: 'ready' });
   assert.deepEqual([w.asked, w.did], [['feed', 'download'], []]);
+});
+
+test('a draft or busy engine skips the installer rehash', windows, async (t) => {
+  const hash = t.mock.method(crypto, 'createHash');
+  const w = world(t, { closeAdmission: async () => null });
+  starting(t, w.did);
+  for (const dirty of [true, false]) {
+    w.host.draftDirty = () => dirty;
+    w.asked.length = 0;
+    hash.mock.resetCalls();
+    await looping(w, () => w.asked.includes('download'));
+    assert.deepEqual(w.asked, ['feed', 'download']);
+    assert.equal(hash.mock.calls.filter(({ arguments: args }) => args[0] === 'sha256').length, 1, 'only the download');
+  }
 });
 
 test('a ready update installs when idle with the window hidden: shut down, then the installer', windows, async (t) => {
@@ -219,7 +320,7 @@ test('a check asked while another runs is answered as failed', windows, async (t
   w.host.fetch = () => new Promise((resolve) => void (answer = resolve));
   const updater = createUpdater(w.host);
   const first = updater.checkNow();
-  for (let i = 0; i < 100 && !answer; i++) await new Promise((next) => setImmediate(next));
+  await reached(() => answer !== undefined);
   await assert.rejects(updater.checkNow(), /error\.update\.checkFailed/);
   answer(new Response(null, { status: 204 }));
   assert.equal((await first).phase, 'none');
@@ -230,18 +331,14 @@ test('a manifest that never answers is given up on at its deadline, with nothing
   const deadline = new AbortController();
   const given: number[] = [];
   t.mock.method(AbortSignal, 'timeout', (ms: number) => (given.push(ms), deadline.signal));
-  let began = (): void => {};
-  const asked = new Promise<void>((done) => (began = done));
   w.host.fetch = (url, { signal }) => new Promise((_, reject) => {
     w.asked.push(url);
     const over = (): void => reject(new Error('timed out'));
     if (signal.aborted) return over();
     signal.addEventListener('abort', over);
-    began();
   });
   const check = createUpdater(w.host).checkNow();
-  // A check that ends before it asks is said by the look below, not by a wait without an end.
-  await Promise.race([asked, check.catch(() => {})]);
+  await reached(() => w.asked.length > 0);
   deadline.abort();
   await assert.rejects(check, /error\.update\.checkFailed/);
   assert.deepEqual([given, w.asked.length, downloads()], [[START_CHECK], 1, []]);

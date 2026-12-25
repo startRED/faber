@@ -1,0 +1,181 @@
+{
+  "engine": "engine 0",
+  "models": [
+    {
+      "id": "id 0",
+      "name": "name 0",
+      "file": "file 0",
+      "context": 3,
+      "parallel": 3,
+      "thinking": 3,
+      "idleMinutes": 3,
+      "gpuLayers": 3,
+      "cpuExperts": 3,
+      "expertCache": true,
+      "threads": 3,
+      "batch": 3,
+      "cacheK": "cacheK 0",
+      "cacheV": "cacheV 0",
+      "checkpoints": 3,
+      "draft": 3,
+      "temperature": 3,
+      "topP": 3,
+      "topK": 3,
+      "minP": 3,
+      "repeatPenalty": 3,
+      "extra": "extra 0",
+      "briefOnly": true,
+      "measured": {
+        "read": 3,
+        "write": 3,
+        "tools": true
+      }
+    },
+    {
+      "id": "id 1",
+      "name": "name 1",
+      "file": "file 1",
+      "context": 4,
+      "parallel": 4,
+      "thinking": 4,
+      "idleMinutes": 4,
+      "gpuLayers": 4,
+      "cpuExperts": 4,
+      "expertCache": true,
+      "threads": 4,
+      "batch": 4,
+      "cacheK": "cacheK 1",
+      "cacheV": "cacheV 1",
+      "checkpoints": 4,
+      "draft": 4,
+      "temperature": 4,
+      "topP": 4,
+      "topK": 4,
+      "minP": 4,
+      "repeatPenalty": 4,
+      "extra": "extra 1",
+      "briefOnly": true,
+      "measured": {
+        "read": 4,
+        "write": 4,
+        "tools": true
+      }
+    },
+    {
+      "id": "id 2",
+      "name": "name 2",
+      "file": "file 2",
+      "context": 5,
+      "parallel": 5,
+      "thinking": 5,
+      "idleMinutes": 5,
+      "gpuLayers": 5,
+      "cpuExperts": 5,
+      "expertCache": true,
+      "threads": 5,
+      "batch": 5,
+      "cacheK": "cacheK 2",
+      "cacheV": "cacheV 2",
+      "checkpoints": 5,
+      "draft": 5,
+      "temperature": 5,
+      "topP": 5,
+      "topK": 5,
+      "minP": 5,
+      "repeatPenalty": 5,
+      "extra": "extra 2",
+      "briefOnly": true,
+      "measured": {
+        "read": 5,
+        "write": 5,
+        "tools": true
+      }
+    }
+  ],
+  "hidden": [
+    "hidden 0",
+    "hidden 1",
+    "hidden 2"
+  ],
+  "folder": "<world>\\site",
+  "downloads": [
+    {
+      "id": "id 0",
+      "name": "name 0",
+      "engine": true,
+      "folder": "<world>\\site",
+      "files": [
+        {
+          "path": "src/file0.js",
+          "url": "https://example.com/0",
+          "size": 3,
+          "sha256": "sha256 0"
+        },
+        {
+          "path": "src/file1.js",
+          "url": "https://example.com/1",
+          "size": 4,
+          "sha256": "sha256 1"
+        },
+        {
+          "path": "src/file2.js",
+          "url": "https://example.com/2",
+          "size": 5,
+          "sha256": "sha256 2"
+        }
+      ]
+    },
+    {
+      "id": "id 1",
+      "name": "name 1",
+      "engine": true,
+      "folder": "<world>\\site",
+      "files": [
+        {
+          "path": "src/file1.js",
+          "url": "https://example.com/1",
+          "size": 4,
+          "sha256": "sha256 1"
+        },
+        {
+          "path": "src/file2.js",
+          "url": "https://example.com/2",
+          "size": 5,
+          "sha256": "sha256 2"
+        },
+        {
+          "path": "src/file3.js",
+          "url": "https://example.com/3",
+          "size": 6,
+          "sha256": "sha256 3"
+        }
+      ]
+    },
+    {
+      "id": "id 2",
+      "name": "name 2",
+      "engine": true,
+      "folder": "<world>\\site",
+      "files": [
+        {
+          "path": "src/file2.js",
+          "url": "https://example.com/2",
+          "size": 5,
+          "sha256": "sha256 2"
+        },
+        {
+          "path": "src/file3.js",
+          "url": "https://example.com/3",
+          "size": 6,
+          "sha256": "sha256 3"
+        },
+        {
+          "path": "src/file4.js",
+          "url": "https://example.com/4",
+          "size": 7,
+          "sha256": "sha256 4"
+        }
+      ]
+    }
+  ]
+}

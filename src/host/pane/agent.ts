@@ -71,6 +71,7 @@ async function actPage(pane: Pane, conversation: string, tab: string, request: R
 async function does(pane: Pane, conversation: string, tab: string, request: Request, reported: string | null, run: Run): Promise<Turn | null> {
   const { clock } = pane.home;
   let before = pane.loads.value.started;
+  const { failed } = pane.loads.value;
   let action: Parameters<typeof runAct>[1] | null = null;
   if (request.kind !== 'open') {
     if (!pane.open) {
@@ -138,7 +139,8 @@ async function does(pane: Pane, conversation: string, tab: string, request: Requ
   }
   if (navigated) {
     // A page that never says it finished is read as it is once the time is up; pages that draw themselves get a moment.
-    await pane.loads.until(clock, ({ finished }) => finished > before, LOAD, run.stop);
+    await pane.loads.until(clock, (loads) => loads.finished > before || loads.failed !== failed, LOAD, run.stop);
+    if (pane.loads.value.failed !== failed) throw new Error('the page did not start loading');
     await sleep(clock, 600, run.stop);
   } else if (request.kind === 'size') await sleep(clock, RESIZED, run.stop);
   else if (action || request.kind === 'at') await sleep(clock, 300, run.stop);

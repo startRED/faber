@@ -90,7 +90,7 @@ test('an install by hand holds off an update, says "by you", and a refusal reach
   assert.equal(a.did.length, 2);
 });
 
-test('whoever was given the server of a tool hears that it is off, gone or another copy', async () => {
+test('whoever was given the server of a tool hears that it is off or gone, and that another copy is no taking back', async () => {
   const a = await catalog();
   const told: unknown[][] = [];
   Object.assign(a.engine.services.sessions, { serverGone: (...what: unknown[]) => void told.push(what) });
@@ -101,7 +101,8 @@ test('whoever was given the server of a tool hears that it is off, gone or anoth
   assert.equal(told.length, 2, 'nothing was replaced');
   a.state.moved = false;
   await a.call('tools_replace', { plan });
-  assert.deepEqual(told, Array(3).fill([launchName({ id: 'pages' })]));
+  const name = launchName({ id: 'pages' });
+  assert.deepEqual(told, [[name], [name], [name, undefined, 'replaced']]);
 });
 
 test('only refusals the screen has words for keep them', () => {
@@ -151,7 +152,7 @@ test('the inventory lists the catalog’s tools beside each CLI’s own, also wi
   const claude = lists.find((list) => list.vendor === 'claude')!.rows;
   assert.ok(claude.some((row) => row.name === 'mine' && row.source === 'project'));
   assert.deepEqual(claude.filter((row) => row.source === 'catalog').map((row) => [row.name, row.kind, row.enabled]), [['computer-control', 'server', true], ['pages', 'server', true], ['careful', 'skill', true]]);
-  assert.equal(await keyOf(a.call('tools_inventory', { projectId: 'gone' })), 'error.project.gone');
+  for (const projectId of ['gone', '']) assert.equal(await keyOf(a.call('tools_inventory', { projectId })), 'error.project.notFound');
   const bare = await toolsBench();
   assert.equal(((await caller(bare.engine.handlers)('tools_inventory', {})) as ToolInventoryList[]).length, 3);
   assert.equal(bare.engine.handlers.tools_install, undefined, 'no shop, no command that pretends');

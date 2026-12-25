@@ -40,13 +40,25 @@ export async function adoptAutostart(program: string): Promise<void> {
   if (startsAnother(said, program)) await reg(regArgs.add(program));
 }
 
-export function windowsAutostart(program: string): AutostartKeeper {
-  // `reg` answers 1 both for a value that is not there and for one it may not touch, so what it did is read back.
-  const registered = async () => (await reg(regArgs.read)) === 0;
+export function windowsAutostart(program: string, run = reg): AutostartKeeper {
+  const registered = async (): Promise<boolean> => {
+    if ((await run(regArgs.read)) === 0) return true;
+    // reg returns 1 for both absence and denial, with localized error text.
+    let listed = '';
+    const code = await run(['query', RUN], (text) => { listed = text; });
+    if (code === 0 && !/^[ \t]*Faber[ \t]+REG_/im.test(listed)) return false;
+    if (code === 1) {
+      const parent = RUN.slice(0, RUN.lastIndexOf('\\'));
+      const keys = await run(['query', parent, '/f', '*', '/k'], (text) => { listed = text; });
+      if (keys === 0 && !/\\CurrentVersion\\Run\s*$/im.test(listed)) return false;
+    }
+    throw new Error('could not read the Run value');
+  };
   return {
     registered,
     async set(on) {
-      await reg(on ? regArgs.add(program) : regArgs.remove);
+      const code = await run(on ? regArgs.add(program) : regArgs.remove);
+      if (on && code !== 0) throw new Error('could not write the Run value');
       if ((await registered()) !== on) throw new Error('the Run list did not change');
     },
   };

@@ -5,9 +5,9 @@ import type { StartMode } from '../../contract/ports.ts';
 import type { Editable, Read } from '../../contract/state.ts';
 import type { Vendor } from '../../shared/model.ts';
 import { firstInput, guideCompacted, type LiveGuide, liveGuide, resourceDigest, resourcesChanged, resumeResources, sessionCard } from '../kits.ts';
-import type { KitDelivery } from '../mcp_servers.ts';
 
 export interface SessionKit {
+  report?(reply: string): Promise<void>;
   readonly vendor: Vendor;
   readonly ids: readonly string[];
   readonly identity: string | undefined;
@@ -27,7 +27,7 @@ export interface SessionKit {
 export interface Asked {
   readonly vendor: Vendor;
   readonly record: Read;
-  readonly delivery: KitDelivery;
+  readonly delivery: ToolDelivery;
   /** The native session this start would go on with. */
   readonly resume: string | null;
   readonly mode: StartMode;
@@ -68,7 +68,7 @@ export const sessionKit = ({ vendor, record, delivery, resume, mode }: Asked): P
   const guide = liveGuide(delivery.guideNote, { mode, firstInput: inInput, saved, resume: session, digest: record.sessionGuideDigests?.[vendor] });
   const before = compacting ? (mine?.[1] ?? (saved ? [] : (record.messages.findLast((m) => m.vendor === vendor && m.toolKit != null)?.toolKit?.ids ?? []))) : ids;
   const now = compacting ? (mine?.[2] ?? undefined) : identity;
-  const { startCard: _card, ...tools } = delivery;
+  const { startCard: _card, report, ...tools } = delivery;
   return {
     resume: goesOn ? resume : null,
     reset: leaves,
@@ -76,6 +76,7 @@ export const sessionKit = ({ vendor, record, delivery, resume, mode }: Asked): P
     kit: {
       vendor,
       ids: before,
+      ...(!compacting && report ? { report } : {}),
       identity: now,
       card,
       guide,

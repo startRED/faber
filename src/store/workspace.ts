@@ -103,7 +103,7 @@ export const newFiles = async (root: string, since: number): Promise<FileInfo[]>
     for (const entry of entries) {
       if (found.length >= MAX_FILES) return;
       const path = under + entry.name;
-      if (entry.name === '.git' || entry.name === '.faber' || path === 'attachments' || entry.isSymbolicLink()) continue;
+      if (entry.name === '.git' || entry.name === '.faber' || (path === 'attachments' && entry.isDirectory()) || entry.isSymbolicLink()) continue;
       if (!(await allows(root, 'Read', { file_path: path }))) continue;
       const full = join(folder, entry.name);
       if (entry.isDirectory()) await walk(full, `${path}/`);

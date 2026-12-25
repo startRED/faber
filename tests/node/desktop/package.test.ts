@@ -91,6 +91,17 @@ test('a folder whose files are chosen at run time is needed whole, as the reposi
   assert.throws(() => needsOf(['src/a.js'], { staged: lacking, source }), /name the folder/);
 });
 
+test('desktop startup defers agent commands and test edition migration', () => {
+  for (const [file, target] of [
+    ['src/desktop/pane/app-view.js', '../../contract/commands.js'],
+    ['src/desktop/edition/first.js', './bring.js'],
+  ] as const) {
+    const code = readFileSync(path.join(staged, file), 'utf8');
+    assert.ok(readsOf(file, code).imports.includes(target), target);
+    assert.ok(!readsOf(file, code.replaceAll('import(', 'deferred(')).imports.includes(target), target);
+  }
+});
+
 test('a start reads a few scripts, not one for each module of the engine', async () => {
   const joined = path.join(folder, 'joined');
   cpSync(staged, joined, { recursive: true });

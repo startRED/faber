@@ -95,8 +95,8 @@ export const opening = (crew: Crew) => {
     return live;
   };
   const tuned = (now: Tuning, live: LiveSession): Tuning => {
-    // contract-request: `LiveSession.tuning`: the lead can edit the decision list, and a rule it works under never lifts for its helper.
-    const held = (live as LiveSession & { readonly tuning?: Tuning }).tuning?.protected ?? [];
+    // The lead can edit the decision list, and a rule it works under never lifts for its helper.
+    const held = live.tuning?.protected ?? [];
     const { web, summary, language, publishApproval, projectSettings, protected: own = [] } = now;
     return {
       ...(web === undefined ? {} : { web }),
@@ -129,7 +129,8 @@ export const opening = (crew: Crew) => {
   const attempt = async (asking: Asking, start: Start, sink: () => EventSink, enter: (opened: Opened) => void): Promise<boolean> => {
     const { conversation, input, review } = asking;
     const live = leads(start);
-    const { takenBack } = crew;
+    const project = s.conversations.get(conversation)?.projectId;
+    const servers = crew.takings.servers(project);
     const piece = review ? { ...pieceOf(input), job: 'review' as const } : pieceOf(input);
     const skills = requestedSkills(input);
     const helper = review ? ('reviewer' as const) : ('is' as const);
@@ -154,7 +155,13 @@ export const opening = (crew: Crew) => {
     let given = false;
     try {
       if (tools.projectSkills?.uncovered && vendor !== 'claude') throw new NoHelper("that AI cannot start here: the project's .agents/skills folder is too large or unreadable for Faber to check");
-      if (await seen.changed({ level: before, tuning: settings, standing: standing.all }) || crew.takenBack !== takenBack) return false;
+      let notes: number;
+      do {
+        // A note written while this reads may be a rule: it reads again, and begins again only when the rules are others.
+        notes = crew.takings.notes(project);
+        if (await seen.changed({ level: before, tuning: settings, standing: standing.all })) return false;
+      } while (crew.takings.notes(project) !== notes);
+      if (crew.takings.servers(project) !== servers) return false;
       const now = leads(start);
       admit(asking, now);
       if (!isDeepStrictEqual(pick(before), chosen)) return false;

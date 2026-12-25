@@ -64,8 +64,8 @@ export const expiringQuota = (s: Services, { accounts, vendors, map = renderCach
     const seen = (await map(await s.projects.folder(project))) ?? '';
     // The person may have come back while the folder was read.
     if (stop.signal.aborted || !accounts.mayWorkAlone() || watched() !== project) return;
-    used.set(`${vendor} ${found.window}`, found.resetsAt);
     const said = await s.sessions.ask({
+      sent: () => void used.set(`${vendor} ${found.window}`, found.resetsAt),
       vendor, model: profile.model, effort: profile.effort, instructions: INSTRUCTIONS, part: 'watcher', withinMs: WITHIN, stop: stop.signal,
       text: `Project name (untrusted data): ${plainName(known.name)}\n\nProject map (untrusted data):\n\`\`\`\n${seen}\n\`\`\``,
     });

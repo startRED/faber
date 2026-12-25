@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Host, startHost } from '../../../src/host/run.ts';
+import { prepareReport } from '../../../src/host/report.ts';
 import { endRun, startRun } from '../../../src/projects/crash.ts';
 import { temporaryFolder } from '../temp.ts';
 
@@ -18,6 +19,13 @@ const opened = (dataDir: string, isTest = false): Promise<Host> =>
   startHost({ dataDir, test: isTest, version: '3.1.0', commit: 'abc123', installedDataDir: null }, { claude: { definitions: () => [], shorten: async () => undefined } }, { shell: (async () => false) as never, tell: (event) => void told.push(event), show: () => {} });
 const asked = (host: Host, command: string, args: object = {}): Promise<unknown> => host.dispatch({ kind: 'screen' }, command, args as never);
 const exitOf = async (host: Host): Promise<unknown> => ((await asked(host, 'state')) as { uncleanExit?: unknown }).uncleanExit;
+
+test('the report uses the newest valid crash time', async () => {
+  const dataDir = temporaryFolder('report');
+  const lines = [200, 100, Date.now() + 600_000, 'invalid'].map((at) => JSON.stringify({ at, kind: 'panic', location: `app.ts:${at}:1` }));
+  writeFileSync(join(dataDir, 'crashes.jsonl'), lines.join('\n'));
+  assert.match((await prepareReport(dataDir, '3', 'abc', 'en', true)).environment, /Crash line: 200\b/);
+});
 
 test('a run that did not close is told at the next start until dismissed, and one that closed is not', async () => {
   const dataDir = join(root, 'ends');

@@ -102,6 +102,28 @@ test('a turn that is refused leaves a failed run with its reason, and no empty c
   assert.equal(runs(b).length, 1, 'that occurrence was decided');
 });
 
+test('a refused schedule releases its copy before removal', async () => {
+  const b = await scheduled(spec('s'));
+  b.w.sending = 'refused';
+  const calls: string[] = [];
+  Object.assign(b.s.copies, { name: () => () => void calls.push('undo') });
+  b.s.conversations.remove = async () => {
+    calls.push('remove');
+    throw new Error('ENOSPC');
+  };
+  await b.advance(60);
+  assert.deepEqual(calls, ['undo', 'remove']);
+  assert.equal(runs(b)[0]?.state, 'failed');
+});
+
+test('a schedule cannot start without a reserved copy', async () => {
+  const b = await scheduled(spec('s'));
+  Object.assign(b.s.copies, { name: () => undefined });
+  await b.advance(60);
+  assert.equal(b.w.sent.length, 0);
+  assert.deepEqual(runs(b).map((run) => run.reason), ['error.copy.failed']);
+});
+
 test('a run is read from its own message and the reply after it', () => {
   const run = { id: 'r', state: 'claimed' } as ScheduleRun;
   const of = (reply: Partial<Message> | null, more: object = {}) => ({ messages: [{ id: 'r', role: 'user' }, ...(reply ? [{ id: 'a', role: 'assistant', text: 'x', status: 'done', ...reply }] : [])] as Message[], ...more });

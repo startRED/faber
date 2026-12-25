@@ -16,10 +16,6 @@ import { MAX_QUEUED, nextQueued } from '../turns/queue.ts';
 import { conclusionLine } from '../turns/running.ts';
 import { delivered, lastReply, reportIdOf, reportsAgain } from './rules.ts';
 
-// contract-request: `Goals.capped(conversation)`: its latest reply says that the day's money is why nothing goes on.
-type Capped = { capped?(conversation: string): void };
-// contract-request: `later` on `Turns.sendByItself`: it waits in the queue until `drain`.
-type Sends = { sendByItself(...said: [...Required<Parameters<Services['turns']['sendByItself']>>, later: boolean]): Promise<void> };
 type Written = Omit<Report, 'lead'>;
 /** What passes by itself or with the person: the report stays owed. */
 const DISK: readonly string[] = ['error.chat.saveFailed', 'error.chat.saveFull'];
@@ -83,7 +79,7 @@ export const reports = (s: Services) => {
     if (get(child)?.startedBy === lead) told.set(child, report);
     const wait = get(lead)?.waitingOn;
     if (wait?.ids?.includes(child)) {
-      // contract-request: `Waits` should end it. A turn that starts does; here the lead is stopped, or its queue waits.
+      // A turn that starts ends the wait by itself; here the lead is stopped, or its queue waits.
       s.conversations.edit(lead, 'waits', (c) => delete c.waitingOn);
       try {
         await s.conversations.saved(lead);
@@ -122,7 +118,7 @@ export const reports = (s: Services) => {
     for (const { id } of fresh) going.add(id + lead);
     try {
       const text = rest.length === 0 ? first.text : finishedMany(first.text, false, rest.map((r) => r.text));
-      await (s.turns as Sends).sendByItself(lead, text, { why: 'wake.childDone', ...(rest.length === 0 ? {} : { ids: rest.map((r) => r.id) }) }, first.id, opening);
+      await s.turns.sendByItself(lead, text, { why: 'wake.childDone', ...(rest.length === 0 ? {} : { ids: rest.map((r) => r.id) }) }, first.id, opening);
     } catch (e) {
       const key = e instanceof Fail ? e.key : '';
       if (LATER.includes(key)) {
@@ -130,7 +126,7 @@ export const reports = (s: Services) => {
         if (DISK.includes(key)) againLater(lead);
       } else if (!closing) {
         // Nobody sends it again. One the day's money refuses is not lost without a word.
-        if (key === 'reason.goal.cap') (s.goals as Capped).capped?.(lead);
+        if (key === 'reason.goal.cap') s.goals.capped(lead);
         else lost(e);
         const now = get(lead);
         for (const { child, id } of marked) if (!now || !delivered(now, id)) unmark(child);
@@ -223,27 +219,18 @@ export const reports = (s: Services) => {
     await send(lead, all);
   };
 
-  /** A reply the last close or a crash cut off never reaches its end: its report is owed from the start. */
-  const owes = async (id: string, head: Conversation): Promise<boolean> => {
-    if (head.pendingParentReport) return true;
-    const last = (await s.store.conversations.page(id, -1, 1))?.messages[0];
-    return last?.role === 'assistant' && last.status === 'streaming';
-  };
-  // contract-request: `childOnStart` and `startScan` on the store's conversations, which it already answers from its index: here
-  // the record of each conversation an agent started is read.
+  /** From the index of the saved chats: at a start no chat is read to learn who owes a report or is still at work. */
   const readTeams = async (): Promise<void> => {
     const teams = new Map<string, { woken: boolean; readonly members: string[] }>();
     const rows = s.store.conversations.list();
     for (const row of rows) {
       if (row.startedBy === undefined) continue;
-      const team = teams.get(row.startedBy) ?? { woken: false, members: [] };
-      teams.set(row.startedBy, team);
+      const [lead, state] = (await s.store.archive.childOnStart(row.id).catch(() => undefined)) ?? [row.startedBy, s.store.conversations.exists(row.id) ? 'active' : 'quiet'];
+      const team = teams.get(lead) ?? { woken: false, members: [] };
+      teams.set(lead, team);
       team.members.push(row.id);
-      const head = await s.store.conversations.head(row.id).catch(() => null);
-      if (!head) continue;
-      const pending = await owes(row.id, head).catch(() => false);
-      if (pending) owe(row.startedBy, row.id);
-      team.woken ||= pending || head.keepGoing !== undefined || (head.queued?.length ?? 0) > 0;
+      if (state === 'owesReport') owe(lead, row.id);
+      team.woken ||= state !== 'quiet';
     }
     quiet = new Map([...teams].flatMap(([lead, { woken, members }]) => (woken ? [] : [[lead, members] as const])));
     for (const row of rows) {
@@ -259,12 +246,13 @@ export const reports = (s: Services) => {
   /** A report that a refused start left waiting goes out: only where one is next, so nothing the person queued goes by itself. */
   const retry = (): void => {
     if (closing || !ready) return;
-    for (const c of [...s.conversations.loaded()]) if (c.queued?.[nextQueued(c)]?.wake?.why === 'wake.childDone') s.turns.drain(c.id);
+    for (const c of [...s.conversations.loaded()]) if (!waitingDisk.has(c.id) && c.queued?.[nextQueued(c)]?.wake?.why === 'wake.childDone') s.turns.drain(c.id);
   };
   const freed = ({ conversation }: { readonly conversation: string }): void => {
-    if (owed.has(conversation)) refill(conversation).catch(lost);
+    if ((ready || opening) && !waitingDisk.has(conversation) && owed.has(conversation)) refill(conversation).catch(lost);
   };
   s.news.on('turnStarted', freed);
+  s.news.on('queueChanged', freed);
   s.news.on('turnEnded', freed);
   s.news.on('clis', retry);
   s.news.on('held', ({ on }) => void (on || retry()));
@@ -285,6 +273,7 @@ export const reports = (s: Services) => {
       // Before the work the close cut goes on, and after the accounts were read.
       s.clock.after(RESUME_WAIT - 1000, () => {
         ready = true;
+        for (const conversation of owed.keys()) freed({ conversation });
         retry();
       });
     },

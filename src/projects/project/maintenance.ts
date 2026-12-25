@@ -56,18 +56,18 @@ async function objectsOf(git: Executor, root: string): Promise<string | null> {
 
 /** Asks git once per repository, while `idle` says so. Missing git, unsafe paths and tasks it does not have are harmless.
  * Answers how many repositories were done. */
-export async function tidy(git: Executor, roots: readonly string[], idle: () => boolean): Promise<number> {
+export async function tidy(git: Executor, roots: readonly string[], idle: () => boolean | Promise<boolean>): Promise<number> {
   const seen = new Set<string>();
   let done = 0;
   for (const written of roots) {
-    if (!idle()) break;
+    if (!(await idle())) break;
     const root = await canonicalizeLater(written);
     if (!root.ok || !(await isReal(root.value))) continue;
     try {
       const common = await objectsOf(git, root.value);
       if (common === null || seen.has(common)) continue;
       seen.add(common);
-      if (!idle()) continue;
+      if (!(await idle())) break;
       await git.maintain(root.value);
       done++;
     } catch (e) {

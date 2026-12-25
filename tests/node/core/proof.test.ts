@@ -242,6 +242,21 @@ test('could not reach and unexplained facts are problems', () => {
   assert.deepEqual(p.assess(c, explained, '/w')?.problems, []);
 });
 
+test('local replies still owe a lead, failed checks or a refused conclusion', () => {
+  const c = conversation([edit('a.rs')]);
+  const reply = c.messages[1]!;
+  reply.vendor = 'local';
+  reply.status = 'done';
+  assert.equal(needsConclusion(c), false);
+  assert.equal(needsConclusion({ ...c, startedBy: 'lead' }), true);
+  reply.checks = { state: 'failed', passed: 0, failed: [] };
+  assert.equal(needsConclusion(c), true);
+  reply.checks.state = 'passed';
+  reply.conclusionError = 'refused';
+  c.messages.push(message('u2', 'user', 3, { joins: true }), message('r2', 'assistant', 4, { vendor: 'local', status: 'done' }));
+  assert.equal(needsConclusion(c), true);
+});
+
 test('refusals count only this request', () => {
   const c = conversation([]);
   (c.messages[1] as Message).proofAsks = 1;

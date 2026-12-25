@@ -112,10 +112,16 @@ export const schedulesOf = (s: Services, { quiet, held, admit }: ScheduleParts) 
     }
   };
   const start = async ({ project, schedule, conversation, receipt, text }: Launch): Promise<void> => {
+    let unname: (() => void) | undefined;
     try {
+      unname = s.copies.name(conversation);
+      if (!unname) throw new Fail('error.copy.failed');
       await s.turns.sendByItself(conversation, text, { why: 'wake.schedule' }, receipt);
     } catch (e) {
-      if (s.conversations.get(conversation)?.messages.length === 0) await drop(conversation);
+      if (s.conversations.get(conversation)?.messages.length === 0) {
+        unname?.();
+        await drop(conversation);
+      }
       await changeProject(s, project, (now) => {
         const book = readBook(now);
         const entry = book.entries.find((item) => item.schedule.id === schedule);

@@ -12,9 +12,10 @@ import {
 } from '../projects/project/git.ts';
 import { maintenanceCall } from '../projects/project/maintenance.ts';
 import { confirmTree } from '../projects/verify/run.ts';
-import { findCli, resolveCli, type Cli, type Computer } from '../store/cli.ts';
+import { findCli, findCliSoon, resolveCli, type Cli, type Computer } from '../store/cli.ts';
 import { WINDOWS, isAbsolute } from '../store/permissions/path.ts';
 import { exists, isFile } from '../store/permissions/disk.ts';
+import { LATE, within } from './pane/wait.ts';
 
 export type GitService = Git;
 
@@ -94,6 +95,7 @@ function tailOf(stream: NodeJS.ReadableStream): () => Buffer {
 }
 
 interface Run {
+  readonly stdin?: string | undefined;
   readonly options: SpawnOptions;
   /** On `performance.now()`'s clock; none means as long as it takes. */
   readonly deadline: number | undefined;
@@ -105,7 +107,7 @@ interface Run {
 type Ending = { readonly how: 'ended'; readonly code: number } | { readonly how: 'enough' } | { readonly how: 'late' };
 
 /** Runs one program to its end, or ends its whole tree. */
-async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>, { options, deadline, read, whole }: Run): Promise<Ending> {
+async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>, { options, deadline, read, whole, stdin }: Run): Promise<Ending> {
   if (past(deadline)) return { how: 'late' };
   const child = await spawn(options).catch(() => {
     throw new GitError('process');
@@ -121,7 +123,11 @@ async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>
     const over = Promise.all([child.stdout, child.stderr].map((stream) => new Promise<void>((done) => stream.once('close', done))));
     for (const stream of [child.stdout, child.stderr]) stream.on('error', () => {});
     read(child, () => stop('enough'));
-    child.stdin.end();
+    if (stdin === undefined) child.stdin.end();
+    else {
+      child.stdin.on('error', () => stop('enough'));
+      child.stdin.end(stdin);
+    }
     const code = await child.exited;
     if (!stopped) await over;
     if (whole) await confirmTree(child.tree, clock);
@@ -135,12 +141,13 @@ async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>
   }
 }
 
-export function gitService({ spawn = nativeSpawn, find = locate, env = process.env, housekeeping = MAINTENANCE_TIME, clock = systemClock }: GitParts = {}): GitService {
+export function gitService({ spawn = nativeSpawn, find, env = process.env, housekeeping = MAINTENANCE_TIME, clock = systemClock }: GitParts = {}): GitService {
   const pc = { spawn, clock };
   // A git that is not there is remembered too, until `refresh`.
   let known: string | null | undefined;
+  let looking: Promise<void> | undefined;
   const look = (): string | null => {
-    if (known === undefined) known = find();
+    if (known === undefined) known = (find ?? locate)();
     return known;
   };
   const program = (): string => {
@@ -192,10 +199,10 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
       const args = [...(await overrides(call, soon())), ...call.args];
       let said: (() => Buffer)[] = [];
       const ending = await run(pc, {
-        options: { file: program(), args, cwd: call.cwd, env: person }, deadline: call.deadline, whole: true,
+        options: { file: program(), args, cwd: call.cwd, env: person }, deadline: call.deadline, whole: true, stdin: call.stdin,
         read: (child) => { said = [tailOf(child.stdout), tailOf(child.stderr)]; },
       });
-      if (ending.how !== 'ended') throw new GitError('timeout');
+      if (ending.how !== 'ended') throw new GitError(ending.how === 'late' ? 'timeout' : 'process');
       return { success: ending.code === 0, stdout: Buffer.concat(said.map((tail) => tail())) };
     },
     async maintain(root) {
@@ -226,7 +233,17 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
     },
     missing: () => look() === null,
     refresh() {
-      known = undefined;
+      if (find) {
+        known = find();
+        return;
+      }
+      if (looking) return looking;
+      known ??= null;
+      const dirs = installDirs(WINDOWS, (name) => env[name]);
+      looking = within(clock, COMMAND_TIME, findCliSoon('git', undefined, dirs)).then((cli) => {
+        if (cli !== LATE) known = cli && locate(() => cli);
+      }).finally(() => (looking = undefined));
+      return looking;
     },
   };
   return service;

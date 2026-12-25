@@ -92,6 +92,16 @@ test('a message goes in at once only while the main thread is idle, not once it 
   assert.equal(w.steered(), 1);
 });
 
+test('steering drops the one-time effort explanation', async () => {
+  const w = await working();
+  w.d.s.conversations.message(w.id, w.d.lastOf(w.id).id, (m) => void (m.reason = 'reason.autoEffortRaised'));
+  await w.send('Next');
+  await w.says({ type: 'mainIdle' });
+  const tag = w.d.s.conversations.get(w.id)!.queued![0]!.id;
+  await w.says({ type: 'injected', tag });
+  assert.equal(w.d.lastOf(w.id).reason, 'reason.autoDefault');
+});
+
 test('words held back go into the reply a message was taken into the turn after', async () => {
   const w = await working('project');
   await w.says(text('Old <'), { type: 'tool', id: 'step', name: 'Read', input: {} });

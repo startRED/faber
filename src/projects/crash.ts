@@ -257,7 +257,7 @@ export async function startRun(dir: string, version: string, commit: string, now
   const last = markerIn(dir);
   const notice = tryNow(() => readFileSync(join(dir, NOTICE), 'utf8'));
   const at = notice !== undefined && /^\d{1,15}$/.test(notice) ? Number(notice) : undefined;
-  if (at !== undefined) rmSync(join(dir, NOTICE), { force: true });
+  if (at !== undefined) tryNow(() => rmSync(join(dir, NOTICE), { force: true }));
   if (last !== undefined) unclean.set(dir, await recordUnclean(dir, last, now));
   else if (at !== undefined) unclean.set(dir, { at, panic: true, panicOnly: true });
   else unclean.delete(dir);

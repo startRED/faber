@@ -27,6 +27,10 @@ test('a check looks for the CLIs without asking the disk on the main loop, and o
   await Promise.all([app.refresh(), app.refresh(), run.refresh()]);
   assert.deepEqual([app.cli('codex')?.command, app.cli('claude')], [join(onPath, named('codex')), undefined]);
   assert.deepEqual([run.cli('codex')?.command, run.cli('local')?.command], [join(data, 'bin', named('codex')), join(data, 'bin', named('claude'))]);
+  process.env['FABER_CLI_CODEX'] = '';
+  await run.refresh();
+  assert.equal(run.cli('codex'), undefined);
+  delete process.env['FABER_CLI_CODEX'];
   rmSync(join(onPath, named('codex')));
   await app.refresh();
   assert.deepEqual([app.cli('codex'), changes, asked.mock.callCount()], [undefined, [['codex'], ['codex']], 0]);

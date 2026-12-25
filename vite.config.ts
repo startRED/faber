@@ -23,6 +23,15 @@ export default defineConfig({
       }
     },
   }, {
+    // Each check file says its own name first, so `scripts/ui-suite.mjs --files` can run some of them.
+    name: 'check-files',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      const name = /\/tests\/ui\/([\w-]+)\.check\.ts$/.exec(id.replaceAll('\\', '/'))?.[1];
+      return name === undefined ? undefined : { code: `import { fromFile } from './check.ts';fromFile('${name}');${code}`, map: null };
+    },
+  }, {
     name: 'visual-runtime',
     transformIndexHtml: {
       order: 'post',
@@ -40,5 +49,9 @@ export default defineConfig({
   // The capture worklet (ui/capture-worklet.js) is loaded by address, and the page's CSP has no data: scripts: never inline it.
   // WebView2 is evergreen Chromium and macOS uses WKWebView (Safari 18+): below chrome123 the CSS minifier rewrites
   // light-dark() into variables only a CSS color-scheme sets, while omitting safari18 strips -webkit-user-select.
-  build: { outDir: '../dist', emptyOutDir: true, target: 'es2023', cssTarget: ['chrome123', 'safari18'], assetsInlineLimit: (file) => (file.endsWith('capture-worklet.js') ? false : undefined) },
+  build: {
+    rolldownOptions: { output: { charset: 'ascii' } },
+    outDir: '../dist', emptyOutDir: true, target: 'es2023', cssTarget: ['chrome123', 'safari18'],
+    assetsInlineLimit: (file) => (file.endsWith('capture-worklet.js') ? false : undefined),
+  },
 });

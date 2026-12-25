@@ -2,6 +2,8 @@
 // tray and its screen's memory is freed), made again when they call it back.
 import { app, BrowserWindow, screen } from 'electron';
 import path from 'node:path';
+import { BAR_STYLE, hearBar } from './bar.ts';
+import { hearSpelling } from './spelling.ts';
 import { log, setBuilt, shownOnce } from './startup.ts';
 import { builtOrTold, openingSize, remakes, SCREEN_ORIGIN } from './rules.ts';
 import { BLANK, guardNavigation } from './screen.ts';
@@ -23,6 +25,9 @@ export type WindowHost = {
   /** Answers whether Faber stays, in the tray, with no window. */
   closed: () => boolean;
   failed: () => void;
+  /** Faber is ending: no window comes back, and `later` hears that somebody asked for it. */
+  quitting: () => boolean;
+  later: () => void;
   made: (window: BrowserWindow) => void;
 };
 
@@ -67,7 +72,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
         nodeIntegration: false,
         webviewTag: false,
         ...(host.edition && { additionalArguments: [`--faber-edition=${host.edition}`] }),
-        spellcheck: false,
+        spellcheck: true,
         v8CacheOptions: 'code',
       },
     });
@@ -75,10 +80,9 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
     // The page calls itself Faber.
     if (host.edition) window.on('page-title-updated', (event) => event.preventDefault());
     guardNavigation(webContents);
-    // The top bar moves the window, and what sits on it stays clickable.
-    webContents.on('dom-ready', () => void webContents.insertCSS(
-      '[data-tauri-drag-region]{-webkit-app-region:drag}[data-tauri-drag-region] :not([data-tauri-drag-region]){-webkit-app-region:no-drag}',
-    ).catch(() => {}));
+    webContents.on('dom-ready', () => void webContents.insertCSS(BAR_STYLE).catch(() => {}));
+    hearBar(window);
+    hearSpelling(window);
     const resized = () => webContents.send('faber:window-resized');
     for (const event of ['maximize', 'unmaximize', 'resize'] as const) window.on(event as 'resize', resized);
     webContents.on('did-start-navigation', (details) => {
@@ -90,7 +94,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       log(host.dataDir, 'screen', reason);
       // The engine goes on; a screen that broke is made again, as a closed one is.
       if (!window.isDestroyed()) window.destroy();
-      if (testmode.hidden) return;
+      if (testmode.hidden || host.quitting()) return;
       if (remakes(broke, performance.now())) void api.show();
       else host.failed();
     });
@@ -134,6 +138,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
   const api: FaberWindow = {
     current: () => current,
     async show() {
+      if (host.quitting()) return host.later();
       if (!current) {
         // Two clicks while it opens are one window; it shows through `reveal`.
         opening ??= open().finally(() => {
@@ -146,7 +151,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       if (revealed && !testmode.hidden) forward(current);
     },
     reveal(by) {
-      if (revealed) return;
+      if (revealed || host.quitting()) return;
       revealed = true;
       if (current) forward(current);
       shownOnce(host.dataDir, by);
