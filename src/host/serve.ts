@@ -19,6 +19,8 @@ export const serve = async (parts: HostParts): Promise<void> => {
     console.error('faber: set FABER_DATA_DIR to an absolute folder');
     process.exit(1);
   }
+  // Closing waits on timers and threads that hold no process: without this, Node ends halfway with code 13.
+  setInterval(() => {}, 2 ** 30);
   try {
     await serveLines({ dataDir, test: true, version: process.env.FABER_VERSION ?? '0.1.0', installedDataDir: null }, parts);
   } catch (e) {
