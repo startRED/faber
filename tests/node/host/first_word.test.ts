@@ -22,13 +22,14 @@ const oneTurn = (vendor: Vendor): string => {
 
 /** Sends one message and answers how long its first words took. It returns once the reply ended. */
 const timed = async (engine: Engine, vendor: Vendor, known?: string): Promise<{ id: string; ms: number }> => {
-  const from = engine.said.length;
+  // The reply before may be told once more after this send.
+  const before = new Set(known === undefined ? [] : messagesOf(engine.said, known, 'assistant').map((m) => m.id));
   const { req } = request('Hi', known);
   const started = performance.now();
   const sent = await engine.call('send', { req: { ...req, choice: { vendor } } });
   assert.ok(sent.ok, JSON.stringify(sent));
   const id = sent.ok as string;
-  const reply = (status: string) => (): boolean => messagesOf(engine.said.slice(from), id, 'assistant').some((m) => m.text && m.status === status);
+  const reply = (status: string) => (): boolean => messagesOf(engine.said, id, 'assistant').some((m) => !before.has(m.id) && m.text && m.status === status);
   await engine.when(reply('streaming'), 'the first words');
   const ms = performance.now() - started;
   await engine.when(reply('done'), 'the end of the reply');
