@@ -5,7 +5,7 @@ import { after, test } from 'node:test';
 import type { Handler } from '../../../src/contract/handlers.ts';
 import type { Services } from '../../../src/contract/ports.ts';
 import { tools } from '../../../src/engine/tools.ts';
-import { ownShop } from '../../../src/engine/tools/shop.ts';
+import { ownShop, type WithRuntime } from '../../../src/engine/tools/shop.ts';
 import type { ToolRow } from '../../../src/shared/host.ts';
 import { net, SKILL, still } from '../projects/support/tool_files.ts';
 import { skill } from '../projects/support/tool_depot.ts';
@@ -34,6 +34,12 @@ test('the engine’s own module answers the Catalog screen and the agent from th
   const rows = (await list!({}, { outside: false, checkRevoked: () => {} })) as ToolRow[];
   assert.ok(rows.length > 50, `${rows.length} rows`);
   assert.deepEqual(rows.filter((row) => row.installed || row.hasCopy || row.enabled).map((row) => row.id), []);
+  // Dictation asks the same catalog for its kit.
+  const { runtime } = own.port as WithRuntime;
+  const speech = rows.find((row) => row.id === 'faster-whisper');
+  assert.deepEqual(await runtime?.facts('faster-whisper'), { available: speech?.runtimeAvailable, uv: speech?.uvAvailable, size: speech?.runtimeDownloadSize });
+  assert.ok((speech?.runtimeDownloadSize ?? 0) > 0);
+  assert.equal(await runtime?.place('faster-whisper'), undefined, 'not installed');
 });
 
 test('what is installed goes to the drive chosen last, and the kits hear of it in either place', async () => {
