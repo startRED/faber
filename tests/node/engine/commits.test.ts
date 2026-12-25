@@ -81,7 +81,8 @@ test('no copy, or work in progress, commits nothing and asks git nothing', async
   conversation(s, 'folder');
   conversation(s, 'named', { copy: { ...COPY, root: '' } });
   for (const id of ['chat', 'folder', 'named', 'gone']) {
-    for (const call of [files(s, id), save(s, ['a'], id), draft(s, ['a'], id)]) await assert.rejects(call, refused('error.commit.unavailable'), id);
+    for (const call of [files(s, id), draft(s, ['a'], id)]) await assert.rejects(call, refused('error.commit.unavailable'), id);
+    await assert.rejects(save(s, ['a'], id), refused('error.commit.unavailable', ''), id);
   }
   project(s);
   for (const [begin, end] of [

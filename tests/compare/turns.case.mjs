@@ -61,9 +61,10 @@ export default [
   },
   {
     name: 'rewind', clis: both, seed: known,
-    steps: [use('claude', 'chat', true), work('claude', SKY), idle, { write: { 'site/src/price.js': 'export const price = () => 1;\n' } }, more('claude', PONG), idle, { ...mine('open'), save: { u: words } }, mine('rewind_points'),
-      ...['files', 'conversation', 'both'].map((mode) => ({ cmd: 'rewind_preview', args: { request: { conversationId: '$c', messageId: '$u', mode, savedVersions: [] } }, either: true })), { cmd: 'rewind_restore', args: { request: { conversationId: '$c', messageId: 'none', mode: 'both', savedVersions: [] } }, bad: true },
-      { cmd: 'rewind_restore', args: { request: { conversationId: '$c', messageId: '$u', mode: 'both', savedVersions: [] } }, bad: true }, other, { cmd: 'rewind_restore', args: { request: { conversationId: '$c', messageId: '$u', mode: 'both', savedVersions: [] } }, either: true }, idle, mine('open'), { read: 'site/src/price.js' }, { ...mine('rewind_redos'), save: { r: '0.id' } }, { cmd: 'rewind_redo_preview', args: { request: { conversationId: '$c', id: '$r', savedVersions: [] } }, either: true }, { cmd: 'rewind_redo', args: { request: { conversationId: '$c', id: '$r', savedVersions: [] } }, either: true }, mine('open'), { read: 'site/src/price.js' }],
+    // Asked while the AI waits for its next message, and taken back once its process ended: before that Rust refuses.
+    steps: [use('claude', 'chat-held'), work('claude', SKY), held, { write: { 'site/src/price.js': 'export const price = () => 1;\n' } }, { release: true }, idle, { ...mine('open'), save: { u: words } }, mine('rewind_points'),
+      ...['files', 'conversation', 'both'].map((mode) => ({ cmd: 'rewind_preview', args: { request: { conversationId: '$c', messageId: '$u', mode, savedVersions: [] } }, either: true })), { kill: 'claude' }, sealed, { cmd: 'rewind_restore', args: { request: { conversationId: '$c', messageId: 'none', mode: 'both', savedVersions: [] } }, bad: true }, other,
+      { cmd: 'rewind_restore', args: { request: { conversationId: '$c', messageId: '$u', mode: 'both', savedVersions: [] } }, either: true }, idle, mine('open'), { read: 'site/src/price.js' }, { ...mine('rewind_redos'), save: { r: '0.id' } }, { cmd: 'rewind_redo_preview', args: { request: { conversationId: '$c', id: '$r', savedVersions: [] } }, either: true }, { cmd: 'rewind_redo', args: { request: { conversationId: '$c', id: '$r', savedVersions: [] } }, either: true }, mine('open'), { read: 'site/src/price.js' }],
   },
   {
     name: 'rewind-files', clis: both, seed: known,

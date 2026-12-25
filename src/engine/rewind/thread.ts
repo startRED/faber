@@ -2,6 +2,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { History } from '../../projects/rewind.ts';
 import { asFail } from '../../projects/rewind/budget.ts';
+import { Fail } from '../../shared/failure.ts';
 import type { Asked } from '../../projects/rewind/names.ts';
 import { historyCalls, movedWith, type HistoryCalls } from './calls.ts';
 
@@ -12,8 +13,9 @@ export interface Opening {
 export type ToHistory =
   | { readonly type: 'call'; readonly id: number; readonly name: keyof HistoryCalls; readonly args: readonly unknown[] }
   | { readonly type: 'close' }
-  /** Git's answer; without `names` it failed. */
-  | { readonly type: 'names'; readonly id: number; readonly names?: Uint8Array; readonly key?: string };
+  /** Git's answer, or why there is none. */
+  | { readonly type: 'names'; readonly id: number; readonly names: Uint8Array }
+  | { readonly type: 'names'; readonly id: number; readonly key: string };
 export type FromHistory =
   | { readonly type: 'opened'; readonly key?: string }
   | { readonly type: 'answer'; readonly id: number; readonly ok?: unknown; readonly key?: string; readonly detail?: string }
@@ -41,8 +43,8 @@ if (parentPort) {
     if (message.type === 'names') {
       const listing = listings.get(message.id);
       listings.delete(message.id);
-      if (message.names) listing?.resolve(message.names);
-      else listing?.reject(asFail(undefined));
+      if ('names' in message) listing?.resolve(message.names);
+      else listing?.reject(new Fail(message.key));
       return;
     }
     last = last.then(async () => {
