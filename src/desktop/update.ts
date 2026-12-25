@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { removeFolder } from '../store/removal.ts';
+import { savedSettings } from './rules.ts';
 import { decodePublicKey, type PublicKey } from './update/minisign.ts';
 import {
   type Failed, type Reason, forgetFailed, forgetTried, installNotes, log, noteFailed, noteTried, nowSecs, reasonOf, triedRecently,
@@ -129,7 +130,7 @@ export function createUpdater(host: UpdateHost): Updater {
   const key: PublicKey = decodePublicKey(host.key ?? RELEASE_KEY);
   const feed = host.feed ?? feedOf;
   const note = (stage: string, detail: string) => log(host.dataDir, stage, detail);
-  const allowed = (version: string) => isUpgrade(host.version, version, host.previews());
+  const savedPreviews = async () => (await savedSettings(host.dataDir))?.previews === true;
   let kept: Kept | null = null;
   let stage: Status = { phase: 'none' };
   let looking = false;
@@ -147,8 +148,8 @@ export function createUpdater(host: UpdateHost): Updater {
   const drop = (gone: Kept | null) => {
     if (gone) void rm(gone.folder, { recursive: true, force: true }).catch(() => {});
   };
-  const discardDisallowed = () => {
-    if (!kept || gate.installing || allowed(kept.release.version)) return;
+  const discardDisallowed = (previews = host.previews()) => {
+    if (!kept || gate.installing || isUpgrade(host.version, kept.release.version, previews)) return;
     drop(kept);
     kept = null;
     host.announce(status());
@@ -173,7 +174,8 @@ export function createUpdater(host: UpdateHost): Updater {
         if (next && stage.phase === 'downloading') show(next);
       });
       // The person may have turned previews off, or restarted into the kept update, meanwhile.
-      if (gate.installing || !allowed(release.version)) {
+      const previews = await savedPreviews();
+      if (gate.installing || !isUpgrade(host.version, release.version, previews)) {
         drop({ release, folder, sha256 });
         return;
       }
@@ -209,15 +211,17 @@ export function createUpdater(host: UpdateHost): Updater {
     } finally {
       clearTimeout(timer);
     }
+    const previews = await savedPreviews();
+    discardDisallowed(previews);
     const before = kept?.release.version;
     if (before !== undefined && tried.split(' ')[0] !== before && failed?.version !== before) return null;
     if (before === undefined) show({ phase: 'checking' });
     let step = 'check-failed';
     try {
-      const found = await readFeed(host.fetch, feed(host.previews()), 'windows-x86_64', AbortSignal.timeout(START_CHECK));
+      const found = await readFeed(host.fetch, feed(previews), 'windows-x86_64', AbortSignal.timeout(START_CHECK));
       // The person restarted into the kept update meanwhile: it is not taken from under its own install.
       if (gate.installing) return false;
-      if (!found || !allowed(found.version)) {
+      if (!found || !isUpgrade(host.version, found.version, previews)) {
         // Nothing newer is offered any more: there is nothing to keep or try again.
         forgetFailed(host.dataDir);
         failed = null;
@@ -240,7 +244,7 @@ export function createUpdater(host: UpdateHost): Updater {
 
   /** False when nothing was touched. Otherwise this process ends, whatever happened: the engine was shut down for the install. */
   const install = async (who: Who): Promise<boolean> => {
-    discardDisallowed();
+    discardDisallowed(await savedPreviews());
     const chosen = kept;
     const command = await line(who === 'owner' ? 'window' : 'tray');
     if (!chosen || !command || chosen !== kept || gate.installing || gate.setups) return false;
@@ -335,11 +339,13 @@ export function createUpdater(host: UpdateHost): Updater {
       }
       await sweep();
       let next = 0;
-      let previews = host.previews();
+      let previews: boolean | undefined;
       while (!signal.aborted) {
-        if (host.previews() !== previews) {
-          previews = host.previews();
-          discardDisallowed();
+        const selected = await savedPreviews();
+        if (signal.aborted) return;
+        if (selected !== previews) {
+          previews = selected;
+          discardDisallowed(previews);
           next = 0;
         }
         if (performance.now() >= next) {

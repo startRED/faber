@@ -456,6 +456,7 @@ type Given = Record<string, unknown>;
 const windowCommands: testmode.WindowCommands = new Map<string, (given: Given) => unknown>([
   ...testmode.commands(() => window.current()),
   ['screen_ready', () => {
+    autostart.ready();
     window.reveal('paint');
     const id = pendingConversation;
     pendingConversation = null;

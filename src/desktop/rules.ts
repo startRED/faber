@@ -1,11 +1,30 @@
 // What the window may be and where it may go, as plain functions a test runs with no Electron.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
+import type { Settings } from '../shared/model.ts';
 import { AUTOSTART_FLAG } from '../host/autostart.ts';
 import { BUNDLE } from './legacy_drafts.ts';
 import themes from '../../assets/themes.json' with { type: 'json' };
+
+export async function savedSettings(dataDir: string): Promise<Partial<Settings> | null> {
+  const controller = new AbortController();
+  const late = Promise.withResolvers<null>();
+  const timer = setTimeout(() => {
+    controller.abort();
+    late.resolve(null);
+  }, 2_000);
+  try {
+    const read = readFile(path.join(dataDir, 'settings.json'), { encoding: 'utf8', signal: controller.signal });
+    const text = await Promise.race([read, late.promise]);
+    return text === null ? null : JSON.parse(text) as Partial<Settings> | null;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? {} : null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export async function startupFailed(error: unknown, stop: () => Promise<void>, refuse: (detail: string) => Promise<void>): Promise<void> {
   try {
