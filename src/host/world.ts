@@ -21,14 +21,14 @@ const named = (vendor: Vendor): Cli | null | undefined => {
 };
 
 export interface LauncherOptions {
-  /** `FABER_CLI_*` is read only in a test run, and never reaches the engine of an installed Faber (desktop/testmode.ts): nothing the
-   * person's PC sets changes what the app starts. */
+  /** A test run, or an installed Faber opened with a data folder of its own. `FABER_CLI_*` never reaches the second one's engine
+   * (desktop/testmode.ts), but the `bin` of `FABER_DATA_DIR` comes before the PATH in both, as in 2.0. */
   readonly standIns: boolean;
   readonly changed: (vendors: readonly Vendor[]) => void;
 }
 export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<Launcher> => {
   const vendors = Object.keys(COMMANDS) as Vendor[];
-  // Where an install of a test run puts its program: no PATH names that folder.
+  // Where an install of a test run puts its program: no PATH names that folder. An installed Faber with FABER_DATA_DIR looks there too.
   const bin = standIns && process.env['FABER_DATA_DIR'] ? join(process.env['FABER_DATA_DIR'], 'bin') : undefined;
   const look = async (vendor: Vendor): Promise<Cli | undefined> => {
     const given = standIns ? named(vendor) : undefined;
