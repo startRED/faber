@@ -174,7 +174,7 @@ export class History extends Reviewer {
    * it is slow or finds more than fits, the links are looked for and it is asked again without them. */
   async #listings(folder: string, root: string, list: (ignored: boolean, leaveOut: readonly string[]) => Promise<Uint8Array>): Promise<[listed: Uint8Array, ignored: Uint8Array, leftOut: readonly string[]]> {
     // A link that became a folder holds files of the project.
-    let leaveOut = (this.#links.get(folder) ?? []).filter((path) => {
+    let leaveOut: readonly string[] = (this.#links.get(folder) ?? []).filter((path) => {
       const now = linkStat(join(root, path));
       return now.ok && now.value.isSymbolicLink();
     });
