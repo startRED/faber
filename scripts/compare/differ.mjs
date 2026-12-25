@@ -20,8 +20,8 @@ export function differences(a, b, where = '', out = []) {
   return out;
 }
 
-/** Said of a command nobody wrote yet, as of a name that does not exist. */
-const absent = (step) => step?.error === 'error.host.unknownCommand';
+/** Said of a command nobody wrote yet: as of a name that does not exist, or that a piece it needs is still to come. */
+const absent = (step) => /^error\.host\.(unknownCommand|notPorted)\b/.test(step?.error?.key ?? step?.error ?? '');
 
 /**
  * Adds one case to `tally`, a Map of command to `equal`, `different`, `missing` (one engine has the command and the other
