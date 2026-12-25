@@ -7,6 +7,7 @@ import type { CallEvent } from '../../../src/contract/driver.ts';
 import { REFUSED } from '../../../src/core/proof.ts';
 import { plans, type PlansMore } from '../../../src/engine/plans.ts';
 import type { AppEvent } from '../../../src/shared/screen.ts';
+import type { LiveConversation } from '../../../src/contract/state.ts';
 import type { Conversation, FollowUpTask, Message, Plan, ToolUse, WrapUp } from '../../../src/shared/model.ts';
 import { writeFollowUp } from '../../../src/store/project_memory.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -377,6 +378,10 @@ describe('the tasks left for later', () => {
     d.port.followUps(id);
     await until(() => d.port.followUps(id).length === 1);
     assert.equal(d.port.followUps(id)[0]?.ready, true);
+    set(d, id, (c) => void ((c as LiveConversation).compacting = true));
+    assert.equal(await keyOf(d.port.followUp(id, left.file, false)), 'error.followUp.changed');
+    set(d, id, (c) => void delete (c as LiveConversation).compacting);
+    assert.deepEqual([d.s.conversations.get(id)?.queued ?? [], d.s.conversations.get(id)?.followUps?.[0]?.sent ?? false], [[], false]);
     assert.equal(await keyOf(d.port.followUp(id, 'other.md', false)), 'error.followUp.changed');
     assert.equal(await keyOf(d.port.followUp(id, left.file, false)), 'ok');
     const asked = d.s.conversations.get(id)?.messages.findLast((m) => m.role === 'user');

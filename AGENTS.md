@@ -41,25 +41,28 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
   base comes first ([red base](docs/dev/workflow.md#red-base)). Green `feat`, `fix` and `perf` commits that touch what ships
   enter the daily preview and weekly stable (R591); `docs`, `test`, `ci`, `refactor` and `chore` do not trigger a release.
 
-Stack (R629): `src/` is the engine and desktop app in TypeScript, run by Node 24 as it is and by Electron; its
-[map, rules and how to add things](src/README.md) come first. `native/` is the one piece of Rust that stays: a prebuilt addon
-over `winproc/` (process calls), so nobody else compiles. `ui/` (SolidJS + TypeScript); `tests/` (Node and screen checks). The
-Rust crates (`engine*/`, `host/`, `channel/`, `cli/`, `src-tauri/`, `testkit/`, `builds/`) are the reference being ported:
-change them only for security or data loss, and leave with the module that replaces them. Windows is the primary platform.
+Stack (R629): TypeScript on Electron. `src/` is the engine and desktop app, run by Node 24 as it is ([map, rules and how
+to add things](src/README.md) come first); `ui/` the screen (SolidJS); `tests/` Node tests, screen checks and scenarios;
+`assets/` what app and screen both read. `native/` is the one compiled piece: a prebuilt addon over `winproc/` (process
+calls), so nobody else compiles. The Rust crates (`engine*/`, `host/`, `channel/`, `cli/`, `src-tauri/`, `testkit/`,
+`builds/`) are the reference of the move: change them only for security or data loss. Windows is the primary platform.
 [Memory and processes](docs/product/architecture.md#architecture).
 
 ## Proof commands
 
-All exit 0 before shipping (`ship.mjs` runs the same quick proofs on the exact tree); inside Faber use its `verify` tool.
+All exit 0 before shipping; inside Faber use its `verify` tool.
 
 ```bash
-npm run lint && npm run typecheck && npm run docs && npm run build && npm run test:node && npm run test:scripts
+npm run proof
 ```
 
-Screen suites and the comparison with the Rust engine run in CI, not on the PC ([testing](docs/dev/testing.md)). A
-command over two minutes runs in the background: wait for its notice, never a `sleep` or `until` loop, never poll CI. Only a change
-to `native/`, `winproc/` or the old crates needs Rust: compile through `node scripts/cargo.mjs <cargo arguments>`, and on the
-maintainer's PC, where Rust lives outside the default folders, export this first:
+It runs lint, types, docs, the screen build, the check of the committed native binary and the tests of what changed
+(`npm test`; `npm run test:all` runs them all). `npm run dev` builds the screen and opens the app; `npm run dist` builds
+the Windows installer. Screen scenarios and the comparison with the Rust engine are not part of it
+([testing](docs/dev/testing.md)). A command over two minutes runs in the background: wait for its notice, never a `sleep`
+or `until` loop, never poll CI. Only a change to `native/`, `winproc/` or the Rust crates needs Rust: compile through
+`node scripts/cargo.mjs <cargo arguments>`, and on the maintainer's PC, where Rust lives outside the default folders,
+export this first:
 
 ```bash
 export RUSTUP_HOME='E:\Apps\rust\rustup' CARGO_HOME='E:\Apps\rust\cargo' PATH="/e/Apps/zig:/e/Apps/rust/cargo/bin:$PATH"

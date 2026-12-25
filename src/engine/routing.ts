@@ -25,7 +25,7 @@ import { recoveryOf } from './recovery.ts';
 import { type AccountParts, accountsOf } from './routing/books.ts';
 import { antigravityOf } from './routing/antigravity.ts';
 import { mayRunOf } from './routing/may_run.ts';
-import { paidStop } from './routing/paid.ts';
+import { paidStop, type QuotaNews } from './routing/paid.ts';
 import { unbounded } from './unbounded.ts';
 import { usageOf } from './usage_view.ts';
 
@@ -80,9 +80,10 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   };
   const tellUsage = (): void => s.tell({ type: 'usage', vendors: [...usage()] });
   /** What an account can do now is different: the screen and whoever waits hear of it. */
-  const changed = (vendor: Vendor): void => {
+  const changed = (vendor: Vendor, spent = false): void => {
     tellUsage();
-    s.news.say('quota', { vendor });
+    const news: QuotaNews = { vendor, ...(spent ? { spent } : {}) };
+    s.news.say('quota', news);
   };
   const listed = (model: string): boolean => models.some((m) => m.id === model);
   const mayAsk = (vendor: Vendor, model: string): boolean =>
@@ -128,9 +129,10 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   };
   const signals: Routing['signals'] = (vendor, said) => {
     if (vendor === 'local') return;
-    stopPaid(vendor, accounts.signals(vendor, said));
+    const credit = accounts.signals(vendor, said);
+    stopPaid(vendor, credit);
     accounts.save(false);
-    changed(vendor);
+    changed(vendor, credit);
   };
   const heard = (vendor: Vendor, events: readonly EngineEvent[]): void => {
     for (const event of events) {

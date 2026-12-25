@@ -78,6 +78,8 @@ export const scenarios: Scenario[] = [
       const again = await ctx.launch(launch);
       ensure(again.pid !== app.pid, 'recovery must launch a new native app process');
       const next = again.page;
+      // Printed when this fails: where the screen came back to is kept by the page, not the engine.
+      ctx.notes.push(`after the restart: place ${await next.eval("localStorage.getItem('faber.place')")}`);
       await next.waitVisible(css('article.ai').hasText(SAVED));
       const interrupted = await next.named('button', 'answer.closedContinue');
       await next.waitVisible(css('article.ai .faber-act').hasText(await next.textOf('answer.closed')));
