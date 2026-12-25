@@ -1,6 +1,7 @@
 // The proof with the real git, outside the unit suite: throwaway repositories, no network and nothing of the person's.
 //
 //   node tests/node/projects/git.proof.mjs [folder] [--alone]
+//   PROOF_ONLY=sweep: only the steps with that in their name
 //
 // The folder (`../ts-tmp/git/proof` beside the checkout) is emptied at the start and at the end. Every step first runs
 // here; those a command of the Rust engine reaches run there too (`../ts-refbin/reference.exe` or `FABER_REFERENCE`), on a
@@ -26,7 +27,9 @@ const clear = () => rmSync(base, { recursive: true, force: true, maxRetries: 10,
 const DATES = { GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' };
 const HOOK = "#!/bin/sh\necho 'lint says no' >&2\nexit 1\n";
 let done = 0;
+const only = process.env.PROOF_ONLY;
 const step = async (name, work) => {
+  if (only && !name.includes(only)) return;
   await work();
   done++;
   console.log(`ok  ${name}`);
@@ -264,6 +267,29 @@ async function keepsWhatOnlyACopyHas() {
   assert.equal(run(site, 'status', '--porcelain'), '', 'the person’s checkout never moved');
 }
 
+/** A difference from the first engine: there both branches went, and with them the only place of the work. */
+async function keepsTheWorkOfRelatedCopies() {
+  const w = worldAt('related');
+  const first = w.past('first', 'faber/first-firs');
+  put(path.join(first.path, 'src/price.js'), 'export const price = 5;\n');
+  w.run(first.path, 'commit', '-q', '-am', 'only in the two copies');
+  const second = w.past('second', 'faber/second-seco');
+  w.run(second.path, 'reset', '-q', '--hard', first.branch);
+  const { s, port } = here(w);
+  for (const id of ['first', 'second']) s.records.set(id, JSON.parse(readFileSync(path.join(w.data, 'conversations', `${id}.json`), 'utf8')));
+  const release = await port.release('first', false);
+  assert.ok(release.stands(), 'the second one holds the work');
+  s.records.delete('first');
+  // A folder with node_modules takes seconds: its branch is still there when the second deletion looks.
+  const asks = () => assert.rejects(port.release('second', false), { key: 'error.copy.unsaved' }, 'the first one is going: its branch keeps nothing');
+  await asks();
+  release.drop();
+  await asks();
+  await until(() => !w.run(w.site, 'for-each-ref').includes(first.branch), 'the first branch to go');
+  await asks();
+  assert.equal(w.run(w.site, 'log', '-1', '--format=%s', second.branch).trim(), 'only in the two copies');
+}
+
 // ---- Steps compared with the first engine ----
 
 const COPIED = 'copied';
@@ -361,6 +387,7 @@ try {
   await step('a commit takes only the chosen files, after the repository’s own hook', savesOnlyTheChosen);
   await step('an interrupted merge and rebase are seen in a linked worktree', seesAnInterruptedMerge);
   await step('a copy goes only when nothing is found in it alone', keepsWhatOnlyACopyHas);
+  await step('two related copies deleted in a row never lose their work', keepsTheWorkOfRelatedCopies);
   await step('the Changes tab, the commit box and a deletion', readsAndSaves);
   await step('the sweep', sweeps);
   if (!alone) await step('the copy of a first message', firstMessage);

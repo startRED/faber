@@ -11,5 +11,15 @@ app.whenReady().then(() => {
   probe.stdout.pipe(process.stdout);
   probe.stderr.pipe(process.stderr);
   const slow = setTimeout(() => { console.error('the probe never answered'); app.exit(2); }, 30_000);
-  probe.on('exit', (code) => { clearTimeout(slow); app.exit(code); });
+  // Only the last line proves every check ran: the code alone is 0 too when the probe runs out of things to wait for.
+  let said = '';
+  probe.stdout.on('data', (data) => { said += data; });
+  const drained = Promise.all([probe.stdout, probe.stderr].map((stream) => new Promise((done) => { stream.once('close', done); })));
+  probe.on('exit', async (code) => {
+    await Promise.race([drained, new Promise((done) => { setTimeout(done, 2000); })]);
+    clearTimeout(slow);
+    const finished = said.includes('the addon works');
+    if (!finished) console.error(`the probe ended with ${code} before its last check`);
+    app.exit(finished ? code : code || 3);
+  });
 });

@@ -14,6 +14,7 @@ import type { Changed } from './verify/changes.ts';
 import { type Journal, journal as journalIn, type Known } from './verify/journal.ts';
 import { ledger as ledgerIn, proofKey, type Ledger } from './verify/ledger.ts';
 import { type Log, noLog, openLog } from './verify/log.ts';
+import { type RunJobs, SMALL } from './verify/clean.ts';
 import { DEADLINE, nothing, result } from './verify/outcome.ts';
 import { inputKey, type Local, localVars, NO_LOCAL, onNode, plan, type Planned, resultVariable, rustChecks, toolchain, type Vars } from './verify/plan.ts';
 import { check as runCheck, type Guard, GUARD_EVERY, type Ran, type Runner, type Spec } from './verify/run.ts';
@@ -118,6 +119,8 @@ export interface VerifierOptions {
   readonly ledger?: Ledger;
   /** The free memory a build is admitted against; none: one build at a time. */
   readonly free?: Free;
+  /** Where a large output is scanned and read; none: here. */
+  readonly jobs?: RunJobs;
   /** Hears of an error that is Faber's own: the run then ends stopped, never passed. */
   failed?(error: unknown): void;
 }
@@ -161,7 +164,7 @@ interface Turn {
 
 /** One per engine. It holds no process and no timer while idle. */
 export function verifier(options: VerifierOptions): Verifier {
-  const { clock, deadline = DEADLINE, guard, ledger, journal = journalIn(), free = () => undefined } = options;
+  const { clock, deadline = DEADLINE, guard, ledger, journal = journalIn(), free = () => undefined, jobs } = options;
   const gate = admission(clock);
   /** The key of the last pass, by folder and command. */
   const passed = new Map<string, string>();
@@ -255,7 +258,12 @@ export function verifier(options: VerifierOptions): Verifier {
   const spec = ({ request, vars }: Turn, tokens: readonly string[], memory?: number): Spec => ({
     program: tokens[0] ?? '', args: tokens.slice(1), cwd: request.folder, env: vars, memory,
   });
-  const run = (turn: Turn, what: Spec, log: Log): Promise<Ran> => runCheck(turn.runner, what, log, { deadline, clock, stop: turn.stop, guard });
+  const run = (turn: Turn, what: Spec, log: Log): Promise<Ran> => runCheck(turn.runner, what, log, { deadline, clock, stop: turn.stop, guard, jobs });
+  /** Large outputs are read in the worker. One it could not read still ended as it did. */
+  const read = async (command: string, ran: Ran, folder: string): Promise<VerifyCheck> =>
+    jobs && ran.output.length > SMALL
+      ? await jobs.run('checkResult', command, ran, folder).catch(() => result(command, { ...ran, output: 'Faber could not read the output of this check; the log has it.' }, folder))
+      : result(command, ran, folder);
 
   /** The dependencies a fresh copy lacks come first; the check that installs them, when it did not pass. */
   const install = async (turn: Turn, todo: readonly Todo[], log: Log): Promise<VerifyCheck | undefined> => {
@@ -265,7 +273,7 @@ export function verifier(options: VerifierOptions): Verifier {
     await gameOver(turn.stop);
     await log.line('== npm ci (the dependencies were not installed in this folder) ==');
     const ran = await run(turn, spec(turn, ['npm', 'ci', '--no-audit', '--no-fund']), log);
-    return ran.exit === 0 ? undefined : result('npm ci', ran, folder);
+    return ran.exit === 0 ? undefined : await read('npm ci', ran, folder);
   };
 
   /** The turn of a check: a Cargo build waits for its place, and nothing starts while a game is in front. */
@@ -291,7 +299,7 @@ export function verifier(options: VerifierOptions): Verifier {
     for (let retried = false; ; retried = true) {
       const ran = await run(turn, spec(turn, tokens, memory), log);
       await log.line(`== ${command}: exit ${ran.exit ?? 'none'} after ${ran.millis} ms ==`);
-      const out = result(command, ran, turn.request.folder);
+      const out = await read(command, ran, turn.request.folder);
       const add = (note: string): void => void (out.summary = `${out.summary ?? ''}; ${note}`);
       const good = out.verdict === 'passed';
       const capped = !good && atCap(ran.peak, memory);

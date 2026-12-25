@@ -6,10 +6,11 @@ import { test } from 'node:test';
 import type { KeptDecision } from '../../../../src/shared/kept.ts';
 import {
   type FollowUp, appendApproved, existsInside, faberFileHash, followUpReady, keptForCard, keptMatches, keptOf, keptProtected, list, markLearning, presentKept, readAdoptedSource,
-  readAdoptedTasks, readSources, readyFollowUps, refreshStale, removeFollowUp, revision, taskFile, tasteForCard, upgradeKept, writeFollowUp,
+  markNote, readAdoptedTasks, readSources, readyFollowUps, refreshStale as refresh, staleNotes, removeFollowUp, revision, taskFile, tasteForCard, upgradeKept, writeFollowUp,
 } from '../../../../src/store/project_memory.ts';
+import type { NoteMarks } from '../../../../src/store/project_memory/edit.ts';
 import { temporaryFolder } from '../../temp.ts';
-import { DECISIONS, fails, keep, link, listed, project, put, text } from './support.ts';
+import { DECISIONS, fails, keep, link, listed, project, put, refreshStale, text } from './support.ts';
 
 const REFUSED = fails('error.memory.refused');
 const PRIVATE = 'synthetic private record, never a real credential';
@@ -167,7 +168,7 @@ test('a kept decision enters the card while every file it names is there', async
   assert.deepEqual(await keptForCard(root, [old, old.hash.slice(0, 32)]), [body]);
   linkSync(join(project({ private: PRIVATE }), 'private'), join(root, 'src/lib.rs'));
   assert.deepEqual(await keptForCard(root, [record]), [], 'a second name of a file elsewhere is not the file');
-  assert.deepEqual(await keep(root, file, 0), old);
+  assert.deepEqual(await keep(root, file, 0), { ...old, stale: true }, 'kept while its file is gone, it is stale from the start');
 });
 
 test("the person's own decisions come first on the card, and old lists never enter it", async () => {
@@ -295,4 +296,56 @@ test('a path is inside only when the project holds it', async () => {
   assert.deepEqual(await Promise.all(['src', 'src/', 'src/lib.rs'].map(there)), [true, true, true]);
   assert.deepEqual(await Promise.all(['', '.', '..', 'gone', '.env', 'linked', 'linked/a.rs', join(root, 'src')].map(there)), Array(8).fill(false));
   assert.equal(await existsInside('relative', 'src'), false);
+});
+
+test('a list of decisions too long to read is an error for the card, and proves nothing was lost', async () => {
+  const root = project({ [DECISIONS]: `- One [by AI]\n${'x'.repeat(256 * 1024)}` });
+  const kept = [keptOf('- One')];
+  await assert.rejects(keptForCard(root, kept), fails('error.memory.read'));
+  assert.equal(presentKept(await list(root), kept), undefined);
+  put(root, '.faber/rules.md', 'x'.repeat(256 * 1024 + 1));
+  await assert.rejects(faberFileHash(root, 'rules.md'), fails('error.memory.read'));
+});
+
+test('at most thirty-two paths are protected, and never one that a permission rule reads as a pattern', async () => {
+  const names = Array.from({ length: 34 }, (_, i) => `d${String(i).padStart(2, '0')}`);
+  const root = project({ [DECISIONS]: `- Never touch \`a[1]\`, ${names.map((name) => `\`${name}\``).join(', ')}. [by person]\n`, 'a[1]/x': '', ...Object.fromEntries(names.map((name) => [`${name}/x`, ''])) });
+  assert.deepEqual(await keptProtected(root, [await keep(root, await listed(root), 0)]), names.slice(0, 32));
+});
+
+test('the marks of a closing stop between two notes, and nobody waits for the look at the files', async () => {
+  const root = project({ '.faber/memory.md': '- `src/a.rs`\n- `src/b.rs`\n', '.faber/plans.md': '- `src/c.rs`\n' });
+  const stop = new AbortController();
+  let writes = 0;
+  const work = {
+    find: () => staleNotes(root, []),
+    mark: async (note: NoteMarks) => {
+      writes++;
+      stop.abort();
+      return markNote(root, note);
+    },
+    move: async () => {},
+  };
+  await refresh(work, stop.signal);
+  assert.deepEqual([writes, await stale(root, '.faber/memory.md'), await stale(root, '.faber/plans.md')], [1, [true, true], [false]]);
+  await refresh({ ...work, find: () => new Promise(() => {}) }, stop.signal);
+  assert.equal(writes, 1);
+});
+
+test('a note without room for every mark takes the ones that fit, and one changed meanwhile takes none', async () => {
+  const root = project({ '.faber/taste.md': `- \`a.rs\`\n- \`b.rs\`\n- ${'x'.repeat(987)}\n` });
+  const moved: unknown[] = [];
+  const move = async (records: readonly unknown[]): Promise<void> => void moved.push(...records);
+  await refresh({ find: () => staleNotes(root, []), mark: (note) => markNote(root, note), move });
+  assert.deepEqual(await stale(root, '.faber/taste.md'), [false, true, false]);
+  const other = project({ [DECISIONS]: '- Gone `a.rs` [by AI]\n' });
+  await refresh({
+    find: () => staleNotes(other, [keptOf('- Gone `a.rs`')]),
+    mark: (note) => {
+      put(other, DECISIONS, '- Theirs [by AI]\n');
+      return markNote(other, note);
+    },
+    move,
+  });
+  assert.deepEqual([text(other, DECISIONS), moved], ['- Theirs [by AI]\n', []]);
 });

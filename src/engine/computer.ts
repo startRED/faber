@@ -69,11 +69,9 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
   };
   const holders = (): string[] => [...s.conversations.loaded()].map((c) => c.id).filter((id) => holder(id));
   /** All but the switch in Catalog, which is on the disk. */
-  const mayHold = (id: string, { vendor, permissions }: Pick<LiveSession, 'vendor' | 'permissions'>): boolean => permissions === 'dontAsk' && !withheld(vendor) && allowedIn(id);
-  /** A project whose own switch leaves it on. */
-  const allowedIn = (id: string): boolean => {
+  const mayHold = (id: string, { vendor, permissions }: Pick<LiveSession, 'vendor' | 'permissions'>): boolean => {
     const c = s.conversations.get(id);
-    if (c?.area !== 'project') return false;
+    if (c?.area !== 'project' || permissions !== 'dontAsk' || withheld(vendor)) return false;
     const project = c.projectId === undefined ? undefined : s.projects.get(c.projectId);
     return !(project?.disabledMcpServers ?? []).includes(SERVER);
   };
@@ -155,8 +153,9 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
       if (!seesWindows()) return 'error.computer.windows';
       return vendor === 'codex' ? 'error.computer.codex' : undefined;
     },
-    launch(conversation: string, server: ServerLaunch): ServerLaunch | undefined {
-      if (server.name !== SERVER || !allowedIn(conversation) || !seesWindows() || s.approvals.mode(conversation) !== 'dontAsk') return undefined;
+    launch(conversation: string, server: ServerLaunch, vendor: Vendor): ServerLaunch | undefined {
+      if (server.name !== SERVER || !s.conversations.get(conversation)) return undefined;
+      if (!mayHold(conversation, { vendor, permissions: s.approvals.mode(conversation) })) return undefined;
       return { ...server, env: { ...server.env, FABER_PID: String(windowsPid), FABER_STATE: fileOf(conversation) } };
     },
     revoke,

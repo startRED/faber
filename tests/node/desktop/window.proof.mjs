@@ -86,7 +86,10 @@ export function memory(app) {
 }
 
 export async function end(app) {
-  const stopped = await Promise.race([app.ended, wait(8000, 'late')]);
+  const asked = performance.now();
+  // On a busy PC Chromium's own ending takes seconds after Faber has saved and quit, so the time is told and only a stuck end fails.
+  const stopped = await Promise.race([app.ended, wait(30_000, 'late')]);
+  console.log(`closed in ${Math.round(performance.now() - asked)} ms`);
   if (stopped === 'late') app.child.kill();
   return stopped;
 }

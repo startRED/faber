@@ -3,8 +3,7 @@
 import { RAN } from '../../core/nudge.ts';
 import { takeChars, trimEnd } from '../../lib/text.ts';
 import type { VerifyCheck, VerifyLevel, VerifyOutcome, VerifyVerdict } from '../../shared/projects.ts';
-import { hasSecret } from '../project/proof.ts';
-import { FAILURE_LINES, LAST_LINES, read, short, SHOWN, withheld } from '../project/proof/output.ts';
+import { FAILURE_LINES, LAST_LINES, read, short, SHOWN } from '../project/proof/output.ts';
 import { passingTests } from '../project/proof/output/node.ts';
 import type { Ran } from './run.ts';
 
@@ -69,12 +68,12 @@ export function text({ level, checks, millis, log, reason }: VerifyOutcome): str
   return trimEnd(out);
 }
 
-/** A finished check read into its short form; a line that looks like a secret never reaches the agent. Only a run that ended
- * by itself with 0 passed: one that was cut, ran out of time or never started did not finish. */
+/** A finished check read into its short form; its output holds no secret any more (clean.ts). Only a run that ended by itself
+ * with 0 passed: one that was cut, ran out of time or never started did not finish. */
 export function result(command: string, ran: Ran, root: string): VerifyCheck {
   const { millis, refused } = ran;
   if (refused !== undefined) return { command, verdict: 'notFinished', millis, failures: [`It could not start: ${refused}.\n`], summary: 'not run' };
-  const report = read(withheld(ran.output, hasSecret), ran.exit ?? undefined, root, { passingTests });
+  const report = read(ran.output, ran.exit ?? undefined, root, { passingTests });
   const verdict = ran.exit === null || ran.timedOut ? 'notFinished' : ran.exit === 0 ? 'passed' : 'failed';
   const summary = ran.timedOut ? `did not finish in ${DEADLINE / 60_000} minutes` : report.summary;
   if (verdict === 'passed') return { command, verdict, millis, summary };

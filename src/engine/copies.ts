@@ -4,7 +4,7 @@ import { lstat } from 'node:fs/promises';
 import { guarded } from '../contract/driver.ts';
 import type { Copies, ModuleFactory, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
-import { hasAny, hasWork, branchFor, headOf, home, make, namesOf, remove, unsaved } from '../projects/project/copy.ts';
+import { hasAny, hasWork, branchFor, deletionsBegun, headOf, home, leaving, make, namesOf, recallRemovals, remove, unsaved } from '../projects/project/copy.ts';
 import { sameFolder } from '../projects/project/git.ts';
 import { Sweeps } from '../projects/project/maintenance.ts';
 import { Fail } from '../shared/failure.ts';
@@ -200,12 +200,19 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       await s.conversations.open(id);
       const seen = state(id);
       if (!seen) return { stands: () => true, drop: () => {} };
+      if (!discard) for (const data of [s.dataDir, ...needs().storage().roots].filter(storage.available)) await recallRemovals(data);
+      let begun = deletionsBegun();
       const why = discard ? null : await whyKept(id, seen);
       if (why) throw why;
       return {
         stands: () => {
           const now = state(id);
-          return discard || !now || (!now.busy && now.messages === seen.messages && now.updatedAt === seen.updatedAt);
+          const still = !now || (!now.busy && now.messages === seen.messages && now.updatedAt === seen.updatedAt);
+          // Another copy started to go since the look: it may be the one that held this work too.
+          if (!discard && !(still && deletionsBegun() === begun)) return false;
+          // From here on this branch keeps nobody else's work. Should the deletion stop after all, others only ask once more.
+          if (leaving(seen.copy.branch)) begun++;
+          return true;
         },
         drop: () => dropLater(id, seen.copy),
       };

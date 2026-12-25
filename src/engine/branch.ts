@@ -28,7 +28,7 @@ async function copyFolder(from: string, to: string): Promise<void> {
   await mkdir(to, { recursive: true }).catch(() => {});
   for (const entry of await readdir(from, { withFileTypes: true }).catch(() => [])) {
     const { name } = entry;
-    if (name === '.faber' || name === '.git' || entry.isSymbolicLink() || !allows(from, 'Read', { file_path: name })) continue;
+    if (name === '.faber' || name === '.git' || entry.isSymbolicLink() || !(await allows(from, 'Read', { file_path: name }))) continue;
     if (entry.isDirectory()) await copyFolder(join(from, name), join(to, name));
     else await copyFile(join(from, name), join(to, name)).catch(() => {});
   }

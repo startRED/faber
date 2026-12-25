@@ -15,9 +15,9 @@ import type { Lesson, LessonState } from '../shared/store.ts';
 import { CAP, type Proposal, type Verdict, carried, decide, offeredToGo, parse, refusalKey, refused, room, roomToPropose, skillName, used } from '../store/lessons.ts';
 import { existsInside } from '../store/project_memory.ts';
 import { answerTo, questionFor } from './lessons/question.ts';
-import { type LessonSkills, type Place, lessonSkills } from './lessons/skills.ts';
+import { type Place, lessonSkills } from './lessons/skills.ts';
 import { type Source, endedWell, sourceOf } from './lessons/source.ts';
-import { type ProjectSkillFiles, projectOf, reasonOf, trusted } from './memory/trusted.ts';
+import { projectOf, reasonOf, trusted } from './memory/trusted.ts';
 
 /**
  * What a conversation's turn ends left: the reply last looked at, and whether its request had its question. A request gets
@@ -123,11 +123,19 @@ function lessonFrom(verdict: Verdict, { topic, when, how, say, example }: Propos
 }
 
 /** Whether a tool of the request was given this skill's folder: the whole name, so `learned-tests` is not `learned-test`. */
-const opened = (inputs: readonly string[], name: string): boolean => inputs.some((input) => new RegExp(`${name}(?![A-Za-z0-9-])`).test(input));
+const opened = (inputs: readonly string[], name: string): boolean => inputs.some((input) => input.split(name).slice(1).some((after) => !/^[A-Za-z0-9-]/.test(after)));
 
-export function createLessons(s: Services, files: ProjectSkillFiles | undefined): Lessons {
+const made = new WeakMap<Services, Lessons>();
+/** The engine's one set of lessons: Memory, the Skills list and the retry of a request work on the same, one at a time. */
+export function lessonsOf(s: Services): Lessons {
+  const known = made.get(s) ?? createLessons(s);
+  made.set(s, known);
+  return known;
+}
+
+function createLessons(s: Services): Lessons {
   const store = trusted(s);
-  const skills: LessonSkills | undefined = files && lessonSkills(s, files);
+  const skills = lessonSkills(s);
   /** One change of a project's record at a time, from its reading to its saving. */
   const records = keyedMutex();
   const writing = keyedMutex();
@@ -143,12 +151,11 @@ export function createLessons(s: Services, files: ProjectSkillFiles | undefined)
   const save = async (project: string, lessons: readonly Lesson[]): Promise<void> => {
     await store.lessons.change(project, () => lessons);
   };
-  const revoke = async (project: string, lessons: readonly Lesson[], topic: string): Promise<void> => skills?.revoke(project, lessons, topic);
 
   /** Makes the project's folders say what the record says now. It never throws: `list` tells which lessons reach no AI. */
   const sync = async (project: string): Promise<void> => {
     const place: Place | undefined = s.projects.get(project);
-    if (!skills || !place) return;
+    if (!place) return;
     const wanted = () =>
       records.run(project, async () => {
         try {
@@ -178,14 +185,15 @@ export function createLessons(s: Services, files: ProjectSkillFiles | undefined)
     s.turns.show(conversation, reply, true);
   };
 
-  const changeRecord = (project: string, id: string, change: LessonChange): Promise<void> =>
+  const changeRecord = (project: string, id: string, change: LessonChange, still: (lesson: Lesson) => boolean = () => true): Promise<void> =>
     records.run(project, async () => {
       const lessons = await read(project);
       const lesson = lessons.find((found) => found.id === id && found.state !== 'gone');
       if (!lesson) throw new Fail('error.lesson.gone');
+      if (!still(lesson)) return;
       const next = changed(lesson, change, lessons);
       // What the topic's skill says is about to change: the text in use loses its approval before the record says so.
-      if (carried(lesson) || carried(next)) await revoke(project, lessons, lesson.topic);
+      if (carried(lesson) || carried(next)) await skills.revoke(project, lessons, lesson.topic);
       // One that goes is the newest forgotten record: the oldest are dropped first, so its topic is still there for the folder.
       await save(project, next.state === 'gone' ? [...lessons.filter((l) => l !== lesson), next] : lessons.map((l) => (l === lesson ? next : l)));
       const c = await s.conversations.open(lesson.conversation).catch(() => undefined);
@@ -263,7 +271,7 @@ export function createLessons(s: Services, files: ProjectSkillFiles | undefined)
       if (next.every((lesson, n) => lesson === lessons[n])) return;
       // A lesson two failures turned off is out of use before the record says so; the folder follows.
       const off = new Set(next.filter((lesson, n) => lesson !== lessons[n] && !carried(lesson)).map((lesson) => lesson.topic));
-      for (const topic of off) await revoke(source.project, next, topic);
+      for (const topic of off) await skills.revoke(source.project, next, topic);
       await save(source.project, next);
       if (off.size > 0) syncLater(source.project);
     });
@@ -306,7 +314,7 @@ export function createLessons(s: Services, files: ProjectSkillFiles | undefined)
       // Never in the middle of a write: until a change is written the list says that lesson reaches no AI.
       return writing.run(project, async () => {
         const all = await read(project);
-        const reaching = (await skills?.reaching(place, all)) ?? new Set<string>();
+        const reaching = await skills.reaching(place, all);
         const lessons = all.filter((lesson) => lesson.state !== 'gone');
         const offered = offeredToGo(lessons);
         const blocked = Object.fromEntries(lessons.filter((lesson) => carried(lesson) && !reaching.has(skillName(lesson.topic))).map((lesson) => [lesson.id, skillName(lesson.topic)]));
@@ -338,9 +346,9 @@ export function createLessons(s: Services, files: ProjectSkillFiles | undefined)
       const note = c?.messages.find((message) => message.id === reply)?.lesson;
       const project = c?.projectId;
       if (project === undefined || !note || note.state === 'undone') return;
-      const lesson = (await store.lessons.read(project)).find((found) => found.id === note.id);
-      if (!lesson || (lesson.state !== 'asked' && lesson.checked.kind === 'person')) return;
-      await changeRecord(project, note.id, { state: 'gone' }).then(() => syncLater(project), (e: unknown) => s.log(`a lesson was not taken back: ${reasonOf(e)}`));
+      // Looked at in the record's own turn: a yes on its way to the disk is theirs already.
+      const faberKept = (lesson: Lesson): boolean => lesson.state === 'asked' || lesson.checked.kind !== 'person';
+      await changeRecord(project, note.id, { state: 'gone' }, faberKept).then(() => syncLater(project), (e: unknown) => s.log(`a lesson was not taken back: ${reasonOf(e)}`));
     },
     skillTurn: (project, work) => writing.run(project, work),
     offWithSkill: (project, name) =>
