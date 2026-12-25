@@ -1,0 +1,32 @@
+// What the copies need from lanes whose ports do not say it yet. Each has an answer for an engine without that lane.
+// contract-request: these belong in src/contract/ports.ts; until then `copiesWith` receives them.
+import type { WorkCopy } from '../../shared/model.ts';
+import { availableSpaceOf } from './space.ts';
+
+export interface CopyNeeds {
+  /** The folders on drives the person chose, and which of them gets new copies: null for the data folder (lane storage). */
+  storage(): { readonly fresh: string | null; readonly roots: readonly string[] };
+  /** The commit a conversation starts at: the build that crashed, for a standing goal's fix (lane goals). */
+  startAt(conversation: string): string | undefined;
+  /** The copy of a plan step's conversation is there: the step records its branch and the leader's commit (lane plans). */
+  stepStarted(conversation: string, copy: { readonly branch: string; readonly base: string }): void;
+  /** Something outside the conversation's own work is in this folder: a rewind point being closed, an app, the person's shell,
+   * a question on the side, a check (lanes changes, apps, terminals, checks). */
+  inUse(conversation: string, folder: string): boolean;
+  /** Checks rest and no game is in front (lane checks). */
+  quiet(): boolean;
+  /** A standing goal runs somewhere (lane goals). */
+  goalRunning(): boolean;
+  /** Build folders copied into a new copy from the project's (`project/seed.ts`, lane projects). */
+  readonly seed: {
+    begin(data: string, conversation: string, copy: WorkCopy): void;
+    seeding(folder: string): boolean;
+    sweepLeftovers(data: string): Promise<void>;
+  };
+  /** Bytes free where the folder is; null when nobody can say. */
+  room(folder: string): Promise<number | null>;
+}
+export const NONE: CopyNeeds = {
+  storage: () => ({ fresh: null, roots: [] }), startAt: () => undefined, stepStarted: () => {}, inUse: () => false, quiet: () => true, goalRunning: () => false,
+  seed: { begin: () => {}, seeding: () => false, sweepLeftovers: async () => {} }, room: availableSpaceOf,
+};

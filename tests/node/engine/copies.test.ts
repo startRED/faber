@@ -1,0 +1,496 @@
+// A conversation's own copy: made at the first message, given back at a deletion, retired in a sweep. Git is a script.
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { type CopyPort, copies, copiesWith } from '../../../src/engine/copies.ts';
+import type { CopyNeeds } from '../../../src/engine/copies/needs.ts';
+import { PRESSED_WAIT, buildWaits } from '../../../src/engine/copies/sweep.ts';
+import type { Copies } from '../../../src/contract/ports.ts';
+import type { LiveConversation } from '../../../src/contract/state.ts';
+import { BUILD_KEEP, home } from '../../../src/projects/project/copy.ts';
+import { Fail } from '../../../src/shared/failure.ts';
+import type { WorkCopy } from '../../../src/shared/model.ts';
+import { WINDOWS } from '../../../src/store/permissions/path.ts';
+import { HEAD, type Repo, repository } from '../projects/repo.ts';
+import { temporaryFolder } from '../temp.ts';
+import { type World, conversation, message, rest, world } from './git_support.ts';
+
+// Its real name: a copy is never made or removed through a link.
+const base = realpathSync.native(temporaryFolder('copies'));
+const failsWith = (key: string) => (e: unknown): boolean => e instanceof Fail && e.key === key;
+interface Setup extends World {
+  readonly data: string;
+  readonly root: string;
+  readonly git: Repo;
+  readonly port: CopyPort;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  /** One sweep, an hour after the last, to its end. */
+  swept(): Promise<void>;
+  sent(id: string, more?: Partial<LiveConversation>): Promise<WorkCopy>;
+}
+let made = 0;
+const setup = (needs: Partial<CopyNeeds> = {}): Setup => {
+  const top = join(base, String(++made));
+  const [data, root] = [join(top, 'data'), join(top, 'project')];
+  for (const folder of [data, root]) mkdirSync(folder, { recursive: true });
+  const git = repository(root);
+  const w = world(data, git);
+  w.projects.set('p', { id: 'p', name: 'Project', path: root, separateCopies: true });
+  const { port, start, stop } = copiesWith(() => needs)(w.services);
+  const own = port as Copies as CopyPort;
+  const swept = async (): Promise<void> => {
+    const before = w.logged.length;
+    w.clock.tick(3_600_000);
+    own.sweep();
+    while (!w.logged.slice(before).some((line) => line.startsWith('copy sweep'))) await new Promise((done) => setTimeout(done, 2));
+    await new Promise(setImmediate);
+  };
+  return {
+    ...w, data, root, git, port: own, start: async () => start?.(), stop: async () => stop?.(), swept,
+    async sent(id, more) {
+      conversation(w, id, more);
+      const copy = await own.ready(id, `${id}-a`);
+      assert.ok(copy);
+      return copy;
+    },
+  };
+};
+/** A conversation whose reply ended, with its copy. */
+const idle = async (s: Setup, id: string, more?: Partial<LiveConversation>): Promise<WorkCopy> => {
+  const copy = await s.sent(id, more);
+  rest(s.records.get(id) ?? assert.fail());
+  return copy;
+};
+const adds = (s: Setup): string[] => s.git.said().filter((line) => line.startsWith('worktree add'));
+const until = async (what: () => boolean): Promise<void> => {
+  while (!what()) await new Promise((done) => setTimeout(done, 2));
+};
+
+// ---- The first message ----
+
+test('each project conversation gets a copy of its own on a branch of its own, named before git starts', async () => {
+  const s = setup();
+  const record = conversation(s, 'one');
+  const making = s.port.ready('one', 'one-a');
+  assert.deepEqual(record.copy, { path: join(home(s.data), 'one'), branch: 'faber/fix-the-login-page-one', root: '' }, 'the screen has the name at once');
+  assert.equal(s.port.due('one'), true);
+  const a = await making;
+  const b = await s.sent('two');
+  assert.deepEqual(a, { path: join(home(s.data), 'one'), branch: 'faber/fix-the-login-page-one', root: s.root, base: 'refs/heads/main' });
+  assert.deepEqual([record.copy, s.port.due('one'), s.port.folder('one')], [a, false, a?.path]);
+  assert.notEqual(b.branch, a?.branch);
+  assert.deepEqual(adds(s), [a, b].map((copy) => `worktree add -b ${copy?.branch} -- ${copy?.path} ${HEAD}`));
+  assert.ok(s.saved.includes('one'));
+  assert.equal(await s.port.ready('one', 'later'), a, 'one that is there is used as it is');
+  assert.equal(adds(s).length, 2);
+});
+
+test('a second message meanwhile waits for the same copy', async () => {
+  const s = setup();
+  conversation(s, 'one');
+  const both = [s.port.ready('one', 'one-a'), s.port.ready('one', 'one-b')];
+  const [first, second] = await Promise.all(both);
+  assert.equal(first, second);
+  assert.equal(adds(s).length, 1);
+});
+
+test('no copy: the project keeps none, the session comes from a terminal, the chat is no project, or it began without one', async () => {
+  const s = setup();
+  conversation(s, 'terminal', { sessions: { claude: 'terminal-1' } });
+  conversation(s, 'chat', { area: 'chat' });
+  const later = conversation(s, 'later', { projectStartPending: false });
+  later.messages = [message('u1', 'user'), message('a1', 'assistant'), message('u2', 'user'), message('a2', 'assistant')];
+  for (const [id, reply] of [['terminal', 'terminal-a'], ['chat', 'chat-a'], ['later', 'a2'], ['gone', 'x']] as const) assert.equal(await s.port.ready(id, reply), null, id);
+  s.projects.set('p', { id: 'p', name: 'Project', path: s.root, separateCopies: false });
+  conversation(s, 'off');
+  assert.equal(await s.port.ready('off', 'off-a'), null);
+  assert.equal(s.port.due('off'), false);
+  assert.deepEqual(s.git.said(), []);
+});
+
+test('without git, or in a folder that is no repository, the conversation works in the folder and its named copy goes', async () => {
+  const s = setup();
+  s.state.gitMissing = true;
+  const record = conversation(s, 'one');
+  assert.equal(await s.port.ready('one', 'one-a'), null);
+  assert.equal(record.copy, undefined);
+  assert.deepEqual(s.saved, ['one']);
+});
+
+test('a copy that cannot be made says so, and the next message tries it again, never in the folder', async () => {
+  const s = setup();
+  s.git.onAdd = () => { throw new Fail('error.git'); };
+  const record = conversation(s, 'one');
+  await assert.rejects(s.port.ready('one', 'one-a'), failsWith('error.copy.failed'));
+  const named = record.copy;
+  assert.equal(named?.root, '');
+  assert.equal(s.port.due('one'), true, 'a restart finds it named only');
+  rmSync(join(home(s.data), 'one'), { recursive: true });
+  record.messages.push(message('u2', 'user'), message('a2', 'assistant', { status: 'streaming' }));
+  delete record.projectStartPending;
+  assert.equal((await s.port.ready('one', 'a2'))?.branch, named?.branch, 'the same branch, so nothing is left behind');
+});
+
+test('a conversation deleted while its copy was being made leaves no copy', async () => {
+  const s = setup();
+  conversation(s, 'one');
+  s.git.onAdd = () => s.records.delete('one');
+  await assert.rejects(s.port.ready('one', 'one-a'), failsWith('error.conversationGone'));
+  await until(() => !existsSync(join(home(s.data), 'one')));
+});
+
+test('a plan step starts from its leader’s branch and records where, and a crash goal starts from the build that crashed', async () => {
+  const started: unknown[] = [];
+  const at = '3'.repeat(40);
+  const s = setup({ stepStarted: (id, copy) => started.push([id, copy]), startAt: (id) => (id === 'goal' ? at : undefined) });
+  const lead = await s.sent('lead');
+  const leader = s.records.get('lead') ?? assert.fail();
+  leader.plan = { steps: [{ text: 'a', state: 'active', worker: { conversation: 'step' } }] } as unknown as NonNullable<LiveConversation['plan']>;
+  const step = await s.sent('step', { startedBy: 'lead' });
+  assert.ok(adds(s).at(-1)?.endsWith(` ${lead.branch}`));
+  assert.deepEqual(started, [['step', { branch: step.branch, base: HEAD }]]);
+  await s.sent('goal').catch(() => {});
+  assert.ok(s.git.said().includes(`rev-parse --verify --quiet ${at}^{commit}`));
+});
+
+test('build folders are started from the project’s only in a new copy', async () => {
+  const begun: string[] = [];
+  const s = setup({ seed: { begin: (_, id) => begun.push(id), seeding: () => false, sweepLeftovers: async () => {} } });
+  await s.sent('one');
+  s.records.get('one')!.copy = { ...s.records.get('one')!.copy!, root: '' };
+  await s.port.ready('one', 'one-a');
+  assert.deepEqual(begun, ['one']);
+});
+
+test('a branched conversation gets a copy from its source’s branch, and a refused one leaves none', async () => {
+  const s = setup();
+  const source = await idle(s, 'one');
+  const copy = await s.port.branched('one', { id: 'fork', title: 'Fix it again' }, async (given) => {
+    conversation(s, 'fork', given ? { copy: given } : {});
+    return given;
+  });
+  assert.equal(copy?.branch, 'faber/fix-it-again-fork');
+  assert.ok(adds(s).at(-1)?.endsWith(` ${source.branch}`));
+  await assert.rejects(s.port.branched('one', { id: 'none', title: 'x' }, async () => { throw new Fail('error.messageGone'); }), failsWith('error.messageGone'));
+  await until(() => !existsSync(join(home(s.data), 'none')));
+  assert.ok(existsSync(copy?.path ?? ''));
+});
+
+test('the copy a guarded session may change is the conversation’s own, and only in a guarded mode', { skip: !WINDOWS }, async () => {
+  const s = setup();
+  const copy = await s.sent('one');
+  assert.deepEqual(s.port.guarded('one', 'ask'), { dataDir: s.data, conversation: 'one', path: copy.path, branch: copy.branch, copy });
+  assert.equal(s.port.guarded('one', 'dontAsk'), null);
+  s.records.get('one')!.temporary = true;
+  assert.equal(s.port.guarded('one', 'ask'), null);
+});
+
+test('new copies go to the chosen drive, and one there needs that drive with this data folder’s mark', async () => {
+  const chosen = join(base, 'Faber-storage');
+  mkdirSync(chosen);
+  let fresh: string | null = chosen;
+  const s = setup({ storage: () => ({ fresh, roots: [chosen] }) });
+  writeFileSync(join(chosen, '.faber-owner'), s.data);
+  const copy = await s.sent('one');
+  assert.equal(copy.path, join(home(chosen), 'one'));
+  assert.ok(adds(s)[0]?.startsWith('worktree add --lock -b '), 'git must not forget it while the drive is away');
+  renameSync(chosen, `${chosen}-away`);
+  conversation(s, 'two');
+  await assert.rejects(s.port.ready('two', 'two-a'), failsWith('error.storage.unreachable'));
+  renameSync(`${chosen}-away`, chosen);
+  fresh = null;
+  assert.equal(s.port.folder('one'), copy.path);
+  assert.equal((await s.sent('three')).path, join(home(s.data), 'three'));
+  writeFileSync(join(chosen, '.faber-owner'), 'a different profile');
+  assert.equal(s.port.folder('one'), null);
+});
+
+// ---- Deleting ----
+
+test('a copy with work found nowhere else is deleted only when the person says so', async () => {
+  const s = setup();
+  const copy = await idle(s, 'one');
+  const refusal = async (state: Partial<Repo>): Promise<unknown[]> => {
+    Object.assign(s.git, { dirty: false, held: false, left: '', detached: false, unreadable: false }, state);
+    const why = await s.port.release('one', false).then(() => assert.fail('it may go'), (e: unknown) => e as Fail);
+    assert.equal(why.key, 'error.copy.unsaved');
+    return [why.detail, why.data];
+  };
+  assert.deepEqual(await refusal({ dirty: true, held: true }), ['src/lib.rs', { changes: true }]);
+  assert.deepEqual(await refusal({}), [undefined, undefined], 'commits on its own branch alone');
+  assert.deepEqual(await refusal({ detached: true, held: true }), [undefined, undefined], 'a commit on no branch');
+  assert.deepEqual(await refusal({ left: '!! .venv/\0' }), ['.venv/', { changes: true }]);
+  assert.deepEqual(await refusal({ held: true, dirty: true, left: '!! .env\0!! .venv/\0!! coverage/\0' }), ['src/lib.rs, .env, .venv/', { changes: true }]);
+  assert.deepEqual(await refusal({ held: true, left: '!! .venv/\0' }), ['.venv/', { changes: false }]);
+  assert.deepEqual(await refusal({ held: true, unreadable: true }), [undefined, undefined]);
+  s.state.gitMissing = true;
+  assert.deepEqual(await refusal({ held: true }), [undefined, undefined], 'nobody could look');
+  s.state.gitMissing = false;
+  assert.ok(existsSync(copy.path));
+
+  const release = await s.port.release('one', true);
+  assert.equal(release.stands(), true);
+  s.records.delete('one');
+  release.drop();
+  await until(() => s.git.said().includes(`branch -D ${copy.branch}`));
+  assert.ok(!existsSync(copy.path));
+  assert.ok(s.git.said().includes(`worktree remove --force -- ${copy.path}`));
+});
+
+test('an agent at work, or a message while git looked, makes the deletion ask', async () => {
+  const s = setup();
+  await idle(s, 'one');
+  s.git.held = true;
+  s.working.add('one');
+  await assert.rejects(s.port.release('one', false), failsWith('error.copy.unsaved'));
+  s.working.clear();
+  const release = await s.port.release('one', false);
+  assert.equal(release.stands(), true, 'saved work and nothing at work needs no question');
+  s.records.get('one')!.messages.push(message('u2', 'user'));
+  assert.equal(release.stands(), false);
+  assert.equal((await s.port.release('one', true)).stands(), true);
+});
+
+test('a copy a program still holds is tried again a few times', async () => {
+  const s = setup();
+  const copy = await idle(s, 'one');
+  s.git.busy = true;
+  const release = await s.port.release('one', true);
+  s.records.delete('one');
+  release.drop();
+  const tries = () => s.git.said().filter((line) => line.startsWith('worktree remove')).length;
+  await until(() => tries() === 1);
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(tries(), 1, 'not before a moment passed');
+  s.git.busy = false;
+  s.clock.tick(500);
+  await until(() => s.git.said().includes(`branch -D ${copy.branch}`));
+  assert.ok(!existsSync(copy.path));
+});
+
+// ---- The sweep ----
+
+test('merged idle copies retire while another conversation works, and come back with the next message', async () => {
+  const s = setup();
+  const done = await idle(s, 'done');
+  const working = await s.sent('working');
+  s.git.merged = true;
+  await s.swept();
+  assert.ok(!existsSync(done.path));
+  assert.ok(existsSync(working.path), 'an active copy stays, merged or not');
+  assert.deepEqual(s.records.get('done')?.copy, done, 'the conversation can still go on');
+  assert.ok(s.logged.includes('copy sweep retired 1, kept 0 without a confirmed merge, kept 1 busy'), s.logged.join('\n'));
+  const record = s.records.get('done') ?? assert.fail();
+  record.messages.push(message('u2', 'user'), message('a2', 'assistant', { status: 'streaming' }));
+  assert.deepEqual(await s.port.ready('done', 'a2'), done, 'the same folder and branch, so the CLI finds its session');
+  assert.ok(existsSync(done.path));
+});
+
+test('a copy with unmerged work stays, and so does everything in it', async () => {
+  const s = setup({ room: async () => 2 ** 50 });
+  const copy = await idle(s, 'one', { archivedAt: 5 });
+  mkdirSync(join(copy.path, 'target'));
+  s.git.ignored = true;
+  await s.swept();
+  assert.ok(existsSync(join(copy.path, 'target')));
+  assert.ok(s.git.said().some((line) => line.startsWith('merge-base --is-ancestor')));
+});
+
+test('merged copies stay while something outside the turn uses them', async () => {
+  for (const use of ['live', 'rewinding', 'queued', 'inUse'] as const) {
+    const s = setup({ inUse: (id, folder) => use === 'inUse' && id === 'one' && folder.endsWith('one') });
+    const copy = await idle(s, 'one');
+    s.git.merged = true;
+    if (use === 'live' || use === 'rewinding') s[use].add('one');
+    if (use === 'queued') s.records.get('one')!.queued = [{ id: 'q', text: 'x' }] as never;
+    await s.swept();
+    assert.ok(existsSync(copy.path), use);
+  }
+});
+
+test('a message, a question on the side or an install that comes while git looks keeps the copy', async () => {
+  for (const event of [(s: Setup) => s.records.get('one')!.messages.push(message('u2', 'user')), (s: Setup) => s.live.add('one')]) {
+    const s = setup();
+    const copy = await idle(s, 'one');
+    s.git.merged = true;
+    s.git.onStatus = () => event(s);
+    await s.swept();
+    assert.ok(existsSync(copy.path));
+    assert.ok(!s.git.said().some((line) => line.startsWith('branch -D')));
+  }
+  const s = setup();
+  const copy = await idle(s, 'one');
+  s.git.merged = true;
+  s.git.onStatus = () => (s.state.installing = true);
+  await s.swept();
+  assert.ok(existsSync(copy.path), 'nothing is retired once something is being installed');
+});
+
+test('a message during the retirement waits, and its copy is made after the old branch is gone', async () => {
+  const s = setup();
+  const copy = await idle(s, 'one');
+  s.git.merged = true;
+  let again: Promise<WorkCopy | null> | undefined;
+  let lookedAt = false;
+  s.git.beforeBranchDelete = async () => {
+    const record = s.records.get('one') ?? assert.fail();
+    record.messages.push(message('u2', 'user'), message('a2', 'assistant', { status: 'streaming' }));
+    s.git.onBranchLookup = () => (lookedAt = true);
+    again = s.port.ready('one', 'a2');
+    await new Promise((done) => setTimeout(done, 30));
+    assert.equal(lookedAt, false, 'the old branch is not asked about before it is gone');
+  };
+  await s.swept();
+  assert.deepEqual(await again, copy);
+  assert.ok(existsSync(copy.path) && lookedAt);
+});
+
+test('what only the copy has keeps it: ignored files, hidden new files, or no answer from git', async () => {
+  const s = setup();
+  const copy = await idle(s, 'one');
+  Object.assign(s.git, { merged: true, held: true });
+  for (const state of [{ left: '!! node_modules/\0!! out/\0' }, { hidden: '?? notes.txt\0' }, { unreadable: true }, { left: '!! .env\0' }, { detached: true }] as Partial<Repo>[]) {
+    Object.assign(s.git, { left: '', hidden: '', unreadable: false, detached: false }, state);
+    writeFileSync(join(copy.path, '.env'), 'KEY=new');
+    await s.swept();
+    assert.ok(existsSync(copy.path), JSON.stringify(state));
+  }
+  writeFileSync(join(s.root, '.env'), 'KEY=new');
+  Object.assign(s.git, { detached: false, left: '!! node_modules/\0!! .faber/verify/1.log\0!! .env\0' });
+  await s.swept();
+  assert.ok(!existsSync(copy.path), 'nothing here exists only here');
+});
+
+test('the copy of a deleted conversation goes, but never one whose conversation has a file, or a folder that is nobody’s', async () => {
+  const s = setup();
+  const ids = ['orphan', 'asleep', 'unreadable', 'anybodys'];
+  for (const id of ids) mkdirSync(join(home(s.data), id), { recursive: true });
+  for (const id of ids.slice(0, 3)) writeFileSync(join(home(s.data), id, '.branch'), `faber/old-${id}`);
+  mkdirSync(join(s.data, 'conversations'));
+  writeFileSync(join(s.data, 'conversations', 'unreadable.json'), 'not a conversation');
+  writeFileSync(join(home(s.data), 'anybodys', 'theirs.txt'), 'x');
+  const sleeping = conversation(s, 'asleep', { copy: { path: join(home(s.data), 'asleep'), branch: 'faber/old-asleep', root: s.root } });
+  rest(sleeping);
+  s.records.clear();
+  s.asleep.set('asleep', sleeping);
+  await s.swept();
+  assert.deepEqual(ids.filter((id) => existsSync(join(home(s.data), id))), ['asleep', 'unreadable', 'anybodys']);
+});
+
+test('a copy being made for a branch is not an orphan, and a sweep waits for it', async () => {
+  const s = setup();
+  await idle(s, 'one');
+  s.git.onAdd = () => {
+    s.clock.tick(3_600_000);
+    s.port.sweep();
+  };
+  const copy = await s.port.branched('one', { id: 'fork', title: 'x' }, async (given) => given);
+  assert.ok(copy);
+  assert.ok(!s.logged.some((line) => line.startsWith('copy sweep')));
+});
+
+test('what a stopped sweep left behind goes only while a sweep may run', async () => {
+  let asked = 0;
+  const s = setup({ quiet: () => ++asked <= 3 });
+  for (const name of ['.gone-one', '.gone-two']) mkdirSync(join(home(s.data), name), { recursive: true });
+  await s.swept();
+  assert.equal(['.gone-one', '.gone-two'].filter((name) => existsSync(join(home(s.data), name))).length, 1);
+});
+
+test('a merged copy that cannot be set aside keeps its build folders', async () => {
+  const s = setup();
+  const copy = await idle(s, 'one', { updatedAt: 1 });
+  Object.assign(s.git, { merged: true, ignored: true });
+  mkdirSync(join(copy.path, 'target'));
+  writeFileSync(join(home(s.data), '.gone-one'), 'in the way');
+  await s.swept();
+  assert.ok(existsSync(join(copy.path, 'target')));
+});
+
+test('a copy whose record is spelled in other letters is retired on Windows', { skip: !WINDOWS }, async () => {
+  const s = setup();
+  const copy = await idle(s, 'one');
+  s.records.get('one')!.copy = { ...copy, path: copy.path.toUpperCase() };
+  s.git.merged = true;
+  await s.swept();
+  assert.ok(!existsSync(copy.path));
+  s.records.get('one')!.messages.push(message('u2', 'user'), message('a2', 'assistant', { status: 'streaming' }));
+  assert.equal((await s.port.ready('one', 'a2'))?.path, copy.path, 'attached, not dropped as a stray');
+  assert.ok(existsSync(copy.path));
+});
+
+test('a copy whose build folders are still being copied in is left alone', async () => {
+  const s = setup({ seed: { begin: () => {}, seeding: () => true, sweepLeftovers: async () => {} } });
+  const copy = await idle(s, 'one');
+  s.git.merged = true;
+  await s.swept();
+  assert.ok(existsSync(copy.path));
+});
+
+test('the build folders of old stopped copies go, those of a recent one or one back at work stay', async () => {
+  const s = setup({ room: async () => 2 ** 50 });
+  const [recent, old, back] = [await idle(s, 'recent'), await idle(s, 'old', { updatedAt: 1 }), await idle(s, 'back', { updatedAt: 2 })];
+  for (const { path } of [recent, old, back]) {
+    mkdirSync(join(path, 'target'));
+    writeFileSync(join(path, 'target', 'cache'), 'cache');
+  }
+  // A message for `back` comes while git answers about its folder.
+  let looks = 0;
+  Object.defineProperty(s.git, 'ignored', { get: () => {
+    if (++looks === 1) s.records.get('back')!.messages.push(message('u2', 'user'));
+    return true;
+  } });
+  await s.swept();
+  assert.deepEqual([recent, old, back].map(({ path }) => existsSync(join(path, 'target', 'cache'))), [true, false, true]);
+  assert.ok(existsSync(old.path));
+});
+
+test('two stopped copies of a project keep their builds for a week, the rest and those on a full drive for an hour', () => {
+  const room = (root: string, has = true) => ({ root, room: has });
+  assert.deepEqual(buildWaits(['/p/app', '/p/site', '/p/app', '/p/app', '/p/site'].map((root) => room(root))), [BUILD_KEEP, BUILD_KEEP, BUILD_KEEP, PRESSED_WAIT, BUILD_KEEP]);
+  assert.deepEqual(buildWaits([room('/p/app', false), room('/p/app')]), [PRESSED_WAIT, BUILD_KEEP]);
+  if (WINDOWS) assert.equal(buildWaits([room('C:\\P\\App'), room('c:/p/app'), room('C:/p/APP')])[2], PRESSED_WAIT);
+});
+
+test('a project without conversations is tidied, at most once an hour, and not while a goal or a turn runs', async () => {
+  let goal = false;
+  const s = setup({ goalRunning: () => goal });
+  mkdirSync(join(s.root, '.git/objects'), { recursive: true });
+  const tidied = () => s.git.said().filter((line) => line.includes('maintenance run')).length;
+  await s.swept();
+  s.port.sweep();
+  assert.equal(tidied(), 1);
+  goal = true;
+  await s.swept();
+  goal = false;
+  conversation(s, 'one');
+  s.working.add('one');
+  await s.swept();
+  assert.equal(tidied(), 1);
+  assert.ok(!s.git.said().some((line) => /\b(?:fetch|gc)\b/.test(line)));
+});
+
+test('a sweep starts with the engine and after a turn, and none once Faber closes', async () => {
+  const s = setup();
+  await s.start();
+  s.clock.tick(0);
+  await until(() => s.logged.length === 1);
+  await new Promise(setImmediate);
+  s.clock.tick(3_600_000);
+  s.services.news.say('turnEnded', { conversation: 'x', reply: 'r', sid: 1, ok: true, stopped: false, end: null });
+  await until(() => s.logged.length === 2);
+  await s.stop();
+  s.clock.tick(3_600_000);
+  s.port.sweep();
+  assert.equal(s.logged.length, 2);
+});
+
+test('the setting of a project decides for its next conversations', async () => {
+  const s = setup();
+  const { handlers } = copies(s.services);
+  await handlers?.project_copies?.({ projectId: 'p', on: false }, {} as never);
+  assert.equal(s.projects.get('p')?.separateCopies, false);
+  await assert.rejects(async () => handlers?.project_copies?.({ projectId: 'none', on: true }, {} as never), failsWith('error.project.gone'));
+});
