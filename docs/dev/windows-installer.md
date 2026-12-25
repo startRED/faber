@@ -52,7 +52,8 @@ after going back to 2.0 comes along at the next update. A draft 2.0 did not touc
 here does not come back. When both sides changed the same draft, both texts stay in the box, and this Faber's attachments win.
 `node tests/node/desktop/drafts.proof.mjs` walks these steps with a real Electron. The new profile must not be `<data folder>\webview`: a 2.0 that comes back
 takes that name for an older Faber's and opens an empty profile. `%LOCALAPPDATA%\io.github.startred.faber\window` is the
-place the README and the uninstaller already cover.
+place the README and the uninstaller already cover. The uninstaller removes a link in
+there but not what it leads to (`remove-tree.nsh`): NSIS's `RMDir /r` goes through junctions.
 
 Drafts written in the new Faber do not go back to 2.0.
 
