@@ -180,6 +180,7 @@ test('a message on its way when the shared process went is not sent again by its
     d.live.delete(id);
     d.says(id, { type: 'error', message: 'reason.sharedServiceStopped', fatal: true }, sid);
     await settled();
+    if (stage === 'at work') assert.equal(d.lastOf(id).halt, 'reason.keepGoing.deliveryUnknown', 'at once, not after a rest that says it will go on');
     await passes(d, 3600);
     const last = d.lastOf(id);
     assert.deepEqual([last.status, last.error, last.halt], ['error', 'reason.sharedServiceDeliveryUnknown', 'reason.keepGoing.deliveryUnknown'], stage);

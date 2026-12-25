@@ -13,8 +13,9 @@ import { smallFile } from '../kits/files.ts';
 import { external, type Place, recordOf } from '../location.ts';
 import { validId } from '../names.ts';
 import { listed } from '../plain.ts';
-import { writtenLedger, strictText } from '../stock.ts';
+import { listedIds, writtenLedger, strictText } from '../stock.ts';
 import { exists, makeDirs, type MoveDisk, moveDisk, mustBePlainRoot, readTree, removeDurable, removeTree, sameTree, writeDurable } from './tree.ts';
+import { retire } from '../fate.ts';
 
 /** Faber's own folder for moves, inside its data folder. */
 export const FOLDER = 'storage-move';
@@ -81,11 +82,6 @@ async function readList<T>(path: string, codec: Codec<T[]>): Promise<T[]> {
     return [];
   }
 }
-/** Deletes a copy a move made, so that a power cut does not bring it back. */
-async function deleteCopy(copy: string, disk: MoveDisk): Promise<void> {
-  await removeTree(copy);
-  if (await exists(dirname(copy))) await disk.flush(dirname(copy));
-}
 /** Whether a leftover is settled: deleted now, or the tool's own folder since. */
 async function settle(place: Place, { id, target, folder }: StorageLeftover, disk: MoveDisk): Promise<boolean> {
   if (!itemFolder(id, folder) || !isTools(target)) return true;
@@ -93,11 +89,8 @@ async function settle(place: Place, { id, target, folder }: StorageLeftover, dis
   const record = await recorded(place, id);
   if (record === 'unclear') return false;
   if (names(record, target)) return true;
-  // A listed tool with no copy at home: this may be the only one in use.
-  const listed = await listedIds(place);
-  if ((!listed || listed(id)) && !(await onAnyShelf(place.root, id))) return false;
   // The staging copies stay: a journal reads its own before anything takes them.
-  await deleteCopy(join(target, folder), disk);
+  await retire(place, id, target, join(target, folder), true);
   return true;
 }
 /** Deletes, where the drive is back, a copy nobody noted: only once it proves to be the move's own, byte for byte. */
@@ -113,7 +106,7 @@ async function sweepUnnoted(place: Place, disk: MoveDisk): Promise<void> {
       continue;
     }
     const own = unswitched(await recorded(place, id)) && (await unnoted(place, target, left));
-    if (own && !(await deleteCopy(join(target, folder), disk).then(() => true, () => false))) kept.push(left);
+    if (own && !(await retire(place, id, target, join(target, folder), true).then(() => true, () => false))) kept.push(left);
   }
   if (kept.length === found.length) return;
   await (kept.length === 0 ? removeDurable(path, disk) : writeDurable(path, encode(leftoverList, kept), disk));
@@ -144,12 +137,6 @@ async function childrenOf(folder: string): Promise<string[]> {
   return found.sort();
 }
 
-/** The ids the list names; nothing when there is no list, and then no tool is taken for gone. */
-const listedIds = async (place: Place): Promise<((id: string) => boolean) | undefined> => {
-  if (!(await exists(join(place.root, 'installed.json')))) return undefined;
-  const said = await writtenLedger(place);
-  return (id) => Object.hasOwn(said, id);
-};
 const onAnyShelf = async (tools: string, id: string): Promise<boolean> => (await Promise.all(PAYLOADS.map((parent) => exists(join(tools, parent, id))))).some(Boolean);
 /** Whether the record names a drive where the tool's copy stands now, on any shelf: one switched off there counts. */
 const livesElsewhere = async (record: Awaited<ReturnType<typeof recorded>>, id: string): Promise<boolean> => record !== 'unclear' && record.at !== undefined && onAnyShelf(record.at, id);
@@ -281,7 +268,7 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
       else if (await exists(original)) {
         // The original's way back is flushed first: the flush of a rollback may have failed.
         await disk.flush(dirname(original));
-        await deleteCopy(copy, disk);
+        await retire(place, id, target, copy, true);
       }
     }
   }

@@ -618,6 +618,18 @@ test('one it never says to begin with is stopped after a while, and a process th
   }
 });
 
+test('a retired session stays for the stopped message it is still to begin with, and stops it', async () => {
+  const { process, session, heard, clock } = await crossedAndStopped();
+  session.retire();
+  await clock.advance(1_000);
+  assert.ok(!process.killed, 'the CLI would answer it with nobody there');
+  process.say(echo('And the tests?'), begins);
+  assert.equal((await process.read()).request.subtype, 'interrupt');
+  process.say(stopped);
+  await heard.until('writerExit');
+  assert.ok(process.killed);
+});
+
 test('while a stopped message is still to begin, another ended command is not taken for its end', async () => {
   const { process, session } = await crossedAndStopped();
   session.send({ text: 'What is the weather?' });

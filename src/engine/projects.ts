@@ -14,7 +14,7 @@ import { type Choice, choiceOf } from '../host/storage_choice.ts';
 import { appsOf } from './apps.ts';
 import { projectLimits } from './project_guard.ts';
 import { answerPictures, projectRooms } from './projects/answers.ts';
-import { cards } from './projects/card.ts';
+import { cards, type WithFreshRules, type WithRulesFile } from './projects/card.ts';
 import { folders } from './projects/folders.ts';
 import { changeRecents, remember, rules } from './projects/recents.ts';
 import { changeProject, notFound, projectsFile, readable } from './projects/records.ts';
@@ -32,7 +32,7 @@ export interface ProjectNeeds {
   endTerminals(project: string): void;
 }
 /** contract-request: these belong in the port. Until then a caller narrows `services.projects` to this. */
-export interface ProjectsPlus extends Projects {
+export interface ProjectsPlus extends Projects, WithFreshRules, WithRulesFile {
   /** Every project's folder is looked at again: at the start and whenever the window comes to the front. */
   refreshFolders(): Promise<void>;
   /** The build folders of new copies, for the module copies. Cut when the engine stops. */
@@ -76,7 +76,7 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
   };
   const states = folders(s, said);
   const guard = projectLimits(s);
-  const { card, neverTouch, settled } = cards(s);
+  const { card, changing, neverTouch, rulesFile, settled } = cards(s);
 
   /** The folder's project: the one already there, or a new one at the end of the list. */
   const add = async (path: string): Promise<Project> => {
@@ -196,6 +196,8 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     asksToPublish: (id) => readable(s)?.some((p) => p.id === id && p.limits?.requirePublishApproval === true) ?? true,
     startCard: card,
     neverTouch,
+    rulesFile,
+    changing,
   };
   const look = (): void => void states.refresh().catch(() => s.log('the folders of the projects were not read'));
   let quiet = (): void => {};

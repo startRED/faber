@@ -333,7 +333,8 @@ See the clip for details.${tail}`);
       const gpu = media.samples.slice(CYCLES - 10).map((one) => one.gpu);
       const [low, high] = [Math.min(...gpu), Math.max(...gpu)];
       ctx.notes.push(`last ten closes: private increase above control ${increase.toFixed(1)} MiB, GPU ${low.toFixed(1)}-${high.toFixed(1)} MiB`);
-      ensure(increase <= 15 && high - low <= 15, `last ten closes exceeded 15 MiB: differential private net increase ${increase.toFixed(1)} MiB, GPU range ${low.toFixed(1)}-${high.toFixed(1)} MiB`);
+      // Collected at both ends, a clean run sits between -12 and +1, so 8 catches what 15 caught before the garbage was taken out.
+      ensure(increase <= 8 && high - low <= 15, `last ten closes exceeded 8 MiB of private memory or 15 of GPU: differential private net increase ${increase.toFixed(1)} MiB, GPU range ${low.toFixed(1)}-${high.toFixed(1)} MiB`);
 
       const again = await ctx.launch(noCli());
       await again.page.click(css('.list .item').hasText('Reply playback'));

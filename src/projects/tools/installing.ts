@@ -9,13 +9,14 @@ import { checkShelves, type Depot, enabled, fetchItem, lacksNode, locked, tell, 
 import { type Downloaded, downloadRoot, occupied, type Sources } from './download.ts';
 import { type Installer, InstallRefused, type Refused } from './kits/installer.ts';
 import { isComputer } from './kits/store.ts';
-import { checkRoot, record, sourceRoot } from './location.ts';
+import { checkRoot, fileRoots, record, sourceRoot } from './location.ts';
 import { validId } from './names.ts';
 import { discard, move } from './plain.ts';
 import { recoverFor, replaceFrom } from './replacement.ts';
 import { stage } from './stage.ts';
-import { folderAt, hasFiles, installed, ledger, pluginOf, present, removedCopy, writeLedger } from './stock.ts';
+import { folderAt, hasFiles, installed, ledger, pluginOf, present, removedCopy, SHELVES, writeLedger } from './stock.ts';
 import { switches } from './switches.ts';
+import { forgottenOn, setAside } from './fate.ts';
 
 /** Why an agent may not install it: Faber holds something of it. */
 export async function held(depot: Depot, item: ToolItem): Promise<Refused | undefined> {
@@ -35,6 +36,11 @@ async function admit(depot: Depot, item: ToolItem, agent: boolean): Promise<void
   await recoverFor(depot, item.id);
   const why = agent ? await held(depot, item) : undefined;
   if (why) throw new InstallRefused('held', why.text);
+  // A copy of one removed while its drive was away goes aside before the new one looks for its place.
+  for (const root of await fileRoots(depot)) {
+    if (!(await forgottenOn(depot, item.id, root))) continue;
+    for (const shelf of SHELVES) if (await present(join(root, shelf, item.id))) await setAside(root, join(root, shelf, item.id), item.id);
+  }
   if (await occupied(depot, item)) throw confirm();
 }
 async function publish(depot: Depot, item: ToolItem, root: string, made: string, agent: boolean): Promise<void> {

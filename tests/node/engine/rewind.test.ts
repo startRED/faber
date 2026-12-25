@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { changesWith } from '../../../src/engine/changes.ts';
+import { cards } from '../../../src/engine/projects/card.ts';
 import { buildChecks } from '../../../src/engine/checks.ts';
 import type { RewindPort } from '../../../src/engine/rewind.ts';
 import type { HistoryCalls } from '../../../src/engine/rewind/calls.ts';
@@ -1044,4 +1045,27 @@ test('a cut restore of the messages alone is finished also when the project\'s f
   await next.call('rewind_recover', { id });
   assert.deepEqual([next.port.blocked(id), next.s.conversations.get(id)?.messages], [false, []]);
   await next.port.mayRemove(id);
+});
+
+test("Faber's own rules file is whole before the AI has the words, so an undo of the turn takes it back for good", async () => {
+  const gate = Promise.withResolvers<void>();
+  const desk = await bench();
+  desk.git.names = ['a.txt', '.faber/rules.md'];
+  mkdirSync(join(desk.project, '.faber'));
+  desk.write('a.txt', 'before');
+  Object.assign(desk.s.store, { refreshRules: async (_: string, folder: string) => (await gate.promise, writeFileSync(join(folder, '.faber/rules.md'), 'rules'), { stacks: [] }) });
+  Object.assign(desk.s.projects, cards(desk.s));
+  const { id } = desk.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
+  void desk.s.turns.sendByItself(id, 'Do the work.', { why: 'wake.asked' });
+  await until(() => desk.live.has(id));
+  await settled();
+  const words = () => desk.commands.filter(({ command }) => command.kind === 'send').length;
+  assert.equal(words(), 0);
+  gate.resolve();
+  await until(() => words() === 1);
+  const message = await desk.turn(id, 'after');
+  const { restored, kept, partial } = await desk.restore(id, message, 'files');
+  assert.deepEqual([restored, kept, partial], [['.faber/rules.md', 'a.txt'], [], false]);
+  await settled();
+  assert.deepEqual([desk.read('.faber/rules.md'), desk.read('a.txt')], [null, 'before']);
 });

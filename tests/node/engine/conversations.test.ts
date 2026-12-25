@@ -119,6 +119,23 @@ test('deleting a chat leaves its folder to another chat that works there, also o
   assert.ok(existsSync(page), 'a chosen folder stays with its files');
 });
 
+test('a page written right after a deletion was answered stays, however long it takes to ask the other chats', async (t) => {
+  for (const later of [0, 100]) {
+    const { port, dataDir } = await opened(t, undefined, {}, Date.now());
+    const { id } = port.create({ area: 'chat', title: 'One' });
+    await port.appendSaved(id, [says('one')]);
+    const folder = await port.folder(id);
+    writeFileSync(join(folder, 'work.txt'), 'words');
+    for (let i = 0; i < 300; i++) writeFileSync(join(dataDir, 'conversations', `other-${i}.json`), JSON.stringify({ id: `other-${i}`, title: 'x'.repeat(60_000), sessions: {} }));
+    await port.remove(id);
+    if (later) await new Promise((done) => setTimeout(done, later));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'page.txt'), 'mine');
+    await until(() => noted(dataDir).length === 0);
+    assert.equal(readFileSync(join(folder, 'page.txt'), 'utf8'), 'mine', `${later} ms later`);
+  }
+});
+
 test('Faber ends in the middle of a deletion: before the record goes nothing is lost, after it the next start removes the folder', async (t) => {
   const soon = Date.now() + 60_000;
   const { files, port, dataDir } = await opened(t, undefined, {}, soon);

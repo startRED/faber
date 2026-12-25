@@ -64,11 +64,11 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
       copies: port({ guarded: () => null }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
-      tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
+      tools: port({ working: () => false, tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
       turns: port({ busy: () => false, current: () => undefined, heard: () => {}, ...turns }),
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),
-      projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [] }),
+      projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [], get: () => undefined }),
       waits: port({ waitingCommand: () => null, ceiled: () => ceiled }),
       changes: port({ writers: () => {}, blocked: () => false }),
     },
@@ -335,6 +335,7 @@ test('a Codex session that is to go waits for all that runs in it, and not for K
     'a compaction': [(at) => void Object.assign(at.record, { compacting: true }), (at) => void Object.assign(at.record, { compacting: false })],
     'a command': [(at) => at.say(STARTED), (at) => (at.say(ENDED), (at.services.sessions as unknown as WithCommands).commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0))],
     'the checks': [(at) => void Object.assign(at.services.checks, { running: () => true }), (at) => void Object.assign(at.services.checks, { running: () => false })],
+    'what the person clicked in a drawn app': [(at) => void Object.assign(at.services.tools, { working: () => true }), (at) => void Object.assign(at.services.tools, { working: () => false })],
     'a command the reply waits for': [(at) => void Object.assign(at.services.waits, { waitingCommand: () => 'npm test' }), (at) => void Object.assign(at.services.waits, { waitingCommand: () => null })],
   };
   for (const [name, [begins, ends]] of Object.entries(ways)) {
@@ -390,6 +391,62 @@ test('what is taken back in the last moment of a start is not in the session tha
   }
 });
 
+test('notes written while a session starts begin it again only when a rule of its own project is another one', async () => {
+  const { at, project, has } = await guarded();
+  at.services.sessions.retire('x', true);
+  const { tools } = at.services;
+  const { delivery } = tools;
+  const asked = { delivery: 0, standing: 0 };
+  Object.assign(tools, {
+    delivery: (...args: Parameters<typeof delivery>) => ((asked.delivery += 1), delivery(...args)),
+    // At the first look and at the last ones, more often than a start may begin again.
+    standing: async () => {
+      asked.standing += 1;
+      if (asked.standing > 8) return { all: '' };
+      takenBack(at).serverGone('files', 'other');
+      await Promise.all([takenBack(at).neverTouch('other', async () => {}), takenBack(at).neverTouch('p', async () => {})]);
+      if (asked.standing === 8) project.paths = ['F:/one', 'F:/two'];
+      return { all: '' };
+    },
+  });
+  await at.start();
+  assert.deepEqual([asked.delivery, has()], [2, ['F:/one', 'F:/two']], 'once for the rule, never for a note');
+});
+
+test('a server gone from every project begins the start of a project and of a chat again, one of a project only its own', async () => {
+  for (const [of, gone, times] of [['p', undefined, 2], ['p', 'p', 2], ['p', 'other', 1], [undefined, undefined, 2], [undefined, 'p', 1]] as const) {
+    const { at } = await guarded();
+    at.services.sessions.retire('x', true);
+    Object.assign(at.record, { projectId: of });
+    const { tools } = at.services;
+    const { delivery } = tools;
+    let asked = 0;
+    Object.assign(tools, { delivery: (...args: Parameters<typeof delivery>) => {
+      asked += 1;
+      if (asked === 1) takenBack(at).serverGone('files', gone);
+      return delivery(...args);
+    } });
+    await at.start();
+    assert.equal(asked, times, `${of} ${gone}`);
+  }
+});
+
+test('helpers hear of a changed rule while the open conversations are still being looked at, and nothing of a server that was only replaced', async () => {
+  const { at, project } = await guarded();
+  const told: unknown[][] = [];
+  Object.assign(at.services.helpers, { serverGone: (...what: unknown[]) => void told.push(what), neverTouch: async (...what: unknown[]) => void told.push(what) });
+  const look = holds(at.services.projects, 'neverTouch', 1, project.paths);
+  const taking = takenBack(at).neverTouch('p', async () => {});
+  await look.asked;
+  assert.deepEqual(told, [['p']]);
+  look.go();
+  await taking;
+  Object.assign(at.services.sessions.live('x') as object, { given: [{ kind: 'server', name: 'files' }] });
+  takenBack(at).serverGone('files', undefined, 'replaced');
+  assert.equal(told.length, 1);
+  assert.equal(at.services.sessions.live('x'), undefined, 'the conversation gets the new copy with its next turn');
+});
+
 test('a path added while a message is on its way to the open session has it go to another one', async () => {
   const { at, project, has } = await guarded();
   const last = holds(at.services.tools, 'own', 1, undefined);
@@ -406,6 +463,87 @@ test('a path added while a message is on its way to the open session has it go t
   await taking;
 });
 
+test('a start while the notes are being saved waits for the end of it, and has the rules of then', async () => {
+  for (const [when, open] of [['from the start', true], ['from the start', false], ['at its first look', true], ['at its first look', false], ['at its last look', false]] as const) {
+    const { at, project, has } = await guarded();
+    if (!open) at.services.sessions.retire('x', true);
+    const saved = Promise.withResolvers<void>();
+    let taking: Promise<void> | undefined;
+    const save = () => void (taking ??= takenBack(at).neverTouch('p', () => saved.promise));
+    const { tools } = at.services;
+    let looks = 0;
+    if (when === 'from the start') save();
+    else if (open) Object.assign(tools, { own: async () => save() });
+    else Object.assign(tools, { standing: async () => ((looks += 1) === (when === 'at its first look' ? 1 : 2) && save(), { all: '' }) });
+    const opened = at.sinks.length;
+    let ready = false;
+    const starting = at.start().then(() => (ready = true));
+    for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+    assert.deepEqual([ready, at.sinks.length], [false, opened], `${when}, open: ${open}`);
+    project.paths = ['F:/one', 'F:/two'];
+    saved.resolve();
+    await Promise.all([starting, taking]);
+    assert.deepEqual([has(), at.sinks.length], [['F:/one', 'F:/two'], opened + 1], `${when}, open: ${open}`);
+  }
+});
+
+test('a new save at every look makes no start fail, and all of them together keep one waiting for the time of one', async () => {
+  const { at, project, has } = await guarded();
+  at.services.sessions.retire('x', true);
+  let [saves, saved] = [0, Promise.withResolvers<void>()];
+  const taking: Promise<void>[] = [];
+  Object.assign(at.services.tools, { own: async () => {}, standing: async () => {
+    if ((saves += 1) <= 8) taking.push(takenBack(at).neverTouch('p', () => saved.promise));
+    return { all: '' };
+  } });
+  const starting = at.start();
+  for (let n = 1; n <= 8; n++) {
+    for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+    assert.equal(taking.length, n);
+    project.paths = ['F:/one', `F:/${n}`];
+    const { resolve } = saved;
+    saved = Promise.withResolvers<void>();
+    resolve();
+  }
+  await starting;
+  assert.deepEqual(has(), ['F:/one', 'F:/8']);
+  await Promise.all(taking);
+
+  // Each begins just before the last one ends.
+  at.services.sessions.retire('x', true);
+  let next = Promise.withResolvers<void>();
+  const more = [takenBack(at).neverTouch('p', () => next.promise)];
+  let ready = false;
+  const late = at.start().then(() => (ready = true));
+  for (const [ms, done] of [[6_000, false], [3_999, false], [1, true]] as const) {
+    at.pass(ms);
+    const { resolve } = next;
+    next = Promise.withResolvers<void>();
+    more.push(takenBack(at).neverTouch('p', () => next.promise));
+    resolve();
+    for (let i = 0; i < 40; i++) await new Promise(setImmediate);
+    assert.equal(ready, done, String(ms));
+  }
+  next.resolve();
+  await Promise.all([late, ...more]);
+});
+
+test('a start waits for the notes of its own project only, and gives way to a Stop', async () => {
+  const { at } = await guarded();
+  const saved = Promise.withResolvers<void>();
+  const other = takenBack(at).neverTouch('other', () => saved.promise);
+  await at.start();
+  const own = takenBack(at).neverTouch('p', () => saved.promise);
+  let stands = true;
+  let looked = 0;
+  Object.assign(at.services.conversations, { folder: async () => ((looked += 1), 'F:/x') });
+  const starting = at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn', () => stands);
+  stands = false;
+  saved.resolve();
+  assert.deepEqual([await starting, looked], [null, 0], 'a stopped one looks at nothing');
+  await Promise.all([other, own]);
+});
+
 test('nothing begins by itself while a path is being added, and a session that opened meanwhile is looked at too', async () => {
   const { at, project } = await guarded();
   const live = () => at.services.sessions.live('x') as unknown as { looks?: number; narrowed?: boolean };
@@ -413,7 +551,13 @@ test('nothing begins by itself while a path is being added, and a session that o
   const taking = takenBack(at).neverTouch('p', () => saved.promise);
   assert.equal(live().looks, 1);
   at.services.sessions.retire('x', true);
-  await at.start();
+  const starting = at.start();
+  // A save that hangs keeps nobody waiting for ever: the rules of before it hold until it is over.
+  at.pass(9_999);
+  await new Promise(setImmediate);
+  assert.equal(live(), undefined);
+  at.pass(1);
+  await starting;
   assert.equal(live().narrowed, undefined);
   project.paths = ['F:/one', 'F:/two'];
   saved.resolve('kept');
@@ -422,6 +566,24 @@ test('nothing begins by itself while a path is being added, and a session that o
 
   const failed = takenBack(at).neverTouch('p', () => Promise.reject(new Fail('error.memory.write')));
   await assert.rejects(failed, { key: 'error.memory.write' });
+});
+
+test('the project knows of a save from before it is written until it is over, and only then are the rules read again', async () => {
+  for (const [fails, open] of [[false, true], [true, true], [false, false]] as const) {
+    const { at } = await guarded();
+    if (!open) at.services.sessions.retire('x', true);
+    const order: string[] = [];
+    Object.assign(at.services.projects, {
+      changing: async (id: string) => (await new Promise(setImmediate), order.push(`changing ${id}`), () => void order.push('over')),
+      neverTouch: async () => (order.push('read'), ['F:/one']),
+    });
+    const taking = takenBack(at).neverTouch('p', async () => {
+      order.push('save');
+      if (fails) throw new Fail('error.memory.write');
+    });
+    await (fails ? assert.rejects(taking, { key: 'error.memory.write' }) : taking);
+    assert.deepEqual(order, ['changing p', 'save', 'over', ...(open ? ['read'] : [])]);
+  }
 });
 
 test('helpers at work are told of what is taken back once it is, and one that cannot be told stops nothing', async () => {

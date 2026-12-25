@@ -34,6 +34,7 @@ import { asker } from './sessions/ask.ts';
 import type { WithTakenBackFromHelpers } from './helpers.ts';
 import type { WithFreshRules } from './projects/card.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
+import { Patience, Takings } from './sessions/taken_back.ts';
 import { available } from './turns/pick.ts';
 import { EVERY_SERVER, serversIn, staleAreas } from './sessions/shared.ts';
 import { warming, type WithDraft } from './sessions/warm.ts';
@@ -50,6 +51,9 @@ const IDLE_AGAIN = 10_000;
 const SHARED_TREE = 'process-tree';
 /** Starts begun again because what they were made from changed on the way, before the reply says so. */
 const MAX_AGAIN = 5;
+
+/** A start waits so long for notes that are being saved, and for one of them. After it the rules from before the save hold too, until it is over. */
+const SAVING = 10_000;
 
 type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
 interface Held extends LiveSession, WithSubagents {
@@ -157,10 +161,12 @@ export interface WithReset {
   start(...asked: Parameters<Sessions['start']>): Promise<(NonNullable<Awaited<ReturnType<Sessions['start']>>> & { readonly reset?: true }) | null>;
 }
 
-// contract-request: `Turns.startAgain`.
+// contract-request: `Turns.startAgain` and `looked`.
 export interface WithAgain {
   /** The reply under way holds nothing yet and starts again on a new session. False when it cannot. */
   startAgain(conversation: string): boolean;
+  /** A look at what the person may have taken back from its session is over. */
+  looked(conversation: string): void;
 }
 
 // contract-request: `Sessions.stopReplaced`.
@@ -174,8 +180,11 @@ export interface WithReplaced {
 export interface WithTakenBack {
   /** A turn it began by itself was wider than the person allows now, and was cut: it closes once that is over. */
   wider(conversation: string): void;
-  /** This tool server is off, gone or another one. In every project, without `project`. */
-  serverGone(name: string, project?: string): void;
+  /**
+   * This tool server is off, gone or another one. In every project, without `project`. `replaced`: Faber put another copy in its
+   * place and kept the files of this one. The person took nothing back, so a helper at work finishes with the copy it has.
+   */
+  serverGone(name: string, project?: string, replaced?: 'replaced'): void;
   /** `change` may change what the person said nobody may touch in this project: until its end is known nothing begins by itself. */
   neverTouch<T>(project: string, change: () => Promise<T>): Promise<T>;
 }
@@ -233,12 +242,12 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (held.prepared || !record || record.temporary || (held.writing && !held.peers) || background.work(id) !== null || !quiet(id)) return undefined;
     return record.sessions.codex;
   };
-  /** Nothing of a Codex thread that is to go runs in its process. Helpers and a rest of Keep going need the conversation, not that
+  /** Nothing of a Codex thread that is to go runs in its process, a click in a drawn app included. Helpers and a rest of Keep going need the conversation, not that
    * process, and a goal would begin again and be cut each time meanwhile. */
   const doneThere = (id: string, held: Held): boolean => {
     const c = s.conversations.get(id);
     const answers = s.turns.current(id) !== undefined || c?.compacting === true || c?.messages.at(-1)?.status === 'streaming';
-    return held.vendor === 'codex' && !answers && !(held.writing && !held.peers) && background.work(id) === null && !unlessMissing(() => s.checks.running(id), false) && s.waits.waitingCommand(id) === null;
+    return held.vendor === 'codex' && !answers && !(held.writing && !held.peers) && background.work(id) === null && !unlessMissing(() => s.checks.running(id), false) && !unlessMissing(() => s.tools.working(id), false) && s.waits.waitingCommand(id) === null;
   };
   /** After a while the process closes. Codex is asked about its thread first: a goal, or a writer Faber cannot see, keeps it. */
   const waitIdle = (conversation: string, held: Held, delay: number, again: boolean): void => {
@@ -291,8 +300,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       s.log(`the helpers were not told what was taken back: ${e instanceof Fail ? e.key : 'unknown'}`);
     }
   };
-  /** How often something was taken back: a start during which it moved read what is no longer true, and begins again. */
-  let takings = 0;
+  const takings = new Takings();
   const takenBack: WithTakenBack = {
     wider(conversation) {
       const held = open.get(conversation);
@@ -300,13 +308,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       // so an open thread would only cost.
       if (held) narrow(conversation, held);
     },
-    serverGone(name, project) {
-      takings += 1;
+    serverGone(name, project, replaced) {
+      takings.serverGone(project);
       for (const [id, held] of [...open]) {
         if (project !== undefined && s.conversations.get(id)?.projectId !== project) continue;
         if (held.given.some((part) => part.kind === 'server' && part.name === name)) narrow(id, held);
       }
-      void helpersLose((helpers) => helpers.serverGone?.(name, project));
+      if (!replaced) void helpersLose((helpers) => helpers.serverGone?.(name, project));
     },
     async neverTouch(project, change) {
       const mark = () => {
@@ -315,22 +323,33 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         return mine;
       };
       const unmark = (held: Held): void => void (held.looks = (held.looks ?? 1) - 1);
+      const projects = s.projects as Partial<WithFreshRules>;
       const before = mark();
+      const over = takings.saves(project);
+      const late = s.clock.after(SAVING, over);
+      let saved: (() => void) | undefined;
       try {
+        saved = await projects.changing?.(project);
         return await change();
       } finally {
-        takings += 1;
+        late();
+        saved?.();
+        takings.notesChanged(project);
+        over();
+        // Beside the reads for the open conversations, never after them: a helper works on until it is told.
+        const told = helpersLose((helpers) => helpers.neverTouch?.(project));
         // Also those that opened meanwhile, and after a change that failed: a part of it may be on the disk.
         const now = mark();
         for (const [, held] of before) unmark(held);
         await Promise.all(now.map(async ([id, held]) => {
           // Rules that cannot be read may forbid anything.
-          const paths = await (s.projects as WithFreshRules).neverTouch(project, held.folder, true).catch(() => undefined);
-          unmark(held);
+          const paths = await s.projects.neverTouch(project, held.folder).catch(() => undefined);
           const more = paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
           if (more) narrow(id, held);
+          unmark(held);
+          (s.turns as Partial<WithAgain>).looked?.(id);
         }));
-        await helpersLose((helpers) => helpers.neverTouch?.(project));
+        await told;
       }
     },
   };
@@ -686,13 +705,23 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   };
   /** `stands`: whoever asked still wants it. It is asked again after every wait: a stopped reply loads no model and opens nothing.
    * `opens`: no open session goes on, so what the project's files say is read at once. */
-  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0, opens = !open.has(conversation)): Promise<Started> => {
+  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0, opens = !open.has(conversation), patience = new Patience(s.clock, SAVING)): Promise<Started> => {
     if (rounds > MAX_AGAIN) {
       s.log('a session did not start: its settings changed at every look');
       throw new Fail('error.driverStopped');
     }
-    const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, rounds + 1);
-    const takingsThen = takings;
+    const projectNow = (): string | undefined => s.conversations.get(conversation)?.projectId;
+    const saving = (of: string | undefined): Promise<void> | undefined => (patience.over ? undefined : takings.saving(of));
+    // The wait for a save is a pace of its own: however many come, they are no settings that never rest.
+    const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, saving(projectNow()) ? rounds : rounds + 1, undefined, patience);
+    // Rules read before the end of the save would hold for the whole turn.
+    for (let save; (save = saving(projectNow())) !== undefined; ) {
+      await patience.wait(save);
+      if (!stands()) return null;
+    }
+    const project = projectNow();
+    const servers = takings.servers(project);
+    let notes = takings.notes(project);
     const pick = available(s, asked);
     const { vendor } = pick;
     const cli = s.launcher.cli(vendor);
@@ -714,7 +743,14 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const due = mode === 'turn' && ((await computerOf(s)?.due(conversation, { vendor, permissions })) ?? false);
     const before = opens ? await seen.standing(permissions) : { own: await seen.own(permissions) };
     if (!stands()) return null;
-    if (seen.moved(level) || takings !== takingsThen) return afresh();
+    // A note was written meanwhile: only one that changed the rules has this start begin again.
+    while (takings.notes(project) !== notes) {
+      notes = takings.notes(project);
+      const now = await seen.tuning();
+      if (!stands()) return null;
+      if (!isDeepStrictEqual(now, settings)) return afresh();
+    }
+    if (seen.moved(level) || takings.servers(project) !== servers || saving(project)) return afresh();
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
     const native = record.rewindNative;
@@ -737,7 +773,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     // Switched on in Catalog since: the control of the computer comes only with a new process.
     const has = !due || (held?.computer ?? false);
     if (same && !again && has) return reused(held);
-    if (!('all' in before)) return begin(conversation, asked, mode, stands, rounds, true);
+    if (!('all' in before)) return begin(conversation, asked, mode, stands, rounds, true, patience);
     if (held && (!again || vendor === 'codex')) {
       // A saved thread of Codex works in one process at a time: only closing lets go of it on the old one.
       retire(conversation, held.vendor === 'codex' && !leftAtWork(conversation, held));
@@ -762,10 +798,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       // The first message of the session brings the files of the chat's group.
       if (group?.files.length) files = await groupFiles(s.dataDir, group, folder);
       // What the person took back while the tools were made ready is not handed over: everything is asked again.
-      stale = await seen.changed({ level, tuning: settings, standing: before.all });
+      do {
+        notes = takings.notes(project);
+        stale = await seen.changed({ level, tuning: settings, standing: before.all });
+      } while (!stale && takings.notes(project) !== notes);
       // The person went back meanwhile: the saved session knows what was undone.
       const now = s.conversations.get(conversation);
-      stale ||= takings !== takingsThen || now === undefined || now.rewindNative !== native || resumable(read(now), vendor) !== saved;
+      stale ||= takings.servers(project) !== servers || saving(project) !== undefined || now === undefined || now.rewindNative !== native || resumable(read(now), vendor) !== saved;
     } catch (e) {
       launch.tools.release();
       throw e;
