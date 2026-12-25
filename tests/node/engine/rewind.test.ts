@@ -5,6 +5,7 @@ import { afterEach, test } from 'node:test';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { changesWith } from '../../../src/engine/changes.ts';
 import type { RewindPort } from '../../../src/engine/rewind.ts';
+import type { HistoryCalls } from '../../../src/engine/rewind/calls.ts';
 import { type HistoryThread, type OpenHistory, openHistory } from '../../../src/engine/rewind/history.ts';
 import { newId } from '../../../src/lib/ids.ts';
 import { Fail } from '../../../src/shared/failure.ts';
@@ -13,6 +14,12 @@ import type { RewindMode, RewindPreview, RewindRedoInfo, RewindResult } from '..
 import { Listing, newFolder } from '../projects/rewind/support.ts';
 import { type Desk, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
 
+/** The real thread, with a step of the test around each call. */
+const around = (step: (name: string, run: () => Promise<unknown>) => Promise<unknown>): OpenHistory => async (options) => {
+  const thread = await openHistory(options);
+  const call = (name: keyof HistoryCalls, ...args: never[]): Promise<unknown> => step(name, () => (thread.call as (...all: unknown[]) => Promise<unknown>)(name, ...args));
+  return { ...thread, call: call as HistoryThread['call'] };
+};
 const desks = new Set<Desk>();
 // Its history keeps the folder open.
 afterEach(async () => {
@@ -79,10 +86,7 @@ const worked = async (desk: Bench, text = 'after'): Promise<{ id: string; messag
 test('a turn starts only after the files before it are saved, and its point closes when it ends', async () => {
   const gate = Promise.withResolvers<void>();
   const desk = await bench({
-    open: async (options) => {
-      const thread = await openHistory(options);
-      return { ...thread, call: async (name, ...args) => (name === 'capture' ? gate.promise : Promise.resolve()).then(() => thread.call(name, ...args)) };
-    },
+    open: around((name, run) => (name === 'capture' ? gate.promise : Promise.resolve()).then(run)),
   });
   desk.write('a.txt', 'before');
   const { id } = desk.s.conversations.create({ area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
@@ -199,17 +203,11 @@ test('what begins while the files are read makes that reading worthless', async 
   let desk: Bench | undefined;
   let meanwhile = (): void => {};
   desk = await bench({
-    open: async (options) => {
-      const thread = await openHistory(options);
-      return {
-        ...thread,
-        async call(name, ...args) {
-          const answer = await thread.call(name, ...args);
-          if (name === 'scan' && (scans += 1) === 1) meanwhile();
-          return answer;
-        },
-      };
-    },
+    open: around(async (name, run) => {
+      const answer = await run();
+      if (name === 'scan' && (scans += 1) === 1) meanwhile();
+      return answer;
+    }),
   });
   desk.write('a.txt', 'before');
   const { id } = await desk.working('project');
@@ -237,10 +235,7 @@ test('without git, or while the history is busy, the turn goes on and its point 
 
   const gate = Promise.withResolvers<void>();
   const desk = await bench({
-    open: async (options) => {
-      const thread = await openHistory(options);
-      return { ...thread, call: async (name, ...args) => (name === 'capture' ? gate.promise : Promise.resolve()).then(() => thread.call(name, ...args)) };
-    },
+    open: around((name, run) => (name === 'capture' ? gate.promise : Promise.resolve()).then(run)),
   });
   desk.write('a.txt', 'before');
   const { id: first } = desk.s.conversations.create({ area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
@@ -280,16 +275,13 @@ test('a restore has its folder to itself', async () => {
   const gate = Promise.withResolvers<void>();
   let held = false;
   const desk = await bench({
-    open: async (options) => {
-      const thread = await openHistory(options);
-      return { ...thread, async call(name, ...args) {
-        if (name === 'restore') {
-          held = true;
-          await gate.promise;
-        }
-        return thread.call(name, ...args);
-      } };
-    },
+    open: around(async (name, run) => {
+      if (name === 'restore') {
+        held = true;
+        await gate.promise;
+      }
+      return run();
+    }),
   });
   const { id, message } = await worked(desk);
   const other = desk.s.conversations.create({ area: 'project', projectId: 'p', choice: { vendor: 'claude' } }).id;
@@ -309,13 +301,10 @@ test('a restore has its folder to itself', async () => {
 test('a restore whose end was not saved holds everything until it is finished', async () => {
   let fails = true;
   const desk = await bench({
-    open: async (options) => {
-      const thread = await openHistory(options);
-      return { ...thread, call: async (name, ...args) => {
-        if (name === 'acknowledge' && fails) throw new Fail('error.rewind.storage');
-        return thread.call(name, ...args);
-      } };
-    },
+    open: around(async (name, run) => {
+      if (name === 'acknowledge' && fails) throw new Fail('error.rewind.storage');
+      return run();
+    }),
   });
   const { id, message } = await worked(desk);
   const result = await desk.restore(id, message);
@@ -335,13 +324,10 @@ test('the next start finishes a restore that was cut, before anything goes on', 
   const disk = new Map<string, Conversation>();
   const cut = await bench({
     folder, disk,
-    open: async (options) => {
-      const thread: HistoryThread = await openHistory(options);
-      return { ...thread, call: async (name, ...args) => {
-        if (name === 'acknowledge') throw new Fail('error.rewind.storage');
-        return thread.call(name, ...args);
-      } };
-    },
+    open: around(async (name, run) => {
+      if (name === 'acknowledge') throw new Fail('error.rewind.storage');
+      return run();
+    }),
   });
   const { id, message } = await worked(cut);
   const whole = structuredClone(disk.get(id)) as Conversation;

@@ -108,8 +108,8 @@ export const bindingsOf = (c: Read): string => restOf({ ...partsOf(c), messages:
 export const handOver = async (c: Read): Promise<Handed> => {
   const rest = paced();
   const parts = restOf({ ...partsOf(c), messages: [] });
-  const messages: string[] = [];
-  for (const one of [...c.messages]) {
+  const [now, messages]: [readonly Readonly<Message>[], string[]] = [c.messages.slice(), []];
+  for (const one of now) {
     await rest();
     messages.push(messageText(one as Message));
   }

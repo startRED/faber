@@ -75,7 +75,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
       });
       try {
         // The others wait only if they work here: where each one does is looked at once, while the files go back.
-        for (const c of [...s.conversations.loaded()]) if (writers.place(c.id) === undefined) void writers.locate(c.id).catch(() => {});
+        for (const c of s.conversations.loaded()) if (writers.place(c.id) === undefined) void writers.locate(c.id).catch(() => {});
         const c = s.conversations.get(id);
         if (!c || !now) throw new Fail('error.conversationGone');
         return await work(now, folder, c);

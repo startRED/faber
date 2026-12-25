@@ -159,7 +159,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       const now = message && !busy && gitOf(s) ? await history() : null;
       const others = await writers.located(() => {
         if (busy || !now) return null;
-        return (busy = mine = true) && writers.running(root, id);
+        busy = mine = true;
+        return writers.running(root, id);
       });
       const saved = s.conversations.get(id);
       if (now && others && message && saved) {
@@ -190,7 +191,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
 
   const release = (): void => {
     busy = false;
-    for (const id of [...writers.deleted.keys()]) settle(id);
+    for (const id of writers.deleted.keys()) settle(id);
     const again = [...deferred];
     deferred.clear();
     for (const id of again) seal(id);
@@ -201,7 +202,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     if (!writers.deleted.has(id) || writers.active(id)) return;
     writers.deleted.delete(id);
     writers.forget(id);
-    for (const c of [...s.conversations.loaded()]) seal(c.id);
+    for (const c of s.conversations.loaded()) seal(c.id);
   };
   const close = async (id: string): Promise<void> => {
     const c = s.conversations.get(id);
@@ -327,7 +328,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
         state.recovering = on;
       },
       resume(): void {
-        for (const c of [...s.conversations.loaded()]) seal(c.id);
+        for (const c of s.conversations.loaded()) seal(c.id);
         rest();
       },
     } satisfies Rewinding,
