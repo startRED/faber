@@ -40,7 +40,8 @@ import type { SiblingsPlus } from './siblings.ts';
 import { retainedFailureTail } from './siblings/masking.ts';
 import { installHold } from './install_gate.ts';
 import { isCliCommand, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
-import { cleanTmp, hasTmp } from '../store/permissions.ts';
+import { cleanTmp } from '../store/permissions.ts';
+import { newFiles } from '../store/workspace.ts';
 import { naming } from './turns/naming.ts';
 import { available } from './turns/pick.ts';
 import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, timed } from './turns/queue.ts';
@@ -49,11 +50,12 @@ import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
 import { computerOf } from './computer.ts';
 import { unattended } from './worker_memory.ts';
-import type { WithAgain, WithCommands, WithFirst, WithReplaced } from './sessions.ts';
+import type { WithAgain, WithCommands, WithFirst, WithGoal, WithReplaced } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, readsCommands, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
 import { turnScreen } from './turns/screen.ts';
+import { viewTools } from './turns/views.ts';
 import { TOOL_OUTPUT_CHARS } from '../contract/driver.ts';
 import { takeChars } from '../lib/text.ts';
 import { childPages, type WithChildPages } from './turns/child_pages.ts';
@@ -105,7 +107,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const open = new Map<string, Turn>();
   /** Turns whose checks hold their end. */
   const ending = new Map<string, Turn>();
-  /** The temporary files of a chat's last turn, while they are being removed. */
+  /** The folder of a chat's last turn, while its temporary files go and the files it made are listed: the next turn waits. */
   const scratch = new Map<string, Promise<void>>();
   const names = naming(s);
   const texts = sentTexts(s.dataDir);
@@ -520,7 +522,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     open.delete(conversation);
     doubt(turn);
     const unsent = unsend(conversation, turn);
-    cleanScratch(conversation);
+    tidyFolder(turn);
     const ok = replyOf(turn)?.status === 'done';
     // Its own request goes with it; a compaction an earlier turn started does not.
     if (!ok && !s.conversations.get(conversation)?.compacting) contextOf(s)?.drop(conversation);
@@ -543,13 +545,23 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     shown(turn, ok, unsent);
     goOn(turn, ok, approving, read);
   };
-  /** A chat's own folder keeps no temporary files of the turn that ended. */
-  const cleanScratch = (id: string): void => {
-    const c = s.conversations.get(id);
-    if (c?.area !== 'chat' || c.workingFolder !== undefined) return;
-    if (!soft('the scratch folder', () => hasTmp(join(s.chatDir, id)), false)) return;
-    const cleaning = s.conversations.folder(id).then(cleanTmp).catch(() => {}).finally(() => void (scratch.get(id) === cleaning && scratch.delete(id)));
-    scratch.set(id, cleaning);
+  /** A chat's own folder keeps no temporary files of the turn that ended, and its reply shows the files the turn made. */
+  const tidyFolder = (turn: Turn): void => {
+    const { conversation } = turn;
+    const c = s.conversations.get(conversation);
+    const since = replyOf(turn)?.at;
+    if (c?.area !== 'chat' || since === undefined) return;
+    const own = c.workingFolder === undefined;
+    const look = async (): Promise<void> => {
+      const folder = await s.conversations.folder(conversation);
+      if (own) await cleanTmp(folder).catch(() => {});
+      const files = await newFiles(folder, since);
+      if (files.length === 0) return;
+      s.conversations.message(conversation, turn.reply, (m) => void (m.files = files));
+      show(turn, true);
+    };
+    const tidying = look().catch(() => {}).finally(() => void (scratch.get(conversation) === tidying && scratch.delete(conversation)));
+    scratch.set(conversation, tidying);
   };
   const shown = (turn: Turn, ok: boolean, unsent: boolean): void => {
     const { conversation } = turn;
@@ -1308,6 +1320,40 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     endWaiting(id);
   };
 
+  /** The person's own Stop. */
+  const stoppedByPerson = (id: string): void => {
+    soft('sessions.holdGoal', () => (s.sessions as Partial<WithGoal>).holdGoal?.(id), undefined);
+    interrupt(id, true);
+  };
+  /** The reply stops and this waiting message is the next turn. The others go on waiting as they were: the person only put one first. */
+  const cutIn = async (id: string, turnId: string): Promise<void> => {
+    const queued = s.conversations.get(id)?.queued ?? [];
+    const item = queued.find((q) => q.id === turnId);
+    // Already gone out, or taken by the reply: that reply is not the one the person wanted to stop.
+    if (!item) throw new Fail('error.messageGone');
+    if (item.sending) return;
+    const free = new Set(queued.filter((q) => !q.held).map((q) => q.id));
+    const hold = (on: boolean): void => {
+      if (!s.conversations.get(id)?.queued?.some((q) => free.has(q.id))) return;
+      s.conversations.edit(id, 'turns', (c) => {
+        c.queued = (c.queued ?? []).map((q) => {
+          const { held: _, ...rest } = q;
+          return !free.has(q.id) ? q : on ? { ...rest, held: true } : rest;
+        });
+      });
+    };
+    stoppedByPerson(id);
+    const sending = sendQueued(id, turnId);
+    // Before any wait: a Stop pressed meanwhile holds them again.
+    hold(false);
+    showQueue(id);
+    await sending.catch((e: unknown) => {
+      hold(true);
+      showQueue(id);
+      throw e;
+    });
+  };
+
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
   const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false }: { readonly wake?: Wake; readonly outside?: boolean } = {}): Promise<string> => {
     nothingHeld();
@@ -1470,7 +1516,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     },
     async interrupt({ id, by }) {
       if (by != null && !(await startedBy(by, id))) throw new Fail('error.session.refused', 'that conversation was not started by you');
-      if (await loaded(id).catch(() => undefined)) interrupt(id, true);
+      if (await loaded(id).catch(() => undefined)) stoppedByPerson(id);
     },
     send: ({ req, access }, { outside }) => send(req, access ?? undefined, { outside }),
     // contract-request: `Plans.followUp`.
@@ -1521,19 +1567,19 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       showQueue(id);
     },
     async send_queued({ id, turnId, cut }, { outside }) {
-      if (cut) throw new Fail('error.host.notPorted', 'send_queued with cut');
       await loaded(id);
       if (outside) computerOf(s)?.unattended(id, turnId);
-      await sendQueued(id, turnId);
+      await (cut ? cutIn : sendQueued)(id, turnId);
     },
   };
   return {
     port,
     handlers,
+    tools: viewTools(s),
     async stop() {
       closing = true;
       for (const turn of open.values()) turn.steering.length = 0;
-      await Promise.all([...recording, pages.settled()]);
+      await Promise.all([...recording, ...scratch.values(), pages.settled()]);
     },
   };
 };
