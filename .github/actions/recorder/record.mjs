@@ -15,7 +15,7 @@ let sent = 0;
 const read = (name) => { try { return readFileSync(name, 'utf8'); } catch { return ''; } };
 const send = (what) => new Promise((done) => {
   sent += 1;
-  const out = path.join(folder, `${what}.log`);
+  const out = path.join(folder, `${what}-${sent % 5}.log`);
   // The end of each: what came last is what counts.
   writeFileSync(out, `${read(file).slice(-60_000)}\n=== tries\n${read(path.join(RUNNER_TEMP, 'tries.log')).slice(-5000)}\n=== update.log\n${read(path.join(APPDATA, 'Faber/update.log'))}\n=== startup.log\n${read(path.join(APPDATA, 'Faber/startup.log'))}`);
   execFile(process.execPath, [upload], { windowsHide: true, timeout: 40_000, env: { ...process.env, INPUT_NAME: `m${MACHINE}-${what}-${String(sent).padStart(3, '0')}`, INPUT_PATH: out, 'INPUT_IF-NO-FILES-FOUND': 'warn', INPUT_OVERWRITE: 'false', 'INPUT_COMPRESSION-LEVEL': '6', 'INPUT_RETENTION-DAYS': '1', 'INPUT_INCLUDE-HIDDEN-FILES': 'false', INPUT_ARCHIVE: 'true' } },
@@ -32,7 +32,7 @@ if (kept) {
 const { processes } = await import('../../../src/native/index.ts');
 let before = new Map();
 let last = Date.now();
-let sending = false;
+let sending = 0;
 for (let i = 0; ; i += 1) {
   const began = performance.now();
   try {
@@ -48,10 +48,10 @@ for (let i = 0; ; i += 1) {
     }
     before = now;
   } catch (error) { note(`look failed: ${error}`); }
-  if (!sending && Date.now() - last > 3500) {
+  if (sending < 3 && sent < 480 && Date.now() - last > 1100) {
     last = Date.now();
-    sending = true;
-    void send('live').finally(() => { sending = false; });
+    sending += 1;
+    void send('live').finally(() => { sending -= 1; });
   }
   await new Promise((done) => setTimeout(done, Math.max(20, 250 - (performance.now() - began))));
 }

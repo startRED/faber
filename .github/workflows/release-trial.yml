@@ -13,9 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [install-1, install-2, install-3, install-4, install-5, install-6, calls-1, calls-2, calls-3, calls-4, feed-1, feed-2, feed-3, restart-1]
+        machine: [install-1, two-1, new-1, kill-1, files-1, restart-1, install-2, two-2, new-2, kill-2, files-2, install-3, two-3, new-3, two-4]
     runs-on: windows-latest
-    timeout-minutes: 26
+    timeout-minutes: 16
     env:
       MACHINE: ${{ matrix.machine }}
     steps:
