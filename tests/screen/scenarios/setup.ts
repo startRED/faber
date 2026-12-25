@@ -297,6 +297,32 @@ export const scenarios: Scenario[] = [
     }),
   },
   {
+    name: 'first run: no AI to the end shows no tutorial, and connecting an account afterwards starts it',
+    run: (ctx) => withRelease(ctx, false, async (release) => {
+      const app = await ctx.launch(codexMissing(release));
+      const { page } = app;
+      await waitForGuide(page);
+      await finish(page);
+      // With no AI connected the new conversation gives way to the empty state, and the tutorial does not start.
+      await page.waitVisible(await page.named('heading', 'empty.noAiTitle'));
+      equal(await page.count(css('.composer')), 0, 'no composer with no AI');
+      await pause(0.5);
+      equal(await page.count(css('.tour')), 0, 'no tutorial with no AI');
+      // The button of the empty state opens the account cards in their plain mode; connecting there brings the tutorial.
+      await page.click(await page.named('button', 'empty.noAiButton'));
+      await waitForGuide(page);
+      await clickInGuide(page, 'setup.chatgpt');
+      await installAndConnectCodex(ctx, page, release);
+      await page.click(guide.role('button', await page.textOf('setup.close')).exact());
+      await skipTour(page);
+      await saved(ctx, 'the end of the tutorial to be saved', (s) => s.tutorialDone === true);
+      // Asking Codex for its limits and models starts app servers: they ask again only while the models are missing.
+      const servers = ctx.records().filter((r) => r.args[0] === 'app-server').length;
+      ensure(servers <= 3, `Codex was asked for its models too often: ${servers} app servers`);
+      await ctx.close(app);
+    }),
+  },
+  {
     name: 'reconnecting an account saves the setup choice and keeps the finished tutorial and the first-run answers',
     async run(ctx) {
       // A person who skipped the accounts long ago, finished the tutorial, and answered the first-run question.
