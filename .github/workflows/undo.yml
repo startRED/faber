@@ -15,7 +15,7 @@ jobs:
       matrix:
         load: [idle, busy]
         tree:
-          - { name: routing, sha: 75d7400ff47ebf5dd629222196721ab1fd6e535a }
+          - { name: fixed, sha: bf3fb0e31fddec339a5f7e1c911fd547b4bdba5a }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,4 +30,4 @@ jobs:
       - shell: bash
         env:
           TREE: ${{ matrix.tree.name }}
-        run: node "$RUNNER_TEMP/undo/instrument.mjs" && node "$RUNNER_TEMP/undo/runs.mjs" 10 ${{ matrix.load }}
+        run: cp "$RUNNER_TEMP/undo/slice.test.ts" tests/node/engine/slice.test.ts && node "$RUNNER_TEMP/undo/instrument.mjs" && node "$RUNNER_TEMP/undo/runs.mjs" 10 ${{ matrix.load }}

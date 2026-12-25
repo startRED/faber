@@ -13,7 +13,8 @@ b = once(b, "    let engine = await started(world, t.after.bind(t), [vendor]);\n
     (engine as any).hear = (line: string) => { const m = JSON.parse(line).event; if (m?.type === 'message') note('said', { id: m.conversationId.slice(0, 4), role: m.message.role, status: m.message.status, n: m.message.text.length, look: m.message.rewind && [m.message.rewind.at, m.message.rewind.sealed, m.message.rewind.coverage] }); hear(line); };
     try {
 `);
-b = once(b, "      assert.equal(error, undefined);\n      await streaming(engine, ok);\n", "      note('answered', { id: ok?.slice(0, 4), alive: alive() });\n      assert.equal(error, undefined);\n      await streaming(engine, ok);\n      note('words', { alive: alive() });\n");
+const waits = /      assert\.equal\(error, undefined\);\n(      await .*'the first words'\);\n|      await streaming\(engine, ok\);\n)/.exec(b);
+b = once(b, waits[0], `      note('answered', { id: ok?.slice(0, 4), alive: alive() });\n${waits[0]}      note('words', { alive: alive() });\n`);
 b = once(b, "    const says = async (projectId: string, conversationId?: string): Promise<string> => {\n", "    const says = async (projectId: string, conversationId?: string): Promise<string> => {\n      note('send', { projectId, alive: alive() });\n");
 b = once(b, "      return folder;\n    };\n", "      note('wrote', { folder });\n      return folder;\n    };\n");
 const end = b.lastIndexOf('  });\n}');
