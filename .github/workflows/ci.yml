@@ -312,6 +312,7 @@ jobs:
           npm run lint
           npm run typecheck
           npm run test:scripts
+          node scripts/native-build.mjs --check
           cargo fmt --all --check
           cargo clippy --workspace --all-targets -- -D warnings
           cargo clippy -p faber --features test-hooks -- -D warnings
