@@ -239,12 +239,12 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (held.prepared || !record || record.temporary || (held.writing && !held.peers) || background.work(id) !== null || !quiet(id)) return undefined;
     return record.sessions.codex;
   };
-  /** Nothing of a Codex thread that is to go runs in its process. Helpers and a rest of Keep going need the conversation, not that
+  /** Nothing of a Codex thread that is to go runs in its process, a click in a drawn app included. Helpers and a rest of Keep going need the conversation, not that
    * process, and a goal would begin again and be cut each time meanwhile. */
   const doneThere = (id: string, held: Held): boolean => {
     const c = s.conversations.get(id);
     const answers = s.turns.current(id) !== undefined || c?.compacting === true || c?.messages.at(-1)?.status === 'streaming';
-    return held.vendor === 'codex' && !answers && !(held.writing && !held.peers) && background.work(id) === null && !unlessMissing(() => s.checks.running(id), false) && s.waits.waitingCommand(id) === null;
+    return held.vendor === 'codex' && !answers && !(held.writing && !held.peers) && background.work(id) === null && !unlessMissing(() => s.checks.running(id), false) && !unlessMissing(() => s.tools.working(id), false) && s.waits.waitingCommand(id) === null;
   };
   /** After a while the process closes. Codex is asked about its thread first: a goal, or a writer Faber cannot see, keeps it. */
   const waitIdle = (conversation: string, held: Held, delay: number, again: boolean): void => {
