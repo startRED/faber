@@ -236,6 +236,19 @@ test('new copies go to the chosen drive, and one there needs that drive with thi
   assert.equal(await s.port.folder('one'), null);
 });
 
+test('a stalled copy check retires its worker before the next lookup', async () => {
+  const s = setup();
+  const copy = { path: s.root, branch: 'b' };
+  let closed = false;
+  Object.assign(s.services, { folderWorker: { run: () => Promise.withResolvers<null>().promise, close: async () => { closed = true; } } });
+  const checking = s.port.folder('one', copy);
+  s.clock.tick(10_000);
+  assert.equal(await checking, null);
+  assert.ok(closed);
+  assert.equal(await s.port.folder('one', copy), copy.path);
+  await s.stop();
+});
+
 test('a slow copy folder check fails closed after ten seconds', async () => {
   const s = setup();
   const checking = s.port.folder('one', { path: join(s.data, 'legacy'), branch: 'b' });

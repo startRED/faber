@@ -52,12 +52,21 @@ test('the versions of a message are the family members that hold the same start'
 
 const output = (id: string, text: string, at: number, more: Partial<Message> = {}): Message => ({ id, role: 'assistant', text, at, status: 'done', finishedAt: at + 1000, ...more });
 
+test('mentions check folders independently of the store worker', async () => {
+  const path = temporaryFolder('isolated');
+  mkdirSync(join(path, 'src'));
+  writeFileSync(join(path, 'src', 'price.js'), '');
+  const w = await libraryWorld([{ id: 'site', name: 'Site', path }]);
+  Object.assign(w.services, { workers: { run: async () => assert.fail('store worker') } });
+  assert.ok((await w.run('mentions', { id: null, projectId: 'site', query: 'pri' })).length);
+});
+
 test('mentions respect a folder refused by the worker', async () => {
   const path = temporaryFolder('refused');
   mkdirSync(join(path, 'src'));
   writeFileSync(join(path, 'src', 'price.js'), '');
   const w = await libraryWorld([{ id: 'site', name: 'Site', path }]);
-  Object.assign(w.services, { workers: { run: async () => null } });
+  Object.assign(w.services, { folderWorker: { run: async () => null } });
   assert.deepEqual(await w.run('mentions', { id: null, projectId: 'site', query: 'pri' }), []);
 });
 

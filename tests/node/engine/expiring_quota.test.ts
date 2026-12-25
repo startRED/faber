@@ -100,7 +100,7 @@ test('with no quiet watched project, with a turn at work, or where credits may b
   assert.deepEqual([early.looks().length, early.folders], [0, []], 'its quota is not about to expire');
 });
 
-test('in the engine as it is built, a goal of the real module names the project and its review is counted there', async () => {
+test('in the engine as it is built, a goal of the real module names the project and its review is counted there', async (t) => {
   const asked: SideQuestion[] = [];
   const nothing = { code: 1, stdout: new Uint8Array(), stderr: new Uint8Array(), cut: false };
   const at = (port: object) => (() => ({ port })) as unknown as ModuleFactory<never>;
@@ -129,9 +129,12 @@ test('in the engine as it is built, a goal of the real module names the project 
   b.s.routing.signals('claude', { billing: 'subscription', paidFallback: false, plan: 'max' });
   b.s.routing.quota('claude', { window: 'five_hour', used: 0.35, resetsAt: b.clock.now() / 1000 + 2400 });
   const reviewed = (): number => (b.store.projects.now()[0] as unknown as { goals?: { day?: { reviewed?: number } } }).goals?.day?.reviewed ?? 0;
+  const folder = t.mock.method(b.projects, 'folder');
   for (let gone = 0; gone < 420; gone += 30) {
     b.clock.tick(30_000);
     await settle();
+    // The next tick would expire the real worker's ten-second folder check.
+    if (folder.mock.callCount()) await until('the watcher asks about the project', () => asked.length > 0);
   }
   await until('the review is counted in the project', () => reviewed() === 1);
   assert.deepEqual(asked.map((q) => q.part), ['watcher']);

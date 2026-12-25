@@ -938,6 +938,7 @@ export interface Services extends LatePorts {
   readonly net: Net;
   readonly shell: Shell;
   readonly workers: Workers;
+  folderWorker?: Workers | null;
   /** To the screen. Everything on it is already allowed to be there. */
   readonly tell: (event: AppEvent) => void;
   /** Any other event the screen listens to (the browser pane's `faber:site…`). The engine's own go through `tell`. */
