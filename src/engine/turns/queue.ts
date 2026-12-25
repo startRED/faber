@@ -2,6 +2,7 @@
 import { named } from '../../core/route.ts';
 import { pinned, sameModel } from '../../core/router.ts';
 import { queueWaits } from '../../core/model.ts';
+import { finishedMany } from '../../drivers/sibling.ts';
 import type { LiveSession } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { Fail } from '../../shared/failure.ts';
@@ -21,6 +22,21 @@ export const nextQueued = (c: Read): number => {
   if (!last || last.status === 'done') return queued.findIndex((q) => !q.held && !needsSend(q));
   if (last?.status === 'error' && !c.keepGoing) return queued.findIndex((q) => q.wake !== undefined && !needsSend(q));
   return -1;
+};
+/**
+ * Reports of conversations an agent started that wait one behind the other from `at` become one message: the first takes the
+ * others' texts and their ids, so each is still found delivered after a restart. A message of the person between two keeps them
+ * apart, and one in `busy` is not touched. The same list when nothing joins.
+ */
+export const reportsJoined = (queued: readonly QueuedTurn[], at: number, busy: ReadonlySet<string>): readonly QueuedTurn[] => {
+  const report = (q: QueuedTurn): boolean => !q.sending && !busy.has(q.id) && q.wake?.why === 'wake.childDone';
+  const run = queued.slice(at);
+  const until = run.findIndex((q) => !report(q));
+  const [first, ...rest] = until < 0 ? run : run.slice(0, until);
+  if (!first?.wake || rest.length === 0) return queued;
+  const ids = [...(first.wake.ids ?? []), ...rest.flatMap((q) => [q.id, ...(q.wake?.ids ?? [])])];
+  const text = finishedMany(first.text, (first.wake.ids?.length ?? 0) > 0, rest.map((q) => q.text));
+  return queued.toSpliced(at, rest.length + 1, { ...first, text, wake: { ...first.wake, ids } });
 };
 /** What joins the running turn without a turn of its own. */
 const JOINING: ReadonlySet<string> = new Set(['wake.asked', 'wake.childDone', 'wake.childQuiet', 'wake.recalled']);
