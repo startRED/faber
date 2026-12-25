@@ -142,7 +142,7 @@ test('a short request is judged at once, and one that names many places in the w
     assert.equal(await touchesSignIn({ paths: Array.from({ length: count }, (_, n) => `${root.slice(0, 2)}${n}`) }, root, none), false);
     return others;
   };
-  assert.deepEqual([await waited(5), await waited(160)], [false, true]);
+  assert.deepEqual([await waited(5), await waited(100)], [false, true]);
 });
 
 test('a request nobody can read whole is refused', windows, async (t) => {
