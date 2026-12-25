@@ -243,7 +243,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const said = contextMessages(c as Conversation);
     const at = said.findIndex((m) => m.id === turn.reply);
     const all = said.slice(0, Math.max(0, at - 1));
-    const before = work.whole ? [] : fresh ? all : unheard(all, work.pick.vendor, reached);
+    const before = fresh ? all : unheard(all, work.pick.vendor, reached);
     const words = work.whole ? work.text : before.length === 0 ? withMissed(all, work.text, work.pick.vendor, reached, placeOf(c)) : withHistory(before, work.text, c.temporary ? 'temporary' : reset ? 'reset' : 'other', placeOf(c));
     const news = [undone.get(c.id), s.changes.notice(c.id)].filter((one) => typeof one === 'string').join('\n\n');
     undone.delete(c.id);
@@ -336,13 +336,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // A model on this PC fills the memory by itself, and would wait for what only it can free.
     if (pick.vendor !== 'local' && !turn.admitted && unattended(now, reply)) return waitForRoom(turn, work);
     const { area } = now;
+    // The message is kept and may run: the screen is answered now, as a copy of a big project or a look through its files takes
+    // seconds. Nothing was waited for since this turn took the conversation, so it is this message that is answered for.
+    if (!now.temporary) accepted.get(conversation)?.();
     // Its own copy of the project is made before anything runs or is looked at there.
     if (area === 'project') await s.copies.ready(conversation, reply);
     // The last turn's temporary files go before this one makes its own.
     if (cleaning) await cleaning;
     s.conversations.edit(conversation, 'turns', (c) => delete c.projectStartPending);
-    // The message is kept and may run: the screen is answered now, as looking through a big project's files takes seconds.
-    if (!now.temporary) accepted.get(conversation)?.();
     // The files as they are before the turn writes: the person counts on taking the changes back.
     await s.changes.capture(refOf(turn));
     if (!stands(turn)) return;
@@ -814,7 +815,6 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   const onNew = (turn: Turn, work: Dispatch): void => {
     turn.retried = true;
-    delete turn.unsent;
     dispatch(work).catch((e: unknown) => void (open.get(turn.conversation)?.reply === turn.reply && fail(turn, keyOf(e))));
   };
   const broke = (turn: Turn, event: Extract<EngineEvent, { type: 'error' }>): void => {
@@ -1640,6 +1640,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
 
   /** What the person sends closes a temporary chat left open elsewhere. An agent never closes one the person has open. */
   const others = (id: string): Promise<void> => (s.conversations as Partial<WithTemporary>).closeOtherTemporary?.(id) ?? Promise.resolve();
+  /** A first message that was not saved leaves no conversation behind: the words are back with the person, who may try again. */
+  const unbegun = async (id: string): Promise<void> => {
+    if (s.conversations.get(id)?.messages.length !== 0) return;
+    s.conversations.edit(id, 'approvals', (c) => delete c.access);
+    if (!(s.sessions as Partial<WithDraft>).returnDraft?.(id)) await s.conversations.remove(id).catch(() => {});
+  };
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
   const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false, screen: person = false }: { readonly wake?: Wake; readonly outside?: boolean; readonly screen?: boolean } = {}): Promise<string> => {
     nothingHeld();
@@ -1685,14 +1691,18 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const fileBytes = req.files.reduce((all, { base64 }) => all + Math.floor(base64.length / 4) * 3, 0);
     const asked: Asked = { id: s.newId(), text: req.text, images: req.images, attachments, fileBytes, choice: req.choice, ...(wake ? { wake } : {}) };
     if (outside) computerOf(s)?.unattended(id, asked.id);
-    if (waits()) await enqueue(id, asked);
-    else {
+    const take = async (): Promise<void> => {
+      if (waits()) return enqueue(id, asked);
       const taking = Promise.withResolvers<void>();
       if (person) accepted.set(id, taking.resolve);
       const begun = begin(id, asked, pick).finally(() => accepted.get(id) === taking.resolve && accepted.delete(id));
       // What fails after that stands in the reply.
       await Promise.race([begun, taking.promise]);
-    }
+    };
+    await take().catch(async (e: unknown) => {
+      if (!known) await unbegun(id);
+      throw e;
+    });
     return id;
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.

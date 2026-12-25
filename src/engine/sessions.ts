@@ -31,6 +31,7 @@ import type { WithWindow } from './tools.ts';
 import { heardStart } from './tools/start_reports.ts';
 import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
+import type { WithTakenBackFromHelpers } from './helpers.ts';
 import type { WithFreshRules } from './projects/card.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
@@ -179,12 +180,6 @@ export interface WithTakenBack {
   neverTouch<T>(project: string, change: () => Promise<T>): Promise<T>;
 }
 
-// contract-request: the same on `Helpers`, for those at work: they end.
-export interface WithTakenBackFromHelpers {
-  serverGone(name: string, project?: string): void;
-  neverTouch(project: string): Promise<void>;
-}
-
 /** `parts`: a test brings its own reading of the memory. Without one it measures nothing: how full this PC is must not decide it. */
 export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'sessions'> => (s) => {
   const memory = workerMemory(s, { measured: !s.test, ...parts });
@@ -301,9 +296,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const takenBack: WithTakenBack = {
     wider(conversation) {
       const held = open.get(conversation);
-      // The end of the turn that was cut closes it (`work`). Also one that was only being looked at: after a cut the driver of Codex
-      // cuts every turn of the goal until the person writes, so an open thread would only cost.
-      if (held) held.narrowed = held.retiring = true;
+      // Also one that was only being looked at: after a cut the driver of Codex cuts every turn of the goal until the person writes,
+      // so an open thread would only cost.
+      if (held) narrow(conversation, held);
     },
     serverGone(name, project) {
       takings += 1;
@@ -333,7 +328,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
           const paths = await (s.projects as WithFreshRules).neverTouch(project, held.folder, true).catch(() => undefined);
           unmark(held);
           const more = paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
-          if (more && open.get(id) === held) narrow(id, held);
+          if (more) narrow(id, held);
         }));
         await helpersLose((helpers) => helpers.neverTouch?.(project));
       }
@@ -853,6 +848,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const port: Sessions & WithTakenBack & WithContext & WithFirst & WithCommands & WithAdvertised & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
     ...takenBack,
     takeDraft: warmth.takeDraft,
+    returnDraft: warmth.returnDraft,
     dropDraft: warmth.dropDraft,
     live: (conversation) => open.get(conversation),
     first(conversation, text, images) {

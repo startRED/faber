@@ -6,8 +6,11 @@ import { test, type TestContext } from 'node:test';
 import type { Services } from '../../../src/contract/ports.ts';
 import type { Conversation, Message, Project } from '../../../src/shared/model.ts';
 import { branchHere } from '../../../src/engine/branch.ts';
-import { mediaOf } from '../../../src/engine/media.ts';
+import { mediaOf, mediaWith } from '../../../src/engine/media.ts';
+import { storage } from '../../../src/engine/storage.ts';
+import { choiceOf } from '../../../src/host/storage_choice.ts';
 import { Fail } from '../../../src/shared/failure.ts';
+import { folder as besideRepositories } from '../leaves/support/chosen.ts';
 import { temporaryFolder } from '../temp.ts';
 import { windowWorld, type WindowWorld } from './window-world.ts';
 
@@ -245,4 +248,47 @@ test('media_enter, media_grant, media_release and media_leave: a file is granted
   await assert.rejects(world.ask('media_grant_web', { id, url: 'http://example.org/a.png' }), Fail);
   await world.ask('media_leave', { lease });
   await assert.rejects(grant(), { key: 'error.media.closed' });
+});
+
+test('media_grant_web: a picture of the web is fetched before it is granted, and read by its grant', async (t) => {
+  const world = await opened(t);
+  const { id } = await chat(world);
+  const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const sent: string[] = [];
+  const { handlers, read } = mediaWith(world.s, {
+    resolve: async () => ['93.184.215.14'],
+    async send({ url, addresses }) {
+      sent.push(`${url.href} at ${addresses.join()}`);
+      const body: (Uint8Array | null)[] = [picture, null];
+      return { status: 200, header: (name) => (name === 'content-length' ? String(picture.length) : undefined), chunk: async () => body.shift() ?? null, close: () => {} };
+    },
+  });
+  const call = { outside: false, checkRevoked: () => {} };
+  const grant = async (): Promise<string> => handlers.media_grant_web!({ id, url: 'https://pictures.example.org/a.png' }, call);
+  await assert.rejects(grant(), { key: 'error.media.closed' });
+  await handlers.media_enter!({ id }, call);
+  const token = await grant();
+  assert.deepEqual(await read(token, null), { bytes: picture, type: 'image/png', range: null });
+  assert.deepEqual(sent, Array(2).fill('https://pictures.example.org/a.png at 93.184.215.14'));
+  await world.s.store.settings.change((settings) => ({ ...settings, webSearch: 'off' }));
+  await assert.rejects(grant(), { key: 'error.media.webOff' });
+});
+
+test('storage_choose keeps the folder the person picks for new files, and goes back to Faber’s own', async (t) => {
+  const { data, chosen } = besideRepositories('choose');
+  const world = await windowWorld(data);
+  t.after(() => world.engine.stop());
+  const { handlers } = storage(world.s);
+  const choose = async (reset: boolean) => handlers!.storage_choose!({ reset }, { outside: false, checkRevoked: () => {} });
+  world.answers.pickFolder = () => ({ path: null });
+  assert.equal(await choose(false), null, 'the person closed the dialog');
+  world.answers.pickFolder = () => ({ path: chosen });
+  const status = await choose(false);
+  assert.deepEqual([status?.folder, status?.custom], [join(chosen, 'Faber-storage'), true]);
+  assert.deepEqual((await choiceOf(world.s)).configuration().fresh, join(chosen, 'Faber-storage'));
+  world.answers.pickFolder = () => ({ path: data });
+  await assert.rejects(choose(false), { key: 'error.storage.choice' });
+  const back = await choose(true);
+  assert.deepEqual([back?.folder, back?.custom], [data, false]);
+  assert.equal(callsOf(world, 'pickFolder').length, 3, 'going back asks for no folder');
 });

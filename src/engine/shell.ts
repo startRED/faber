@@ -11,6 +11,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Conversation, Project } from '../shared/model.ts';
 import { checked, folderOf } from './library/folder.ts';
 import { mediaOf } from './media.ts';
+import { openFolders } from './projects.ts';
 import { remember, rules } from './projects/recents.ts';
 import type { WithDraft } from './sessions/warm.ts';
 import { checkedFolder, forbiddenFolder, workingRoot } from '../store/permissions.ts';
@@ -113,16 +114,7 @@ export const shell: LeafFactory<'shell'> = (s) => ({
     visual_open: noWindow,
     visual_page: noWindow,
     visual_close: noWindow,
-    async open_folders({ paths }) {
-      const opened: Project[] = [];
-      let why: unknown = new Fail('error.environment.folders');
-      // From the last to the first, so the first one ends up the most recent.
-      for (const path of paths.toReversed()) {
-        await s.projects.openFolder(path).then((project) => opened.unshift(project), (error: unknown) => (why = error));
-      }
-      if (opened.length === 0) throw why;
-      return opened;
-    },
+    open_folders: ({ paths }) => openFolders(s.projects, paths),
     async show_project({ id }) {
       const project = s.projects.get(id);
       if (!project) throw new Fail('error.project.notFound');
