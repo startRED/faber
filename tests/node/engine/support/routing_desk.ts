@@ -39,8 +39,16 @@ export interface RoutingDeskOptions {
 }
 const SUBSCRIBED = JSON.stringify({ loggedIn: true, subscriptionType: 'max', authMethod: 'claude.ai', email: 'somebody@example.com' });
 
+/** Lets what only waits on memory run. What reads the disk is waited for with `until`. */
 export const settle = async (): Promise<void> => {
   for (let i = 0; i < 5; i += 1) await new Promise((done) => setImmediate(done));
+};
+export const until = async (what: string, done: () => boolean): Promise<void> => {
+  const limit = performance.now() + 10_000;
+  while (!done()) {
+    if (performance.now() > limit) throw new Error(`it never came: ${what}`);
+    await new Promise((later) => setTimeout(later, 2));
+  }
 };
 
 export const routingDesk = async (options: RoutingDeskOptions = {}) => {
@@ -54,6 +62,8 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
   const titles: string[] = [];
   const sent: { id: string; text: string; why: string }[] = [];
   const watching = { project: null as string | null, reviewed: [] as string[] };
+  /** The projects whose folder was asked for, at once and before anything is read there. */
+  const folders: string[] = [];
   const off = new Set<string>();
   const running = new Map<string, { conversation: string; reply: string; sid: number }>();
   const background = new Map<string, { commands: number; agents: number; label: string; since: number }>();
@@ -95,7 +105,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
         return { process };
       },
     },
-    projects: { folder: async (id: string) => projects.find((p) => p.id === id)?.path ?? Promise.reject(new Error('no such project')) },
+    projects: { folder: async (id: string) => (folders.push(id), projects.find((p) => p.id === id)?.path ?? Promise.reject(new Error('no such project'))) },
     programs: {
       async run(program: { args: readonly string[]; env?: unknown }): Promise<Finished> {
         ran.push({ args: program.args, env: program.env });
@@ -189,7 +199,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
   };
   let messages = 0;
   const desk = {
-    s, wrote, titles, wakes: sent, watching, off, clock, port, module, told, logged, heard, retired, asked, ran, answers, unattended, dispatched, opened, moves, saves, git, disk, records, live, running, background, subscribe,
+    s, wrote, titles, wakes: sent, watching, folders, off, clock, port, module, told, logged, heard, retired, asked, ran, answers, unattended, dispatched, opened, moves, saves, git, disk, records, live, running, background, subscribe,
     /** A conversation as it stands when a message was just sent: its question and the reply that waits for a model. */
     sent(id: string, text: string, more: Partial<Conversation> = {}, earlier: readonly Partial<Message>[] = []): string {
       const reply = `reply-${(messages += 1)}`;

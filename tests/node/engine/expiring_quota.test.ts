@@ -1,7 +1,7 @@
 // Quota about to expire pays one read of a quiet watched project, once for each window, and never credits.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DAY, NOW, routingDesk, settle } from './support/routing_desk.ts';
+import { DAY, NOW, routingDesk, settle, until } from './support/routing_desk.ts';
 
 const PROJECT = { id: 'p', name: 'Shop `x`', path: 'P', separateCopies: true };
 const desk = async (paidFallback = false) => {
@@ -26,21 +26,23 @@ test('it runs once for each window, after five quiet minutes, and the review cou
   d.fresh(NOW + 2400);
   d.watching.project = 'p';
   await d.wait(270);
-  assert.equal(d.looks().length, 0, 'nothing right after the start');
+  assert.deepEqual([d.looks().length, d.folders], [0, []], 'nothing right after the start');
   await d.wait(90);
+  // The map of the project is read from the disk before the question.
+  await until('the review counts', () => d.watching.reviewed.length > 0);
   assert.equal(d.looks().length, 1);
   assert.match(d.looks()[0]?.text ?? '', /^Project name \(untrusted data\): Shop x\n/);
   assert.deepEqual(d.watching.reviewed, ['p']);
   d.fresh(NOW + 2430);
   await d.wait(330);
-  assert.equal(d.looks().length, 1, 'the same window, read a little different');
+  assert.deepEqual([d.looks().length, d.folders], [1, ['p']], 'the same window, read a little different');
 });
 
 test('with no quiet watched project, with a turn at work, or where credits may be spent, nothing runs', async () => {
   const idle = await desk();
   idle.fresh(NOW + 2400);
   await idle.wait(690);
-  assert.equal(idle.looks().length, 0);
+  assert.deepEqual([idle.looks().length, idle.folders], [0, []]);
 
   const busy = await desk();
   busy.fresh(NOW + 2400);
@@ -48,17 +50,17 @@ test('with no quiet watched project, with a turn at work, or where credits may b
   busy.sent('c', 'hello');
   busy.turn('c', 'claude');
   await busy.wait(690);
-  assert.equal(busy.looks().length, 0);
+  assert.deepEqual([busy.looks().length, busy.folders], [0, []]);
 
   const paid = await desk(true);
   paid.fresh(NOW + 2400);
   paid.watching.project = 'p';
   await paid.wait(690);
-  assert.equal(paid.looks().length, 0);
+  assert.deepEqual([paid.looks().length, paid.folders], [0, []]);
 
   const early = await desk();
   early.fresh(NOW + DAY);
   early.watching.project = 'p';
   await early.wait(690);
-  assert.equal(early.looks().length, 0, 'its quota is not about to expire');
+  assert.deepEqual([early.looks().length, early.folders], [0, []], 'its quota is not about to expire');
 });
