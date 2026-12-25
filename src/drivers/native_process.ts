@@ -2,6 +2,7 @@
 // inside its own job and never through a shell.
 import type { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import { named } from '../lib/slow.ts';
 import type { NativeChild, ProcessIdentity, ProcessInfo } from '../native/types.ts';
 import { type DriverProcess, LineSplitter, STDERR_KEPT, WriteError } from './process.ts';
 
@@ -30,7 +31,7 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
     over = true;
     onEnd();
   };
-  stdout.on('data', (chunk: Buffer) => {
+  const hear = (chunk: Buffer): void => {
     if (over) return;
     try {
       // One line at a time, so those before one that is no text are still heard.
@@ -41,7 +42,8 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
     } catch {
       end();
     }
-  });
+  };
+  stdout.on('data', (chunk: Buffer) => named("output of an AI's CLI", () => hear(chunk)));
   stdout.on('end', () => {
     if (over) return;
     try {

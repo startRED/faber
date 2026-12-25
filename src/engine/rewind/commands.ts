@@ -120,7 +120,8 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
     await s.conversations.open(conversation);
     const own = await writers.locate(conversation).catch(() => null);
     const folders = [...(own === null ? [] : [own]), ...rootsOf(journals)];
-    if (folders.length === 0) throw new Fail('error.rewind.recovery');
+    // The folder is gone and only messages went back: nobody can be writing.
+    if (folders.length === 0) return;
     await writers.located(() => {
       for (const folder of folders) {
         if (taken(folder)) throw new Fail('error.rewind.busy');
