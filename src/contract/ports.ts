@@ -732,7 +732,7 @@ export interface Projects {
   /**
    * Takes the project's rules until the save is over, which the caller says with the answer: reads and other saves wait.
    */
-  changing(project: string): Promise<() => void>;
+  changing(project: string, deadline?: number): Promise<() => void>;
   /** `.faber/rules.md` made again for a turn that is about to begin. Never throws: the rules are an addition, never a condition. */
   rulesFile(conversation: string): Promise<void>;
   /** The build folders of new copies. Cut when the engine stops. */

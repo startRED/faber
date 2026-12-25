@@ -252,8 +252,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       const before = mark();
       const over = takings.saves(project);
       let saved: (() => void) | undefined;
+      const deadline = s.clock.steady() + RULE_WAIT;
       try {
-        saved = await s.projects.changing(project);
+        saved = await s.projects.changing(project, deadline);
         return await change();
       } finally {
         saved?.();
@@ -266,7 +267,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         for (const [, held] of before) unmark(held);
         await Promise.all(now.map(async ([id, held]) => {
           // Rules that cannot be read may forbid anything.
-          const paths = await s.projects.neverTouch(project, held.folder).catch(() => undefined);
+          const paths = await s.projects.neverTouch(project, held.folder, deadline).catch(() => undefined);
           const more = paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
           if (more) narrow(id, held);
           unmark(held);

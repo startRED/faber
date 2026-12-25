@@ -215,6 +215,24 @@ test('notes that disappear lift no rule, and the empty list never becomes the la
   }
 });
 
+test('a stale copy keeps its own paths and new main paths until revoked, even at the deadline', async () => {
+  for (const gone of [true, false]) {
+    const p = await protecting(['secret']);
+    const copy = p.copy(['secret']);
+    assert.deepEqual(await p.rulesOf(copy), ['secret']);
+    await p.change(async () => {
+      p.write(p.path, ['legacy']);
+      await keeps(p.b, p.id, p.path);
+    });
+    if (gone) rmSync(join(copy, NOTES));
+    else p.breaks(copy);
+    assert.deepEqual(await p.rulesOf(copy), ['legacy', 'secret']);
+    assert.deepEqual((await p.projects.neverTouch(p.id, copy, 0)).toSorted(), ['legacy', 'secret'].map((name) => join(copy, name)));
+    await p.change(() => p.b.store.decisions.change(p.id, (kept) => kept.slice(1)));
+    assert.deepEqual(await p.rulesOf(copy), ['legacy']);
+  }
+});
+
 test('a missing copy keeps every rule except the one revoked', async () => {
   const p = await protecting(['secret', 'legacy']);
   const copy = p.copy(['secret', 'legacy']);
@@ -357,6 +375,45 @@ test('a failed first snapshot leaves the next start free to retry', async () => 
   await p.b.store.decisions.change(p.id, () => []);
   assert.deepEqual(await p.rulesOf(p.path), ['secret'], 'a save that hangs cannot lift it');
   saved();
+});
+
+test('a save spends its read deadline in the queue only once', async () => {
+  const p = await protecting(['secret']);
+  await p.rulesOf(p.path);
+  let reads = 0;
+  const held = Promise.withResolvers<never[]>();
+  Object.assign(p.b.store.decisions, { checked: () => (++reads, held.promise) });
+  const reading = p.projects.neverTouch(p.id, p.path);
+  const saving = p.projects.changing(p.id);
+  await new Promise(setImmediate);
+  p.b.clock.tick(10_000);
+  await reading;
+  await new Promise(setImmediate);
+  held.resolve([]);
+  (await saving)();
+  assert.equal(reads, 1);
+});
+
+test('a retry that reports damage after expiry cannot set the record aside', async () => {
+  const p = await protecting(['secret']);
+  const retry = Promise.withResolvers<never>();
+  let reads = 0;
+  let aside = false;
+  Object.assign(p.b.store.decisions, { checked: async () => {
+    if (++reads === 1) throw new Fail('error.store.read');
+    return retry.promise;
+  } });
+  Object.assign(p.b.store, { setDecisionsAside: async () => (aside = true) });
+  const reading = refusal(p.projects.neverTouch(p.id, p.path));
+  await new Promise(setImmediate);
+  p.b.clock.tick(250);
+  await new Promise(setImmediate);
+  assert.equal(reads, 2);
+  p.b.clock.tick(10_000);
+  assert.equal(await reading, 'error.memory.rulesRead');
+  retry.reject(new Fail('error.store.corrupt'));
+  await new Promise(setImmediate);
+  assert.equal(aside, false);
 });
 
 test('a stalled first read expires and a later start retries', async () => {

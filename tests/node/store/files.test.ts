@@ -611,6 +611,18 @@ describe('what the person approved', () => {
     assert.deepEqual([await again.decisions.read('other'), await again.decisions.read('gone')], [['theirs'], []]);
   });
 
+  test('an inaccessible damage marker counts as present', async (t) => {
+    const store = await opened(root());
+    t.mock.method(fs, 'lstat', async () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); });
+    syncBuiltinESMExports();
+    try {
+      assert.equal(await store.decisionsLost(), true);
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  });
+
   test('damage recovery stops on inspection errors and a full set of backup names', async (t) => {
     const dir = root();
     const store = await opened(dir);

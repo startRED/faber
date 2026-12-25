@@ -26,6 +26,13 @@ type Snapshot = { rules: Rules; current: boolean };
 type Known = Map<string, Snapshot>;
 const NOTHING = '';
 
+const together = (copy: Rules | undefined, main: Rules): Rules => {
+  if (!copy?.length || copy === main) return main;
+  const paths = new Map(copy);
+  for (const [name, approvals] of main) paths.set(name, [...(paths.get(name) ?? []), ...approvals]);
+  return [...paths];
+};
+
 export interface Cards extends Pick<Projects, 'neverTouch' | 'changing' | 'rulesFile'> {
   card(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
   /** The rules files being written now are whole. */
@@ -63,8 +70,7 @@ export function cards(s: Services): Cards {
     });
   };
 
-  /** A copy keeps its own list. Only a copy without one follows the main folder. */
-  const lookup = async (last: Known, id: string, folder: string, main: string): Promise<Rules> => {
+  const lookup = async (last: Known, id: string, folder: string, main: string, active: () => boolean): Promise<Rules> => {
     const current = (path: string) => {
       const entry = last.get(path);
       return entry?.current ? entry.rules : undefined;
@@ -73,15 +79,20 @@ export function cards(s: Services): Cards {
     let lost: boolean;
     try {
       const read = () => store.decisions.checked(id);
-      kept = await read().catch(async () => {
+      kept = await read().catch(async (e: unknown) => {
+        if (!active()) throw e;
         await again();
-        return overDecisions(s, read);
+        if (!active()) throw e;
+        return overDecisions(s, read, active);
       });
       lost = await store.decisionsLost();
     } catch (e) {
       const before = current(folder) ?? current(NOTHING);
       if (before) return before;
-      if (await goneFrom(folder)) return last.get(folder)?.rules ?? current(main) ?? refuse('error.memory.approvalsRead', e);
+      if (await goneFrom(folder)) {
+        const copy = last.get(folder)?.rules;
+        return together(copy, current(main) ?? copy ?? refuse('error.memory.approvalsRead', e));
+      }
       return refuse('error.memory.approvalsRead', e);
     }
     if (!lost && !kept.length) {
@@ -96,7 +107,7 @@ export function cards(s: Services): Cards {
       try {
         const rules = await inFolder(path, kept, lost);
         last.set(path, { rules, current: true });
-        return copy ?? rules;
+        return together(copy, rules);
       } catch (e) {
         const before = last.get(path);
         const gone = await goneFrom(path);
@@ -104,7 +115,7 @@ export function cards(s: Services): Cards {
           // A path can have several approvals. Damage to their record revokes none of them.
           const rules = lost ? before.rules : before.rules.filter(([, decisions]) => decisions.some((d) => kept.some((k) => keptDecisionMatches(k, d))));
           last.set(path, { ...before, rules });
-          if (gone || before.current) return copy ?? rules;
+          if (path === main && (gone || before.current)) return together(copy, rules);
           copy = rules;
         }
         if (!gone && (path === main || !before)) return refuse('error.memory.rulesRead', e);
@@ -118,7 +129,8 @@ export function cards(s: Services): Cards {
     const main = mainOf(id) ?? folder;
     const fallback = () => {
       const last = known.get(id);
-      return last?.get(folder)?.rules ?? last?.get(main)?.rules ?? last?.get(NOTHING)?.rules ?? refuse('error.memory.rulesRead', undefined);
+      const copy = last?.get(folder)?.rules;
+      return together(copy, last?.get(main)?.rules ?? copy ?? last?.get(NOTHING)?.rules ?? refuse('error.memory.rulesRead', undefined));
     };
     if (deadline <= s.clock.steady()) return fallback();
     const late = Promise.withResolvers<undefined>();
@@ -127,7 +139,7 @@ export function cards(s: Services): Cards {
       if (deadline <= s.clock.steady()) return undefined;
       const previous = known.get(id);
       const next = new Map(previous);
-      const rules = await Promise.race([lookup(next, id, folder, main), late.promise]);
+      const rules = await Promise.race([lookup(next, id, folder, main, () => s.clock.steady() < deadline), late.promise]);
       if (rules && known.get(id) === previous) known.set(id, next);
       return rules;
     };
@@ -163,12 +175,12 @@ export function cards(s: Services): Cards {
     async neverTouch(project, folder, deadline = s.clock.steady() + RULE_WAIT) {
       return (await readRules(project, folder, deadline)).map(([name]) => join(folder, name));
     },
-    changing(project) {
+    changing(project, deadline = s.clock.steady() + RULE_WAIT) {
       const ready = Promise.withResolvers<() => void>();
       const done = Promise.withResolvers<void>();
       void locks.run(project, async () => {
         const main = mainOf(project);
-        if (main) await readRules(project, main, s.clock.steady() + RULE_WAIT, true).catch((e: unknown) => {
+        if (main) await readRules(project, main, deadline, true).catch((e: unknown) => {
           // Never enter the gap between revoking and replacing a rule without a safe answer for a start.
           const last = known.get(project);
           if (!last?.has(main) && !last?.has(NOTHING)) throw e;

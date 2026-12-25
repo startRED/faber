@@ -37,7 +37,7 @@ export interface Trust {
    * Moves a damaged record of kept decisions to a name of its own, where no agent may write either: it would refuse every start and
    * every Keep for good. Nothing of it is deleted. False when the record can be read.
    */
-  setDecisionsAside(): Promise<boolean>;
+  setDecisionsAside(active?: () => boolean): Promise<boolean>;
   /** A damaged record was set aside, so nobody knows which decisions the person had kept. */
   decisionsLost(): Promise<boolean>;
   /** Adds one, in place of its older form. The projects that are gone (not in `live`) lose theirs. */
@@ -122,23 +122,26 @@ export const trustFiles = (dataDir: string, disk: Disk, locks: KeyedMutex): Trus
       });
       return done;
     },
-    setDecisionsAside: () =>
+    setDecisionsAside: (active = () => true) =>
       locks.run(keptAt, async () => {
         const damaged = await readKept(keptAt, map(list(keptDecision))).then(() => false, (e: unknown) => {
           if (isFault(e, 'corrupt')) return true;
           throw e;
         });
-        if (!damaged) return false;
+        if (!damaged || !active()) return false;
         await mkdir(join(dataDir, 'faber-trust'), { recursive: true });
         for (let n = 1; n <= 64; n++) {
           const backup = aside(n);
           if (await there(backup)) continue;
-          await retryBusy(() => disk.rename(keptAt, backup));
+          await retryBusy(() => {
+            if (!active()) throw fault('read');
+            return disk.rename(keptAt, backup);
+          });
           return true;
         }
         throw fault('write');
       }),
-    decisionsLost: () => there(aside(1)),
+    decisionsLost: () => there(aside(1)).catch(() => true),
     keepDecision: (project, record, live) =>
       decisions.changeAll((all) => {
         for (const id of Object.keys(all)) if (!live.includes(id)) delete all[id];
