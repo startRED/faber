@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { openRoot, swapPaths } from '../../../../src/native/index.ts';
 import { FILE_LIMIT, FOLDER_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
 import { LATER, during, endsAt, endsAtWrite, filesOf, leftovers, quickly, wentBack } from './cuts.ts';
-import { CONVERSATION, Desk, json, message } from './support.ts';
+import { CONVERSATION, Desk, json, key, message } from './support.ts';
 
 const blob = (bytes: string): string => createHash('sha256').update(`blob ${bytes.length}\0${bytes}`).digest('hex');
 const identityOf = async (s: Desk, name: string): Promise<number[]> => {
@@ -129,6 +129,34 @@ test('a redo stays offered for the file it could not give back, also after a res
   await s.history.acknowledge(id);
   assert.deepEqual([filesOf(s), s.saved.messages.map((m) => m.id)], [LATER, ['m1', 'r1', 'm2']], 'what was said since stays');
   assert.deepEqual(s.history.redos(s.conversation, 7), []);
+});
+
+test('the messages of a redo that Faber 2.0 closed without them can still be had, and only from the newest record', async () => {
+  const { s, id, whole } = await wentBack();
+  const cut = structuredClone(s.saved);
+  assert.equal((await s.redo(id, 4)).partial, false);
+  s.history.close();
+  // 2.0 finds the files back and no word of it: it keeps the conversation as it is and closes the record.
+  const path = join(s.store, 'journals', `${id}.json`);
+  writeFileSync(path, JSON.stringify({ ...json(path), files_done: true, conversation_done: true }));
+  s.saved = cut;
+  await s.reopen(5);
+  const [offer, ...others] = s.history.redos(s.conversation, 6);
+  assert.deepEqual([offer?.id, offer?.mode, offer?.recovery, others], [id, 'both', false, []]);
+  const preview = await s.history.previewRedo({ conversationId: CONVERSATION, id, savedVersions: [] }, s.conversation, 6);
+  assert.deepEqual([preview.messages, preview.files], [2, []]);
+  assert.deepEqual([(await s.redo(id, 6)).recovery, s.saved.messages, filesOf(s)], [false, whole.messages, LATER]);
+  await s.history.acknowledge(id);
+  assert.deepEqual(s.history.redos(s.conversation, 7), []);
+  // Undone once more, the conversation is again as the first restore left it: the messages are those of the second.
+  s.saved.messages.push(message('m2', { at: 7 }));
+  const again = await s.restore('m1', 'both', 8);
+  await s.history.acknowledge(again.id);
+  assert.deepEqual(s.history.redos(s.conversation, 9).map((one) => one.id), [again.id]);
+  await assert.rejects(s.redo(id, 9), key('unavailable'));
+  await s.redo(again.id, 9);
+  await s.history.acknowledge(again.id);
+  assert.deepEqual([s.saved.messages.map((m) => m.id), s.history.redos(s.conversation, 10)], [['m1', 'r1', 'm2'], []]);
 });
 
 test('a redo stays offered for the file the person changed, until they choose it', async () => {

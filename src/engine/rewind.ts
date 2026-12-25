@@ -85,10 +85,10 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   const cursors = new Map<string, ScanAsked['cursors'][number]>();
   const steers = steering(s, (id, message, turn) => baseline(id, message, turn, true), (id) => writers.observe(id));
   const writers = writersOf(s, (id) => capturing.has(id) || steers.preparing(id));
-  /** A baseline or a closing has the history: the next baseline never waits behind another one. */
-  let busy = false;
-  /** The closing under way. The next message often comes as the last turn ends, so its baseline waits for this. */
-  let sealed: Promise<void> | undefined;
+  /** A baseline (of the conversation `by`) or a closing (`by` is null) has the history. A baseline never waits behind that of
+   * another conversation. It does wait for a closing, since the next message often comes as the last turn ends, and for its own
+   * conversation's: after a Stop, the files of the stopped turn may still be read when the next message is there. */
+  let busy: { readonly by: string | null; readonly over: PromiseWithResolvers<void> } | undefined;
   let closing = false;
   let thread: Promise<HistoryThread | null> | undefined;
   let leaving: Promise<void> = Promise.resolve();
@@ -254,16 +254,23 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       const root = await writers.locate(id);
       const late = Promise.withResolvers<void>();
       const cancel = s.clock.after(SEAL_WAIT, late.resolve);
+      const inTheWay = (): Promise<void> | undefined => (busy?.by === null || busy?.by === id ? busy.over.promise : undefined);
+      let now: HistoryThread | null;
+      let others: ReturnType<Writers['running']> | null;
       let waits = true;
-      while (sealed && waits) waits = await Promise.race([sealed.then(() => true), late.promise.then(() => false)]);
+      do {
+        for (let other = inTheWay(); other && waits; other = inTheWay()) waits = await Promise.race([other.then(() => true), late.promise.then(() => false)]);
+        // Asked for first: opening it may take a while, and everything after must be one step.
+        now = !busy && gitOf(s) ? await history() : null;
+        others = await writers.located(() => {
+          if (busy || !now) return null;
+          busy = { by: id, over: Promise.withResolvers() };
+          mine = true;
+          return writers.running(root, id);
+        });
+        // Something may have taken the history while it was opened.
+      } while (!others && waits && inTheWay());
       cancel();
-      // Asked for first: opening it may take a while, and everything after must be one step.
-      const now = !busy && gitOf(s) ? await history() : null;
-      const others = await writers.located(() => {
-        if (busy || !now) return null;
-        busy = mine = true;
-        return writers.running(root, id);
-      });
       const saved = s.conversations.get(id);
       if (!now || !others || !saved) return { point: null, over };
       unsealed.add(root);
@@ -275,13 +282,13 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     }
   };
   /** Only this turn waits for its own baseline. A failed one never keeps the turn from running: it says that nothing can be undone. */
-  const take = async (turn: TurnRef): Promise<void> => {
+  const take = async (turn: TurnRef, taken: () => void): Promise<void> => {
     const { conversation: id, reply } = turn;
     const messages = s.conversations.get(id)?.messages ?? [];
     const message = messages.slice(0, Math.max(0, messages.findLastIndex((m) => m.id === reply))).findLast((m) => m.role === 'user');
-    const { point, over } = message ? await baseline(id, message.id, reply, false) : { point: null, over: () => {} };
+    const { point, over } = await (message ? baseline(id, message.id, reply, false) : { point: null, over: () => {} });
     mark(turn, point);
-    capturing.delete(id);
+    taken();
     writers.observe(id);
     over();
   };
@@ -291,7 +298,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     if (!c || c.temporary || c.messages.some((m) => m.rewind?.turnId === reply)) return;
     if (asked.get(id) === reply) return capturing.get(id);
     asked.set(id, reply);
-    const work = take(turn);
+    // After a Stop the next turn may be waiting already: the conversation is free only once the last one has its files.
+    const work: Promise<void> = take(turn, () => void (capturing.get(id) === work && capturing.delete(id)));
     capturing.set(id, work);
     writers.observe(id);
     return work;
@@ -300,12 +308,14 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   // ---- Once nothing writes ----
 
   const release = (): void => {
-    busy = false;
+    const was = busy;
+    busy = undefined;
     for (const id of writers.deleted.keys()) settle(id);
     const again = [...deferred];
     deferred.clear();
     for (const id of again) seal(id);
     rest();
+    was?.over.resolve();
   };
   /** The writers of a deleted conversation ended: the others of its folder can go on. */
   const settle = (id: string): void => {
@@ -328,16 +338,14 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     const root = await writers.locate(id).catch(() => null);
     if (root === null || !unsealed.has(root)) return;
     const blocked = (): boolean => [...admission].some((folder) => overlap(folder, root)) || writers.running(root).length > 0;
-    const over = Promise.withResolvers<void>();
     const before = await writers.located(() => {
       if (blocked() || sealing.has(root) || !gitOf(s)) return null;
       if (busy) {
         deferred.add(id);
         return null;
       }
-      busy = true;
+      busy = { by: null, over: Promise.withResolvers() };
       sealing.add(root);
-      sealed = over.promise;
       return writers.revision(root);
     });
     // Nobody says when checks of another conversation or of a goal are over.
@@ -365,9 +373,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       s.log(`a rewind point was not closed: ${wordsOf(error)}`);
     } finally {
       sealing.delete(root);
-      sealed = undefined;
       release();
-      over.resolve();
     }
   };
   const seal = (id: string): void => {

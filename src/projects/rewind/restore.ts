@@ -174,7 +174,6 @@ const changedBetween = (points: readonly Point[], path: string): boolean =>
   });
 /** A redo that ended with files it could not give back, or that the person had changed: it can be asked for again. */
 const unfinished = (journal: Journal): boolean => journal.redo && journal.conversation_done && journal.operations.some((operation) => operation.applied);
-const offered = (journal: Journal, at: number): boolean => (!journal.redo || unfinished(journal)) && journal.files_done && journal.expires > at;
 
 export class Restorer extends Store {
   // --------------------------------------------------------------------------------------------------------------- files
@@ -389,10 +388,21 @@ export class Restorer extends Store {
     preview.files.push({ path, action, conflict, unavailable });
   }
 
+  /** The redo ended without its messages: Faber 2.0 closes one that was cut so, and the record is all that still has them. The
+   * conversation is as the restore left it, and no later restore made it so: that one has the messages then. */
+  #owesMessages({ id, conversation, at, redo, conversation_done, before, after }: Journal, { saved }: Conversing): boolean {
+    if (!redo || !conversation_done || sameMessages(before.messages, after.messages) || !sameMessages(after.messages, saved.messages)) return false;
+    return ![...this.journals.values()].some((other) =>
+      other.id !== id && other.conversation === conversation && other.at >= at && !sameMessages(other.before.messages, other.after.messages) && sameMessages(other.after.messages, saved.messages));
+  }
+  #offered(journal: Journal, conversation: Conversing, at: number): boolean {
+    return (!journal.redo || unfinished(journal) || this.#owesMessages(journal, conversation)) && journal.files_done && journal.expires > at;
+  }
   /** The restores of the conversation that can be undone now, those to finish first. */
-  redos({ id, saved }: Conversing, at: number): RewindRedoInfo[] {
+  redos(conversation: Conversing, at: number): RewindRedoInfo[] {
+    const { id, saved } = conversation;
     return [...this.journals.values()]
-      .filter((journal) => journal.conversation === id && (!journal.conversation_done || (offered(journal, at) && (journal.redo || sameMessages(journal.after.messages, saved.messages)))))
+      .filter((journal) => journal.conversation === id && (!journal.conversation_done || (this.#offered(journal, conversation, at) && (journal.redo || sameMessages(journal.after.messages, saved.messages)))))
       // What a redo left comes before the offer the same redo made, which has its time.
       .sort((a, b) => Number(a.conversation_done) - Number(b.conversation_done) || b.at - a.at || Number(b.redo) - Number(a.redo) || b.expires - a.expires)
       .map((journal) => {
@@ -410,11 +420,12 @@ export class Restorer extends Store {
         };
       });
   }
-  async previewRedo({ conversationId, id }: RewindRedoRequest, { saved }: Conversing, at: number): Promise<RewindPreview> {
+  async previewRedo({ conversationId, id }: RewindRedoRequest, conversation: Conversing, at: number): Promise<RewindPreview> {
+    const { saved } = conversation;
     const journal = this.journals.get(id);
     if (!journal || journal.conversation !== conversationId) throw new Fail('error.rewind.unavailable');
     if (!journal.conversation_done) return emptyPreview({ recovery: true, coverage: wholeCoverage({ incomplete: true }), redoExpiresAt: journal.expires });
-    if (!offered(journal, at)) throw new Fail('error.rewind.unavailable');
+    if (!this.#offered(journal, conversation, at)) throw new Fail('error.rewind.unavailable');
     const same = sameMessages(saved.messages, journal.after.messages);
     if (!same && !journal.redo) throw new Fail('error.rewind.conversationChanged');
     const preview = emptyPreview({
@@ -583,7 +594,7 @@ export class Restorer extends Store {
   /** Never sends a turn or runs a command again. What could not go back this time can be asked for again. */
   async redo(request: RewindRedoRequest, conversation: Conversing, at: number): Promise<Restored> {
     const found = this.journals.get(request.id);
-    if (!found || found.conversation !== request.conversationId || !offered(found, at)) throw new Fail('error.rewind.unavailable');
+    if (!found || found.conversation !== request.conversationId || !this.#offered(found, conversation, at)) throw new Fail('error.rewind.unavailable');
     const journal = copyOf(found);
     const work = async (root: ProtectedRoot | null): Promise<Restored> => {
       if (!sameMessages(conversation.saved.messages, journal.after.messages)) {

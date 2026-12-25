@@ -295,6 +295,71 @@ test('a message sent as the last turn ends waits for its closing, and its own fi
   assert.equal(desk.read('a.txt'), 'one');
 });
 
+/** As the person does it: a message that comes by itself waits after a Stop. */
+const send = (desk: Bench, conversationId: string, text: string): Promise<unknown> =>
+  desk.call('send', { req: { conversationId, area: 'project', projectId: 'p', text, images: [], files: [], choice: { vendor: 'claude' } }, access: null });
+
+test('a message sent right after a Stop waits for the files of the stopped turn, and what it changes can be undone', async () => {
+  const [reading, gate] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let captures = 0;
+  const desk = await bench({
+    open: around(async (name, run) => {
+      if (name !== 'capture' || (captures += 1) > 1) return run();
+      reading.resolve();
+      await gate.promise;
+      return run();
+    }),
+  });
+  desk.write('a.txt', 'before');
+  const { id } = desk.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
+  void desk.s.turns.sendByItself(id, 'One.', { why: 'wake.asked' });
+  await reading.promise;
+  await desk.call('interrupt', { id });
+  void send(desk, id, 'Two.');
+  await settled();
+  let gone = false;
+  const free = desk.port.mayRemove(id).then(() => (gone = true));
+  assert.ok(!desk.s.turns.current(id)?.sid, 'it waits');
+  gate.resolve();
+  await until(() => desk.s.turns.current(id)?.sid);
+  await free;
+  assert.ok(gone);
+  assert.deepEqual([desk.point(id)?.coverage.unavailable, desk.point(id)?.coverage.incomplete], [false, false]);
+  desk.write('a.txt', 'two');
+  desk.done(id);
+  await desk.sealed(id);
+  const asked = desk.s.conversations.get(id)?.messages.findLast((m) => m.role === 'user');
+  assert.equal(asked?.text, 'Two.');
+  const { restored, kept } = await desk.restore(id, asked?.id ?? '');
+  assert.deepEqual([restored, kept, desk.read('a.txt')], [['a.txt'], [], 'before']);
+});
+
+test('a conversation is not free to go while the next turn still reads its files, although the stopped one has them', async () => {
+  const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let captures = 0;
+  const desk = await bench({
+    open: around(async (name, run) => {
+      if (name === 'capture') await gates[captures++]?.promise;
+      return run();
+    }),
+  });
+  desk.write('a.txt', 'before');
+  const { id } = desk.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
+  void desk.s.turns.sendByItself(id, 'One.', { why: 'wake.asked' });
+  await until(() => captures === 1);
+  await desk.call('interrupt', { id });
+  void send(desk, id, 'Two.');
+  await settled();
+  let free = false;
+  const asked = desk.port.mayRemove(id).then(() => (free = true));
+  gates[0]?.resolve();
+  await until(() => captures === 2);
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(free, false);
+  gates[1]?.resolve();
+  await asked;
+});
+
 test('a session that was let go counts until its processes are known to have ended', async () => {
   const desk = await bench();
   const { id, message } = await worked(desk);
