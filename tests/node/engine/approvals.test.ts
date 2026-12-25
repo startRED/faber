@@ -539,7 +539,7 @@ test('approving a plan names the card that was clicked, and starts the work in t
   assert.equal(d.live.get(id)?.permissions, 'ask', 'the work runs in the approved mode');
 });
 
-test('a plan never starts on an AI that the project’s publishing rule leaves out', async () => {
+test('a plan never starts on an AI that the projectâ€™s publishing rule leaves out', async () => {
   const d = await desk({ settings: { permissions: 'plan' } });
   const { id, turn } = await d.working('project', { choice: { vendor: 'auto' } });
   await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });

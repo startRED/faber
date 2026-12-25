@@ -18,8 +18,8 @@ process.env.LOCALAPPDATA = join(root, 'local');
 const [A, B] = ['https://example.org/a', 'https://example.org/b'];
 
 let worlds = 0;
-async function pane(t: TestContext) {
-  const world = await windowWorld(join(root, `w${++worlds}`));
+async function pane(t: TestContext, options = {}) {
+  const world = await windowWorld(join(root, `w${++worlds}`), options);
   t.after(() => world.engine.stop());
   const { s, ask, answers } = world;
   const open = new Map<PaneView, number>();
@@ -212,3 +212,44 @@ const cases: { [N in Named]?: (w: World) => Promise<void> } = {
 };
 
 for (const [name, run] of Object.entries(cases)) test(name, async (t) => run(await pane(t)));
+
+test('test_site_probe: a view that is not there is not shown, and one that is says where', async (t) => {
+  const w = await pane(t, { test: true });
+  assert.deepEqual(await w.ask('test_site_probe', { capture: false }), { shown: false });
+  await w.shown();
+  const other = w.answers.paneCall!;
+  w.answers.paneCall = ((call: { method: string; params: unknown }) =>
+    call.method === 'Faber.testProbe' ? { x: 10, asked: call.params } : other(call as never)) as never;
+  assert.deepEqual(await w.ask('test_site_probe', { capture: false, quick: true }), { shown: true, owner: w.id, x: 10, asked: { capture: false, quick: true } });
+});
+
+test('test_site_refuse_once: only the next address does not open', async (t) => {
+  const w = await pane(t, { test: true });
+  await w.shown();
+  await w.ask('test_site_refuse_once', {});
+  assert.equal(await w.ask('site_go', { id: w.id, url: B }), false);
+  assert.equal(await w.ask('site_go', { id: w.id, url: B }), true);
+});
+
+test('test_app_control: only a run nobody sees has it', async (t) => {
+  const w = await pane(t, { test: true });
+  const before = process.env.FABER_HIDDEN;
+  t.after(() => (before === undefined ? delete process.env.FABER_HIDDEN : (process.env.FABER_HIDDEN = before)));
+  delete process.env.FABER_HIDDEN;
+  const open = () => w.ask('test_app_control', { input: { url: B, steps: [] } });
+  await assert.rejects(open, (error: Error) => JSON.stringify(error).includes('hidden') || error.message.includes('hidden'));
+  assert.deepEqual(w.calls, [], 'nothing was asked of a view');
+  process.env.FABER_HIDDEN = '1';
+  const app = { action: 'read', app: 'faber-test' };
+  w.answers.paneCall = (({ method, params }: { method: string; params: unknown }) => {
+    assert.equal(method, 'Faber.appControl');
+    return { text: `did ${JSON.stringify(params).includes('app-control-proof')}`, picture: Buffer.from('png').toString('base64') };
+  }) as never;
+  const did = (await w.ask('test_app_control', { input: app })) as { text: string };
+  assert.match(did.text, /did true/);
+});
+
+test('the test commands are not there in a run of the person', async (t) => {
+  const { engine } = await pane(t);
+  for (const name of ['test_site_probe', 'test_site_refuse_once', 'test_app_control'] as const) assert.equal(engine.handlers[name], undefined);
+});

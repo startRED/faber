@@ -84,17 +84,13 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
   await locked();
   const chat = id ?? s.conversations.create({ area: 'chat' }).id;
   s.sessions.retire(chat, true);
-  // contract-request: `workingFolder` is a field of `projects`, and nothing on its port sets it.
+  // Until src/engine/projects.ts is written: then `s.projects.workIn(chat, folder ?? null)`.
   s.conversations.edit(chat, 'projects', (record) => {
     if (folder === undefined) delete record.workingFolder;
     else record.workingFolder = folder;
   });
-  // contract-request: a session belongs to one folder; `Sessions.forget` takes one vendor at a time and leaves the cost base.
-  s.conversations.edit(chat, 'sessions', (record) => {
-    record.sessions = {};
-    record.tentative = {};
-    record.costBase = {};
-  });
+  // A session belongs to the folder it began in.
+  s.sessions.forgetAll(chat);
   s.news.say('listed', { conversation: chat });
   if (folder !== undefined) await noteFolder(s, folder);
   const { sessionStartCards: _cards, codexGoalIntent: _intent, ...shown } = s.conversations.get(chat) ?? (await s.conversations.open(chat));
