@@ -19,10 +19,9 @@ import { shellTexts } from '../host/tray/decide.ts';
 import type { AskBook } from '../host/asks.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
-import { byteOrder } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AppState } from '../shared/host.ts';
-import type { PermissionMode, Project, QuotaReading, Settings, Vendor } from '../shared/model.ts';
+import type { PermissionMode, Project, Settings, Vendor } from '../shared/model.ts';
 import type { UncleanExit } from '../shared/projects.ts';
 import { configDir } from '../store/claude_sessions.ts';
 import { sayOffset } from './clock_offset.ts';
@@ -89,21 +88,10 @@ const projectsNow = async (s: Services): Promise<Project[]> => {
   return known.map((p) => read.get(p.id) ?? p);
 };
 
-/** The windows the CLIs reported since `since` (seconds): an earlier run's readings are not shown as this one's. */
-const quotaReadings = (s: Services, since: number): QuotaReading[] => {
-  const ledger = s.store.ledger.now();
-  return (['claude', 'codex', 'gemini'] as const).flatMap((vendor) =>
-    Object.entries(ledger[vendor].readings)
-      .filter(([, r]) => r.read_at >= since)
-      .sort(([a], [b]) => byteOrder(a, b))
-      .map(([window, r]) => ({ vendor, window, used: r.used, resetsAt: r.resets_at })),
-  );
-};
-
 /**
  * Still empty here, until the module that owns it has it on its port: `localStatus` (`local`).
  */
-const appState = async (s: Services, since: number, unclean: UncleanExit | null): Promise<AppState> => {
+const appState = async (s: Services, unclean: UncleanExit | null): Promise<AppState> => {
   const settings = await shown(s, s.store.settings.now());
   const gitMissing = orWhenMissing(() => s.git.missing(), false);
   const antigravity = orWhenMissing(() => (s.routing as Partial<RoutingPlus>).antigravityModels?.(), undefined);
@@ -120,7 +108,8 @@ const appState = async (s: Services, since: number, unclean: UncleanExit | null)
     ...(localModels.length > 0 && { localModels }),
     settings,
     running: s.turns.running(),
-    quotas: quotaReadings(s, since),
+    // contract-request: `quotas` on the port.
+    quotas: orWhenMissing(() => (s.routing as Partial<RoutingPlus>).quotas?.() ?? [], []),
     usage: orWhenMissing(() => [...s.routing.usage()], []),
     ...(unclean && { uncleanExit: unclean }),
     look: storedLook(settings.appearance as unknown as Record<string, unknown> | undefined),
@@ -213,7 +202,6 @@ export const app: LeafFactory<'app'> = (s) => {
   // contract-request: `asks` and `commit` on `Services`; `src/host/run.ts` puts both in the world.
   const { asks: book, commit = 'unknown' } = s as Services & { asks?: AskBook; commit?: string };
   const notesFile = join(s.dataDir, 'notes-seen');
-  const since = s.clock.now() / 1000;
   /** How the last run ended, until the person dismisses the note. */
   let unclean: UncleanExit | null = null;
   return {
@@ -244,10 +232,10 @@ export const app: LeafFactory<'app'> = (s) => {
         }
       },
       async state() {
-        return { ...(await appState(s, since, unclean)), storageChoice: (await choiceOf(s)).status() };
+        return { ...(await appState(s, unclean)), storageChoice: (await choiceOf(s)).status() };
       },
       async app_control_state({ by }) {
-        const state = await appState(s, since, unclean);
+        const state = await appState(s, unclean);
         const starters = new Map(state.conversations.map((c) => [c.id, c.startedBy ?? null]));
         const family = (id: string): string | undefined => familyRoot(id, (at) => starters.get(at));
         return keepFamily(state, by ?? undefined, family);

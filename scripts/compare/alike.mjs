@@ -49,6 +49,8 @@ const step = (one) => {
   const { ok } = one;
   // A report names the system it is written on, and the program.
   if (one.command === 'problem_report' && ok) return { ...one, ok: { ...ok, environment: system(ok.environment), url: system(ok.url) } };
+  // How far the index has read when the case asks is time. What it finds is compared.
+  if (one.command === 'search_messages' && ok) return { ...one, ok: { ...ok, ready: '<when>' } };
   // The same records, some of them already let go by memory and so on one line.
   if (one.command === 'storage_usage' && ok?.byKind?.conversations > 0) return { ...one, ok: { ...ok, byKind: { ...ok.byKind, conversations: '<some>' } } };
   // The newest file first, and a file is new when memory let its conversation go.
