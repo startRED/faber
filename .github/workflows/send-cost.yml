@@ -1,0 +1,35 @@
+name: send-cost
+
+# Thrown-away branch: time from send to the CLI having the message, before and after, on one hosted Windows.
+on:
+  push:
+    branches: ['check/ts-send-*']
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - shell: bash
+        run: node scripts/native-build.mjs --check || node scripts/native-build.mjs
+      - name: The tree before the change
+        shell: bash
+        run: |
+          git worktree add "$RUNNER_TEMP/before" e6b100ad6
+          cd "$RUNNER_TEMP/before"
+          npm ci
+          node scripts/native-build.mjs --check || node scripts/native-build.mjs
+      - run: node scripts/measure/send-cost.mjs "${{ runner.temp }}/before" .
+      - run: node scripts/measure/send-cost.mjs "${{ runner.temp }}/before" .
