@@ -42,6 +42,16 @@ export function openingSize(work: { width: number; height: number }): { width: n
   return { width: Math.floor(Math.min(work.width - 16, 1280)), height: Math.floor(Math.min(work.height - 16, 800)) };
 }
 
+/** Whether a screen that broke `at` this moment is made again: not at its third end within a minute, since the next would break
+ * as well. `ends` keeps the recent ones. */
+export function remakes(ends: number[], at: number): boolean {
+  ends.push(at);
+  while (ends[0] !== undefined && at - ends[0] > 60_000) ends.shift();
+  if (ends.length < 3) return true;
+  ends.length = 0;
+  return false;
+}
+
 /** The window `build` makes, tried once more after `wait`: a profile still held passes by itself. `told` hears the second
  * failure, so a click never ends in silence. */
 export async function builtOrTold<W>(build: () => W, wait: () => Promise<void>, told: (error: unknown) => void): Promise<W | null> {
