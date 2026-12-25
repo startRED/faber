@@ -29,7 +29,7 @@ import * as native from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import { storeRoots } from '../store/permissions/ports.ts';
-import { open as openChatFolder } from '../store/workspace/relocation.ts';
+import { openAlone } from '../store/workspace/alone.ts';
 import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
 import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
@@ -95,7 +95,8 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   // Only a run on the person's own data keeps a record of crashes: a test, and a run with a folder of its own, ends as it likes.
   const unhook = test ? undefined : installHook(dataDir, version, commit);
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
-  const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
+  // The record is held for this engine's life, so no other Faber opens the data before the last save.
+  const { path: chatDir, held } = await openAlone(dataDir, chatDirOf(dataDir));
   // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
   const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;

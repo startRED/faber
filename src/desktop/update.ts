@@ -44,7 +44,7 @@ export interface UpdateHost {
   hidden: boolean;
   /** `FABER_DATA_DIR` was set: a test. */
   customData: boolean;
-  /** Electron's `net.fetch`: it uses the system's proxy and certificates, as the 2.0 updater did. */
+  /** Electron's own `fetch`: it uses the system's proxy and certificates, as the 2.0 updater did. */
   fetch: Fetch;
   previews: () => boolean;
   /** `countsAsVisible` of the main window. */

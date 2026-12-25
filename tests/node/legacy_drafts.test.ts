@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { databaseFolders, draftsOf, due, failedAgain, findSource, snapshot, sources } from '../../src/desktop/legacy_drafts.ts';
+import { browserClosed, databaseFolders, draftsOf, due, failedAgain, findSource, MARKER, type Move, moveFrom2, snapshot, sources } from '../../src/desktop/legacy_drafts.ts';
 
 function profile(t: { after: (end: () => void) => void }) {
   const at = mkdtempSync(path.join(tmpdir(), 'faber-drafts-test-'));
@@ -24,6 +24,28 @@ test('the profile 2.0 used is the one read, whichever Faber came before', async 
     assert.deepEqual(await findSource(places), place);
   }
   assert.deepEqual(places.map((place) => place.origin), ['http://tauri.localhost', 'http://tauri.localhost', 'faber://app']);
+});
+
+test('nothing is read or marked while the old window is open, or in a start that was refused', { skip: process.platform !== 'win32' }, async (t) => {
+  const { at, put } = profile(t);
+  const move = { dataDir: path.join(at, 'data'), localAppData: path.join(at, 'local'), profile: path.join(at, 'new'), temp: at } as Move;
+  const source = sources(move.dataDir, move.localAppData)[1]!;
+  const lock = path.join(path.dirname(source.root), 'lockfile');
+  put(source.root, 'Local Storage/leveldb/CURRENT', 'x');
+  assert.equal(await moveFrom2(move, Promise.resolve(false)), 'later');
+  assert.ok(!existsSync(path.join(move.profile, MARKER)), 'the next start moves them');
+  assert.equal(await browserClosed(source, 0), true, 'no browser');
+  // The copy an earlier start could not remove goes, though nothing is due any more.
+  put(at, 'faber-draft-reader-x/1.log', 'copy');
+  put(move.profile, MARKER, 'done');
+  assert.equal(await moveFrom2(move), 'done');
+  assert.ok(!existsSync(path.join(at, 'faber-draft-reader-x')));
+  // As Chromium holds it: open, and shared with nobody.
+  const held = openSync(lock, constants.O_RDWR | constants.O_CREAT | 0x1000_0000);
+  assert.equal(await browserClosed(source, 200), false);
+  const closed = browserClosed(source, 10_000);
+  closeSync(held);
+  assert.equal(await closed, true, 'a lock nobody holds is what a power cut leaves');
 });
 
 test('only the two stores are copied, without the lock, and the original stays', async (t) => {

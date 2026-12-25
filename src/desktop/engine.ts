@@ -1,6 +1,7 @@
 // The engine's own process: started once, spoken to over its link, stopped before the app ends. The screen gets a port of its
 // own to it, so nothing the screen says or hears passes through here.
 import { type MessagePortMain, utilityProcess, type UtilityProcess } from 'electron';
+import { endWithThis } from '../native/index.ts';
 import { createLink, type Handlers, type Link } from './link.ts';
 import type { EngineCalls, EngineScreen, EngineStart, EngineWatch } from '../contract/events.ts';
 
@@ -42,6 +43,11 @@ export function startEngine({ entry, start, handlers, ended }: EngineOptions): E
       resolve();
       if (!stopping) ended(`engine ${exitWords(code)}${broke && ` ${broke}`}`);
     });
+  });
+  // This process holds what keeps a 2.0 from the data (older.ts). Ended by force it lets go at once, while an engine in the
+  // middle of something would go on for a moment: Windows ends both together.
+  child.once('spawn', () => {
+    if (process.platform === 'win32' && child.pid) void endWithThis(child.pid).catch((error: unknown) => console.error('faber: the engine is not tied to the window:', error));
   });
   child.on('error', (type, location) => {
     broke = `${type} ${location}`;

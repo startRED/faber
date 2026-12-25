@@ -1,0 +1,67 @@
+// Proves the unpacked package on this PC, in a data folder and a window profile of its own: it opens, its engine answers, a
+// conversation is sent, answered and still there after a restart, and its worker threads and native addon come from inside it.
+//
+//   node scripts/prove-package.mjs --work F:\some\empty\folder [--electron <folder of electron.exe>]
+//
+// It installs nothing and hears nothing of an installed Faber.
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { environment } from './compare/engine.mjs';
+import { dist } from './dist.mjs';
+import { eventually, faber, powershell, standIn } from './package-run.mjs';
+
+const { values } = parseArgs({ options: { work: { type: 'string' }, electron: { type: 'string' } } });
+assert.ok(values.work && path.isAbsolute(values.work), '--work <an empty folder>');
+const world = path.join(values.work, 'world');
+rmSync(world, { recursive: true, force: true });
+const { app, installedMegabytes } = await dist({ version: '3.0.0', installer: false, out: path.join(values.work, 'out'), electron: values.electron });
+console.log(`packed ${installedMegabytes.toFixed(0)} MB`);
+
+const data = path.join(world, 'data');
+const env = environment(world, []);
+for (const folder of [data, env.TEMP, env.APPDATA, env.LOCALAPPDATA]) mkdirSync(folder, { recursive: true });
+// No word about the CLI: Faber finds it as it finds a person's.
+delete env.FABER_CLI_CLAUDE;
+standIn(path.join(env.APPDATA, 'npm'), world);
+const it = faber({ folder: app, env, data });
+const running = [];
+const start = async () => {
+  const run = it.open();
+  running.push(run);
+  assert.equal((await it.ready(60_000)).version, '3.0.0');
+  return run;
+};
+const quit = async (run) => {
+  it.closeWindow(run.pid);
+  let code;
+  void run.ended.then((ended) => { code = ended; });
+  await eventually('It did not quit by itself', () => code !== undefined, 30_000);
+  assert.equal(code, 0);
+  await eventually('A process stayed behind', () => it.processes().length === 0, 20_000);
+};
+try {
+  const first = await start();
+  const id = await it.say('The first words');
+  const said = it.read(id);
+  assert.equal(said[0].text, 'The first words');
+  assert.ok(said.at(-1).role === 'assistant' && said.at(-1).text.length > 10, JSON.stringify(said));
+  // Each of these runs in a worker thread.
+  assert.match(it.ask('export', id).markdown, /The first words/);
+  await eventually('The search found nothing', () => it.ask('search', 'first', 'words').hits.length > 0, 20_000);
+  const loaded = powershell(`Get-Process -Id ${it.processes().map((row) => row.pid).join(',')} | ForEach-Object { $_.Modules } | Where-Object { $_.ModuleName -like '*.node' } | ForEach-Object { $_.FileName }`).split(/\r?\n/);
+  assert.ok(loaded.length > 0 && loaded.every((file) => file.toLowerCase() === path.join(app, 'resources/faber-native.node').toLowerCase()), loaded.join());
+  console.log(`ok  opened, answered, exported, searched; ${loaded.length} processes loaded ${path.relative(app, loaded[0])}`);
+  await quit(first);
+
+  const second = await start();
+  assert.deepEqual(it.read(id), said, 'the conversation after a restart');
+  await it.say('And more', id);
+  assert.equal(it.read(id).length, said.length * 2);
+  await quit(second);
+  console.log('ok  the conversation was still there after a restart, and went on');
+  console.log(existsSync(path.join(data, 'startup.log')) ? readFileSync(path.join(data, 'startup.log'), 'utf8').trim() : 'no startup.log');
+} finally {
+  for (const run of running) run.kill();
+}
