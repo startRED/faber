@@ -6,6 +6,8 @@ import { delimiter, dirname } from 'node:path';
 import type { EnvChanges } from '../native/types.ts';
 import { CLAUDE_SESSION_VARS } from './signals.ts';
 
+/** What a conversation speaks to Faber with. A Faber opened from inside one was handed them, and hands them to nobody. */
+export const IDENTITY_VARS: readonly string[] = ['FABER_AGENT_TOKEN', 'FABER_AGENT_AUTH', 'FABER_CONVERSATION'];
 /** Set on every CLI Faber starts, so a `faber` run inside one is known to be an AI's. */
 export const AGENT_MARK = 'FABER_AGENT_DEPTH';
 
@@ -27,13 +29,10 @@ export const cliBinary = (): string | undefined => shipped;
 export function markedEnv({ budget, identity, changes }: ChildEnv = {}): EnvChanges {
   const env: Record<string, string | null> = {
     [AGENT_MARK]: '1',
-    FABER_AGENT_TOKEN: null,
-    FABER_AGENT_AUTH: null,
-    FABER_CONVERSATION: null,
     ...budget,
   };
   // Faber opened from a Claude Code session must not hand that session's marks to the CLIs it starts.
-  for (const name of CLAUDE_SESSION_VARS) env[name] = null;
+  for (const name of [...IDENTITY_VARS, ...CLAUDE_SESSION_VARS]) env[name] = null;
   if (identity?.token !== undefined) {
     env['FABER_AGENT_TOKEN'] = identity.token;
     env['FABER_AGENT_AUTH'] = identity.token;

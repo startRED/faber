@@ -7,7 +7,7 @@ import { ask, claudeChat, ensure, equal, eventually, invoke, noCli, pause, QUEST
 
 const NAME = 'Sky notes';
 const INSTRUCTIONS = 'Explain the sky in short, plain sentences.';
-const BUDGET_MB = 400;
+const BUDGET_MB = 500;
 
 type Group = { id: string; instructions?: string; conversationIds?: string[]; files?: Array<{ id: string; size?: number }> };
 const saved = (ctx: Ctx) => JSON.parse(readFileSync(path.join(ctx.sandbox.data, 'chat-groups.json'), 'utf8')) as Group[];

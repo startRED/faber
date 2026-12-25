@@ -6,7 +6,7 @@ import type { CookieProfile, CookieSite } from '../../shared/screen.ts';
 import { signInsAllowed } from './extensions.ts';
 import { field } from './fields.ts';
 import type { FirefoxCookie, Profile } from './firefox.ts';
-import { call, close } from './lifecycle.ts';
+import { call } from './lifecycle.ts';
 import { CLEARING, cookieParam, LISTING, MAX_HELD, SETTING } from './rules.ts';
 import { isDeveloper, type Pane } from './state.ts';
 import { LATE, within } from './wait.ts';
@@ -110,19 +110,6 @@ export const heldSites = (pane: Pane, conversation: string): string[] => pane.he
 export const dropHeld = (pane: Pane, conversation: string): void => {
   pane.held = pane.held.filter((h) => h.conversation !== conversation);
 };
-
-/** Forgets the sign-ins brought over in `conversation`. Its page on view is signed out of everything, not only of the cookies
- * that came over: sites renew their sessions with new cookies and keep more in their storage. */
-export const forgetCookies = (pane: Pane, conversation: string): Promise<void> =>
-  pane.opening.run(async () => {
-    dropHeld(pane, conversation);
-    if (!pane.open || pane.owner !== conversation) return;
-    // The agent's page behind is on the same profile and still runs signed in: it opens again from its tab.
-    if (pane.behind) close(pane.behind);
-    // Never a page still signed in after the person said to forget: it closes when its data did not go.
-    if (!(await clearData(pane))) return close(pane);
-    await call(pane, 'Page.reload', {}).catch(() => {});
-  });
 
 /** Clears every cookie, storage and cache of the view's profile; false when the view did not say it went. */
 export const clearData = (pane: Pane): Promise<boolean> =>
