@@ -243,7 +243,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const said = contextMessages(c as Conversation);
     const at = said.findIndex((m) => m.id === turn.reply);
     const all = said.slice(0, Math.max(0, at - 1));
-    const before = work.whole ? [] : fresh ? all : unheard(all, work.pick.vendor, reached);
+    const before = fresh ? all : unheard(all, work.pick.vendor, reached);
     const words = work.whole ? work.text : before.length === 0 ? withMissed(all, work.text, work.pick.vendor, reached, placeOf(c)) : withHistory(before, work.text, c.temporary ? 'temporary' : reset ? 'reset' : 'other', placeOf(c));
     const news = [undone.get(c.id), s.changes.notice(c.id)].filter((one) => typeof one === 'string').join('\n\n');
     undone.delete(c.id);
@@ -814,7 +814,6 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   const onNew = (turn: Turn, work: Dispatch): void => {
     turn.retried = true;
-    delete turn.unsent;
     dispatch(work).catch((e: unknown) => void (open.get(turn.conversation)?.reply === turn.reply && fail(turn, keyOf(e))));
   };
   const broke = (turn: Turn, event: Extract<EngineEvent, { type: 'error' }>): void => {

@@ -149,6 +149,7 @@ test('the first question to Codex names its models and its account, and one that
   for (const events of [[], [{ type: 'signals', signals: { billing: 'subscription', plan: 'plus' } }]] as EngineEvent[][]) {
     const d = await routingDesk({ installed: ['codex'], codexSays: events });
     await settle();
+    assert.equal(JSON.stringify(d.told).includes('"plan":"plus"'), events.length > 0, 'the screen hears of its plan');
     const of = d.port.usage().find((u) => u.vendor === 'codex');
     assert.deepEqual([of?.plan ?? null, d.port.codexModels().length > 0], [events.length > 0 ? 'plus' : null, true]);
   }
