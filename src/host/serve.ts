@@ -1,5 +1,6 @@
 // Which way this process speaks: over the desktop's ports when Electron started it, else in lines.
 import { isAbsolute } from 'node:path';
+import { Fail } from '../shared/failure.ts';
 import { parentPort, serveDesktop } from './electron.ts';
 import { serveLines } from './lines.ts';
 import type { HostParts } from './run.ts';
@@ -15,6 +16,11 @@ export const serve = async (parts: HostParts): Promise<void> => {
     console.error('faber: set FABER_DATA_DIR to an absolute folder');
     process.exit(1);
   }
-  await serveLines({ dataDir, test: true, version: process.env.FABER_VERSION ?? '0.1.0' }, parts);
+  try {
+    await serveLines({ dataDir, test: true, version: process.env.FABER_VERSION ?? '0.1.0' }, parts);
+  } catch (e) {
+    console.error('faber: the engine did not start or close well:', e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? e.stack : 'unknown');
+    process.exit(1);
+  }
   process.exit(0);
 };
