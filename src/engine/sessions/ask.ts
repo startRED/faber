@@ -3,6 +3,7 @@
 import type { EngineEvent, Launch, Session, ToolDelivery } from '../../contract/driver.ts';
 import type { Services, SideQuestion } from '../../contract/ports.ts';
 import { freshPrice } from '../../core/usage.ts';
+import { unlessMissing } from '../not_ported.ts';
 import { byteLength } from '../../lib/text.ts';
 
 const NO_TOOLS: ToolDelivery = {
@@ -37,7 +38,7 @@ export const asker = (s: Services, ready: (vendor: SideQuestion['vendor']) => Pr
       const { cost, incomplete } = event ? freshPrice(event, model) : { cost: null, incomplete: true };
       if (!counted) s.routing.spent({ part, vendor, model, startedAt, ...(cost === null ? {} : { costUsd: cost }), incomplete });
       counted = true;
-      if (conversation !== undefined && cost !== null && s.conversations.get(conversation)) s.plans.spend(conversation, cost);
+      if (conversation !== undefined && cost !== null && s.conversations.get(conversation)) unlessMissing(() => s.plans.spend(conversation, cost), undefined);
     };
     let over = false;
     const end = (answer: string | null): void => {

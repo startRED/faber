@@ -1,7 +1,8 @@
 // The engine's side of installing an update: while the install is decided nothing new starts. An unattended install cuts
 // nothing that runs; the person's own restart does, and the work goes on after it.
 //
-// Used by the module that installs (`app`). Everybody else hears `held` in the news.
+// Each running engine has one (src/host/run.ts), and the updater reaches it over the desktop's link (src/host/install.ts).
+// Everybody else hears `held` in the news.
 import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
