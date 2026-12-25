@@ -85,10 +85,17 @@ export class Page {
     return this.cdp.press(chord);
   }
 
+  /** A document still being replaced throws from under the wait, so it starts again until the deadline. */
   async waitReady(deadline: number): Promise<void> {
-    await this.waitFor('the screen and its test helpers to be ready',
-      "!!document.querySelector('.app') && typeof window.__faberText === 'function' && typeof window.__faberMojibake === 'function'",
-      Math.max(1000, deadline - Date.now()));
+    for (;;) {
+      try {
+        return await this.waitFor('the screen and its test helpers to be ready',
+          "!!document.querySelector('.app') && typeof window.__faberText === 'function' && typeof window.__faberMojibake === 'function'",
+          Math.max(1000, deadline - Date.now()));
+      } catch (error) {
+        if (Date.now() >= deadline || !/context was destroyed|Cannot find context/.test((error as Error).message)) throw error;
+      }
+    }
   }
 
   /** The screen's own translation, so a scenario never writes a sentence. */

@@ -1,16 +1,10 @@
 // Ported from testkit/src/screen/app.rs: what the idle app costs, read from the system's process list.
-import { css, type Page } from '../driver/page.ts';
+import { css } from '../driver/page.ts';
 import type { Ctx, Opened } from '../driver/app.ts';
-import { claudeChat, ensure, equal, focus, openAppearance, pause, type Scenario, startSettings, systemMotion, useLook } from '../driver/helpers.ts';
+import { claudeChat, ensure, equal, focus, openAppearance, pause, pickLook, type Scenario, startSettings, systemMotion } from '../driver/helpers.ts';
 
 /** The product limit is 500 MB; this check fails at 400 MB (R125), a safety net and not a goal. */
 const BUDGET_MB = 400;
-
-async function pickLook(page: Page, id: string): Promise<void> {
-  await page.click(await page.named('button', `look.${id}.name`));
-  if ((await page.eval('document.documentElement.dataset.base')) !== id) await useLook(page);
-  await page.waitFor(`the ${id} look`, `document.documentElement.dataset.base === '${id}'`);
-}
 
 /** The loom's processor cost, focused and not: a note, never a verdict. */
 async function loomCost(ctx: Ctx, app: Opened): Promise<void> {

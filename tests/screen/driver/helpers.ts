@@ -67,3 +67,15 @@ export async function openAppearance(page: Page): Promise<void> {
 }
 
 export const useLook = async (page: Page): Promise<void> => page.click(await page.named('button', 'set.use'));
+
+export async function pickLook(page: Page, id: string): Promise<void> {
+  await page.click(await page.named('button', `look.${id}.name`));
+  if ((await page.eval('document.documentElement.dataset.base')) !== id) await useLook(page);
+  await page.waitFor(`the ${id} look`, `document.documentElement.dataset.base === '${id}'`);
+}
+
+export async function selectModel(page: Page, model: string): Promise<void> {
+  await page.click(css('.composer .model-chip'));
+  await page.fill(css('.model-menu .model-search'), model);
+  await page.click(css('.model-content .model-option').hasText(model));
+}
