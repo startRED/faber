@@ -407,26 +407,7 @@ async function prove() {
     assert.deepEqual(sums(), old, "2.0's own profile was only read");
     said("2.0's profile is only read", { files: Object.keys(old).length });
     said('the new Faber opens', await measured(here));
-
-    // ==== a message to Antigravity, whose tool server is the packed command line: no console window may show up
-    keep({ now: 'a message to Antigravity' });
     feeding(false);
-    let look = await consoles();
-    run('cmd.exe', ['/d', '/c', 'start "" cmd.exe /d /c exit']);
-    await pause(3000);
-    assert.notEqual((await look.seen()).length, 0, 'the look sees a console window');
-    here.open();
-    await answers(GOOD);
-    look = await consoles();
-    const { tools: given, said: toolSaid } = await here.tool('site');
-    await here.say('A console must not show for this either');
-    await pause(1000);
-    assert.deepEqual(await look.seen(), []);
-    assert.ok(given.includes('faber') && /rename/.test(toolSaid), toolSaid);
-    const servers = readFileSync(path.join(world, 'servers.txt'), 'utf8').trim().split('\n').map(Number);
-    assert.ok(processesOf(path.join(place, 'bin/faber.exe')).some((row) => servers.includes(row.pid)), 'the tool server is the packed command line');
-    await stop();
-    said('Antigravity answered with one of the tools of the installed Faber, and no console window showed', { tools: given });
 
     // ==== the new Faber open, then 2.0: 2.0 hands over and ends, and writes nothing
     keep({ now: 'the new Faber open, then 2.0' });
@@ -828,6 +809,32 @@ async function prove() {
     registered(NEXT, place);
     kept();
     said('2.0 in the tray updated by itself and came back in the tray');
+
+    // ==== a message to Antigravity, whose tool server is the packed command line: no console window may show up
+    keep({ now: 'a message to Antigravity' });
+    feeding(false);
+    await stop();
+    // Consoles in the old host, whose window is there at once: the look of run 13 did not see one
+    // that this machine opened in Windows Terminal.
+    for (const name of ['DelegationConsole', 'DelegationTerminal']) {
+      assert.equal(run('reg.exe', ['add', 'HKCU\\Console\\%%Startup', '/v', name, '/d', '{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}', '/f']).status, 0);
+    }
+    let look = await consoles();
+    run('cmd.exe', ['/d', '/c', 'start "" cmd.exe /d /c ping -n 3 127.0.0.1']);
+    await pause(5000);
+    assert.notEqual((await look.seen()).length, 0, 'the look sees a console window');
+    here.open();
+    await answers(NEXT);
+    look = await consoles();
+    const { tools: given, said: toolSaid } = await here.tool('site');
+    await here.say('A console must not show for this either');
+    await pause(1000);
+    assert.deepEqual(await look.seen(), []);
+    assert.ok(given.includes('faber') && /rename/.test(toolSaid), toolSaid);
+    const servers = readFileSync(path.join(world, 'servers.txt'), 'utf8').trim().split('\n').map(Number);
+    assert.ok(processesOf(path.join(place, 'bin/faber.exe')).some((row) => servers.includes(row.pid)), 'the tool server is the packed command line');
+    await stop();
+    said('Antigravity answered with one of the tools of the installed Faber, and no console window showed', { tools: given });
     report.pass = true;
   } catch (error) {
     report.error = error.stack ?? String(error);
