@@ -6,8 +6,9 @@ import { newId } from '../lib/ids.ts';
 import { withoutLast } from '../lib/text.ts';
 import { openRoot, type ProtectedRoot } from '../native/index.ts';
 import { utf8 } from '../store/fault.ts';
-import { linkStat } from '../store/permissions/disk.ts';
+import { linkStat, realOf } from '../store/permissions/disk.ts';
 import { join } from '../store/permissions/path.ts';
+import { inside } from '../store/permissions/places.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { RewindCursor, RewindPoint } from '../shared/model.ts';
@@ -15,7 +16,7 @@ import type { RewindSavedConversation } from '../shared/projects.ts';
 import { BASELINE_LIMIT, FILE_LIMIT, PATH_LIMIT, RECOVERY_RESERVE } from './rewind/budget.ts';
 import { folderLinks, LISTING_LIMIT, type Names } from './rewind/names.ts';
 import { CapturePolicy, fileAbove, folderInPlace, nestedRepository, silentlyExcluded } from './rewind/policy.ts';
-import { type Image, type Point, type Snapshot, bytesOf, coverageOf, emptySnapshot } from './rewind/records.ts';
+import { type Image, type Point, type Snapshot, bytesOf, coverageOf, emptySnapshot, excludes } from './rewind/records.ts';
 import { Restorer } from './rewind/restore.ts';
 import { Reviewer } from './rewind/review.ts';
 import { codeOf, notFound } from './rewind/store.ts';
@@ -28,6 +29,8 @@ const SCAN_MS = 10_000;
 /** A listing slower than this may be going round in a link to a folder above it. */
 const SLOW_MS = 2_000;
 const LINKS_MS = 2_000;
+/** They all go in one command line. */
+const NOTED_LINKS = 100;
 /** How many files are opened before their turn, and up to what size they are also read. */
 const AHEAD = 16;
 const SMALL = 256 * 1024;
@@ -121,7 +124,7 @@ export class History extends Reviewer {
     const deadline = performance.now() + SCAN_MS;
     const gitDir = this.folderDir(folder);
     const list = (ignored: boolean, leaveOut: readonly string[]): Promise<Uint8Array> => this.#names({ root, gitDir, ignored, leaveOut }, Math.max(0, deadline - performance.now()));
-    const [listed, ignored] = await this.#listings(folder, reader.path, list);
+    const [listed, ignored, leftOut] = await this.#listings(folder, reader.path, list);
     const snapshot = emptySnapshot(listed.length <= LISTING_LIMIT && ignored.length <= LISTING_LIMIT);
     for (const path of namesIn(ignored, snapshot)) {
       snapshot.excluded.add(withoutLast(path, '/'));
@@ -130,6 +133,7 @@ export class History extends Reviewer {
         break;
       }
     }
+    this.#tellLinks(reader.path, leftOut, snapshot);
     const policy = new CapturePolicy(reader.path);
     const paths = new Set<string>();
     const nested = new Map<string, boolean>();
@@ -163,11 +167,12 @@ export class History extends Reviewer {
       size += image.bytes;
       snapshot.files.set(path, image);
     }
+    this.#noteLinks(folder, reader.path, snapshot);
     return snapshot;
   }
   /** The project's names and those it ignores. Git may never come back from a folder that holds a link to one above it: when
    * it is slow or finds more than fits, the links are looked for and it is asked again without them. */
-  async #listings(folder: string, root: string, list: (ignored: boolean, leaveOut: readonly string[]) => Promise<Uint8Array>): Promise<[Uint8Array, Uint8Array]> {
+  async #listings(folder: string, root: string, list: (ignored: boolean, leaveOut: readonly string[]) => Promise<Uint8Array>): Promise<[listed: Uint8Array, ignored: Uint8Array, leftOut: readonly string[]]> {
     // A link that became a folder holds files of the project.
     let leaveOut = (this.#links.get(folder) ?? []).filter((path) => {
       const now = linkStat(join(root, path));
@@ -181,13 +186,52 @@ export class History extends Reviewer {
       if (soon && soon.length <= LISTING_LIMIT) return soon;
       const links = await folderLinks(root, LINKS_MS);
       if (links.every((path) => leaveOut.includes(path))) return first;
-      const again = await list(ignored, links).catch(() => null);
-      if (!again) return first;
-      this.#links.set(folder, links);
-      leaveOut = links;
-      return again;
+      // The first may still be the one that ends: a big project is slow without any loop.
+      const fits = async (listing: Promise<Uint8Array>, out: readonly string[]): Promise<[Uint8Array, readonly string[]]> => {
+        const names = await listing;
+        if (names.length > LISTING_LIMIT) throw new Fail('error.rewind.git');
+        return [names, out];
+      };
+      const won = await Promise.any([fits(first, leaveOut), fits(list(ignored, links), links)]).catch(() => null);
+      if (!won) return first;
+      const [names, out] = won;
+      if (out === links) this.#links.set(folder, links);
+      leaveOut = out;
+      return names;
     };
-    return [await usual(false), await usual(true)];
+    const names = [await usual(false), await usual(true)] as const;
+    return [...names, leaveOut];
+  }
+  /** What a link that was left out leads to outside the project is not saved, and that is told. */
+  #tellLinks(root: string, leftOut: readonly string[], snapshot: Snapshot): void {
+    const top = realOf(root);
+    for (const path of leftOut) {
+      const above = path.lastIndexOf('/');
+      if (above > 0 && excludes(snapshot.excluded, path.slice(0, above))) continue;
+      const leads = realOf(join(root, path));
+      if (leads !== null && top !== null && !inside(leads, top)) snapshot.skipped.add(path);
+    }
+  }
+  /** Git went round in a small loop, or through a link, and came back by itself: the next time it need not go in. */
+  #noteLinks(folder: string, root: string, { skipped }: Snapshot): void {
+    const links = new Set(this.#links.get(folder));
+    const folders = new Map<string, boolean>();
+    const isLink = (path: string): boolean => {
+      let known = folders.get(path);
+      if (known === undefined) {
+        const now = linkStat(join(root, path));
+        folders.set(path, (known = now.ok && now.value.isSymbolicLink()));
+      }
+      return known;
+    };
+    for (const path of skipped) {
+      for (let end = path.indexOf('/'); end > 0; end = path.indexOf('/', end + 1)) {
+        if (!isLink(path.slice(0, end))) continue;
+        if (links.size < NOTED_LINKS) links.add(path.slice(0, end));
+        break;
+      }
+    }
+    if (links.size > 0) this.#links.set(folder, [...links]);
   }
   /** Saves one file, or notes in the snapshot why not. One that changes while it is read gets a second try. */
   async #saveFile(path: string, scan: Scan, first: Promise<Opened | null>, left: number): Promise<Image | null> {
