@@ -2,12 +2,16 @@
 // and how long from an input until the frame that shows its effect is out. The same words run in both apps.
 (() => {
   const round = (n) => Math.round(n * 10) / 10;
-  /** After the next frame is drawn: a message posted from the frame's callback runs once its layout and paint are done. */
-  const drawn = () => new Promise((done) => requestAnimationFrame(() => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => { port1.close(); done(performance.now()); };
-    port2.postMessage(0);
-  }));
+  /** When the frame that shows the page as it is now is drawn. A size is told in the frame's own layout, the frame under way when
+   *  one is; an urgent task asked for there runs once the frame is painted, before whatever else the page has waiting. A
+   *  message did not: an answer of the engine that waited too, and its drawing, came first and were counted. */
+  const drawn = () => new Promise((done) => {
+    const size = new ResizeObserver(() => {
+      size.disconnect();
+      void scheduler.postTask(() => done(performance.now()), { priority: 'user-blocking' });
+    });
+    size.observe(document.documentElement);
+  });
 
   let phase = null;
   const slowest = (list, n) => list.sort((a, b) => b.ms - a.ms).slice(0, n);
@@ -52,14 +56,20 @@
         slow: slowest(slow, 12),
       };
     },
-    /** Waits for `event`, then says when the page first changed and when `done` first held, both once drawn. */
-    watch(event, done) {
+    /** Waits for `event`, then says when the page first changed, when `mark` and when `done` first held, each once drawn. While a
+     *  reply streams its own words are a change too: only `mark` is surely of the click. */
+    watch(event, done, mark) {
       window.__feelResult = new Promise((answer) => {
         const give = setTimeout(() => answer({ failed: `never happened: ${done ?? 'any change'}` }), 40_000);
         addEventListener(event, (from) => {
           const start = from.timeStamp;
           let first;
-          const seen = new MutationObserver(() => { seen.disconnect(); first = drawn(); });
+          let marked;
+          const seen = new MutationObserver(() => {
+            first ??= drawn();
+            if (mark?.()) marked ??= drawn();
+            if (marked || !mark) seen.disconnect();
+          });
           seen.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
           const holds = done ?? (() => first !== undefined);
           const look = () => {
@@ -67,7 +77,8 @@
             void drawn().then(async (at) => {
               clearTimeout(give);
               const changed = await (first ?? at);
-              answer({ first: round(changed - start), done: round(at - start) });
+              seen.disconnect();
+              answer({ first: round(changed - start), done: round(at - start), marked: mark && round((await (marked ?? at)) - start) });
             });
           };
           // In the same task as the change when it is made at once, else in the frame that brings it.
