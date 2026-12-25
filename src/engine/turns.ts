@@ -566,7 +566,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
         turn.openTools.delete(event.id);
         return handOver(turn);
       case 'cursor': {
-        const { type: _, ...cursor } = event;
+        const cursor = { entry: event.entry ?? null, turn: event.turn ?? null };
         const session = s.conversations.get(conversation)?.sessions[live?.vendor ?? 'claude'];
         if (session !== undefined) change(turn, (m) => void (m.nativePoint = { session, cursor: { entry: cursor.entry ?? null, turn: cursor.turn ?? null } }));
         return;
@@ -603,15 +603,17 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     const c = s.conversations.get(id);
     const before = { queued: c?.queued ?? [], after: c?.sendAfterStop };
     inQueue(id, make);
+    const tried = s.conversations.get(id)?.queued ?? [];
     s.conversations.edit(id, 'turns', also);
     try {
       await s.conversations.saved(id);
     } catch (e) {
-      const added = new Set(before.queued.map((q) => q.id));
+      const earlier = new Set(before.queued.map((q) => q.id));
+      const added = new Set(tried.filter((q) => !earlier.has(q.id)).map((q) => q.id));
       s.conversations.edit(id, 'turns', (r) => {
-        // What others did meanwhile stays: only the new one goes, and the order comes back.
+        // Only what this call added goes. What others did meanwhile stays, and the order comes back.
         const now = new Map((r.queued ?? []).map((q) => [q.id, q]));
-        r.queued = before.queued.filter((q) => now.has(q.id)).concat([...now.values()].filter((q) => !added.has(q.id) && !q.id.startsWith('unsaved')));
+        r.queued = before.queued.filter((q) => now.has(q.id)).concat([...now.values()].filter((q) => !earlier.has(q.id) && !added.has(q.id)));
         if (before.after === undefined) delete r.sendAfterStop;
         else r.sendAfterStop = before.after;
       });

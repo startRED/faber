@@ -32,6 +32,8 @@ interface Held extends LiveSession {
   readonly resumed: boolean;
   /** The CLI named its session, and no turn ran on it yet: only one that shows output can be gone back to. */
   unsaved?: string;
+  /** The CLI has heard nothing of this conversation yet: the first turn brings the history along. */
+  untold: boolean;
   used: number;
   cancelIdle?: () => void;
   readonly letGo: () => void;
@@ -43,6 +45,8 @@ const read = (c: Read): Conversation => c as Conversation;
 
 export const sessions: ModuleFactory<'sessions'> = (s) => {
   const open = new Map<string, Held>();
+  /** The two halves of how full a context is, as each was last reported. */
+  const reported = new Map<string, { readonly used?: number; readonly window?: number }>();
   const starts = keyedMutex();
   let lastSid = 0;
   let closing = false;
@@ -107,12 +111,24 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (base) s.conversations.edit(conversation, 'sessions', (c) => void (c.costBase = { ...c.costBase, [held.vendor]: base }));
     return { ...rest, ...(cost === null ? {} : { costTotalUsd: cost }) };
   };
+  /** How full the context is, once both halves are known: a CLI may report either alone. */
   const heardContext = (conversation: string, event: Extract<EngineEvent, { type: 'context' }>): void => {
-    const before = s.conversations.get(conversation)?.context;
-    const context = { ...before, ...(event.used === undefined ? {} : { used: event.used }), ...(event.window === undefined ? {} : { window: event.window }) };
-    if (context.used === undefined || isDeepStrictEqual(before, context)) return;
-    s.conversations.edit(conversation, 'sessions', (c) => void (c.context = context as NonNullable<Conversation['context']>));
-    s.tell({ type: 'context', conversationId: conversation, context: context as NonNullable<Conversation['context']> });
+    const before = reported.get(conversation);
+    const [used, window] = [event.used ?? before?.used, event.window ?? before?.window];
+    reported.set(conversation, { ...(used !== undefined && { used }), ...(window !== undefined && { window }) });
+    if (used === undefined || window === undefined) return;
+    if (isDeepStrictEqual(s.conversations.get(conversation)?.context, { used, window })) return;
+    s.conversations.edit(conversation, 'sessions', (c) => void (c.context = { used, window }));
+    s.tell({ type: 'context', conversationId: conversation, context: { used, window } });
+  };
+  /** The size before a compaction is no longer true: the meter goes blank until the CLI says the new one. */
+  const compacted = (conversation: string, vendor: Vendor, after: number | undefined): void => {
+    if (after !== undefined) return heardContext(conversation, { type: 'context', used: after });
+    if (vendor === 'codex' || !s.conversations.get(conversation)?.context) return;
+    const { window } = reported.get(conversation) ?? {};
+    reported.set(conversation, window === undefined ? {} : { window });
+    s.conversations.edit(conversation, 'sessions', (c) => void delete c.context);
+    s.tell({ type: 'context', conversationId: conversation, context: null });
   };
   /** True when the event was about the session and not about its turn. */
   const own = (conversation: string, held: Held, event: EngineEvent): boolean => {
@@ -128,6 +144,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
         return true;
       case 'context':
         heardContext(conversation, event);
+        return true;
+      case 'compacted':
+        compacted(conversation, vendor, event.after);
         return true;
       case 'commands':
         s.conversations.edit(conversation, 'sessions', (c) => void (c.commands = { ...c.commands, [vendor]: event.commands.map((command) => ({ ...command })) }));
@@ -215,6 +234,12 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       faber: !local,
     };
   };
+  /** Whether the history goes with this turn. A session that was only prepared keeps owing it. */
+  const heardFirst = (held: Held, record: Read, mode: StartMode): boolean => {
+    const fresh = held.untold && contextMessages(read(record)).length > 0;
+    if (mode === 'turn') held.untold = false;
+    return fresh;
+  };
   const begin = async (conversation: string, asked: Pick, mode: StartMode): Promise<{ live: LiveSession; fresh: boolean }> => {
     const pick = resolved(asked, null, []);
     const { vendor } = pick;
@@ -236,7 +261,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (held && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning)) {
       held.used = s.clock.steady();
       held.cancelIdle?.();
-      return { live: held, fresh: false };
+      return { live: held, fresh: heardFirst(held, record, mode) };
     }
     if (held) retire(conversation, false);
     if (!cli) throw new Fail('error.notConnected');
@@ -259,16 +284,19 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       letGo();
       throw e;
     }
-    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, retiring: false, resumed: resume !== null, used: s.clock.steady(), letGo };
+    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, retiring: false, resumed: resume !== null, untold: resume === null, used: s.clock.steady(), letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
     if (mode === 'prepare') rest(conversation);
-    return { live, fresh: resume === null && contextMessages(read(record)).length > 0 };
+    return { live, fresh: heardFirst(live, record, mode) };
   };
 
   s.news.on('work', ({ conversation }) => rest(conversation));
-  s.news.on('gone', ({ conversation }) => retire(conversation, true));
+  s.news.on('gone', ({ conversation }) => {
+    retire(conversation, true);
+    reported.delete(conversation);
+  });
   s.news.on('clis', ({ vendors }) => {
     for (const vendor of vendors) probed.delete(vendor);
     for (const [id, held] of open) {
