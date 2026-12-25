@@ -40,22 +40,6 @@ test('a moved tool whose record was lost keeps its copy and gets the record back
   assert.equal(read(f.copy, 'SKILL.md'), 'changed');
 });
 
-test('an original that cannot go back to its place costs no copy', async () => {
-  const f = await installed();
-  await assert.rejects(run(f.data, f.target, (step) => {
-    if (step.at === 'retired') throw new Error('crash');
-  }, disk), /crash/);
-  mkdirSync(f.original, { recursive: true });
-  const outcome = await recover(f.data, disk);
-  assert.equal(outcome?.stopped, 'error.storage.moveUnrecovered');
-  assert.ok(existsSync(join(f.copy, 'SKILL.md')), 'the copy on the drive stays');
-  assert.ok(existsSync(join(f.data, 'storage-move/journal.json')), 'and nothing may remove the original');
-  await assert.rejects(removeOld(f.data));
-  rmSync(f.original, { recursive: true });
-  await recover(f.data, disk);
-  assert.ok(existsSync(join(f.original, 'SKILL.md')));
-});
-
 test('a copy left off on the drive keeps the tool from being moved over it', async () => {
   const f = await installed();
   put(join(f.target, 'tools/disabled/careful/SKILL.md'), 'forgotten');
@@ -101,4 +85,68 @@ test('a leftover settled on a drive leaves the staging another journal reads', a
   put(join(f.data, 'storage-move/journal.json'), JSON.stringify({ attempt: 'a'.repeat(32), target: join(f.target, 'tools'), items: [{ id: 'careful', folder: NOTES, published: false, publishing: true }] }));
   await recover(f.data, disk);
   assert.equal(read(f.copy, 'SKILL.md'), 'somebody else');
+});
+
+/** A move cut after the original was set aside, with something else where it was. */
+async function stranded() {
+  const f = await installed();
+  await assert.rejects(run(f.data, f.target, (step) => {
+    if (step.at === 'retired') throw new Error('crash');
+  }, disk), /crash/);
+  put(join(f.original, 'other.txt'), 'not the tool');
+  const held = join(f.data, 'storage-move/held', NOTES, 'SKILL.md');
+  return { ...f, held, drive: dirname(f.target), journal: join(f.data, 'storage-move/journal.json') };
+}
+
+for (const damaged of [false, true]) {
+  for (const away of [false, true]) {
+    test(`an original that cannot go back is held${damaged ? ', journal damaged' : ''}${away ? ', drive away' : ''}`, async () => {
+      const f = await stranded();
+      if (damaged) writeFileSync(f.journal, '{');
+      if (away) renameSync(f.drive, `${f.drive}.away`);
+      const outcome = await recover(f.data, disk);
+      assert.equal(outcome?.stopped, 'error.storage.moveUnrecovered');
+      assert.ok(existsSync(f.held) && !existsSync(f.journal));
+      if (away) renameSync(`${f.drive}.away`, f.drive);
+      await recover(f.data, disk);
+      await removeOld(f.data);
+      assert.ok(existsSync(f.held), 'removing old copies never takes it');
+      assert.ok(existsSync(join(f.copy, 'SKILL.md')), 'and the drive keeps its copy');
+      rmSync(f.original, { recursive: true });
+      await recover(f.data, disk);
+      assert.ok(existsSync(join(f.original, 'SKILL.md')) && !existsSync(f.held));
+    });
+  }
+}
+
+test('a held original ends with its tool, and nothing stays blocked meanwhile', async () => {
+  const f = await stranded();
+  await recover(f.data, disk);
+  assert.equal(await recover(f.data, disk), undefined);
+  writeFileSync(join(f.root, 'installed.json'), '{}');
+  await recover(f.data, disk);
+  assert.ok(!existsSync(f.held));
+  await removeOld(f.data);
+});
+
+test('at every step of a move, with its place then taken or free and the drive here or away, the tool is never lost', async () => {
+  for (const at of ['item', 'copied', 'staged', 'published', 'checking', 'retired', 'switched'] as const) {
+    for (const taken of [false, true]) {
+      for (const away of [false, true]) {
+        const f = await installed();
+        const bytes = read(f.original, 'SKILL.md');
+        await assert.rejects(run(f.data, f.target, (step) => {
+          if (step.at === at) throw new Error('crash');
+        }, disk)).catch(() => {});
+        if (taken && !existsSync(f.original)) put(join(f.original, 'other.txt'), 'not the tool');
+        if (away) renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+        await recover(f.data, disk);
+        if (away) renameSync(`${dirname(f.target)}.away`, dirname(f.target));
+        await recover(f.data, disk);
+        await removeOld(f.data).catch(() => {});
+        const places = [f.original, join(f.data, 'storage-move/held', NOTES), f.copy];
+        assert.ok(places.some((place) => existsSync(join(place, 'SKILL.md')) && read(place, 'SKILL.md') === bytes), `${at} taken=${taken} away=${away}`);
+      }
+    }
+  }
 });
