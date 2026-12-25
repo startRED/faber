@@ -13,8 +13,9 @@ import { mayCall, mayCapture, mayNavigate, refusedLine, siteKey, whole } from '.
 import { createProfiles, type Held } from './profiles.ts';
 import { type FindBar, openCard, type Question } from './card.ts';
 import { createFind, type Find } from './find.ts';
+import { began } from './load.ts';
 import { type MenuItem, menuOf } from './menu.ts';
-import { NOTICES, openMessages, PROMPT } from './messages.ts';
+import { openMessages, PROMPT } from './messages.ts';
 import {
   asksPerson, certificateQuestion, isDark, permissionQuestion, pickedCertificate, privateQuestion, type Box, signInQuestion, siteName, wordsIn,
 } from './question-rules.ts';
@@ -53,6 +54,9 @@ type Entry = {
   open: boolean;
   /** A page started and has not finished, as far as the engine was told. */
   loading: string | null;
+  /** Counts the loads asked for, and the times the page started to go somewhere or asked whether it may. */
+  loads: number;
+  stirs: number;
   /** The bar that looks for words; the person's view only. */
   find: Find | null;
 };
@@ -89,6 +93,16 @@ export function createViews(host: ViewsHost): Views {
     if (page && !page.isDestroyed() && host.window()?.isFocused()) page.focus();
   };
   const questions = createQuestions(draw, pageAgain);
+  /** How often in a row the person closed a question of the page that is up, without answering it. */
+  let asked = { closed: 0 };
+  /** Asks for something a page may go on asking for: closed three times in a row, it is no until the page goes elsewhere. */
+  const askPatiently = async (question: Question) => {
+    const mine = asked;
+    if (mine.closed >= 3) return null;
+    const said = await questions.ask(question);
+    mine.closed = said?.id ? 0 : mine.closed + 1;
+    return said;
+  };
   const words = () => wordsIn(host.language());
 
   const entryOf = (contents: WebContents) => [...views.values()].find((entry) => entry.contents === contents);
@@ -104,7 +118,7 @@ export function createViews(host: ViewsHost): Views {
       if (!asksPerson(permission)) return false;
       const known = entry.held.trust.answer(address, permission);
       if (known !== undefined) return known;
-      const said = await questions.ask(permissionQuestion(words(), siteName(address, words()), permission));
+      const said = await askPatiently(permissionQuestion(words(), siteName(address, words()), permission));
       // Closing the question is a no for now, not for good.
       if (said?.id) entry.held.trust.decide(address, permission, said.id === 'allow');
       return said?.id === 'allow';
@@ -136,6 +150,7 @@ export function createViews(host: ViewsHost): Views {
     entry.find?.close();
     const { contents, view, held } = entry;
     const window = host.window();
+    const gone = contents.isDestroyed() ? Promise.resolve() : new Promise<void>((done) => contents.once('destroyed', done));
     if (!contents.isDestroyed()) {
       const focused = contents.isFocused();
       if (contents.debugger.isAttached()) contents.debugger.detach();
@@ -147,7 +162,7 @@ export function createViews(host: ViewsHost): Views {
       }
       contents.close();
     }
-    profiles.leave(held);
+    profiles.leave(held, gone);
   }
 
   /** The view died or lost its page: the engine hears it once. */
@@ -165,7 +180,7 @@ export function createViews(host: ViewsHost): Views {
     const held = await profiles.take(profile, name === 'capture' ? capture.blockedHosts : null);
     const window = host.window();
     if (overtaken() || !window) {
-      profiles.leave(held);
+      profiles.leave(held, Promise.resolve());
       throw new Error('the browser closed');
     }
     const view = new WebContentsView({
@@ -185,7 +200,7 @@ export function createViews(host: ViewsHost): Views {
         disableHtmlFullscreenWindowResize: true,
       },
     });
-    const entry: Entry = { name, opening, held, view, contents: view.webContents, open: true, loading: null, find: null };
+    const entry: Entry = { name, opening, held, view, contents: view.webContents, open: true, loading: null, loads: 0, stirs: 0, find: null };
     if (name === 'main') entry.find = createFind(entry.contents, words, (over, bar) => draw(over, { find: bar }), pageAgain);
     views.set(name, entry);
     guard(entry);
@@ -216,7 +231,7 @@ export function createViews(host: ViewsHost): Views {
     await contents.debugger.sendCommand('Page.enable');
     const atEachPage = (source: string, worldName?: string) => contents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source, ...(worldName ? { worldName } : {}) });
     if (name === 'main') {
-      await atEachPage(PROMPT + NOTICES);
+      await atEachPage(PROMPT);
       // Without it Chromium forgets the binding at the first page of another site, which has a process of its own.
       await contents.debugger.sendCommand('Runtime.enable');
       await contents.debugger.sendCommand('Runtime.addBinding', { name: BINDING, executionContextName: WORLD });
@@ -257,6 +272,7 @@ export function createViews(host: ViewsHost): Views {
     });
     contents.on('will-attach-webview', (event) => event.preventDefault());
     contents.on('will-prevent-unload', (event) => {
+      entry.stirs += 1;
       if (staysOn(entry)) tell(entry, { kind: 'finished', url: contents.getURL() });
       else event.preventDefault();
     });
@@ -267,7 +283,11 @@ export function createViews(host: ViewsHost): Views {
     contents.on('will-redirect', refuse);
     contents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
       if (!isMainFrame || isSameDocument) return;
-      if (name === 'main') questions.drop();
+      entry.stirs += 1;
+      if (name === 'main') {
+        questions.drop();
+        asked = { closed: 0 };
+      }
       entry.find?.close();
       if (!allowedUrl(url)) return;
       // One the events above do not see (a step back, a reload); its request is refused by the session too.
@@ -383,10 +403,13 @@ export function createViews(host: ViewsHost): Views {
       paneClose: ({ view }) => close(view),
       panePlace: ({ view, place: at }) => place(need(view), at),
       paneLoad: ({ view, url }) => {
-        const { contents } = need(view);
+        const entry = need(view);
         if (view === 'capture' || !mayGo(url)) throw new Error("only web pages open in Faber's browser");
-        // Its end, or its failure, comes as news.
-        void contents.loadURL(url).catch(() => {});
+        const { contents } = entry;
+        const mine = ++entry.loads;
+        // Its end, or its failure, comes as news. One that never began is over where the page is.
+        void began({ load: () => contents.loadURL(url), stirs: () => entry.stirs, over: () => !entry.open || entry.loads !== mine })
+          .then((went) => { if (!went) tell(entry, { kind: 'finished', url: contents.getURL() }); });
       },
       paneLoadCapture: async ({ url, blockedHosts: blocked }) => {
         const { contents } = need('capture');
@@ -413,9 +436,10 @@ export function createViews(host: ViewsHost): Views {
       },
     },
     async certificate(from, address, list) {
-      if (entryOf(from)?.name !== 'main') return null;
+      const entry = entryOf(from);
+      if (entry?.name !== 'main' || !profiles.mayIdentify(entry.held)) return null;
       const question = certificateQuestion(words(), host.language(), siteName(address, words()), list);
-      return pickedCertificate(await questions.ask(question), list);
+      return pickedCertificate(await askPatiently(question), list);
     },
     async signIn(from, { url, isRequestForNavigation }, { isProxy, host: name, port }) {
       const entry = entryOf(from);
@@ -425,7 +449,7 @@ export function createViews(host: ViewsHost): Views {
       // A picture or a script of another site never makes the page ask for a password.
       if (!isProxy && !isRequestForNavigation && site !== siteName(from.getURL(), words())) return null;
       const open = protocol === 'http:' && localAppUrl(url) === null;
-      const said = await questions.ask(signInQuestion(words(), { site, proxy: isProxy, open }));
+      const said = await askPatiently(signInQuestion(words(), { site, proxy: isProxy, open }));
       return said?.id === 'send' ? { user: said.values[0] ?? '', password: said.values[1] ?? '' } : null;
     },
     async passes(from, address, error, certificate, mainFrame) {

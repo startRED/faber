@@ -124,3 +124,19 @@ export const MIC_PROOF = `(async () => {
  const ask = constraints => navigator.mediaDevices.getUserMedia(constraints).then(s => { s.getTracks().forEach(t => t.stop()); return 'granted'; }, e => e.name);
  return { microphone: await ask({ audio: true }), camera: await ask({ video: true }) };
 })()`;
+
+/** The last view's data goes before the next one opens. What failed is tried again at each opening. */
+export function cleanBetween(wipe: () => Promise<void>): { dirty(): void; clean(): Promise<void> } {
+  let last = Promise.resolve();
+  const dirty = () => {
+    last = wipe();
+    last.catch(() => {});
+  };
+  return {
+    dirty,
+    clean: () => last.catch(() => {
+      dirty();
+      return last;
+    }),
+  };
+}

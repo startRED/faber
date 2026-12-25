@@ -21,6 +21,9 @@ export type WindowHost = {
   /** Answers whether Faber stays, in the tray, with no window. */
   closed: () => boolean;
   failed: () => void;
+  /** Faber is ending: no window comes back, and `later` hears that somebody asked for it. */
+  quitting: () => boolean;
+  later: () => void;
   made: (window: BrowserWindow) => void;
 };
 
@@ -54,7 +57,8 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const } : {}),
       // The first paint already has the theme's own colour.
       backgroundColor: host.frame(),
-      ...(testmode.hidden ? { x: -32000, y: -32000, skipTaskbar: true } : { center: true }),
+      // Nobody drags a test's window by its edge, and with that edge Electron makes it 16 px wider than a test asks.
+      ...(testmode.hidden ? { x: -32000, y: -32000, skipTaskbar: true, thickFrame: false } : { center: true }),
       webPreferences: {
         preload: path.join(import.meta.dirname, 'preload.cjs'),
         // The preloads also run in the frames the screen draws, where the guard of drawn pages is all they do.
@@ -84,7 +88,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       log(host.dataDir, 'screen', reason);
       // The engine goes on; a screen that broke is made again, as a closed one is.
       if (!window.isDestroyed()) window.destroy();
-      if (testmode.hidden) return;
+      if (testmode.hidden || host.quitting()) return;
       if (remakes(broke, performance.now())) void api.show();
       else host.failed();
     });
@@ -128,6 +132,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
   const api: FaberWindow = {
     current: () => current,
     async show() {
+      if (host.quitting()) return host.later();
       if (!current) {
         // Two clicks while it opens are one window; it shows through `reveal`.
         opening ??= open().finally(() => {

@@ -3,21 +3,20 @@
 // the list is this script's own. Run by hand: `node tests/node/desktop/questions.proof.mjs`.
 // `--first` ends after the first question of a fresh start and says how long its card took.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createSecure } from 'node:https';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { selfSigned } from './certificate.mjs';
 
 const place = path.resolve(process.env.FABER_PROOF_DIR ?? 'F:/wt/ts-tmp/desktop', 'questions');
 if (!process.versions.electron) {
   rmSync(place, { recursive: true, force: true });
   mkdirSync(place, { recursive: true });
   const { SystemRoot = 'C:\\Windows' } = process.env;
-  // A certificate no computer trusts, made for this run (Git for Windows brings openssl).
-  execFileSync(process.env.OPENSSL ?? 'C:/Program Files/Git/mingw64/bin/openssl.exe', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
-    '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', path.join(place, 'key.pem'), '-out', path.join(place, 'cert.pem')], { stdio: 'ignore', env: { SystemRoot, OPENSSL_CONF: 'C:/Program Files/Git/mingw64/etc/ssl/openssl.cnf' } });
+  selfSigned(place);
   const child = spawn(path.resolve(import.meta.dirname, '../../../node_modules/electron/dist/electron.exe'), [import.meta.filename, ...process.argv.slice(2)], {
     stdio: 'inherit', env: { SystemRoot, PATH: path.join(SystemRoot, 'System32'), TEMP: place, TMP: place, FABER_PROOF_DIR: path.dirname(place) },
   });
@@ -102,6 +101,11 @@ async function proof() {
     const one = await until(`the card: ${what}`, card);
     return { text: await one.executeJavaScript('document.body.innerText'), run: (source) => one.executeJavaScript(source) };
   };
+  const escape = async () => {
+    const one = await until('a card', card);
+    void one.executeJavaScript('dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); 0').catch(() => {});
+    await until('the card went', async () => (await card()) !== one);
+  };
   const press = async (id, before = '') => {
     const one = await until('a card', card);
     await until('its buttons', () => one.executeJavaScript('!document.querySelector("button").disabled'));
@@ -134,7 +138,7 @@ async function proof() {
   assert.equal(await first.run('!!document.querySelector("input[type=checkbox]")'), false);
   await press('ok');
   assert.equal(await alerted, 'went on');
-  if (process.argv.includes('--first')) return;
+  if (process.argv.includes('--first')) return paneClose({ view: 'main' });
   const answered = run('confirm("sure?")');
   await press('ok');
   assert.equal(await answered, true);
@@ -217,12 +221,16 @@ async function proof() {
 
   // What a page asks the person for.
   const now = () => { const page = here(); return (source) => page.executeJavaScript(source, true); };
-  assert.equal(await now()('Notification.permission'), 'default');
-  const notices = now()('Notification.requestPermission()');
-  assert.match((await asked('notifications')).text, new RegExp(`${own} wants to show you notifications`));
-  await press('allow');
-  assert.equal(await notices, 'granted');
-  assert.equal(await now()('Notification.permission'), 'granted');
+  assert.equal(await now()('Notification.requestPermission()'), 'denied', 'a site never speaks under Faber\'s name');
+  const look = 'new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))';
+  for (let times = 0; times < 3; times += 1) {
+    const told = now()(look);
+    await asked('location');
+    await escape();
+    assert.equal(await told, 1);
+  }
+  assert.equal(await now()(look), 1, 'closed three times, it is asked no more');
+  await load('main', `https://${own}/d`);
   const where = now()('new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))');
   assert.match((await asked('location')).text, new RegExp(`${own} wants to know where you are`));
   await press('block');
@@ -244,6 +252,19 @@ async function proof() {
   goes = false;
   await paneLoad({ view: 'main', url: `http://${host}/next` });
   await until('the question', () => left.length === 1);
+  // They change their mind at once: Chromium drops that load while the page still hears the first answer.
+  for (let turn = 0; turn < 12; turn += 1) {
+    goes = true;
+    await load('main', `http://${host}/next`);
+    await load('main', `http://${host}/form`);
+    await now()(guarded);
+    goes = false;
+    const before = left.length;
+    await paneLoad({ view: 'main', url: `http://${host}/next` });
+    await until('the question again', () => left.length > before);
+    if (turn % 2) await wait(5);
+  }
+  left.splice(1);
   assert.match(left[0].text, new RegExp(host));
   await wait(200);
   assert.equal(here().getTitle(), '/form', 'they stayed');

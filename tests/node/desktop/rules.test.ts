@@ -76,6 +76,7 @@ test('the first colour is the saved look, and the default one when the look is n
 test('the page runs its own loader and no other inline script', () => {
   const page = '<script>start()</script><script type="application/faber-module" src="x"></script>';
   assert.equal(loaderHashes(page).length, 1);
+  assert.deepEqual(loaderHashes('<script>\r\na\rb\r\n</script>'), loaderHashes('<script>\na\nb\n</script>'), 'a page with the line ends of Windows');
   const policy = screenPolicy(page);
   assert.ok(policy.includes(`script-src 'self' ${loaderHashes(page)[0]} 'strict-dynamic'`));
   assert.ok(!/unsafe-eval|https:|\*/.test(policy) && !/script-src[^;]*unsafe-inline/.test(policy), policy);

@@ -10,7 +10,7 @@ import type { Settings } from '../shared/model.ts';
 import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { adoptAutostart, windowsAutostart } from './autostart.ts';
-import { recordCrashes } from './crashes.ts';
+import { hearErrors, recordCrashes } from './crashes.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
 import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
@@ -29,6 +29,7 @@ import { hearSessionEnd } from './session-end.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
 import { createTray, type FaberTray } from './tray.ts';
+import { fetchUpdate } from './update/session.ts';
 import { desktopUpdates } from './updates.ts';
 import { type AppCsp, createPages } from './visual-page.ts';
 import { createFaberWindow } from './window.ts';
@@ -63,6 +64,7 @@ app.setPath('userData', profile);
 app.setPath('sessionData', profile);
 // A second launch brings the open window forward. Runs with their own data folder (tests) stay separate.
 if (!process.env.FABER_DATA_DIR && !app.requestSingleInstanceLock()) process.exit(0);
+hearErrors();
 if (!testmode.sandboxed) recordCrashes(dataDir, app.getVersion(), COMMIT);
 
 app.enableSandbox();
@@ -106,6 +108,8 @@ let refused = false;
 const engineUp = Promise.withResolvers<boolean>();
 /** Somebody asked to see Faber when it could not show itself: still starting, or already closing. */
 let wanted = false;
+/** While the message of a broken engine is up: opens Faber again, as its button does. */
+let startAgain: (() => void) | null = null;
 const pages = createPages();
 const autostart = testmode.sandboxed ? fakeAutostart() : windowsAutostart(process.execPath);
 const holds = new Map<number, () => void>();
@@ -144,6 +148,8 @@ const window = createFaberWindow({
     await dialog.showMessageBox({ type: 'error', title: 'Faber', message: said.window ?? '', buttons: [said.close ?? ''], noLink: true });
   }),
   made: () => {},
+  quitting: () => quitting !== 'no',
+  later: () => comeForward(),
 });
 
 const updates = desktopUpdates({
@@ -153,8 +159,7 @@ const updates = desktopUpdates({
   packaged: app.isPackaged,
   hidden: testmode.hidden,
   customData: !!process.env.FABER_DATA_DIR,
-  // In a session of its own: the screen's lets nothing but a drawn page reach the network (screen.ts).
-  fetch: (url, init) => session.fromPartition('faber-updates').fetch(url, init),
+  fetch: fetchUpdate,
   previews: () => settings.previews === true,
   engine: () => engine?.link ?? null,
   window: () => {
@@ -163,6 +168,7 @@ const updates = desktopUpdates({
   },
   shutDown: windDown,
   exit: () => endNow(),
+  wanted: () => wanted,
   relaunch: (inTray) => {
     app.relaunch({ args: [...startArgs(), ...(inTray ? [AUTOSTART_FLAG] : [])] });
     endNow();
@@ -255,7 +261,8 @@ async function pick(mode: 'folder' | 'file' | 'save', filter: PickFilter | null,
 
 /** Another start asks to see Faber. */
 function comeForward(): void {
-  if (opened && quitting === 'no') void window.show();
+  if (startAgain) startAgain();
+  else if (opened && quitting === 'no') void window.show();
   else wanted = true;
 }
 
@@ -287,7 +294,8 @@ async function windDown(): Promise<void> {
   quitting = 'stopping';
   session.defaultSession.flushStorageData();
   awake.shutdown();
-  await engine?.stop(ENGINE_STOP_MS);
+  const wrong = await engine?.stop(ENGINE_STOP_MS);
+  if (wrong) log(dataDir, 'quit', wrong);
   quitting = 'done';
 }
 
@@ -315,38 +323,39 @@ function endWithWindows(): void {
 async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
   refused = true;
   engineUp.resolve(false);
-  log(dataDir, reopen ? 'engine' : 'refused', why.why === null ? why.detail : `${why.why} ${path.basename(why.path ?? '')}`);
+  log(dataDir, reopen ? 'engine' : 'refused', why.why === null || reopen ? why.detail : `${why.why} ${path.basename(why.path ?? '')}`);
   console.error('Faber did not start:', why.detail);
   if (testmode.hidden) return app.exit(1);
   const said = words();
   const message = refusal.message(said, why, dataDir);
-  // The one instance goes too: opening Faber again is a new try, not a call to this one. First the engine is gone, so nothing
-  // writes once another Faber may open.
+  const again = new AbortController();
+  // The window stays, with its hold on the words not sent, so a second Faber beside it would open without them and lose its
+  // own: this one stays the only one, and opening Faber does what the button does.
+  if (reopen) startAgain = () => again.abort();
   await engine?.stop(0);
-  place?.close();
-  place = null;
-  app.releaseSingleInstanceLock();
-  if (!reopen) window.current()?.destroy();
+  if (!reopen) {
+    // The one instance goes too: opening Faber again is a new try, not a call to this one. First the engine is gone, so nothing
+    // writes once another Faber may open.
+    place?.close();
+    place = null;
+    app.releaseSingleInstanceLock();
+    window.current()?.destroy();
+  }
   tray?.destroy();
   tray = null;
   // Another Faber is no folder to look at.
   const folder = why.why !== refusal.RUNNING;
-  const buttons = reopen ? [loadedTexts().open, said.close ?? ''] : [...(folder ? [said.open ?? ''] : []), said.close ?? ''];
+  const buttons = reopen ? [said.again ?? '', said.close ?? ''] : [...(folder ? [said.open ?? ''] : []), said.close ?? ''];
   const close = buttons.length - 1;
   for (;;) {
-    const { response } = await dialog.showMessageBox({ type: 'error', title: 'Faber', message, buttons, defaultId: 0, cancelId: close, noLink: true });
-    if (response === close) return app.exit(1);
+    const { response } = await dialog.showMessageBox({ type: 'error', title: 'Faber', message, buttons, defaultId: 0, cancelId: close, noLink: true, signal: again.signal });
+    if (response === close && !again.signal.aborted) return app.exit(1);
     if (reopen) {
       session.defaultSession.flushStorageData();
       return relaunch();
     }
     shell.showItemInFolder(why.path ?? dataDir);
   }
-}
-
-let lastTexts: ReturnType<FaberTray['texts']> | null = null;
-function loadedTexts() {
-  return lastTexts ?? { open: 'Open Faber' };
 }
 
 /** What the engine asks of this process (`ShellCalls`). */
@@ -379,10 +388,7 @@ const shellHandlers: HandlersOf<ShellCalls> = {
     return revealed(file, (path) => shell.showItemInFolder(path));
   },
   openLink: ({ url }) => openLink(url),
-  setTexts: ({ texts }) => {
-    tray?.setTexts(texts);
-    lastTexts = tray?.texts() ?? null;
-  },
+  setTexts: ({ texts }) => tray?.setTexts(texts),
   updateStatus: () => updates.status(),
   updateCheck: () => updates.check(),
   updateRestart: () => updates.restart(),
@@ -492,7 +498,7 @@ void app.whenReady().then(async () => {
     engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });
   listenToScreen();
-  hearSessionEnd(endWithWindows);
+  hearSessionEnd(endWithWindows, () => quitting !== 'no');
   if (sharedWith2(process.platform, dataDir, dataFolder({}, app.getPath('appData')))) {
     try {
       place = await holdPlace({ id: BUNDLE, front: comeForward });
@@ -519,7 +525,7 @@ void app.whenReady().then(async () => {
     handlers: shellHandlers,
     ended: (detail) => {
       quitting = 'done';
-      void giveUp({ why: null, path: null, detail }, true);
+      void giveUp({ why: refusal.STOPPED, path: null, detail }, true);
     },
   });
   // Before the screen loads for the first time, and once: what it never sent, and its layout.
@@ -530,11 +536,10 @@ void app.whenReady().then(async () => {
       dataDir,
       icons: path.join(root, 'assets'),
       window: window.current,
-      show: () => void window.show(),
+      show: comeForward,
       showConversation: (id) => void showConversation(id).catch(() => {}),
       settings: () => settings,
     });
-    lastTexts = tray.texts();
   }
   opened = true;
   const asked = wanted;
@@ -543,4 +548,8 @@ void app.whenReady().then(async () => {
   else if (testmode.checksOut) (await import('node:fs')).writeFileSync(testmode.checksOut, JSON.stringify({ windowCount: 0 }));
   updates.keep();
   if (process.platform === 'win32' && app.isPackaged && !testmode.sandboxed) await adoptAutostart(process.execPath).catch(() => {});
+}).catch((error: unknown) => {
+  if (opened || refused) throw error;
+  // No window and no icon yet: without a word there would be nothing to see and nothing to close.
+  return giveUp({ why: null, path: null, detail: error instanceof Error ? error.message : 'unknown' }, false);
 });

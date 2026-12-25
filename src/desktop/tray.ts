@@ -27,7 +27,6 @@ export interface FaberTray {
   /** The window closed: while something runs, one short note that Faber stays and the work goes on. */
   windowClosed(): void;
   setTexts(value: unknown): void;
-  texts(): ShellTexts;
   destroy(): void;
 }
 
@@ -131,7 +130,6 @@ export function createTray(host: TrayHost): FaberTray {
       }
       words();
     },
-    texts: () => texts,
     destroy: () => icon.destroy(),
   };
 }

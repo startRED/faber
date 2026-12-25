@@ -2,7 +2,7 @@
 // refuses the data folder, the page of the screen's checks, and a start at login. Hidden, Faber ends with a code instead of its
 // message, which nobody would see. Run by hand: `node tests/node/desktop/ends.proof.mjs`.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -10,13 +10,17 @@ import { end, endSession, open, page, root, small } from './window.proof.mjs';
 
 const env = { FABER_TEST_DIST: path.join(root, 'tests/node/desktop/fixture-screen') };
 const startup = (app) => readFileSync(path.join(app.data, 'startup.log'), 'utf8');
-const ready = async (screen) => {
-  while (!(await screen.run('typeof ask === "function" && !!document.querySelector("button")').catch(() => false))) await wait(50);
+const LIMIT = 120_000;
+const until = async (what, look) => {
+  for (const over = performance.now() + LIMIT; !(await look()); await wait(50)) {
+    if (performance.now() > over) throw new Error(`never happened: ${what}`);
+  }
 };
+const ready = (screen) => until('the screen joined the engine', () => screen.run('typeof ask === "function" && !!document.querySelector("button")').catch(() => false));
 /** Opens the app, does `work` on it and leaves nothing running. */
 async function run(name, options, work) {
   const app = await open({ name, ...options, env: { ...env, ...options.env } });
-  const overdue = setTimeout(() => app.child.kill(), 40_000);
+  const overdue = setTimeout(() => app.child.kill(), 2 * LIMIT);
   try {
     await work(app);
     console.log(`${name}: ok`);
@@ -53,10 +57,7 @@ await run('checks', { env: { FABER_CHECKS_OUT: report, FABER_CHECKS_FILTER: 'one
 });
 rmSync(report, { force: true });
 await run('login', { args: ['--autostart'], env: { FABER_CHECKS_OUT: report } }, async (app) => {
-  while (!existsSync(report)) {
-    assert.ok(app.running());
-    await wait(50);
-  }
+  await until('the report', () => existsSync(report) || assert.ok(app.running()));
   assert.deepEqual(JSON.parse(readFileSync(report, 'utf8')), { windowCount: 0 });
   rmSync(report);
   assert.equal((await fetch(`http://127.0.0.1:${app.port}/json/list`).then((r) => r.json())).length, 0);
@@ -66,8 +67,12 @@ await run('login', { args: ['--autostart'], env: { FABER_CHECKS_OUT: report } },
 for (const [name, how, args] of [['signing-out', [], []], ['installing', ['-Installer'], []], ['signing-out-in-tray', [], ['--autostart']]]) {
   await run(name, { args, env: args.length ? { FABER_CHECKS_OUT: report } : {} }, async (app) => {
     if (args.length) {
-      while (!existsSync(report)) await wait(50);
+      await until('the report', () => existsSync(report));
       rmSync(report);
+      // Another program asks Faber to close, as `taskkill` does with no `/F`: it stays, and still hears the end after that.
+      execFileSync(`${small.SystemRoot}\\System32\\taskkill.exe`, ['/PID', String(app.child.pid)], { stdio: 'ignore' });
+      await wait(1000);
+      assert.ok(app.running(), 'Faber stays in the tray');
     } else {
       const screen = await page(app);
       await ready(screen);
