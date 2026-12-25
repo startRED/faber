@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { atOnce, closure, DURABILITY, importsOf, leftOut, LOCALE_RULES, ordered, PARTIAL, planScreen, pool, READERS, screenChecks, select } from './test-changed.mjs';
+import { atOnce, closure, DURABILITY, importsOf, leftOut, LOCALE_RULES, ordered, PARTIAL, planScreen, pool, READERS, screenChecks, select, start } from './test-changed.mjs';
 
 const files = {
   'tests/node/a.test.ts': "import { a } from '../../src/a.ts';",
@@ -144,4 +145,45 @@ test('only the tests run without the flush to disk: the app never loads that fil
   const { main, scripts } = JSON.parse(readFileSync('package.json', 'utf8'));
   assert.ok(![main, ...Object.values(scripts)].some((line) => line.includes('test-no-fsync')), 'no command loads it but npm test');
   for (const file of DURABILITY) assert.ok(existsSync(file), file);
+});
+
+/** A program that does what the test says, when it says: nothing is started. */
+const program = () => {
+  const stream = () => Object.assign(new EventEmitter(), { destroy() { this.destroyed = true; } });
+  const child = Object.assign(new EventEmitter(), { stdout: stream(), stderr: stream(), ended: 0 });
+  const options = { env: {}, spawner: () => child, end: () => void (child.ended += 1) };
+  return { child, options };
+};
+
+test('a file that never ends is ended at the cap, failed and not left out, and a budget still cuts', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [limit, seconds, expected] of [[undefined, 300, { cut: false, hung: true }], [40, 40, { cut: true, hung: false }]]) {
+    const { child, options } = program();
+    const done = start(['a.test.ts'], { ...options, limit, cap: 300 });
+    t.mock.timers.tick(seconds * 1000 - 1);
+    assert.equal(child.ended, 0);
+    t.mock.timers.tick(1);
+    assert.equal(child.ended, 1);
+    child.emit('exit', null);
+    child.emit('close', null);
+    const { cut, hung } = await done;
+    assert.deepEqual({ cut, hung }, expected);
+  }
+});
+
+test('a program that ended is not waited for when something it started holds its output', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { child, options } = program();
+  const done = start(['a.test.ts'], { ...options, cap: 3 });
+  child.stdout.emit('data', 'ok 1');
+  child.emit('exit', 0);
+  t.mock.timers.tick(4999);
+  assert.equal(child.stdout.destroyed, undefined);
+  t.mock.timers.tick(1);
+  assert.deepEqual([child.stdout.destroyed, child.stderr.destroyed], [true, true]);
+  child.emit('close', 0);
+  const { code, output, hung } = await done;
+  // It ended in time: the cap that passed while its output stayed open says nothing of it.
+  assert.deepEqual([code, hung, child.ended], [0, false, 0]);
+  assert.match(output, /^ok 1[^]*still holds its output/);
 });

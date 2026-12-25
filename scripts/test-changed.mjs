@@ -273,24 +273,52 @@ const cache = (...parts) => join(root, 'node_modules', '.cache', ...parts);
 // Node keeps what it compiled of each file for the next process, the test files' and the ones they start.
 const environment = () => ({ ...process.env, NODE_COMPILE_CACHE: cache('node-compile') });
 
-/** Runs one Node program of this repository beside whatever else runs, and shows what it said when it ends. */
-function start(args, { env = environment(), limit } = {}) {
+/** No test file runs longer, also where no budget holds: one that does is ended, named and failed. */
+export const CAP_S = 300;
+/** How long the output of a program that ended may stay open: something it started still holds it. */
+const DRAIN_S = 5;
+
+/** Its own children go with it. */
+function endTree(child) {
+  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+  else child.kill('SIGKILL');
+}
+
+/**
+ * Runs one Node program of this repository beside whatever else runs, and shows what it said when it ends. Past `limit`
+ * seconds it is `cut` (the budget); past `cap` with no limit it is `hung`.
+ */
+export function start(args, { env = environment(), limit, cap, spawner = spawn, end = endTree } = {}) {
   return new Promise((done) => {
-    const child = spawn(process.execPath, args, { cwd: root, env, windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawner(process.execPath, args, { cwd: root, env, windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     let cut = false;
+    let hung = false;
+    let draining;
     for (const stream of [child.stdout, child.stderr]) stream.on('data', (text) => (output = (output + text).slice(-8000)));
-    const timer = limit === undefined ? undefined : setTimeout(() => {
-      cut = true;
-      // Its own children go with it.
-      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
-      else child.kill('SIGKILL');
-    }, limit * 1000);
-    child.on('error', (error) => done({ code: 1, output: error.message, cut }));
-    child.on('close', (code) => {
+    const most = limit ?? cap;
+    const timer = most === undefined ? undefined : setTimeout(() => {
+      if (limit === undefined) hung = true;
+      else cut = true;
+      end(child);
+    }, most * 1000);
+    const over = (code, said) => {
       clearTimeout(timer);
-      done({ code, output, cut });
+      clearTimeout(draining);
+      done({ code, output: said, cut, hung });
+    };
+    child.on('error', (error) => over(1, error.message));
+    // `close` waits for every holder of the pipes, and a process the program left behind may never end.
+    child.on('exit', () => {
+      // What it did in its time stands.
+      clearTimeout(timer);
+      draining = setTimeout(() => {
+        output += `\nIt ended, but a process it started still holds its output.`;
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, DRAIN_S * 1000);
     });
+    child.on('close', (code) => over(code, output));
   });
 }
 
@@ -302,10 +330,11 @@ async function nodeTests(files, distance, budget) {
   const run = async (file, limit) => {
     // The durability tests keep the flush to disk, and the scripts' tests are as `npm run test:scripts` runs them.
     const args = [...(DURABILITY.has(file) || file.startsWith('scripts/') ? [] : ['--import', noFsync]), file];
-    const { code, output, cut } = await start(args, { limit });
+    const { code, output, cut, hung } = await start(args, { limit, cap: CAP_S });
     if (cut) return 'cut';
-    if (code !== 0) console.log(`FAILED ${file}\n${output}`);
-    return code === 0;
+    if (hung) console.log(`HUNG ${file}: still running after ${CAP_S} s, so it was ended.\n${output}`);
+    else if (code !== 0) console.log(`FAILED ${file}\n${output}`);
+    return code === 0 && !hung;
   };
   const began = Date.now();
   const done = await pool(ordered(files, distance, times, must), { width: atOnce(freemem(), availableParallelism()), budget, cut: budget + CUT_S - BUDGET_S, must, times, run });
