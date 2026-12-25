@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [0,1,2]
+        machine: [0,1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,7 +27,7 @@ jobs:
       - shell: bash
         run: node scripts/native-build.mjs --check || node scripts/native-build.mjs
       - shell: bash
-        run: bash tl/variants.sh joined=1f6fb7075 nine=7cd394714 ten=ff2257710 half=1786ae6b0 eleven=3bd9aa71d last=64cbd59a2
+        run: bash tl/variants.sh last=64cbd59a2
       - name: The public 2.0.0
         shell: pwsh
         run: |
@@ -41,10 +41,10 @@ jobs:
       - shell: bash
         run: |
           rm -rf scripts/measure; cp -r tl/measure scripts/measure
-          bash tl/rounds.sh none 6 ${{ matrix.machine }} two joined nine ten half eleven last
+          bash tl/rounds.sh hour 3 ${{ matrix.machine }} two last
       - if: always()
         shell: bash
-        run: node tl/table.mjs "$RUNNER_TEMP/ab" two joined nine ten half eleven last | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/ab/table.md"
+        run: node tl/table.mjs "$RUNNER_TEMP/ab" two last | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/ab/table.md"
       - if: always()
         shell: pwsh
         run: Set-Content "$env:SystemRoot\System32\drivers\etc\hosts" '127.0.0.1 localhost'
