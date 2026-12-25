@@ -88,7 +88,8 @@ export interface McpApps {
 }
 /** `serverIdentity`: today's key of a catalog server by its id; nothing when it is not there to use. */
 export function mcpApps(s: Services, serverIdentity: (id: string) => string | undefined): McpApps {
-  const details = s.store.archive?.transcripts ?? transcriptStore(join(s.dataDir, TRANSCRIPTS_DIR));
+  // Apart from the store's own transcripts and their locks: the pages of an app are written once, by this alone.
+  const details = transcriptStore(join(s.dataDir, TRANSCRIPTS_DIR));
   const requests = new Map<string, number>();
   const reads = new Map<string, { readonly since: number; count: number }>();
   s.news.on('gone', ({ conversation }) => reads.delete(conversation));

@@ -227,6 +227,8 @@ test('an idle install gives way to work, a setup or a draft, and opens the engin
   };
   const good = await run('later');
   assert.deepEqual([good.admitted, good.trace, good.gate.installing], [true, 'close mark', true]);
+  const second = await run('owner', {}, good.gate);
+  assert.deepEqual([second.admitted, second.trace, second.gate.installing], [false, '', true]);
   assert.ok(!rules.beginSetup(good.gate), 'no setup begins after the decision');
   assert.equal((await run('later', { close: async () => null })).admitted, false);
   assert.equal((await run('later', { editing: () => true })).trace, 'close open');

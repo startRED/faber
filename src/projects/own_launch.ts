@@ -83,7 +83,6 @@ const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false
 /**
  * Node's own `npm` and `npx` are a `.cmd` shim that cannot start without a shell, so they resolve to `node` with the tool's
  * script from the same install, whatever the shim contains. Any other name is not found here.
- * contract-request: `node_tool` of `project/checks.rs`, wanted by the checks and installs lanes too.
  */
 export function nodeTool(name: string, pathVar: string, windows: boolean, exists: (path: string) => boolean): Cli | null {
   if (name !== 'npm' && name !== 'npx') return null;

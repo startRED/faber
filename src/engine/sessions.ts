@@ -9,38 +9,33 @@ import { settle as settleCost } from '../core/usage.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import { type BackgroundUpdate, type EngineEvent, type Given, type Permissions, type Session, type SessionOpen, type Tuning } from '../contract/driver.ts';
-import type { LiveSession, ModuleFactory, Sessions, StartMode } from '../contract/ports.ts';
+import type { LiveSession, ModuleFactory, Services, Sessions, StartMode } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { AdvertisedCommand, Area, Conversation, Image, Pick, Vendor } from '../shared/model.ts';
+import type { AdvertisedCommand, Area, Conversation, Pick, Vendor } from '../shared/model.ts';
 import type { ChatGroup } from '../shared/store.ts';
 import { stamp } from '../store/cli.ts';
 import { groupFiles } from './groups.ts';
 import { isCliCommand, withAttachments } from './turns/history.ts';
-import { offersHelper, subagentModels, type WithSubagents } from './helpers/subagents.ts';
-import { notPorted, unlessMissing } from './not_ported.ts';
+import { offersHelper, subagentModels } from './helpers/subagents.ts';
+import { unlessMissing } from './not_ported.ts';
 import { computerOf, SERVER } from './computer.ts';
 import { BRIDGE_CLOSED } from '../drivers/agy/driver.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
-import { compaction, type CompactHooks, type WithContext, type WithHooks } from './compact.ts';
-import type { KitDelivery } from './mcp_servers.ts';
+import { compaction } from './compact.ts';
 import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
-import type { WithWindow } from './tools.ts';
 import { heardStart } from './tools/start_reports.ts';
 import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
-import type { WithTakenBackFromHelpers } from './helpers.ts';
-import type { WithFreshRules } from './projects/card.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
-import { Patience, Takings } from './sessions/taken_back.ts';
+import { RULE_WAIT, Takings } from './sessions/taken_back.ts';
 import { available } from './turns/pick.ts';
 import { EVERY_SERVER, serversIn, staleAreas } from './sessions/shared.ts';
-import { warming, type WithDraft } from './sessions/warm.ts';
-import type { WaitsPlus } from './waits.ts';
-import { type MemoryParts, type WithWorkWaits, workerMemory } from './worker_memory.ts';
-import { type BackgroundWork, backgroundWork } from './waits/background.ts';
+import { warming } from './sessions/warm.ts';
+import { type MemoryParts, workerMemory } from './worker_memory.ts';
+import { backgroundWork } from './waits/background.ts';
 
 /** How many idle processes stay warm, and how long one waits for the next message. */
 const MAX_WARM = 3;
@@ -52,11 +47,8 @@ const SHARED_TREE = 'process-tree';
 /** Starts begun again because what they were made from changed on the way, before the reply says so. */
 const MAX_AGAIN = 5;
 
-/** A start waits so long for notes that are being saved, and for one of them. After it the rules from before the save hold too, until it is over. */
-const SAVING = 10_000;
-
 type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
-interface Held extends LiveSession, WithSubagents {
+interface Held extends LiveSession {
   readonly asked: string | null;
   model?: string;
   retiring: boolean;
@@ -123,72 +115,6 @@ const BEFORE_WORK: ReadonlySet<EngineEvent['type']> = new Set(['started', 'comma
 const read = (c: Read): Conversation => c as Conversation;
 /** These show that the session read the message it was sent. */
 const READ_IT: ReadonlySet<EngineEvent['type']> = new Set(['text', 'thinking', 'tool', 'childWords', 'toolDetached', 'toolResult', 'helperDone', 'done']);
-/** A message on its way to the CLI: the words `ahead` of its own, which the record keeps apart. */
-export interface Handed {
-  readonly ahead: string;
-  readonly body: string;
-  readonly images: readonly Image[];
-}
-// contract-request: `Sessions.first`.
-export interface WithFirst {
-  /** The message as it goes to the open session: what it was not told yet stands ahead. */
-  first(conversation: string, text: string, images: readonly Image[]): Handed;
-}
-
-// contract-request: `Sessions.commands`.
-export interface WithCommands {
-  /** The commands and tasks the CLIs left running: for the screen, the end of a turn, and the agent that may read a result. */
-  readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver' | 'helper']: BackgroundWork[N] };
-}
-
-// contract-request: `Sessions.advertised`.
-export interface WithAdvertised {
-  /** What each AI last said its commands are, in any conversation: a new one offers them before its own session opens. */
-  readonly advertised: ReadonlyMap<Vendor, readonly AdvertisedCommand[]>;
-}
-
-// contract-request: `Sessions.holdGoal` and `rearmGoal`.
-export interface WithGoal {
-  /** The person pressed Stop: the goal the CLI keeps for its thread may not go on by itself when that is opened again. */
-  holdGoal(conversation: string): void;
-  /** "Keep going" is on again: the held goal may. */
-  rearmGoal(conversation: string): void;
-}
-
-// contract-request: `reset` on what `Sessions.start` answers.
-export interface WithReset {
-  /** `reset`: Faber left the conversation's own session, whose project context or servers changed; its history goes along. */
-  start(...asked: Parameters<Sessions['start']>): Promise<(NonNullable<Awaited<ReturnType<Sessions['start']>>> & { readonly reset?: true }) | null>;
-}
-
-// contract-request: `Turns.startAgain` and `looked`.
-export interface WithAgain {
-  /** The reply under way holds nothing yet and starts again on a new session. False when it cannot. */
-  startAgain(conversation: string): boolean;
-  /** A look at what the person may have taken back from its session is over. */
-  looked(conversation: string): void;
-}
-
-// contract-request: `Sessions.stopReplaced`.
-export interface WithReplaced {
-  /** Stop, for the processes others took the place of: what they left running stops as well. */
-  stopReplaced(conversation: string): void;
-}
-
-// contract-request: these on `Sessions`. What an open session was given and the person takes back by a command, which says so here:
-// `ownTurn` cannot wait for the disk.
-export interface WithTakenBack {
-  /** A turn it began by itself was wider than the person allows now, and was cut: it closes once that is over. */
-  wider(conversation: string): void;
-  /**
-   * This tool server is off, gone or another one. In every project, without `project`. `replaced`: Faber put another copy in its
-   * place and kept the files of this one. The person took nothing back, so a helper at work finishes with the copy it has.
-   */
-  serverGone(name: string, project?: string, replaced?: 'replaced'): void;
-  /** `change` may change what the person said nobody may touch in this project: until its end is known nothing begins by itself. */
-  neverTouch<T>(project: string, change: () => Promise<T>): Promise<T>;
-}
-
 /** `parts`: a test brings its own reading of the memory. Without one it measures nothing: how full this PC is must not decide it. */
 export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'sessions'> => (s) => {
   const memory = workerMemory(s, { measured: !s.test, ...parts });
@@ -217,7 +143,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const advertised = new Map<Vendor, readonly AdvertisedCommand[]>();
   /** What it started still runs and nobody gave up on it: closing its process would cut that. */
   const leftAtWork = (id: string, held: Held): boolean =>
-    (held.writing || background.work(id) !== null) && !unlessMissing(() => (s.waits as Partial<WaitsPlus>).ceiled?.(id) ?? false, false);
+    (held.writing || background.work(id) !== null) && !unlessMissing(() => s.waits.ceiled(id), false);
 
   const part = (conversation: string, end: (session: Session) => void): void => {
     const held = open.get(conversation);
@@ -293,15 +219,15 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     rest(conversation);
   };
   /** Helpers at work have it too. That they could not be told keeps nobody else from losing it. */
-  const helpersLose = async (tell: (helpers: Partial<WithTakenBackFromHelpers>) => unknown): Promise<void> => {
+  const helpersLose = async (tell: (helpers: Services['helpers']) => unknown): Promise<void> => {
     try {
-      await unlessMissing(() => tell(s.helpers as Partial<WithTakenBackFromHelpers>), undefined);
+      await unlessMissing(() => tell(s.helpers), undefined);
     } catch (e) {
       s.log(`the helpers were not told what was taken back: ${e instanceof Fail ? e.key : 'unknown'}`);
     }
   };
   const takings = new Takings();
-  const takenBack: WithTakenBack = {
+  const takenBack: globalThis.Pick<Sessions, 'wider' | 'serverGone' | 'neverTouch'> = {
     wider(conversation) {
       const held = open.get(conversation);
       // Also one that was only being looked at: after a cut the driver of Codex cuts every turn of the goal until the person writes,
@@ -314,7 +240,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         if (project !== undefined && s.conversations.get(id)?.projectId !== project) continue;
         if (held.given.some((part) => part.kind === 'server' && part.name === name)) narrow(id, held);
       }
-      if (!replaced) void helpersLose((helpers) => helpers.serverGone?.(name, project));
+      if (!replaced) void helpersLose((helpers) => helpers.serverGone(name, project));
     },
     async neverTouch(project, change) {
       const mark = () => {
@@ -323,31 +249,29 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         return mine;
       };
       const unmark = (held: Held): void => void (held.looks = (held.looks ?? 1) - 1);
-      const projects = s.projects as Partial<WithFreshRules>;
       const before = mark();
       const over = takings.saves(project);
-      const late = s.clock.after(SAVING, over);
       let saved: (() => void) | undefined;
+      const deadline = s.clock.steady() + RULE_WAIT;
       try {
-        saved = await projects.changing?.(project);
+        saved = await s.projects.changing(project, deadline);
         return await change();
       } finally {
-        late();
         saved?.();
         takings.notesChanged(project);
         over();
         // Beside the reads for the open conversations, never after them: a helper works on until it is told.
-        const told = helpersLose((helpers) => helpers.neverTouch?.(project));
+        const told = helpersLose((helpers) => helpers.neverTouch(project, deadline));
         // Also those that opened meanwhile, and after a change that failed: a part of it may be on the disk.
         const now = mark();
         for (const [, held] of before) unmark(held);
         await Promise.all(now.map(async ([id, held]) => {
           // Rules that cannot be read may forbid anything.
-          const paths = await s.projects.neverTouch(project, held.folder).catch(() => undefined);
-          const more = paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
+          const paths = await s.projects.neverTouch(project, held.folder, deadline).catch(() => undefined);
+          const more = s.clock.steady() >= deadline || paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
           if (more) narrow(id, held);
           unmark(held);
-          (s.turns as Partial<WithAgain>).looked?.(id);
+          s.turns.looked(id);
         }));
         await told;
       }
@@ -418,7 +342,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       return false;
     }
     if (event.type !== 'started' && !(event.type === 'error' && event.fatal)) return false;
-    const again = (s.turns as Partial<WithAgain>).startAgain?.(conversation) ?? false;
+    const again = s.turns.startAgain(conversation);
     // The new start reads the record after a wait, so it finds no fork.
     if (again) dropFork(conversation, held.vendor);
     return again;
@@ -440,7 +364,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (event.type === 'started') s.conversations.edit(conversation, 'changes', (c) => delete c.rewindNative);
     if (event.type !== 'error' || !event.fatal) return false;
     dropCut(conversation);
-    return (s.turns as Partial<WithAgain>).startAgain?.(conversation) ?? false;
+    return s.turns.startAgain(conversation);
   };
   /** How full the context is, once both halves are known: a CLI may report either alone. */
   const heardContext = (conversation: string, event: Extract<EngineEvent, { type: 'context' }>): void => {
@@ -453,13 +377,12 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     s.tell({ type: 'context', conversationId: conversation, context: { used, window } });
   };
   /** The compaction of a context, and the person's words that go back after one. `turns` has the other half. */
-  const theirs = (): CompactHooks => (s.turns as WithHooks).compacting as CompactHooks;
   const context = compaction(s, {
-    betweenSteps: (id) => theirs().betweenSteps(id),
-    queue: (...what) => theirs().queue(...what),
-    drain: (id, cut) => theirs().drain(id, cut),
-    sendAsked: (id) => theirs().sendAsked(id),
-    ended: (id) => theirs().ended(id),
+    betweenSteps: (id) => s.turns.compacting.betweenSteps(id),
+    queue: (...what) => s.turns.compacting.queue(...what),
+    drain: (id, cut) => s.turns.compacting.drain(id, cut),
+    sendAsked: (id) => s.turns.compacting.sendAsked(id),
+    ended: (id) => s.turns.compacting.ended(id),
   });
   /** The size before a compaction is no longer true: the meter goes blank until the CLI says the new one. */
   const compacted = (conversation: string, vendor: Vendor, after: number | undefined): void => {
@@ -532,7 +455,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       if (s.turns.current(conversation)?.sid !== held.sid && !record?.compacting) return retire(conversation, true);
       // A Stop may end a server while the next message is on its way to it: that message was never read.
       const stopped = record?.stopped ?? false;
-      if (!stopped && !record?.compacting && (s.turns as Partial<WithAgain>).startAgain?.(conversation)) return;
+      if (!stopped && !record?.compacting && s.turns.startAgain(conversation)) return;
       held.sink({ type: 'error', message: stopped ? 'error.cli.interruptTimeout' : 'error.driverStopped', fatal: true });
     });
   };
@@ -636,7 +559,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     // Where publishing waits for the person, its subagents stay on the CLI's own choice.
     const subagents = helper === 'offers' && !local && !toPublish ? subagentModels(s, conversation, pick.vendor, pick.model) : undefined;
     const request = record.messages.findLast((m) => m.role === 'user')?.text ?? '';
-    const delivery: KitDelivery = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
+    const delivery = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
     if (delivery.projectSkills?.uncovered && !['claude', 'local'].includes(pick.vendor)) {
       delivery.release();
       throw new Fail('error.skills.uncovered');
@@ -660,7 +583,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
       ...(research === undefined ? {} : { research }),
-      browse: !local && fullTools && !(s.tools as WithWindow).windowless,
+      browse: !local && fullTools && !s.tools.windowless,
       conversations: !local && project,
       leads: !local && project && record.startedBy === undefined && record.goalFix === undefined,
       verify: fullTools,
@@ -695,7 +618,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   };
   /** Whether the history goes with this turn. The session owes it until a message is handed to it (`first`). */
   const heardFirst = (held: Held, record: Read): boolean => held.untold && contextMessages(read(record)).length > 0;
-  type Started = Awaited<ReturnType<WithReset['start']>>;
+  type Started = Awaited<ReturnType<Sessions['start']>>;
   /** Faber left the old session by itself: the reply says that the conversation goes on from the saved messages. */
   const leftBehind = (held: Held, record: Read, mode: StartMode): { readonly reset?: true } => {
     if (mode !== 'turn' || !held.reset || !heardFirst(held, record)) return {};
@@ -705,18 +628,20 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   };
   /** `stands`: whoever asked still wants it. It is asked again after every wait: a stopped reply loads no model and opens nothing.
    * `opens`: no open session goes on, so what the project's files say is read at once. */
-  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0, opens = !open.has(conversation), patience = new Patience(s.clock, SAVING)): Promise<Started> => {
+  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, deadline: number, rounds = 0, opens = !open.has(conversation)): Promise<Started> => {
     if (rounds > MAX_AGAIN) {
       s.log('a session did not start: its settings changed at every look');
       throw new Fail('error.driverStopped');
     }
     const projectNow = (): string | undefined => s.conversations.get(conversation)?.projectId;
-    const saving = (of: string | undefined): Promise<void> | undefined => (patience.over ? undefined : takings.saving(of));
+    const saving = (of: string | undefined): Promise<void> | undefined => s.clock.steady() < deadline ? takings.saving(of) : undefined;
     // The wait for a save is a pace of its own: however many come, they are no settings that never rest.
-    const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, saving(projectNow()) ? rounds : rounds + 1, undefined, patience);
+    const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, deadline, saving(projectNow()) ? rounds : rounds + 1);
     // Rules read before the end of the save would hold for the whole turn.
     for (let save; (save = saving(projectNow())) !== undefined; ) {
-      await patience.wait(save);
+      const late = Promise.withResolvers<void>();
+      const cancel = s.clock.after(deadline - s.clock.steady(), late.resolve);
+      await Promise.race([save, late.promise]).finally(cancel);
       if (!stands()) return null;
     }
     const project = projectNow();
@@ -734,7 +659,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw e;
     });
     await known(vendor);
-    const seen = looking(s, { conversation, vendor, folder, level: () => allowed(conversation, vendor) });
+    const seen = looking(s, { conversation, vendor, folder, level: () => allowed(conversation, vendor) }, deadline);
     const settings = await seen.tuning();
     if (!stands()) return null;
     if (seen.moved(level)) return afresh();
@@ -773,7 +698,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     // Switched on in Catalog since: the control of the computer comes only with a new process.
     const has = !due || (held?.computer ?? false);
     if (same && !again && has) return reused(held);
-    if (!('all' in before)) return begin(conversation, asked, mode, stands, rounds, true, patience);
+    if (!('all' in before)) return begin(conversation, asked, mode, stands, deadline, rounds, true);
     if (held && (!again || vendor === 'codex')) {
       // A saved thread of Codex works in one process at a time: only closing lets go of it on the old one.
       retire(conversation, held.vendor === 'codex' && !leftAtWork(conversation, held));
@@ -855,6 +780,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     return { live, fresh: heardFirst(live, record), ...leftBehind(live, record, mode) };
   };
 
+  s.news.on('turnStarted', ({ conversation, sid, reply }) => {
+    const held = open.get(conversation);
+    if (held?.sid !== sid || held.unsent || !held.kit.report) return;
+    const { report } = held.kit;
+    delete held.kit.report;
+    void report(reply).catch(() => s.log('the tools of a reply could not be written down'));
+  });
   s.news.on('work', ({ conversation }) => rest(conversation));
   s.news.on('gone', ({ conversation, removed }) => {
     retire(conversation, true);
@@ -867,7 +799,14 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   // What runs goes on as it began; the next turn of each starts with the new settings.
   s.news.on('settings', ({ before, after }) => {
     const areas = staleAreas(before, after);
-    for (const [id, held] of open) if (areas.some((area) => s.conversations.get(id)?.area === area)) leave(id, held);
+    const replies = before.replyStyle !== after.replyStyle || before.replyStyleText !== after.replyStyleText || before.language !== after.language;
+    for (const [id, held] of open) {
+      if (!areas.some((area) => s.conversations.get(id)?.area === area)) continue;
+      if (replies) {
+        held.retiring = true;
+        rest(id);
+      } else leave(id, held);
+    }
     for (const key of serversIn(areas)) s.drivers.codex.retireServer?.(key);
   });
   s.news.on('clis', ({ vendors }) => {
@@ -881,10 +820,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     }
   });
 
-  const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known, memory.owns, IDLE);
   const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
-  const port: Sessions & WithTakenBack & WithContext & WithFirst & WithCommands & WithAdvertised & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
+  const port: Sessions = {
     ...takenBack,
     takeDraft: warmth.takeDraft,
     returnDraft: warmth.returnDraft,
@@ -916,6 +854,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       // Given up once is given up: the next start may be under way already.
       let over = false;
       const wanted = (): boolean => !(over ||= closing || !stands() || !free());
+      const deadline = s.clock.steady() + RULE_WAIT;
       return starts.run(conversation, async () => {
         if (!wanted()) return null;
         // A start given up while it waits for something that never answers holds back nobody: it opens nothing any more.
@@ -923,7 +862,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         const off = s.news.on('work', (e) => {
           if (e.conversation === conversation && !wanted()) gone.resolve(null);
         });
-        return Promise.race([begin(conversation, pick, mode, wanted), gone.promise]).finally(off);
+        return Promise.race([begin(conversation, pick, mode, wanted, deadline), gone.promise]).finally(off);
       });
     },
     died(conversation, sid, why) {
@@ -970,7 +909,6 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     background: background.work,
     commands: background,
     advertised,
-    openApart: (apart) => waiting.openApart(apart),
     room: memory.room,
     workWaits: memory.waiting,
     owns: memory.owns,

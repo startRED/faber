@@ -4,5 +4,8 @@
   {"case":"^(projects/tools|refusals/(names-nothing|from-an-ai))$","where":"^/steps/\\d+/ok/12[678]/runtimeFits$","reason":"the three tools that need a graphics card fit by the memory free on it at that moment. By the machine: a run on a PC without one never needs this entry"},
   {"case":"^downloads/local-models$","where":"^/steps/\\d+/ok/\\d+/(fit|best)$","reason":"which version fits, and so which one is the best, is by the memory and the graphics card of the PC. By the machine: needed only against answers stored on another PC"},
   {"case":"^turns/claude-plan$","where":"^/says/<id 1>/(8|9|11|12)/","reason":"the level an approved plan brings, and the message that leaves the queue, are told once the save that holds them is on the disk; Rust tells them before it. The same four events with the same words, two pairs in another order"},
-  {"case":"^turns/compact$","where":"^/says/<id 1>/9$","reason":"Rust tells an empty queue a second time after a compaction; nothing changed in it"}
+  {"case":"^turns/compact$","where":"^/says/<id 1>/9$","reason":"Rust tells an empty queue a second time after a compaction; nothing changed in it"},
+  {"case":"^downloads/a-tool-kept-from-before$","where":"^/files/data/tools/forgotten/stageshow/SKILL\\.md$","reason":"a copy of a tool whose files are not those Faber put there may be the person's own work: Rust deletes it on a replacement; here it goes to `forgotten`, outside what the CLIs read"},
+  {"case":"^old-data/days-in-turn$","where":"^/steps/\\d+/ok/messages/\\d+/recovery$","reason":"what a turn out of quota would send again is the engine's and no screen reads it, so the answer leaves it out; the file keeps it, which this case compares"},
+  {"case":"^old-data/days-in-turn$","where":"^/steps/\\d+/ok/models/\\d+/briefOnly$","reason":"a setting of a local model newer than the reference build, which does not know the field"}
 ]

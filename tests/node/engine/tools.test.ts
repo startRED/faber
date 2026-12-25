@@ -165,6 +165,15 @@ test('the values of a server\'s variables and headers are saved and never read b
   await assert.rejects(async () => engine.handlers.save_own_mcp_server!({ server: { name: 'x', revision: '', command: 'faber-no-such-program' }, edit: false }, call), { key: 'error.ownServer.command' });
 });
 
+test('a project launch without helpers updates its server report', async () => {
+  const { start, engine, tools } = await toolsBench();
+  await start({ vendor: 'claude', helper: 'off' });
+  engine.services.news.say('sessionStarted', { conversation: 'c', sid: 7, vendor: 'claude' });
+  tools.servers('c', 7, [{ name: 'mine' }]);
+  const lists = await engine.handlers.mcp_servers!({ projectId: 'p' }, call);
+  assert.ok(lists.find((one) => one.vendor === 'claude')?.rows.some((row) => row.name === 'mine'));
+});
+
 test('the list of servers is what the CLI said of its open session, with where each came from', async () => {
   const handed: ServerLaunch = { name: 'faber-context7', command: 'node', args: [], env: {} };
   const { start, tools, engine, project, live } = await toolsBench({

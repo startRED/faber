@@ -8,6 +8,7 @@ import type { HostEvent } from '../shared/screen.ts';
 import type { AllHandlers, Call } from '../contract/handlers.ts';
 import type { CommandSpec } from '../contract/command.ts';
 import { specOf } from '../contract/info.ts';
+import { validId } from '../lib/ids.ts';
 import { type AskBook, askLabel } from './asks.ts';
 import { lostKey } from './lost.ts';
 import { ASK_PERSON, type Acted, type Caller, followsMode, refusalOf, SCREEN_ONLY, targetOf } from './reach.ts';
@@ -50,6 +51,7 @@ export type Dispatch = (caller: Caller, command: string, args: unknown, sending?
 
 /** Pictures of the live browser may show the person's own tab: they stay on the screen. */
 const LIVE_PICTURE = 'live-';
+const PROJECT_IDS = new Set(['project_memory', 'edit_project_memory', 'project_skills', 'project_settings', 'trust_project_rules', 'set_project_skill', 'remove_project_skill', 'project_lessons', 'change_lesson']);
 
 const FIRST_USER_BLOCKED = new Set(
   (
@@ -115,6 +117,8 @@ export const dispatcher = ({ handlers, access, asks, announce, testHooks, firstU
       throw new Fail('error.host.firstUserBlocked');
     }
     const given = readArgs(spec, args, by);
+    if ((spec.module === 'apps' || command.startsWith('terminal_')) && typeof given.id === 'string' && !validId(given.id)) throw new Fail('error.journal.badId');
+    if (PROJECT_IDS.has(command) && typeof given.projectId === 'string' && !validId(given.projectId)) throw new Fail('error.journal.badId');
     const handler = (handlers as Record<string, ((args: Json, call: Call) => unknown) | undefined>)[command];
     if (!handler) throw new Fail('error.host.notPorted', command);
     call.checkRevoked();

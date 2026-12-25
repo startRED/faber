@@ -64,6 +64,10 @@ const messagesCodec = list(messageCodec);
 /** The same messages by what a file would hold of them, however their numbers were spelled there. */
 export const sameMessages = (a: readonly Message[], b: readonly Message[]): boolean =>
   a === b || (a.length === b.length && a.every((one, i) => one.id === b[i]?.id) && isDeepStrictEqual(toWire(messagesCodec, a as Message[]), toWire(messagesCodec, b as Message[])));
+const hasAll = (those: RewindSavedConversation, these: RewindSavedConversation): boolean => {
+  const ids = new Set(those.messages.map(({ id }) => id));
+  return these.messages.every(({ id }) => ids.has(id));
+};
 const expectedOf = (now: Current | null): ExpectedFile | null => now && { fingerprint: rawOf(now.identity), bytes: now.bytes };
 /** What a conversation holds once `saved` was put into it: its sessions are gone, except a native one that goes back too. */
 export const taken = (saved: RewindSavedConversation): RewindSavedConversation => ({
@@ -174,7 +178,6 @@ const changedBetween = (points: readonly Point[], path: string): boolean =>
   });
 /** A redo that ended with files it could not give back, or that the person had changed: it can be asked for again. */
 const unfinished = (journal: Journal): boolean => journal.redo && journal.conversation_done && journal.operations.some((operation) => operation.applied);
-const offered = (journal: Journal, at: number): boolean => (!journal.redo || unfinished(journal)) && journal.files_done && journal.expires > at;
 
 export class Restorer extends Store {
   // --------------------------------------------------------------------------------------------------------------- files
@@ -389,10 +392,24 @@ export class Restorer extends Store {
     preview.files.push({ path, action, conflict, unavailable });
   }
 
+  /** The redo ended without its messages: Faber 2.0 closes one that was cut so, and the record is all that still has them. The
+   * conversation is as the restore left it, and no later restore made it so: that one has the messages then. The clock may have
+   * been set back since, so one that has them all and can be undone counts whatever its time; and one that nobody can read may
+   * be that one. */
+  #owesMessages({ id, folder, conversation, at, redo, conversation_done, before, after }: Journal, { saved }: Conversing): boolean {
+    if (!redo || !conversation_done || this.keepsAll(folder) || sameMessages(before.messages, after.messages) || !sameMessages(after.messages, saved.messages)) return false;
+    return ![...this.journals.values()].some((other) =>
+      other.id !== id && other.conversation === conversation && (other.at >= at || !other.redo) && !sameMessages(other.before.messages, other.after.messages) &&
+      sameMessages(other.after.messages, saved.messages) && hasAll(other.before, before));
+  }
+  #offered(journal: Journal, conversation: Conversing, at: number): boolean {
+    return (!journal.redo || unfinished(journal) || this.#owesMessages(journal, conversation)) && journal.files_done && journal.expires > at;
+  }
   /** The restores of the conversation that can be undone now, those to finish first. */
-  redos({ id, saved }: Conversing, at: number): RewindRedoInfo[] {
+  redos(conversation: Conversing, at: number): RewindRedoInfo[] {
+    const { id, saved } = conversation;
     return [...this.journals.values()]
-      .filter((journal) => journal.conversation === id && (!journal.conversation_done || (offered(journal, at) && (journal.redo || sameMessages(journal.after.messages, saved.messages)))))
+      .filter((journal) => journal.conversation === id && (!journal.conversation_done || (this.#offered(journal, conversation, at) && (journal.redo || sameMessages(journal.after.messages, saved.messages)))))
       // What a redo left comes before the offer the same redo made, which has its time.
       .sort((a, b) => Number(a.conversation_done) - Number(b.conversation_done) || b.at - a.at || Number(b.redo) - Number(a.redo) || b.expires - a.expires)
       .map((journal) => {
@@ -410,11 +427,12 @@ export class Restorer extends Store {
         };
       });
   }
-  async previewRedo({ conversationId, id }: RewindRedoRequest, { saved }: Conversing, at: number): Promise<RewindPreview> {
+  async previewRedo({ conversationId, id }: RewindRedoRequest, conversation: Conversing, at: number): Promise<RewindPreview> {
+    const { saved } = conversation;
     const journal = this.journals.get(id);
     if (!journal || journal.conversation !== conversationId) throw new Fail('error.rewind.unavailable');
     if (!journal.conversation_done) return emptyPreview({ recovery: true, coverage: wholeCoverage({ incomplete: true }), redoExpiresAt: journal.expires });
-    if (!offered(journal, at)) throw new Fail('error.rewind.unavailable');
+    if (!this.#offered(journal, conversation, at)) throw new Fail('error.rewind.unavailable');
     const same = sameMessages(saved.messages, journal.after.messages);
     if (!same && !journal.redo) throw new Fail('error.rewind.conversationChanged');
     const preview = emptyPreview({
@@ -583,7 +601,7 @@ export class Restorer extends Store {
   /** Never sends a turn or runs a command again. What could not go back this time can be asked for again. */
   async redo(request: RewindRedoRequest, conversation: Conversing, at: number): Promise<Restored> {
     const found = this.journals.get(request.id);
-    if (!found || found.conversation !== request.conversationId || !offered(found, at)) throw new Fail('error.rewind.unavailable');
+    if (!found || found.conversation !== request.conversationId || !this.#offered(found, conversation, at)) throw new Fail('error.rewind.unavailable');
     const journal = copyOf(found);
     const work = async (root: ProtectedRoot | null): Promise<Restored> => {
       if (!sameMessages(conversation.saved.messages, journal.after.messages)) {
@@ -711,7 +729,13 @@ export class Restorer extends Store {
         await this.#dropUnmoved(journal).catch(() => {});
         continue;
       }
-      if (journal.files_done) changed = journal.redo ? journal.before : journal.after;
+      const current = changed ?? saved;
+      // The conversation went on since, under a Faber that could not read this record: neither side of it has what came then, so
+      // the messages stay as they are. Both sides say so too, for a Faber that finishes a record without looking.
+      if (journal.files_done && !hasAll(journal.before, current) && !hasAll(journal.after, current)) {
+        journal.before = journal.after = taken(current);
+        mixed ||= !journal.redo && journal.operations.some(({ applied }) => applied);
+      } else if (journal.files_done) changed = journal.redo ? journal.before : journal.after;
       // Half of the files moved: the messages stay, and what was saved remains there to be undone.
       else {
         journal.after = changed ? taken(changed) : saved;

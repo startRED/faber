@@ -1,6 +1,7 @@
 // What a crash leaves behind, what a goal reads of it, and how a start finds that the last run did not end by itself.
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { clean, CRASHES, crashLine, endRun, installHook, recordCrash, since, startRun, takeUnclean } from '../../../src/projects/crash.ts';
@@ -60,6 +61,21 @@ test('a crash that ends the run is counted once, and one that could not be writt
   recordCrash(blocked, crashLine(crash), true);
   assert.ok(existsSync(marker(blocked)), 'the next start still reports it');
   endRun(blocked);
+});
+
+test('a locked panic notice still lets the app start', async (t) => {
+  const dir = temporaryFolder('locked-notice');
+  writeFileSync(join(dir, 'panic.notice'), '9');
+  t.mock.method(fs, 'rmSync', () => { throw new Error('locked'); });
+  syncBuiltinESMExports();
+  try {
+    await startRun(dir, '1', 'abc', 10);
+    assert.deepEqual(await takeUnclean(dir), { at: 9, panic: true, panicOnly: true });
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    endRun(dir);
+  }
 });
 
 test('a start after an unclean end says so once, with the build that ended', async () => {

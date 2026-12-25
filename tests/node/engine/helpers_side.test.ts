@@ -8,8 +8,8 @@ import { newMessage } from '../../../src/core/model.ts';
 import { PROFILES } from '../../../src/core/route.ts';
 import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { carried, recordOf } from '../../../src/engine/aside.ts';
+import { asker } from '../../../src/engine/sessions/ask.ts';
 import { judgesOf } from '../../../src/engine/creative_judges.ts';
-import type { WithAsking } from '../../../src/engine/helpers.ts';
 import { excerpt, instruction, notesText, reviewersFor } from '../../../src/engine/review.ts';
 import type { Aside } from '../../../src/shared/engine.ts';
 import type { Message, Vendor, WrapUp } from '../../../src/shared/model.ts';
@@ -188,7 +188,7 @@ const sideDesk = async (t: Parameters<typeof crewDesk>[0], options: CrewOptions 
 test('a question on the side reads the record, changes nothing and stays out of the conversation', async (t) => {
   const { d, talk, ask, thread } = await sideDesk(t);
   const id = talk('codex');
-  const { asking } = d.s.helpers as unknown as WithAsking;
+  const { asking } = d.s.helpers;
   assert.equal(asking(id), false);
   const asked = ask(id, ' What was wrong? ');
   await Promise.resolve();
@@ -391,12 +391,30 @@ type Asked = { vendor: Vendor; text: string; conversation?: string; part: string
 const judging = async (t: Parameters<typeof crewDesk>[0], says: (asked: Asked) => Promise<string | null>) => {
   const d = await crewDesk(t);
   const asked: Asked[] = [];
-  d.s.sessions.ask = (async (one: Asked) => (asked.push(one), says(one))) as never;
+  d.s.sessions.ask = (one) => new Promise((resolve) => {
+    const send = () => {
+      asked.push(one);
+      resolve(says(one));
+    };
+    if (one.dispatch) one.dispatch(send);
+    else send();
+  });
   const { id, turn } = await d.working('project');
   const got: [boolean, string][] = [];
   const judge = (input: unknown = COMPARISON): Promise<unknown> => Promise.resolve(d.engine.tools.CreativeJudge?.(turn, { id: 'comparison', input } as never, ((ok: boolean, text: string) => void got.push([ok, text])) as never));
   return { d, id, asked, got, judge };
 };
+test('neither judge receives drafts if the second session cannot open', async (t) => {
+  const { d, judge, got } = await judging(t, async () => null);
+  Object.assign(d.s.drivers.codex, { open: () => { throw new Error('unavailable'); } });
+  d.s.sessions.ask = asker(d.s, async () => {}, () => () => {}, 1000).ask;
+  const work = judge();
+  await settled();
+  assert.deepEqual(d.opened.map((one) => [one.sent, one.closed]), [[[], true]]);
+  await work;
+  assert.deepEqual([got[0]?.[0], d.kept.creative], [false, []]);
+});
+
 for (const second of ['{"a":2,"b":8,"reason":"B is clearer."}', 'invalid', null])
   test(`the second judge sees the texts the other way round, and the whole of both is kept (${second?.slice(0, 7) ?? 'no answer'})`, async (t) => {
     const { d, asked, got, judge } = await judging(t, async ({ vendor }) => (vendor === 'claude' ? '{"a":8,"b":2,"reason":"A is clearer."}' : second));

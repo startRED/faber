@@ -260,6 +260,7 @@ test('what Auto learned is forgotten, and a forget that was not saved says so', 
   d.disk.learned = { kinds: { code: { marks: [], lifted: true, at: NOW } } };
   d.saves.fails = true;
   await assert.rejects(async () => d.module.handlers.forget_auto_learned?.({}, PERSON), (e) => e instanceof Fail && e.key === 'error.autoLearned.forget');
+  assert.deepEqual(d.s.store.learned.now(), { kinds: {} });
   d.saves.fails = false;
   await d.module.handlers.forget_auto_learned?.({}, PERSON);
   assert.deepEqual(d.disk.learned, { kinds: {} });
@@ -268,6 +269,7 @@ test('what Auto learned is forgotten, and a forget that was not saved says so', 
 test('an answer the person goes on from was kept; one asked again was not good enough', async () => {
   const d = await routingDesk();
   d.sent('c', 'and now this', {}, [{ role: 'user', text: 'x' }, { reason: 'reason.route.code.medium' }]);
+  d.s.news.say('answerKept', { reason: 'reason.route.code.medium' });
   d.turn('c', 'claude');
   await settle();
   assert.deepEqual(d.disk.learned.kinds.code?.marks, ['kept']);
@@ -293,6 +295,23 @@ test('a draft in Auto is read while it is typed; a model picked by hand, or a pr
   assert.equal(await draft('Write a parser for this file', { projectId: 'gone' }), 0);
   assert.equal(await draft('  ', {}), 0);
   assert.equal(await draft('Write a parser for this file', {}), 1);
+});
+
+test('focus announces a Git change only after the lookup finishes', async () => {
+  const d = await routingDesk({});
+  const ready = Promise.withResolvers<void>();
+  d.git.seen = false;
+  d.s.git.refresh = async () => {
+    await ready.promise;
+    d.git.seen = true;
+  };
+  const lists = () => d.told.filter(({ type }) => type === 'list').length;
+  const before = lists();
+  await focus(d);
+  assert.equal(lists(), before);
+  ready.resolve();
+  await settle();
+  assert.equal(lists(), before + 1);
 });
 
 test('git installed meanwhile is found when the person comes back, and only then', async () => {

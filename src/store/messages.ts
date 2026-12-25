@@ -6,8 +6,9 @@
 // The rule for whoever changes a conversation: change a message only on what `editable` answers, taken fresh each time and
 // not kept across a save. One still changing (the last two, or one that streams) comes back as it is; a settled one is
 // replaced by a copy. A conversation made from another's messages takes them through `share`.
+import { keepingUnknown } from '../shared/codec/codec.ts';
 import { decode, encode } from '../shared/codec/json.ts';
-import { message as messageCodec } from '../shared/codec/model.ts';
+import { message } from '../shared/codec/model.ts';
 import type { Conversation, Message } from '../shared/model.ts';
 
 /** The newest messages stay in the main file: they are the ones still changing. */
@@ -18,6 +19,7 @@ const freeze = (value: unknown): void => {
   Object.freeze(value);
   for (const inner of Object.values(value)) freeze(inner);
 };
+const messageCodec = keepingUnknown(message);
 /** A copy through the text a file would hold: a property by property copy forgets how a step's numbers were spelled. */
 const copy = (m: Message): Message => decode(messageCodec, encode(messageCodec, m));
 

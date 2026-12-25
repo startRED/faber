@@ -5,7 +5,6 @@ import type { CommandName } from '../contract/commands.ts';
 import type { AllHandlers } from '../contract/handlers.ts';
 import { specOf } from '../contract/info.ts';
 import type { Services } from '../contract/ports.ts';
-import type { WithSavedBy } from '../engine/conversations.ts';
 import { noteRanUnasked } from '../engine/faber_tool.ts';
 import type { Conversation, PermissionMode } from '../shared/model.ts';
 import type { Access, Dispatch } from './dispatch.ts';
@@ -80,18 +79,20 @@ export const loadedFirst = ({ conversations }: Pick<Services, 'conversations'>, 
 };
 
 /**
- * These act at once and the person waits for that alone, so they never stand behind the disk. Stop: what it ended is saved a
- * moment later, and a reply cut before that is found as interrupted. Everything else is told by what it changed (`savedBy`),
- * so a new command needs no entry anywhere: one that changes no conversation, as a key typed in a terminal, waits for none.
+ * The person presses Stop and waits for that alone, so a slow disk holds its answer no longer than this many milliseconds. It
+ * does wait: a conversation that was to go on by itself, or whose waiting messages are now held, must not go on after Faber is
+ * ended at that moment. That a person stopped the reply itself is not in the file, as in 2.0: when Faber ends before the CLI
+ * confirms, the next one finds a reply that was cut and carries on with it. Everything else is told by what it changed
+ * (`savedBy`), so a new command needs no entry anywhere: one that changes no conversation, as a key typed in a terminal,
+ * waits for none.
  */
-const AT_ONCE: ReadonlySet<string> = new Set<CommandName>(['interrupt']);
+const AT_MOST: ReadonlyMap<string, number> = new Map<CommandName, number>([['interrupt', 250]]);
 /**
  * A command answers once what it changed in the conversations is on the disk: what the person was told is done is not lost when
  * Faber is ended right after. A file that cannot be written now does not hold the answer: the screen hears of the first such
  * failure, as in 2.0, and until the file can be written again only memory has the change.
  */
 export const savedFirst = ({ conversations }: Pick<Services, 'conversations'>, dispatch: Dispatch): Dispatch => (caller, command, args, sending) => {
-  const { savedBy } = conversations as Partial<WithSavedBy>;
   const work = (): Promise<unknown> => dispatch(caller, command, args, sending);
-  return savedBy && !AT_ONCE.has(command) ? savedBy(work) : work();
+  return conversations.savedBy(work, AT_MOST.get(command), command === 'edit_queued');
 };

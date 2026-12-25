@@ -16,17 +16,19 @@ const started = async (dir: string) => {
   await file.checked();
   const told: { type: string; settings?: Settings }[] = [];
   const shell: [string, unknown][] = [];
+  const order: string[] = [];
   const handlers = app({
     dataDir: dir,
-    store: { settings: file, archive: { clearGrants: async () => {} } },
+    store: { settings: file, archive: { clearGrants: async () => void order.push('archive') } },
     shell: async (name: string, args: unknown) => (name === 'autostartRegistered' ? false : void shell.push([name, args])),
     tell: (event: never) => void told.push(event),
-    news: { say: () => {} },
+    news: { say: (name: string) => void order.push(name) },
     conversations: { get: () => undefined },
     log: () => {},
   } as never).handlers!;
   const call = { outside: false, checkRevoked: () => {} };
   return {
+    order,
     told,
     shell,
     save: async (patch: Settings) => (await handlers.save_settings!({ patch } as never, call)).settings as Settings,
@@ -34,6 +36,12 @@ const started = async (dir: string) => {
   };
 };
 const disk = (dir: string): unknown => JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'));
+
+test('a stricter default reaches running turns before archive cleanup', async () => {
+  const faber = await started(temporaryFolder('saved-settings'));
+  await faber.save({ permissions: 'ask' });
+  assert.deepEqual(faber.order, ['settings', 'archive']);
+});
 
 test('saving another setting keeps a skipped setup, in the file and in the settings shown', async () => {
   const dir = temporaryFolder('saved-settings');

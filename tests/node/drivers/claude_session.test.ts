@@ -660,6 +660,65 @@ test('while a stopped message is still to begin, a stop of the next one keeps it
   assert.equal(process.unread, 0, 'what was stopped never goes');
 });
 
+test('an overdue Stop runs before the next queued line', async () => {
+  let now = 1000;
+  const { process, session, heard } = play(launch('chat'), undefined, { timers: { ...heldClock(), now: () => now } });
+  session.send({ text: 'work' });
+  await settle();
+  session.interrupt();
+  process.say(result());
+  now += 5001;
+  await settle();
+  assert.equal(heard.of('error')[0]?.message, 'error.cli.interruptTimeout');
+});
+
+test('an answer queued during exit is dropped immediately', async () => {
+  const { process, session } = play(launch('chat'));
+  await settle();
+  process.exit();
+  const answer = session.answer('late', true);
+  await settle();
+  assert.equal(await Promise.race([answer.value, Promise.resolve('pending')]), undefined);
+});
+
+test('queued command output beats its deadline within the first 500 inputs', async () => {
+  for (const ahead of [499, 500]) {
+    let now = 0;
+    const played = play(launch('project'), undefined, { timers: { ...heldClock(), now: () => now } });
+    const { process, session, heard } = played;
+    await registered(played);
+    session.send({ text: 'work' });
+    await process.read();
+    process.say(tool('Bash', { command: 'echo ready', run_in_background: true }));
+    process.say(system('task_started', { task_type: 'local_bash', task_id: 'task', tool_use_id: 'call', is_backgrounded: true }));
+    const first = await process.read();
+    await settle();
+    for (let i = 0; i < ahead; i++) process.say({ type: 'keep_alive' });
+    process.say(success(first.request_id, { output: 'ready' }));
+    now = 5_000;
+    await settle();
+    const outputs = heard.of('background').flatMap(({ update }) => (update.kind === 'output' ? [update.text] : []));
+    assert.deepEqual(outputs, ahead === 500 ? [] : ['ready']);
+  }
+});
+
+test('the driver releases unread lines on exit and never holds late lines', async () => {
+  const { process } = play(launch('chat'));
+  const events: string[] = [];
+  Object.assign(process, {
+    holdLine(line: string) {
+      events.push(line);
+      return () => events.push('released');
+    },
+  });
+  await settle();
+  process.exit();
+  process.say('queued');
+  await settle();
+  process.say('late');
+  assert.deepEqual(events, ['queued', 'released']);
+});
+
 test('an ignored interrupt ends the process after five seconds, and says so when that is not confirmed', async () => {
   for (const [confirmed, message] of [
     [true, 'error.cli.interruptTimeout'],

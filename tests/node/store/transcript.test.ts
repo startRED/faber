@@ -6,6 +6,7 @@ import { describe, test } from 'node:test';
 import { isFault } from '../../../src/store/fault.ts';
 import { openArchive } from '../../../src/store/archive.ts';
 import { MAX_PAGE_BYTES, MAX_TEXT_CHUNK_BYTES, inputHash, pagePositions, splitText, transcriptStore } from '../../../src/store/transcript.ts';
+import { realDisk } from '../../../src/lib/files.ts';
 import { byteLength } from '../../../src/lib/text.ts';
 import { revision } from '../../../src/lib/ids.ts';
 import type { TranscriptEntry } from '../../../src/shared/store.ts';
@@ -219,6 +220,34 @@ describe('a large input', () => {
     assert.equal(await store.readDetail('branch', 'call', pages, bytes), input);
     assert.equal((await store.readPage('branch', 'call', 0))![0]!.text, 'helper');
     await assert.rejects(store.readDetail('branch', 'call', pages + 1, bytes), corrupt);
+  });
+
+  test('is copied for a branch many pages at a time, and one that fails leaves nothing still being written', async () => {
+    const root = temporaryFolder('store');
+    let [now, most, fails] = [0, 0, false];
+    const store = transcriptStore(root, {
+      ...realDisk,
+      write: async (path, text) => {
+        most = Math.max(most, ++now);
+        try {
+          if (fails && path.includes('00000002')) throw new Error('full');
+          await realDisk.write(path, text);
+          await new Promise((done) => setTimeout(done, 5));
+        } finally {
+          now--;
+        }
+      },
+    });
+    const inputs = Array.from({ length: 5 }, (_, i) => `${i}`.repeat(20_000));
+    const calls: [string, number][] = [];
+    for (const [i, input] of inputs.entries()) calls.push([`call ${i}`, await store.appendDetail('parent', `call ${i}`, input)]);
+    most = 0;
+    await store.copyDetails('parent', 'branch', calls);
+    assert.ok(most > 4, `${most} at once`);
+    for (const [i, [call, pages]] of calls.entries()) assert.equal(await store.readDetail('branch', call, pages, 20_000), inputs[i]);
+    fails = true;
+    await assert.rejects(store.copyDetails('parent', 'other', calls));
+    assert.equal(now, 0);
   });
 
   test('leaves the record short, keeps what the engine reads of it and every number as it was', async () => {

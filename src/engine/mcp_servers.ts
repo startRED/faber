@@ -22,17 +22,10 @@ import { narrowDelegatedSkills, sessionIdentity, type StartedWith } from './kits
 import type { ProjectSettings } from './project_settings.ts';
 import { projectOf } from './project_settings.ts';
 import type { ProjectSkills } from './project_skills.ts';
-import type { WithTakenBack } from './sessions.ts';
 import { takesPlugins } from './tools/plugins.ts';
 
 const STATUS_WITHIN = 5_000;
-// contract-request: `job` and `skills` on the start of `Tools.delivery`.
-export type Start = Parameters<Tools['delivery']>[0] & {
-  /** The work of a helper or a reviewer (`read`, `build`, `review`, `advise`), which decides what it may be given. */
-  readonly job?: string;
-  /** The only skills its lead asked for; it never gets more than the lead's own. */
-  readonly skills?: readonly string[];
-};
+export type Start = Parameters<Tools['delivery']>[0];
 
 /** What a start is, as far as the catalog's checked copy goes. */
 export interface KitAsked {
@@ -62,27 +55,7 @@ export interface KitPart extends Pick<ToolDelivery, 'catalogReady' | 'root' | 'p
   /** What the session is started with, for `sessionIdentity`. */
   readonly kit?: StartedWith & { readonly ids: readonly string[]; readonly saved?: SavedServers };
   /** Puts on the reply which tools this start chose; only for the conversation's own session. */
-  report?(): Promise<void>;
-}
-// contract-request: `kit` on `ToolDelivery`. `sessions` saves both in `sessionKits`, and starts again when the identity differs.
-export interface KitDelivery extends ToolDelivery {
-  readonly kit?: { readonly ids: readonly string[]; readonly identity: string | undefined; readonly saved?: SavedServers };
-}
-/**
- * What a start may have at this moment. The person may take something back while the start waits for the catalog's copy, or
- * while an earlier session is still open, so `sessions` compares it.
- */
-export interface Standing {
-  /** The person's own servers, by name and version. An open session with another value may not go on. */
-  readonly own: string | undefined;
-  /** All of it: the switches, the own servers, the catalog, the project's skills, and whether its own settings may load. */
-  readonly all: string;
-}
-// contract-request: `standing` on `Tools`.
-export interface WithStanding {
-  standing(start: Pick<Start, 'conversation' | 'vendor' | 'permissions' | 'folder'>): Promise<Standing>;
-  /** `Standing.own` alone, for an open session: it reads no file of the project. */
-  own(start: Pick<Start, 'conversation' | 'vendor' | 'permissions'>): Promise<Standing['own']>;
+  report?(reply: string): Promise<void>;
 }
 /** The installed catalog as a start and the list of servers read it (`engine/kits.ts`). */
 export interface CatalogKit {
@@ -131,7 +104,7 @@ const helperPart = (given: readonly string[] | undefined, { job, skills }: Start
   return { ...(job === undefined ? {} : { job }), ...(only === undefined ? {} : { skills: only }) };
 };
 
-export interface McpServers extends Pick<Tools, 'delivery' | 'servers'>, WithStanding {
+export interface McpServers extends Pick<Tools, 'delivery' | 'servers' | 'standing' | 'own'> {
   readonly handlers: Pick<HandlersOf<'tools'>, 'mcp_servers' | 'set_mcp_server'>;
   /** The servers this CLI listed at its latest start in this very folder that Faber did not give it. */
   outside(project: string, vendor: Vendor, folder: string): readonly string[];
@@ -213,7 +186,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     return { ...NOTHING, catalogReady: false, own, release: () => {}, ...(projectSkills ? { projectSkills } : {}) };
   };
 
-  const standing: WithStanding['standing'] = async ({ conversation, vendor, permissions, folder }) => {
+  const standing: Tools['standing'] = async ({ conversation, vendor, permissions, folder }) => {
     const { area = 'chat', projectId } = s.conversations.get(conversation) ?? {};
     const project = area === 'project';
     // The project's files first: it alone decides how long they take, and the person may switch anything meanwhile.
@@ -231,13 +204,13 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     }
   };
 
-  const own: WithStanding['own'] = async ({ conversation, vendor, permissions }) => {
+  const own: Tools['own'] = async ({ conversation, vendor, permissions }) => {
     const { area = 'chat', projectId } = s.conversations.get(conversation) ?? {};
     const withheld = await catalog.withheld(vendor);
     return ownIdentity(s.store.ownServers.now(), { area, permissions, disabled: disabledWith(projectId, withheld) });
   };
 
-  const delivery = async (start: Start): Promise<KitDelivery> => {
+  const delivery = async (start: Start): Promise<ToolDelivery> => {
     const { conversation, vendor, permissions, folder, request, helper } = start;
     const helps = helper === 'is' || helper === 'reviewer';
     // Without its job the catalog would give it what changes things, and the control of the computer.
@@ -262,13 +235,12 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
       given.release();
       throw e;
     }
-    if (helper === 'offers' || helper === 'off') await report?.().catch(() => s.log('the tools of a reply could not be written down'));
-    if (helper === 'offers' && projectId !== undefined) {
+    if (!helps && projectId !== undefined) {
       const added = new Set([...given.servers, ...own.servers].map((server: ServerLaunch) => server.name));
       started.set(conversation, { key: keyOf(projectId, vendor), added, folder });
     }
     const chosen = kit && { kit: { ids: kit.ids, identity: sessionIdentity(vendor, kit, own.identity), ...(kit.saved ? { saved: { now: joined(kit.saved.now, own.identity), merge: kit.saved.merge } } : {}) } };
-    return { ...NOTHING, ...card, ...context, ...guide, ...given, ...chosen, disabledServers: disabled, own: { servers: own.servers, folder: own.folder } };
+    return { ...NOTHING, ...card, ...context, ...guide, ...given, ...chosen, ...(!helps && report ? { report } : {}), disabledServers: disabled, own: { servers: own.servers, folder: own.folder } };
   };
 
   const heard = (conversation: string, sid: number, servers: readonly Reported[]): void => {
@@ -325,7 +297,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
           const others = (project.disabledMcpServers ?? []).filter((one) => one !== name);
           return { ...project, disabledMcpServers: enabled ? others : [...others, name].sort(byteOrder) };
         });
-        if (!enabled) (s.sessions as Partial<WithTakenBack>).serverGone?.(name, projectId);
+        if (!enabled) s.sessions.serverGone(name, projectId);
       },
     },
   };

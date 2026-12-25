@@ -5,7 +5,6 @@ import { parseRequest, parseScore, prompt, type Revealed, reveal } from '../driv
 import { profile } from '../drivers/helper.ts';
 import { takeChars } from '../lib/text.ts';
 import type { Vendor } from '../shared/model.ts';
-import type { Store as OpenStore } from '../store/store.ts';
 import { codexIds } from './helpers/choice.ts';
 import { installHold } from './install_gate.ts';
 import { unlessMissing } from './not_ported.ts';
@@ -17,9 +16,6 @@ const MOST = 2;
 const INVALID = 'Judge failed, timed out, exceeded the response limit or returned invalid scores.';
 /** Judges need an isolated question of their own: Antigravity cannot start one yet. */
 const VENDORS: readonly Vendor[] = ['claude', 'codex'];
-
-// contract-request: `Store.saveCreativeReview`, which the real store has.
-type Reviewed = Pick<OpenStore, 'saveCreativeReview'>;
 
 /** Two models, of two makers when both may work. Null when there are not two. */
 export const judgesOf = (rows: readonly Profile[], economy: boolean): readonly [Profile, Profile] | null => {
@@ -48,22 +44,38 @@ export const creativeJudges = (s: Services): CallAnswerer => {
     const judges = judgesOf(able, s.plans.economy(conversation));
     if (!judges) return refuse('Two distinct connected models must be allowed within subscription limits before a comparison starts.');
     const over = new AbortController();
-    const off = s.news.on('turnEnded', (ended) => void (ended.conversation === conversation && over.abort()));
+    const ready: (() => void)[] = [];
+    const failed = Promise.withResolvers<null>();
+    const cancel = s.clock.after(WITHIN, () => failed.resolve(null));
+    const off = s.news.on('turnEnded', (ended) => {
+      if (ended.conversation !== conversation) return;
+      over.abort();
+      failed.resolve(null);
+    });
+    const dispatch = (send: () => void): void => {
+      ready.push(send);
+      if (ready.length !== judges.length) return;
+      cancel();
+      for (const start of ready) start();
+    };
     under.add(conversation);
     try {
       const sameVendor = judges[0].vendor === judges[1].vendor;
-      const results = await Promise.all(
+      const answers = Promise.all(
         judges.map(async ({ vendor, model, effort }, i) => {
           const swapped = i === 1;
-          const said = await s.sessions.ask({ vendor, model, effort, instructions: INSTRUCTIONS, text: prompt(request, swapped), part: 'creativeJudge', withinMs: WITHIN, conversation, stop: over.signal });
+          const said = await s.sessions.ask({ vendor, model, effort, instructions: INSTRUCTIONS, text: prompt(request, swapped), part: 'creativeJudge', withinMs: WITHIN, conversation, stop: over.signal, dispatch });
+          if (ready.length !== judges.length) failed.resolve(null);
           const read = said === null ? null : parseScore(said);
           const score: Revealed | null = read && reveal(read, swapped);
           return { vendor, model, a_is: swapped ? 'second' : 'first', score, error: score ? null : INVALID };
         }),
       );
+      const results = await Promise.race([answers, failed.promise]);
       if (over.signal.aborted || !active()) return;
+      if (!results || ready.length !== judges.length) return refuse('A judge could not start; no comparison was dispatched.');
       const complete = results.every((r) => r.score !== null);
-      const receipt = await (s.store as unknown as Reviewed)
+      const receipt = await s.store
         .saveCreativeReview({ at: s.clock.now(), conversation, call: id, ...request, same_vendor: sameVendor, judges: results })
         .catch(() => null);
       if (receipt === null) return refuse('The creative comparison could not be recorded; do not treat it as verified.');
@@ -71,6 +83,8 @@ export const creativeJudges = (s: Services): CallAnswerer => {
       const short = results.map(({ vendor, model, a_is, score, error }) => ({ vendor, model, first: score?.first ?? null, second: score?.second ?? null, a_is, reason_preview: takeChars(score?.reason ?? '', 200), error }));
       answer(complete, JSON.stringify({ receipt, same_vendor: sameVendor, complete, judges: short }));
     } finally {
+      cancel();
+      over.abort();
       off();
       under.delete(conversation);
     }

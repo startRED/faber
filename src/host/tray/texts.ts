@@ -1,6 +1,8 @@
 // The words the screen sent last, kept in `shell-texts.json` of the data folder.
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { realDisk, replaceFile } from '../../lib/files.ts';
+import { keyedMutex } from '../../lib/mutex.ts';
 import type { ShellTexts } from '../../shared/host.ts';
 import { ENGLISH, shellTexts } from './decide.ts';
 
@@ -15,14 +17,8 @@ export function loadTexts(dataDir: string): ShellTexts {
   }
 }
 
-export function saveTexts(dataDir: string, texts: ShellTexts): void {
+const writes = keyedMutex();
+export function saveTexts(dataDir: string, texts: ShellTexts): Promise<void> {
   const file = path.join(dataDir, TEXTS);
-  const part = `${file}.tmp`;
-  try {
-    writeFileSync(part, JSON.stringify(texts), { flush: true });
-    renameSync(part, file);
-  } catch (error) {
-    rmSync(part, { force: true });
-    throw error;
-  }
+  return writes.run(file, () => replaceFile(realDisk, file, JSON.stringify(texts)));
 }

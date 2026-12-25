@@ -1,9 +1,11 @@
 // Which files git runs or reads its settings from: an edit of one is asked every time, and one of any other file never for this.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import fs, { mkdirSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { landing as landingSoon, namesProtected } from '../../../src/store/permissions.ts';
+import { Worker } from 'node:worker_threads';
+import { landing as landingSoon, landings, namesProtected } from '../../../src/store/permissions.ts';
 import { deniesDataWrite, landing, namesProtected as namesOf, touchesCredentials, touchesSignIn } from '../../../src/store/permissions/names.ts';
 import { folder, held, link, make, put, stores, windows } from './permissions_support.ts';
 
@@ -26,6 +28,15 @@ function repository(at: string, config = ''): void {
   for (const own of ['objects', 'refs']) mkdirSync(path.join(at, own), { recursive: true });
 }
 const asks = (work: string, ...files: string[]): boolean => landing(files, work).loaded;
+
+test('one edit and its final path check run in the worker', async (t) => {
+  const root = place(t);
+  repository(path.join(root, '.git'));
+  const posts = t.mock.method(Worker.prototype, 'postMessage');
+  const first = await landingSoon(['a.ts'], root, true);
+  assert.deepEqual(await landings([['a.ts']], root), [first.at]);
+  assert.equal(posts.mock.callCount(), 2);
+});
 
 test('a worktree inside its bare repository is work, and a folder with a head and objects is no repository', windows, (t) => {
   const root = place(t);
@@ -87,6 +98,24 @@ test('a folder is known by every spelling of its path', windows, (t) => {
     assert.ok(asks(root, `${start}/ci/pre-commit`), start);
     assert.ok(!asks(root, `${start}/src/a.ts`), start);
   }
+});
+
+test('a one-letter folder on the current drive also names a Git Bash drive', windows, (t) => {
+  const missing = (): never => {
+    throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+  };
+  t.mock.method(fs, 'lstatSync', missing);
+  t.mock.method(fs, 'statSync', missing);
+  t.mock.method(fs.realpathSync, 'native', (at: string) => (at === 'D:\\' ? at : missing()));
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const closed = (config: string): boolean => landing(['/a/_temp/x/file'], 'D:/a/_temp/x', true, { GIT_CONFIG_GLOBAL: config }).loaded;
+  assert.ok(!closed('D:/a/_temp/x/other'));
+  assert.ok(closed('D:/a/_temp/x/file'));
+  assert.ok(closed('A:/_temp/x/file'));
 });
 
 test('without a HOME, git takes its settings from the home drive', windows, (t) => {

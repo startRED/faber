@@ -9,7 +9,7 @@ import { isSpace, lines, nthAt, trim, trimEnd, words } from '../lib/text.ts';
 /** Where a conversation stands: the one set of states the sidebar, the running list and the command line all use. */
 export type State = RunStateName;
 
-// contract-request: the flags of `model::Conversation` that are never saved are missing from src/shared/model.ts.
+/** With the flags that are never saved. */
 export type Live = Conversation & { compacting?: boolean; stopped?: boolean };
 
 /** The conclusion's outcome: the one the agent named, else what an older box meant (`done`, or a question for the person). */
@@ -39,8 +39,6 @@ export function resultKind(c: Conversation): EndKind | null {
     (reply.halt !== undefined && reply.halt !== 'reason.keepGoing.done' && reply.halt !== 'reason.keepGoing.silent') ||
     unansweredQuestion(reply) ||
     reply.checks?.state === 'needsYou' ||
-    // What a list says of it if Faber ends before the checks do: its done is not verified (`interruptedChecks`).
-    (reply.checks?.state === 'running' && reply.wrapUp !== undefined) ||
     (reply.wrapUp !== undefined && asks(reply.wrapUp)) ||
     ((outcome === 'blocked' || outcome === 'needsYou') && reply.wrapUp !== undefined && reply.wrapUp.answered === undefined)
   ) {

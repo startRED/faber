@@ -14,6 +14,7 @@ import { newId } from '../../../src/lib/ids.ts';
 import * as native from '../../../src/native/index.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { openStore } from '../../../src/store/store.ts';
+import { quietChanges, quietSessions } from './support/quiet.ts';
 
 export interface WindowWorld {
   engine: Engine;
@@ -56,10 +57,10 @@ export async function windowWorld(dataDir: string, { test = false, projects = {}
         const real = realProjects(services);
         return { ...real, port: { ...real.port, ...projects } };
       },
-      turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }),
+      turns: fixed({ shrink: () => {}, busy: () => false, running: () => ({ items: [], revision: 0 }) }),
       helpers: fixed({ leave: () => {} }),
-      sessions: fixed({ retire: (id: string) => void asked.push(['retired', id]), forgetAll: (id: string) => void engine.services.conversations.edit(id, 'sessions', (c) => void Object.assign(c, { sessions: {}, tentative: {}, costBase: {} })), live: () => undefined }),
-      changes: fixed({ mayRemove: async () => {}, blocked: () => false }),
+      sessions: fixed({ ...quietSessions, retire: (id: string) => void asked.push(['retired', id]), forgetAll: (id: string) => void engine.services.conversations.edit(id, 'sessions', (c) => void Object.assign(c, { sessions: {}, tentative: {}, costBase: {} })), live: () => undefined }),
+      changes: fixed({ ...quietChanges, mayRemove: async () => {}, blocked: () => false }),
       plans: fixed({ shown: (id: string) => engine.services.conversations.get(id)?.plan ?? null }),
     },
     [shell],

@@ -5,8 +5,7 @@ import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { app } from '../../../src/engine/app.ts';
-import { type CopyPort, copiesWith } from '../../../src/engine/copies.ts';
-import type { Copies } from '../../../src/contract/ports.ts';
+import { copiesWith } from '../../../src/engine/copies.ts';
 import { newLedger } from '../../../src/store/ledger.ts';
 import { repository } from '../projects/repo.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -22,7 +21,7 @@ test('with no git a project turn starts in the project folder itself, with no co
   const w = world(data, git);
   w.projects.set('p', { id: 'p', name: 'Project', path: root, separateCopies: true });
   const { port } = copiesWith(() => ({}))(w.services);
-  const own = port as Copies as CopyPort;
+  const own = port;
   w.state.gitMissing = true;
   const record = conversation(w, 'one');
   assert.equal(await own.ready('one', 'one-a'), null);

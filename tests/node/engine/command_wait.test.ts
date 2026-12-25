@@ -256,10 +256,12 @@ test('Stop on one command says what became of it, and never waits for good', asy
   const d = await desk();
   const { id, turn } = await d.working('project');
   const said: { now?: Delivery } = {};
+  let cancelled = false;
   const asked: string[] = [];
   const session = sessionFrom((command) => {
     if (command.kind !== 'stopBackground') return;
     asked.push(command.id);
+    command.ack.onClosed(() => void (cancelled = true));
     if (said.now) command.ack.send(said.now);
   });
   d.background.heard(id, turn.sid, 'claude', session, { kind: 'start', id: 'native', command: 'cargo test', stoppable: true, turnEnded: false });
@@ -274,6 +276,7 @@ test('Stop on one command says what became of it, and never waits for good', asy
   await settled();
   d.clock.tick(5000);
   assert.equal(await slow, 'error.backgroundStop');
+  assert.equal(cancelled, true);
   assert.equal(await stop('nobody'), 'error.backgroundGone');
   assert.deepEqual(asked, ['native', 'native', 'native']);
 });

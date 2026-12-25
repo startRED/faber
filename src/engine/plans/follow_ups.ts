@@ -7,7 +7,6 @@ import { Refused } from '../../drivers/progress.ts';
 import { isRecord } from '../../lib/json.ts';
 import { Fail } from '../../shared/failure.ts';
 import { type FollowUp, readyFollowUps, removeFollowUp, revision, taskFile, writeFollowUp } from '../../store/project_memory.ts';
-import { trusted } from '../memory/trusted.ts';
 
 const MAX_SENT = 32;
 const MAX_KEPT = 256;
@@ -22,8 +21,8 @@ const projectOf = (s: Services, id: string): Project | undefined => {
 };
 /** A task folder the project already had is only read, and one that cannot be told apart counts as such. */
 const readOnly = (s: Services, project: Project): Promise<boolean> =>
-  Promise.resolve().then(() => trusted(s).readAdoptedTasks(project.id, project.path)).then((adopted) => adopted !== undefined, () => true);
-const questionOf = (c: Read): string | undefined => c.messages.findLast((m) => m.role === 'user' && !m.wake)?.id;
+  Promise.resolve().then(() => s.store.readAdoptedTasks(project.id, project.path)).then((adopted) => adopted !== undefined, () => true);
+export const questionOf = (c: Read | undefined): string | undefined => c?.messages.findLast((m) => m.role === 'user' && !m.wake)?.id;
 
 const isTask = (v: unknown): v is FollowUp => {
   if (!isRecord(v)) return false;
@@ -42,15 +41,13 @@ export const sentTasks = (input: unknown): FollowUp[] => {
 };
 
 /** Writes the tasks. A task whose record cannot be saved leaves no file behind. */
-export const writeTasks = async (s: Services, id: string, tasks: readonly FollowUp[], done: boolean): Promise<void> => {
+export const writeTasks = async (s: Services, id: string, tasks: readonly FollowUp[], done: boolean, question: string | undefined): Promise<void> => {
   if (tasks.length === 0) return;
   const project = projectOf(s, id);
   if (!project) throw new Refused('Follow-ups need a project folder.');
   if (await readOnly(s, project)) throw new Refused("This project's task folder is read-only in Faber. No new task was written.");
   const kept = (): readonly FollowUpTask[] => s.conversations.get(id)?.followUps ?? [];
   if (kept().length + tasks.length > MAX_KEPT) throw new Refused('Dismiss existing follow-ups before adding more.');
-  const c = s.conversations.get(id);
-  const question = c && questionOf(c);
   for (const task of tasks) {
     const text = revision(taskFile(task));
     // One this conclusion will remove cannot stand in for a new offer.
@@ -67,11 +64,10 @@ export const writeTasks = async (s: Services, id: string, tasks: readonly Follow
   }
 };
 /** The tasks this request did are over. Answers what the agent should know of one that stayed. */
-export const finishTasks = async (s: Services, id: string): Promise<string> => {
+export const finishTasks = async (s: Services, id: string, question: string | undefined): Promise<string> => {
   const project = projectOf(s, id);
   const c = s.conversations.get(id);
   if (!project || !c) return '';
-  const question = questionOf(c);
   const sent = (c.followUps ?? []).filter((t) => t.sent && t.message === question);
   if (sent.length === 0 || (await readOnly(s, project))) return '';
   let notice = '';

@@ -41,6 +41,12 @@ const after = async (vendor: Vendor, model: string, effort: Message['effort'], r
 };
 const light = (more: object = {}) => after('claude', SONNET, 'low', 'reason.autoSimple', more);
 
+test('a tentative session can lower effort', async () => {
+  const d = await after('codex', 'gpt-6.2-sol', 'xhigh', 'reason.route.code.hard', { area: 'chat', sessions: {}, tentative: { codex: 'started' } });
+  await typed(d, 'follow-up', verdict('chat', 'easy'));
+  assert.equal((await turn(d, 'follow-up')).effort, 'low');
+});
+
 test('each verdict sets the effort of its message, inside the same model', async () => {
   const d = await after('codex', 'gpt-6.2-sol', 'xhigh', 'reason.route.code.hard', { area: 'chat' });
   const cases = [

@@ -54,6 +54,7 @@ const namesOf = (value: Json): string[] =>
     .sort();
 /** JSON with the names of every object in order, as the command line always printed it. */
 export const jsonText = (value: unknown): string => {
+  if (typeof value === 'bigint') return String(value);
   if (Array.isArray(value)) return `[${value.map(jsonText).join(',')}]`;
   if (!isObject(value)) return JSON.stringify(value) ?? 'null';
   return `{${namesOf(value).map((name) => `${JSON.stringify(name)}:${jsonText(value[name])}`).join(',')}}`;

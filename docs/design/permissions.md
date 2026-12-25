@@ -43,15 +43,16 @@ Isolated conversations include instructions for using an explicit path with `rg`
 treated as its search source. If reading Git exclude metadata is denied, agents can retry with `--no-ignore-exclude`.
 That skips Git's local exclude metadata and keeps `.gitignore` rules. See the [ripgrep maintainer's explanation of piped input](https://github.com/BurntSushi/ripgrep/discussions/2047).
 
-A decision the person wrote and kept as "never touch `path`" (R575) needs no card of its own: in every mode Claude Code's file
-tools are denied the path, a guarded Codex sandbox keeps it read-only, and an approval that names it is declined before any card,
-with a line telling the agent to leave it as it is. In Full access a shell command is not stopped; nothing on screen claims more.
-The paths are read when a session starts (a rule kept mid-conversation holds from the next start), each on its own; a path
-through a link, outside the project or with pattern characters (in it or in the project's folder) protects nothing, at most 32
-count within 2,048 characters. A list that is gone or unreadable keeps the paths last read in this run; with none read, a
-missing one protects nothing, an unreadable one stops the start. A damaged record of kept ones is set aside and the
-person told; all they wrote then counts. While a note is saved, old and new paths hold. A helper keeps the paths its lead started with, even if the list lost them since. Only path fields (`source` and `destination` too) and command lines are compared, never a description; a command line
-that only mentions the name, as in a commit message, is refused too.
+A person's kept "never touch `path`" rule (R575) applies at the next start. Claude Code's file tools deny it in every
+mode and guarded Codex sandboxes make it read-only. Faber declines matching approvals without a card and tells the agent
+why. It checks path fields (including source and destination) and command lines, even commit messages, but ignores
+descriptions. Full access cannot stop shell commands. Helpers retain their lead's original paths.
+
+Up to 32 existing paths fit in 2,048 characters. Links, outside paths and patterns in either path or project folder
+are excluded. Faber reports and sets aside damaged approvals, then counts all person-marked rules, confirmed ones first.
+Each project's reads and saves take turns. Missing or unreadable notes and a ten-second timeout keep the folder's last
+rules this run, minus revocations. A copy without a list follows the project. With no list, missing notes protect
+nothing and a timeout or read error stops the start. The next start retries.
 
 - R140 (Chat; the person's own project sessions take the same modes, and mission roles never do): the default access is a
   menu of the four levels (R617; a stored Accept edits is listed while it is the choice), each with one plain line and its long text behind the closed "?" of the row, which is not in the page

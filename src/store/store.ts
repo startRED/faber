@@ -136,7 +136,6 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
   list: rows.now,
   keepList: rows.keep,
   exists: rows.has,
-  // contract-request: `ConversationFiles.read` with `newest`.
   async read(id: string, newest?: Newest) {
     const found = await saved.getAsOf(id, newest);
     if (found) return { conversation: found.conversation, version: versionOf(found.version) };
@@ -144,6 +143,10 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
     return null;
   },
   head: async (id, strict) => (await saved.head(id, strict)) ?? null,
+  async projectHistoryRecord(id, project) {
+    const read = await saved.projectHistoryRecord(id, project);
+    return read ? { history: read.history, version: versionOf(read.version) } : null;
+  },
   current: (id, version) => saved.still(id, stampOfVersion(version)),
   write: (c: Conversation, patient?: boolean) => saved.saveChecked(c, patient),
   async remove(id, temporary, removeOwned) {

@@ -49,5 +49,9 @@ export default defineConfig({
   // The capture worklet (ui/capture-worklet.js) is loaded by address, and the page's CSP has no data: scripts: never inline it.
   // WebView2 is evergreen Chromium and macOS uses WKWebView (Safari 18+): below chrome123 the CSS minifier rewrites
   // light-dark() into variables only a CSS color-scheme sets, while omitting safari18 strips -webkit-user-select.
-  build: { outDir: '../dist', emptyOutDir: true, target: 'es2023', cssTarget: ['chrome123', 'safari18'], assetsInlineLimit: (file) => (file.endsWith('capture-worklet.js') ? false : undefined) },
+  build: {
+    rolldownOptions: { output: { charset: 'ascii' } },
+    outDir: '../dist', emptyOutDir: true, target: 'es2023', cssTarget: ['chrome123', 'safari18'],
+    assetsInlineLimit: (file) => (file.endsWith('capture-worklet.js') ? false : undefined),
+  },
 });

@@ -110,6 +110,14 @@ try {
   assert.equal(pick.picked?.name, 'Press me', JSON.stringify(pick).slice(0, 300));
   assert.equal(await site.run('document.querySelector("button").textContent'), 'Press me', 'the page never got the click');
 
+  at("The page rests while Faber is minimized, and only then");
+  const frames = () => site.run('new Promise((done) => { let n = 0; const next = () => { n += 1; requestAnimationFrame(next); }; requestAnimationFrame(next); setTimeout(() => done(n), 1000); })');
+  assert.ok(await frames() > 10, 'in sight it draws');
+  await screen.run('faberShell.window.minimize()');
+  await until('the page rests', async () => (await site.run('document.visibilityState')) === 'hidden', 5000);
+  assert.equal(await frames(), 0);
+
+  // From here on Faber stays minimized: the agent's pages draw all the same.
   at("The agent, once the person left the page");
   await ask('site_park', { load: 7, boxId: 1 });
   const { tabs } = await ask('tabs', { id: 'c1' });

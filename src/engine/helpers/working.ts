@@ -8,7 +8,6 @@ import { charCount, takeChars } from '../../lib/text.ts';
 import { Fail } from '../../shared/failure.ts';
 import { unlessMissing } from '../not_ported.ts';
 import { withLanguageNote } from '../reply_language.ts';
-import type { WithChildPages } from '../turns/child_pages.ts';
 import { COMMAND_GRACE, COMMAND_OWN } from '../waits/next.ts';
 import { commandsOf, type Crew, type Ending, type Held, keyOf, later, type Run, stands, STOP_GRACE, TAKEN_WITHIN } from './run.ts';
 import type { Team } from './team.ts';
@@ -120,8 +119,7 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
   /** Its words so far go into the pages of its call. Whoever reads them in the conversation needs no end of it. */
   const keepWords = (run: Run): void => {
     if (run.kept === run.report.length) return;
-    // contract-request: `Turns.keepChild`.
-    (s.turns as unknown as WithChildPages).keepChild(run.conversation, run.call, 'text', run.report.slice(run.kept));
+    s.turns.keepChild(run.conversation, run.call, 'text', run.report.slice(run.kept));
     run.kept = run.report.length;
   };
 

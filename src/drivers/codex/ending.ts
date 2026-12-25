@@ -11,7 +11,7 @@ import { endProcess, now, ownsProcess, refreshWriters, removeThread, retryComman
 import type { Service } from './service.ts';
 import { failed, nativePending } from './thread.ts';
 import type { Thread } from './thread.ts';
-import { writerExitDetail } from './words.ts';
+import { writerExitDetail } from '../helper.ts';
 
 const EXIT_WAIT = 1000;
 const RECHECK = 1000;

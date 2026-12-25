@@ -113,6 +113,7 @@ export const schedulesOf = (s: Services, { quiet, held, admit }: ScheduleParts) 
   };
   const start = async ({ project, schedule, conversation, receipt, text }: Launch): Promise<void> => {
     try {
+      if (!s.copies.name(conversation)) throw new Fail('error.copy.failed');
       await s.turns.sendByItself(conversation, text, { why: 'wake.schedule' }, receipt);
     } catch (e) {
       if (s.conversations.get(conversation)?.messages.length === 0) await drop(conversation);

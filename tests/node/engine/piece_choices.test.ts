@@ -8,10 +8,12 @@ import type { Services } from '../../../src/contract/ports.ts';
 import { branch, branchHere } from '../../../src/engine/branch.ts';
 import { moveToProject } from '../../../src/engine/move_chat.ts';
 import { saveValue } from '../../../src/core/pieces.ts';
+import type { TestClock } from '../../../src/lib/clock.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation, Message, Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { libraryWorld } from './library/world.ts';
+import { quietSessions } from './support/quiet.ts';
 
 const list = '```faber-piece\n{"type":"checklist","title":"T","items":["a","b"]}\n```';
 const answer = (id: string, vendor: Vendor = 'claude'): Message => ({ id, role: 'assistant', text: list, at: 2, vendor, status: 'done' });
@@ -22,7 +24,7 @@ const world = async (project?: string, vendor: Vendor = 'claude') => {
   const s = Object.assign(Object.create(w.services) as Services, {
     turns: { send: async (req: { conversationId?: string }) => req.conversationId!, busy: () => false, current: () => undefined, running: () => ({ revision: 0, items: [] }), showQueue: () => {}, moving: () => () => {} },
     changes: { blocked: () => false, writing: () => false },
-    sessions: { retire: () => {} },
+    sessions: { ...quietSessions, retire: () => {} },
     routing: { redone: () => {} },
   });
   const source = { messages: [asked('first'), answer('answer', vendor), asked('later'), answer('later-answer', vendor)] } as unknown as Conversation;
@@ -58,6 +60,22 @@ test('a chat moved into a project keeps every choice and can still change it', a
   const saved = (await w.store.conversations.read('c'))?.conversation;
   assert.equal(saved?.area, 'project');
   assert.deepEqual(saved?.pieceValues?.find((v) => v.messageId === 'answer')?.value, [false, false]);
+});
+
+test('a full disk refuses a choice without a conversation warning or retry', async () => {
+  const { w, s, values } = await world();
+  let writes = 0;
+  const warnings: string[] = [];
+  Object.assign(w.services, { tell: ({ type }: { type: string }) => warnings.push(type) });
+  Object.assign(w.store.conversations, { write: async () => {
+    writes++;
+    throw new Fail('error.store.full');
+  } });
+  await assert.rejects(w.run('save_piece_value', { id: 'c', messageId: 'answer', block: 0, value: [true, true] }), { key: 'error.store.full' });
+  assert.deepEqual(s.conversations.get('c')?.pieceValues, values);
+  (s.clock as TestClock).tick(10_000);
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual([warnings, writes], [[], 1]);
 });
 
 test('a choice that cannot be written is refused with the reason, and what was saved before stays in memory', async () => {

@@ -2,7 +2,7 @@
 // refuses the data folder, the page of the screen's checks, and a start at login. Hidden, Faber ends with a code instead of its
 // message, which nobody would see. Run by hand: `node tests/node/desktop/ends.proof.mjs`.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -69,6 +69,10 @@ for (const [name, how, args] of [['signing-out', [], []], ['installing', ['-Inst
     if (args.length) {
       await until('the report', () => existsSync(report));
       rmSync(report);
+      // Another program asks Faber to close, as `taskkill` does with no `/F`: it stays, and still hears the end after that.
+      execFileSync(`${small.SystemRoot}\\System32\\taskkill.exe`, ['/PID', String(app.child.pid)], { stdio: 'ignore' });
+      await wait(1000);
+      assert.ok(app.running(), 'Faber stays in the tray');
     } else {
       const screen = await page(app);
       await ready(screen);

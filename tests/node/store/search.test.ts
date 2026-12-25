@@ -267,7 +267,8 @@ describe('the index', () => {
     await heard.promise;
     clearTimeout(up);
     const asked = waits.mock.calls.map(({ arguments: [, ms] }) => ms!).filter((ms) => ms !== 400 && ms !== 10_000);
-    assert.ok(asked.length >= 2 && asked.slice(1).every((ms) => ms <= 700), `waited ${asked.join(', ')} ms`);
+    // A slow disk may use up the rest of the second one's time: it is then read with no wait at all.
+    assert.ok(asked.length >= 1 && asked.slice(1).every((ms) => ms <= 700), `waited ${asked.join(', ')} ms`);
     search.stop();
     await search.settled();
   });

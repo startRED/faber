@@ -17,6 +17,7 @@ import type { RunningItem } from '../../../src/shared/model.ts';
 import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { openStore } from '../../../src/store/store.ts';
 import { temporaryFolder } from '../temp.ts';
+import { quietChanges, quietSessions } from './support/quiet.ts';
 
 const root = temporaryFolder('conversation-reads');
 let worlds = 0;
@@ -36,7 +37,7 @@ const opened = async (t: TestContext, records: readonly object[]) => {
       tell: () => {},
       log: () => {},
     },
-    { conversations, turns: fixed({ busy: () => false, current: () => undefined, running: () => ({ items, revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }) },
+    { conversations, turns: fixed({ shrink: () => {}, busy: () => false, current: () => undefined, running: () => ({ items, revision: 0 }) }), sessions: fixed({ ...quietSessions, retire: () => {}, live: () => undefined }), changes: fixed({ ...quietChanges, mayRemove: async () => {}, blocked: () => false }) },
   );
   t.after(async () => {
     await engine.stop();

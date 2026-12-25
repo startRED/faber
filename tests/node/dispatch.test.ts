@@ -64,6 +64,12 @@ test('arguments are checked before the handler runs, and answers take the shape 
   await fails(send(SCREEN, 'visual_policy', {}), 'error.host.unknownCommand');
 });
 
+test('malformed command identifiers fail before dispatch', async () => {
+  const { send } = setup({});
+  for (const command of ['terminal_status', 'run_app_output', 'run_app_status']) await fails(send(SCREEN, command, { id: 'bad id' }), 'error.journal.badId');
+  for (const command of ['project_settings', 'project_skills', 'project_lessons', 'project_memory']) await fails(send(SCREEN, command, { projectId: 'bad id' }), 'error.journal.badId');
+});
+
 test('a command that broke says what it did not do, in words the screen has', async () => {
   const { en } = await import('../../ui/locales/en.ts');
   // Two keys the first app had no words for either: the player and the list of hooks say it their own way.
@@ -149,6 +155,12 @@ test('an agent sees the background commands of its own family alone', async () =
 
 const refused = (caller: Caller, command: string, args: unknown): string | undefined => refusalOf(caller, command, specOf(command)!, args, family);
 
+test('only the screen can show or remove a damaged conversation', () => {
+  for (const caller of [PERSON, agent('x')])
+    for (const command of ['show_damaged_conversation', 'remove_damaged_conversation'] as const)
+      assert.equal(refused(caller, command, { id: 'x' }), 'error.reach.screen');
+});
+
 test('only the screen switches computer control on', () => {
   for (const caller of [PERSON, agent('root')]) {
     for (const [command, args] of [
@@ -186,6 +198,7 @@ test('an agent drives its own family and asks for the others', () => {
 });
 
 test('Full access never turns a person’s command into an agent’s', () => {
+  assert.equal(refused(agent('root'), 'continue_project_summary', { sourceId: 'root', sourceMessage: 'reply', projectId: 'destination', summary: 'Approved', choice: { vendor: 'auto' } }), 'error.reach.person');
   const always = () => true;
   assert.equal(followsMode(agent('root'), 'show_panel', 'ask', {}, 'error.reach.ask', true, always), true);
   assert.equal(followsMode(agent('root'), 'show_panel', 'ask', {}, 'error.reach.ask', false, always), false);

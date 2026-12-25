@@ -4,8 +4,8 @@ import { resolveLanguage, systemLanguages } from '../../projects/guide.ts';
 import { replaceTarget } from '../../host/look.ts';
 import type { HandlersOf } from '../../contract/handlers.ts';
 import type { Services } from '../../contract/ports.ts';
-import type { Read } from '../../contract/state.ts';
 import { Fail } from '../../shared/failure.ts';
+import type { Conversation } from '../../shared/model.ts';
 import type { ExportWords } from '../../shared/store.ts';
 import type { Exported } from '../../store/export.ts';
 import { folderOf } from './folder.ts';
@@ -38,9 +38,7 @@ async function exported(s: Services, id: string, words: ExportWords): Promise<Ex
   const saved = !s.conversations.get(id)?.messages.length || (await s.conversations.saved(id).then(() => true, () => false));
   const c = s.conversations.get(id) ?? (await s.store.conversations.read(id).catch(() => null))?.conversation;
   if (!c) throw unreadable();
-  // contract-request: `Store.exported`.
-  const store = s.store as unknown as { exported(id: string, words: ExportWords, folder: string, home: string, unsaved?: Read): Promise<Exported> };
-  return store.exported(id, words, folderOf(s, c) ?? '', process.env['USERPROFILE'] ?? process.env['HOME'] ?? homedir(), saved ? undefined : c);
+  return s.store.exported(id, words, folderOf(s, c) ?? '', process.env['USERPROFILE'] ?? process.env['HOME'] ?? homedir(), saved ? undefined : (c as Conversation));
 }
 
 export function exportPart(s: Services): { handlers: Pick<HandlersOf<'library'>, 'conversation_markdown' | 'export_conversation'> } {

@@ -4,15 +4,18 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branch, branchHere } from '../../../../src/engine/branch.ts';
-import { moveToProject } from '../../../../src/engine/move_chat.ts';
+import { copyProjectAttachments, moveToProject } from '../../../../src/engine/move_chat.ts';
 import { available, inherit, selected } from '../../../../src/engine/native_fork.ts';
 import { keepFamily } from '../../../../src/engine/versions.ts';
 import type { Services } from '../../../../src/contract/ports.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
 import type { SendRequest } from '../../../../src/shared/engine.ts';
 import type { Conversation, Message } from '../../../../src/shared/model.ts';
+import { message as messageCodec } from '../../../../src/shared/codec/model.ts';
+import { later, laterKept } from '../../later.ts';
 import { temporaryFolder } from '../../temp.ts';
 import { libraryWorld } from './world.ts';
+import { quietSessions } from '../support/quiet.ts';
 
 const sent: SendRequest[] = [];
 const world = async (project?: string) => {
@@ -23,7 +26,7 @@ const world = async (project?: string) => {
       return req.conversationId!;
     }, busy: () => false, current: () => undefined, running: () => ({ revision: 0, items: [] }), showQueue: () => {}, moving: () => () => {} },
     changes: { blocked: () => false, writing: () => false },
-    sessions: { retire: () => {} },
+    sessions: { ...quietSessions, retire: () => {} },
   });
   return { w, s };
 };
@@ -41,6 +44,13 @@ test('only a whole answer with a valid point is forked, and a branch never takes
   inherit(source, target, 'claude');
   assert.ok(available(target, 'claude') && target.sessionKits?.claude && target.userName === 'Ana');
   assert.ok(target.sessions === undefined && target.allowAlways === undefined);
+});
+
+test('a branch keeps what a later Faber wrote in the messages it copies', async () => {
+  const { s } = await world();
+  s.conversations.create({ id: 'later', area: 'chat', title: 'Trip', messages: [said('q', 'user'), later(messageCodec, answered('a'))] });
+  const made = s.conversations.get(await branchHere(s, 'later', 'a'))!;
+  assert.equal(laterKept(messageCodec, made.messages[1] as Message), 1);
 });
 
 test('branch here keeps the messages up to the answer, without what belongs to the source', async () => {
@@ -116,6 +126,24 @@ test('a branch in a project works in a copy of its own, from the branch of its s
   Object.assign(s, { copies: copies(() => { throw new Fail('error.copy.failed'); }) });
   await assert.rejects(branch(s, { conversationId: 'c', messageId: 'q2', text: 'x', choice: { vendor: 'claude' } }, false), { key: 'error.copy.failed' });
   assert.equal([...s.conversations.loaded()].length, before, 'no copy, no conversation');
+});
+
+test('a quick question holds a chat move', async () => {
+  const { s } = await world();
+  s.conversations.create({ id: 'c', area: 'chat', title: 'Trip' });
+  Object.assign(s, { helpers: { asking: (id: string) => id === 'c' } });
+  await assert.rejects(moveToProject(s, 'c', 'site'), { key: 'error.moveChat.busy' });
+});
+
+test('an unwritable attachment destination reports a write fault', async () => {
+  const { s, w } = await world();
+  const source = s.conversations.create({ id: 'c', area: 'chat', title: 'Trip', messages: [said('q', 'user', { attachments: ['plan.txt'] })] });
+  const folder = join(w.dataDir, 'chats', 'c', 'attachments');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'plan.txt'), 'day one');
+  Object.assign(s, { newId: () => 'occupied' });
+  mkdirSync(join(w.dataDir, 'attachments', 'other', 'occupied.tmp'), { recursive: true });
+  await assert.rejects(copyProjectAttachments(s, source, 'other', source.messages), { key: 'error.store.write' });
 });
 
 test('a chat moves into a project with its attachments, leaves its group and forgets its sessions', async () => {

@@ -25,6 +25,9 @@ export type WindowHost = {
   /** Answers whether Faber stays, in the tray, with no window. */
   closed: () => boolean;
   failed: () => void;
+  /** Faber is ending: no window comes back, and `later` hears that somebody asked for it. */
+  quitting: () => boolean;
+  later: () => void;
   made: (window: BrowserWindow) => void;
 };
 
@@ -91,7 +94,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       log(host.dataDir, 'screen', reason);
       // The engine goes on; a screen that broke is made again, as a closed one is.
       if (!window.isDestroyed()) window.destroy();
-      if (testmode.hidden) return;
+      if (testmode.hidden || host.quitting()) return;
       if (remakes(broke, performance.now())) void api.show();
       else host.failed();
     });
@@ -135,6 +138,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
   const api: FaberWindow = {
     current: () => current,
     async show() {
+      if (host.quitting()) return host.later();
       if (!current) {
         // Two clicks while it opens are one window; it shows through `reveal`.
         opening ??= open().finally(() => {
@@ -147,7 +151,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       if (revealed && !testmode.hidden) forward(current);
     },
     reveal(by) {
-      if (revealed) return;
+      if (revealed || host.quitting()) return;
       revealed = true;
       if (current) forward(current);
       shownOnce(host.dataDir, by);

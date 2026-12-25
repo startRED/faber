@@ -6,12 +6,7 @@ import { candidates, type FactorOf, type Profile, PROFILES } from '../../core/ro
 import { select } from '../../drivers/helper.ts';
 import { asText, field } from '../../lib/json.ts';
 import type { Area, RunsOn, Vendor } from '../../shared/model.ts';
-import { codexIds, factorOf, strongestOf, subscribed } from './choice.ts';
-
-/** contract-request: `LiveSession.subagents`, as its session was started with. */
-export interface WithSubagents {
-  readonly subagents?: Subagents;
-}
+import { codexIds, strongestOf, subscribed } from './choice.ts';
 
 /** Whether an agent has the helper tool: a model on this PC hands work to a subscription, so without one there is nobody. */
 export const offersHelper = (s: Services, area: Area, vendor: Vendor): 'offers' | 'off' =>
@@ -34,7 +29,7 @@ export const subagentsOf = (lead: Profile | null, vendor: Vendor, from: readonly
 export const subagentModels = (s: Services, conversation: string, vendor: Vendor, model: string | null): Subagents | undefined => {
   const lead = strongestOf(PROFILES.filter((p) => p.vendor === vendor && p.model === model));
   const able = candidates([vendor], codexIds(s)).filter((p) => s.routing.whyNot(p.vendor, p.model, false, 'turn') === null);
-  return subagentsOf(lead, vendor, able, factorOf(s), s.plans.economy(conversation));
+  return subagentsOf(lead, vendor, able, s.routing.factor, s.plans.economy(conversation));
 };
 
 /** What a call of a subagent starts on. One of the person's own may name a model Faber does not read, so nothing is claimed. */
@@ -56,6 +51,6 @@ export const startsOn = ({ read, build }: Subagents, input: unknown): RunsOn | u
 };
 /** The same for a step of the agent itself, on the session that runs it. */
 export const stepRunsOn = (live: LiveSession | undefined, { name, input, parent }: Extract<EngineEvent, { type: 'tool' }>): RunsOn | undefined => {
-  const { subagents } = (live ?? {}) as WithSubagents;
+  const subagents = live?.subagents;
   return subagents && parent === undefined && (name === 'Agent' || name === 'Task') ? startsOn(subagents, input) : undefined;
 };

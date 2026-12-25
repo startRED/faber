@@ -1581,6 +1581,7 @@ export const de: Messages = {
   'error.rewind.tooLarge': 'Diese Datei ist zu groß für eine Dateikopie.',
   'error.rewind.unavailable': 'Die Dateikopie dieser Nachricht ist nicht verfügbar.',
   'note.rewind.damaged': 'Der Eintrag einer früheren Wiederherstellung in diesem Ordner ist beschädigt. Faber kann sie deshalb weder abschließen noch rückgängig machen. Prüfe, ob deine Dateien so sind, wie du sie haben willst. Neben einer Datei kann eine ältere Version liegen, deren Name mit .faber-rewind beginnt.',
+  'note.rewind.later': 'Der Eintrag einer früheren Wiederherstellung in diesem Ordner stammt offenbar von einem neueren Faber. Dieses hier kann sie deshalb weder abschließen noch rückgängig machen. Der Eintrag bleibt für das neuere Faber bis zu 30 Tage liegen. Prüfe, ob deine Dateien so sind, wie du sie haben willst. Neben einer Datei kann eine ältere Version liegen, deren Name mit .faber-rewind beginnt.',
   'note.rewind.half': 'Die Wiederherstellung wurde unterbrochen: Einige Dateien sind zurückgesetzt, andere nicht. Mit „Wiederholen“ sind die Dateien wieder so wie davor.',
   'note.rewind.oldHandle': 'Eine andere App mit einer bereits geöffneten Datei kann sie nach der Wiederherstellung ändern.',
   'note.rewind.recovery': 'Die Wiederherstellung wurde unterbrochen',

@@ -933,6 +933,15 @@ test('a plan never starts on an AI that the project’s publishing rule leaves o
   assert.equal(d.around.askedFor.at(-1), 'p');
 });
 
+test('a changed plan takes precedence over a missing folder', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Check the parser.' });
+  await change(d, { permissionsRevision: 'another' });
+  Object.assign(d.s.conversations, { folder: async () => { throw new Error('missing folder'); } });
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'error.permission.planChanged');
+});
+
 test('a plan card without its revision, or made before another mode was picked, cannot approve but can keep planning', async () => {
   const d = await desk({ settings: { permissions: 'plan' } });
   const { id, turn } = await d.working();
@@ -970,6 +979,23 @@ test('a plan the person rewrote refuses the one of the AI and carries theirs', a
   assert.deepEqual(d.answers(), ['plan:no']);
   assert.match(JSON.stringify(d.heard[0]?.reply), /planEdited/);
   assert.match(d.s.conversations.get(id)?.queued?.[0]?.text ?? '', /their version[^]*\n\nMine\.$/);
+});
+
+test('an edited plan survives a failed save and retries after the session closes', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Original' });
+  d.failing.saves = true;
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask', 'Mine'), 'error.settings.saveFailed');
+  d.failing.saves = false;
+  d.done(id, false);
+  await settled();
+  const retry = d.waiting(id)[0];
+  assert.ok(retry);
+  assert.equal(inputOf(d, id, retry)['plan'], 'Mine');
+  assert.equal(await approve(d, id, turn.reply, retry, 'ask'), 'ok');
+  assert.deepEqual(d.answers(), ['plan:no']);
+  assert.match(d.s.conversations.get(id)?.messages[2]?.text ?? '', /their version[^]*\n\nMine$/);
 });
 
 test('the screen hears the level of an approved plan before the message that goes out under it', async () => {

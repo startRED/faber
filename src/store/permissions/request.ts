@@ -1,7 +1,8 @@
 // The checks of one request, as the rest of Faber asks them. An AI chooses how long a request is, and judging a megabyte takes
 // seconds: a short one is judged at once, any other in a thread of its own, so that nothing else in Faber waits.
 import { type Workers, workers } from '../../lib/workers.ts';
-import { GIT_VARIABLES, HEAVY } from './git_places.ts';
+import { systemClock } from '../../lib/clock.ts';
+import { GIT_VARIABLES } from './git_places.ts';
 import { moves } from './moves.ts';
 import * as names from './names.ts';
 import { type Var, SIGN_IN_VARIABLES, environment } from './places.ts';
@@ -113,20 +114,13 @@ export const touchesSignIn = (input: unknown, cwd: string | null, read: Var, too
   ask(input, { check: 'touchesSignIn', asked: [input, tool], place: placeOf(cwd, read) });
 /** `names.landing`, without holding the main loop. */
 export const landing = async (paths: readonly string[], cwd: string | null, edits: boolean): Promise<names.Landing> => {
-  // What git runs is looked up around each file.
-  if (paths.length <= (edits ? 1 : AT_ONCE) && size(paths, SHORT, true) <= SHORT) {
-    const found = await inTurn(() => names.landing(paths, cwd, edits, undefined, true)).catch((error: unknown) => {
-      if (error !== HEAVY) throw error;
-      return null;
-    });
-    if (found) return found;
-  }
   thread ??= workers();
-  return thread.run('landing', paths, cwd, edits, Object.fromEntries(GIT_VARIABLES.map((name) => [name, environment(name)])));
+  const cancel = systemClock.after(60_000, () => void thread?.close());
+  return thread.run('landing', paths, cwd, edits, Object.fromEntries(GIT_VARIABLES.map((name) => [name, environment(name)]))).finally(cancel);
 };
 /** `names.landings`, without holding the main loop. */
 export const landings = async (asked: readonly (readonly string[])[], cwd: string | null): Promise<string[]> => {
-  if (asked.flat().length <= AT_ONCE && size(asked, SHORT, true) <= SHORT) return inTurn(() => names.landings(asked, cwd));
   thread ??= workers();
-  return thread.run('landings', asked, cwd);
+  const cancel = systemClock.after(60_000, () => void thread?.close());
+  return thread.run('landings', asked, cwd).finally(cancel);
 };

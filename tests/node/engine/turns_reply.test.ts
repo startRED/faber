@@ -88,6 +88,34 @@ test('two messages sent now during a Claude reply join its turn in order, and ea
   assert.equal(w.sends().length, 1);
 });
 
+test('a failed open and Stop both clear and resend the opening reply', async (t) => {
+  for (const stop of [false, true]) {
+    const { desk, id, says } = await running(t);
+    const reply = desk.lastOf(id).id;
+    desk.s.conversations.message(id, reply, (m) => void (m.openingSession = true));
+    const before = desk.told.length;
+    if (stop) desk.s.turns.interrupt(id, true);
+    else says({ type: 'error', message: 'error.conversationGone', fatal: true });
+    assert.equal(desk.lastOf(id).openingSession, undefined);
+    assert.ok(desk.told.slice(before).some((e) => e.type === 'message' && e.conversationId === id && e.message.id === reply && !e.message.openingSession));
+  }
+});
+
+test('a queued message waits for the last running tool', async (t) => {
+  const w = await running(t);
+  w.says(step('a', 'Bash'), step('b', 'Bash'));
+  await w.desk.s.turns.send(w.asks('second', w.id));
+  const state = () => [w.steered(), w.queued().map((q) => q.sending ?? false)];
+  await settled();
+  assert.deepEqual(state(), [[], [false]]);
+  w.says(result('a'));
+  await settled();
+  assert.deepEqual(state(), [[], [false]]);
+  w.says(result('b'));
+  await settled();
+  assert.deepEqual(state(), [['second'], [true]]);
+});
+
 test('a waiting message can be edited until it is on its way, and then no more', async (t) => {
   const w = await running(t);
   w.says(text('Working.'), step('slow'));

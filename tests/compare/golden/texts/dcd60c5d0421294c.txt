@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "id 0",
+      "category": "language",
+      "text": "text 0",
+      "addedAt": 3,
+      "sourceProjects": [
+        "sourceProjects 0",
+        "sourceProjects 1",
+        "sourceProjects 2"
+      ]
+    },
+    {
+      "id": "id 1",
+      "category": "taste",
+      "text": "text 1",
+      "addedAt": 4,
+      "sourceProjects": [
+        "sourceProjects 1",
+        "sourceProjects 2",
+        "sourceProjects 3"
+      ]
+    },
+    {
+      "id": "id 2",
+      "category": "stack",
+      "text": "text 2",
+      "addedAt": 5,
+      "sourceProjects": [
+        "sourceProjects 2",
+        "sourceProjects 3",
+        "sourceProjects 4"
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "id": "id 0",
+      "category": "language",
+      "text": "text 0",
+      "projects": [
+        "projects 0",
+        "projects 1",
+        "projects 2"
+      ],
+      "firstSeen": 3
+    },
+    {
+      "id": "id 1",
+      "category": "taste",
+      "text": "text 1",
+      "projects": [
+        "projects 1",
+        "projects 2",
+        "projects 3"
+      ],
+      "firstSeen": 4
+    },
+    {
+      "id": "id 2",
+      "category": "stack",
+      "text": "text 2",
+      "projects": [
+        "projects 2",
+        "projects 3",
+        "projects 4"
+      ],
+      "firstSeen": 5
+    }
+  ]
+}

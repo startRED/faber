@@ -8,7 +8,9 @@ import type { Codec } from '../shared/codec/codec.ts';
 import type { LedgerFile } from '../store/budget.ts';
 import type { Conversations as SavedConversations } from '../store/conversations.ts';
 import type { Exported } from '../store/export.ts';
+import type { ProjectHistory } from '../store/history.ts';
 import type { KeptFile } from '../store/kept.ts';
+import type { Newest } from '../store/records.ts';
 import type { Search } from '../store/search.ts';
 import type { TranscriptStore } from '../store/transcript.ts';
 import type { Trust } from '../store/trust.ts';
@@ -45,6 +47,8 @@ export interface Kept<T> {
 /** The same for a file each project has. */
 export interface KeptByProject<T> {
   read(project: string): Promise<T>;
+  /** As `read`, where a file that cannot be read is an error and not an empty record. */
+  checked(project: string): Promise<T>;
   change(project: string, change: (now: T) => T): Promise<T>;
 }
 
@@ -54,16 +58,22 @@ export interface ConversationFiles {
   /** The rows in memory changed: the index is written soon, or `now`. */
   keepList(now: boolean): Promise<void>;
   exists(id: string): boolean;
-  /** Null: there is none. Throws `error.conversationDamaged` for one that cannot be read, and never repairs it by itself. */
-  read(id: string): Promise<{ readonly conversation: Conversation; readonly version: Version } | null>;
+  /**
+   * Null: there is none. Throws `error.conversationDamaged` for one that cannot be read, and never repairs it by itself. The command
+   * `open` turns that into null: the conversation's row in the list says it is damaged. `newest`
+   * hears the last messages of a long one while the rest is read.
+   */
+  read(id: string, newest?: Newest): Promise<{ readonly conversation: Conversation; readonly version: Version } | null>;
   /** Only the record, with no messages: cheap for a big conversation. */
   head(id: string, strict?: boolean): Promise<Conversation | null>;
+  projectHistoryRecord(id: string, project: string): Promise<{ history: ProjectHistory; version: Version } | null>;
   current(id: string, version: Version): Promise<boolean>;
   /**
    * Writes it as it is at this call; later changes are not in it. Two writes of one conversation land in the order asked,
-   * and a write that a later one replaced is skipped and answers with that one.
+   * and a write that a later one replaced is skipped and answers with that one. `patient` false does not wait for a file
+   * another program holds.
    */
-  write(conversation: Conversation): Promise<void>;
+  write(conversation: Conversation, patient?: boolean): Promise<void>;
   remove(id: string, temporary?: boolean, removeOwned?: () => Promise<void>): Promise<void>;
   /** Reads the messages without keeping the conversation in memory. A negative `start` counts from the end. */
   page(id: string, start: number, limit: number): Promise<HistoryPage | null>;
@@ -78,7 +88,7 @@ export interface ConversationFiles {
 
 /** What a saved conversation can be asked beyond `ConversationFiles`, on the same files. */
 export interface ConversationArchive
-  extends Pick<SavedConversations, 'nextGeneration' | 'historySelected' | 'historyHeaders' | 'mentioning' | 'clearGrants' | 'startScan' | 'childOnStart'> {
+  extends Pick<SavedConversations, 'nextGeneration' | 'historySelected' | 'historyHeaders' | 'still' | 'mentioning' | 'clearGrants' | 'startScan' | 'childOnStart'> {
   /** The pages of helpers and long steps, kept beside the record. */
   readonly transcripts: TranscriptStore;
 }

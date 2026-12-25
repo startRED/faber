@@ -10,45 +10,16 @@ import { type ClosedReplies, closedReplies, LEADER_WAIT } from './closed.ts';
 import { commandWaits } from './command_wait.ts';
 import { conclusionRequests } from './conclude.ts';
 import { keepGoing } from './keep_going.ts';
-import { type BroughtBack, resumeCut } from './resume_cut.ts';
+import { resumeCut } from './resume_cut.ts';
 import { savedWaits } from './wait.ts';
 import { others as theirs } from './waits/others.ts';
 import { ACCOUNT, type Barred, BILLED, QUOTA, room as rooms, UNKNOWN } from './waits/room.ts';
 import { tools } from './waits/tools.ts';
 
-// contract-request: these on the `Waits` port.
+/** `Waits` with what only its tests ask. */
 export interface WaitsPlus extends Waits {
-  /** Why a turn Faber sends by itself can go to no AI, or null, with the conversation's folder looked at when it matters. */
-  roomRefusal(conversation: string): Promise<string | null>;
-  /** The wait is on the disk when it settles, or it is not there at all: it throws the save's failure. */
-  wait(...on: Parameters<Waits['wait']>): Promise<{ readonly until: number; readonly stopped: boolean }>;
-  /** Its background commands or helper agents began or ended. `told`: its CLI tells the agent itself. */
-  commandsMoved(conversation: string, told: boolean): void;
-  /** The process of session `sid` went with commands it ran. Say it before `commandsMoved`. */
-  commandsLost(conversation: string, sid: number): void;
-  /** Its reply waited to the ceiling and said so: work that still runs no longer keeps the session from closing. */
-  ceiled(conversation: string): boolean;
-  /** Another process may not take its turns: the agent would never hear the end of what it started. */
-  workToLose(conversation: string): boolean;
-  /** Why a turn of Faber's own may not go out for this conversation, or null. */
-  spendBlocker(conversation: string): string | null;
-  /** "Keep going" is on and may move to another AI once more inside this turn. */
-  anotherMove(conversation: string): boolean;
-  switched(conversation: string): void;
-  /** "Keep going" turned on by the agent that started this conversation, with the rules of the person's own switch. */
-  keepOn(conversation: string): Promise<void>;
-  /** Leaders the last close cut off, with the members that owe them nothing: they go on after a while. */
-  resumeLeaders(teams: ReadonlyMap<string, readonly string[]>): void;
-  /** Once at start, after the update's own: what closing Faber cut is marked, and goes on after a while. */
-  resumeCut(back: BroughtBack): Promise<void>;
-  /** The text of a message on its way, with what the agent must hear once: a decision the person kept is gone from the notes. */
-  withLost(conversation: string, text: string): string;
   readonly closed: ClosedReplies;
 }
-// contract-request: `startScan` on the store's conversations, which it already has.
-type Scanner = { startScan?(): Promise<{ readonly keepGoing: readonly string[]; readonly waitingOn: readonly string[] }> };
-// contract-request: `Routing.waitForReset(conversation, reply)`: the reply of a plan limit waits in its queue until then.
-type Resetter = { waitForReset?(conversation: string, reply: string): Promise<void> };
 
 export const waits: ModuleFactory<'waits'> = (s) => {
   const t = tools(s);
@@ -104,7 +75,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
   };
   /** Told by its own CLI, as far as the live session says. */
   const tells = (id: string): boolean => ['claude', 'local'].includes(s.sessions.live(id)?.vendor ?? '');
-  const commandsMoved: WaitsPlus['commandsMoved'] = (id, told) => {
+  const commandsMoved: Waits['commandsMoved'] = (id, told) => {
     keep.commandsMoved(id, told);
     commands.moved(id, told);
   };
@@ -134,7 +105,6 @@ export const waits: ModuleFactory<'waits'> = (s) => {
     commandsLost: keep.commandsLost,
     ceiled: commands.ceiled,
     workToLose: commands.workToLose,
-    spendBlocker: room.spendBlocker,
     anotherMove: keep.anotherMove,
     switched: keep.switched,
     keepOn: (id) => keep.set(id, true),
@@ -179,9 +149,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
       const last = (await s.conversations.open(id).catch(() => undefined))?.messages.at(-1);
       const limited = last?.waitUntil !== undefined || last?.error === 'error.quotaOut' || last?.error === 'error.quotaWait';
       if (last?.id !== turnId || !limited || s.turns.current(id)) throw new Fail('error.permission.stale');
-      const { waitForReset } = s.routing as Resetter;
-      if (!waitForReset) throw new Fail('error.host.notPorted', 'wait_turn');
-      await waitForReset(id, turnId);
+      await s.routing.waitForReset(id, turnId);
     },
     continue_closed: ({ id, turnId }) => closed.go(id, turnId),
     wake_wait: ({ id, since, until }): Promise<WaitCheck> => saved.check(id, since, until),
@@ -191,11 +159,11 @@ export const waits: ModuleFactory<'waits'> = (s) => {
     port,
     handlers,
     async start() {
-      const store = s.store.conversations as Scanner;
       const rows = s.store.conversations.list();
-      const scan = (await store.startScan?.()) ?? { keepGoing: rows.filter((r) => r.keepGoing).map((r) => r.id), waitingOn: rows.filter((r) => r.waitingOn).map((r) => r.id) };
-      for (const id of scan.waitingOn) await saved.restore(id).catch(t.lost);
-      for (const id of scan.keepGoing) await keep.resume(id).catch(t.lost);
+      const waiting = rows.filter((r) => r.waitingOn);
+      const going = rows.filter((r) => r.keepGoing);
+      for (const { id } of waiting) await saved.restore(id).catch(t.lost);
+      for (const { id } of going) await keep.resume(id).catch(t.lost);
     },
     async stop() {
       t.close();

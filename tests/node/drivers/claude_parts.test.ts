@@ -298,6 +298,19 @@ const child = (stdin: Writable, finished: () => boolean): Child & { readonly std
   };
 };
 
+test('the session pauses and resumes a full output queue', async () => {
+  const native = child(new PassThrough(), () => true);
+  const spawn = async () => driverProcess(native);
+  const session = startClaude(options(new FakeProcess(), heldClock(), launch('chat'), { spawn }), () => {});
+  await settle();
+  native.stdout.write(`{}\n${' '.repeat(524_288)}\n`);
+  assert.ok(native.stdout.isPaused());
+  await settle();
+  assert.ok(!native.stdout.isPaused());
+  session.close();
+  await settle();
+});
+
 test("a child's chunks become lines, and its end comes once after the last of them", async () => {
   const input = new PassThrough();
   const native = child(input, () => true);

@@ -1,15 +1,15 @@
 // Stand-ins for the modules that are not ported yet, so a turn can run from end to end. They exist only in tests: the
 // program itself refuses what it cannot decide (`error.host.notPorted`).
-import type { ModuleFactory, PortName, Routing, Services } from '../../../../src/contract/ports.ts';
+import type { ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
 import { shownSettings, VENDOR_ORDER } from '../../../../src/core/model.ts';
 import { pickModel } from '../../../../src/core/router.ts';
 import { PROFILES } from '../../../../src/core/route.ts';
 import type { Engine } from '../../../../src/engine/build.ts';
-import type { WithAlone } from '../../../../src/engine/routing/books.ts';
 import type { AllHandlers } from '../../../../src/contract/handlers.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
 import type { VendorUsage } from '../../../../src/shared/model.ts';
 import look from './look.json' with { type: 'json' };
+import { quietChanges, quietHelpers, quietPlans, quietReads, quietWaits } from './quiet.ts';
 
 const vendorsOf = (s: Services) => VENDOR_ORDER.filter((vendor) => vendor !== 'local' && s.launcher.cli(vendor) !== undefined);
 const usageOf = (s: Services): VendorUsage[] =>
@@ -17,7 +17,7 @@ const usageOf = (s: Services): VendorUsage[] =>
 
 type Replaced = { readonly [N in PortName]?: ModuleFactory<N> };
 export const standIns: Replaced = {
-  waits: () => ({ port: { read: () => null, goOn: () => {}, halt: () => {}, off: () => {}, waitForCommand: () => {}, waitingCommand: () => null, resumeQueued: async () => null, goBack: async () => {}, carryOn: () => false, wait: () => {}, whyNoRoom: () => null } }),
+  waits: () => ({ port: { ...quietWaits } }),
   routing: (s) => ({
     port: {
       route: async () => null,
@@ -41,24 +41,31 @@ export const standIns: Replaced = {
       limited: () => {},
       recover: async () => false,
       spent: () => s.tell({ type: 'usage', vendors: usageOf(s) }),
+      retry: () => {},
+      waitForReset: async () => {},
+      stopWaiting: () => false,
+      moveBroke: () => false,
+      overloaded: () => false,
+      stopRest: () => false,
+      redone: () => {},
+      emptyEnd: async () => null,
+      noted: (_conversation, _reply, text) => text,
+      lastRead: () => undefined,
+      queued: quietReads,
+      offAntigravity: (_level, pick) => pick,
+      factor: () => ({ m: 1, w: 1, stepOk: true, read: 0 }),
       mayWorkAlone: () => true,
-    } as Routing & WithAlone,
-  }),
-  helpers: () => ({ port: { running: () => [], stop: () => {}, settle: () => {}, stopLooser: () => {}, start: () => {}, leave: () => {}, asking: () => false, workers: () => 0 } }),
-  plans: (s) => ({
-    port: {
-      shown: () => null,
-      economy: () => false,
-      spend: (id, usd) => void s.conversations.edit(id, 'plans', (c) => void (c.spentUsd = (c.spentUsd ?? 0) + (usd ?? 0))),
-      moved: () => {},
-      holds: () => false,
-      followUps: () => [],
-      pictures: () => {},
-      whyNotConcluded: () => null,
+      quotas: () => [],
+      account: async () => Promise.reject(new Fail('error.host.notPorted', 'routing.account')),
+      checkPlans: async () => {},
+      renewModels: () => {},
+      antigravityModels: () => undefined,
     },
   }),
+  helpers: () => ({ port: { ...quietHelpers } }),
+  plans: (s) => ({ port: { ...quietPlans, spend: (id, usd) => void s.conversations.edit(id, 'plans', (c) => void (c.spentUsd = (c.spentUsd ?? 0) + (usd ?? 0))) } }),
   checks: () => ({ port: { running: () => false, stop: () => {}, holdsEnd: () => false, picture: () => {}, verifier: null } }),
-  changes: () => ({ port: { capture: async () => {}, seal: () => {}, blocked: () => false, writers: () => {}, writing: () => false, notice: () => null, mayRemove: async () => {} } as never }),
+  changes: () => ({ port: { ...quietChanges } as never }),
 };
 
 /** The commands of modules that nothing calls, which `replaced` cannot reach. */

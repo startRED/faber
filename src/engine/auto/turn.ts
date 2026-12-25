@@ -3,9 +3,10 @@
 import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { route as routeAct } from '../../core/act.ts';
+import { resumable } from '../../core/model.ts';
 import { type Asked, chooseEffort, clearsBar, lighterRead, oneReadFromAsked, type OneRead, pick as pickOf, PLANNING, PROFILES, type Profile, type Reading, readingOf, type Routed, scoped, type TurnRole, turnRole, usual, weakerThan } from '../../core/route.ts';
 import { pinned, resolved } from '../../core/router.ts';
-import type { Actor, Effort, Message, Pick, Vendor } from '../../shared/model.ts';
+import type { Actor, Conversation, Effort, Message, Pick, Vendor } from '../../shared/model.ts';
 import type { Auto } from '../auto.ts';
 import type { Answer, Guesses } from './guess.ts';
 import { type QueuedReads, queuedReads } from './queued.ts';
@@ -18,6 +19,7 @@ export interface Request {
   readonly conversation: string;
   readonly text: string;
   readonly attached: number;
+  readonly images?: number;
   readonly fileBytes: number;
   readonly only?: Vendor;
   readonly before?: Pick;
@@ -120,7 +122,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
     const claude = held.vendor === 'claude';
     const lowers = routed.profile.cost < current.cost;
     // A lower effort is only worth a restart that loses nothing.
-    const kept = lowers && ((claude && sessionBusy(s, t.c)) || t.c.sessions[held.vendor] === undefined || (t.c.temporary ?? false)) ? stay(routed) : routed;
+    const kept = lowers && ((claude && sessionBusy(s, t.c)) || resumable(t.c as Conversation, held.vendor) === null) ? stay(routed) : routed;
     const wanted = kept.profile.effort;
     const previous = t.earlier.findLast((m) => m.role === 'assistant' && m.effort !== undefined);
     const twice = previous?.acts?.some((a) => a.params?.wantedEffort === wanted) ?? false;
@@ -268,7 +270,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
       lastReads.delete(id);
       guesses.forget(id);
     },
-    async route({ conversation: id, text, attached, fileBytes, only, before }) {
+    async route({ conversation: id, text, attached, images = 0, fileBytes, only, before }) {
       const asked = turnOf(id);
       if (!asked) return null;
       const first = asked.earlier.length === 0;
@@ -296,7 +298,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
       const now = turnOf(id);
       if (now?.reply !== asked.reply) return null;
       const verdict = answer?.read ?? null;
-      const reading = readingAt(now.c, Array.from(text).length, attached, fileBytes, held);
+      const reading = readingAt(now.c, Array.from(text).length, images, fileBytes, held);
       const routed = verdict && tableAt(now, verdict.asked, held, inside, reading);
       if (verdict) {
         lastReads.set(id, { reply: now.reply, read: verdict });

@@ -68,6 +68,15 @@ describe('attachments', () => {
 });
 
 describe('the files of a chat', () => {
+  test('only the attachments directory is hidden', async () => {
+    const dir = root();
+    put(dir, 'attachments', 'ok');
+    assert.deepEqual(await newFiles(dir, 0), [{ path: 'attachments', size: 2 }]);
+    const uploads = root();
+    put(uploads, 'attachments/a.txt');
+    assert.deepEqual(await newFiles(uploads, 0), []);
+  });
+
   test('are listed when they changed since the turn started, without what Faber keeps to itself', async () => {
     const dir = root();
     put(dir, 'old.txt');
