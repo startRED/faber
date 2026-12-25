@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { exportJob } from '../store/export.ts';
 import { STORE_JOBS } from '../store/jobs.ts';
+import { searchNotes } from '../projects/memory_search.ts';
+import { NOTE_JOBS } from '../store/project_memory/jobs.ts';
 import { savedUsage } from '../store/usage_history.ts';
 
 export const JOBS = {
@@ -16,6 +18,9 @@ export const JOBS = {
   savedUsage,
   /** The words, matches and prompts of one saved conversation. */
   ...STORE_JOBS,
+  /** The notes of a project, which come with its repository. */
+  ...NOTE_JOBS,
+  searchNotes,
   /** One saved conversation as Markdown. In a thread of its own: `exportConversation`. */
   exportJob,
 };

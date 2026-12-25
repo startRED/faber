@@ -11,13 +11,14 @@ import { memorySearch } from './memory_search.ts';
 export const memory: LeafFactory<'memory'> = (s) => {
   const lessons = lessonsOf(s);
   const soft = (what: string, work: Promise<void>): Promise<void> => work.catch((e: unknown) => s.log(`${what}: ${reasonOf(e)}`));
-  /** The notes being written now: Faber closes after them. */
+  /** The notes being marked now: Faber closes after the one under way, and the next conclusion does the rest. */
   const notes = new Set<Promise<void>>();
+  const closing = new AbortController();
   s.news.on('turnEnded', ({ conversation, end }) => {
     void soft('the lessons of a finished answer', lessons.afterWork(conversation, end));
     // A conclusion was given in this answer: the notes about files that are gone say so.
     if (!s.conversations.get(conversation)?.messages.at(-1)?.wrapUp) return;
-    const work = soft('the notes after a conclusion', refreshNotes(s, conversation)).finally(() => notes.delete(work));
+    const work = soft('the notes after a conclusion', refreshNotes(s, conversation, closing.signal)).finally(() => notes.delete(work));
     notes.add(work);
   });
   s.news.on('gone', ({ conversation }) => lessons.forget(conversation));
@@ -33,6 +34,7 @@ export const memory: LeafFactory<'memory'> = (s) => {
     },
     tools: { [MEMORY_SEARCH_TOOL]: memorySearch(s) },
     stop: async () => {
+      closing.abort();
       await lessons.stop();
       await Promise.all(notes);
     },
