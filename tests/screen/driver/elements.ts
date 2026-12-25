@@ -1,9 +1,10 @@
 // What a few scenarios ask of the page and of the data folder beyond page.ts (testkit/src/page.rs, screen/*.rs).
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Ctx } from './app.ts';
+import { type Ctx, fixtures } from './app.ts';
 import { eventually } from './helpers.ts';
 import type { Loc, Page } from './page.ts';
+import type { Launch } from './sandbox.ts';
 
 export const isDisabled = async (page: Page, loc: Loc): Promise<boolean> =>
   (await page.on<{ value: boolean }>(loc, 'attached', 'return { value: !!el.disabled };')).value;
@@ -47,3 +48,27 @@ export async function openSection(page: Page, key: string): Promise<void> {
   await page.click(await page.named('button', key));
   await page.waitVisible(await page.named('heading', key));
 }
+
+/** The recorded chat with its quota windows moved into the future. */
+export function chatWithFutureResets(ctx: Ctx): Launch {
+  const now = Math.floor(Date.now() / 1000);
+  const text = readFileSync(path.join(fixtures, 'claude/chat.jsonl'), 'utf8')
+    .replaceAll('1791627000', String(now + 3 * 3600)).replaceAll('1791878400', String(now + 3 * 86400));
+  const copy = path.join(ctx.sandbox.data, 'chat-future.jsonl');
+  writeFileSync(copy, text);
+  return { claude: 'fake', codex: 'off', recording: copy };
+}
+
+/** The same chat, run by a Claude CLI that says it is signed in or, with `signedIn` false, is installed and says nobody is. */
+export function chatWithCli(ctx: Ctx, signedIn: boolean): Launch {
+  const launch = chatWithFutureResets(ctx);
+  const setup = path.join(ctx.sandbox.data, 'claude.setup.json');
+  writeFileSync(setup, JSON.stringify({ vendor: 'claude', version: '2.1.296', chat: 'chat-future.jsonl' }));
+  if (signedIn) writeFileSync(path.join(ctx.sandbox.state, 'claude.signed-in'), 'true');
+  return { ...launch, recording: setup };
+}
+
+export const BASE = 'document.documentElement.dataset.base';
+export const QUOTA_SHOWN = "/^(up to )?53%$/.test(document.querySelector('.usage .share')?.textContent ?? '')";
+/** Opens every account card: its usage and notes sit behind View account. */
+export const OPEN_ACCOUNTS = "document.querySelectorAll('.acct-head button[aria-expanded=false]').forEach((b) => b.click())";
