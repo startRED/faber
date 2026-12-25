@@ -1,5 +1,5 @@
-// Who the person is and whom they trust, told to a site only when they say so. Electron asks these of the whole program, so every page is covered:
-// the one the person looks at gets a question, any other a refusal.
+// Who the person is and whom they trust, told to a site only when they say so. Electron asks these of the whole program, so
+// every page is covered: the one the person looks at gets a question, any other a refusal.
 import { app } from 'electron';
 import type { Views } from './views.ts';
 
