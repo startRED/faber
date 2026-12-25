@@ -15,6 +15,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Conversation, Pick, Vendor } from '../shared/model.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
+import { researchPhase } from './research.ts';
 import { serverPart } from './sent.ts';
 import { asker } from './sessions/ask.ts';
 import { available } from './turns/pick.ts';
@@ -32,6 +33,7 @@ interface Held extends LiveSession {
   /** The CLI it was started with: an updated one replaces it at the next turn. */
   readonly cli: string;
   readonly group: string;
+  readonly research: ReturnType<typeof researchPhase>;
   readonly userHooks: boolean;
   readonly resumed: boolean;
   /** The CLI named its session, and no turn ran on it yet: only one that shows output can be gone back to. */
@@ -240,6 +242,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   };
   const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, toPublish, userHooks }: ReturnType<typeof allowed>, folder: string, tuning: Tuning, group: string, resume: string | null): Promise<SessionOpen['launch']> => {
     const { area } = record;
+    const research = researchPhase(record.messages, permissions);
     const project = area === 'project';
     const full = permissions === 'dontAsk';
     const local = pick.vendor === 'local';
@@ -267,6 +270,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       ...(record.title === '' ? {} : { title: record.title }),
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
+      ...(research === undefined ? {} : { research }),
       browse: !local && project && full,
       conversations: !local && project,
       leads: !local && project && record.startedBy === undefined && record.goalFix === undefined,
@@ -317,7 +321,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (!record) throw new Fail('error.conversationGone');
     const runs = s.drivers[vendor].runs(permissions);
     const group = groupOf(conversation, record);
-    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group.instructions };
+    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group.instructions, research: researchPhase(record.messages, permissions) };
     const held = open.get(conversation);
     if (held && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning)) {
       held.used = s.clock.steady();

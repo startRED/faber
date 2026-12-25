@@ -150,7 +150,7 @@ test('while a turn runs, what may not start is refused and never waits in the qu
   const desk = await deskOf(t, { replaced: { goals: () => ({ port: { outOfMoney: (id) => desk.s.conversations.get(id)?.messages.length !== 0, spent: () => {} } }) } });
   const { id } = await desk.working('project', { goalFix: 'p' });
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Fix more.', { why: 'wake.keepGoing' })), 'reason.goal.cap');
-  assert.equal(await keyOf(desk.s.turns.send(asks('/research the soil', { conversationId: id }))), 'error.host.notPorted');
+  assert.equal(await keyOf(desk.s.turns.send(asks('/research ', { conversationId: id }))), 'error.research.question');
   assert.deepEqual(desk.s.conversations.get(id)?.queued ?? [], []);
 });
 

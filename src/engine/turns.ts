@@ -30,6 +30,7 @@ import { isCliCommand, sessionWasLost, unheard, withHistory } from './turns/hist
 import { naming } from './turns/naming.ts';
 import { available } from './turns/pick.ts';
 import { coordinates, edited, first, firstToJoin, joins, MAX_QUEUED, moved, needsSend, nextQueued, timed } from './turns/queue.ts';
+import { checkResearch, planResearch } from './research.ts';
 import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
@@ -243,15 +244,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (AUTO_REASONS.has(pick.reason)) change(turn, (m) => void (m.acts?.some((act) => act.kind === 'route') || (m.acts = [...(m.acts ?? []), routeAct(pick, { who: 'faber' })])));
     return pick;
   };
-  /** Research runs in Plan mode, which lane waits brings: without it, it would run with more access than the person gave. */
-  const refuseResearch = (text: string): void => {
-    if (researchQuestion(text) !== undefined) throw new Fail('error.host.notPorted', 'send with /research');
-  };
   /** Puts the message and its reply in the record, on the disk, and starts it. A save that fails leaves nothing behind. */
   const begin = async (id: string, asked: Asked, fallback: ModelPick, keepChoice = false): Promise<void> => {
     const c = s.conversations.get(id);
     if (!c) throw new Fail('error.conversationGone');
-    refuseResearch(asked.text);
     const at = s.clock.now();
     const auto = asked.choice.vendor === 'auto';
     const before = { choice: c.choice, updatedAt: c.updatedAt, stopped: c.stopped, waitingOn: c.waitingOn, title: c.title, count: c.messages.length };
@@ -280,9 +276,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // In the first save already: the list leaves out a conversation without a title, so a crash right after would hide it.
     const title = before.title === '' ? titleOf(asked.text, s.store.settings.now().language ?? 'en') : undefined;
     if (title !== undefined) s.conversations.title(id, title, 'first');
+    // In the same write as the message, so research never runs with more access than Plan.
+    const research = planResearch(s, id, asked.text);
     try {
       await s.conversations.appendSaved(id, [question, reply]);
     } catch (e) {
+      research?.undo();
       if (open.get(id) === turn) open.delete(id);
       if (title !== undefined) s.conversations.title(id, '', 'first');
       s.conversations.edit(id, 'turns', (r) => {
@@ -297,11 +296,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (title !== undefined && before.count === 0) names.watch(id, title);
     s.news.say('listed', { conversation: id });
     screen.show(id, question.id, true);
+    research?.applied();
     if (!stands(turn)) return;
     const start = async (): Promise<void> => {
+      // It may have waited in the queue while the settings changed: the reply says why it did not run.
+      checkResearch(s, asked.text);
       const pick = auto ? await routed(turn, asked, fallback) : fallback;
       if (!stands(turn)) return;
-      await dispatch({ conversation: id, reply: reply.id, pick, text: withFiles(c, asked.text, asked.attachments), images: asked.images ?? [], byHand: !auto && (!asked.wake || asked.wake.why === 'wake.approvedPlan') });
+      await dispatch({ conversation: id, reply: reply.id, pick, text: withFiles(c, researchQuestion(asked.text) ?? asked.text, asked.attachments), images: asked.images ?? [], byHand: !auto && (!asked.wake || asked.wake.why === 'wake.approvedPlan') });
     };
     // The reply never got a CLI: it ends with the error instead of staying at work for good.
     const failed = (e: unknown): void => void (stands(turn) && fail(turn, keyOf(e)));
@@ -970,7 +972,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (projectId === undefined) throw new Fail('error.projectGone');
       await s.projects.folder(projectId);
     }
-    refuseResearch(req.text);
+    checkResearch(s, req.text);
     // The names of attached files are checked against the folder's rules, which are not here yet.
     if (req.files.length > 0) throw new Fail('error.host.notPorted', 'send with files');
     const pick = s.routing.fallback(req.choice, area, projectId);
@@ -1101,6 +1103,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     },
     async edit_queued({ id, turnId, text }) {
       if (isBlank(text)) throw new Fail('error.queueEmpty');
+      checkResearch(s, text);
       await loaded(id);
       inQueue(id, (queued) => edited(queued, turnId, text));
       s.conversations.edit(id, 'turns', (c) => void (c.updatedAt = s.clock.now()));
