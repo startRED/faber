@@ -13,8 +13,17 @@ function parted(a, b) {
 const GUIDES = /^\/files\/data\/(guide(-plugin)?|conversations|faber-trust)\//;
 const plain = (text) => text.replaceAll('\r\n', '\n');
 
+/**
+ * Rust reads a number of 16 or 17 digits without its last bits (serde_json without `float_roundtrip`), so a cost the CLI
+ * reports ends in another digit there. The first 14 digits have to be the same.
+ */
+const near = (a, b) => Math.abs(a - b) <= Math.abs(a) * 1e-14;
+const shortened = (text) => text.replace(/(?<![\w.])\d+\.\d{14,}(?:e-?\d+)?(?![\w.])/g, (digits) => String(Number(Number(digits).toPrecision(14))));
+
 export function differences(a, b, where = '', out = []) {
-  if (out.length > 400 || Object.is(a, b)) return out;
+  if (out.length > 400 || Object.is(a, b) || (typeof a === 'number' && typeof b === 'number' && near(a, b))) return out;
+  if (typeof a === 'string' && typeof b === 'string' && a !== b) [a, b] = [shortened(a), shortened(b)];
+  if (a === b) return out;
   if (typeof a === 'string' && typeof b === 'string' && GUIDES.test(where) && plain(a) === plain(b)) return out;
   if (typeof a === 'string' && typeof b === 'string') {
     const [left, right] = parted(a, b);

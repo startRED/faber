@@ -240,15 +240,16 @@ test('what a helper says and does is on the disk, in the pages of its call, in o
   h0?.says({ type: 'break', finalAnswer: true });
   h0?.says({ type: 'text', text: 'It is fixed.' });
   h0?.done();
-  assert.deepEqual(await kept(id, 4), [['text', 'I read the parser.'], ['tool', ''], ['result', 'all pass'], ['text', 'It is fixed.']]);
+  assert.deepEqual(await kept(id, 5), [['text', 'I read the parser.'], ['tool', ''], ['result', 'all pass'], ['text', 'It is fixed.'], ['result', 'It is fixed.']], 'and what its call answered');
   const { id: other, team: [long] } = await d.crew(1);
   long?.says({ type: 'text', text: 'x'.repeat(9000) });
   await until(() => (d.tool(other, 'h0')?.transcript?.pages ?? 0) > 0);
   const held = d.tool(other, 'h0')?.transcript?.pages ?? 0;
   assert.equal((await kept(other, held)).map(([, text]) => text).join(''), 'x'.repeat(9000), 'a long answer is not held whole');
   long?.says(died);
-  await settled();
-  assert.equal(d.tool(other, 'h0')?.transcript?.pages, held, 'nor kept twice');
+  await until(() => (d.tool(other, 'h0')?.transcript?.pages ?? 0) > held);
+  const all = (await Promise.all(Array.from({ length: d.tool(other, 'h0')?.transcript?.pages ?? 0 }, (_, page) => transcripts.readPage(other, 'h0', page)))).flatMap((page) => page ?? []);
+  assert.equal(all.filter((entry) => entry.kind === 'text').length, held, 'nor kept twice');
 });
 
 test("the result a CLI gives for a call of a helper is not the helper's own word", async (t) => {

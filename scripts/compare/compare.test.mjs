@@ -67,6 +67,14 @@ test('a reply sent in other pieces is the same reply, and other words are not', 
   assert.throws(() => say(words('One'), words(' two', 'streaming', 9)), /after the 3 characters/);
 });
 
+test('the last bits of a long number are forgiven, on their own and inside a file, and nothing before them', () => {
+  assert.ok(same({ costUsd: 0.0011591900000000005 }, { costUsd: 0.0011591900000000003 }));
+  assert.ok(same({ file: '{"total":0.0011591900000000005,"n":2}' }, { file: '{"total":0.0011591900000000003,"n":2}' }));
+  assert.ok(!same({ costUsd: 0.0011591905 }, { costUsd: 0.0011591903 }));
+  assert.ok(!same({ file: '{"total":0.0011591900000000005,"n":2}' }, { file: '{"total":0.0011591900000000003,"n":3}' }));
+  assert.ok(!same({ n: 1 }, { n: 2 }));
+});
+
 test('line ends are forgiven in guides and seeded conversations, never in a project', () => {
   const at = (name, text) => ({ files: { [name]: text } });
   const parted = (name, b = 'a\nb') => differences(at(name, 'a\r\nb'), at(name, b)).length;

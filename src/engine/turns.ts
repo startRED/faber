@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { route as routeAct, wake as wakeAct } from '../core/act.ts';
 import { planLimit } from '../core/failure.ts';
 import { of as lookOf } from '../core/look.ts';
-import { contextMessages, holdQueue, newMessage, runsInBackground, vendorDriver, vendorNamed } from '../core/model.ts';
+import { contextMessages, fallbackNote, holdQueue, newMessage, runsInBackground, vendorDriver, vendorNamed } from '../core/model.ts';
 import { of as offerOf } from '../core/nudge.ts';
 import { candidates } from '../core/route.ts';
 import { EFFORT, sameModel } from '../core/router.ts';
@@ -61,6 +61,14 @@ import { viewTools } from './turns/views.ts';
 import { TOOL_OUTPUT_CHARS } from '../contract/driver.ts';
 import { takeChars } from '../lib/text.ts';
 import { childPages, type WithChildPages } from './turns/child_pages.ts';
+import { type LongInputs, longInputs } from './turns/inputs.ts';
+import { writtenFiles } from './turns/visuals.ts';
+import type { WithTemporary } from './conversations.ts';
+
+// contract-request: `Turns.shrink`: a conversation the person opened goes over its old steps.
+export interface WithInputs {
+  readonly shrink: LongInputs['shrink'];
+}
 
 interface Turn extends Stream {
   readonly conversation: string;
@@ -122,6 +130,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** Faber is closing: a reply under way stays as it is, and the next start offers to go on with it. */
   let closing = false;
   const installing = installHold(s);
+  const inputs = longInputs(s);
+  const written = writtenFiles(s);
   /** Messages of the queue that the person never timed: Faber says when they join. */
   const timedByFaber = new Map<string, string>();
   // contract-request: the calls of `RoutingPlus` belong in the port.
@@ -308,6 +318,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (late !== null) return elsewhere(work, late);
     turn.sid = live.sid;
     turn.resumed = !fresh;
+    written.hold(conversation, live.folder);
+    const mode = fallbackNote(live.permissions, live.runs);
+    change(turn, (m) => {
+      if (mode === null) delete m.mode;
+      else m.mode = live.vendor === 'local' ? 'mode.fallback.local' : mode;
+    });
     if (live.model !== undefined) change(turn, (m) => named(m, pick, live.model as string));
     const text = textFor(turn, work, fresh);
     const { ahead, body, images } = (s.sessions as Partial<WithFirst>).first?.(conversation, text, work.images) ?? { ahead: '', body: text, images: work.images };
@@ -366,7 +382,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const question: Message = {
       ...newMessage(asked.id, 'user', asked.text, at),
       ...(asked.images?.length ? { images: asked.images } : {}),
-      attachments: asked.attachments ?? [],
+      // An empty list too: only a message that waited, or one of Faber's own, has none.
+      ...(asked.attachments ? { attachments: asked.attachments } : {}),
       ...(asked.wake ? { wake: asked.wake, acts: [wakeAct(asked.wake, asked.text)] } : {}),
       ...(point ? { rewind: point } : {}),
     };
@@ -457,6 +474,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     computerOf(s)?.endTurn(conversation);
     watch.over(conversation, reply);
+    written.letGo(conversation);
     contextOf(s)?.drop(conversation);
     s.conversations.message(conversation, reply, (m) => {
       m.status = 'error';
@@ -488,6 +506,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const finish = (turn: Turn): void => {
     const { conversation } = turn;
     turn.stopWaiting?.();
+    written.letGo(conversation);
     computerOf(s)?.endTurn(conversation);
     (s.sessions as Partial<WithCommands>).commands?.turnOver?.(conversation, turn.sid);
     const reply = replyOf(turn);
@@ -797,6 +816,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       screen.show(conversation, owner.id);
       s.news.say('toolEnded', { conversation, reply: owner.id, call: event.id, ok: event.ok, output: event.text });
       watch.ended(conversation, event.id);
+      if (event.ok) written.wrote(conversation, event.id);
     }
     if (turn) handOver(turn);
   };
@@ -916,6 +936,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return content(turn, event);
       case 'tool':
         content(turn, event);
+        inputs.keep(conversation, turn.reply, event.id);
         return event.parent === undefined ? undefined : pages.keep(conversation, event.parent, 'tool', '', event.id);
       case 'thinking':
       case 'break':
@@ -1367,8 +1388,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
   };
 
+  /** What the person sends closes a temporary chat left open elsewhere. An agent never closes one the person has open. */
+  const others = (id: string): Promise<void> => (s.conversations as Partial<WithTemporary>).closeOtherTemporary?.(id) ?? Promise.resolve();
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
-  const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false }: { readonly wake?: Wake; readonly outside?: boolean } = {}): Promise<string> => {
+  const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false, screen: person = false }: { readonly wake?: Wake; readonly outside?: boolean; readonly screen?: boolean } = {}): Promise<string> => {
     nothingHeld();
     // What the person typed to a conversation that is gone starts a new one, so the words are never lost.
     const known = asking.conversationId
@@ -1396,6 +1419,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const draft = known ? undefined : (s.sessions as Partial<WithDraft>).takeDraft?.(area);
     if (draft !== undefined && access) s.conversations.edit(draft, 'approvals', (c) => void (c.access = access));
     const id = known?.id ?? draft ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(access && { access }) }).id;
+    if (person) await others(id);
     // The files are on the disk before anything is said: from here to the turn nothing waits, so no other message comes between.
     const attachments = req.files.length === 0 ? [] : await saveAttachments(s, id, req.files).catch(async (e: unknown) => {
       if (!known) await s.conversations.remove(id).catch(() => {});
@@ -1409,7 +1433,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
   // contract-request: `keepChild` belongs in the port: a helper of Faber's own says its words through it.
-  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain & WithChildPages = {
+  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain & WithChildPages & WithInputs = {
+    shrink: inputs.shrink,
     needsYou: screen.needsYou,
     keepChild: pages.keep,
     startAgain(id) {
@@ -1492,6 +1517,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
 
   s.news.on('listed', screen.refresh);
   s.news.on('work', screen.refresh);
+  s.news.on('projects', screen.refresh);
   s.news.on('gone', ({ conversation, removed }) => {
     open.delete(conversation);
     ending.delete(conversation);
@@ -1531,12 +1557,15 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (by != null && !(await startedBy(by, id))) throw new Fail('error.session.refused', 'that conversation was not started by you');
       if (await loaded(id).catch(() => undefined)) stoppedByPerson(id);
     },
-    send: ({ req, access }, { outside }) => send(req, access ?? undefined, { outside }),
+    send: ({ req, access }, { outside }) => send(req, access ?? undefined, { outside, screen: true }),
     // contract-request: `Plans.followUp`.
-    follow_up: ({ id, file, dismiss }) => (s.plans as PlansMore).followUp(id, file, dismiss),
+    async follow_up({ id, file, dismiss }) {
+      await (s.plans as PlansMore).followUp(id, file, dismiss);
+      if (!dismiss) await others(id);
+    },
     async branch({ req }, { outside }) {
       nothingHeld();
-      return branch(s, req, false, (request, wake) => send(request, undefined, { ...(wake ? { wake } : {}), outside }));
+      return branch(s, req, false, (request, wake) => send(request, undefined, { ...(wake ? { wake } : {}), outside, screen: true }));
     },
     async branch_here({ conversationId, messageId }) {
       nothingHeld();
@@ -1622,7 +1651,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       open.clear();
       ending.clear();
       for (const c of [...s.conversations.loaded()]) soft('the cut of a reply', () => cutByClosing(c), undefined);
-      await Promise.all([...recording, ...scratch.values(), pages.settled()]);
+      await Promise.all([...recording, ...scratch.values(), pages.settled(), inputs.settled(), written.settled()]);
     },
   };
 };
