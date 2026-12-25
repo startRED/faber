@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import fs, { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -30,4 +30,14 @@ test('a check looks for the CLIs without asking the disk on the main loop, and o
   rmSync(join(onPath, named('codex')));
   await app.refresh();
   assert.deepEqual([app.cli('codex'), changes, asked.mock.callCount()], [undefined, [['codex'], ['codex']], 0]);
+  if (!windows) return;
+  // Killed while an install had the old one aside.
+  const own = join(home, '.local', 'bin');
+  mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, 'codex.exe.0123456789ab.faber-old'), 'old');
+  writeFileSync(join(own, '.faber-swap.json'), JSON.stringify({ id: '0123456789ab', files: [{ name: 'codex.exe', had: true }] }));
+  await run.refresh();
+  assert.ok(!existsSync(join(own, 'codex.exe')), 'a test run leaves the person\'s folder alone');
+  await app.refresh();
+  assert.equal(app.cli('codex')?.command, join(own, 'codex.exe'));
 });

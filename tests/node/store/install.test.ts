@@ -315,6 +315,18 @@ test('a Codex that cannot be replaced whole stays as it was', async (t) => {
   assert.deepEqual([tree(r.destination), readFileSync(path.join(r.destination, 'codex.exe'), 'utf8')], [['codex.exe', 'helper.exe', 'more/a.txt', 'z.dll'], 'new']);
 });
 
+test('a Codex that an earlier Faber was killed over is back before anything is downloaded', windows, async (t) => {
+  const r = rig(t, 'codex');
+  const id = '0123456789ab';
+  const program = path.join(r.destination, 'codex.exe');
+  writeFileSync(`${program}.${id}.faber-old`, 'old');
+  writeFileSync(`${program}.${id}.faber-new`, 'new');
+  writeFileSync(path.join(r.destination, '.faber-swap.json'), JSON.stringify({ id, files: [{ name: 'codex.exe', had: true }] }));
+  delete r.responses[RELEASE];
+  await r.failing();
+  assert.deepEqual([tree(r.destination), readFileSync(program, 'utf8')], [['codex.exe'], 'old']);
+});
+
 test('a program in the release\'s bin folder is found, named and put on the PATH there', windows, async (t) => {
   for (const name of ['bin/codex.exe', 'bin/codex-x86_64-pc-windows-msvc.exe']) {
     const r = rig(t, 'codex');

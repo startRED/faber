@@ -9,7 +9,7 @@ import { utf8 } from './fault.ts';
 import { extractTarGz, extractZip } from './install/archive.ts';
 import { DownloadError, digestOf } from './install/download.ts';
 import { AGY_MANIFEST_HOST, AGY_PAYLOAD_PATH, allowedUrl, loopbackOrigin, validVersion } from './install/hosts.ts';
-import { place } from './install/place.ts';
+import { place, putBackCut } from './install/place.ts';
 
 export { extractTarGz, extractZip, sanitizeArchivePath } from './install/archive.ts';
 export {
@@ -228,6 +228,8 @@ async function installCodex(work: Work): Promise<string> {
   const { request, tmp, downloads } = work;
   const source = request.sources?.codexRelease ?? 'https://api.github.com/repos/openai/codex/releases/latest';
   work.check(source);
+  // Before the download, which may fail: a Codex an earlier Faber was killed over is there again either way.
+  await putBackCut(request.destination);
   await makeFolders(work);
   work.stage('download');
   const release = await json(await fetched(work, source, 'Codex release metadata'), 'Codex release metadata');
@@ -274,7 +276,7 @@ async function promote(staging: string, triple: string): Promise<string> {
 async function publish(from: string, to: string): Promise<void> {
   const entries = await readdir(from, { recursive: true, withFileTypes: true });
   const files = entries.filter((entry) => !entry.isDirectory()).map((entry) => join(entry.parentPath, entry.name));
-  await place(files.map((file) => ({ from: file, to: join(to, relative(from, file)) })), { replace: true });
+  await place(files.map((file) => ({ from: file, to: join(to, relative(from, file)) })), { root: to, replace: true });
 }
 
 /** Antigravity's CLI, as its official installer does: the manifest of this platform, the program it names checked against the
@@ -303,7 +305,7 @@ async function installAgy(work: Work): Promise<string> {
   await verified(work, url, part, sha512, 'Antigravity CLI', 'sha512');
   work.stage('install');
   // Never over an agy.exe that appeared meanwhile: it may be running.
-  await or('error.setup.install', 'Failed to place agy.exe', () => place([{ from: part, to: program }], { replace: false }));
+  await or('error.setup.install', 'Failed to place agy.exe', () => place([{ from: part, to: program }], { root: request.destination, replace: false }));
   await setUp(ports, program, request.destination);
   if (!(await isFile(program))) throw new Fail('error.setup.install', `agy.exe was not found at ${program}`);
   return program;
