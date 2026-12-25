@@ -1,12 +1,14 @@
 // What an agent reads when it looks for a tool: Faber's checked catalog first, what is installed next, and public records last,
 // which are data nobody checked and nothing here can install.
-import { byteLength, charCount } from '../../lib/text.ts';
+import { byteLength, charCount, takeChars } from '../../lib/text.ts';
 import type { OpenHit } from '../../shared/host.ts';
 import type { ToolItem } from '../../shared/projects.ts';
 import { CONTEXT_BUDGET } from '../tools/kits/choose.ts';
 import { kindOf } from './changes.ts';
 
 const SHELF_LIMIT = 8;
+/** A server in a stranger's project may have a name of any length; no real one is longer. */
+const LONGEST_NAME = 64;
 /** Shorter words match everything and rank nothing, unless they are a whole id or job word ("ui", "3d"). */
 const SHORTEST_WORD = 3;
 const GOALS: Readonly<Record<string, readonly string[]>> = {
@@ -78,7 +80,7 @@ export function catalog(query: string, { entries, kits, native, open, words }: S
   const mine = [...inKit, ...found.map(({ entry }) => entry).filter((entry) => !inKit.includes(entry))].filter(({ installed }) => installed)
     .map(({ item, plugin, on }) => `${item.id} (${kindOf(item, plugin)}, ${on ? 'on' : 'off'})`);
   const outside = native.filter(([name]) => wanted.length === 0 || wanted.some((word) => name.toLowerCase().includes(word)))
-    .map(([name, kind]) => `${JSON.stringify(name)} (${say(`catalog.kind.${kind}`)})`);
+    .map(([name, kind]) => `${JSON.stringify(takeChars(name, LONGEST_NAME))} (${say(`catalog.kind.${kind}`)})`);
   out.push(say('catalog.search.mine'), ...new Set([...mine, ...outside]));
   // The same eight at most, whoever installed them.
   const over = new Set([...mine, ...outside]).size - SHELF_LIMIT;
