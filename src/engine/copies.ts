@@ -264,11 +264,12 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       const stopped = (e: unknown): void => s.log(`the copy sweep stopped: ${e instanceof Fail ? e.key : (e as Error).name}`);
       // It runs from a timer and after a turn: nothing it meets may end the engine or the turn.
       try {
-        if (s.git.missing() === undefined) {
+        const missing = s.git.missing();
+        if (missing === undefined) {
           void Promise.resolve(s.git.refresh()).then(() => { if (!closing && s.git.missing() === false) port.sweep(); }).catch(stopped);
           return;
         }
-        if (s.git.missing() || !allowed() || !sweeps.begin(s.clock.steady())) return;
+        if (missing || !allowed() || !sweeps.begin(s.clock.steady())) return;
         sweeping = sweepAll({ s, git: s.git, needs: needs(), erase: needs().erase ?? quietly, eraseWithin: needs().eraseWithin ?? quietlyWithin, storage, allowed, making: (id) => making.has(id), state })
           .catch(stopped).finally(() => sweeps.finish());
       } catch (e) {

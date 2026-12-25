@@ -214,6 +214,7 @@ export const ptBR: Messages = {
   "error.browser.tooManyHosts": "Você pode bloquear até 50 sites.",
   "error.browser.blockedHost": "Este site está bloqueado nas configurações.",
   "reason.conversation_damaged": "Não foi possível ler esta conversa.",
+  "reason.conversation_unreadable": "O Faber não conseguiu ler esta conversa agora. Abra o Faber de novo para tentar outra vez.",
   "damaged.showFile": "Mostrar o arquivo",
   "damaged.remove": "Remover",
   "damaged.confirmRemove": "Remover a cópia danificada?",

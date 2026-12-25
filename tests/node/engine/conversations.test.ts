@@ -10,6 +10,8 @@ import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { conversations } from '../../../src/engine/conversations.ts';
 import { copiesWith } from '../../../src/engine/copies.ts';
+import { siblings } from '../../../src/engine/siblings.ts';
+import { waits } from '../../../src/engine/waits.ts';
 import { saveAttachments } from '../../../src/engine/conversations/attachments.ts';
 import { savedFirst } from '../../../src/host/access.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
@@ -17,6 +19,8 @@ import { testClock } from '../../../src/lib/clock.ts';
 import { newId } from '../../../src/lib/ids.ts';
 import * as native from '../../../src/native/index.ts';
 import { Fail } from '../../../src/shared/failure.ts';
+import { decode } from '../../../src/shared/codec/json.ts';
+import { listFile } from '../../../src/shared/codec/store.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { openStore } from '../../../src/store/store.ts';
@@ -323,17 +327,22 @@ test('a save that failed is tried again by itself, and the screen hears of it on
   const { id } = port.create({ area: 'chat', title: 'Late' });
   await port.appendSaved(id, [says('one')]);
   const { write } = files;
-  let tries = 0;
-  files.write = () => (tries++, busy());
+  const tries: (boolean | undefined)[] = [];
+  files.write = (_, patient) => (tries.push(patient), busy());
   port.append(id, [says('two')]);
   clock.tick(100);
   await until(() => told.some((e) => e.type === 'saveFailed'));
   clock.tick(5_100);
-  await until(() => tries === 2);
-  await new Promise((done) => setTimeout(done, 20));
-  files.write = write;
+  await until(() => tries.length === 2);
+  let written = false;
+  files.write = async (...args) => {
+    await write(...args);
+    written = true;
+  };
   clock.tick(5_100);
-  await until(() => saved(id).messages.length === 2);
+  await until(() => written);
+  assert.deepEqual(tries, [true, true]);
+  assert.deepEqual(saved(id).messages.map((m) => m.id), ['one', 'two']);
   assert.equal(told.filter((e) => e.type === 'saveFailed').length, 1);
 });
 
@@ -571,6 +580,41 @@ test('a temporary chat with a file that is not as Faber left it stays, and nothi
   w.port.edit(id, 'conversations', (c) => void (c.temporaryAttachments = []));
   await w.port.remove(id);
   assert.equal(readFileSync(other, 'utf8'), 'keep', 'another chat may work in that folder');
+});
+
+test('the screen and recovery see the same verified rows before cleanup', async (t) => {
+  const dataDir = join(root, `w${++worlds}`);
+  const first = await openStore(dataDir, { parts: { sanitizeLedger }, build: '2.0.0-123-456' });
+  const chat = (id: string): Conversation => ({ id, title: id, area: 'chat', sessions: {}, createdAt: 1, updatedAt: 2, messages: [] });
+  await first.conversations.write({ ...chat('private'), temporary: true });
+  await first.conversations.write({ ...chat('member'), startedBy: 'lead' });
+  await first.conversations.write({ ...chat('lead'), waitingOn: { since: 1, until: 2_000_000 } });
+  await first.close();
+  const file = join(dataDir, 'conversation-list.json');
+  const saved = decode(listFile, readFileSync(file, 'utf8'));
+  for (const row of saved.rows) {
+    row.temporary = row.index.row.id === 'member';
+    row.index.row = { id: row.index.row.id, area: 'chat', updatedAt: 2, title: 'Old', startedBy: 'wrong', keepGoing: true };
+  }
+  writeFileSync(file, JSON.stringify(saved));
+  const restored: string[] = [];
+  const { engine, port, told, files, clock } = await opened(t, dataDir, { siblings, waits, copies: copiesWith(() => ({})), pulls: fixed({ waitRestored: (id: string) => restored.push(id) }) });
+  let sweeps = 0;
+  Object.assign(engine.services, { git: { missing: () => (++sweeps, true) } });
+  assert.equal(sweeps, 0);
+  assert.deepEqual(restored, []);
+  assert.deepEqual(port.listed().map((r) => r.title).sort(), ['lead', 'member']);
+  assert.deepEqual(files.list().map((r) => r.title).sort(), ['lead', 'member']);
+  assert.deepEqual([...port.loaded()], []);
+  assert.ok(files.exists('private'));
+  await engine.start();
+  clock.tick(0);
+  assert.equal(sweeps, 1);
+  assert.ok(told.some((e) => e.type === 'list'));
+  assert.deepEqual(restored, ['lead']);
+  assert.deepEqual([...engine.services.siblings.quietTeams()], [['lead', ['member']]]);
+  assert.deepEqual(port.listed().map((r) => r.title).sort(), ['lead', 'member']);
+  assert.ok(!files.exists('private'));
 });
 
 test('what a crash left of a temporary chat goes at the next start, transcripts first', async (t) => {
