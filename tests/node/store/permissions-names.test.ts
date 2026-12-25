@@ -70,6 +70,7 @@ test('full access keeps one refusal: the sign-in files themselves', () => {
   }
   for (const command of ['cat auth.json', 'cat ~/.ssh/config', 'ls ~/.codex', 'cat ~/.codexx/auth.json']) assert.ok(!touchesSignIn({ command }, 'C:/work', none), command);
   assert.ok(touchesSignIn({ command: 'cat auth.json' }, 'C:/Users/me/.codex', none));
+  assert.ok(touchesSignIn({ command: 'cat C:/x/auth.json' }, 'C:/Users/me/.codex', none), 'whatever the command says, run from there');
   assert.ok(touchesSignIn({ file_path: 'sub/../auth.json' }, 'C:/Users/me/.codex/x/..', none));
   assert.ok(!touchesSignIn({ file_path: 'a.md', content: 'see ~/.codex/auth.json' }, null, none), 'what is written opens nothing');
   assert.ok(touchesSignIn({ changes: { '/home/me/.codex/auth.json': { diff: '' } } }, null, none), 'a key names a file too');
@@ -98,7 +99,7 @@ test('the storage choice is refused by path as well as by name', windows, (t) =>
   assert.ok(write('\\\\?\\' + path.join(data, 'x')));
   assert.ok(!write('way/other.txt') && !write('../Faber2/a') && !write('a.txt'));
   const run = (command: string, cwd = root): boolean => deniesDataWrite('auto', 'Bash', { command }, cwd);
-  assert.ok(run(`echo a>${data}\\x`) && run("rm 'Faber/a b'") && run('x', data), 'and any command run there');
+  assert.ok(run(`echo a>${data}\\x`) && run("rm 'Faber/a b'") && run('x', data) && run('C:\\x\\tool.exe', data), 'and any command run there');
   assert.ok(!run('cat Faber/settings.json') && !run('pwd', data) && run('cat -v Faber/a'));
   assert.ok(!deniesDataWrite('dontAsk', 'Bash', { command: 'rm -rf Faber' }, root));
   assert.ok(!write(`a${'/a'.repeat(20)}`));
@@ -139,7 +140,8 @@ test('a never touch path is refused to writes and commands but not to reads', wi
   assert.ok(grant(path.join(root, 'legacy')) && grant(old));
   assert.ok(grant(root), 'the folder around it opens it too');
   assert.ok(grant(path.parse(root).root), 'the whole drive');
-  assert.ok(grant(`${root}\\gone\\..\\legacy`), 'a way round that cannot be resolved');
+  assert.ok(grant(`${root}\\gone\\..\\legacy`), 'a way round');
+  assert.ok(grant(`${root}\\gone\\..\\other`), 'a way round to what is not there, which cannot be resolved');
   assert.ok(asks({ entries: [{ path: { type: 'special', value: { kind: 'root' } }, access: 'write' }] }));
   assert.ok(asks({ newKind: ['x'] }) && asks('all') && grant('relative'), 'a grant Faber does not know');
   assert.ok(!grant(path.join(root, 'src')));
