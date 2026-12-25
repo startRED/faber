@@ -531,6 +531,8 @@ test('what Auto read of a waiting message decides when it joins and whether it i
   desk.s.turns.showQueue(id);
   desk.says(id, { type: 'tool', id: 'step', name: 'Read', input: {} } as never);
   desk.says(id, { type: 'toolResult', id: 'step', ok: true, text: '', parts: [] } as never);
+  // Words changed in the queue go in only once they are on the disk.
+  await settled();
   desk.says(id, { type: 'injected', tag: item?.id } as never);
   const question = desk.s.conversations.get(id)?.messages.find((m) => m.id === item?.id);
   assert.deepEqual([question?.text, question?.joins], ['Harder', undefined], 'another subject is a request of its own');
