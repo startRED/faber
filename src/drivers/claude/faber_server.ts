@@ -51,6 +51,11 @@ const TOOLS: Readonly<Record<string, readonly [ToolSet, string, CallType]>> = {
   faber: ['faber', 'Faber', 'faberCall'],
 };
 const known = (name: string): readonly [ToolSet, string, CallType] | undefined => (Object.hasOwn(TOOLS, name) ? TOOLS[name] : undefined);
+/** Whether a session with these tools holds the one of this name. */
+export const called = (name: string, tools: Tools): boolean => {
+  const tool = known(name);
+  return tool !== undefined && tools[tool[0]];
+};
 const bare = (name: string): string | undefined => (name.startsWith(PREFIX) ? name.slice(PREFIX.length) : undefined);
 
 /** The name shown for a call of one of Faber's tools; the team's has no step of its own. */

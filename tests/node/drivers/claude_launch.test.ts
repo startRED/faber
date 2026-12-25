@@ -12,7 +12,7 @@ import { privateConfig } from '../../../src/drivers/claude/private_config.ts';
 import { startClaudeInCopy } from '../../../src/drivers/claude/session.ts';
 import type { Area, NativePoint, Permissions } from '../../../src/drivers/contract.ts';
 import { after, argsOf, denyRules, launch, NEWER, openChecks, options, paths, settingsOf, world } from './claude_support.ts';
-import { FakeProcess, fixtureText, Heard, heldClock, type Loose } from './replay.ts';
+import { FakeProcess, fixtureText, Heard, heldClock, type Loose, TEMPORARY } from './replay.ts';
 
 const AREAS: readonly Area[] = ['chat', 'project'];
 const GUARDED: readonly Permissions[] = ['ask', 'acceptEdits', 'plan', 'auto'];
@@ -32,9 +32,8 @@ const has = (args: readonly string[], flag: string, value: string): boolean => a
 const count = (args: readonly string[], one: string): number => args.filter((arg) => arg === one).length;
 const words = (args: readonly string[]): string => after(args, '--append-system-prompt') ?? '';
 
-const ROOT = join('F:/wt/ts-tmp/read-claude');
-mkdirSync(ROOT, { recursive: true });
-const folder = mkdtempSync(join(ROOT, 'launch-'));
+mkdirSync(TEMPORARY, { recursive: true });
+const folder = mkdtempSync(join(TEMPORARY, 'launch-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 test('every start names its permission mode, model and effort', () => {

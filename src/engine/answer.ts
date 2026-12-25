@@ -1,0 +1,366 @@
+// What the CLIs ask the person, and the answers. A request is decided here: refused, allowed by a rule the person set, or put
+// on the reply as a card. An answer goes to the session, and the card leaves the reply only once the CLI has it, so nobody is
+// told that a request was answered when it was not.
+//
+// Every doubt is a no: a reply that ended, a process that was replaced, a card that changed since it was drawn, a second
+// answer while the first one travels.
+import { strictness } from '../core/model.ts';
+import { asText, field, isRecord } from '../lib/json.ts';
+import type { Delivery, Receiver } from '../contract/driver.ts';
+import { FORM_TOOL, TOOL_CALL } from '../contract/driver.ts';
+import type { Approvals, LiveSession, Services } from '../contract/ports.ts';
+import type { TurnRef } from '../contract/state.ts';
+import { Fail } from '../shared/failure.ts';
+import type { Permission, PermissionMode } from '../shared/model.ts';
+import { touchesCredentials, touchesSignIn } from '../store/permissions.ts';
+import { join } from '../store/permissions/path.ts';
+import type { Levels } from './approvals/access.ts';
+import { environment, folderOf, planAllows, planDemand, riskyOnThisPc } from './approvals/boundary.ts';
+import { type Cards, stale } from './approvals/cards.ts';
+import { askedEveryTime } from './approvals/every_time.ts';
+import { publication } from './parked/reading.ts';
+
+/** How long the sessions have, in all, to confirm one answer. */
+const ACK_WAIT = 5_000;
+/** The engine's own answer to a held plan step is tried once more after this. */
+const RETURN_AGAIN = 600_000;
+export const UNDELIVERED = 'error.permission.undelivered';
+
+export const CONTRACT =
+  'Faber held this action for the plan contract. State size and contract (extends or new_because, and proof) with the plan tool, then retry. This does not grant permission for the action.';
+const QUESTION = 'AskUserQuestion';
+const PLAN = 'ExitPlanMode';
+const isQuestion = (tool: string): boolean => tool === QUESTION || tool === PLAN;
+/** Names only Faber draws a card under: a CLI's request that uses one is never shown. */
+const isFabers = (tool: string): boolean => tool.startsWith('faber.');
+/** Marks only Faber puts on a card. */
+const MARKS = new Set(['bigger', 'planBoundary', 'shown']);
+const withoutMarks = (input: unknown): unknown => (isRecord(input) ? Object.fromEntries(Object.entries(input).filter(([name]) => !MARKS.has(name))) : input);
+const isBoundary = (card: Permission): boolean => card.tool === QUESTION && isRecord(field(card.input, 'planBoundary'));
+
+type Result = readonly [request: string, delivery: Delivery | undefined];
+interface Handed {
+  readonly turn: TurnRef;
+  readonly tool: string;
+  /** "Always allow" holds for the tool: not in Plan, which takes no remembered grant. */
+  readonly remember: boolean;
+  readonly epoch: string | undefined;
+  readonly folder: string | null;
+  /** The one the person clicked comes first. */
+  readonly answers: readonly (readonly [request: string, ack: Receiver<Delivery>])[];
+}
+
+export interface Answering {
+  asked: Approvals['asked'];
+  whyAsk: Approvals['whyAsk'];
+  /** Answers a card of the CLI's. `reply` goes with a yes: what the person picked. */
+  answer(id: string, reply: string, request: string, given: { readonly allow: boolean; readonly always: boolean; readonly reply?: unknown }): Promise<void>;
+  /** Asks again about everything that waits, once the plan covers more. */
+  again(id: string): void;
+  withdrawn(id: string, request: string): void;
+  over(id: string): void;
+  gone(id: string): void;
+}
+
+export const answering = (s: Services, levels: Levels, cards: Cards): Answering => {
+  /** Requests being decided, by conversation: one the CLI takes back meanwhile is dropped. */
+  const deciding = new Map<string, Set<string>>();
+  /** The reply whose missing plan contract already went back to the agent. */
+  const returned = new Map<string, { readonly reply: string; cancel?: () => void }>();
+
+  /** The process that runs this very reply now. */
+  const sessionOf = (id: string, reply: string): { readonly turn: TurnRef; readonly live: LiveSession } | undefined => {
+    const turn = s.turns.current(id);
+    const live = s.sessions.live(id);
+    return turn && live && turn.reply === reply && turn.sid === live.sid ? { turn, live } : undefined;
+  };
+  const replyOf = (id: string, reply: string) => s.conversations.get(id)?.messages.findLast((m) => m.id === reply);
+  const asksToPublish = (id: string): boolean => {
+    const project = s.conversations.get(id)?.projectId;
+    return project !== undefined && s.projects.asksToPublish(project);
+  };
+  const needsPublishYes = (id: string, tool: string, input: unknown): boolean => publication(tool, input) && asksToPublish(id);
+  /** What an "Always" may never answer, now or for the cards that wait beside it. */
+  const byHandOnly = (id: string, { tool, input }: Permission, folder: string | null): boolean =>
+    isQuestion(tool) || isFabers(tool) || field(input, 'projectPublishApproval') === true || askedEveryTime(tool, input) || needsPublishYes(id, tool, input) || riskyOnThisPc(s, id, tool, input, folder);
+
+  const delivered = async (answers: Handed['answers']): Promise<Result[]> => {
+    let cancel = (): void => {};
+    const late = new Promise<undefined>((done) => (cancel = s.clock.after(ACK_WAIT, () => done(undefined))));
+    // A queue that closed, or a session that said nothing in time, leaves the request waiting.
+    const results = await Promise.all(answers.map(async ([request, ack]): Promise<Result> => [request, await Promise.race([ack.value, late])]));
+    cancel();
+    return results;
+  };
+
+  // ---- The person's answer ----
+
+  /** Checks that the card is on the running reply as it was drawn, then hands the answer to the session. It changes nothing. */
+  const prepare = (id: string, reply: string, request: string, folder: string | null, given: { readonly allow: boolean; readonly always: boolean; readonly reply?: unknown }): Handed => {
+    const running = sessionOf(id, reply);
+    const clicked = cards.known(id, reply, request);
+    if (!running || !clicked || clicked.own || clicked.answering || clicked.sid !== running.live.sid) throw stale();
+    const { turn, live } = running;
+    const { card, epoch } = clicked;
+    const { allow } = given;
+    const hand = (requests: readonly string[], remember: boolean, answerOf: (id: string) => Receiver<Delivery>): Handed => {
+      for (const one of requests) {
+        const known = cards.known(id, reply, one);
+        if (known) known.answering = true;
+      }
+      return { turn, tool: card.tool, remember, epoch, folder, answers: requests.map((one) => [one, answerOf(one)]) };
+    };
+    // What Stop interrupted gets no yes any more.
+    if (allow && s.conversations.get(id)?.stopped) throw stale();
+    // Back to the agent, to state the contract and try again: an answer to this question never allows the held action.
+    if (isBoundary(card)) return hand([request], false, (one) => live.session.answer(one, false, allow ? { planContract: CONTRACT } : undefined));
+    if (allow && !isQuestion(card.tool) && !planAllows(s, id, card.tool, card.input, folder)) throw stale();
+    const remember = allow && given.always && live.permissions !== 'plan' && epoch === levels.epoch(id) && !byHandOnly(id, card, folder);
+    const others = remember ? cards.waiting(id, reply).filter((p) => p.requestId !== request && p.tool === card.tool && !byHandOnly(id, p, folder) && planAllows(s, id, p.tool, p.input, folder)) : [];
+    const alike = others.filter((p) => {
+      const known = cards.known(id, reply, p.requestId);
+      return known !== undefined && !known.answering && known.sid === live.sid;
+    });
+    return hand([request, ...alike.map((p) => p.requestId)], remember, (one) => live.session.answer(one, allow, one === request ? given.reply : undefined));
+  };
+
+  /**
+   * Applies what the session said. Other calls came meanwhile, so it looks again: an answer to a reply that ended or a process
+   * that was replaced is stale and changes nothing. A card goes when the CLI took the answer or no longer waits for it; one
+   * that was not delivered stays, to be answered again.
+   */
+  const settle = (id: string, { turn, tool, remember, epoch, folder }: Handed, results: readonly Result[]): void => {
+    const { reply, sid } = turn;
+    for (const [request] of results) {
+      const known = cards.known(id, reply, request);
+      if (known) known.answering = false;
+    }
+    const running = sessionOf(id, reply);
+    if (running?.live.sid !== sid) throw stale();
+    const clicked = results[0]?.[1];
+    cards.drop(id, reply, results.filter(([, delivery]) => delivery === 'delivered' || delivery === 'unknown').map(([request]) => request));
+    // The grants changed while the card waited (a stricter mode): this answer let one request through and remembers nothing.
+    if (remember && clicked === 'delivered' && epoch === levels.epoch(id)) {
+      levels.remember(id, tool);
+      // The tool is allowed from now on, so a question that came in meanwhile gets its answer too.
+      const late = cards.waiting(id, reply).filter((p) => p.tool === tool && !byHandOnly(id, p, folder) && cards.known(id, reply, p.requestId)?.answering === false);
+      if (late.length) {
+        cards.drop(id, reply, late.map((p) => p.requestId));
+        allowNow(running.turn, late, folder);
+      }
+    }
+    if (clicked === 'unknown') throw stale();
+    if (clicked !== 'delivered') throw new Fail(UNDELIVERED);
+  };
+
+  /** Codex and Antigravity take only the decision of an answer, so the reason goes to the agent as a message of its own. */
+  const sayContract = async (id: string, reply: string): Promise<void> => {
+    const vendor = sessionOf(id, reply)?.live.vendor;
+    if (vendor === 'codex' || vendor === 'gemini') await s.turns.sendByItself(id, CONTRACT, { why: 'wake.planContract' });
+  };
+  const answer: Answering['answer'] = async (id, reply, request, given) => {
+    const folder = await folderOf(s, id);
+    const before = cards.known(id, reply, request);
+    if (before && isBoundary(before.card) && given.allow) {
+      if (!sessionOf(id, reply) || before.answering || s.conversations.get(id)?.stopped) throw stale();
+      await sayContract(id, reply);
+    }
+    const handed = prepare(id, reply, request, folder, given);
+    const results = await delivered(handed.answers);
+    try {
+      settle(id, handed, results);
+    } catch (e) {
+      // Claude may finish as soon as it hears that planning goes on: the answer still reached it.
+      if (!given.allow && handed.tool === PLAN && results[0]?.[1] === 'delivered' && e instanceof Fail && e.key === stale().key) return;
+      throw e;
+    }
+  };
+
+  // ---- Answers by a rule the person set ----
+
+  /** Says yes without a card. One the CLI did not take, or did not confirm in time, becomes a card, so no turn is left blocked. */
+  const allowNow = (turn: TurnRef, asks: readonly Permission[], folder: string | null): void => {
+    const { conversation: id, reply, sid } = turn;
+    const live = s.sessions.live(id);
+    const due = asks.filter((ask) => ask.tool !== PLAN && !held(turn, ask, folder));
+    if (live?.sid !== sid || due.length === 0) return;
+    const epoch = levels.epoch(id);
+    void delivered(due.map((ask) => [ask.requestId, live.session.answer(ask.requestId, true)] as const)).then((results) => {
+      if (sessionOf(id, reply)?.live.sid !== sid) return;
+      for (const [request, delivery] of results) {
+        const ask = due.find((one) => one.requestId === request);
+        // `unknown`: the CLI no longer waits for it, so there is nothing to ask.
+        if (ask && delivery !== 'delivered' && delivery !== 'unknown' && !cards.shown(id, reply, request)) cards.put(turn, { ...ask, askedAt: ask.askedAt ?? s.clock.now() }, epoch);
+      }
+    });
+  };
+
+  // ---- Steps the plan must cover ----
+
+  const isContract = (wake: { readonly why: string } | undefined): boolean => wake?.why === 'wake.planContract';
+  /** The agent was not told yet since the person last spoke. */
+  const mayReturn = (id: string, reply: string): boolean => {
+    const c = s.conversations.get(id);
+    if (!c || returned.get(id)?.reply === reply || c.queued?.some((q) => isContract(q.wake))) return false;
+    const since = c.messages.findLastIndex((m) => m.role === 'user' && m.wake === undefined);
+    return !c.messages.slice(since + 1).some((m) => isContract(m.wake));
+  };
+  /**
+   * In Full access nobody watches: the missing planning goes back to the agent by itself, once for each turn. The delivery is
+   * watched, and no grant is remembered.
+   */
+  const returnContract = async ({ conversation: id, reply, sid }: TurnRef, request: string, retry: boolean): Promise<void> => {
+    const tryAgain = (): void => {
+      if (!retry || sessionOf(id, reply)?.live.sid !== sid) return;
+      const cancel = s.clock.after(RETURN_AGAIN, () => {
+        const running = sessionOf(id, reply);
+        const known = cards.known(id, reply, request);
+        if (running?.live.sid === sid && running.live.permissions === 'dontAsk' && known && isBoundary(known.card)) void returnContract(running.turn, request, false);
+      });
+      returned.set(id, { reply, cancel });
+    };
+    const mark = { reply };
+    returned.get(id)?.cancel?.();
+    returned.set(id, mark);
+    let handed;
+    try {
+      if (!sessionOf(id, reply)) throw stale();
+      await sayContract(id, reply);
+      handed = prepare(id, reply, request, null, { allow: true, always: false });
+    } catch {
+      if (returned.get(id) === mark) returned.delete(id);
+      return tryAgain();
+    }
+    const results = await delivered(handed.answers);
+    try {
+      settle(id, handed, results);
+    } catch {
+      // No word at all can mean that it did reach the agent: only a failed write is tried again.
+      if (results[0]?.[1] === 'writeFailed') tryAgain();
+    }
+  };
+  /** The action waits for the plan: its card asks for the contract. */
+  const held = (turn: TurnRef, { requestId, tool, input }: Permission, folder: string | null): boolean => {
+    const { conversation: id, reply } = turn;
+    if (isQuestion(tool) || planDemand(s, id, tool, input, folder)[0] === 'small') return false;
+    if (!s.plans.holds(id, { requestId, tool, input })) return false;
+    const card = {
+      planBoundary: { tool, input },
+      questions: [{ question: 'plan.contractQuestion', header: 'plan.label', multiSelect: false, options: [{ label: 'plan.stateContract', description: 'plan.contractDefault' }] }],
+    };
+    const automatic = s.sessions.live(id)?.permissions === 'dontAsk' && mayReturn(id, reply);
+    cards.put(turn, { requestId, tool: QUESTION, input: card, askedAt: s.clock.now() }, undefined);
+    if (automatic) void returnContract(turn, requestId, true);
+    return true;
+  };
+
+  // ---- A request of the CLI ----
+
+  /** What the plan's card carries: the mode it would go on in, and the revision it may approve under. */
+  const planCard = (id: string, live: LiveSession, input: unknown): Record<string, unknown> => {
+    const before = levels.takeBeforePlan(id);
+    const mode = live.permissions === 'plan' ? (before ?? 'ask') : (live.permissions as PermissionMode);
+    const plan = asText(field(input, 'plan'));
+    // A plan the reply already shows stays on the card only for the person to edit.
+    const shown = plan !== null && plan !== '' && (s.conversations.get(id)?.messages.at(-1)?.text.includes(plan) ?? false);
+    return { ...(isRecord(input) ? input : {}), mode, modeRevision: levels.revision(id) ?? null, ...(shown ? { shown: true } : {}) };
+  };
+  /** A place nobody may touch: the credential folders, and in Full access the CLIs' own sign-ins and Faber's records. */
+  const forbidden = (tool: string, input: unknown, folder: string | null, full: boolean): boolean => {
+    // A Codex card carries its explanation beside the action; only the action decides a refusal.
+    const action = tool === 'command' || tool === 'fileChange' ? (field(input, 'command') ?? field(input, 'changes') ?? input) : input;
+    if (!full) return touchesCredentials(action, folder, environment);
+    // A command that names its own working folder runs there.
+    const own = asText(field(input, 'cwd'));
+    return touchesSignIn(action, folder, environment) || (own !== null && touchesSignIn(action, folder === null ? own : join(folder, own), environment));
+  };
+  const decide = (turn: TurnRef, live: LiveSession, request: Permission, folder: string | null): void => {
+    const { conversation: id } = turn;
+    const { requestId, tool } = request;
+    const deny = (): void => void live.session.answer(requestId, false);
+    let input = withoutMarks(request.input);
+    const plan = tool === PLAN;
+    const question = isQuestion(tool);
+    const full = live.permissions === 'dontAsk';
+    if (plan) {
+      if (live.vendor === 'codex' && live.permissions !== 'plan') return;
+      input = planCard(id, live, input);
+      if (live.vendor === 'codex') s.conversations.edit(id, 'approvals', (c) => void (c.codexPlan = true));
+    }
+    if (!question && forbidden(tool, input, folder, full)) return deny();
+    // The person chose a stricter level and this process is about to end: what it still asks gets no answer of the old one.
+    if (!question && strictness(levels.mode(id)) > strictness(live.permissions)) return deny();
+    if (held(turn, { requestId, tool, input }, folder)) return;
+    const publishes = needsPublishYes(id, tool, input);
+    if (publishes) input = { ...(input as Record<string, unknown>), projectPublishApproval: true };
+    // A server's own yes or no is a question to the person; only Codex's approval of a tool call is not.
+    const form = tool.endsWith(FORM_TOOL) && (field(input, TOOL_CALL) ?? null) === null;
+    const card: Permission = { requestId, tool, input };
+    // Full access is full: what the CLI still holds back is answered yes at once.
+    if (!question && !form && full && !publishes) return allowNow(turn, [card], folder);
+    // Plan never takes a remembered grant: nothing may change under it without a card.
+    if (live.permissions !== 'plan' && levels.stands(id, tool) && !byHandOnly(id, card, folder)) return allowNow(turn, [card], folder);
+    cards.put(turn, { ...card, askedAt: s.clock.now() }, levels.epoch(id));
+  };
+  const asked: Answering['asked'] = async (turn, request) => {
+    const { conversation: id, reply, sid } = turn;
+    const { requestId, tool } = request;
+    const live = s.sessions.live(id);
+    // The process that asked is gone, and its request with it.
+    if (live?.sid !== sid) return;
+    const deny = (): void => void live.session.answer(requestId, false);
+    if (isFabers(tool)) return deny();
+    const open = deciding.get(id) ?? new Set<string>();
+    if (open.has(requestId) || cards.shown(id, reply, requestId)) {
+      // Another request under the same id: whichever one the person would answer may not be the one they read.
+      open.delete(requestId);
+      cards.drop(id, reply, [requestId]);
+      return deny();
+    }
+    deciding.set(id, open.add(requestId));
+    const folder = await folderOf(s, id);
+    const stillAsked = open.delete(requestId);
+    if (open.size === 0 && deciding.get(id) === open) deciding.delete(id);
+    if (!stillAsked) return;
+    if (sessionOf(id, reply)?.live !== live || replyOf(id, reply)?.status !== 'streaming') return deny();
+    decide(turn, live, request, folder);
+  };
+
+  return {
+    asked,
+    whyAsk(id, tool, input) {
+      if (needsPublishYes(id, tool, input)) return 'publish';
+      return riskyOnThisPc(s, id, tool, input, s.sessions.live(id)?.folder ?? null) ? 'risky' : null;
+    },
+    answer,
+    again(id) {
+      const turn = s.turns.current(id);
+      if (!turn || s.conversations.get(id)?.stopped) return;
+      for (const waits of cards.waiting(id, turn.reply)) {
+        const known = cards.known(id, turn.reply, waits.requestId);
+        const boundary = field(waits.input, 'planBoundary');
+        const tool = asText(field(boundary, 'tool'));
+        if (!known || known.answering || known.own || (isQuestion(waits.tool) && tool === null)) continue;
+        cards.drop(id, turn.reply, [waits.requestId]);
+        const ask = tool === null ? waits : { requestId: waits.requestId, tool, input: field(boundary, 'input') };
+        asked(turn, ask).catch(() => void s.sessions.live(id)?.session.answer(waits.requestId, false));
+      }
+    },
+    withdrawn(id, request) {
+      deciding.get(id)?.delete(request);
+      cards.withdrawn(id, request);
+    },
+    over(id) {
+      deciding.get(id)?.clear();
+      returned.get(id)?.cancel?.();
+      returned.delete(id);
+      cards.over(id);
+    },
+    gone(id) {
+      deciding.delete(id);
+      returned.get(id)?.cancel?.();
+      returned.delete(id);
+      cards.gone(id);
+    },
+  };
+};

@@ -49,6 +49,12 @@ const since = (before: Heard, message: HeardMessage): HeardMessage => {
   };
 };
 
+/** A reply with no steps says nothing of them, as it is on the disk. */
+const plain = (event: Extract<AppEvent, { type: 'message' }>): AppEvent => {
+  const { tools, ...message } = event.message;
+  return tools?.length === 0 ? { ...event, message } : event;
+};
+
 export const feed = (): Feed => {
   // A Map keeps the order its keys came in.
   const heard = new Map<string, Heard>();
@@ -58,13 +64,13 @@ export const feed = (): Feed => {
       const { message } = event;
       if (message.status !== 'streaming') {
         heard.delete(message.id);
-        return event;
+        return plain(event);
       }
       const before = heard.get(message.id);
       heard.set(message.id, { tools: message.tools ?? [], text: message.text, thinking: message.thinking ?? '' });
       const [oldest] = heard.keys();
       if (heard.size > KEPT && oldest !== undefined) heard.delete(oldest);
-      return before ? { ...event, message: since(before, message) } : event;
+      return before ? { ...event, message: since(before, message) } : plain(event);
     },
     forget: () => heard.clear(),
     get size() {

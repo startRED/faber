@@ -202,27 +202,18 @@ export async function decide(proposed: Proposal, task: Task, earlier: readonly L
 /** In the sessions of its project. */
 export const carried = (lesson: Lesson): boolean => lesson.state === 'kept';
 
-/** Remembers one more text Faber is about to write for this lesson's topic. */
-export function rememberWritten(lesson: Lesson, hash: string): void {
-  lesson.wrote = [...(lesson.wrote ?? []).filter((known) => known !== hash), hash].slice(-WROTE);
-}
+/** The lesson with one more text Faber is about to write for its topic. */
+export const rememberWritten = (lesson: Lesson, hash: string): Lesson => ({ ...lesson, wrote: [...(lesson.wrote ?? []).filter((known) => known !== hash), hash].slice(-WROTE) });
 
 const more = (count: number, most: number): number => Math.min(count + 1, most);
 
-/** Records one finished piece of work whose session carried this lesson. Two failures in a row turn it off. */
-export function used(lesson: Lesson, passed: boolean): void {
-  if (!carried(lesson)) return;
-  lesson.uses = more(lesson.uses, 0xffff_ffff);
-  if (passed) {
-    lesson.passes = more(lesson.passes, 0xffff_ffff);
-    lesson.failures = 0;
-    return;
-  }
-  lesson.failures = more(lesson.failures, 0xff);
-  if (lesson.failures >= FAILURES_OFF) {
-    lesson.state = 'off';
-    lesson.failed = true;
-  }
+/** The lesson after one finished piece of work whose session carried it. Two failures in a row turn it off. */
+export function used(lesson: Lesson, passed: boolean): Lesson {
+  if (!carried(lesson)) return lesson;
+  const uses = more(lesson.uses, 0xffff_ffff);
+  if (passed) return { ...lesson, uses, passes: more(lesson.passes, 0xffff_ffff), failures: 0 };
+  const failures = more(lesson.failures, 0xff);
+  return { ...lesson, uses, failures, ...(failures >= FAILURES_OFF && { state: 'off', failed: true }) };
 }
 
 /** Whether a project has room for one more lesson in its sessions. */
@@ -266,15 +257,9 @@ export function skills(lessons: readonly Lesson[]): LessonSkill[] {
   return [...topics].sort(([a], [b]) => byteOrder(a, b)).map(([topic, found]) => skill(topic, found.sort((a, b) => a.at - b.at)));
 }
 
-/** Drops the oldest forgotten records past `REMEMBERED`; a listed lesson is never dropped. */
+/** Drops the oldest forgotten records past `REMEMBERED`, in place; a listed lesson is never dropped. */
 export function trim(lessons: Lesson[]): void {
   let extra = lessons.length - REMEMBERED;
-  for (let n = 0; n < lessons.length && extra > 0;) {
-    if (lessons[n]?.state !== 'gone') {
-      n += 1;
-      continue;
-    }
-    lessons.splice(n, 1);
-    extra -= 1;
-  }
+  const left = lessons.filter((lesson) => lesson.state !== 'gone' || extra-- <= 0);
+  lessons.splice(0, lessons.length, ...left);
 }
