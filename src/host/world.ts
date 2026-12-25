@@ -21,7 +21,8 @@ const named = (vendor: Vendor): Cli | null | undefined => {
 };
 
 export interface LauncherOptions {
-  /** `FABER_CLI_*` is read only when Faber runs without its window: nothing the person's PC sets changes what the app starts. */
+  /** `FABER_CLI_*` is read only in a test run, and never reaches the engine of an installed Faber (desktop/testmode.ts): nothing the
+   * person's PC sets changes what the app starts. */
   readonly standIns: boolean;
   readonly changed: (vendors: readonly Vendor[]) => void;
 }
