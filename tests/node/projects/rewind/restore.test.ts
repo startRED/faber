@@ -611,3 +611,33 @@ test('what a conversation in a folder inside this one, or around it, wrote meanw
     assert.deepEqual([files.map(({ path }) => path), files.filter(({ conflict }) => conflict).map(({ path }) => path)], [names, expected], `${mine} and ${theirs}`);
   }
 });
+
+test('a folder the turn moved, with a link in its place, stays where it is while it cannot come back', async () => {
+  const s = await Desk.start();
+  const names = ['data/a', 'data/b'];
+  for (const name of names) s.write(name, `text ${name}`);
+  s.git.names = names;
+  await s.capture('m1', 1);
+  renameSync(s.path('data'), s.path('real'));
+  symlinkSync(s.path('real'), s.path('data'), 'junction');
+  s.write('real/new', 'made by the turn');
+  s.git.names = [...names, 'real/a', 'real/b', 'real/new'];
+  await s.seal(2);
+  const { files } = await s.history.previewRestore(s.request('m1', 'files'));
+  assert.deepEqual(files.map(({ path, conflict, unavailable }) => [path, conflict, unavailable]), [['data/a', true, true], ['data/b', true, true], ['real/a', true, false], ['real/b', true, false], ['real/new', false, false]]);
+  const { restored, kept, partial } = await s.restore('m1', 'files', 3);
+  assert.deepEqual([restored, kept, partial, s.read('real/a'), s.read('real/b')], [['real/new'], ['real/a', 'real/b'], true, 'text data/a', 'text data/b']);
+});
+
+test('a file the turn moved goes back whole when nothing is in its way', async () => {
+  const s = await Desk.start();
+  s.write('old/a', 'text');
+  s.git.names = ['old/a'];
+  await s.capture('m1', 1);
+  mkdirSync(s.path('new'));
+  renameSync(s.path('old/a'), s.path('new/a'));
+  s.git.names = ['old/a', 'new/a'];
+  await s.seal(2);
+  const { restored, partial } = await s.restore('m1', 'files', 3);
+  assert.deepEqual([restored, partial, s.has('new/a'), s.read('old/a')], [['new/a', 'old/a'], false, false, 'text']);
+});

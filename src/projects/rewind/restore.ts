@@ -319,6 +319,20 @@ export class Restorer extends Store {
     }
     return WINDOWS ? joinRenamed(first.root, first.before, changes) : changes;
   }
+  /** The same in order, with one doubt more: a folder that was moved and left a link in its place cannot come back through the
+   * link, and removing the files from where they are now would leave them in neither place. */
+  async #changesOf(root: ProtectedRoot, first: Point): Promise<(Change & { readonly path: string })[]> {
+    const changes = [...this.#changesFrom(first)].map(([path, change]) => ({ path, ...change }));
+    const going = new Set(changes.flatMap(({ target, post }) => (target === null && post ? post.oid : [])));
+    if (going.size === 0) return changes;
+    const gone = new Set(changes.filter(({ target }) => target === null).map(({ path }) => path));
+    const lost = new Set<string>();
+    for (const { path, target } of changes) {
+      if (!target || !going.has(target.oid) || lost.has(target.oid)) continue;
+      if (!allowed(first.root, path) || (await this.#found(root, first.root, path, gone)) === undefined || !(await this.#readable(first.folder, target))) lost.add(target.oid);
+    }
+    return changes.map((change) => (change.target === null && change.post && lost.has(change.post.oid) ? { ...change, unknown: true } : change));
+  }
   /** Is the file no longer what the turns left? */
   #differs(now: Current | null, post: Image | null): boolean {
     return now ? !post || !this.matches(post, now.bytes) : post !== null;
@@ -336,7 +350,7 @@ export class Restorer extends Store {
     preview.coverage = this.coverageFrom(point);
     const check = new PathCheck();
     await this.#inFolder(point, async (root) => {
-      const changes = [...this.#changesFrom(point)].map(([path, change]) => ({ path, ...change }));
+      const changes = await this.#changesOf(root, point);
       const gone = new Set<string>();
       const rows = new Map<string, () => void>();
       for (const { path, target, post, unknown } of foldersLast(point.root, changes)) {
@@ -472,7 +486,7 @@ export class Restorer extends Store {
       // The messages are in the journal even when every file is kept.
       await this.#commit(journal);
       if (root && point) {
-        const changes = [...this.#changesFrom(point)].map(([path, change]) => ({ path, ...change, unknown: change.unknown || gap }));
+        const changes = (await this.#changesOf(root, point)).map((change) => ({ ...change, unknown: change.unknown || gap }));
         for (const change of foldersLast(point.root, changes)) await this.#restoreFile(root, journal, result, change.path, change, request.savedVersions);
         const places = new Map(changes.map(({ path }, at) => [path, at]));
         for (const names of [result.restored, result.kept, result.failed]) names.sort((a, b) => (places.get(a) ?? 0) - (places.get(b) ?? 0));
