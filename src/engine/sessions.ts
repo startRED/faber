@@ -690,10 +690,12 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       disown();
     };
     const process: Process = { sid, vendor, gone: false };
+    // A goal belongs to its thread: one that begins anew, or from a copy of another, has none.
+    const goalKept = resume === null || fork ? undefined : goal;
     const sink = sinkOf(conversation, process);
     let session;
     try {
-      session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(goal ? { nativeGoal: goal } : {}), ...(fork ? { fork } : {}), ...(cut === undefined ? {} : { beforeTurn: cut }) });
+      session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(goalKept ? { nativeGoal: goalKept } : {}), ...(fork ? { fork } : {}), ...(cut === undefined ? {} : { beforeTurn: cut }) });
       disown = memory.owns(session);
       if (vendor === 'local') session = s.local.untilLoaded(session, tuning.local!);
     } catch (e) {
@@ -701,7 +703,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw e;
     }
     process.session = session;
-    const live: Held = { ...wanted, sid, process, asked: pick.model, tuning, session, given, kit, computer: due || given.some(({ kind, name }) => kind === 'server' && name === SERVER), ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, ...(reset ? { reset } : {}), writing: false, peers: false, used: s.clock.steady(), sink, letGo };
+    const live: Held = { ...wanted, goalHeld: goalKept === 'checkStopped', sid, process, asked: pick.model, tuning, session, given, kit, computer: due || given.some(({ kind, name }) => kind === 'server' && name === SERVER), ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, ...(reset ? { reset } : {}), writing: false, peers: false, used: s.clock.steady(), sink, letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });

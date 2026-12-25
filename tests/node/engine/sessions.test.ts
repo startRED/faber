@@ -494,6 +494,15 @@ test('a goal of a Codex thread that the person stopped does not go on by itself,
   assert.deepEqual(goals().slice(2), ['checkStopped', 'rearm']);
 });
 
+test('a Codex thread that began anew holds no goal of the one before, and is not left for it', async () => {
+  const card = (facts: string): string => `\`\`\`faber-start-card\n${facts}\n\`\`\``;
+  const { starts, start, record } = await starting('codex', { delivery: { startCard: card('new') }, record: { sessions: { codex: 'old' }, sessionStartCards: { codex: ['old', card('old')] }, codexGoalIntent: { thread: 'old', hold: true } } });
+  assert.deepEqual([starts[0]?.launch.resume, starts[0]?.nativeGoal], [undefined, undefined]);
+  record.sessions.codex = 'its-own';
+  await start();
+  assert.equal(starts.length, 1);
+});
+
 test("changed settings take a new process for Codex's threads as well: a loaded one keeps what it was loaded with", async () => {
   const areas = (left: readonly string[]): readonly string[] => [...new Set(left.map((key) => key.split(' ')[0] as string))];
   for (const [before, after, stale] of [
