@@ -3,8 +3,10 @@
 // its failures, and they go when the check ends.
 import type { Clock } from '../../lib/clock.ts';
 import { asciiLower } from '../../lib/text.ts';
+import { IDENTITY_VARS } from '../../core/proc.ts';
 import { CLAUDE_SESSION_VARS } from '../../core/signals.ts';
 import { spawn, type NativeChild } from '../../native/index.ts';
+import type { EnvChanges } from '../../native/types.ts';
 import { type Cli, resolveCli } from '../../store/cli.ts';
 import { isFile } from '../../store/permissions/disk.ts';
 import { fileName, WINDOWS } from '../../store/permissions/path.ts';
@@ -129,6 +131,12 @@ function over(child: NativeChild, release: () => void, clock: Clock): Started {
   };
 }
 
+/** The PC's build budget first, so a project's own variables can still set another. A check runs as in the person's own terminal,
+ * never as a tool of the session Faber came from, nor able to speak as it. */
+export const checkEnv = (budget: EnvChanges, own: readonly (readonly [string, string])[]): EnvChanges => ({
+  ...budget, ...Object.fromEntries(own), ...Object.fromEntries([...IDENTITY_VARS, ...CLAUDE_SESSION_VARS].map((name) => [name, null])),
+});
+
 export const realRunner = (clock: Clock): Runner => ({
   async start({ program, args, cwd, env, memory }) {
     const path = env.find(([name]) => asciiLower(name) === 'path')?.[1] ?? process.env.PATH ?? '';
@@ -139,9 +147,7 @@ export const realRunner = (clock: Clock): Runner => ({
         file: command,
         args: [...prefix, ...args],
         cwd,
-        // The PC's build budget first, so a project's own variables can still set another. A check runs as in the person's own
-        // terminal, never as a tool of the session Faber came from.
-        env: { ...budget.env, ...Object.fromEntries(env), ...Object.fromEntries(CLAUDE_SESSION_VARS.map((name) => [name, null])) },
+        env: checkEnv(budget.env, env),
         belowNormal: true,
         endTreeWithRoot: false,
         ...(memory !== undefined && { memoryCap: memory }),

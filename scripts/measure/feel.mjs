@@ -58,6 +58,8 @@ async function build() {
   patch('src/host/main.ts', [/$/, `\n${inspector}openInspector(${INSPECT.engine});\n`]);
   const { dist } = await import(pathToFileURL(path.join(ROOT, 'scripts/dist.mjs')).href);
   const { app } = await dist({ version: '2.1.0', installer: false });
+  // The packager of before the installer's lane leaves files out, and its app opens no window.
+  if (!app) throw new Error('scripts/dist.mjs is not the one that gives an app that runs: join the installer lane first');
   console.log(app);
 }
 

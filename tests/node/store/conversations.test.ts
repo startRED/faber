@@ -9,8 +9,9 @@ import { encode, encodePretty } from '../../../src/shared/codec/json.ts';
 import { conversation as codec } from '../../../src/shared/codec/model.ts';
 import { messagesBefore, snapshotOf, windowOf } from '../../../src/store/conversations.ts';
 import { editable, share } from '../../../src/store/messages.ts';
-import { guard, SPLIT } from '../../../src/store/records.ts';
+import { freezeRecord, guard, nothingKnown, prepare, SPLIT } from '../../../src/store/records.ts';
 import { openArchive } from '../../../src/store/archive.ts';
+import { realDisk } from '../../../src/lib/files.ts';
 import { temporaryFolder } from '../temp.ts';
 import { exported, failingDisk, long, partFiles, recorded, said, step } from './support.ts';
 
@@ -93,6 +94,26 @@ describe('a conversation on the disk', () => {
     );
     const told = await new Promise<string>((done) => void worker.once('error', (e: Error) => done(e.message)).once('exit', () => done('nothing')));
     assert.match(told, /^the step s3 changed in place/);
+  });
+
+  test('what is kept of a save goes with its part, and five seconds after the last save of that conversation', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const folder = join(root(), 'conversations');
+    const [c, other] = [long(12), recorded({ id: 'other' })];
+    c.messages[1]!.tools = [Object.freeze(step('s1'))];
+    const [known, busy] = [nothingKnown(), nothingKnown()];
+    const save = async (one: typeof c, of: typeof known): Promise<void> => (await prepare(realDisk, folder, freezeRecord(one), of, () => undefined)).done();
+    await save(c, known);
+    assert.ok(known.homes.has(c.messages[1]!));
+    assert.deepEqual(c.messages.filter((m) => known.texts!.messages.has(m)), [], 'no save writes a part again');
+    assert.equal(known.texts!.steps.has(c.messages[1]!.tools[0]!), false);
+    t.mock.timers.tick(3000);
+    other.messages = ['a', 'b', 'c'].map((id, i) => said(id, id, i));
+    await save(other, busy);
+    assert.deepEqual(other.messages.map((m) => busy.texts!.messages.has(m)), [true, false, false], 'what the next save of the main file writes again');
+    t.mock.timers.tick(3000);
+    assert.equal(known.texts, undefined, 'another conversation at work does not hold it');
+    assert.ok(busy.texts);
   });
 
   test('keeps the earlier messages of a long one in parts and reads back whole', async () => {

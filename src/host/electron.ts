@@ -9,6 +9,7 @@ import { NativeError } from '../native/index.ts';
 import { askedLanguages } from '../projects/guide.ts';
 import { network } from '../projects/visual.ts';
 import { Fail, failureOnWire } from '../shared/failure.ts';
+import { IN_USE } from '../store/budget.ts';
 import type { Host, HostParts } from './run.ts';
 import { startHost } from './run.ts';
 import { type Port, screens } from './screens.ts';
@@ -35,9 +36,23 @@ export const replyCalls = (services: () => Promise<Services>): Answers<'mediaRea
 
 /** Why the engine did not start, in what the person reads (src/desktop/refusal.ts): the reason and folder when known, never a stack. */
 export const refusedStart = (e: unknown): ShellCalls['refused']['args'] => {
-  if (e instanceof Fail) return { why: e.key, path: null, detail: `${e.key} ${e.detail ?? ''}`.trim() };
+  if (e instanceof Fail) return { why: e.detail === IN_USE ? 'running' : e.key, path: null, detail: `${e.key} ${e.detail ?? ''}`.trim() };
   const { why = null, path = null } = (e instanceof NativeError && e.refusal) || {};
   return { why, path, detail: e instanceof Error ? e.message : 'unknown' };
+};
+
+/** Saves, stops and ends this process, whatever fails on the way: every module had its try, and the window waits for the end. */
+export const endEngine = async (host: Promise<Host> | undefined, exit: (code: number) => void): Promise<void> => {
+  let code = 0;
+  try {
+    // One that never opened has nothing to save.
+    await (await host?.catch(() => undefined))?.stop();
+  } catch (e) {
+    code = 1;
+    console.error('faber: the engine did not stop well:', e instanceof Error ? e.stack : 'unknown');
+  } finally {
+    setImmediate(() => exit(code));
+  }
 };
 
 export const serveDesktop = (parent: Port, parts: HostParts): void => {
@@ -50,11 +65,9 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
     engine().then(({ dispatch }) => dispatch({ kind: 'screen' }, command, args)).then((ok) => ({ ok: ok ?? null }), (e: unknown) => ({ err: failureOf(e) })),
   );
   const quit = new AbortController();
-  const shutDown = async (): Promise<void> => {
+  const shutDown = (): Promise<void> => {
     quit.abort();
-    // One that never opened has nothing to save.
-    await (await host?.catch(() => undefined))?.stop();
-    setImmediate(() => process.exit(0));
+    return endEngine(host, (code) => process.exit(code));
   };
   const calls: { readonly [N in keyof EngineCalls]: (args: EngineCalls[N]['args']) => unknown } = {
     shutDown,

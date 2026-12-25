@@ -80,7 +80,9 @@ export const backgroundWork = (s: Services) => {
       const lost = commands.runningFor(sid) || tasks.has(sid);
       tasks.delete(sid);
       if (commands.exited(conversation, sid, s.clock.now())) tell();
-      if (lost) moved(conversation, false);
+      if (!lost) return;
+      (s.waits as Partial<WaitsPlus>).commandsLost?.(conversation, sid);
+      moved(conversation, false);
     },
     /** The commands of a helper, on the list of the conversation that called it. Helpers count their own sessions, so `hsid` is kept apart. */
     helper: {

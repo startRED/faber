@@ -14,7 +14,7 @@ export interface Seeds {
   /** Whether the copy at `folder` is being seeded or waits its turn, so the sweep leaves it in place. */
   seeding(folder: string): boolean;
   /** Removes what a seeding cut by a crash or a quit left beside the copies. */
-  sweepLeftovers(data: string): Promise<void>;
+  sweepLeftovers(data: string, erase?: (path: string) => Promise<void>): Promise<void>;
   /** Everything begun so far has ended. */
   idle(): Promise<void>;
   /** Cuts what runs: the next sweep removes what it leaves. */

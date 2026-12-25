@@ -110,10 +110,12 @@ export const searchOf = (directory: string, jobs: StoreJobs, quiet = QUIET): Sea
   };
   const later = (): void => {
     if (stopped || waking || !pending.size) return;
+    // What is left for the one that waits longest, so none waits the whole time twice.
+    const left = quiet - (performance.now() - Math.min(...pending.values()));
     waking = setTimeout(() => {
       waking = undefined;
       work();
-    }, quiet);
+    }, Math.max(1, Math.ceil(left)));
     waking.unref();
   };
 

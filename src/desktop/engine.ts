@@ -1,6 +1,8 @@
 // The engine's own process: started once, spoken to over its link, stopped before the app ends. The screen gets a port of its
 // own to it, so nothing the screen says or hears passes through here.
 import { type MessagePortMain, utilityProcess, type UtilityProcess } from 'electron';
+import { endWithThis } from '../native/index.ts';
+import { goneWithin, runs } from './hold.ts';
 import { createLink, type Handlers, type Link } from './link.ts';
 import type { EngineCalls, EngineScreen, EngineStart, EngineWatch } from '../contract/events.ts';
 
@@ -9,8 +11,11 @@ export interface EngineProcess {
   connect(port: MessagePortMain): void;
   /** Gives the engine a port that only hears its events, beside the screen's. */
   watch(port: MessagePortMain): void;
-  /** Saves and stops. Resolves once the process is gone, ended by force after `withinMs`. */
-  stop(withinMs: number): Promise<void>;
+  /** Saves and stops, by force after `withinMs`. Once the process is gone, answers what went wrong, for the log. */
+  stop(withinMs: number): Promise<string | null>;
+  /** Saves and stops with this whole process held still: Windows ends Faber as soon as it is answered, and gives a few
+   * seconds. Answers whether the engine ended by itself; after `withinMs` it is ended by force. */
+  stopNow(withinMs: number): boolean;
   /** Ends it at once, for a session of the system that is ending or an install that takes over. */
   kill(): void;
   readonly pid: number | undefined;
@@ -33,15 +38,29 @@ export function startEngine({ entry, start, handlers, ended }: EngineOptions): E
   const child: UtilityProcess = utilityProcess.fork(entry, [], { serviceName: 'Faber engine', stdio: 'inherit' });
   const link = createLink<EngineCalls>((frame) => child.postMessage(frame), handlers);
   let stopping = false;
+  let told = false;
+  /** Asks once: a sign-out may come while Faber is closing already. */
+  const ask = () => {
+    stopping = true;
+    if (!told && !gone) void link.call('shutDown', null).catch(() => {});
+    told = true;
+  };
   let gone = false;
   let broke = '';
+  let code = 0;
   const exited = new Promise<void>((resolve) => {
-    child.once('exit', (code) => {
+    child.once('exit', (now) => {
       gone = true;
+      code = now;
       link.closed('error.host.stopped');
       resolve();
       if (!stopping) ended(`engine ${exitWords(code)}${broke && ` ${broke}`}`);
     });
+  });
+  // This process holds what keeps a 2.0 from the data (older.ts). Ended by force it lets go at once, while an engine in the
+  // middle of something would go on for a moment: Windows ends both together.
+  child.once('spawn', () => {
+    if (process.platform === 'win32' && child.pid) void endWithThis(child.pid).catch((error: unknown) => console.error('faber: the engine is not tied to the window:', error));
   });
   child.on('error', (type, location) => {
     broke = `${type} ${location}`;
@@ -62,12 +81,26 @@ export function startEngine({ entry, start, handlers, ended }: EngineOptions): E
       else child.postMessage({ k: 'watch' } satisfies EngineWatch, [port]);
     },
     async stop(withinMs) {
-      stopping = true;
-      if (gone) return;
-      const late = setTimeout(() => child.kill(), withinMs);
-      void link.call('shutDown', null).catch(() => {});
+      ask();
+      if (gone) return null;
+      let forced = false;
+      const late = setTimeout(() => {
+        forced = true;
+        child.kill();
+      }, withinMs);
       await exited;
       clearTimeout(late);
+      if (forced) return `the engine was still saving after ${withinMs} ms`;
+      return code === 0 ? null : `the engine did not stop well: ${exitWords(code)}`;
+    },
+    stopNow(withinMs) {
+      const { pid } = child;
+      ask();
+      if (gone || pid === undefined) return true;
+      // The question left with `ask`; nothing else of this process runs until the engine is gone.
+      if (goneWithin(() => runs(pid), withinMs)) return true;
+      child.kill();
+      return false;
     },
     kill() {
       stopping = true;
