@@ -52,6 +52,8 @@ test('npm resolves to node and its own script, not to a shim that needs a shell'
   assert.deepEqual(nodeTool('npm', 'C:\\Other;C:\\Node\\', true, there), { command: files[1], prefix: [files[2]] });
   assert.equal(nodeTool('npx', 'C:\\Node', true, there), null, 'npx has no script here');
   assert.equal(nodeTool('git', 'C:\\Node', true, () => true), null);
+  for (const near of ['.', '.\\bin', 'bin', '']) assert.equal(nodeTool('npm', near, true, () => true), null, `${near}: a folder of the project`);
+  assert.equal(nodeTool('npm', '.:bin', false, () => true), null);
   assert.deepEqual(nodeTool('npx', '/usr/bin', false, () => true), { command: '/usr/bin/node', prefix: ['/usr/lib/node_modules/npm/bin/npx-cli.js'] });
 });
 
