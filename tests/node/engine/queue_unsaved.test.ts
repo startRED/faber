@@ -193,6 +193,25 @@ test('an edit reserves its message until the draft is saved', async () => {
   assert.equal(d.disk.get(id)?.queued?.[0]?.text, 'edited');
 });
 
+test('Stop removes an approved plan from disk before its stale edit answers', async () => {
+  const d = await deskOf();
+  const { id } = await d.working('project');
+  const args = { id, turnId: 'plan', text: 'edited' };
+  await d.s.turns.sendByItself(id, 'approved', { why: 'wake.approvedPlan' }, args.turnId);
+  const held = Promise.withResolvers<void>();
+  const { write } = d.s.store.conversations;
+  d.s.store.conversations.write = async (c) => {
+    await held.promise;
+    await write(c);
+  };
+  const edit = savedFirst(d.s, () => d.call('edit_queued', args))({ kind: 'screen' }, 'edit_queued', args);
+  await settled();
+  d.s.turns.interrupt(id, true);
+  held.resolve();
+  await assert.rejects(edit, { key: 'error.queueChanged' });
+  assert.deepEqual(d.disk.get(id)?.queued, []);
+});
+
 test('an edit releases an explicit send after Stop with no turn open', async () => {
   const d = await deskOf();
   const { id, turnId } = await waiting(d);

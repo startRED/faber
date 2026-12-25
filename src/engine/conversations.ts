@@ -8,6 +8,7 @@ import { join, relative, sep } from 'node:path';
 import { runState } from '../core/conversation_state.ts';
 import { cleanName, endedCurrent } from '../core/model.ts';
 import { VERSION } from '../drivers/persona.ts';
+import { within } from '../drivers/runner.ts';
 import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
 import { keyedMutex } from '../lib/mutex.ts';
@@ -41,6 +42,7 @@ const SAVE_AFTER = 100;
 const RECENT = 15 * 60_000;
 const LET_GO_EVERY = 5 * 60_000;
 const CLOSING = 3_000;
+const WRITE_LIMIT = 20_000;
 /** A save that failed is tried again by itself: until it goes through, only memory has the change. */
 const RETRY_AFTER = 5_000;
 /** The longest the list is kept with no news of a change: a done card leaves it by the clock alone. */
@@ -48,7 +50,6 @@ const LIST_KEPT = 1_000;
 
 interface Entry {
   readonly record: LiveConversation;
-  choice?: Promise<void>;
   holds: number;
   /** It has a file, or is to have one: false while it is only being typed. */
   kept: boolean;
@@ -80,13 +81,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const changed = (): void => void (built = undefined);
   let cancelLetGo = (): void => {};
 
-  // A draft stays private until its write succeeds. The next snapshot must wait for that decision too.
+  // Drafts and piece choices stay private until their writes succeed. The next snapshot must wait for that decision too.
   const writes = keyedMutex();
   const inOrder = (id: string, work: () => Promise<void>): Promise<void> => {
     if (!writes.busy(id)) return writes.run(id, work);
     const late = Promise.withResolvers<never>();
     let expired = false;
-    const cancel = s.clock.after(10_000, () => {
+    const cancel = s.clock.after(WRITE_LIMIT, () => {
       expired = true;
       late.reject(new Fail('error.store.write'));
     });
@@ -100,15 +101,6 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const entry = memory.get(id);
     if (leaving.has(id)) return;
     if (!entry || (!entry.kept && !draft)) return void failing.delete(id);
-    // A later snapshot replaces a queued one in the store, so it must include the outcome of the choice.
-    if (entry.choice) {
-      await entry.choice.catch(() => {});
-      if (memory.get(id) !== entry) return;
-      if (draft) {
-        if (entry.record.pieceValues) draft.pieceValues = entry.record.pieceValues;
-        else delete draft.pieceValues;
-      }
-    }
     // One that failed already is not waited for at each change: whoever clicks would wait for nothing. The retry comes by itself.
     const patient = !refused.has(id);
     refused.add(id);
@@ -154,21 +146,21 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (memory.get(id) !== entry || leaving.has(id)) throw gone();
       const previous = entry.record.pieceValues;
       const late = Promise.withResolvers<never>();
-      const cancel = s.clock.after(20_000, () => late.reject(new Fail('error.store.write')));
+      const cancel = s.clock.after(WRITE_LIMIT, () => late.reject(new Fail('error.store.write')));
       try {
         const saving = s.store.conversations.write({ ...entry.record, pieceValues: pieces }, true);
-        entry.choice = Promise.race([saving, late.promise]);
-        await entry.choice;
+        await Promise.race([saving, late.promise]);
         if (memory.get(id) !== entry || entry.record.pieceValues !== previous) throw gone();
         entry.record.pieceValues = pieces;
       } finally {
         cancel();
-        delete entry.choice;
       }
     });
-    if (entry.choice) await entry.choice.catch(() => {});
     // Everything changed so far is on the disk already. Written again it would lose what a later Faber put in the file.
-    if (entry.kept && !saves.pending(id)) return;
+    if (entry.kept && !saves.pending(id)) {
+      if (writes.busy(id)) await inOrder(id, async () => {});
+      return;
+    }
     entry.kept = true;
     changed();
     saves.mark(id);
@@ -431,7 +423,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     for (const entry of [...memory.values()].filter((e) => unused(e, needed()))) {
       const { id } = entry.record;
       if (!(await saves.flush(id).then(() => true, () => false))) continue;
-      if (memory.get(id) === entry && !leaving.has(id) && !entry.choice && !saves.pending(id) && !writes.busy(id) && unused(entry, needed())) {
+      if (memory.get(id) === entry && !leaving.has(id) && !saves.pending(id) && !writes.busy(id) && unused(entry, needed())) {
         if (entry.record.commands) commandsOf.set(id, entry.record.commands);
         forget(id, false);
       }
@@ -548,6 +540,12 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         entry.record.queued = draft.queued;
         entry.record.updatedAt = Math.max(entry.record.updatedAt, draft.updatedAt);
         changed();
+      }).catch(async (e: unknown) => {
+        // Stop removed the item while the draft was written. Flush only after releasing its place in the queue.
+        if (!mine.draft && e instanceof Fail && e.key === 'error.queueChanged') {
+          await within(saves.flush(id).catch((error: unknown) => saveFailed(id, error)), WRITE_LIMIT, undefined, s.clock);
+        }
+        throw e;
       });
     },
     savedBy,
@@ -731,15 +729,19 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     },
   };
 
-  /** Everything is on the disk, or was tried for a while: a file held by another program often lets go. */
-  const saveAll = async (): Promise<void> => {
+  /** Retry a busy file and return the time left for the rest of this shutdown pass. */
+  const saveAll = async (): Promise<number> => {
     const until = s.clock.steady() + CLOSING;
-    const pending = [...memory.keys()].filter(writes.busy).map((id) => writes.run(id, () => {}));
-    for (;;) {
-      if (await saves.flushAll().then(() => true, () => false)) return void (await Promise.all(pending));
-      if (s.clock.steady() >= until) return s.log('some conversations could not be saved while closing');
-      await new Promise<void>((again) => s.clock.after(100, again));
+    const pending = Promise.all([...memory.keys()].filter(writes.busy).map((id) => writes.run(id, () => {})));
+    while (s.clock.steady() < until) {
+      const saved = Promise.all([saves.flushAll(), pending]).then(() => true, () => false);
+      if (await within(saved, until - s.clock.steady(), false, s.clock)) return Math.max(0, until - s.clock.steady());
+      const left = until - s.clock.steady();
+      if (left <= 0) break;
+      await new Promise<void>((again) => s.clock.after(Math.min(100, left), again));
     }
+    s.log('some conversations could not be saved while closing');
+    return 0;
   };
   return {
     port,
@@ -757,15 +759,12 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       const cleaned = leftovers.stop();
       // At once: the end of a Windows session gives a few seconds, and another module may take them all, as may a temporary
       // chat, which goes only after its app, git and a restore. A file held for a moment is tried again at once too.
-      const choices = Promise.allSettled([...memory.values()].map((entry) => entry.choice));
-      await Promise.all([saveAll(), choices]);
-      await closeOtherTemporary();
-      await cleaned;
+      const left = await saveAll();
+      await within(Promise.all([closeOtherTemporary(), cleaned]), left, undefined, s.clock);
     },
     async last() {
-      await saveAll();
-      await s.store.conversations.keepList(true);
-      await s.store.settled();
+      const left = await saveAll();
+      await within(s.store.conversations.keepList(true).then(() => s.store.settled()), left, undefined, s.clock);
     },
   };
 };

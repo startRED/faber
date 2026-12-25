@@ -359,6 +359,65 @@ test('a change that cannot be saved is no failure of the command: the screen hea
   await until(() => saved(id).pinnedAt === 1);
 });
 
+test('a clean save waits for a queued choice without writing twice', async (t) => {
+  const { files, port } = await opened(t);
+  const { id } = port.create({ area: 'chat' });
+  await port.appendSaved(id, [says('one')]);
+  const held = Promise.withResolvers<void>();
+  let writes = 0;
+  files.write = () => (++writes, held.promise);
+  const choice = port.saved(id, []);
+  let answered = false;
+  const saved = port.saved(id).then(() => (answered = true));
+  await new Promise(setImmediate);
+  const early = answered;
+  held.resolve();
+  await Promise.all([choice, saved]);
+  assert.deepEqual([early, writes], [false, 1]);
+  await assert.rejects(port.saved('missing', []), { key: 'error.conversationGone' });
+});
+
+test('a draft waits for a slow piece choice and keeps it', async (t) => {
+  const { files, port, clock } = await opened(t);
+  const { id } = port.create({ area: 'chat' });
+  await port.appendSaved(id, [says('one')]);
+  const held = Promise.withResolvers<void>();
+  const snapshots: Conversation['pieceValues'][] = [];
+  files.write = (c) => (snapshots.push(c.pieceValues), held.promise);
+  const choice = port.saved(id, []);
+  await new Promise(setImmediate);
+  const edit = port.savedBy(() => port.saveDraft(id, (c) => void (c.queued = [])), undefined, true);
+  clock.tick(12_000);
+  held.resolve();
+  await Promise.all([choice, edit]);
+  assert.deepEqual(snapshots, [[], []]);
+});
+
+for (const pending of ['draft', 'choice', 'flush']) {
+  test(`shutdown bounds each save pass with a stalled ${pending}`, async (t) => {
+    const { files, port, clock, engine } = await opened(t);
+    const { id } = port.create({ area: 'chat' });
+    await port.appendSaved(id, [says('one')]);
+    const held = Promise.withResolvers<void>();
+    files.write = () => held.promise;
+    files.keepList = async () => {};
+    const saving = pending === 'choice' ? port.saved(id, []) : port.savedBy(() => port.saveDraft(id, (c) => void (c.queued = [])), undefined, true);
+    await new Promise(setImmediate);
+    if (pending === 'flush') port.append(id, [says('two')]);
+    let over = false;
+    const stop = engine.stop().then(() => (over = true));
+    await new Promise(setImmediate);
+    clock.tick(3_000);
+    await new Promise(setImmediate);
+    clock.tick(3_000);
+    await new Promise(setImmediate);
+    const bounded = over;
+    held.resolve();
+    await Promise.all([saving, stop]);
+    assert.ok(bounded);
+  });
+}
+
 for (const next of ['pin', 'delete']) {
   test(`a draft finishes before a later ${next}`, async (t) => {
     const { files, port, saved } = await opened(t);

@@ -136,6 +136,74 @@ for (const end of ['timeout', 'Stop', 'shutdown']) {
   });
 }
 
+for (const end of ['Stop', 'failure', 'removal', 'shutdown', 'success']) {
+  test(`a steered turn owns both closing saves through ${end}`, async () => {
+    const d = await openDesk({ folder: temporaryFolder('steered-close'), replaced: { plans } });
+    const { id } = await d.working('project');
+    Object.assign(d.live.get(id)!, { effort: 'medium' });
+    const signals: AbortSignal[] = [];
+    const held = Promise.withResolvers<void>();
+    Object.assign(d.s.plans, { closed: (_turn: unknown, _block: unknown, signal: AbortSignal) => (signals.push(signal), held.promise) });
+    for (const tag of ['second', 'third']) {
+      await d.s.turns.sendByItself(id, tag, { why: 'wake.asked' }, tag);
+      await settled();
+      d.says(id, { type: 'text', text: 'Done.\n<|faber-wrap-up|>\n{"outcome":"done"}\n<|/faber-wrap-up|>' });
+      if (end === 'success' && tag === 'third') {
+        d.done(id);
+        d.says(id, { type: 'injected', tag: 'stale' });
+        assert.equal(d.s.conversations.get(id)?.queued?.[0]?.id, tag);
+      }
+      d.says(id, { type: 'injected', tag });
+    }
+    const statuses = () => d.s.conversations.get(id)?.messages.filter((m) => m.role === 'assistant').map((m) => m.status);
+    assert.deepEqual(statuses(), ['done', 'done', 'streaming']);
+    if (end === 'Stop') await d.call('interrupt', { id });
+    else if (end === 'failure') d.says(id, { type: 'error', fatal: true, message: 'failed' });
+    else if (end === 'removal') await d.s.conversations.remove(id);
+    else if (end === 'shutdown') await d.engine.stop();
+    else {
+      d.done(id);
+      assert.ok(d.s.turns.current(id));
+    }
+    assert.deepEqual(signals.map((signal) => signal.aborted), [end !== 'success', end !== 'success']);
+    held.resolve();
+    await settled();
+    d.clock.tick(30_000);
+    if (end === 'success') assert.equal(d.s.turns.current(id), undefined);
+    if (end !== 'removal') assert.deepEqual(statuses()?.slice(0, 2), ['done', 'done']);
+  });
+}
+
+test('deletion draining a closing write rolls back its task file', async () => {
+  const d = await openDesk({ folder: temporaryFolder('deleting-close'), replaced: { plans } });
+  Object.assign(d.s.store, { readAdoptedTasks: async () => undefined });
+  const { id } = await d.working('project');
+  const held = Promise.withResolvers<void>();
+  const deleting = Promise.withResolvers<void>();
+  const files = d.s.store.conversations;
+  const { write, remove } = files;
+  files.write = async (c) => {
+    await write(c);
+    await held.promise;
+  };
+  files.remove = async () => {
+    await deleting.promise;
+    await remove(id);
+  };
+  const box = { outcome: 'done', did: 'Fixed login', result: 'Works', verified: 'Tests pass', follow_ups: [{ title: 'Export', done: 'Works' }] };
+  d.says(id, { type: 'text', text: `Done.\n<|faber-wrap-up|>\n${JSON.stringify(box)}\n<|/faber-wrap-up|>` });
+  d.done(id);
+  await until(() => d.disk.get(id)?.followUps?.length);
+  const removed = d.s.conversations.remove(id);
+  await settled();
+  held.resolve();
+  await settled();
+  deleting.resolve();
+  await removed;
+  await d.engine.stop();
+  assert.deepEqual(readdirSync(join(d.project, '.faber/tasks')), []);
+});
+
 test('a stalled closing save releases the turn', async () => {
   const d = await openDesk({ folder: temporaryFolder('stalled-follow-up'), replaced: { plans } });
   const { id } = await d.working('project');

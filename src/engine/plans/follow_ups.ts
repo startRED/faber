@@ -74,6 +74,8 @@ export const writeTasks = async (s: Services, id: string, tasks: readonly Follow
     }
     await save();
     signal?.throwIfAborted();
+    // Deletion drains a running write before it announces that the conversation is gone.
+    if (s.conversations.leaving(id) || !s.conversations.get(id)) throw new Refused('The conversation is gone.');
   } catch (e) {
     if (added.length && !signal?.aborted) drop();
     for (const task of added) await removeFollowUp(project.path, task).catch(() => s.log('a follow-up changed or could not be removed'));
