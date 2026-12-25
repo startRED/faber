@@ -72,8 +72,10 @@ export interface Git extends Executor {
   run(call: { readonly root: string; readonly args: readonly string[]; readonly withinMs?: number; readonly limit?: number }): Promise<Finished>;
   /** With the person's own identity, hooks and signing: only for a commit they asked for. */
   asPerson(call: { readonly root: string; readonly args: readonly string[]; readonly withinMs?: number }): Promise<Finished>;
-  /** Whether git is installed; read again after a setup. */
+  /** Whether git is installed, as last looked for. */
   missing(): boolean;
+  /** Looks for git again at the next question: the person may have installed it meanwhile. */
+  refresh(): void;
 }
 /** A request over HTTPS to an address Faber itself names. No redirect leaves the hosts allowed. */
 export interface Net {

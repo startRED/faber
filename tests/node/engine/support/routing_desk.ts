@@ -66,6 +66,8 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
   const opened: { args: readonly string[]; wrote: readonly unknown[]; killed: () => boolean }[] = [];
   const moves = { left: 4, switched: 0, outOfMoney: false };
   const saves = { ledger: 0, fails: false };
+  /** Whether git is on this PC, and what the last look for it found. */
+  const git = { installed: true, seen: true };
   const disk = { ledger, learned: { kinds: {} } as AutoLearned };
   const kept = <N extends 'ledger' | 'learned'>(name: N) => ({
     now: () => disk[name],
@@ -101,6 +103,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
     },
     drivers: { codex: { models: async () => codexModels, ...(options.codexAccount ? { readAccount: options.codexAccount } : {}) } },
     switches: { automatic: () => true, off: (part: string) => off.has(part) },
+    git: { missing: () => !git.seen, refresh: () => void (git.seen = git.installed) },
     tools: { busy: () => false },
     store: { settings: { now: () => settings }, projects: { now: () => projects }, ledger: kept('ledger'), learned: kept('learned'), localModels: { now: () => ({ models: [] }) } },
     waits: { anotherMove: () => (moves.left -= 1) >= 0, switched: () => void (moves.switched += 1) },
@@ -184,7 +187,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
   };
   let messages = 0;
   const desk = {
-    s, wrote, titles, wakes: sent, watching, off, clock, port, module, told, logged, heard, retired, asked, ran, answers, dispatched, opened, moves, saves, disk, records, live, running, background, subscribe,
+    s, wrote, titles, wakes: sent, watching, off, clock, port, module, told, logged, heard, retired, asked, ran, answers, dispatched, opened, moves, saves, git, disk, records, live, running, background, subscribe,
     /** A conversation as it stands when a message was just sent: its question and the reply that waits for a model. */
     sent(id: string, text: string, more: Partial<Conversation> = {}, earlier: readonly Partial<Message>[] = []): string {
       const reply = `reply-${(messages += 1)}`;
