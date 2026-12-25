@@ -1,0 +1,258 @@
+// Codex behind the engine's one driver shape: which conversations share a server, when one is let go of, and what a launch
+// becomes on the wire.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { codexDriver, type CodexParts, deliveryOf, rulesOf } from '../../../src/drivers/codex/open.ts';
+import type { Driver, Launch, ServerKey, Session, SessionOpen } from '../../../src/drivers/contract.ts';
+import { connectStoreRoots } from '../../../src/store/permissions.ts';
+import { rules, threadOf } from './codex-rules.ts';
+import { bench as serverBench, FakeServer, flush, greet, Heard, type Message, noRunner, openAs, TestClock, turnStarted } from './codex-wire.ts';
+import { identityOf, launcherOf, launchOf, NOTHING, TOKEN, toolServer } from './open_support.ts';
+
+connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] });
+
+const bench = (more: Partial<CodexParts> = {}) => {
+  const wires: FakeServer[] = [];
+  const launcher = launcherOf(() => {
+    const wire = new FakeServer();
+    wires.push(wire);
+    return wire;
+  });
+  const parts: CodexParts = {
+    launcher,
+    spawn: async () => assert.fail('nothing runs here'),
+    dataDir: 'data',
+    apps: () => false,
+    codexFolders: (folder) => [folder],
+    tools: rules.tools,
+    runner: noRunner,
+    clock: new TestClock(),
+    ...more,
+  };
+  return { driver: codexDriver(parts), launcher, wires };
+};
+const at = (wires: readonly FakeServer[], index: number): FakeServer => wires[index] ?? assert.fail(`no server ${index}`);
+const open = (driver: Driver, launch: Partial<Launch> = {}, more: Partial<SessionOpen> = {}): { readonly session: Session; readonly heard: Heard } => {
+  const heard = new Heard();
+  return { session: driver.open({ launch: launchOf(launch), sink: heard.sink, ...more }), heard };
+};
+const CHAT: ServerKey = { area: 'chat', userHooks: false, permissions: 'ask' };
+
+test('conversations share a server only when area, hooks and permissions are the same', async () => {
+  const { driver, launcher, wires } = bench();
+  for (const launch of [{}, {}, { area: 'chat' }, { permissions: 'ask' }, { permissions: 'ask', userHooks: true }] as const) open(driver, launch);
+  await flush();
+  assert.equal(wires.length, 4);
+  assert.equal(launcher.starts[0]?.cwd, 'data');
+  assert.deepEqual([launcher.starts[0]?.env['FABER_AGENT_TOKEN'], launcher.starts[0]?.env['CLAUDECODE']], [null, null], 'the shared process speaks for nobody');
+});
+
+test('a prepared server serves the conversation it waited for, and outlives the preparation', async () => {
+  const { driver, wires } = bench();
+  const release = driver.prepare?.(CHAT, NOTHING);
+  await flush();
+  assert.equal(wires.length, 1);
+  await greet(at(wires, 0));
+  const { session, heard } = open(driver, CHAT);
+  await openAs(at(wires, 0), 'thread');
+  release?.();
+  await flush();
+  assert.equal(at(wires, 0).kills, 0, 'a conversation runs on it');
+  open(driver, CHAT);
+  await flush();
+  assert.equal(wires.length, 1, 'and the next one still joins it');
+  assert.equal(heard.fatal.length, 0);
+  session.close();
+});
+
+test('a prepared server nobody used ends when its last preparation is let go of', async () => {
+  const { driver, wires } = bench();
+  const [first, second] = [driver.prepare?.(CHAT, NOTHING), driver.prepare?.(CHAT, NOTHING)];
+  await flush();
+  await greet(at(wires, 0));
+  first?.();
+  first?.();
+  await flush();
+  assert.equal(at(wires, 0).kills, 0, 'somebody still waits for it');
+  second?.();
+  await flush();
+  assert.ok(at(wires, 0).kills > 0);
+});
+
+test('a retired server keeps the conversations it has, and new ones go to a fresh one', async () => {
+  const { driver, wires } = bench();
+  const old = open(driver);
+  await flush();
+  await greet(at(wires, 0));
+  await openAs(at(wires, 0), 'old');
+  driver.retireServer?.({ area: 'project', userHooks: false, permissions: 'dontAsk' });
+  open(driver);
+  await flush();
+  assert.equal(wires.length, 2);
+  assert.deepEqual([at(wires, 0).kills, old.heard.exits], [0, []]);
+});
+
+test('a server that died is started again for the next conversation', async () => {
+  const { driver, wires } = bench();
+  const first = open(driver);
+  await flush();
+  at(wires, 0).close();
+  await flush();
+  assert.equal(first.heard.fatal.length, 1);
+  const { heard } = open(driver);
+  await flush();
+  assert.equal(wires.length, 2);
+  await greet(at(wires, 1));
+  await openAs(at(wires, 1), 'second');
+  assert.equal(heard.of('started')[0]?.sessionId, 'second');
+});
+
+test('a changed apps setting takes a new server, for a project in Full access alone', async () => {
+  let apps = false;
+  const { driver, wires } = bench({ apps: () => apps });
+  const drawn = async (index: number): Promise<boolean> => JSON.stringify(await at(wires, index).expect('initialize')).includes('mcp-app');
+  open(driver);
+  open(driver, { permissions: 'ask' });
+  await flush();
+  assert.deepEqual([await drawn(0), await drawn(1)], [false, false]);
+  apps = true;
+  open(driver);
+  open(driver, { permissions: 'ask' });
+  await flush();
+  assert.equal(wires.length, 3);
+  assert.equal(await drawn(2), true);
+});
+
+test('a launch opens its thread with its own tools, its token and no config of the project', async () => {
+  const { driver, wires } = bench();
+  const tools = {
+    ...NOTHING,
+    ownConfig: false,
+    servers: [toolServer('faber-docs')],
+    own: { servers: [toolServer('own-notes')], folder: '' },
+    disabledServers: ['faber-docs'],
+    startCard: 'START CARD',
+    skillInstructions: 'SKILL WORDS',
+    guideNote: 'GUIDE NOTE',
+    codexInstructions: 'AGENTS TEXT',
+    projectSkills: { inUse: [], off: ['skip/SKILL.md'], offNames: ['skip'], descriptions: 'SKILL LIST', uncovered: false },
+  };
+  const identity = identityOf();
+  const { heard, session } = open(driver, { tools, title: 'A title', model: 'gpt-x' }, { identity });
+  await flush();
+  await greet(at(wires, 0));
+  const { params }: Message = await openAs(at(wires, 0), 'thread');
+  for (const words of ['START CARD', 'SKILL LIST', 'SKILL WORDS', 'GUIDE NOTE', 'AGENTS TEXT', '# Helpers']) assert.ok(params.developerInstructions.includes(words), words);
+  const { config } = params;
+  assert.deepEqual([config['mcp_servers.faber-docs'].enabled, config['mcp_servers.own-notes'].enabled], [false, true]);
+  assert.deepEqual(config['skills.config'], [{ path: 'skip/SKILL.md', enabled: false }]);
+  assert.deepEqual(config['projects'], { [process.cwd()]: { trust_level: 'untrusted' } });
+  assert.equal(config['shell_environment_policy.set'].FABER_AGENT_TOKEN, TOKEN);
+  assert.equal(params.model, 'gpt-x');
+  assert.ok(!JSON.stringify(heard.events).includes(TOKEN));
+  session.close();
+  assert.equal(identity.revoked, 1);
+});
+
+test('an isolated thread is held by the real rules, and one whose rules fail opens nothing', async () => {
+  const { driver, wires } = bench();
+  const isolated = { permissions: 'isolated', cwd: 'F:/nowhere/at/all' } as const;
+  open(driver, isolated);
+  await flush();
+  const wire = at(wires, 0);
+  await greet(wire);
+  wire.reply(await wire.expect('config/read'), { config: { mcp_servers: { theirs: { command: 'x' } } } });
+  const { params } = await wire.expect('thread/start');
+  assert.equal(params.config[`permissions.${params.config.default_permissions}`].network.enabled, false);
+  assert.deepEqual([params.config['features.shell_tool'], params.config['mcp_servers']], [false, { theirs: { enabled: false } }]);
+  assert.equal(params.sandbox, undefined);
+
+  const broken = bench({ codexFolders: async () => Promise.reject(new Error('unreadable')) });
+  const refused = open(broken.driver);
+  await flush();
+  await greet(at(broken.wires, 0));
+  await flush();
+  assert.deepEqual([refused.heard.fatal, refused.heard.exits], [['error.projectSandbox'], [true]]);
+  assert.ok(!at(broken.wires, 0).bytes.includes('thread/start'));
+});
+
+test('a goal the saved thread may hold is checked as it resumes, and forgotten for a new thread', async () => {
+  const { driver, wires } = bench();
+  open(driver, { resume: 'saved' }, { nativeGoal: 'checkStopped' });
+  open(driver, {}, { nativeGoal: 'checkStopped' });
+  await flush();
+  const wire = at(wires, 0);
+  await greet(wire);
+  const methods = (await wire.unread()).map(({ method }) => method);
+  assert.ok(methods.includes('thread/unsubscribe'), 'the saved thread is let go of, then asked for its goal');
+  assert.ok(methods.includes('thread/start'), 'the new one just opens');
+  open(driver, { resume: 'source' }, { nativeGoal: 'checkStopped', fork: { session: 'source', cursor: { entry: null, turn: 'turn' } } });
+  assert.deepEqual((await wire.unread()).map(({ method }) => method), ['thread/fork'], "a branch leaves the source's goal alone");
+});
+
+test('a permission check that breaks refuses the request, and the shared server goes on', async () => {
+  const touchesCredentials = (): never => assert.fail('the check broke');
+  const { wire, open: openThread } = serverBench({ rules: { ...rules, access: { ...rules.access, touchesCredentials } } });
+  await greet(wire);
+  const { heard } = openThread(threadOf('ask'));
+  await openAs(wire, 'thread');
+  heard.clear();
+  wire.emit(turnStarted('thread', 'turn'));
+  const params = { threadId: 'thread', turnId: 'turn', itemId: 'item', command: 'cat secret' };
+  wire.emit({ id: 'card', method: 'item/commandExecution/requestApproval', params });
+  const answers = (await wire.unread()).filter(({ id }) => id === 'card');
+  assert.deepEqual(answers.map(({ result }) => result), [{ decision: 'decline' }]);
+  assert.deepEqual([heard.of('permission'), heard.fatal], [[], []]);
+});
+
+test('the account and the models are read from a server of their own, which then ends', async () => {
+  const { driver, wires } = bench();
+  const models = driver.models?.();
+  await flush();
+  const wire = at(wires, 0);
+  await greet(wire);
+  wire.reply(await wire.expect('model/list'), { data: [{ id: 'a' }, { id: 'b', isDefault: true }, { id: 'c', hidden: true }] });
+  assert.deepEqual(await models, { listed: ['a', 'b'], recommended: 'b' });
+  assert.equal(wire.kills, 1);
+
+  const account = driver.readAccount?.();
+  await flush();
+  const second = at(wires, 1);
+  await greet(second);
+  second.refuse(await second.expect('account/rateLimits/read'), 'no');
+  second.reply(await second.expect('account/read'), { account: { type: 'chatgpt', planType: 'plus' } });
+  assert.ok((await account)?.some(({ type }) => type === 'signals'));
+
+  const none = bench({ launcher: launcherOf(() => new FakeServer(), []) }).driver;
+  assert.deepEqual([await none.models?.(), await none.readAccount?.()], [{ listed: [] }, []]);
+  const { heard } = open(none);
+  await flush();
+  assert.equal(heard.fatal.length, 1, 'an open says that Codex is missing');
+});
+
+test('closing the driver ends every server, with what is open on it', async () => {
+  const { driver, wires } = bench();
+  const { heard } = open(driver);
+  driver.prepare?.(CHAT, NOTHING);
+  await flush();
+  await greet(at(wires, 0));
+  await greet(at(wires, 1));
+  await openAs(at(wires, 0), 'thread');
+  let over = false;
+  void driver.close().then(() => (over = true));
+  await flush();
+  assert.ok(over);
+  assert.ok(wires.every(({ kills }) => kills > 0));
+  assert.equal(heard.exits.length, 1);
+});
+
+test('what the tools module prepared reaches the thread whole, and an absent part stays absent', () => {
+  assert.deepEqual(deliveryOf(NOTHING), { launches: [], disabledServers: [], agentOverrides: [], skillsOff: [], ownConfig: true, drawsApps: false });
+});
+
+test('the rules are the engine\'s own: a sign-in file and Faber\'s data are refused', () => {
+  const { access, tools } = rulesOf({ tools: rules.tools, codexFolders: () => [] });
+  assert.equal(access.touchesCredentials({ command: 'cat ~/.codex/auth.json' }, undefined, () => undefined), true);
+  assert.equal(access.touchesCredentials({ command: 'ls' }, undefined, () => undefined), false);
+  assert.deepEqual([tools.browser.NAME, tools.map.NAME, tools.review.NAME, tools.progress.toolOf('plan')], ['browse', 'map', 'review', 'Plan']);
+});

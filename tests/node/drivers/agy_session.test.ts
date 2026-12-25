@@ -7,15 +7,10 @@ import { basename, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { type AgyOptions, BRIDGE_CLOSED, startAntigravity } from '../../../src/drivers/agy.ts';
 import { environment } from '../../../src/drivers/agy/session.ts';
-import type { EventSink, ServerLaunch, Session } from '../../../src/drivers/contract.ts';
+import type { ServerLaunch, Session } from '../../../src/drivers/contract.ts';
 import type { EnvChanges, ProcessTree } from '../../../src/native/types.ts';
 import { folder, NO_TOOLS, type Recorded, recording, server, words } from './agy_support.ts';
 import { FakeProcess, Heard, heldClock, type HeldClock, type Loose, settle } from './replay.ts';
-
-const redact =
-  (sink: EventSink, secret: string): EventSink =>
-  (event) =>
-    sink(JSON.parse(JSON.stringify(event).replaceAll(secret, '[redacted]')));
 
 /** The files of a session go behind its last event. */
 const removed = async (path: string): Promise<void> => {
@@ -54,7 +49,6 @@ const play = (t: TestContext, more: Partial<AgyOptions> = {}, servers: readonly 
     skillsOff: [],
     ownConfig: false,
     bringsOwnConfig: async () => false,
-    redact,
     words,
     server,
     spawn: async (_bin, args, cwd, env) => {

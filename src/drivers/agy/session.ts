@@ -4,7 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EnvChanges } from '../../native/types.ts';
+import { Fail } from '../../shared/failure.ts';
 import { anyTool, type ServerParts, type Tools } from '../claude/faber_server.ts';
+import { redactSink } from '../codex/redact.ts';
 import type { ConversationIdentity, EventSink, Permissions, ServerLaunch, Session } from '../contract.ts';
 import { lateSession } from '../late_session.ts';
 import type { DriverProcess } from '../process.ts';
@@ -51,8 +53,6 @@ export interface AgyOptions {
    * contract-request: `foundBy` of src/projects/project_settings.ts, for `gemini` and the person's home folder.
    */
   readonly bringsOwnConfig: (cwd: string) => Promise<boolean>;
-  /** contract-request: `redactSink` of src/drivers/codex/redact.ts (lane read-codex). */
-  readonly redact: (sink: EventSink, secret: string) => EventSink;
   readonly words: AgyWords;
   readonly server: ServerParts;
   /** The person's home folder, whose sign-in folders a read-only session never reads. */
@@ -62,8 +62,6 @@ export interface AgyOptions {
   readonly timers?: Timers;
 }
 
-/** A start that is refused, by the key the screen translates. */
-class Refused extends Error {}
 const STOPPED = 'error.driverStopped';
 const NO_TOOLS: Tools = {
   helper: false,
@@ -122,7 +120,7 @@ const placeOf = async (opts: AgyOptions, tmp: string): Promise<Place> => {
   const [project, data] = [await realPath(opts.cwd, opts.cwd), await realPath(opts.data, opts.data)];
   // A project that holds Faber's data folder would hold this session's own folder and Antigravity's sign-in profile: the
   // project would no longer be outside it, so it does not start. Nor does one whose real place is unknown.
-  if (project === undefined || data === undefined || inside(project, data)) throw new Refused(STOPPED);
+  if (project === undefined || data === undefined || inside(project, data)) throw new Fail(STOPPED);
   const work = join(tmp, 'work');
   await mkdir(work);
   const out = await keptOut(opts.home, data);
@@ -167,7 +165,7 @@ interface Started {
 }
 const begin = async (opts: AgyOptions, servers: readonly ServerLaunch[], undo: Undo, timers: Timers): Promise<Started> => {
   const refused = await refusal(opts);
-  if (refused !== undefined) throw new Refused(refused);
+  if (refused !== undefined) throw new Fail(refused);
   const folder = await openFolder(opts.data, 'antigravity');
   const profile = await openFolder(folder, 'profile');
   const skips = await skip(profile, opts.permissions === 'plan' ? [] : opts.skillsOff);
@@ -225,13 +223,13 @@ export const startAntigravity = (opts: AgyOptions, servers: readonly ServerLaunc
     try {
       started = await begin(opts, servers, undo, timers);
     } catch (error) {
-      if (!(error instanceof Refused)) console.error('faber: Antigravity could not start:', error);
+      if (!(error instanceof Fail)) console.error('faber: Antigravity could not start:', error);
       await undo.run();
       late.giveUp();
-      return fail(error instanceof Refused ? error.message : STOPPED, true);
+      return fail(error instanceof Fail ? error.key : STOPPED, true);
     }
     const { process: child, parts } = started;
-    const sink = parts.secret === undefined ? onEvent : opts.redact(onEvent, parts.secret);
+    const sink = parts.secret === undefined ? onEvent : redactSink(onEvent, parts.secret);
     const emit: EventSink = (event) => {
       // What the process could still read stays until it is known to be gone.
       if (event.type === 'writerExit' && event.confirmed) void undo.run();

@@ -4,7 +4,7 @@
 import type { Tuning } from '../contract.ts';
 import type { Tools } from '../claude/faber_server.ts';
 
-/** contract-request: src/drivers/persona.ts and src/drivers/helper.ts (`HELPERS`), under the same names. */
+/** src/drivers/persona.ts, under the same names. */
 export interface AgyWords {
   projectDetails(tuning: Tuning, verify: boolean, helper: boolean): string;
   readonly HELPERS: string;
