@@ -1,6 +1,6 @@
 # For the install proof: quits a real Faber 2.0 as a person does, by "Quit" in the menu of its tray icon, and opens another
 # program right after. 2.0 gives its mutex back before it saves, and `-Freeze` stops it in that very moment.
-param([int]$Process, [string]$Quit, [int]$Wait = 0, [string]$Then = '', [switch]$Asked, [switch]$Freeze, [switch]$Resume)
+param([int]$Process, [int]$Wait = 0, [string]$Then = '', [switch]$Asked, [switch]$Freeze, [switch]$Resume)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -41,6 +41,17 @@ public static class Tray {
     }
     throw new Exception("no tray menu");
   }
+  // 2.0's question is a task dialog, and 1000 is the button that agrees (`rfd` 0.16, `ID_CUSTOM_OK`).
+  public static void Agree(uint process) {
+    bool asked = false;
+    for (int began = Environment.TickCount; Environment.TickCount - began < 20000;) {
+      IntPtr question = Find(process, "#32770", true);
+      if (question != IntPtr.Zero) { asked = true; PostMessageW(question, 0x466, (IntPtr)1000, IntPtr.Zero); }
+      else if (asked) return;
+      Thread.Sleep(asked ? 5 : 100);
+    }
+    throw new Exception(asked ? "the question stayed" : "no question");
+  }
   public static bool Open() { IntPtr mutex = OpenMutexW(0x100000, false, "io.github.startred.faber-sim"); if (mutex == IntPtr.Zero) return false; CloseHandle(mutex); return true; }
   public static void Freeze(IntPtr process) { NtSuspendProcess(process); }
   public static void Thaw(IntPtr process) { NtResumeProcess(process); }
@@ -52,17 +63,7 @@ if ($Resume) { [Tray]::Thaw($handle); return }
 [Tray]::Quit($Process)
 if ($Asked) {
   # A reply is running, so 2.0 asks first.
-  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-  $element = [Windows.Automation.AutomationElement]
-  $named = New-Object Windows.Automation.PropertyCondition($element::NameProperty, $Quit)
-  $mine = New-Object Windows.Automation.PropertyCondition($element::ProcessIdProperty, $Process)
-  $until = (Get-Date).AddSeconds(20)
-  do {
-    Start-Sleep -Milliseconds 100
-    $button = $element::RootElement.FindFirst('Descendants', (New-Object Windows.Automation.AndCondition($named, $mine)))
-  } while (-not $button -and (Get-Date) -lt $until)
-  if (-not $button) { throw 'no question' }
-  $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  [Tray]::Agree($Process)
 }
 $watch = [Diagnostics.Stopwatch]::StartNew()
 while ([Tray]::Open() -and $watch.ElapsedMilliseconds -lt 60000) { }

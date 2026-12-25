@@ -1,14 +1,16 @@
 // Drives an unpacked or installed Faber as a person's own programs would: through its command line. Shared by the proof on
 // this PC (prove-package.mjs) and the one that installs for real (prove-install.mjs).
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 const FAKE = path.join(import.meta.dirname, 'compare/fake-cli.mjs');
+const AGY = path.join(import.meta.dirname, '../tests/node/host/support/agy_with_tools.mjs');
 
-/** An AI CLI installed as npm installs one, which answers any words with a recorded reply and writes its calls in `world`. */
+/** Two AI CLIs installed as npm installs one: one answers any words with a recorded reply and writes its calls in `world`, the
+ * other is an Antigravity that uses one of Faber's tools for every message. */
 export function standIn(npm, world) {
   const own = path.join(npm, 'node_modules/faber-stand-in');
   mkdirSync(own, { recursive: true });
@@ -19,6 +21,21 @@ process.argv = [process.argv[0], FAKE, ${JSON.stringify(world)}, 'claude', ...pr
 await import(${JSON.stringify(pathToFileURL(FAKE).href)});
 `);
   writeFileSync(path.join(npm, 'claude.cmd'), '@ECHO off\r\nnode "%~dp0\\node_modules\\faber-stand-in\\cli.mjs" %*\r\n');
+  writeFileSync(path.join(own, 'agy.mjs'), `process.argv = [process.argv[0], ${JSON.stringify(AGY)}, ${JSON.stringify(world)}];
+await import(${JSON.stringify(pathToFileURL(AGY).href)});
+`);
+  writeFileSync(path.join(npm, 'agy.cmd'), '@ECHO off\r\nnode "%~dp0\\node_modules\\faber-stand-in\\agy.mjs" %*\r\n');
+}
+
+/** Looks for console windows that show up from now on, however shortly. `seen` ends the look. */
+export async function consoles() {
+  const looking = spawn(path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'console-windows.ps1')], { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
+  let out = '';
+  looking.stdout.on('data', (text) => { out += text; });
+  const ended = new Promise((done) => looking.once('close', done));
+  await eventually('The look for windows did not start', () => out.includes('ready'), 60_000);
+  return { async seen() { looking.stdin.end('stop\n'); await ended; return out.split(/\r?\n/).filter((line) => line && line !== 'ready'); } };
 }
 
 export async function eventually(label, check, ms = 120_000) {
@@ -75,6 +92,34 @@ export function faber({ folder, env, data }) {
         return messages.at(-2)?.text === text && messages.at(-1).status === 'done';
       }, 60_000);
       return id;
+    },
+    /** Has the stand-in of Antigravity use a tool in `project`; answers what it said and which tools it was given. */
+    async tool(project) {
+      // As the first look of Settings: until then nobody knows that it is signed in.
+      ask('call', 'setup_check', JSON.stringify({ vendor: 'antigravity' }));
+      const id = ask('call', 'send', JSON.stringify({ req: { conversationId: null, area: 'project', projectId: project, text: 'Use a tool', images: [], files: [], choice: { vendor: 'gemini' } }, access: null }));
+      const reply = await eventually('Antigravity did not answer', () => { const last = read(id).at(-1); return ['done', 'error'].includes(last.status) && last; }, 90_000);
+      if (reply.status === 'error') throw new Error(`Antigravity failed: ${readFileSync(path.join(data, 'conversations', `${id}.json`), 'utf8')}`);
+      return JSON.parse(reply.text);
+    },
+    /** Has an Antigravity in `world` start its tool server and read nothing more of it, ends whoever owns the server with `end`
+     * (given the CLI's process id) and answers how long the server's two processes lived after that. */
+    async serverEnds(project, world, end) {
+      const deaf = path.join(world, 'deaf');
+      writeFileSync(deaf, '');
+      await this.tool(project);
+      rmSync(deaf);
+      const server = Number(readFileSync(path.join(world, 'servers.txt'), 'utf8').trim().split('\n').at(-1));
+      const starter = () => processesOf(path.join(folder, 'bin/faber.exe')).find((row) => row.pid === server);
+      const program = () => processesOf(exe).find((row) => row.parent === server);
+      await pause(1500);
+      const [outer, inner] = [starter(), program()];
+      if (!outer || !inner) throw new Error('The tool server ended before its owner');
+      const began = performance.now();
+      await end(outer.parent);
+      const lives = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
+      await eventually('The tool server outlived its owner', () => !lives(outer.pid) && !lives(inner.pid), 10_000);
+      return Math.round(performance.now() - began);
     },
     /** The conversation as its file holds it, which is what the other Faber finds. */
     read,

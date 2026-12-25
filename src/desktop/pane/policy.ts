@@ -45,7 +45,7 @@ export function siteKey({ type, key, code, control, shift, alt, meta }: PressedK
   const digit = /^Digit([1-9])$/.exec(code)?.[1];
   if (held === 'c' && digit) return `tab${digit}`;
   const keys: Readonly<Record<string, string>> = {
-    't c': 'new', 't cs': 'reopen', 'w c': 'close', 'tab c': 'next', 'tab cs': 'previous', 'l c': 'address', 'r c': 'reload',
+    't c': 'new', 't cs': 'reopen', 'w c': 'close', 'tab c': 'next', 'tab cs': 'previous', 'l c': 'address', 'r c': 'reload', 'f5 ': 'reload',
     'arrowleft a': 'back', 'arrowright a': 'forward',
   };
   return keys[`${key.toLowerCase()} ${held}`] ?? null;

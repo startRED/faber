@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { startHost } from '../../../src/host/run.ts';
-import { claimData } from '../../../src/host/storage_choice/storage_move.ts';
+import { claimData, patience } from '../../../src/host/storage_choice/storage_move.ts';
 import { claimFolder } from '../../../src/store/budget.ts';
 import { folder } from './support/chosen.ts';
 
@@ -33,7 +33,12 @@ test('with a move pending the claim waits for the engine that is closing, and wi
     return { close: async () => {} } as never;
   };
   await assert.rejects(claimData(data, undefined, claim, 2_000));
+  // Tools left on a drive that is unplugged, which may be for months: nobody asked for a restart.
   mkdirSync(join(data, 'storage-move'), { recursive: true });
+  writeFileSync(join(data, 'storage-move', 'leftovers.json'), '[]');
+  tries = 0;
+  await assert.rejects(claimData(data, undefined, claim, 2_000));
+  assert.deepEqual([tries, await patience(data)], [1, 0]);
   writeFileSync(join(data, 'storage-move', 'request.json'), '{}');
   tries = 0;
   await claimData(data, undefined, claim, 2_000);

@@ -10,6 +10,7 @@ import type { Settings } from '../shared/model.ts';
 import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { adoptAutostart, windowsAutostart } from './autostart.ts';
+import { recordCrashes } from './crashes.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
 import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
@@ -62,6 +63,7 @@ app.setPath('userData', profile);
 app.setPath('sessionData', profile);
 // A second launch brings the open window forward. Runs with their own data folder (tests) stay separate.
 if (!process.env.FABER_DATA_DIR && !app.requestSingleInstanceLock()) process.exit(0);
+if (!testmode.sandboxed) recordCrashes(dataDir, app.getVersion(), COMMIT);
 
 app.enableSandbox();
 registerSchemes();
@@ -187,6 +189,15 @@ const views = createViews({
   language: spoken,
   news: (news) => engine?.link.note('paneNews', news),
   appControl: (params) => appView.act(params),
+  menu: (items) => {
+    const own = window.current();
+    if (own && !testmode.hidden) Menu.buildFromTemplate(items).popup({ window: own });
+  },
+  leave: ({ title, text, go, stay }) => {
+    const own = window.current();
+    return !own || dialog.showMessageBoxSync(own, { type: 'question', title: 'Faber', message: title, detail: text, buttons: [go, stay], defaultId: 1, cancelId: 1, noLink: true }) === 0;
+  },
+  attended: () => window.current()?.isFocused() === true,
   testing: testmode.testing,
 });
 

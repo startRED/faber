@@ -33,7 +33,7 @@ import { storeRoots } from '../store/permissions/ports.ts';
 import { openAlone } from '../store/workspace/alone.ts';
 import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
-import { atStart, claimData, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
+import { atStart, claimData, type Hold, type MoveShell, patience, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
 import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
@@ -100,7 +100,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   const unhook = test ? undefined : installHook(dataDir, version, commit);
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
   // The record is held for this engine's life, so no other Faber opens the data before the last save.
-  const { path: chatDir, held } = await openAlone(dataDir, chatDirOf(dataDir));
+  const { path: chatDir, held } = await openAlone(dataDir, chatDirOf(dataDir), await patience(dataDir), outside.quit);
   // The folder is claimed before anything moves in it, so no second engine opens in the middle of a move.
   const claimed = await claimData(dataDir, outside.quit).catch((e: unknown) => {
     held.close();

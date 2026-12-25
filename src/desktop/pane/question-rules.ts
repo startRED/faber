@@ -68,6 +68,32 @@ export function certificateQuestion(words: Words, language: string, site: string
   };
 }
 
+/** A server's or a proxy's user name and password. `open` says that others could read what is typed. */
+export function signInQuestion(words: Words, asked: { site: string; proxy: boolean; open: boolean }): Question {
+  return {
+    title: words(asked.proxy ? 'signinProxy' : 'signinTitle', { site: asked.site }),
+    ...(asked.open ? { text: words('signinOpen') } : {}),
+    fields: [{ label: words('signinUser') }, { label: words('signinPassword'), secret: true }],
+    buttons: [{ id: '', label: words('cancel') }, { id: 'send', label: words('signinSend'), main: true }],
+  };
+}
+
+const PLACES = { geolocation: 'locationTitle', notifications: 'noticesTitle' } as const;
+/** What a page may ask the person for. */
+export const asksPerson = (permission: string): permission is keyof typeof PLACES => Object.hasOwn(PLACES, permission);
+
+export const permissionQuestion = (words: Words, site: string, permission: keyof typeof PLACES): Question => ({
+  title: words(PLACES[permission], { site }),
+  buttons: [{ id: 'block', label: words('block'), main: true }, { id: 'allow', label: words('allow') }],
+});
+
+/** A site whose certificate this computer does not trust. Enter goes back. */
+export const privateQuestion = (words: Words, site: string, error: string): Question => ({
+  title: words('privateTitle', { site }),
+  text: words('privateText', { error: error.replace(/^net::/, '') }),
+  buttons: [{ id: 'pass', label: words('privateGo') }, { id: '', label: words('privateBack'), main: true }],
+});
+
 /** The certificate the person picked, or null: nothing goes to the site. */
 export const pickedCertificate = <T extends Certificate>(said: Said | null, list: readonly T[]): T | null =>
   said?.id === 'send' ? (list[said.choice ?? -1] ?? null) : null;

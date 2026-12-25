@@ -32,7 +32,9 @@ export interface Card {
 
 const script = () => readFileSync(path.join(import.meta.dirname, 'card-page.cjs'), 'utf8');
 
-export async function openCard(window: BrowserWindow, over: Box, look: Look, drawn: { question: Question } | { find: FindBar }): Promise<Card> {
+type Drawn = { question: Question } | { find: FindBar };
+
+export async function openCard(window: BrowserWindow, over: Box, look: Look, drawn: Drawn): Promise<Card> {
   const view = new WebContentsView({
     webPreferences: { session: session.fromPartition('faber-cards', { cache: false }), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
   });
@@ -68,8 +70,7 @@ export async function openCard(window: BrowserWindow, over: Box, look: Look, dra
   view.setBackgroundColor(look.back);
   view.setBorderRadius(10);
   try {
-    // The page process of the card before may still be ending: Chromium then fails this load once.
-    await contents.loadURL('about:blank').catch((error: unknown) => (closed ? Promise.reject(error) : contents.loadURL('about:blank')));
+    await contents.loadURL('about:blank');
     await run(script());
     // Its width first: the height follows from it.
     height = 1;
