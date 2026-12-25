@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { PassThrough, Writable } from 'node:stream';
 import { test } from 'node:test';
+import type { ProcessTree } from '../../../src/native/types.ts';
 import { Apps } from '../../../src/drivers/claude/apps.ts';
 import { Background } from '../../../src/drivers/claude/background.ts';
 import { answer, initialize } from '../../../src/drivers/claude/test_runs.ts';
+import { startClaude } from '../../../src/drivers/claude/session.ts';
 import { Writers } from '../../../src/drivers/claude/writers.ts';
 import { type AppAnswer, type AppRequest, oneshot } from '../../../src/drivers/contract.ts';
 import { type Child, driverProcess } from '../../../src/drivers/native_process.ts';
-import { WriteError } from '../../../src/drivers/process.ts';
-import { fixtureText, type Loose, settle } from './replay.ts';
+import { type DriverProcess, WriteError } from '../../../src/drivers/process.ts';
+import { launch, options } from './claude_support.ts';
+import { FakeProcess, fixtureText, heldClock, type Loose, settle } from './replay.ts';
 
 // ------------------------------------------------------------------------------------------- subagents left in the background
 
@@ -289,7 +292,7 @@ const child = (stdin: Writable, finished: () => boolean): Child & { readonly std
     stdout: new PassThrough(),
     stderr: new PassThrough(),
     exited: Promise.resolve(3),
-    tree: { descendants: () => [{ pid: 9, created: 1n }], terminate: say('terminate'), finish },
+    tree: { descendants: () => [{ pid: 9, created: 1n }], terminate: say('terminate'), finish } as Partial<ProcessTree> as ProcessTree,
     kill: say('kill'),
     close: say('close'),
   };
@@ -345,4 +348,17 @@ test('a failed write says whether some of it went, and an end that was not confi
   assert.deepEqual(native.told, ['terminate', 'kill', 'finish', 'terminate', 'kill', 'finish', 'close']);
   assert.equal(await process.kill(), true);
   assert.equal(native.told.length, 7);
+});
+
+test('a session shows the tree of its process, for the memory limits, from the moment it runs', async () => {
+  const native = child(new PassThrough(), () => true);
+  let run: (process: DriverProcess) => void = () => {};
+  const spawn = (): Promise<DriverProcess> => new Promise((resolve) => (run = resolve));
+  const session = startClaude(options(new FakeProcess(), heldClock(), launch('chat'), { spawn }), () => {});
+  await settle();
+  assert.equal(session.tree, undefined, 'nothing runs yet');
+  run(driverProcess(native));
+  await settle();
+  assert.equal(session.tree, native.tree, 'the very tree the process runs in, not a copy');
+  session.close();
 });

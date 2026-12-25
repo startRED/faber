@@ -1,7 +1,7 @@
 // The process a driver talks to, as it sees it: lines in, lines out, and one way to end everything that was started. What
 // opens it (`src/native`, or a recording in a test) is injected, so no driver ever starts a program by itself.
 
-import type { ProcessIdentity } from '../native/types.ts';
+import type { ProcessIdentity, ProcessTree } from '../native/types.ts';
 
 export type { ProcessIdentity };
 
@@ -32,6 +32,8 @@ export interface DriverProcess {
   ended(): Promise<{ readonly code: string; readonly stderr: string }>;
   /** What it started that still runs; throws when that cannot be told. Absent for a recording, which owns no process. */
   readonly descendants?: () => readonly ProcessIdentity[];
+  /** Everything it started, as the memory limits read and cap it. Absent for a recording. */
+  readonly tree?: ProcessTree;
 }
 
 const LF = 10;
