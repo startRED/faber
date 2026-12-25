@@ -2,13 +2,14 @@
 // answers only while a file of Faber's stands (engine-projects/src/computer-guard.py reads it before each step): it is there
 // for a turn the person asked for with their own message, and for no other. A step nobody told this file about leaves the
 // server refusing.
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ServerLaunch } from '../contract/driver.ts';
 import type { LiveSession, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { DEFAULT_OUT_OF_REACH } from '../core/model.ts';
 import { COMPUTER, launchName } from '../projects/tools/kits/store.ts';
+import { missing } from '../lib/files.ts';
 import type { Message, Vendor } from '../shared/model.ts';
 import { stopTurn } from './approvals/stop.ts';
 import type { ComputerUse } from './kits.ts';
@@ -56,8 +57,25 @@ export const personsMessage = (c: Pick<Read, 'messages' | 'startedBy'>, reply: s
 
 export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Computer => {
   const folder = join(s.dataDir, 'computer-control');
-  // What a crash left would let a server answer: no turn runs yet.
-  rmSync(folder, { recursive: true, force: true });
+  const takeAway = (file: string): void => {
+    try {
+      rmSync(file, { recursive: true, force: true });
+    } catch {
+      // Windows refuses to remove a file the server reads at that moment, which it does all the time. Emptied, it lets
+      // nothing through either.
+      try {
+        if (existsSync(file)) writeFileSync(file, '{}');
+      } catch {
+        s.log('the file that lets the computer be operated could not be taken away');
+      }
+    }
+  };
+  // What a crash left would let a server answer: no turn runs yet. One of that time may still be reading its file.
+  try {
+    for (const name of readdirSync(folder)) takeAway(join(folder, name));
+  } catch (e) {
+    if (!missing(e)) s.log('the files that let the computer be operated could not be listed');
+  }
   /** Whose file stands, and whether its turn went on from the one before. */
   const standing = new Map<string, boolean>();
   /** Messages nobody may be there for, by conversation. */
@@ -84,18 +102,7 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
 
   const endTurn = (id: string): void => {
     if (!standing.delete(id)) return;
-    const file = fileOf(id);
-    try {
-      rmSync(file, { force: true });
-    } catch {
-      // Windows refuses to remove a file the server reads at that moment, which it does all the time. Emptied, it lets
-      // nothing through either.
-      try {
-        if (existsSync(file)) writeFileSync(file, '{}');
-      } catch {
-        s.log('the file that lets the computer be operated could not be taken away');
-      }
-    }
+    takeAway(fileOf(id));
   };
   const turn = (id: string, reply: string, joined: boolean): void => {
     const c = s.conversations.get(id);
