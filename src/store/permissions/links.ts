@@ -150,8 +150,12 @@ function personal(path: string, writing: boolean): boolean {
   return KEYS.includes(name) || (names.includes('.git') && /^(?:config|credentials)/.test(name));
 }
 /** Existing ancestors are resolved too, so a new file under a junction cannot escape the canonical root. */
-export function throughParents(path: string): string | null {
+export function throughParents(given: string): string | null {
+  // A `..` is folded before anything is opened, so it also takes back a folder that is not there.
+  const path = parts(given).some((part) => part.kind === 'up') ? fullPath(given) : given;
   const list = parts(path);
+  // After `\\?\` it is a name like any other, and nobody can say what it opens.
+  if (list.some((part) => part.kind === 'up')) return null;
   const names = list.filter((part) => part.kind === 'name').map((part) => part.text);
   const start = list.slice(0, list.length - names.length);
   // Only a path from a root, as this always is, can be cut so.

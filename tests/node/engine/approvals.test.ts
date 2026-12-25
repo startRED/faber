@@ -477,12 +477,12 @@ test('a file is known by where its name leads, also past an Always', { skip: pro
     mkdirSync(join(place, to), { recursive: true });
     symlinkSync(join(place, to), join(place, at), 'junction');
   }
-  for (const path of ['.mcp.json::$DATA', '.agents::$INDEX_ALLOCATION/s.md', 'conf/s.md', 'conf/new/s.md', 'away/settings.json', join(place, 'conf', 's.md')]) {
+  for (const path of ['.mcp.json::$DATA', '.agents::$INDEX_ALLOCATION/s.md', 'conf/s.md', 'conf/new/s.md', 'nope/../conf/s.md', 'away/settings.json', join(place, 'conf', 's.md')]) {
     assert.ok(askedEveryTime('fileChange', patch(path), place), path);
     assert.ok(askedEveryTime('Edit', { file_path: path }, place), path);
     assert.ok(askedEveryTime('fileChange', patch('a.md', { kind: { type: 'update', move_path: path } }), place), path);
   }
-  for (const path of ['a.md', 'src/a.md', 'src/new/a.md']) assert.ok(!askedEveryTime('fileChange', patch(path), place), path);
+  for (const path of ['a.md', 'src/a.md', 'src/new/a.md', 'nope/../src/a.md']) assert.ok(!askedEveryTime('fileChange', patch(path), place), path);
   assert.ok(askedEveryTime('Edit', { file_path: 'a.md' }, null), 'a name with no folder to count from');
 });
 
