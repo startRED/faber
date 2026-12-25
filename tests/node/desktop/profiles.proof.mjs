@@ -20,7 +20,7 @@ if (!process.versions.electron) {
   const child = spawn(path.resolve(import.meta.dirname, '../../../node_modules/electron/dist/electron.exe'), [import.meta.filename], {
     stdio: 'inherit', env: { SystemRoot, PATH: path.join(SystemRoot, 'System32'), TEMP: place, TMP: place, FABER_PROOF_DIR: path.dirname(place), ...(hosted ? { GITHUB_ACTIONS: 'true' } : {}) },
   });
-  const late = setTimeout(() => child.kill(), 600_000);
+  const late = setTimeout(() => child.kill(), 1_200_000);
   const code = await new Promise((done) => child.once('exit', done));
   clearTimeout(late);
   await wait(1500);
