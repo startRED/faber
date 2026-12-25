@@ -219,6 +219,7 @@ test('a save on the screen says what the person picked, also when the value stay
   news.on('settings', ({ picked }) => void picks.push(picked));
   const { handlers } = app({
     dataDir: root,
+    clock: { now: () => 0 },
     news,
     log: () => {},
     tell: () => {},
