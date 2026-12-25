@@ -414,3 +414,28 @@ test('a saved folder that was moved into a protected one, with a link in its pla
   const redone = await s.redo(id, 5, ['skills/one']);
   assert.deepEqual([redone.restored, redone.failed, s.read('file'), readFileSync(join(outside, '.ssh', 'skills', 'one'), 'utf8')], [['file'], ['skills/one'], 'after', 'before']);
 });
+
+test('what only a damaged restore needed stays as long as its text, which a start finds again under its other name', async () => {
+  const now = Date.now();
+  const s = await Desk.start();
+  s.write('file', 'before');
+  s.git.names = ['file'];
+  await s.capture('m1', now);
+  s.write('file', 'after');
+  await s.seal(now);
+  const { id } = await s.restore('m1', 'files', now);
+  await s.history.acknowledge(id);
+  const [path, apart] = ['json', 'json.damaged'].map((end) => join(s.store, 'journals', `${id}.${end}`)) as [string, string];
+  writeFileSync(path, '{');
+  const kept = s.packs();
+  await s.reopen(now);
+  assert.deepEqual([s.history.brokenRoots(), s.history.damagedFor()], [[s.folder], [CONVERSATION]]);
+  assert.deepEqual(await s.history.putDamagedApart(), []);
+  for (let start = 0; start < 2; start++) {
+    assert.deepEqual([existsSync(path), readFileSync(apart, 'utf8'), s.packs(), s.history.brokenRoots(), s.history.damagedFor(), await s.history.readAgain()], [false, '{', kept, [], [], []]);
+    await s.reopen(now);
+  }
+  assert.deepEqual((await s.restore('m1', 'files', now, ['file'])).failed, [], 'the folder serves');
+  await s.reopen(now + 31 * 24 * 3600 * 1000);
+  assert.equal(existsSync(apart), false);
+});

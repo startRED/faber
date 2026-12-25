@@ -144,8 +144,35 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     };
     const now = await open({ data: s.dataDir, at: s.clock.now(), names, lost });
     brokenRoots = await now.call('broken');
+    await withoutDamaged(now);
     if (brokenRoots.length > 0) s.log(`a restore's record cannot be read, so its folder waits: ${brokenRoots.length}`);
     return now;
+  };
+  /** A damaged record of a restore holds its folder only until the conversations there have a note of it on the disk. */
+  const withoutDamaged = async (now: HistoryThread): Promise<void> => {
+    if (brokenRoots.length === 0) return;
+    try {
+      const told = await now.call('damagedFor');
+      for (const id of told) {
+        const c = await s.conversations.open(id).catch((error: unknown) => {
+          if (error instanceof Fail && error.key === 'error.conversationGone') return null;
+          throw error;
+        });
+        if (!c) continue;
+        const letGoOf = s.conversations.hold(id);
+        try {
+          s.conversations.edit(id, 'changes', (record) => void (record.rewindNotice = 'note.rewind.damaged'));
+          await s.conversations.saved(id);
+        } finally {
+          letGoOf();
+        }
+      }
+      if (told.length === 0) return;
+      brokenRoots = await now.call('putDamagedApart');
+      s.log('the damaged record of a restore was put apart, and its folder goes on');
+    } catch (error) {
+      s.log(`the damaged record of a restore still holds its folder: ${wordsOf(error)}`);
+    }
   };
   /** Null: it cannot be read. It is not tried again by itself. */
   const history = (): Promise<HistoryThread | null> => {
@@ -159,7 +186,10 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   };
   const reopened = async (): Promise<HistoryThread> => {
     const now = await history();
-    if (now && brokenRoots.length > 0) brokenRoots = await now.call('readAgain');
+    if (now && brokenRoots.length > 0) {
+      brokenRoots = await now.call('readAgain');
+      await withoutDamaged(now);
+    }
     if (now) return now;
     thread = undefined;
     const again = await history();

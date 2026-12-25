@@ -762,7 +762,7 @@ export class Restorer extends Store {
       for (const { path } of await root.recoverCleanupTree()) {
         const original = cleanupOriginal(journal, path);
         if (original !== undefined) await this.#recoverCleanup(root, path, original, journal);
-        else if (![...this.journals.values()].some((other) => other.root === journal.root && cleanupOriginal(other, path) !== undefined)) throw new Fail('error.rewind.recovery');
+        else if (!this.apartRoots().includes(journal.root) && ![...this.journals.values()].some((other) => other.root === journal.root && cleanupOriginal(other, path) !== undefined)) throw new Fail('error.rewind.recovery');
       }
       for (let index = 0; index < journal.operations.length; index++) await this.#recoverOperation(root, journal, index);
     });
@@ -971,7 +971,7 @@ export class Restorer extends Store {
   protected async inspectProjects(): Promise<void> {
     const roots = new Map<string, Set<Bytes>>();
     // Where a journal cannot be read, nobody knows whose the half removed file is: only that folder waits.
-    const broken = new Set(this.brokenRoots());
+    const broken = new Set([...this.brokenRoots(), ...this.apartRoots()]);
     for (const { root, root_identity } of [...this.points.values(), ...this.journals.values()]) if (!broken.has(root)) roots.set(root, (roots.get(root) ?? new Set()).add(root_identity));
     let incomplete = false;
     for (const [path, identities] of roots) {

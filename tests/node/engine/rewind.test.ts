@@ -792,7 +792,9 @@ test('a journal nobody can read keeps the turns of its own folder from starting,
   const [name] = readdirSync(join(first.dataDir, 'rewind')).filter((entry) => entry.length === 64);
   const path = join(first.dataDir, 'rewind', name ?? '', 'journals', `${journal}.json`);
   const text = readFileSync(path);
-  writeFileSync(path, '{');
+  // It cannot be opened now, so it may still say something: only one that was read and says nothing is put apart.
+  unlinkSync(path);
+  mkdirSync(path);
   const next = await bench({ folder, disk });
   assert.equal(next.port.blocked(id), true);
   const [row] = (await next.call('rewind_redos', { id })) as RewindRedoInfo[];
@@ -808,9 +810,60 @@ test('a journal nobody can read keeps the turns of its own folder from starting,
   assert.deepEqual(await next.call('rewind_redos', { id: chat.id }), []);
   next.done(chat.id);
   await next.sealed(chat.id);
+  rmSync(path, { recursive: true });
   writeFileSync(path, text);
   await next.call('rewind_recover', { id });
   assert.equal(next.port.blocked(id), false);
+});
+
+test('a damaged record of a restore is put apart: its folder goes on, the conversation says so once, and the text is kept', async () => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  const first = await bench({ folder, disk });
+  const { id, message } = await worked(first);
+  const { id: journal } = await first.restore(id, message, 'files');
+  await first.engine.stop();
+  const [name = ''] = readdirSync(join(first.dataDir, 'rewind')).filter((entry) => entry.length === 64);
+  const journals = join(first.dataDir, 'rewind', name, 'journals');
+  writeFileSync(join(journals, `${journal}.json`), '{"cut in the middle');
+  const next = await bench({ folder, disk });
+  await until(() => !next.port.blocked(id));
+  assert.equal(disk.get(id)?.rewindNotice, 'note.rewind.damaged', 'on the disk before the folder goes on');
+  assert.deepEqual([readdirSync(journals), readFileSync(join(journals, `${journal}.json.damaged`), 'utf8')], [[`${journal}.json.damaged`], '{"cut in the middle']);
+  assert.deepEqual([next.read('a.txt'), await next.call('rewind_redos', { id })], ['before', []], 'no file is touched');
+  await next.port.mayRemove(id);
+  const later = await next.turn(id, 'after again');
+  assert.equal(next.lastOf(id).note, 'note.rewind.damaged');
+  assert.deepEqual((await next.restore(id, later, 'files')).restored, ['a.txt']);
+  await next.engine.stop();
+  const again = await bench({ folder, disk });
+  await again.call('rewind_points', { id });
+  assert.deepEqual([again.port.blocked(id), disk.get(id)?.rewindNotice], [false, 'note.rewind.savedMessages'], 'it is not said a second time');
+});
+
+test('a damaged record holds its folder while the conversation could not be told', async () => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  const first = await bench({ folder, disk });
+  const { id, message } = await worked(first);
+  const { id: journal } = await first.restore(id, message, 'files');
+  await first.engine.stop();
+  const [name = ''] = readdirSync(join(first.dataDir, 'rewind')).filter((entry) => entry.length === 64);
+  const path = join(first.dataDir, 'rewind', name, 'journals', `${journal}.json`);
+  writeFileSync(path, '{');
+  let full = true;
+  class Full extends Map<string, Conversation> {
+    override set(key: string, value: Conversation): this {
+      if (full) throw new Fail('error.store.full');
+      return super.set(key, value);
+    }
+  }
+  const next = await bench({ folder, disk: Object.setPrototypeOf(disk, Full.prototype) as Map<string, Conversation> });
+  await next.call('rewind_points', { id });
+  assert.deepEqual([next.port.blocked(id), readFileSync(path, 'utf8')], [true, '{']);
+  full = false;
+  await next.call('rewind_recover', { id });
+  assert.deepEqual([next.port.blocked(id), existsSync(path), disk.get(id)?.rewindNotice], [false, false, 'note.rewind.damaged']);
 });
 
 test('a history whose thread ended recovers by itself, and a finished restore keeps nobody waiting', async () => {
