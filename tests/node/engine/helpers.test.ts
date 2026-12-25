@@ -603,6 +603,11 @@ test('an account with no plan or no quota left helps nobody', async (t) => {
   assert.match(await refused(d, id), /may be billed per use/);
 });
 
+/** The conversation runs on a saved model of this PC. */
+const onModel = (d: Awaited<ReturnType<typeof crewDesk>>, id: string, briefOnly: boolean): void => {
+  Object.assign(d.s.sessions.live(id)!, { model: 'local-a' });
+  d.models.push({ id: 'local-a', briefOnly });
+};
 test('the model on this PC helps nobody, and has one helper at a time', async (t) => {
   const d = await crewDesk(t, { vendor: 'local', on: 'local' });
   const { id } = await d.crew(0, { messages: [newMessage('q1', 'user', 'Fix the parser.', 1)] });
@@ -610,6 +615,7 @@ test('the model on this PC helps nobody, and has one helper at a time', async (t
   const alone = (await d.working('project')).id;
   assert.match(await refused(d, alone), /there are no words from the person/, 'only the wake of the engine');
   d.tools.tuning = { local: { port: 1, context: 2, name: 'm' } };
+  onModel(d, id, false);
   d.around.vendors = ['codex'];
   d.around.snaps.codex = snap({ billing: 'subscription' });
   const h = await d.hire(id, 'h1', { title: 'Piece 1', brief: 'Check it.' });
@@ -621,4 +627,16 @@ test('the model on this PC helps nobody, and has one helper at a time', async (t
   await until(() => d.replies().length > before);
   assert.match(d.replies().at(-1)?.[2] ?? '', /memory for one/);
   assert.ok(d.opened.every((one) => one.vendor !== 'local'));
+});
+
+test('the person may keep their own words out of what a model on this PC hands over, and the other AI is told', async (t) => {
+  const d = await crewDesk(t, { vendor: 'local', on: 'local' });
+  const { id } = await d.crew(0, { messages: [newMessage('q1', 'user', 'Fix the parser.', 1)] });
+  d.around.vendors = ['codex'];
+  d.around.snaps.codex = snap({ billing: 'subscription' });
+  assert.match(await refused(d, id, 'h0', { title: 'Piece 0', brief: 'Check it.' }), /could not be read/, 'an unknown choice is no yes');
+  onModel(d, id, true);
+  const h = await d.hire(id, 'h1', { title: 'Piece 1', brief: 'Check it.' });
+  assert.match(h.sent[0] ?? '', /Check it\.[^]*messages were not sent/);
+  assert.doesNotMatch(h.sent[0] ?? '', /Fix the parser|person_request/);
 });

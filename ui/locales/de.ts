@@ -4112,7 +4112,7 @@ export const de: Messages = {
   // Models on this PC (R622).
   "model.thisPc": "Dieser PC",
   "set.nav.local": "Lokale Modelle",
-  "local.lead": "Nutze ein Modell von diesem PC in jeder Unterhaltung. Was es liest, bleibt hier, außer es öffnet eine Webseite, nutzt ein Werkzeug, das du verbunden hast, oder eine andere KI liest die Unterhaltung oder übernimmt sie. Gibt es einen Teil an eine andere KI, geht deine Anfrage Wort für Wort mit.",
+  "local.lead": "Nutze ein Modell von diesem PC in jeder Unterhaltung. Was es liest, bleibt hier, außer es öffnet eine Webseite, nutzt ein Werkzeug, das du verbunden hast, oder eine andere KI liest die Unterhaltung oder übernimmt sie. Gibt es einen Teil an eine andere KI, geht deine Anfrage Wort für Wort mit, außer du schaltest das für das Modell aus.",
   "local.looking": "Modelle auf diesem PC werden gesucht…",
   "local.noDriver": "Ein lokales Modell läuft über das Programm von Claude Code. Installiere es unter Einstellungen, KI und Modelle; ein Claude-Abo ist nicht nötig.",
   "local.models": "Modelle",
@@ -4218,6 +4218,8 @@ export const de: Messages = {
   "local.pace.faster": "Tempo",
   "local.pace.balanced": "Ausgewogen",
   "local.pace.longer": "Lange Unterhaltungen",
+  "local.request": "Deine Anfrage an die helfende KI senden",
+  "local.request.line": "In Projekten kann dieses Modell einen Teil an eine verbundene KI abgeben. Eingeschaltet gehen deine Nachrichten aus der Unterhaltung mit. Ausgeschaltet geht nur mit, was das Modell geschrieben hat, und die andere KI erfährt das.",
   "local.advanced": "Erweitert",
   "local.advanced.line": "Alle Einstellungen der Engine. Leere Felder werden für diesen PC gewählt.",
   "local.expertCache": "Experten-Cache",
