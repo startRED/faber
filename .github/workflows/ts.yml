@@ -1,106 +1,20 @@
-# The move to TypeScript and Electron, proven with no Rust compiled. It runs on throwaway check/ts-* branches and by hand.
 name: ts
-
 on:
   push:
     branches: ['check/ts-*']
-  workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
   group: ts-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  checks:
-    name: Lint, types, docs, build
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npx tsc --noEmit
-      - run: npx tsc --noEmit -p tsconfig.node.json
-      # The three below are ci.yml's too (its `checks` job on ts/retire-final, which drops this file).
-      - run: npm run test:scripts
-        if: ${{ !cancelled() }}
-      # The app loads the committed addon; the hosted machine has Rust, so its crate is tested too.
-      - run: node scripts/native-build.mjs --check
-        if: ${{ !cancelled() }}
-      - run: cargo test -p faber-winproc
-        if: ${{ !cancelled() }}
-      - run: npm run docs
-        if: ${{ !cancelled() }}
-      - run: npm run build
-        if: ${{ !cancelled() }}
-
-  node:
-    name: Node tests (${{ matrix.part }}/3)
-    runs-on: windows-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      # The hosted machine's own folder comes as a short 8.3 name, which paths read back from Windows never are.
-      - run: node --test --test-timeout=180000 --test-shard=${{ matrix.part }}/3 "tests/node/**/*.test.ts"
-        env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-
-  ui:
-    name: Screen checks (${{ matrix.part }}/4)
-    runs-on: windows-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: node scripts/ui-suite.mjs --shard ${{ matrix.part }}/4 --jobs 1
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ui-suite-${{ matrix.part }}
-          path: .faber/verify/ui-suite
-          include-hidden-files: true
-          if-no-files-found: ignore
-
-  screen:
-    name: Screen scenarios (${{ matrix.part }}/4)
+  bar:
+    name: The top bar under a real mouse
     runs-on: windows-latest
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
     steps:
+      - run: |
+          "FABER_PROOF_DIR=$env:RUNNER_TEMP\proof" >> $env:GITHUB_ENV
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -111,79 +25,50 @@ jobs:
       - run: npm ci
       - run: node node_modules/electron/install.js
       - run: node node_modules/vite/bin/vite.js build --mode test --outDir ../dist-test --logLevel warn
-      - run: node tests/screen/run.ts --shard ${{ matrix.part }}/4
-      - if: failure()
+      - run: node tests/node/desktop/bar.proof.mjs
+      - if: always()
+        run: node tests/screen/run.ts "what opens over the top bar"
+      - name: The same must fail without each half of the fix
+        if: always()
+        shell: bash
+        run: |
+          cp src/desktop/bar.ts /tmp/bar.ts
+          sed -i 's/,dialog,\[popover\],\.cmenu//' src/desktop/bar.ts
+          if node tests/node/desktop/bar.proof.mjs > half.log 2>&1; then echo "passed without the style"; exit 1; fi
+          grep -m1 "waiting for Windows and the page to agree on the bar" half.log
+          cp /tmp/bar.ts src/desktop/bar.ts
+          sed -i 's/(what, where) => {/(what, where) => { return;/' src/desktop/bar.ts
+          if node tests/node/desktop/bar.proof.mjs > half.log 2>&1; then echo "passed without the listening"; exit 1; fi
+          grep -m3 -E "Error|leaves|timed out" half.log
+          if grep -q "Windows took no input" half.log; then exit 1; fi
+      - if: always()
+        run: node tests/node/desktop/spelling.proof.mjs
+      - name: The spelling must fail without each half
+        if: always()
+        shell: bash
+        run: |
+          try() { if node tests/node/desktop/spelling.proof.mjs > half.log 2>&1; then echo "passed without $1"; exit 1; fi; grep -m3 -E "Error|red points|asked of" half.log; }
+          cp src/desktop/window.ts /tmp/w.ts
+          sed -i 's/spellcheck: true/spellcheck: false/' src/desktop/window.ts; try "the speller"
+          cp /tmp/w.ts src/desktop/window.ts
+          sed -i 's/hearSpelling(window);//' src/desktop/window.ts; try "the corrections"
+          cp /tmp/w.ts src/desktop/window.ts
+          sed -i 's/keepSpellingHere(session.defaultSession);//' src/desktop/main.ts; try "keeping it here"; grep "asked of" -A6 half.log
+      - if: always()
+        run: node tests/node/desktop/extensions.proof.mjs
+      - if: always()
+        run: node tests/node/desktop/pane.proof.mjs
+      - name: The browser pane must fail without its half
+        if: always()
+        shell: bash
+        run: |
+          sed -i "s/neverBar(entry.contents);//" src/desktop/pane/views.ts
+          if node tests/node/desktop/pane.proof.mjs > half.log 2>&1; then echo "passed without it"; exit 1; fi
+          grep -m1 "never happened: Windows to take the site for a page" half.log
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screen-${{ matrix.part }}
+          name: bar
           path: .faber/verify/screen
           include-hidden-files: true
           if-no-files-found: ignore
-
-  # The proofs outside the unit suite (`tests/node/**/*.proof.mjs`): real Electron, real git, the first engine. None needs an
-  # account or leaves this computer. A step each, so one failing hides no other.
-  proofs:
-    name: Proofs
-    runs-on: windows-latest
-    timeout-minutes: 40
-    permissions:
-      contents: read
-      # The Rust engine of reference is an artifact of another run.
-      actions: read
-    steps:
-      # A job's `env` cannot read `runner`: a step says it.
-      - run: |
-          "FABER_PROOF_DIR=$env:RUNNER_TEMP\proof", "FABER_REFERENCE=$env:RUNNER_TEMP\reference\reference.exe", "TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: node node_modules/electron/install.js
-      # window.proof.mjs opens the built screen.
-      - run: npm run build
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: reference
-          path: ${{ runner.temp }}/reference
-          run-id: 51727389144
-          github-token: ${{ github.token }}
-      - run: node tests/node/desktop/crashes.proof.mjs
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-      - run: node tests/node/desktop/drafts.proof.mjs
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-      - run: node tests/node/desktop/ends.proof.mjs
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-      - run: node tests/node/desktop/engine.proof.mjs
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-      - run: node tests/node/desktop/pane.proof.mjs
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-      - run: node tests/node/desktop/person.proof.mjs
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-      - run: node tests/node/desktop/profiles.proof.mjs
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-      - run: node tests/node/desktop/questions.proof.mjs
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-      - run: node tests/node/desktop/updates.proof.mjs
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-      - run: node tests/node/desktop/window.proof.mjs
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-      - run: node tests/node/host/one_engine.proof.mjs ${{ runner.temp }}\one-engine
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-      - run: node tests/node/projects/git.proof.mjs ${{ runner.temp }}\git-proof
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
