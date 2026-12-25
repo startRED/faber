@@ -406,6 +406,42 @@ test('a protected or ignored file that a turn deleted cannot come back, and the 
   assert.equal((await s.history.previewRestore(s.request('m1', 'files'))).coverage.incomplete, false, 'what is there again is not missing');
 });
 
+test('what the person wrote between two turns is a conflict, and stays: the sequence of the second review', async () => {
+  const s = await Desk.start();
+  s.git.names = ['a.txt', 'other'];
+  for (const name of s.git.names) s.write(name, 'before');
+  await s.capture('m1', 1);
+  s.write('a.txt', 'of the AI');
+  await s.seal(2);
+  s.write('a.txt', 'of the person');
+  s.write('mine.txt', 'of the person');
+  s.git.names = ['a.txt', 'mine.txt', 'other'];
+  await s.capture('m2', 3);
+  s.write('other', 'of the AI');
+  await s.seal(4);
+  const { files } = await s.history.previewRestore(s.request('m1', 'files'));
+  assert.deepEqual(files.map(({ path, conflict }) => [path, conflict]), [['a.txt', true], ['mine.txt', true], ['other', false]]);
+  const { restored, kept } = await s.restore('m1', 'files', 5);
+  assert.deepEqual([restored, kept, s.read('a.txt'), s.read('mine.txt')], [['other'], ['a.txt', 'mine.txt'], 'of the person', 'of the person']);
+});
+
+test('a folder whose case is not the one git recorded goes back whole, and nothing private stays beside its files', { skip: process.platform !== 'win32' }, async () => {
+  const s = await Desk.start();
+  for (const name of ['docs/deep/x.txt', 'docs/gone.txt']) s.write(name, 'before');
+  s.git.names = ['Docs/Deep/x.txt', 'Docs/gone.txt', 'Docs/new.txt'];
+  await s.capture('m1', 1);
+  s.write('docs/deep/x.txt', 'after');
+  s.write('docs/new.txt', 'made');
+  rmSync(s.path('docs/gone.txt'));
+  await s.seal(2);
+  const result = await s.restore('m1', 'files', 3);
+  assert.deepEqual([result.failed, result.partial, [...result.restored].sort()], [[], false, ['Docs/Deep/x.txt', 'Docs/gone.txt', 'Docs/new.txt']]);
+  assert.deepEqual([readdirSync(s.path('docs')).sort(), readdirSync(s.path('docs/deep')), s.read('docs/deep/x.txt')], [['deep', 'gone.txt'], ['x.txt'], 'before']);
+  await s.history.acknowledge(result.id);
+  assert.equal((await s.redo(result.id, 4)).partial, false);
+  assert.deepEqual([readdirSync(s.path('docs')).sort(), readdirSync(s.path('docs/deep')), s.read('docs/deep/x.txt')], [['deep', 'new.txt'], ['x.txt'], 'after']);
+});
+
 test('the AI\'s own session goes back too only when it made the last answer and the messages go back', async () => {
   for (const [vendor, mode, native, kept] of [['codex', 'conversation', true, true], ['codex', 'both', true, true], ['codex', 'files', true, false], ['claude', 'conversation', true, false], ['codex', 'conversation', false, false]] as const) {
     const s = await Desk.start();

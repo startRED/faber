@@ -5,6 +5,7 @@ import { chmod } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { newId } from '../../lib/ids.ts';
 import { openRoot, swapPaths, type DesiredFile, type ExpectedFile, type HeldFile, type ProtectedRoot, type SwapStage } from '../../native/index.ts';
+import { realOf } from '../../store/permissions/disk.ts';
 import { WINDOWS, join, parent } from '../../store/permissions/path.ts';
 import { byteOrder, list } from '../../shared/codec/codec.ts';
 import { toWire } from '../../shared/codec/json.ts';
@@ -77,6 +78,21 @@ const lostSince = ({ before, root }: Point, last: Snapshot): number => {
     for (const name of names) for (let end = name.length; end > 0; end = name.lastIndexOf('/', end - 1)) there.add(name.slice(0, end));
   }
   return [...before.excluded].filter((name) => !there.has(name) && !excludes(last.excluded, name) && !onDisk(join(root, name))).length;
+};
+/** One for all names that some disk may take for the same, `ΟΔΟΣ` and `οδοσ` too; whether they are, only the disk knows. */
+const anyCase = (path: string): string => path.toLowerCase().toUpperCase();
+/** The path with its folders as the disk writes them: git goes on naming `Docs/x` where the folder is `docs`, and a swap
+ * takes a file that is not under the very name it was given for one that somebody moved. */
+const asOnDisk = (root: ProtectedRoot, path: string): string => {
+  const top = WINDOWS && path.includes('/') ? realOf(root.path) : null;
+  if (top === null) return path;
+  for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
+    const [folder, real] = [path.slice(0, end), realOf(join(root.path, path.slice(0, end)))];
+    if (real === null) continue;
+    const written = real.slice(top.length).replaceAll('\\', '/').replace(/^\//, '');
+    return real.startsWith(top) && anyCase(written) === anyCase(folder) ? written + path.slice(end) : path;
+  }
+  return path;
 };
 /** Do two names that differ only in case lead to one file? JavaScript's rule for case is not the disk's: `ẞ` and `ß` are two
  * files. So the disk is asked, and without a file there both of JavaScript's rules have to agree. */
@@ -389,7 +405,7 @@ export class Restorer extends Store {
         throw error;
       }
       const desired = await this.#desired(journal.folder, target);
-      await root.mutate(path, expectedOf(now), desired, name, (stage, file) => this.#recordSwap(journal, index, name, stage, file));
+      await root.mutate(asOnDisk(root, path), expectedOf(now), desired, name, (stage, file) => this.#recordSwap(journal, index, name, stage, file));
     } catch {
       return void result.failed.push(path);
     }
@@ -467,7 +483,7 @@ export class Restorer extends Store {
       const desired = await this.#desired(journal.folder, before);
       Object.assign(operation, { temporary: before && { path: swapPaths(path, name).prepared, identity: null }, displaced: null, installing: false });
       await this.#commit(journal);
-      await root.mutate(path, expectedOf(now), desired, name, (stage, file) => this.#recordSwap(journal, index, name, stage, file));
+      await root.mutate(asOnDisk(root, path), expectedOf(now), desired, name, (stage, file) => this.#recordSwap(journal, index, name, stage, file));
     } catch {
       return void result.failed.push(path);
     }
@@ -673,7 +689,7 @@ export class Restorer extends Store {
     // By the real path of the file that is held, whose bytes are saved: no other name leads to it.
     const place = (await file.metadata()).readOnly ? await file.resolvedPath() : null;
     if (place !== null) await chmod(place, 0o600).catch(() => {});
-    const kept = await root.removePreserved(path, file);
+    const kept = await root.removePreserved(asOnDisk(root, path), file);
     if (kept === null) return;
     // Another file took the name: it stays on the disk, even when the history has no room for it.
     journal.partial = true;
