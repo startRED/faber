@@ -3,7 +3,8 @@
 // its own. On a hosted machine a certificate of the person's too. Run by hand: `node tests/node/desktop/profiles.proof.mjs`.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createServer as createPlain } from 'node:http';
 import { createServer } from 'node:https';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -74,16 +75,17 @@ async function proof() {
   const { paneOpen, panePlace, paneLoad, paneClose, paneBlockedHosts } = views.handlers;
   await paneBlockedHosts({ hosts: [] });
   let opening = 0;
-  const visit = async (profile) => {
+  const visit = async (profile, address = url) => {
     await paneOpen({ view: 'main', opening: ++opening, profile });
     const before = finished;
-    await paneLoad({ view: 'main', url });
+    await paneLoad({ view: 'main', url: address });
     for (const over = performance.now() + 30_000; finished === before; await wait(20)) assert.ok(performance.now() < over, 'the page loaded');
     await wait(600);
     await paneClose({ view: 'main' });
   };
   const folder = path.join(place, 'browser-developer-profile');
-  for (const [kind, profile] of [['private', () => ({ kind: 'private', name: `faber-pane-${opening}` })], ['developer', () => ({ kind: 'developer', folder, extensions: [] })]]) {
+  const kinds = [['private', () => ({ kind: 'private', name: `faber-pane-${opening}` })], ['developer', () => ({ kind: 'developer', folder, extensions: [] })]];
+  for (const [kind, profile] of kinds) {
     for (const [name, script] of Object.entries(WAYS)) {
       way = script;
       firsts.length = 0;
@@ -99,6 +101,26 @@ async function proof() {
       console.log(`${kind}, ${name}: ok (${firsts.length} times, ${late} sent)`);
     }
   }
+  // A service worker lives past its page and never stops asking, and the next page opens at once. Plain HTTP on this PC, where
+  // a worker needs no certificate the browser trusts.
+  const busy = [];
+  const site = createPlain((request, response) => {
+    if (request.url === '/worker.js') {
+      const source = 'self.oninstall = () => self.skipWaiting(); self.onactivate = (e) => e.waitUntil((async () => { for (;;) await fetch("/ask", { method: "POST" }).catch(() => new Promise((r) => setTimeout(r, 5))); })());';
+      return response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(source);
+    }
+    if (request.url === '/ask') return response.writeHead(204, { 'Set-Cookie': 'who=known; Max-Age=9999' }).end();
+    if (request.url === '/') busy.push(request.headers.cookie ?? '');
+    response.writeHead(200, { 'Content-Type': 'text/html' }).end('<title>a</title><script>navigator.serviceWorker.register("/worker.js")</script>');
+  });
+  await new Promise((ready) => site.listen(0, '127.0.0.1', ready));
+  for (const [kind, profile] of kinds) {
+    busy.length = 0;
+    for (let turn = 0; turn < 60; turn += 1) await visit(profile(), `http://127.0.0.1:${site.address().port}/`);
+    assert.deepEqual([busy.length, busy.filter(Boolean).length], [60, 0], `${kind}: a cookie of the worker before`);
+    console.log(`${kind}, a worker that never stops: ok (60 times)`);
+  }
+  console.log(`developer profiles made: ${readdirSync(folder).length}, main process ${Math.round(process.memoryUsage().rss / 2 ** 20)} MB`);
   if (hosted) {
     // The person shows a site who they are; the next conversation must be asked again.
     const seen = [];

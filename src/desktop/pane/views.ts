@@ -383,7 +383,7 @@ export function createViews(host: ViewsHost): Views {
     const { held } = need(name);
     if (!held.developer) throw new Error('extensions load in the developer profile only');
     const { extensions } = held.session;
-    if (method === 'Faber.extensionLoad') return { id: (await extensions.loadExtension(textAt(params, 'folder') ?? '')).id };
+    if (method === 'Faber.extensionLoad') return { id: await profiles.loadExtension(held, textAt(params, 'folder') ?? '') };
     if (method === 'Faber.extensionRemove') return extensions.removeExtension(textAt(params, 'id') ?? '');
     throw new Error('that call is not one Faber makes');
   }

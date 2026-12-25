@@ -540,6 +540,35 @@ test('developer mode runs the picked extensions in a profile of its own, away fr
   assert.match(world.profiles('main')[1]!, /^faber-pane-/);
 });
 
+test('an extension turned off or removed while it loads does not stay', async () => {
+  const data = temporaryFolder('developer-late');
+  const folders = ['one', 'two'].map((name) => path.join(data, name));
+  for (const folder of folders) {
+    await mkdir(folder);
+    await writeFile(path.join(folder, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Mine', version: '1.0' }));
+  }
+  const world = makeWorld(data);
+  const loaded = new Set<unknown>();
+  const loads: unknown[] = [];
+  world.own['Faber.extensionLoad'] = async ({ folder }) => {
+    loads.push(folder);
+    // While the first is on its way, the person takes it out and turns the second off.
+    if (folder === folders[0]) {
+      await setExtension(world.pane, folders[0]!, 'remove');
+      await setExtension(world.pane, folders[1]!, 'off');
+    }
+    loaded.add(folder);
+    return { id: folder };
+  };
+  world.own['Faber.extensionRemove'] = ({ id }) => void loaded.delete(id);
+  world.settings.extensionDevMode = true;
+  world.settings.browserExtensions = folders.map((folder) => ({ folder, enabled: true }));
+  assert.equal(await world.wait(showPage(world.pane, 'c', A)), true);
+  assert.deepEqual([[...loaded], loads], [[], [folders[0]]]);
+  await setExtension(world.pane, folders[1]!, 'on');
+  assert.deepEqual([...loaded], [folders[1]]);
+});
+
 test('the window commands answer with the shapes the screen reads', async () => {
   const world = makeWorld();
   const { handlers, news } = browserPane(world.pane.home);
