@@ -154,7 +154,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
   const pending = (id: string, reply: string): Transfer => {
     const last = lastOf(id);
     const running = s.turns.current(id);
-    const t = last?.id === reply && limited(last) && (running === undefined || (running.reply === reply && !s.sessions.live(id))) ? transferOf(id, reply, last.status === 'error') : undefined;
+    const t = last?.id === reply && limited(last) && (running === undefined || (running.reply === reply && s.sessions.live(id)?.sid !== running.sid)) ? transferOf(id, reply, last.status === 'error') : undefined;
     if (!t) throw new Fail('error.permission.stale');
     return t;
   };
@@ -294,7 +294,8 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     timers.set(id, s.clock.after(Math.max(1, (at - now) * 1000), () => void wake(id, t.reply, at)));
   };
   const wake = async (id: string, reply: string, at: number): Promise<void> => {
-    if (!active(id, reply) || lastOf(id)?.waitUntil !== at || s.sessions.live(id)) return;
+    const live = s.sessions.live(id);
+    if (!active(id, reply) || lastOf(id)?.waitUntil !== at || (live && live.sid === s.turns.current(id)?.sid)) return;
     const c = s.conversations.get(id);
     const t = transferOf(id, reply);
     if (!c || !t) return;

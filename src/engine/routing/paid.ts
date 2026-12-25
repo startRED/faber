@@ -41,7 +41,8 @@ export const paidStop = (s: Services, accounts: Accounts, { approved, chosen, go
   if (!paid && !unknown && !billed) return;
   const turns = [...s.conversations.loaded()].flatMap(({ id }) => {
     const turn = s.turns.current(id);
-    if (!turn || s.sessions.live(id)?.vendor !== vendor) return [];
+    const live = s.sessions.live(id);
+    if (!turn || !turn.sid || live?.sid !== turn.sid || live.vendor !== vendor) return [];
     const mine = chosen(turn);
     const stops = (!mine && (unknown || billed)) || (paid && !approved(turn, vendor) && !(mine && billed));
     return stops ? [turn] : [];
@@ -57,8 +58,8 @@ export const paidStop = (s: Services, accounts: Accounts, { approved, chosen, go
     }
     if (why === 'error.quotaOut' && goOn(turn)) continue;
     s.turns.heard(conversation, sid, { type: 'reason', key: why });
-    s.turns.heard(conversation, sid, { type: 'done', ok: false, reason: 'interrupted', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: true });
     s.sessions.retire(conversation, true);
+    s.turns.heard(conversation, sid, { type: 'done', ok: false, reason: 'interrupted', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: true });
     s.log(`a turn stopped before it spent money nobody approved (${vendor}, ${reply})`);
   }
 };

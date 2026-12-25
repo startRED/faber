@@ -11,7 +11,7 @@ import { keyedMutex } from '../../lib/mutex.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Conversation, Estimate, WrapUp } from '../../shared/model.ts';
 import { note } from '../../store/method_log.ts';
-import { finishTasks, sentTasks, writeTasks } from './follow_ups.ts';
+import { finishTasks, questionOf, sentTasks, writeTasks } from './follow_ups.ts';
 import { tellPlan } from './members.ts';
 
 const NO_REPLY = 'No reply is under way.';
@@ -87,6 +87,7 @@ export const conclusions = (s: Services): Conclusions => {
     const why = whyNotConcluded(s, id, box);
     if (why !== null) throw new Refused(why);
     const tasks = sentTasks(input);
+    const question = questionOf(s.conversations.get(id));
     const { done, outcome } = box;
     let before: WrapUp | undefined;
     let estimate: Estimate | undefined;
@@ -111,7 +112,7 @@ export const conclusions = (s: Services): Conclusions => {
     return () =>
       oneByOne.run(id, async () => {
         try {
-          await writeTasks(s, id, tasks, done === true);
+          await writeTasks(s, id, tasks, done === true, question);
           // On the disk before any task file goes, which may be on another drive.
           await s.conversations.saved(id);
         } catch (e) {
@@ -122,7 +123,7 @@ export const conclusions = (s: Services): Conclusions => {
         let notice = '';
         if (done) {
           countClose(id);
-          notice = await finishTasks(s, id);
+          notice = await finishTasks(s, id, question);
         }
         if (estimate) tellPlan(s, id);
         s.turns.show(id, reply, true);

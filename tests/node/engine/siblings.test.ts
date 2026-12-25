@@ -672,3 +672,17 @@ test('the command that archives asks as the agent whenever one is named, also wi
   await desk.call('archive', { id: over, on: false });
   assert.equal(at(over), undefined, 'the person brings it back');
 });
+
+test('removing a queued message admits an owed report', async (t) => {
+  const d = await open(t);
+  const queued = Array.from({ length: 10 }, (_, i) => ({ id: `w${i}`, text: 'Later', at: 1, choice: { vendor: 'claude' as const }, held: true }));
+  const id = resting(d, { queued });
+  d.s.conversations.edit(id, 'turns', (c) => void (c.stopped = true));
+  const child = resting(d, { startedBy: id });
+  port(d).report(child);
+  await settled();
+  assert.equal(d.s.conversations.get(child)?.pendingParentReport, true);
+  await d.call('remove_queued', { id, turnId: 'w0' });
+  await settled();
+  assert.equal(reportsTo(d, id).length, 1);
+});

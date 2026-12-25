@@ -120,6 +120,7 @@ export async function goalsBench({ goal = 'check' as 'check' | 'crash' | 'none',
     seed: (_data, folder) => mkdirSync((installed = join(folder, 'installed'))),
     around: { git: git as unknown as Services['git'], get installedDataDir() { return (known === 'yes' ? installed : known === 'no' ? null : undefined) as string | null; } },
     more: {
+      copies: fixed({ name: () => () => {} }),
       goals: (services) => goalsWith(() => ({ offset: () => 12 * 3600 }))((s = services)),
       turns: fixed({
         busy: (id: string) => working.has(id),

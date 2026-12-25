@@ -38,6 +38,7 @@ export interface EngineNews {
    * `turns` reads the running list again, `sessions` its idle clocks, `changes` its rewind points.
    */
   work: { conversation: string };
+  queueChanged: { conversation: string };
   /** The running list differs from the last one. `moved`: the conversations that entered, left or changed. */
   running: { items: readonly RunningItem[]; moved: readonly string[] };
 
