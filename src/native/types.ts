@@ -174,7 +174,7 @@ export interface ProcessApi {
   spawnDetached(options: DetachedOptions): Promise<void>;
   processes(): Promise<ProcessInfo[]>;
   /** Windows only. Returns null on a missing or reused process. Its command line never leaves the native call. */
-  processProgram(identity: ProcessIdentity, compare?: string): Promise<ProcessProgram | null>;
+  processProgram(identity: ProcessIdentity, compare?: string, script?: string): Promise<ProcessProgram | null>;
   /**
    * Private resident bytes of each exact process, in order. Fails as a whole when one ended or the counter is missing
    * (older Windows), as the worker sampler expects; fall back to `processes()` then.

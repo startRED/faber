@@ -849,6 +849,24 @@ test('checking the writers after a turn waits for the name and counts only the r
   }
 });
 
+test('a quiet Claude session can report a hook that began after the reply', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard } = played;
+  let busy = false;
+  process.descendants = () => busy ? [{ pid: 7, created: 1n }] : [];
+  process.named = async () => {};
+  await registered(played);
+  session.send({ text: 'read' });
+  await process.read();
+  process.say(result({}));
+  await settle();
+  const recheck = heard.of('writers').at(-1)?.recheck;
+  assert.ok(recheck);
+  busy = true;
+  await recheck();
+  assert.deepEqual(heard.of('writers').at(-1)?.active, ['process-tree:7']);
+});
+
 test('a recheck waits for the busy runner to publish writers', async () => {
   const played = play(launch('project'));
   const { process, session, heard } = played;

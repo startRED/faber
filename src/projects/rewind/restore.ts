@@ -164,13 +164,18 @@ const copyOf = (journal: Journal): Journal => ({
   retained: [...journal.retained],
 });
 
-/** Somebody changed the file after one turn had ended and before the next began, and it did not come back to what the first left.
- * Points that were closed together say nothing of the time between them: what they left is the same. */
+/** A shared ending cannot vouch for a change already present when the next turn began. */
 const changedBetween = (points: readonly Point[], path: string): boolean =>
-  points.some(({ after }, at) => {
+  points.some(({ before, after, review_shared, writers }, at) => {
     const next = points[at + 1];
     const left = after ? known(after, path) : undefined;
     if (!next || left === undefined) return false;
+    if (review_shared && next.review_shared) {
+      const start = known(before, path);
+      const between = known(next.before, path);
+      if (start === undefined || between === undefined) return true;
+      if (!sameBytes(start, between) && (sameBytes(left, between) || writers.some((name) => name.startsWith('process-tree')))) return true;
+    }
     return ![next.before, next.after].some((snapshot) => {
       const seen = snapshot ? known(snapshot, path) : undefined;
       return seen !== undefined && sameBytes(left, seen);

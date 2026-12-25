@@ -155,13 +155,15 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
 
   return {
     place, about, locate, located, running, checking, revision, observe, bump, deleted,
-    async recheck(folder: string): Promise<void> {
-      const pending = [...sessions.values()].filter((session) => session.recheck && !session.closing && inside(session.conversation, folder) !== false);
-      if (!pending.length) return;
-      const late = Promise.withResolvers<void>();
-      const cancel = s.clock.after(1_000, late.resolve);
-      await Promise.race([Promise.allSettled(pending.map(async (session) => session.recheck?.())), late.promise]);
+    async recheck(folder: string): Promise<boolean> {
+      const pending = [...sessions.values()].filter((session) => session.recheck && inside(session.conversation, folder) !== false);
+      if (!pending.length) return true;
+      const late = Promise.withResolvers<boolean>();
+      const cancel = s.clock.after(1_000, () => late.resolve(false));
+      const checked = Promise.allSettled(pending.map(async (session) => session.recheck?.()));
+      const ready = await Promise.race([checked.then((results) => results.every((result) => result.status === 'fulfilled')), late.promise]);
       cancel();
+      return ready;
     },
     active: (id: string): boolean => writes(activity(id)),
     writing: (id: string): boolean => ownSessions(id).some((session) => session.active.length > 0 || session.unknown || (s.sessions.live(id)?.sid === session.sid && s.sessions.live(id)?.model === undefined && !session.ended)),
@@ -173,8 +175,9 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
       const session = sessionOf(conversation, sid, folder);
       session.active = [...active];
       session.unknown = unknown;
-      if (recheck) session.recheck = recheck;
-      else delete session.recheck;
+      // An empty tree can grow again. Only a live session can offer another look.
+      if (recheck && !session.closing && !session.ended) session.recheck = recheck;
+      else if (unknown) delete session.recheck;
       const own = seen.get(conversation) ?? new Set();
       for (const writer of active) own.add(writer);
       seen.set(conversation, own);

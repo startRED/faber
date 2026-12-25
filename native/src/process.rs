@@ -41,13 +41,22 @@ pub struct RawProgram {
 
 #[cfg(windows)]
 #[napi]
-pub fn process_program(identity: Identity, compare: Option<String>) -> Later<Option<RawProgram>> {
-    later(move || {
-        let (false, created, true) = identity.created.get_u64() else { return Ok(None) };
-        let expected = ProcessIdentity { pid: identity.pid, created };
-        Ok(process_tree::process_program(expected, compare.as_deref())
-            .map(|(parent, path, search_server, matches)| RawProgram { parent, path, search_server, matches }))
-    })
+pub fn process_program(env: &Env, identity: Identity, answer: Function<Option<RawProgram>, ()>, compare: Option<String>, script: Option<String>) -> Result<()> {
+    // A late query must neither occupy a libuv worker nor keep the engine alive at exit.
+    let mut tell: Notify<Option<RawProgram>> = answer.build_threadsafe_function::<Option<RawProgram>>().build()?;
+    tell.unref(env)?;
+    std::thread::Builder::new().name("faber-program".into()).spawn(move || {
+        static SLOT: Mutex<()> = Mutex::new(());
+        let read = || {
+            let _slot = SLOT.try_lock().ok()?;
+            let (false, created, true) = identity.created.get_u64() else { return None };
+            let expected = ProcessIdentity { pid: identity.pid, created };
+            process_tree::process_program(expected, compare.as_deref(), script.as_deref())
+                .map(|(parent, path, search_server, matches)| RawProgram { parent, path, search_server, matches })
+        };
+        tell.call(read(), NonBlocking);
+    }).map_err(fail)?;
+    Ok(())
 }
 
 /// A job object (Windows) or a process group of its own (elsewhere), with everything a process started.

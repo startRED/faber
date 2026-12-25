@@ -449,6 +449,52 @@ test('a stalled lookup expires or is dropped immediately when the PID is reused'
   }
 });
 
+test('two CLI trees share one program lookup slot', windowsOnly, async () => {
+  const name = Promise.withResolvers<ProcessProgram>();
+  let calls = 0;
+  const lookup = () => ++calls === 1 ? name.promise : Promise.resolve(listedHost);
+  const first = driverProcess(consoleChild(() => [host]), lookup);
+  const second = driverProcess(consoleChild(() => [{ pid: 3, created: 2n }]), lookup);
+  const checked = [first.named?.(), second.named?.()];
+  await settle();
+  assert.equal(calls, 1);
+  name.resolve(listedHost);
+  await Promise.all(checked);
+  assert.equal(calls, 2);
+  assert.deepEqual(second.descendants?.(), []);
+});
+
+test('a stalled child cannot strand a queued console or lend it an expired deadline', windowsOnly, async () => {
+  for (const stays of [true, false]) {
+    const clock = heldClock();
+    const slow = { pid: 3, created: 1n };
+    const stalled = Promise.withResolvers<ProcessProgram>();
+    const consoleName = Promise.withResolvers<ProcessProgram>();
+    const asked: number[] = [];
+    let members = [slow, host];
+    const cli = driverProcess(consoleChild(() => members), ({ pid }) => {
+      asked.push(pid);
+      return pid === slow.pid ? stalled.promise : consoleName.promise;
+    }, clock);
+    cli.descendants?.();
+    await clock.advance(999);
+    assert.deepEqual(asked, [slow.pid]);
+    if (stays) await clock.advance(1);
+    else members = [host];
+    let ready = false;
+    const checked = cli.named?.().then(() => { ready = true; });
+    await settle();
+    assert.deepEqual(asked, [slow.pid, host.pid]);
+    assert.equal(ready, false);
+    consoleName.resolve(listedHost);
+    await checked;
+    assert.deepEqual(cli.descendants?.(), stays ? [slow] : []);
+    stalled.resolve({ ...listedHost, matches: false });
+    await settle();
+    assert.deepEqual(asked, [slow.pid, host.pid]);
+  }
+});
+
 test('timeouts share the running lookup until Windows answers', windowsOnly, async () => {
   const clock = heldClock();
   const pending = Promise.withResolvers<ProcessProgram>();
@@ -518,6 +564,36 @@ test('only a direct search server running the CLI image is idle', windowsOnly, a
     await cli.named?.();
     assert.deepEqual(cli.descendants?.(), cliPath === path.toLowerCase() ? [below] : [host, below]);
   }
+});
+
+test('an interpreter needs the exact launch script to qualify a search', windowsOnly, async () => {
+  const own = 'C:\\CLI folder\\cli.js';
+  for (const image of ['node.exe', 'bun.exe', 'other.exe']) {
+    for (const script of [undefined, own, 'C:\\other\\cli.js']) {
+      const path = 'C:\\tools\\' + image;
+      const cli = driverProcess(consoleChild(() => [host]), async (_one, compare, expected) => ({
+        parent: 1, path, searchServer: expected === undefined || expected === own, matches: compare === path,
+      }), heldClock(), script);
+      await cli.named?.();
+      assert.deepEqual(cli.descendants?.(), script === own && image !== 'other.exe' ? [] : [host]);
+    }
+  }
+});
+
+test('closing drops queued names before a late search answer can ask about the root', windowsOnly, async () => {
+  const name = Promise.withResolvers<ProcessProgram>();
+  const asked: number[] = [];
+  const cli = driverProcess(consoleChild(() => [host, { pid: 3, created: 1n }]), ({ pid }) => {
+    asked.push(pid);
+    return name.promise;
+  });
+  const checked = cli.named?.();
+  await settle();
+  assert.ok(await cli.kill());
+  name.resolve({ parent: 1, path: 'C:\\tools\\claude.exe', matches: false, searchServer: true });
+  await checked;
+  await settle();
+  assert.deepEqual(asked, [host.pid]);
 });
 
 test('output that is no text ends the reading', async () => {

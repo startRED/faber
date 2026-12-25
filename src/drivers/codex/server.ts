@@ -16,7 +16,7 @@ import { redactSink } from './redact.ts';
 import { commandEnded } from './requests.ts';
 import type { CodexDelivery, CodexRules, CodexThread } from './rules.ts';
 import type { CommandRunner } from './runner.ts';
-import { newService, now, request } from './service.ts';
+import { newService, now, refreshWriters, request } from './service.ts';
 import type { Clock, Life, Service } from './service.ts';
 import type { ThreadIdentity } from './thread.ts';
 import { nextTimer, settle } from './timers.ts';
@@ -45,6 +45,10 @@ export interface CodexServerOptions {
 
 const handle = (svc: Service, event: InboxEvent): Promise<void> => {
   switch (event.kind) {
+    case 'tree':
+      if (svc.threads.has(event.key)) refreshWriters(svc, event.key);
+      event.done();
+      return Promise.resolve();
     case 'line':
       return readLine(svc, event.line);
     case 'exit':
@@ -118,6 +122,7 @@ export class CodexServer {
       process,
       life,
       queued: () => inbox.waitingCommands,
+      checkTree: (key) => new Promise<void>((done) => inbox.hear({ kind: 'tree', key, done })),
       commandDone: (key, asked, output) => inbox.hear({ kind: 'commandDone', key, request: asked, output }),
     });
     await serve(svc, inbox);

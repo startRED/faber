@@ -69,7 +69,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   /** Folders with a point to close, or a failed one to tidy up after. */
   const unsealed = new Set<string>();
   const deferred = new Set<string>();
-  /** Folders to look at again, once the checks that run there may be over. */
+  /** Checks and writers in overlapping folders may finish without notifying this conversation. */
   const looking = new Map<string, () => void>();
   const cursors = new Map<string, ScanAsked['cursors'][number]>();
   const steers = steering(s, (id, message, turn) => baseline(id, message, turn, true), (id) => writers.observe(id));
@@ -249,7 +249,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     };
     try {
       const root = await writers.locate(id);
-      if (!steered) await writers.recheck(root);
+      const certain = !steered && await writers.recheck(root);
       const late = Promise.withResolvers<void>();
       const cancel = s.clock.after(SEAL_WAIT, late.resolve);
       const inTheWay = (): Promise<void> | undefined => (busy?.by === null || busy?.by === id ? busy.over.promise : undefined);
@@ -272,7 +272,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       const saved = s.conversations.get(id);
       if (!now || !others || !saved) return { point: null, over };
       unsealed.add(root);
-      const point = await now.call('capture', { root, conversation: id, rest: bindingsOf(saved), message, turn, at: s.clock.now(), unknownAuthor: steered || others.length > 0 });
+      const point = await now.call('capture', { root, conversation: id, rest: bindingsOf(saved), message, turn, at: s.clock.now(), unknownAuthor: !certain || others.length > 0 });
       return { point, over };
     } catch (error) {
       s.log(`the files before a turn were not saved: ${wordsOf(error)}`);
@@ -322,9 +322,9 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     writers.forget(id);
     for (const c of s.conversations.loaded()) seal(c.id);
   };
-  const again = (id: string, root: string): void => {
+  const again = (id: string, root: string, retry = false): void => {
     const checks = writers.checking(root);
-    if (!checks || checks.unknown || looking.has(root)) return;
+    if (closing || looking.has(root) || (!retry && (!checks || checks.unknown))) return;
     looking.set(root, s.clock.after(CHECKS_AGAIN, () => {
       looking.delete(root);
       seal(id);
@@ -334,10 +334,10 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     const c = s.conversations.get(id);
     if (closing || unsealed.size === 0 || !c || c.temporary) return;
     const root = await writers.locate(id).catch(() => null);
-    if (root === null || !unsealed.has(root)) return;
+    if (closing || root === null || !unsealed.has(root)) return;
     const blocked = (): boolean => [...admission].some((folder) => overlap(folder, root)) || writers.running(root).length > 0;
     const before = await writers.located(() => {
-      if (blocked() || sealing.has(root) || !gitOf(s)) return null;
+      if (closing || blocked() || sealing.has(root) || !gitOf(s)) return null;
       if (busy) {
         deferred.add(id);
         return null;
@@ -346,8 +346,9 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       sealing.add(root);
       return writers.revision(root);
     });
-    // Nobody says when checks of another conversation or of a goal are over.
-    if (before === null) return again(id, root);
+    if (before === null) return again(id, root, writers.running(root).some((run) =>
+      run.conversationId !== '' && run.conversationId !== id && writers.place(run.conversationId) !== root,
+    ));
     try {
       const now = await history();
       if (!now) return void unsealed.delete(root);
@@ -358,8 +359,9 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
         return await publish(scanned.open);
       }
       if (!scanned.ready) return void unsealed.delete(root);
+      if (closing || !(await writers.recheck(root))) return again(id, root, true);
       // What was read is true only if nothing began since. It is said in the same step in which it is looked at.
-      const publishing = await writers.located(() => (writers.revision(root) !== before || blocked() ? null : now.call('publish', s.clock.now())));
+      const publishing = await writers.located(() => (closing || writers.revision(root) !== before || blocked() ? null : now.call('publish', s.clock.now())));
       if (!publishing) return void deferred.add(id);
       const { points, failed } = await publishing;
       if (failed !== undefined) s.log(`what the turns left was not saved: ${failed}`);

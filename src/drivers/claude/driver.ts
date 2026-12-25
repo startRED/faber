@@ -164,8 +164,10 @@ export class ClaudeDriver implements Machine<Later> {
         break;
       case 'later':
         if (input.result.kind === 'tree') {
+          const pending = this.#writers.treePending;
           this.#checkTree();
-          this.#tellWriters();
+          if (this.#writers.treePending) this.#tellWriters();
+          else if (pending) this.#emit(this.#writers.snapshot());
           input.result.done();
         } else if (input.result.kind === 'hook') yield* this.#answerHook(input.result.id, input.result.answer);
         else yield* this.#approvals.prepared(input.result, this.#takesAnswers);
@@ -183,8 +185,7 @@ export class ClaudeDriver implements Machine<Later> {
   }
 
   #tellWriters(): void {
-    const recheck = !this.#ended && this.#writers.treePending ? this.#recheck : undefined;
-    this.#emit(this.#writers.snapshot(recheck));
+    this.#emit(this.#writers.snapshot(this.#recheck));
   }
   #recheck: (() => Promise<void>) | undefined;
   get #takesAnswers(): boolean {

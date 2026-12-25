@@ -166,7 +166,7 @@ interface Addon {
   connectUserPipe?(name: string): Promise<RawEnd>;
   openMemoryDirectory?(root: string, relative: string, create: boolean): Promise<RawMemoryDirectory>;
   processes?(): Promise<ProcessInfo[]>;
-  processProgram?(identity: ProcessIdentity, compare?: string): Promise<ProcessProgram | null>;
+  processProgram?(identity: ProcessIdentity, answer: (info: ProcessProgram | null) => void, compare?: string, script?: string): void;
   endPrograms?(paths: string[]): Promise<number>;
   folderHeld?(folder: string): Promise<boolean>;
   programsNamed?(name: string): Promise<string[]>;
@@ -345,8 +345,13 @@ export function spawnDetached({ file, args = [], cwd, env, verbatim }: DetachedO
 }
 
 export function processes(): Promise<ProcessInfo[]> { return later(() => only('processes')()); }
-export function processProgram(identity: ProcessIdentity, compare?: string): Promise<ProcessProgram | null> {
-  return later(() => only('processProgram')(identity, compare));
+export function processProgram(identity: ProcessIdentity, compare?: string, script?: string): Promise<ProcessProgram | null> {
+  return later(() => {
+    const answer = Promise.withResolvers<ProcessProgram | null>();
+    only('processProgram')(identity, answer.resolve, compare, script);
+    const timeout = setTimeout(() => answer.resolve(null), 1_000);
+    return answer.promise.finally(() => clearTimeout(timeout));
+  });
 }
 export function residentBytes(identities: readonly ProcessIdentity[]): Promise<number[]> {
   return later(() => addon().residentBytes(identities.map(({ pid, created }) => ({ pid, created }))));

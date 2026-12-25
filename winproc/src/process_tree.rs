@@ -105,7 +105,7 @@ mod platform {
     use super::*;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation, ProcessCommandLineInformation};
-    use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, FILETIME, LocalFree, UNICODE_STRING};
+    use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, FILETIME, LocalFree, STATUS_INFO_LENGTH_MISMATCH, STATUS_PARTIAL_COPY, UNICODE_STRING};
     use windows_sys::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
     use windows_sys::Win32::System::JobObjects::{
         IsProcessInJob, JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList, QueryInformationJobObject,
@@ -143,7 +143,7 @@ mod platform {
         Some(path)
     }
 
-    pub fn process_program(expected: ProcessIdentity, compare: Option<&str>) -> Option<(u32, String, bool, bool)> {
+    pub fn process_program(expected: ProcessIdentity, compare: Option<&str>, script: Option<&str>) -> Option<(u32, String, bool, bool)> {
         let handle = open(expected.pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()?;
         if identity(&handle, expected.pid).ok()? != expected {
             return None;
@@ -175,10 +175,24 @@ mod platform {
         if order == 0 {
             return None;
         }
-        Some((parent, String::from_utf16(&path).ok()?, search_argument(&handle)?, order == CSTR_EQUAL))
+        let matches = order == CSTR_EQUAL;
+        let search = search_server(compare, matches, || search_argument(&handle, script))?;
+        Some((parent, String::from_utf16(&path).ok()?, search, matches))
     }
 
-    fn search_argument(handle: &OwnedHandle) -> Option<bool> {
+    fn search_server(compare: Option<&str>, matches: bool, read: impl FnOnce() -> Option<bool>) -> Option<bool> {
+        if compare.is_some() || matches { Some(false) } else { read() }
+    }
+
+    #[test]
+    fn console_and_root_need_no_command_line() {
+        assert_eq!(search_server(None, true, || panic!()), Some(false));
+        assert_eq!(search_server(Some("cli"), false, || panic!()), Some(false));
+        assert_eq!(search_server(Some("cli"), true, || panic!()), Some(false));
+        assert_eq!(search_server(None, false, || None), None);
+    }
+
+    fn search_argument(handle: &OwnedHandle, script: Option<&str>) -> Option<bool> {
         // A UNICODE_STRING counts bytes in a u16. Leave room for its header and a trailing zero.
         let mut buffer = vec![0u64; 8192 + 3];
         let capacity = (buffer.len() * 8) as u32;
@@ -188,16 +202,21 @@ mod platform {
         let status = unsafe {
             NtQueryInformationProcess(handle.as_raw_handle(), ProcessCommandLineInformation, base.cast(), capacity, &mut filled)
         };
-        if status != 0 || filled > capacity || (filled as usize) < size_of::<UNICODE_STRING>() {
+        if matches!(status, STATUS_PARTIAL_COPY | STATUS_INFO_LENGTH_MISMATCH) {
             return None;
+        }
+        if status != 0 || filled > capacity || (filled as usize) < size_of::<UNICODE_STRING>() {
+            return Some(false);
         }
         // SAFETY: the returned header fits and has pointer alignment.
         let line = unsafe { &*base.cast::<UNICODE_STRING>() };
+        if line.Length == 0 {
+            return Some(false);
+        }
         let offset = line.Buffer.addr().checked_sub(base.addr())?;
         let bytes = usize::from(line.Length);
         if offset < size_of::<UNICODE_STRING>()
             || offset % 2 != 0
-            || bytes == 0
             || bytes % 2 != 0
             || line.Length > line.MaximumLength
             || offset.checked_add(bytes)? > filled as usize
@@ -208,8 +227,12 @@ mod platform {
         // SAFETY: the checked range includes one writable unit after the counted text.
         let units = unsafe { std::slice::from_raw_parts_mut(base.cast::<u16>().add(offset / 2), bytes / 2 + 1) };
         units[bytes / 2] = 0;
-        if units[..bytes / 2].contains(&0) {
-            return None;
+        search_in(units, script)
+    }
+
+    fn search_in(units: &[u16], script: Option<&str>) -> Option<bool> {
+        if units.len() < 2 || units.last() != Some(&0) || units[..units.len() - 1].contains(&0) {
+            return Some(false);
         }
         let mut count = 0;
         // SAFETY: Windows returns count terminated strings in a single allocation, freed once after the comparison.
@@ -218,13 +241,36 @@ mod platform {
             if argv.is_null() {
                 return None;
             }
-            let found = (1..count).any(|i| {
+            let is = |i: i32, text: &str| {
+                if i >= count {
+                    return false;
+                }
                 let arg = *argv.add(i as usize);
-                "--ant-search-server".encode_utf16().chain([0]).enumerate().all(|(j, unit)| *arg.add(j) == unit)
-            });
+                text.encode_utf16().chain([0]).enumerate().all(|(j, unit)| *arg.add(j) == unit)
+            };
+            let flag = "--ant-search-server";
+            let found = match script {
+                None => (1..count).any(|i| is(i, flag)),
+                Some("") => is(1, flag),
+                Some(path) => is(1, path) && is(2, flag),
+            };
             LocalFree(argv.cast());
             Some(found)
         }
+    }
+
+    #[test]
+    fn search_belongs_to_the_launched_command() {
+        assert_eq!(search_in(&[0], Some("")), Some(false));
+        assert_eq!(search_in(&[65, 0, 66, 0], Some("")), Some(false));
+        let script = r"C:\CLI folder\cli.js";
+        let search = |line: &str, expected| search_in(&line.encode_utf16().chain([0]).collect::<Vec<_>>(), Some(expected)) == Some(true);
+        assert!(search("claude.exe --ant-search-server", ""));
+        assert!(!search("claude.exe run --ant-search-server", ""));
+        assert!(search(r#"node.exe "C:\CLI folder\cli.js" --ant-search-server"#, script));
+        assert!(!search(r#"bun.exe "C:\CLI folder\cli.js" run --ant-search-server"#, script));
+        assert!(!search(r"node.exe C:\other\cli.js --ant-search-server", script));
+        assert!(!search("node.exe --ant-search-server", script));
     }
 
     /// Private resident pages, using the same handle that verified the process creation time.

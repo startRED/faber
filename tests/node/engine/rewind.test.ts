@@ -230,6 +230,27 @@ test("a turn that begins beside a process the AI left behind says that the files
   assert.deepEqual(suspected, [false, true]);
 });
 
+test('undo keeps an edit between turns when the last worker disappears at the next baseline', async () => {
+  const desk = await bench();
+  desk.write('a.txt', 'before');
+  const { id } = await desk.working('project');
+  await until(() => desk.s.turns.current(id)?.sid);
+  const sid = sidOf(desk, id);
+  const first = desk.s.conversations.get(id)?.messages[0]?.id ?? '';
+  desk.write('a.txt', 'first turn');
+  desk.port.writers(id, sid, ['process-tree:7'], true, async () => desk.port.writers(id, sid, [], false));
+  desk.done(id);
+  await settled();
+  desk.write('a.txt', 'mine');
+  await desk.s.turns.sendByItself(id, 'Just read.', { why: 'wake.asked' });
+  await until(() => desk.s.turns.current(id)?.sid);
+  desk.done(id);
+  await desk.sealed(id);
+  assert.equal((await desk.preview(id, first, 'files')).conflicts, 1);
+  assert.deepEqual((await desk.restore(id, first, 'files')).kept, ['a.txt']);
+  assert.equal(desk.read('a.txt'), 'mine');
+});
+
 test('a helper in another folder is not asked for names', async () => {
   const suspected: boolean[] = [];
   const desk = await recordingAuthors(suspected);
@@ -429,6 +450,23 @@ test('a session that was let go counts until its processes are known to have end
   assert.equal(await keyOf(desk.restore(id, message)), 'ok');
 });
 
+test('late writer reports cannot register another check after either end of a session', async () => {
+  const desk = await bench();
+  const { id, message } = await worked(desk);
+  const sid = sidOf(desk, id);
+  const retired = sid + 1;
+  desk.s.news.say('sessionStarted', { conversation: id, sid, vendor: 'claude' });
+  desk.s.news.say('sessionStarted', { conversation: id, sid: retired, vendor: 'claude' });
+  desk.s.news.say('sessionEnded', { conversation: id, sid: retired, vendor: 'claude' });
+  desk.s.news.say('writersGone', { conversation: id, sid });
+  let calls = 0;
+  for (const owner of [sid, retired]) desk.port.writers(id, owner, [], false, async () => { calls++; });
+  assert.equal((await desk.preview(id, message)).running[0]?.unknown, true);
+  assert.equal(calls, 0);
+  desk.s.news.say('writersGone', { conversation: id, sid: retired });
+  assert.deepEqual((await desk.preview(id, message)).running, []);
+});
+
 test('deleting a conversation does not end what it left writing', async () => {
   const desk = await bench();
   const { id, message } = await worked(desk);
@@ -444,6 +482,52 @@ test('deleting a conversation does not end what it left writing', async () => {
   desk.s.news.say('writersGone', { conversation: other, sid });
   await settled();
   assert.equal(await keyOf(desk.restore(id, message)), 'ok');
+});
+
+test('an idle tree is sampled again before publishing and before undo', async () => {
+  let busy = false;
+  let scans = 0;
+  const desk = await bench({
+    open: around(async (name, run) => {
+      const result = await run();
+      if (name === 'scan' && ++scans === 1) busy = true;
+      return result;
+    }),
+  });
+  desk.write('a.txt', 'before');
+  const { id } = await desk.working('project');
+  await until(() => desk.s.turns.current(id)?.sid);
+  const sid = sidOf(desk, id);
+  const message = desk.s.conversations.get(id)?.messages[0]?.id ?? '';
+  const report = async (): Promise<void> => desk.port.writers(id, sid, busy ? ['process-tree:7'] : [], busy, report);
+  await report();
+  desk.done(id);
+  await until(() => desk.port.writing(id) || desk.point(id)?.sealed);
+  assert.equal(desk.point(id)?.sealed, false);
+  desk.write('a.txt', 'late');
+  busy = false;
+  await report();
+  await desk.sealed(id);
+  assert.equal(scans, 2);
+  busy = true;
+  assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.running');
+  assert.equal(desk.read('a.txt'), 'late');
+});
+
+test('an idle tree that stops answering cannot authorize undo', async () => {
+  const desk = await bench();
+  const { id, message } = await worked(desk);
+  const sid = sidOf(desk, id);
+  const asking = Promise.withResolvers<void>();
+  desk.port.writers(id, sid, [], false, () => {
+    asking.resolve();
+    return new Promise(() => {});
+  });
+  const restore = keyOf(desk.restore(id, message));
+  await Promise.race([asking.promise, restore]);
+  desk.clock.tick(1_000);
+  assert.equal(await restore, 'error.rewind.running');
+  assert.equal(desk.read('a.txt'), 'after');
 });
 
 test('what begins while the files are read makes that reading worthless', async () => {

@@ -62,53 +62,63 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
   stdout.on('close', end);
 };
 
-const workersOf = (child: Child, program: Program | undefined, timers: Pick<Timers, 'after'>) => {
+// All CLI trees share the native query slot.
+let tail: Promise<void> | undefined;
+const workersOf = (child: Child, program: Program | undefined, timers: Pick<Timers, 'after'>, script?: string) => {
   const key = ({ pid, created }: ProcessIdentity): string => `${pid}:${created}`;
   const known = new Map<string, 'idle' | 'writer'>();
-  const idle = async (one: ProcessIdentity): Promise<boolean | undefined> => {
-    const info = await program?.(one);
+  const pending = new Map<string, PromiseWithResolvers<void>>();
+  const idle = async (one: ProcessIdentity, job: PromiseWithResolvers<void>): Promise<boolean | undefined> => {
+    const info = await program?.(one, undefined, script ?? '');
     if (!info || !win32.isAbsolute(info.path)) return undefined;
     const root = child.tree.root;
     if (!root.created || info.parent !== root.pid || one.created < root.created) return false;
     const { matches: systemConsole } = info;
     if (systemConsole) return true;
     if (!info.searchServer) return false;
+    const image = win32.basename(info.path).toLowerCase();
+    if (script === undefined ? image !== 'claude.exe' : !win32.isAbsolute(script) || !['node.exe', 'bun.exe'].includes(image)) return false;
     // Claude Code's own search server only reads files and lives as long as the CLI.
+    if (pending.get(key(one)) !== job) return undefined;
     const cli = await program?.(root, info.path);
     return cli?.matches;
   };
-  type Members = Map<string, ProcessIdentity>;
-  let pending: { members: Members; done: Promise<void> } | undefined;
-  const lookup = async (members: Members): Promise<void> => {
-    for (const [id, one] of members) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const verified = await idle(one).catch(() => undefined);
-        if (pending?.members !== members) return;
-        if (!members.has(id)) break;
-        if (verified === undefined) continue;
-        known.set(id, verified ? 'idle' : 'writer');
-        members.delete(id);
-        break;
-      }
+  const lookup = async (id: string, one: ProcessIdentity, job: PromiseWithResolvers<void>): Promise<void> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const verified = await idle(one, job).catch(() => undefined);
+      if (pending.get(id) !== job) return;
+      if (verified === undefined) continue;
+      known.set(id, verified ? 'idle' : 'writer');
+      break;
     }
+    pending.delete(id);
+    job.resolve();
+  };
+  const forget = (id: string): void => {
+    pending.get(id)?.resolve();
+    pending.delete(id);
   };
   const list = (): readonly ProcessIdentity[] => {
     const all = child.tree.descendants();
     if (process.platform !== 'win32' || !program) return all;
     const members = new Map(all.map((one) => [key(one), one]));
     for (const id of known.keys()) if (!members.delete(id)) known.delete(id);
-    if (pending) {
-      for (const id of pending.members.keys()) if (!members.has(id)) pending.members.delete(id);
-      if (!pending.members.size) pending = undefined;
-    }
-    if (pending) {
-      for (const [id, one] of members) pending.members.set(id, one);
-    } else if (members.size) {
-      // The deadline releases callers. Only the native work finishing releases its slot.
-      const work = lookup(members).finally(() => {
-        if (pending?.members === members) pending = undefined;
+    for (const id of pending.keys()) if (!members.delete(id)) forget(id);
+    for (const [id, one] of members) {
+      const job = Promise.withResolvers<void>();
+      pending.set(id, job);
+      const start = (): Promise<void> => {
+        if (pending.get(id) !== job) return job.promise;
+        // Release the queue, but do not ask twice about a process that is still being identified.
+        const cancel = timers.after(1_000, job.resolve);
+        void lookup(id, one, job);
+        return job.promise.finally(cancel);
+      };
+      tail = tail ? tail.then(start) : start();
+      const last = tail;
+      void last.then(() => {
+        if (tail === last) tail = undefined;
       });
-      pending = { members, done: within(work, 1_000, undefined, timers).catch(() => {}) };
     }
     return all.filter((member) => known.get(key(member)) !== 'idle');
   };
@@ -118,9 +128,17 @@ const workersOf = (child: Child, program: Program | undefined, timers: Pick<Time
     } catch {
       return;
     }
-    await pending?.done;
+    if (pending.size) {
+      const done = Promise.all([...pending.values()].map((job) => job.promise));
+      await within(done, 1_000, [], timers);
+    }
   };
-  return { list, named };
+  return {
+    list, named,
+    close() {
+      for (const id of pending.keys()) forget(id);
+    },
+  };
 };
 
 /** Without a program lookup every descendant counts as work. */
@@ -128,8 +146,9 @@ export const driverProcess = (
   child: Child,
   program?: Program,
   timers: Pick<Timers, 'after'> = systemTimers,
+  script?: string,
 ): DriverProcess => {
-  const workers = workersOf(child, program, timers);
+  const workers = workersOf(child, program, timers, script);
   let stderr = '';
   let gone = false;
   const lineListeners: ((line: string) => void)[] = [];
@@ -183,6 +202,7 @@ export const driverProcess = (
       child.stdin.destroy();
       gone = await child.tree.finish();
       if (!gone) return false;
+      workers.close();
       // Closing the handle before the code arrived would lose why the CLI ended.
       const waited = new AbortController();
       await Promise.race([code, delay(CODE_MS, undefined, { signal: waited.signal }).catch(() => {})]);
