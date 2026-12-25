@@ -393,6 +393,13 @@ test('the copy of a deleted conversation goes, but never one whose conversation 
   rest(sleeping);
   s.records.clear();
   s.asleep.set('asleep', sleeping);
+  // Its file may have been lost, not deleted: with work found nowhere else it stays.
+  await s.swept();
+  assert.ok(existsSync(join(home(s.data), 'orphan')), 'commits on its own branch alone');
+  Object.assign(s.git, { held: true, dirty: true });
+  await s.swept();
+  assert.ok(existsSync(join(home(s.data), 'orphan')), 'a file not saved');
+  s.git.dirty = false;
   await s.swept();
   assert.deepEqual(ids.filter((id) => existsSync(join(home(s.data), id))), ['asleep', 'unreadable', 'anybodys']);
 });

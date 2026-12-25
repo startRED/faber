@@ -382,6 +382,25 @@ async function leavesTheirWorkTreesAlone() {
   assert.notEqual(again.path, before.path);
 }
 
+/** A difference from the first engine: whatever git did not say read as "no repository", and the AI worked in the folder. */
+async function knowsSilenceFromNo() {
+  const w = worldAt('silence');
+  const { site, data, real, run } = w;
+  const service = serviceIn(real);
+  const plan = (folder) => ({ folder, data, id: 'one', branch: 'faber/work-one' });
+  const plain = path.join(real, 'plain');
+  mkdirSync(plain);
+  assert.equal(await make(service, plan(plain)), null, 'no repository: it works in the folder');
+  run(plain, 'init', '-q');
+  assert.equal(await make(service, plan(plain)), null, 'no commit yet');
+  mkdirSync(path.join(site, 'untracked'));
+  assert.equal(await make(service, plan(path.join(site, 'untracked'))), null, 'not in the repository');
+  put(path.join(plain, '.git/HEAD'), 'broken\n');
+  await assert.rejects(make(service, plan(plain)), { key: 'error.copy.failed' }, 'a repository git does not read');
+  run(site, 'config', 'filter.a=b.clean', 'cat');
+  await assert.rejects(make(service, plan(site)), { key: 'error.copy.failed' }, 'a setting Faber does not take');
+}
+
 /** Differences from the first engine, which took both for merged and deleted their branches in a sweep. */
 async function comparesByItself() {
   const w = worldAt('compare');
@@ -489,12 +508,19 @@ const sweeps = () => both('sweep', {}, (w) => {
   w.run(loose.path, 'add', '-A');
   w.run(loose.path, 'commit', '-q', '-m', 'on no branch');
   w.past('orphan', 'faber/orphan-orph', false);
+  // Compared apart, below: the first engine deletes one whose conversation has no file, whatever it holds.
+  if (w.real.endsWith('-ts')) put(path.join(w.past('lost', 'faber/lost-lost', false).path, 'new.txt'), 'not saved\n');
   put(path.join(w.data, 'copies/theirs/notes.txt'), 'nobody knows whose\n');
 }, async (w, engine) => {
   await engine.sweep();
   const there = (...names) => existsSync(path.join(w.data, 'copies', ...names));
   await until(() => !there('merged') && !there('orphan') && !w.run(w.site, 'for-each-ref').includes('merged-merg'), 'the sweep to end');
   await new Promise((soon) => setTimeout(soon, 1500));
+  if (w.real.endsWith('-ts')) {
+    assert.ok(there('lost', 'new.txt'), 'a conversation file that was lost deletes no work');
+    w.run(w.site, 'worktree', 'remove', '--force', path.join(w.data, 'copies/lost'));
+    w.run(w.site, 'branch', '-qD', 'faber/lost-lost');
+  }
   const left = Object.fromEntries(['merged', 'work', 'dirty', 'kept', 'loose', 'orphan', 'theirs'].map((id) => [id, there(id)]));
   left.workTarget = there('work', 'target');
   assert.deepEqual(left, { merged: false, work: true, dirty: true, kept: true, loose: true, orphan: false, theirs: true, workTarget: true });
@@ -539,6 +565,7 @@ try {
   await step('two related copies deleted in a row never lose their work', keepsTheWorkOfRelatedCopies);
   await step('a copy git was ended in the middle of is made again, or goes whole', makesACutCopyAgain);
   await step('a work tree of theirs on a drive that is away stays theirs', leavesTheirWorkTreesAlone);
+  await step('git’s silence never sends the agent to the project’s own folder', knowsSilenceFromNo);
   await step('what is merged is decided by git alone', comparesByItself);
   await step('commits only a submodule has keep the copy', keepsWhatASubmoduleHolds);
   await step('the Changes tab, the commit box and a deletion', readsAndSaves);
