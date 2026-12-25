@@ -13,8 +13,12 @@ import type { TurnRef } from '../contract/state.ts';
 export const SILENT = 'reason.silent';
 /** The same when the CLI did not confirm that it stopped. */
 const UNCONFIRMED = 'reason.silent.unconfirmed';
+/** The process that Codex's conversations share went. */
+export const SHARED_STOPPED = 'reason.sharedServiceStopped';
+/** The same with a message on its way into the turn: it may be in Codex's history already. */
+export const DELIVERY_UNKNOWN = 'reason.sharedServiceDeliveryUnknown';
 /** These say more than the silence: the CLI's own service went. */
-const KEPT = new Set(['reason.sharedServiceStopped', 'reason.codexStartupTimeout']);
+const KEPT = new Set([SHARED_STOPPED, 'reason.codexStartupTimeout']);
 /** What a reply Faber cut for its silence says when the driver ended it with `error`. */
 export const saidOf = (error: string): string => (KEPT.has(error) ? error : error === 'error.cli.stopUnconfirmed' ? UNCONFIRMED : SILENT);
 

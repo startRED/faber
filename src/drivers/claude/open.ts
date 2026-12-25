@@ -37,6 +37,8 @@ export interface ClaudeParts {
 }
 
 const HELP_MS = 10_000;
+/** What it says of a flag it no longer has: it was changed under a running Faber. */
+const REFUSED_FLAG = /unknown option/i;
 const env = (name: string): string | undefined => process.env[name];
 const orNull = (read: Var) => (name: string): string | null => read(name) ?? null;
 const paths: PermissionPaths = { relocatedCredentials: (read) => relocatedCredentials(orNull(read)), relocatedSignIns: (read) => relocatedSignIns(orNull(read)), claudeRulePath, storeEditRules, childEnv };
@@ -119,6 +121,24 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
       sink(point === undefined ? event : { ...event, window: Math.min(point, event.window ?? point) });
     };
   };
+  const probe = async (): Promise<void> => {
+    const cli = launcher.cli(vendor);
+    if (!cli) return;
+    const help = await parts.programs
+      .run({ file: cli.command, args: [...cli.prefix, '--help'], cwd: parts.dataDir, env: markedEnv(), withinMs: HELP_MS })
+      .then(({ stdout }) => new TextDecoder().decode(stdout), () => '');
+    flags = flagsFromHelp(help);
+    forks = supportsFork(help);
+  };
+  /** A refused flag takes the newer ones away at once, so the next start has none, and the help is read again behind it. */
+  const refusing = (sink: SessionOpen['sink']): SessionOpen['sink'] => (event) => {
+    if (event.type === 'error' && event.fatal && REFUSED_FLAG.test(event.message) && Object.values(flags).some(Boolean)) {
+      flags = flagsFromHelp('');
+      forks = false;
+      void probe();
+    }
+    sink(event);
+  };
   return {
     vendor,
     open(start): Session {
@@ -127,7 +147,7 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
       // Asked again right before the program starts: the server may go meanwhile.
       toLocal(start.launch);
       const options = optionsOf(start);
-      const sink = counted({ ...start, sink: identified(start.sink, start.identity) });
+      const sink = refusing(counted({ ...start, sink: identified(start.sink, start.identity) }));
       return start.fork ? startClaudeFork(options, { point: start.fork, supported: forks, valid: (point) => valid(point, vendor) }, sink) : startClaude(options, sink);
     },
     async given(launch: Launch) {
@@ -137,15 +157,7 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
     canFork: () => forks,
     takesPlugins: () => (Object.values(flags).some(Boolean) ? flags.pluginDir : undefined),
     runs: (mode) => modeForClaude(mode, { ...flags, autoMode: flags.autoMode && vendor !== 'local' }),
-    async probe() {
-      const cli = launcher.cli(vendor);
-      if (!cli) return;
-      const help = await parts.programs
-        .run({ file: cli.command, args: [...cli.prefix, '--help'], cwd: parts.dataDir, env: markedEnv(), withinMs: HELP_MS })
-        .then(({ stdout }) => new TextDecoder().decode(stdout), () => '');
-      flags = flagsFromHelp(help);
-      forks = supportsFork(help);
-    },
+    probe,
     close: async () => {},
   };
 };

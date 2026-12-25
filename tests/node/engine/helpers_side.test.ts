@@ -136,6 +136,8 @@ test('a stopped turn has no review, and what it cannot review it says', async (t
   d.s.helpers.stop(id);
   assert.ok(pair.every((one) => one.closed));
   assert.equal(d.lastOf(id).review, undefined);
+  await settled();
+  assert.deepEqual(d.cameBack(id), [], 'no reply is paid for what a cut reviewer had written');
   const helper = await d.hire(id, 'h0', d.piece(0));
   asksReview(d, id, 'early');
   assert.deepEqual(d.replies().at(-1), ['early', false, 'error.review.busy'], 'the work it would review is still changing');
@@ -188,6 +190,20 @@ test('a question on the side reads the record, changes nothing and stays out of 
   assert.equal((d.kept.side.get(id) as Aside[]).length, 1);
   await ask(id, 'And that one?');
   assert.match(d.opened[1]?.sent[0] ?? '', /Earlier in this side chat[^]*Answer: The limit\./);
+});
+
+test('a question on the side is in flight from its sending until its cost is counted, however it ends', async (t) => {
+  for (const end of ['done', 'stopped', 'dead'] as const) {
+    const { d, talk, ask } = await sideDesk(t);
+    const said: string[] = [];
+    Object.assign(d.s.routing, { paying: (vendor: Vendor) => (said.push(`asked ${vendor}`), () => said.push('over')), spent: ({ part }: { part: string }) => said.push(part) });
+    const asked = await ask(talk('codex'), 'What was wrong?');
+    assert.deepEqual(said, ['asked codex']);
+    if (end === 'done') d.opened[0]?.done(0.02);
+    else if (end === 'stopped') await d.call('stop_aside', { asideId: asked });
+    else d.opened[0]?.says({ type: 'writerExit', confirmed: true });
+    assert.deepEqual(said, ['asked codex', 'aside', 'over'], end);
+  }
 });
 
 test('on Claude Code it goes on from a copy of the session', async (t) => {
@@ -256,6 +272,26 @@ test('paid credit that goes away ends a question of that AI, and only of it', as
   d.s.routing.signals('codex', { creditBalance: 90 });
   assert.deepEqual((await thread(id)).map((a) => [a.state, a.error]), [['failed', 'error.quotaOut']]);
   assert.equal(d.opened[0]?.closed, true);
+});
+
+test('a question still being prepared opens nothing once its thread is cleared, its conversation goes or Faber closes', async (t) => {
+  const { d, talk, ask, thread } = await sideDesk(t);
+  for (const [name, close] of [
+    ['cleared', (id: string) => d.call('clear_asides', { id })],
+    ['deleted', (id: string) => d.s.news.say('gone', { conversation: id, removed: true })],
+    ['closing', () => d.engine.stop()],
+  ] as const) {
+    const id = talk('codex');
+    let go = (): void => {};
+    const before = d.tools.asked.length;
+    d.tools.ready = () => new Promise((ready) => void (go = ready));
+    const asked = keyOf(ask(id, 'One?'));
+    await until(() => d.tools.asked.length > before);
+    await close(id);
+    go();
+    assert.equal(await asked, 'ok', name);
+    assert.deepEqual([d.opened.length, await thread(id), d.tools.released], [0, [], d.tools.asked.length], name);
+  }
 });
 
 test('the side thread carries its last answered turns, and the record its end', () => {

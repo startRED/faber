@@ -15,7 +15,7 @@ import { asides } from './aside.ts';
 import { creativeJudges } from './creative_judges.ts';
 import { type Asking, Gone, opening, type Opened } from './helpers/opening.ts';
 import { records } from './helpers/record.ts';
-import { type Crew, later, MAX_RUN, NoHelper, type Run, runsIn, type Start, stands } from './helpers/run.ts';
+import { commandsOf, type Crew, later, MAX_RUN, NoHelper, type Run, runsIn, type Start, stands } from './helpers/run.ts';
 import { team } from './helpers/team.ts';
 import { working } from './helpers/working.ts';
 import { unlessMissing } from './not_ported.ts';
@@ -40,7 +40,15 @@ export interface WithAsking {
   asking(conversation: string): boolean;
 }
 
-export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking } => {
+/** contract-request: `Helpers.close`. `stop` with a reason lets a helper report first, up to ten seconds. */
+export interface WithClose {
+  /** Every helper of the conversation ends at once, with this on its call. */
+  close(conversation: string, why: string): void;
+  /** The conversation is about to go: its helpers and its side question end at once, before its folder is judged. */
+  leave(conversation: string): void;
+}
+
+export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking & WithClose } => {
   const record = records(s);
   const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), closing: false };
   const { runs, starting, ending } = crew;
@@ -78,10 +86,16 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     const { conversation, hsid } = run;
     if (event.type === 'writers') return unlessMissing(() => s.changes.writers(conversation, hsid, event.active, event.unknown), undefined);
     if (event.type === 'writerExit') {
-      if (event.confirmed) s.news.say('writersGone', { conversation, sid: hsid });
-      else unlessMissing(() => s.changes.writers(conversation, hsid, [], true), undefined);
+      if (event.confirmed) {
+        commandsOf(s).exited(conversation, hsid);
+        s.news.say('writersGone', { conversation, sid: hsid });
+      } else unlessMissing(() => s.changes.writers(conversation, hsid, [], true), undefined);
     }
-    if (!stands(crew, run)) return;
+    if (!stands(crew, run)) {
+      // What it left running may still end after it.
+      if (event.type === 'background' && event.update.kind !== 'start') commandsOf(s).heard(conversation, hsid, run.vendor, run.session, event.update);
+      return;
+    }
     try {
       work.hear(run, event);
     } catch (e) {
@@ -104,10 +118,10 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     const { vendor, permissions, web, session, hsid, release, prompt } = opened;
     const run: Run = {
       conversation, call, sid: start.sid, hsid, vendor, model: opened.model ?? vendor, permissions, web, session, release,
-      startedAt: s.clock.now(), reviewer: start.reviewer, report: '', newBlock: false, kept: 0, refused: new Set(), waiting: [], told: [], wakes: 0, spent: null, unpriced: false,
+      startedAt: s.clock.now(), paid: s.routing.paying?.(vendor) ?? (() => {}), reviewer: start.reviewer, report: '', newBlock: false, kept: 0, refused: new Set(), waiting: [], told: [], wakes: 0, spent: null, unpriced: false,
       // Antigravity says no turn start; a note to it is refused at once, never held.
       ready: vendor !== 'codex',
-      early: [], questionTimed: false, sent: 0, commands: new Set(), timers: new Set(),
+      early: [], questionTimed: false, sent: 0, timers: new Set(),
     };
     unlessMissing(() => s.changes.writers(conversation, hsid, ['admission'], true), undefined);
     runs.get(call)?.session.close();
@@ -256,12 +270,14 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     const run = runs.get(call);
     return run?.conversation === conversation ? run : undefined;
   };
+  /** A conversation that is gone, or cannot be read, has no helper at work: the answer says that of the helper. */
+  const loaded = (id: string) => s.conversations.open(id).catch(() => undefined);
   const handlers: HandlersOf<'helpers'> = {
     ...side.handlers,
     async tell_helper({ id, callId, text }) {
       const words = trim(text);
       if (words === '') throw new Fail('error.helperEmpty');
-      await s.conversations.open(id);
+      await loaded(id);
       const run = ofConversation(id, callId);
       if (!run && !isStarting(id, callId)) throw new Fail('error.helperDone');
       const note = s.newId();
@@ -270,7 +286,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
       else early.set(callId, [...(early.get(callId) ?? []), [note, words]]);
     },
     async stop_helper({ id, callId }) {
-      await s.conversations.open(id);
+      await loaded(id);
       const run = ofConversation(id, callId);
       // Only the person's own conversation of that helper stops it, and its lead hears who did.
       if (!run) throw new Fail(isStarting(id, callId) ? 'error.helperStarting' : 'error.helperOver');
@@ -282,6 +298,11 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     port: {
       running,
       stop: (conversation, why) => why === undefined && cutForReport(conversation) ? settle(conversation) : stopAll(conversation, why === undefined, why ?? (crew.closing ? 'the engine is shutting down' : CLOSING)),
+      close: (conversation, why) => stopAll(conversation, true, why),
+      leave(conversation) {
+        stopAll(conversation, true, CLOSING);
+        side.close(conversation);
+      },
       settle,
       released(conversation, call) {
         if (runs.get(call)?.conversation === conversation || starting.get(call)?.conversation === conversation || ending.get(call)?.conversation === conversation) return true;

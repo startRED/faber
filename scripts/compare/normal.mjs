@@ -117,7 +117,7 @@ export class Normal {
     return text
       .replace(moving, (_, name) => `"${name}":<${name}>`)
       .replace(random, (_, name) => `"${name}":<${name}>`)
-      .replace(/(^|")[0-9a-f]{8}-[0-9a-f]{1,8}-[0-9a-f]{1,8}(?=[":]|$)/g, '$1<folder number>')
+      .replace(/(^|")[0-9a-f]{5,8}-[0-9a-f]{1,8}-[0-9a-f]{1,8}(?=[":]|$)/g, '$1<folder number>')
       .replace(/"(\w*identity)":\[[\d,]*\]/g, '"$1":<folder number>')
       // A server a case starts takes any free port.
       .replace(/(127\.0\.0\.1|localhost):\d{4,5}(?!\d)/g, '$1:<port>')
@@ -238,7 +238,7 @@ export function folded(said) {
       const message = whole(held?.message, rest.message);
       if (held) {
         held.message = message;
-        if (held.states.at(-1) !== message.status) held.states.push(message.status);
+        if (held.states.at(-1) !== (message.status ?? null)) held.states.push(message.status ?? null);
       } else {
         const entry = { kind: 'message', states: [message.status ?? null], message };
         messages.set(key, entry);

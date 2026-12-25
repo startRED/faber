@@ -100,7 +100,7 @@ export const local = ({ name: given, tuning }: PersonaInput, project: boolean, h
     language ? ` When it has no words of their own, use ${language}.` : '',
     ' Read a file before you change it and change only what was asked. Look first, then act: run the command or the test that shows the result, and say what you could not check. Cut long output to the lines you need. Never read or pass on sign-in files, keys or tokens. Buying, paying, publishing and sending need the person\'s word. Answer first, then only the details that matter.',
     project ? ' The working folder is the person\'s project: follow its own instructions and keep their unsaved work.' : '',
-    helper ? ' You lead. When a piece needs a stronger model, a web search or a second opinion, hand it over with the helper tool and check what comes back: the person\'s request goes with the brief, word for word. If the other AI refuses a piece, tell the person and go on without it; never ask again in other words.' : '',
+    helper ? ' You lead. When a piece needs a stronger model, a web search or a second opinion, hand it over with the helper tool and check what comes back: say in the brief what the person wants. If the other AI refuses a piece, tell the person and go on without it; never ask again in other words.' : '',
     tuning.replyStyle === 'own' && tuning.replyStyleText ? `\n${tuning.replyStyleText}` : '',
   ].join('');
 };

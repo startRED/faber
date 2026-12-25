@@ -1,6 +1,8 @@
 // What starts while the person types the first message of a new chat, over the real sessions, turns and drivers: only the
 // processes are pipes. From `Core::warm`, `warm_launch`, `draft_for` and `warm_router` (engine/src/engine.rs, engine/auto.rs).
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROUTER } from '../../../src/core/route.ts';
 import { routerInstructions } from '../../../src/engine/auto/guess.ts';
@@ -186,6 +188,27 @@ test('Codex gets only its server ready, the one of the level it will run at, and
   await until('unused, it goes', () => w.wires[1]!.kills > 0);
 }, ['codex']));
 
+test('a question of Faber’s own is in flight from its sending until its cost is counted, however it ends', both(async (w) => {
+  const said: string[] = [];
+  Object.assign(w.d.s.routing, { whyNot: () => null, paying: (vendor: Vendor) => (said.push(`asked ${vendor}`), () => said.push('over')), spent: ({ part, late }: { part: string; late?: boolean }) => said.push(late ? `late ${part}` : part) });
+  const question = { vendor: 'claude', model: 'claude-haiku-5-5', effort: 'low', instructions: 'Name it.', text: 'x', part: 'title', withinMs: 10_000 } as const;
+  for (const end of ['done', 'late', 'dead'] as const) {
+    said.length = 0;
+    const before = w.agents.length;
+    const answer = w.d.s.sessions.ask(question);
+    await until('it is asked', () => w.agents.length > before && w.asked().at(-1)?.length === 1);
+    assert.deepEqual(said, ['asked claude']);
+    if (end === 'done') w.agents.at(-1)?.say({ type: 'system', subtype: 'init', session_id: SID, model: 'm', tools: [] }, { type: 'result', subtype: 'success', is_error: false, result: 'Hi', session_id: SID });
+    else if (end === 'late') w.d.clock.tick(10_000);
+    else w.agents.at(-1)?.exit();
+    await answer;
+    assert.deepEqual(said, ['asked claude', 'title', 'over'], end);
+    if (end !== 'late') continue;
+    w.agents.at(-1)?.say({ type: 'system', subtype: 'init', session_id: SID, model: 'm', tools: [] }, { type: 'result', subtype: 'success', is_error: false, result: 'Hi', session_id: SID, total_cost_usd: 0.01, usage: { input_tokens: 1, output_tokens: 1 } });
+    await until('the price of the call that was cut still counts', () => said.at(-1) === 'late title');
+  }
+}, CLAUDE));
+
 test('Auto gets the reader of the first message ready and nobody to answer it; later the model that answered', both(async (w) => {
   const auto: Choice = { vendor: 'auto' };
   const only = (vendor: Vendor): void => void (routing(w).whyNot = (one) => (one === vendor ? null : 'error.quotaOut'));
@@ -213,4 +236,41 @@ test('Auto gets the reader of the first message ready and nobody to answer it; l
   ]);
   await type(w, auto, { conversationId: w.id });
   assert.deepEqual([w.agents.length, w.launcher.starts.at(-1)?.args.includes('claude-opus-5-6')], [4, true]);
+}, CLAUDE));
+
+test('a start that hangs while the person types holds back no message', both(async (w) => {
+  let hung = false;
+  w.during.settings = async () => {
+    if (hung) return;
+    hung = true;
+    await new Promise(() => {});
+  };
+  void type(w, { vendor: 'claude' }, { conversationId: w.id });
+  await until('the start hangs', () => hung);
+  await w.send('Hello there');
+  await until('the agent is asked', () => w.asked().flat().length === 1);
+  assert.equal(w.agents.length, 1);
+}, CLAUDE));
+
+test('a file taken out of the chat’s group never goes with the message, and one put in does', both(async (w) => {
+  const folder = join(w.d.dataDir, 'chat-groups', 'g');
+  await mkdir(folder, { recursive: true });
+  const has = async (...names: string[]): Promise<void> => {
+    for (const name of names) await writeFile(join(folder, `id-${name}`), name);
+    await w.d.s.store.groups.change(() => [{ id: 'g', name: 'G', instructions: 'Be brief.', conversationIds: [w.id], files: names.map((name) => ({ id: `id-${name}`, name, mediaType: 'text/plain', size: name.length })) }] as never);
+  };
+  await has('SECRET.txt');
+  await type(w, { vendor: 'claude' }, { conversationId: w.id });
+  assert.equal(w.agents.length, 1);
+  await has('PLAN.txt');
+  await w.send('Hello there');
+  await until('the agent is asked', () => w.asked().flat().length === 1);
+  const [question = ''] = w.asked().flat();
+  assert.deepEqual(['SECRET.txt', 'PLAN.txt'].map((name) => question.includes(name)), [false, true]);
+  w.agents.at(-1)?.say({ type: 'system', subtype: 'init', session_id: SID, model: 'm', tools: [] }, { type: 'result', subtype: 'success', is_error: false, result: 'Hi', session_id: SID });
+  await until('it ends', () => !w.d.s.turns.busy(w.id));
+  await has('PLAN.txt', 'LATER.txt');
+  await w.send('And now?');
+  await until('it is asked again', () => w.asked().flat().length === 2);
+  assert.ok(w.asked().flat()[1]?.includes('LATER.txt'), 'a chat whose process is open hears of it too');
 }, CLAUDE));

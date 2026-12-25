@@ -275,6 +275,16 @@ test('a local check names the exact wait, and says what it found without words o
   assert.equal(returns(d, id), 1);
 });
 
+test('waiting for the reset is refused as out of date for a conversation at rest or gone', async () => {
+  const d = await desk();
+  const { id } = await d.working('project');
+  d.done(id);
+  await settled();
+  const last = d.s.conversations.get(id)?.messages.at(-1)?.id;
+  assert.equal(await keyOf(d.call('wait_turn', { id, turnId: last ?? '' })), 'error.permission.stale');
+  assert.equal(await keyOf(d.call('wait_turn', { id: 'gone', turnId: 'gone' })), 'error.permission.stale');
+});
+
 test('a local check never goes past a problem, and a conversation outside a project has none', async () => {
   const d = await desk();
   const id = await waiting(d);

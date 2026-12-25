@@ -133,10 +133,12 @@ export const historyCalls = (history: History) => {
     acknowledge: (id: string) => history.acknowledge(id),
     recoveries: () => history.recoveryConversations().map((conversation) => ({ conversation, journals: history.pending(conversation).map((journal) => ({ id: journal.id, root: history.redoRoot(journal.id) })) })),
     pending: (conversation: string) => history.recoveryFor(conversation),
-    async recover(id: string, handed: Handed): Promise<Back | null> {
+    lostFolder: (conversation: string) => history.lostFolder(conversation),
+    setApart: (conversation: string) => history.setApart(conversation),
+    async recover(id: string, handed: Handed): Promise<{ readonly conversation: Back | null; readonly mixed: boolean }> {
       const before = handedOver(id, handed);
-      const after = await history.recoverConversation(before);
-      return after && back(before, after);
+      const { conversation, mixed } = await history.recoverConversation(before);
+      return { conversation: conversation && back(before, conversation), mixed };
     },
     broken: () => history.brokenRoots(),
     readAgain: () => history.readAgain(),

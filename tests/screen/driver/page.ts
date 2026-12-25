@@ -131,6 +131,12 @@ export class Page {
   count(loc: Loc): Promise<number> {
     return this.eval<number>(this.#script(loc, 'return window.__tk.find(steps).length;'));
   }
+  isVisible(loc: Loc): Promise<boolean> {
+    return this.eval<boolean>(this.#script(loc, 'return window.__tk.find(steps).some(window.__tk.shown);'));
+  }
+  async isDisabled(loc: Loc): Promise<boolean> {
+    return (await this.on<{ value: boolean }>(loc, 'attached', 'return { value: !!el.disabled };')).value;
+  }
   async waitVisible(loc: Loc): Promise<void> {
     await this.waitFor(`${loc.describe()} to be visible`, this.#script(loc, 'return window.__tk.find(steps).some(window.__tk.shown);'));
   }

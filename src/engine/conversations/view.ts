@@ -24,7 +24,8 @@ const shownTool = (tool: ToolUse): ToolUse => {
 
 /** A subagent's words load when its side chat opens, pictures and pages when they are looked at. */
 export const shownMessage = (message: Readonly<Message>): Message => {
-  const { visualFiles, tools, ...rest } = message;
+  // What a turn out of quota would send again is the engine's.
+  const { visualFiles, tools, recovery: _recovery, ...rest } = message;
   const checks = message.status !== 'streaming' || message.finishedAt !== undefined ? replyChecks(message as Message) : [];
   return {
     ...rest,

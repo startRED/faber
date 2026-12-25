@@ -90,8 +90,8 @@ async function settle(place: Place, { id, target, folder }: StorageLeftover, dis
   const record = await recorded(place, id);
   if (record === 'unclear') return false;
   if (names(record, target)) return true;
+  // The staging copies stay: a journal reads its own before anything takes them.
   await deleteCopy(join(target, folder), disk);
-  await removeTree(join(dirname(target), STAGING));
   return true;
 }
 /** Deletes, where the drive is back, a copy nobody noted: only once it proves to be the move's own, byte for byte. */
@@ -175,13 +175,17 @@ export async function recover(data: string, disk: MoveDisk = moveDisk): Promise<
     }
   }
   const outcome: StorageMoveOutcome = { moved: [], bytes: 0, left: [], stopped: 'error.storage.moveInterrupted' };
-  if (journal && isTools(journal.target)) await settleItems(place, journal, disk, outcome.moved, waiting);
+  const held = journal && isTools(journal.target) ? await settleItems(place, journal, disk, outcome.moved, waiting) : false;
   await saveLeftovers();
+  // An original that could not go back keeps the journal, so nothing removes it and a later start tries again.
+  if (held) return { ...outcome, stopped: 'error.storage.moveUnrecovered' };
   await removeDurable(join(own, JOURNAL), disk);
   return outcome;
 }
-/** Decides each item of a journal by its record: `moved` hears of those that stay moved, `waiting` of the copies out of reach. */
-async function settleItems(place: Place, journal: StorageMoveJournal, disk: MoveDisk, moved: string[], waiting: StorageLeftover[]): Promise<void> {
+/** Decides each item of a journal by its record: `moved` hears of those that stay moved, `waiting` of the copies out of reach.
+ * Answers whether an original is still set aside because something has its place: nothing of that tool is deleted. */
+async function settleItems(place: Place, journal: StorageMoveJournal, disk: MoveDisk, moved: string[], waiting: StorageLeftover[]): Promise<boolean> {
+  let held = false;
   const { attempt, target, items } = journal;
   const reachable = await usable(place, target);
   // A rename that did not happen is noted before its staging copy is deleted below: a second cut must not read it as done.
@@ -204,10 +208,13 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
         continue;
       }
       // The switch reached the disk and its copy did not: the original goes back and the record goes.
-      await putBack(join(place.data, FOLDER, OLD, attempt, folder), original, disk);
-      if (await exists(original)) await removeDurable(recordOf(place, id), disk);
+      const aside = join(place.data, FOLDER, OLD, attempt, folder);
+      await putBack(aside, original, disk);
+      if (await exists(aside)) held = true;
+      else if (await exists(original)) await removeDurable(recordOf(place, id), disk);
     } else if (unswitched(record) && (published || (reachable && (await unnoted(place, target, item))))) {
       if (!reachable) waiting.push({ id, target, folder });
+      else if (await exists(join(place.data, FOLDER, OLD, attempt, folder))) held = true;
       else if (await exists(original)) {
         // The original's way back is flushed first: the flush of a rollback may have failed.
         await disk.flush(dirname(original));
@@ -215,7 +222,10 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
       }
     }
   }
-  if (reachable) return removeTree(join(dirname(target), STAGING));
+  if (reachable) {
+    await removeTree(join(dirname(target), STAGING));
+    return held;
+  }
   // Nobody can look there now: a later start does, before it takes the staging copies away.
   const unsure: StorageLeftover[] = [];
   for (const { id, folder, published, publishing } of items) {
@@ -229,6 +239,7 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
   const halves = await readList(path, halvesList);
   // Only room is at stake: a note that cannot be written never stops the start.
   if (!halves.includes(target)) await writeDurable(path, encode(halvesList, [...halves, target]), disk).catch(() => {});
+  return held;
 }
 /** Whether a copy nobody noted is the move's own: the first engine renames it into its place and only then says so. Its
  * staging copy is gone, and it is byte for byte the original, which stays. */
