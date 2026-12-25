@@ -4,7 +4,7 @@ name: installer proof
 # publishes nothing, reads no secret and signs with a key made during the run.
 on:
   push:
-    branches: ['check/ts-installer-*']
+    branches: ['check/installer-*']
 
 permissions:
   contents: read

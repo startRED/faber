@@ -89,7 +89,7 @@ that is not: the data is safe, but the click may bring nothing forward. macOS an
 own and holds a conversation in it.
 
 Never run a Faber installer on a PC with a real Faber: both share the keys above. `--product <Name>` builds one with keys of
-its own for a sandbox folder. The real proof runs on a hosted Windows when a branch `check/ts-installer-<n>` is pushed
+its own for a sandbox folder. The real proof runs on a hosted Windows when a branch `check/installer-<n>` is pushed
 (`.github/workflows/installer-proof.yml`, `scripts/prove-install.mjs`), with the real app and stand-ins for two AI CLIs. It
 signs with a key made in the run and changes the public key inside its installed copy of the public 2.0.0 and inside the new
 packages, so it does not prove the owner's signature on a real release. The report and the machine's health are uploaded every
