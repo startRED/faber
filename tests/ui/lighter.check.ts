@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { api } from '../../ui/api.ts';
 import { watchSystem } from '../../ui/appearance.ts';
 import { useClock } from '../../ui/clock.ts';

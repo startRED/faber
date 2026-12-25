@@ -1,6 +1,6 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { api, type Conversation, type Project, type RunningItem } from '../../ui/api.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
 import { ProjectsSection } from '../../ui/ProjectSettings.tsx';

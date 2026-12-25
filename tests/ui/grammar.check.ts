@@ -1,4 +1,4 @@
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { check, equal, ok } from './check.ts';
 
 // One grammar (docs/design/looks.md, "One grammar"): the same control heights, text sizes and timings everywhere, read from the real

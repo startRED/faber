@@ -2,7 +2,7 @@ import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { api, type AppState, type Conversation, type ChildWords, type Message, type ToolUse } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { t, useLanguage } from '../../ui/i18n.ts';
 import { AgentChat, dropHelperTarget, helperTarget, openedAgent, showAgent } from '../../ui/AgentChat.tsx';
 import { Running } from '../../ui/Running.tsx';

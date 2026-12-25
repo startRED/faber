@@ -1,7 +1,7 @@
 import { AUTOMATIONS } from '../../ui/Automatic.tsx';
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { api, type AppState, type Appearance, type CheckResult, type Look, type PermissionMode, type Project, type QuotaReading, type Settings as Saved, stricterPick, type Vendor, type VendorUsage } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
 import { AppearanceSection } from '../../ui/Appearance.tsx';

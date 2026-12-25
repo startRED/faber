@@ -47,7 +47,7 @@ const VITE_INPUTS: [&str; 16] = [
     "tests/fixtures/conversation-changes.json",
     "tests/fixtures/background-live.json",
     "tests/fixtures/claude/reply-media.jsonl",
-    "src-tauri/src/themes.json",
+    "assets/themes.json",
     "engine-projects/src/tools.json",
     "host/src/pane/act.js",
     "bench/browse",
