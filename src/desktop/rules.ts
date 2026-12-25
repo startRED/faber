@@ -1,5 +1,6 @@
 // What the window may be and where it may go, as plain functions a test runs with no Electron.
 import { createHash } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { BUNDLE } from './legacy_drafts.ts';
 import themes from '../../assets/themes.json' with { type: 'json' };
@@ -10,6 +11,14 @@ export const MEDIA_SCHEME = 'faber-media';
 export const MEDIA_ORIGIN = `${MEDIA_SCHEME}://localhost`;
 export const VISUAL_SCHEME = 'faber-visual';
 export const VISUAL_ORIGIN = `${VISUAL_SCHEME}://localhost`;
+
+/** Shows a file or folder in the file manager, which says nothing itself when there is none to show. */
+export async function revealed(file: string, show: (file: string) => void): Promise<void> {
+  await stat(file).catch(() => {
+    throw new Error('error.file.show');
+  });
+  show(file);
+}
 
 /** Whether `address` is a page of Faber's own screen. */
 export function isScreen(address: string): boolean {
