@@ -56,7 +56,7 @@ const settingsIn = (text: string): Said => {
   const found = { hooks: [] as string[], includes: [] as string[] };
   // Most say neither. One with a section for each of many branches is long, and only the sections read here are taken apart.
   if (!/hookspath|include/i.test(text)) return found;
-  for (const { 0: header, 1: section = '', index } of text.matchAll(/^[^\S\n]*\[\s*(core|include(?:if)?)\s*(?:"(?:[^"\\\n]|\\.)*"\s*)?\]/gim)) {
+  for (const { 0: header, 1: section = '', index } of text.matchAll(/^[^\S\r\n\u2028\u2029]*\[\s*(core|include(?:if)?)\s*(?:"(?:[^"\\\n]|\\.)*"\s*)?\]/gim)) {
     const from = index + header.length;
     const next = text.slice(from).search(/\n[^\S\n]*\[/);
     const lines = text.slice(from, next < 0 ? undefined : from + next).split(/\r?\n/);

@@ -6,7 +6,7 @@ import { commandLine, field, readings, trimEndOf } from './text.ts';
  * move in cmd and PowerShell. */
 const MOVES = /(?<![\w$%.\\/:-])(?:\\?(?:cd|chdir|pushd|push-location|set-location|sl)(?:\.exe)?(?=[\s/\\."'~]|$)|([a-z]:)(?=$|[\s;&|)"'`]))|(?<=[\s"'])(-C(?=[\s"'])|--chdir=?|-(?:literal)?path:)/gi;
 /** One piece of a word: between quotes, which a shell inside a shell writes as `\"`, or plain, with its escaped spaces. */
-const PIECE = /[\\`]*"([^"]*)"|'([^']*)'|((?:[\\`]\s|[^\s"'`;&|<>(){}])+)|([\\`]*["'])/y;
+const PIECE = /^(?:[\\`]*"([^"]*)"|'([^']*)'|((?:[\\`]\s|[^\s"'`;&|<>(){}])+)|([\\`]*["']))/;
 /** More characters no folder's name has. */
 const LONG = 4_096;
 /** `wordAt` tells four ways to read a word, and cmd has one more. */
@@ -22,10 +22,10 @@ function wordAt(text: string, from: number): { ways: string[]; end: number } | n
   let end = from;
   let whole = '';
   let first: string | undefined;
-  for (PIECE.lastIndex = end; end - from < LONG; PIECE.lastIndex = end) {
-    const found = PIECE.exec(text);
+  while (end - from < LONG) {
+    const found = PIECE.exec(text.slice(end));
     if (!found) break;
-    end = PIECE.lastIndex;
+    end += found[0].length;
     // A quote that does not end belongs to the shell around this one.
     if (found[4] !== undefined) break;
     const piece = found[1] === undefined ? (found[2] ?? found[3] ?? '') : trimEndOf(found[1], '\\`');
