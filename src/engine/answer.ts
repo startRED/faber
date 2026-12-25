@@ -58,8 +58,7 @@ const isBoundary = (card: Permission): boolean => card.tool === QUESTION && isRe
 
 type Result = readonly [request: string, delivery: Delivery | undefined];
 interface Handed {
-  readonly turn: TurnRef;
-  readonly tool: string;
+  readonly card: Known;
   /** "Always allow" holds for the tool: not in Plan, which takes no remembered grant. */
   readonly remember: boolean;
   readonly epoch: string | undefined;
@@ -94,6 +93,11 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     const live = s.sessions.live(id);
     return turn && live && turn.reply === reply && turn.sid === live.sid ? { turn, live } : undefined;
   };
+  /** The turn this process runs now. A message that joined it since gave it another reply. */
+  const runs = (id: string, sid: number): TurnRef | undefined => {
+    const turn = s.turns.current(id);
+    return turn?.sid === sid ? sessionOf(id, turn.reply)?.turn : undefined;
+  };
   const replyOf = (id: string, reply: string) => s.conversations.get(id)?.messages.findLast((m) => m.id === reply);
   const asksToPublish = (id: string): boolean => {
     const project = s.conversations.get(id)?.projectId;
@@ -119,19 +123,19 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
    * Checks that the very card that was clicked is on the running reply as it was drawn, then hands the answer to the session.
    * It changes nothing. Another card under the same id is not the one the person read.
    */
-  const prepare = (id: string, reply: string, clicked: Known | undefined, folder: string | null, given: { readonly allow: boolean; readonly always: boolean; readonly reply?: unknown }): Handed => {
-    const running = sessionOf(id, reply);
-    const request = clicked?.card.requestId ?? '';
-    if (!running || !clicked || cards.known(id, reply, request) !== clicked || clicked.own || clicked.answering || clicked.sid !== running.live.sid) throw stale();
-    const { turn, live } = running;
-    const { card, epoch } = clicked;
+  const prepare = (id: string, clicked: Known | undefined, folder: string | null, given: { readonly allow: boolean; readonly always: boolean; readonly reply?: unknown }): Handed => {
+    if (!clicked) throw stale();
+    const { card, epoch, reply } = clicked;
+    const live = sessionOf(id, reply)?.live;
+    const request = card.requestId;
+    if (!live || cards.known(id, reply, request) !== clicked || clicked.own || clicked.answering || clicked.sid !== live.sid) throw stale();
     const { allow } = given;
     const hand = (requests: readonly string[], remember: boolean, answerOf: (id: string) => Receiver<Delivery>): Handed => {
       for (const one of requests) {
         const known = cards.known(id, reply, one);
         if (known) known.answering = true;
       }
-      return { turn, tool: card.tool, remember, epoch, folder, answers: requests.map((one) => [one, answerOf(one)]) };
+      return { card: clicked, remember, epoch, folder, answers: requests.map((one) => [one, answerOf(one)]) };
     };
     // What Stop interrupted gets no yes any more.
     if (allow && s.conversations.get(id)?.stopped) throw stale();
@@ -152,8 +156,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
    * that was replaced is stale and changes nothing. A card goes when the CLI took the answer or no longer waits for it; one
    * that was not delivered stays, to be answered again.
    */
-  const settle = (id: string, { turn, tool, remember, epoch, folder }: Handed, results: readonly Result[]): void => {
-    const { reply, sid } = turn;
+  const settle = (id: string, { card: { reply, sid, card: { tool } }, remember, epoch, folder }: Handed, results: readonly Result[]): void => {
     for (const [request] of results) {
       const known = cards.known(id, reply, request);
       if (known) known.answering = false;
@@ -177,9 +180,9 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
   };
 
   /** Codex and Antigravity take only the decision of an answer, so the reason goes to the agent as a message of its own. */
-  const sayContract = async (id: string, reply: string, card: { answering: boolean } | undefined): Promise<void> => {
+  const sayContract = async (id: string, card: Known | undefined): Promise<void> => {
     if (!card || card.answering) throw stale();
-    const vendor = sessionOf(id, reply)?.live.vendor;
+    const vendor = sessionOf(id, card.reply)?.live.vendor;
     if (vendor !== 'codex' && vendor !== 'gemini') return;
     // Taken before anything waits: a second click finds it answered and says nothing twice.
     card.answering = true;
@@ -193,16 +196,16 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     const clicked = cards.known(id, reply, request);
     const folder = await folderOf(s, id);
     if (clicked && isBoundary(clicked.card) && given.allow) {
-      if (!sessionOf(id, reply) || cards.known(id, reply, request) !== clicked || s.conversations.get(id)?.stopped) throw stale();
-      await sayContract(id, reply, clicked);
+      if (!sessionOf(id, clicked.reply) || cards.known(id, clicked.reply, request) !== clicked || s.conversations.get(id)?.stopped) throw stale();
+      await sayContract(id, clicked);
     }
-    const handed = prepare(id, reply, clicked, folder, given);
+    const handed = prepare(id, clicked, folder, given);
     const results = await delivered(handed.answers);
     try {
       settle(id, handed, results);
     } catch (e) {
       // Claude may finish as soon as it hears that planning goes on: the answer still reached it.
-      if (!given.allow && handed.tool === PLAN && results[0]?.[1] === 'delivered' && e instanceof Fail && e.key === stale().key) return;
+      if (!given.allow && handed.card.card.tool === PLAN && results[0]?.[1] === 'delivered' && e instanceof Fail && e.key === stale().key) return;
       throw e;
     }
   };
@@ -211,7 +214,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
 
   /** Says yes without a card. One the CLI did not take, or did not confirm in time, becomes a card, so no turn is left blocked. */
   const allowNow = (turn: TurnRef, asks: readonly Permission[], folder: string | null): void => {
-    const { conversation: id, reply, sid } = turn;
+    const { conversation: id, sid } = turn;
     const live = s.sessions.live(id);
     if (live?.sid !== sid) return;
     if (s.conversations.get(id)?.stopped) {
@@ -227,11 +230,12 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     void delivered(due.map((ask) => [ask.requestId, live.session.answer(ask.requestId, true)] as const)).then((results) => {
       const asking = results.filter(([request]) => waits.delete(request));
       if (waits.size === 0 && passing.get(id) === waits) passing.delete(id);
-      if (sessionOf(id, reply)?.live.sid !== sid) return;
+      const now = runs(id, sid);
+      if (!now) return;
       for (const [request, delivery] of asking) {
         const ask = due.find((one) => one.requestId === request);
         // `unknown`: the CLI no longer waits for it, so there is nothing to ask.
-        if (ask && delivery !== 'delivered' && delivery !== 'unknown' && !cards.shown(id, reply, request)) cards.put(turn, { ...ask, askedAt: ask.askedAt ?? s.clock.now() }, epoch);
+        if (ask && delivery !== 'delivered' && delivery !== 'unknown' && !cards.shown(id, now.reply, request)) cards.put(now, { ...ask, askedAt: ask.askedAt ?? s.clock.now() }, epoch);
       }
     });
   };
@@ -252,11 +256,11 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
    */
   const returnContract = async ({ conversation: id, reply, sid }: TurnRef, request: string, retry: boolean): Promise<void> => {
     const tryAgain = (): void => {
-      if (!retry || sessionOf(id, reply)?.live.sid !== sid) return;
+      if (!retry || !runs(id, sid)) return;
       const cancel = s.clock.after(RETURN_AGAIN, () => {
-        const running = sessionOf(id, reply);
-        const known = cards.known(id, reply, request);
-        if (running?.live.sid === sid && running.live.permissions === 'dontAsk' && known && isBoundary(known.card)) void returnContract(running.turn, request, false);
+        const turn = runs(id, sid);
+        const known = turn && cards.known(id, turn.reply, request);
+        if (known && s.sessions.live(id)?.permissions === 'dontAsk' && isBoundary(known.card)) void returnContract(turn, request, false);
       });
       returned.set(id, { reply, cancel });
     };
@@ -267,8 +271,8 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     try {
       if (!sessionOf(id, reply)) throw stale();
       const card = cards.known(id, reply, request);
-      await sayContract(id, reply, card);
-      handed = prepare(id, reply, card, null, { allow: true, always: false });
+      await sayContract(id, card);
+      handed = prepare(id, card, null, { allow: true, always: false });
     } catch {
       if (returned.get(id) === mark) returned.delete(id);
       return tryAgain();
@@ -374,8 +378,9 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     const stillAsked = open.get(requestId) === request && open.delete(requestId);
     if (open.size === 0 && deciding.get(id) === open) deciding.delete(id);
     if (!stillAsked) return;
-    if (sessionOf(id, reply)?.live !== live || replyOf(id, reply)?.status !== 'streaming') return deny();
-    decide(turn, live, request, folder, refused);
+    const now = runs(id, sid);
+    if (!now || s.sessions.live(id) !== live || replyOf(id, now.reply)?.status !== 'streaming') return deny();
+    decide(now, live, request, folder, refused);
   };
 
   return {

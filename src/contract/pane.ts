@@ -28,7 +28,8 @@ export interface PaneNews {
     /** A key the page did not take. */
     | { kind: 'key'; key: string }
     /** Its window closed or its page process died: the pane opens fresh next time. */
-    | { kind: 'gone' };
+    // contract-request: `crashed`, the process that drew the page ended by itself.
+    | { kind: 'gone'; crashed?: true };
 }
 
 /** Which profile a view opens on. `private` lives only in memory; `developer` is on disk, for one conversation, with the person's extensions. */

@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { CLOSED_REQUEST, STOPPED_REQUEST } from '../../../src/core/handover.ts';
 import { CONTINUE_CLOSED, CONTINUES } from '../../../src/engine/closed.ts';
 import { installGate, RESUME_WAIT } from '../../../src/engine/install_gate.ts';
 import { type BroughtBack, resumeAtStart } from '../../../src/engine/resume_cut.ts';
 import type { Conversation, Message, QueuedTurn } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
-import { type Desk, type DeskOptions, openDesk, settled } from './support/desk.ts';
+import { type Desk, type DeskOptions, openDesk, settled, until } from './support/desk.ts';
 
 const root = temporaryFolder('resume-cut');
 let desks = 0;
@@ -53,6 +54,33 @@ test('cut work goes on once, after the accounts were read, and a pick-up that wa
   assert.deepEqual(await goes(next, id), ['wake.resumed']);
   assert.equal(next.s.conversations.get(id)?.ended?.kind, 'interrupted');
 });
+
+for (const how of ['killed', 'closed', 'restarted for an update'] as const) {
+  for (const fresh of [true, false]) {
+    test(`a request ${how} under while the CLI ${fresh ? 'starts' : 'goes back to its session'} is sent on as one that still stands`, async () => {
+      const d = await desk();
+      const { start } = d.s.sessions;
+      let reached = false;
+      Object.assign(d.s.sessions, { start: () => ((reached = true), new Promise(() => {})) });
+      const { id } = d.s.conversations.create({ area: 'chat', choice: { vendor: 'claude' } });
+      void d.s.turns.send({ conversationId: id, area: 'chat', text: 'PAINT THE GATE RED', images: [], files: [], choice: { vendor: 'claude' } } as never).catch(() => {});
+      await until(() => reached);
+      await d.s.conversations.saved(id);
+      const files = new Map<string, unknown>(how === 'restarted for an update' ? [['resume-after-update.json', [[id, d.lastOf(id).id]]]] : []);
+      Object.assign(d.s.sessions, { start });
+      if (how !== 'killed') await d.engine.stop();
+      const next = await desk({ disk: d.disk, files, start: d.clock.now() });
+      const again = next.s.sessions.start;
+      Object.assign(next.s.sessions, { start: async (...asked: Parameters<typeof again>) => ({ ...(await again(...asked)), fresh }) });
+      await resumeAtStart(next.s, installGate(next.s, async () => null));
+      next.clock.tick(120_000);
+      const sent = (): string[] => next.commands.flatMap(({ command }) => (command.kind === 'send' ? [command.turn.text] : []));
+      await until(() => sent().length > 0);
+      const [words = '', ...more] = sent();
+      assert.deepEqual([more, words.split('PAINT THE GATE RED').length, words.split(CLOSED_REQUEST).length, words.includes(STOPPED_REQUEST)], [[], 2, 2, false], words);
+    });
+  }
+}
 
 test('a turn cut long after an earlier pick-up goes on again', async () => {
   const { d, id } = await cut();
@@ -138,6 +166,30 @@ test('a saved return in the queue is the only continuation, and one cut while it
   assert.equal(next.s.conversations.get(id)?.messages.at(-2)?.id, 'wait-1-2');
   assert.deepEqual(next.s.conversations.get(id)?.queued ?? [], []);
 });
+
+for (const how of ['killed', 'closed'] as const) {
+  test(`a saved return that waited behind a question stays for the person once Faber was ${how}, whatever they write next`, async () => {
+    const d = await desk();
+    const { id } = await d.working('project');
+    await d.asks(id, 'r1', 'AskUserQuestion', { questions: [{ question: 'Which one?', header: 'One', options: [{ label: 'A', description: '' }, { label: 'B', description: '' }], multiSelect: false }] });
+    assert.deepEqual(d.waiting(id), ['r1']);
+    d.s.conversations.edit(id, 'turns', (c) => void (c.queued = [{ id: 'wait-1-2', text: 'Look.', choice: { vendor: 'auto' }, at: 1, wake: { why: 'wake.wait' } } as QueuedTurn]));
+    await d.s.conversations.saved(id);
+    if (how === 'closed') await d.engine.stop();
+    const cutReply = d.lastOf(id).id;
+    const next = await desk({ disk: d.disk, start: d.clock.now() });
+    assert.deepEqual(await goes(next, id), []);
+    await next.s.turns.send({ conversationId: id, area: 'project', projectId: 'p', text: 'Never mind, what time is it?', images: [], files: [], choice: { vendor: 'claude' } } as never);
+    await settled();
+    next.done(id);
+    for (let n = 0; n < 6; n += 1) await settled();
+    assert.deepEqual(next.s.conversations.get(id)?.queued?.map((q) => [q.id, q.wake?.waitRestart]), [['wait-1-2', { needsSend: { after: cutReply } }]]);
+    assert.equal(next.s.turns.current(id), undefined);
+    await next.call('send_queued', { id, turnId: 'wait-1-2', cut: false });
+    await settled();
+    assert.equal(next.s.conversations.get(id)?.messages.at(-2)?.id, 'wait-1-2');
+  });
+}
 
 test('one that cannot be read, or refuses its turn, keeps nobody else from going on', async () => {
   const d = await desk();
