@@ -337,6 +337,62 @@ async function leavesTheirWorkTreesAlone() {
   assert.notEqual(again.path, before.path);
 }
 
+/** Differences from the first engine, which took both for merged and deleted their branches in a sweep. */
+async function comparesByItself() {
+  const w = worldAt('compare');
+  const { site, home, run } = w;
+  const service = serviceIn(w.real);
+  const [one, two] = ['1', '2'].map((digit) => digit.repeat(40));
+  put(path.join(site, '.gitmodules'), '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n');
+  mkdirSync(path.join(site, 'lib'));
+  run(site, 'add', '.gitmodules');
+  run(site, 'update-index', '--add', '--cacheinfo', `160000,${one},lib`);
+  run(site, 'commit', '-q', '-m', 'a submodule');
+  const moved = w.past('moved', 'faber/moved-move', false);
+  run(moved.path, 'update-index', '--cacheinfo', `160000,${two},lib`);
+  run(moved.path, 'commit', '-q', '-m', 'the submodule moves');
+  assert.equal(await merged(service, moved), false, 'only the submodule moved, and only there');
+  const trap = path.join(home, 'compared');
+  run(site, 'config', 'diff.trap.command', `echo ran >> '${trap.replaceAll('\\', '/')}'; true`);
+  run(site, 'config', 'diff.trap.trustExitCode', 'true');
+  put(path.join(site, '.git/info/attributes'), '*.js diff=trap\n');
+  const dearer = w.past('dearer', 'faber/dearer-dear', false);
+  put(path.join(dearer.path, 'src/price.js'), 'export const price = 5;\n');
+  run(dearer.path, 'commit', '-q', '-am', 'dearer');
+  assert.equal(await merged(service, dearer), false, 'the program of the repository has no say');
+  assert.ok(!existsSync(trap), 'and never starts');
+}
+
+/** A difference from the first engine: it deleted the only place of the commit the project's branch points at. */
+async function keepsWhatASubmoduleHolds() {
+  const w = worldAt('submodule');
+  const { site, real, run } = w;
+  const service = serviceIn(real);
+  const [lib, work] = [path.join(real, 'lib.git'), path.join(real, 'lib')];
+  const local = ['-c', 'protocol.file.allow=always'];
+  run(real, 'init', '-q', work);
+  put(path.join(work, 'lib.js'), '1\n');
+  run(work, 'add', '-A');
+  run(work, 'commit', '-q', '-m', 'lib');
+  run(real, ...local, 'clone', '-q', '--bare', work, lib);
+  run(site, ...local, 'submodule', '--quiet', 'add', lib, 'vendor/lib');
+  run(site, 'commit', '-q', '-m', 'with lib');
+  const copy = w.past('sub', 'faber/sub-subs', false);
+  assert.deepEqual([await merged(service, copy), (await unsaved(service, copy)).other], [true, false], 'one not brought in holds nothing');
+  run(copy.path, ...local, 'submodule', '--quiet', 'update', '--init');
+  const inside = path.join(copy.path, 'vendor/lib');
+  assert.deepEqual([await merged(service, copy), (await unsaved(service, copy)).other], [true, false], 'all of it is on its remote');
+  put(path.join(inside, 'lib.js'), '2\n');
+  run(inside, 'commit', '-q', '-am', 'only in the submodule');
+  run(copy.path, 'commit', '-q', '-am', 'lib moves');
+  run(site, 'merge', '-q', copy.branch);
+  assert.deepEqual([await merged(service, copy), (await unsaved(service, copy)).other], [false, true], 'merged, but never pushed');
+  run(inside, ...local, 'push', '-q', 'origin', 'HEAD:refs/heads/more');
+  assert.deepEqual([await merged(service, copy), (await unsaved(service, copy)).other], [true, false]);
+  await setAside(w.data, 'sub', copy).finish(service);
+  assert.ok(!existsSync(copy.path));
+}
+
 // ---- Steps compared with the first engine ----
 
 const COPIED = 'copied';
@@ -437,6 +493,8 @@ try {
   await step('two related copies deleted in a row never lose their work', keepsTheWorkOfRelatedCopies);
   await step('a copy git was ended in the middle of is made again, or goes whole', makesACutCopyAgain);
   await step('a work tree of theirs on a drive that is away stays theirs', leavesTheirWorkTreesAlone);
+  await step('what is merged is decided by git alone', comparesByItself);
+  await step('commits only a submodule has keep the copy', keepsWhatASubmoduleHolds);
   await step('the Changes tab, the commit box and a deletion', readsAndSaves);
   await step('the sweep', sweeps);
   if (!alone) await step('the copy of a first message', firstMessage);
