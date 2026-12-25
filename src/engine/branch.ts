@@ -111,7 +111,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   }
   if (source.area === 'chat') {
     await s.store.groups.change((all) =>
-      all.map((g) => (g.conversationIds.includes(source.id) ? { ...g, conversationIds: [...g.conversationIds, id] } : g)),
+      all.some((g) => g.conversationIds.includes(source.id)) ? all.map((g) => (g.conversationIds.includes(source.id) ? { ...g, conversationIds: [...g.conversationIds, id] } : g)) : all,
     );
   }
   const from = folderOf(s, { ...source, workingFolder: source.workingFolder }) as string;

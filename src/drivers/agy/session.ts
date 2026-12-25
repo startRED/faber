@@ -11,14 +11,14 @@ import type { ConversationIdentity, EventSink, Permissions, ServerLaunch, Sessio
 import { lateSession } from '../late_session.ts';
 import type { DriverProcess } from '../process.ts';
 import { run, systemTimers, type Timers } from '../runner.ts';
-import { type Bridge, bindBridge, SECRET_VARIABLE } from './bridge.ts';
+import { type Bridge, bindBridge } from './bridge.ts';
 import { Calls } from './calls.ts';
 import { AgyDriver, type AgyParts, type Builtin } from './driver.ts';
 import { type AgyWords, firstTurnText } from './first_turn.ts';
 import { sessionNew, sessionResume } from './messages.ts';
 import { inside, keptOut, openFolder, readOnlyAllows, realPath } from './paths.ts';
 import { skip } from './skips.ts';
-import { FLAG } from './stdio.ts';
+import { FLAG, SECRET_VARIABLE } from './stdio.ts';
 
 /** What this driver cannot keep away from a protected folder, for the engine and the lead to read. */
 export const PROTECTED_FOLDER_LIMIT =
@@ -63,7 +63,7 @@ export interface AgyOptions {
 }
 
 const STOPPED = 'error.driverStopped';
-const NO_TOOLS: Tools = {
+export const NO_TOOLS: Tools = {
   helper: false,
   team: false,
   browse: false,
