@@ -1,6 +1,7 @@
-// Where the entries of a note start and end, and the names it writes between backticks. The first engine asked a CommonMark
-// parser with no extensions; the approvals of the person's decisions are hashes of what it found, so the same text must give
-// the same pieces here. Only the block structure is read: a paragraph's words matter only for its code spans.
+// Where the entries of a note start and end, the names it writes between backticks, and the blocks of code of an answer. The
+// first engine asked a CommonMark parser with no extensions; the approvals of the person's decisions are hashes of what it
+// found, so the same text must give the same pieces here. Only the block structure is read: a paragraph's words matter only
+// for its code spans.
 //
 // Works on the bytes of the text, since the places of the entries are byte offsets.
 
@@ -144,10 +145,15 @@ class Line {
   }
 }
 
+/** The last line found to be no thematic break: from where, up to the character that spoils it. */
+const spoiled = new WeakMap<Bytes, { sign: number; from: number; to: number }>();
 /** The place after a thematic break. */
 const rule = (b: Bytes, from: number): number | undefined => {
   const c = b[from];
   if (b.length - from < 3 || (c !== STAR && c !== DASH && c !== UNDER)) return undefined;
+  // Every mark of a line of them may open an item: each would read the rest of the line again.
+  const known = spoiled.get(b);
+  if (known?.sign === c && from >= known.from && from < known.to) return undefined;
   let n = 0;
   let at = from;
   for (; at < b.length; at++) {
@@ -157,7 +163,10 @@ const rule = (b: Bytes, from: number): number | undefined => {
       break;
     }
     if (b[at] === c) n++;
-    else if (b[at] !== SPACE && b[at] !== TAB) return undefined;
+    else if (b[at] !== SPACE && b[at] !== TAB) {
+      if (at - from > 16) spoiled.set(b, { sign: c, from, to: at });
+      return undefined;
+    }
   }
   return n >= 3 ? at : undefined;
 };
@@ -243,6 +252,15 @@ export interface Span {
   end: number;
 }
 
+export interface Fence extends Span {
+  /** Nothing else holds it. */
+  top: boolean;
+  /** A line of marks ends it: without one it goes on to the end of what holds it. */
+  closed: boolean;
+  /** What the opening line says after the marks. */
+  info: string;
+}
+
 class Blocks {
   readonly b: Bytes;
   readonly open: Open[] = [];
@@ -250,9 +268,13 @@ class Blocks {
   readonly spans: Span[] = [];
   /** The text of each paragraph and heading, without the marks of what holds it. */
   readonly leaves: string[] = [];
+  /** The blocks of code between fences, those inside a list or a quote included. */
+  readonly fences: Fence[] = [];
   /** Where the first line of an item that began empty ended. */
   #began: number | undefined;
   #blank = false;
+  /** How many of the open lists had a blank line last: with none, the rest of them need no look at each line. */
+  #blanks = 0;
 
   constructor(b: Bytes) {
     this.b = b;
@@ -268,9 +290,9 @@ class Blocks {
       const held = this.open[i]!;
       const saved = line.copy();
       if (held.kind === 'list' && update) {
-        if (!line.ended()) held.blank = false;
+        if (!line.ended()) this.#mark(held, false);
         else if (held.blank && line.left === 0) return this.open.length;
-        else held.blank = true;
+        else this.#mark(held, true);
       } else if (held.kind === 'quote') {
         line.spaces(3);
         if (line.quote()) continue;
@@ -281,12 +303,20 @@ class Blocks {
         break;
       }
     }
-    for (const held of this.open.slice(i + 1)) if (held.kind === 'list') held.blank = false;
+    for (let n = i + 1; this.#blanks > 0 && n < this.open.length; n++) {
+      const held = this.open[n]!;
+      if (held.kind === 'list') this.#mark(held, false);
+    }
     return i;
+  }
+  #mark(list: Extract<Open, { kind: 'list' }>, blank: boolean): void {
+    if (list.blank !== blank) this.#blanks += blank ? 1 : -1;
+    list.blank = blank;
   }
 
   #close(at: number): void {
     const held = this.open.pop();
+    if (held?.kind === 'list') this.#mark(held, false);
     if (held?.kind === 'list' && held.tight) this.#began = undefined;
     if (held?.kind === 'item' && this.open.length === 1) this.spans.push({ start: held.start, end: at });
   }
@@ -475,11 +505,15 @@ class Blocks {
 
   #fenced(start: number, indent: number, { sign, size }: { sign: number; size: number }): number {
     const { b } = this;
+    const top = this.open.length === 0;
     this.open.push({ kind: 'leaf' });
-    for (let at = nextFeed(b, skipGaps(b, start + size)); ; ) {
+    const first = nextFeed(b, skipGaps(b, start + size));
+    const info = this.#text(start + size, first).trim();
+    for (let at = first; ; ) {
       const line = new Line(b, at);
       if (this.#containers(line) < this.open.length) {
         this.#close(at);
+        this.fences.push({ start, end: at, top, closed: false, info });
         return at;
       }
       line.spaces(indent);
@@ -489,6 +523,7 @@ class Blocks {
         const after = end.at + found + run(b, end.at + found, SPACE);
         if (end.at >= b.length || (found >= size && lineEnd(b, after) !== undefined)) {
           this.#close(after);
+          this.fences.push({ start, end: Math.min(after, b.length), top, closed: found >= size, info });
           return afterBlank(b, after) ?? after;
         }
       }
@@ -626,13 +661,12 @@ const matched = (pattern: RegExp, text: string, at: number): number => {
 };
 const GAP = /[ \t\v\f]*(?:\r\n?|\n)?[ \t\v\f]*/y;
 const TITLE = /"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|\((?:\\[^]|[^()\\])*\)/y;
-/** The place after `(address "title")` at `at`; undefined when it is not one. */
-const afterLink = (text: string, start: number): number | undefined => {
+/** The place after `(address "title")` at `at`; undefined when it is not one. `bytes` has one for each unit of `text`. */
+const afterLink = (text: string, bytes: Bytes, start: number): number | undefined => {
   if (text[start] !== '(') return undefined;
   let at = start + 1;
   at += matched(GAP, text, at);
-  // The address reads bytes: a latin1 copy keeps one unit for each character, and no character past it means anything there.
-  const size = destination(Uint8Array.from(text.slice(at), (c) => Math.min(c.charCodeAt(0), 0xff)), 0);
+  const size = destination(bytes, at);
   if (size === undefined) return undefined;
   at += size;
   at += matched(GAP, text, at);
@@ -641,40 +675,73 @@ const afterLink = (text: string, start: number): number | undefined => {
   return text[at] === ')' ? at + 1 : undefined;
 };
 
+/** One unit for each character: no character past latin1 means anything to an address. */
+const units = (text: string): Bytes => {
+  const bytes = new Uint8Array(text.length);
+  for (let at = 0; at < text.length; at++) bytes[at] = Math.min(text.charCodeAt(at), 0xff);
+  return bytes;
+};
+/** What opens a special tag, and what must come after it. Once one is missing from a place on, no later tag is looked for. */
+const ENDS: readonly (readonly [open: string, end: string])[] = [['<!--', '-->'], ['<?', '?>'], ['<![CDATA[', ']'], ['<!', '>']];
+
 function* spansOf(text: string): Generator<string> {
-  /** The open brackets: whether each may still become a link. */
-  let brackets: { image: boolean; off: boolean }[] = [];
+  /** The open brackets: whether each is an image's. The first `off` of them that are not may no longer become a link. */
+  const brackets: boolean[] = [];
+  let off = 0;
+  let bytes: Bytes | undefined;
+  /** What was looked for up to the end and is not there: a second search for it would read the whole text again. */
+  const absent = new Set<number | string>();
+  /** The next `]`, when it does not close a CDATA tag: it closes none that opens before it. */
+  let wrong = 0;
+  const special = (at: number): number => {
+    const [, end] = ENDS.find(([open]) => text.startsWith(open, at)) ?? [];
+    if (end === undefined || absent.has(end)) return 0;
+    if (text.indexOf(end, at + 2) < 0) {
+      absent.add(end);
+      return 0;
+    }
+    if (end === ']' && at < wrong) return 0;
+    const length = matched(SPECIAL, text, at);
+    if (length === 0 && end === ']') wrong = text.indexOf(end, at);
+    return length;
+  };
   for (let at = 0; at < text.length; ) {
     const c = text[at];
     const escaped = c === '\\' && isPunctuation(text.charCodeAt(at + 1));
     if (c === '`' || (escaped && text[at + 1] === '`')) {
       const from = escaped ? at + 1 : at;
-      const size = /^`+/.exec(text.slice(from))![0].length;
-      const want = escaped ? size - 1 : size;
-      at = from + size;
-      if (want === 0) continue;
+      at = from;
+      while (text[at] === '`') at++;
+      const want = at - from - (escaped ? 1 : 0);
+      if (want === 0 || absent.has(want)) continue;
       const close = new RegExp(`(?<!\`)\`{${want}}(?!\`)`, 'g');
       close.lastIndex = at;
       const end = close.exec(text);
-      if (!end) continue;
+      if (!end) {
+        absent.add(want);
+        continue;
+      }
       const inside = text.slice(at, end.index).replace(/[\r\n]/g, ' ');
       yield /[^ ]/.test(inside) && inside.startsWith(' ') && inside.endsWith(' ') ? inside.slice(1, -1) : inside;
       at = end.index + want;
       continue;
     }
     if (escaped) at += 2;
-    else if (c === '<') at += matched(ADDRESS, text, at) || matched(SPECIAL, text, at) || tagLength(text, at) || 1;
+    else if (c === '<') at += matched(ADDRESS, text, at) || special(at) || tagLength(text, at) || 1;
     else if (c === '[') {
-      brackets.push({ image: text[at - 1] === '!' && text[at - 2] !== '\\', off: false });
+      brackets.push(text[at - 1] === '!' && text[at - 2] !== '\\');
       at++;
     } else if (c === ']') {
-      const open = brackets.pop();
-      const end = open && !open.off ? afterLink(text, at + 1) : undefined;
-      if (end !== undefined && !open!.image) brackets = brackets.map((b) => (b.image ? b : { ...b, off: true }));
+      const image = brackets.pop();
+      const may = image !== undefined && (image || brackets.length >= off);
+      const end = may ? afterLink(text, (bytes ??= units(text)), at + 1) : undefined;
+      off = end !== undefined && !image ? brackets.length : Math.min(off, brackets.length);
       at = end ?? at + 1;
     } else at++;
   }
 }
 
+/** The blocks of code between fences, in order, by the bytes they take. */
+export const fences = (bytes: Uint8Array): Fence[] => new Blocks(bytes).fences;
 /** What a text writes between backticks, wherever it stands: never inside a block of code or HTML. */
 export const codeSpans = (text: string): string[] => new Blocks(Buffer.from(text)).leaves.flatMap((leaf) => [...spansOf(leaf)]);

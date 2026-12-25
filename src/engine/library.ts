@@ -6,9 +6,14 @@ import { find as findMentions } from '../projects/mention.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import type { Search } from '../store/search.ts';
+import type { TranscriptStore } from '../store/transcript.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AgentCommand, Conversation, Vendor } from '../shared/model.ts';
 import { groupsPart } from './groups.ts';
+import { autoArchive } from './auto_archive.ts';
+import { partsOf } from './parts.ts';
+import { pickUpPart } from './pick_up.ts';
+import { exportPart } from './library/export.ts';
 import { requestDeliveries } from './library/deliveries.ts';
 import { checked, folderOf } from './library/folder.ts';
 import { latestOnly, promptReads } from './library/latest.ts';
@@ -18,6 +23,12 @@ const VENDORS: readonly Vendor[] = ['claude', 'codex', 'gemini', 'local'];
 
 // contract-request: `Store` needs `search` (query, promptHistory); `conversations.search` answers too little for the screen.
 const searchOf = (s: Services): Search => (s.store as unknown as { readonly search: Search }).search;
+
+// contract-request: `Store.transcripts` (readPage).
+const transcriptsOf = (s: Services): TranscriptStore => (s.store as unknown as { readonly archive: { readonly transcripts: TranscriptStore } }).archive.transcripts;
+
+/** The step `callId` of the conversation, if it has it. */
+const callOf = async (s: Services, id: string, callId: string) => (await found(s, id))?.messages.flatMap((m) => m.tools ?? []).find((t) => t.id === callId);
 
 /** The record, or null when it is gone or cannot be read. */
 const found = (s: Services, id: string): Promise<Read | null> =>
@@ -43,6 +54,7 @@ export const library: LeafFactory<'library'> = (s) => {
   const listing = latestOnly(false);
   const searching = latestOnly(true);
   const reads = promptReads();
+  const archive = autoArchive(s);
 
   const savePieceValue = async (id: string, messageId: string, block: number, value: unknown): Promise<void> => {
     const record = await s.conversations.open(id);
@@ -69,9 +81,33 @@ export const library: LeafFactory<'library'> = (s) => {
     // The words of every conversation are read once, in the background; until then the answers say they are not all there.
     async start() {
       void (searchOf(s) as Search | undefined)?.start();
+      archive.start();
+    },
+    // contract-request: `pulls` calls `autoArchive(s).finished(id)` through its `archiveFinished`.
+    async stop() {
+      archive.stop();
     },
     handlers: {
       ...groupsPart(s).handlers,
+      ...pickUpPart(s).handlers,
+      ...exportPart(s).handlers,
+      child_words: async ({ id, callId }) => (await callOf(s, id, callId))?.words ?? [],
+      async child_transcript({ id, callId, page }) {
+        const status = (await callOf(s, id, callId))?.transcript;
+        if (!status || page >= status.pages) throw new Fail('error.messageGone');
+        const entries = await transcriptsOf(s).readPage(id, callId, page);
+        if (!entries) throw new Fail('error.store.corrupt');
+        return entries;
+      },
+      tool_image: ({ id, call, n, pages, bytes, hash }) => partsOf(s).image(id, call, n, pages, bytes, hash),
+      async show_damaged_conversation({ id }) {
+        const path = await s.store.conversations.damaged(id);
+        await s.shell('reveal', { path });
+      },
+      async remove_damaged_conversation({ id }) {
+        await s.store.conversations.removeDamaged(id);
+        s.news.say('listed', {});
+      },
       async results({ id }) {
         const c = await found(s, id);
         const results = c && tally(c as Conversation);

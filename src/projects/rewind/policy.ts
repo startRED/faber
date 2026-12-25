@@ -1,0 +1,108 @@
+// Which files the history may read, keep and put back: never a sign-in, a key, a repository's own data or a check log,
+// under whatever name a link, a short name or a moved credential folder gives them.
+import type { HeldFile } from '../../native/index.ts';
+import { relocatedCredentials, secret, type Var } from '../../store/permissions.ts';
+import { linkStat, realOf, realOr } from '../../store/permissions/disk.ts';
+import { join, parts } from '../../store/permissions/path.ts';
+import { environment } from '../../store/permissions/places.ts';
+import { equalsIgnoringAsciiCase } from '../../lib/text.ts';
+import { ownLog, safe } from '../changes/files.ts';
+import { nativePath } from '../project/git.ts';
+
+const inRepository = (path: string): boolean => parts(path).some((part) => equalsIgnoringAsciiCase(part.text, '.git'));
+const slashed = (path: string): string => nativePath(path).replaceAll('\\', '/').toLowerCase();
+/** A real path in the one form two of them are compared in: forward slashes, lower case, no `.` or `..`. */
+const written = (real: string): string => {
+  const names: string[] = [];
+  for (const name of slashed(real).split('/')) {
+    const last = names.at(-1);
+    if (name === '.') continue;
+    if (name !== '..') names.push(name);
+    else if (last !== undefined && last !== '' && !last.endsWith(':')) names.pop();
+  }
+  return names.join('/').replace(/\/+$/, '');
+};
+type Moved = readonly (readonly [path: string, file: boolean])[];
+/** Resolved each time: a moved folder can come to lead elsewhere while its variable stays the same. */
+const movedCredentials = (read: Var): Moved => relocatedCredentials(read).map(([path, file]) => [written(realOr(path)), file] as const);
+const credential = (absolute: string, moved: Moved): boolean => moved.some(([path, file]) => absolute === path || (!file && absolute.startsWith(`${path}/`)));
+
+/** May the history name this file? For many paths at once: where the credentials are is asked once, and each path once. Keep
+ * one only for one pass, such as opening the history. */
+export class PathCheck {
+  readonly #moved: Moved;
+  /** By the exact root and path as written, so two spellings never share an answer. */
+  readonly #seen = new Map<string, Map<string, boolean>>();
+  resolved = 0;
+
+  constructor(read: Var = environment) {
+    this.#moved = movedCredentials(read);
+  }
+  allowed(root: string, path: string): boolean {
+    const own = this.#seen.get(root) ?? new Map<string, boolean>();
+    this.#seen.set(root, own);
+    const seen = own.get(path);
+    if (seen !== undefined) return seen;
+    const answer = this.#check(root, path);
+    this.resolved++;
+    own.set(path, answer);
+    return answer;
+  }
+  #check(root: string, path: string): boolean {
+    const joined = join(root, path);
+    if (!safe(path) || secret(joined, true)) return false;
+    const real = realOf(joined);
+    if (real !== null && (secret(real, true) || inRepository(real))) return false;
+    return !credential(written(real ?? joined), this.#moved);
+  }
+}
+export const allowed = (root: string, path: string, read: Var = environment): boolean => new PathCheck(read).allowed(root, path);
+
+/** What a capture may read under `root`, the path of a held folder. */
+export class CapturePolicy {
+  readonly #root: string;
+  readonly #read: Var;
+  readonly #rootInRepository: boolean;
+  readonly #slashedRoot: string;
+  constructor(root: string, read: Var = environment) {
+    this.#root = root;
+    this.#read = read;
+    this.#rootInRepository = inRepository(root);
+    this.#slashedRoot = slashed(root);
+  }
+  /** By its name alone, before anything is opened. */
+  namesAllow(path: string): boolean {
+    return safe(path) && !secret(join(this.#root, path), true) && !ownLog(`${this.#slashedRoot}/${path.toLowerCase()}`) && !this.#rootInRepository;
+  }
+  /** By the long name of the very file that is open: a short name can hide a secret one. */
+  async allowsFile(path: string, file: HeldFile): Promise<boolean> {
+    return this.allowsResolved((await file.resolvedPath()) ?? join(this.#root, path));
+  }
+  /** An unchanged file in the pinned folder itself cannot have got another long name; one further down can. */
+  canReuseAdmission(path: string): boolean {
+    return !path.includes('/') && relocatedCredentials(this.#read).length === 0;
+  }
+  allowsResolved(path: string): boolean {
+    if (secret(path, true) || ownLog(slashed(path)) || inRepository(path)) return false;
+    const moved = movedCredentials(this.#read);
+    return moved.length === 0 || !credential(written(path), moved);
+  }
+}
+
+/** A folder between the root and the file is a repository of its own. `seen` remembers the folders asked in one pass. */
+export const nestedRepository = (root: string, path: string, seen: Map<string, boolean> = new Map()): boolean => {
+  const cut = path.lastIndexOf('/');
+  if (cut <= 0) return false;
+  const folder = path.slice(0, cut);
+  const known = seen.get(folder);
+  if (known !== undefined) return known;
+  const nested = linkStat(join(join(root, folder), '.git')).ok || nestedRepository(root, folder, seen);
+  seen.set(folder, nested);
+  return nested;
+};
+/** Not a plain file of this project, which is no gap in the history. */
+export const silentlyExcluded = (root: string, path: string): boolean => {
+  if (nestedRepository(root, path)) return true;
+  const own = linkStat(join(root, path));
+  return own.ok && !own.value.isFile();
+};

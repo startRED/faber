@@ -141,7 +141,7 @@ interface RawChange { name: string; value?: string }
 
 interface Addon {
   spawn(options: { file: string; args: string[]; cwd?: string; env: RawChange[]; belowNormal: boolean; memoryCap?: number; desktop?: string }): Promise<RawChild>;
-  spawnDetached(file: string, args: string[], cwd: string | undefined, env: RawChange[]): Promise<void>;
+  spawnDetached(file: string, args: string[], cwd: string | undefined, env: RawChange[], verbatim?: string): Promise<void>;
   residentBytes(identities: ProcessIdentity[]): Promise<number[]>;
   openPty(options: { file: string; args: string[]; cwd: string; env: RawChange[]; cols: number; rows: number }): Promise<RawPty>;
   openRoot(path: string): Promise<RawRoot>;
@@ -149,6 +149,8 @@ interface Addon {
   openCatalogFile(root: string, path: string): Promise<RawFile>;
   openRegular(path: string): Promise<RawFile>;
   unlinked(path: string): Promise<boolean>;
+  removeTree(path: string, keepRoot: boolean): Promise<void>;
+  lockFile(path: string): Promise<RawClosable | null>;
   createCloned(input: RawFile, dest: string): Promise<{ file(): RawFile; cloned(): boolean }>;
   renameNew(from: string, to: string): Promise<void>;
   writeUserOnly(path: string, bytes: Buffer): Promise<void>;
@@ -329,8 +331,8 @@ export async function spawn(options: SpawnOptions): Promise<NativeChild> {
   return new Child(raw, endTreeWithRoot);
 }
 
-export function spawnDetached({ file, args = [], cwd, env }: DetachedOptions): Promise<void> {
-  return later(() => addon().spawnDetached(file, [...args], cwd, changes(env)));
+export function spawnDetached({ file, args = [], cwd, env, verbatim }: DetachedOptions): Promise<void> {
+  return later(() => addon().spawnDetached(file, [...args], cwd, changes(env), verbatim));
 }
 
 export function processes(): Promise<ProcessInfo[]> { return later(() => only('processes')()); }
@@ -503,6 +505,22 @@ export function openPlainFile(root: string, file: string): Promise<HeldFile> { r
 export function openCatalogFile(root: string, file: string): Promise<HeldFile> { return held(() => addon().openCatalogFile(root, file)); }
 export function openRegular(file: string): Promise<HeldFile> { return held(() => addon().openRegular(file)); }
 export function unlinked(file: string): Promise<boolean> { return later(() => addon().unlinked(file)); }
+export function removeTree(folder: string, { keepRoot = false }: { keepRoot?: boolean } = {}): Promise<void> {
+  return later(() => addon().removeTree(folder, keepRoot));
+}
+/** Kept here until closed: a lock the garbage collector could let go would be no lock. */
+const locks = new Set<Closable>();
+export async function lockFile(file: string): Promise<Closable | null> {
+  const raw = await later(() => addon().lockFile(file));
+  if (!raw) return null;
+  const close = (): void => {
+    locks.delete(lock);
+    raw.close();
+  };
+  const lock: Closable = { close, [Symbol.dispose]: close };
+  locks.add(lock);
+  return lock;
+}
 export async function createCloned(input: HeldFile, dest: string): Promise<{ file: HeldFile; cloned: boolean }> {
   const made = await later(() => addon().createCloned(rawOf(rawFiles, input), dest));
   return { file: new Held(made.file()), cloned: made.cloned() };

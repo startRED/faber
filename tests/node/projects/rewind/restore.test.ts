@@ -1,0 +1,350 @@
+// Putting files and messages back, undoing that, and what a person changed meanwhile.
+import assert from 'node:assert/strict';
+import { chmodSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { openRoot } from '../../../../src/native/index.ts';
+import { RETENTION } from '../../../../src/projects/rewind/budget.ts';
+import { CONVERSATION, Desk, json, key, message, newFolder } from './support.ts';
+
+const counts = (preview: { replacements: number; recreations: number; removals: number; conflicts: number }): number[] => [preview.replacements, preview.recreations, preview.removals, preview.conflicts];
+/** One file, changed by a turn: `before` and `after`. */
+const changed = async (): Promise<Desk> => {
+  const s = await Desk.start();
+  s.write('file', 'before');
+  s.git.names = ['file'];
+  await s.capture('m1', 1);
+  s.write('file', 'after');
+  await s.seal(2);
+  return s;
+};
+
+test('every kind of change goes back and forth without git writing anything', async () => {
+  const s = await Desk.start();
+  const names = ['dirty.txt', 'staged.txt', 'untracked.txt', 'binary.bin', 'removed.txt'];
+  for (const name of names) s.write(name, `${name} before`);
+  s.write('binary.bin', Buffer.from('\0before\xff', 'latin1'));
+  s.write('.git/index', 'person index');
+  s.git.names = names;
+  assert.equal((await s.capture('m1', 1)).coverage.saved, 5);
+  for (const name of names.slice(0, 4)) s.write(name, 'after');
+  rmSync(s.path('removed.txt'));
+  s.write('created.txt', 'created by command');
+  s.git.names = [...names, 'created.txt'];
+  await s.seal(2);
+  s.write('unlisted.txt', 'keep outside saved range');
+  const preview = await s.history.previewRestore(s.request('m1', 'both'));
+  assert.deepEqual(counts(preview), [4, 1, 1, 0]);
+  assert.equal(preview.notice, 'note.rewind.oldHandle');
+  const restored = await s.restore('m1', 'both', 3);
+  assert.deepEqual([restored.partial, restored.failed, restored.restored.length], [false, [], 6]);
+  for (const name of ['dirty.txt', 'staged.txt', 'untracked.txt', 'removed.txt']) assert.equal(s.read(name), `${name} before`);
+  assert.equal(s.read('binary.bin'), '\0before\xff');
+  assert.ok(!s.has('created.txt'));
+  assert.equal(s.read('unlisted.txt'), 'keep outside saved range');
+  assert.equal(s.saved.messages.length, 0);
+  await s.history.acknowledge(restored.id);
+  const calls = s.git.calls.length;
+  assert.equal((await s.redo(restored.id, 4)).partial, false);
+  assert.equal(s.read('created.txt'), 'created by command');
+  assert.ok(!s.has('removed.txt'));
+  assert.equal(s.read('binary.bin'), 'after');
+  assert.equal(s.saved.messages[0]?.id, 'm1');
+  assert.equal(s.git.calls.length, calls, 'undoing runs nothing');
+  assert.equal(s.read('.git/index'), 'person index');
+  assert.deepEqual(readdirSync(s.folder).filter((name) => name.startsWith('.faber-rewind-')), []);
+});
+
+test('the messages alone go back without any file history', async () => {
+  const s = await Desk.start();
+  s.write('file', 'never change');
+  s.saved.messages = [message('earlier'), message('cut', { text: 'later' })];
+  s.saved.sessions = { claude: 'old-native-session' };
+  const restored = await s.restore('cut', 'conversation', 3);
+  assert.deepEqual(s.saved.messages.map((one) => one.id), ['earlier']);
+  assert.deepEqual(s.saved.sessions, {});
+  assert.equal(restored.notice, 'note.rewind.savedMessages');
+  await s.history.acknowledge(restored.id);
+  assert.equal((await s.redo(restored.id, 4)).partial, false);
+  assert.equal(s.saved.messages.length, 2);
+  assert.equal(s.read('file'), 'never change');
+  assert.deepEqual(s.git.calls, []);
+});
+
+test('the files alone go back and the AI is told not to repeat what it ran', async () => {
+  const s = await changed();
+  const { messages } = s.saved;
+  const { id, partial } = await s.restore('m1', 'files', 3);
+  assert.equal(partial, false);
+  assert.deepEqual(s.saved.messages, messages);
+  assert.match(s.saved.summary ?? '', /Do not replay earlier commands/);
+  assert.equal(s.read('file'), 'before');
+  await s.history.acknowledge(id);
+  await s.redo(id, 4);
+  assert.deepEqual(s.saved.messages, messages);
+  assert.equal(s.read('file'), 'after');
+});
+
+test('undoing stays offered after a restart, until it expires or the conversation goes on', async () => {
+  for (const mode of ['conversation', 'both'] as const) {
+    const s = await Desk.start();
+    s.saved.messages = [message('cut')];
+    const { id } = await s.restore('cut', mode, 2);
+    const request = { conversationId: CONVERSATION, id, savedVersions: [] };
+    const [pending, ...more] = s.history.redos(s.conversation, RETENTION + 2);
+    assert.deepEqual([pending?.recovery, more.length], [true, 0], 'one to finish is offered even once undoing it expired');
+    assert.ok((await s.history.previewRedo(request, s.conversation, RETENTION + 2)).recovery);
+    await s.history.acknowledge(id);
+    await s.reopen(3);
+    assert.deepEqual(s.history.redos(s.conversation, 3), [{ id, messageId: 'cut', mode, expiresAt: RETENTION + 2, recovery: false }]);
+    const preview = await s.history.previewRedo(request, s.conversation, 3);
+    assert.deepEqual([preview.messages, preview.files], [1, []]);
+    assert.deepEqual(s.history.redos(s.conversation, RETENTION + 2), []);
+    await assert.rejects(s.history.previewRedo(request, s.conversation, RETENTION + 2), key('unavailable'));
+    s.saved.messages.push(message('new', { text: 'new direction' }));
+    assert.deepEqual(s.history.redos(s.conversation, 4), []);
+    await assert.rejects(s.history.previewRedo(request, s.conversation, 4), key('conversationChanged'));
+    await assert.rejects(s.redo(id, 4), key('conversationChanged'));
+    assert.equal(s.saved.messages[0]?.id, 'new');
+  }
+});
+
+test('the preview of an undo finds the conflicts the undo itself finds', async () => {
+  const s = await Desk.start();
+  s.git.names = ['replace', 'remove'];
+  s.write('replace', 'before');
+  s.write('remove', 'before');
+  await s.capture('cut', 1);
+  s.write('replace', 'after');
+  rmSync(s.path('remove'));
+  s.write('recreate', 'after');
+  s.git.names = ['replace', 'recreate'];
+  await s.seal(2);
+  const { id } = await s.restore('cut', 'both', 3);
+  await s.history.acknowledge(id);
+  const request = { conversationId: CONVERSATION, id, savedVersions: [] };
+  const preview = await s.history.previewRedo(request, s.conversation, 4);
+  assert.deepEqual([...counts(preview), preview.messages], [1, 1, 1, 0, 1]);
+  // Another file with the same bytes still asks.
+  renameSync(s.path('replace'), s.path('held-original'));
+  s.write('replace', 'before');
+  s.write('remove', 'my edit');
+  assert.equal((await s.history.previewRedo(request, s.conversation, 5)).conflicts, 2);
+  assert.equal((await s.redo(id, 5)).kept.length, 2);
+  assert.equal(s.read('remove'), 'my edit');
+  assert.deepEqual(s.history.redos(s.conversation, 6).map((one) => [one.id, one.recovery]), [[id, true]], 'until the conversation is saved it is not done');
+  await assert.rejects(s.redo(id, 6), key('unavailable'));
+  await s.history.acknowledge(id);
+  assert.deepEqual(s.history.redos(s.conversation, 6), [], 'nothing is undone twice');
+  await assert.rejects(s.history.previewRedo(request, s.conversation, 6), key('unavailable'));
+});
+
+test('without a point of the files the messages still go back, and it says so', async () => {
+  const s = await Desk.start();
+  s.write('file', 'keep this version');
+  s.saved.messages = [message('cut')];
+  const { coverage, files } = await s.history.previewRestore(s.request('cut', 'both'));
+  assert.deepEqual([coverage.unavailable, coverage.incomplete, files], [true, true, []]);
+  await assert.rejects(s.history.previewRestore(s.request('cut', 'files')), key('unavailable'));
+  const restored = await s.restore('cut', 'both', 2);
+  assert.ok(restored.partial);
+  assert.equal(s.saved.messages.length, 0);
+  await s.history.acknowledge(restored.id);
+  assert.ok((await s.redo(restored.id, 3)).partial);
+  assert.equal(s.saved.messages[0]?.id, 'cut');
+  assert.equal(s.read('file'), 'keep this version');
+});
+
+test('a file the person changed since stays, and goes back only when chosen, saved first', async () => {
+  const s = await changed();
+  s.write('file', 'my later edit');
+  assert.equal((await s.history.previewRestore(s.request('m1', 'files'))).conflicts, 1);
+  const kept = await s.restore('m1', 'files', 3);
+  assert.deepEqual([kept.partial, kept.restored, kept.kept], [true, [], ['file']]);
+  assert.equal(s.read('file'), 'my later edit');
+  await s.history.acknowledge(kept.id);
+  const restored = await s.restore('m1', 'files', 4, ['file']);
+  assert.equal(s.read('file'), 'before');
+  await s.history.acknowledge(restored.id);
+  s.write('file', 'edit after restore');
+  const redo = await s.redo(restored.id, 5);
+  assert.deepEqual([redo.partial, redo.kept], [true, ['file']]);
+  assert.equal(s.read('file'), 'edit after restore');
+});
+
+test('undoing a chosen restore brings the person\'s own version back', async () => {
+  const s = await changed();
+  s.write('file', 'my version');
+  const { id } = await s.restore('m1', 'files', 3, ['file']);
+  assert.equal(s.read('file'), 'before');
+  await s.history.acknowledge(id);
+  assert.equal((await s.redo(id, 4)).partial, false);
+  assert.equal(s.read('file'), 'my version');
+});
+
+test('folders that are gone are made again, and undoing removes only the file', async () => {
+  const s = await Desk.start();
+  s.write('deep/nested/file', 'before');
+  s.git.names = ['deep/nested/file'];
+  await s.capture('m1', 1);
+  rmSync(s.path('deep'), { recursive: true });
+  await s.seal(2);
+  const { id, partial } = await s.restore('m1', 'files', 3);
+  assert.equal(partial, false);
+  assert.equal(s.read('deep/nested/file'), 'before');
+  s.write('deep/nested/unlisted', 'keep');
+  await s.history.acknowledge(id);
+  await s.redo(id, 4);
+  assert.ok(!s.has('deep/nested/file'));
+  assert.equal(s.read('deep/nested/unlisted'), 'keep');
+});
+
+test('once a later point is gone every file has to be chosen', async () => {
+  const s = await Desk.start();
+  s.write('file', 'zero');
+  s.git.names = ['file'];
+  s.saved.messages = [];
+  const first = await s.capture('m1', 1);
+  s.saved.messages[0]!.rewind = first;
+  s.write('file', 'one');
+  await s.seal(2);
+  const second = await s.capture('m2', 3);
+  s.saved.messages[1]!.rewind = second;
+  s.write('file', 'two');
+  await s.seal(4);
+  const pinned = await s.restore('m1', 'files', 10);
+  await s.history.acknowledge(pinned.id);
+  await s.history.cleanup(RETENTION + 3);
+  assert.equal(s.history.list(CONVERSATION).length, 1, 'the first is held by its restore, the later one expired');
+  s.write('file', 'one');
+  const restored = await s.restore('m1', 'files', RETENTION + 4);
+  assert.deepEqual([restored.partial, restored.kept], [true, ['file']]);
+  assert.equal(s.read('file'), 'one');
+});
+
+test('a file put there by somebody else is not undone, even with the same bytes', async () => {
+  const s = await changed();
+  const { id } = await s.restore('m1', 'files', 3);
+  await s.history.acknowledge(id);
+  renameSync(s.path('file'), s.path('held'));
+  s.write('file', 'before');
+  const redo = await s.redo(id, 4);
+  assert.deepEqual([redo.partial, redo.kept], [true, ['file']]);
+  assert.deepEqual([s.read('file'), s.read('held')], ['before', 'before']);
+});
+
+test('a file that was ignored before the turn is never taken for a new one', async () => {
+  const s = await Desk.start();
+  s.write('private-cache/file', 'there before');
+  s.git.ignored = ['private-cache/'];
+  await s.capture('m1', 1);
+  s.git.ignored = [];
+  s.git.names = ['private-cache/file'];
+  await s.seal(2);
+  assert.deepEqual((await s.history.previewRestore(s.request('m1', 'files'))).files, []);
+  await s.restore('m1', 'files', 3);
+  assert.equal(s.read('private-cache/file'), 'there before');
+});
+
+test('what an open turn, another conversation or an unknown author may have written has to be chosen', async () => {
+  const s = await Desk.start();
+  s.write('file', 'before');
+  s.git.names = ['file'];
+  await s.capture('m1', 1);
+  s.write('file', 'late helper output');
+  assert.equal((await s.history.previewRestore(s.request('m1', 'files'))).conflicts, 1, 'the turn is not over');
+  await s.seal(2);
+  assert.equal((await s.history.previewRestore(s.request('m1', 'files'))).conflicts, 0);
+  const { messages: _m, piece_values: _p, queued: _q, ...saved } = s.saved;
+  await s.history.capture({ root: s.folder, conversation: 'e2c1b82e-98e8-4bca-9214-dd342896c10c', saved, message: 'theirs', turn: 't', at: 3, unknownAuthor: false });
+  assert.equal((await s.history.previewRestore(s.request('m1', 'files'))).conflicts, 1, 'another conversation wrote here since');
+  const own = await Desk.start();
+  own.write('file', 'before');
+  own.git.names = ['file'];
+  await own.capture('m1', 1, { unknownAuthor: true });
+  own.write('file', 'after');
+  await own.seal(2);
+  assert.equal((await own.history.previewRestore(own.request('m1', 'files'))).conflicts, 1);
+});
+
+test('another folder under the same name is never touched', async () => {
+  const s = await changed();
+  renameSync(s.folder, `${s.folder}-moved`);
+  mkdirSync(s.folder);
+  s.write('file', 'after');
+  await assert.rejects(s.history.previewRestore(s.request('m1', 'files')), key('folderChanged'));
+  await assert.rejects(s.restore('m1', 'both', 3), key('folderChanged'));
+  assert.equal(s.read('file'), 'after');
+  assert.equal(s.saved.messages.length, 1);
+});
+
+test('a link, a hard link, a locked file and a folder in the file\'s place are left as they are', async () => {
+  const s = await Desk.start();
+  const names = ['link/file', 'hard', 'locked', 'folder', 'plain'];
+  for (const name of names) s.write(name, 'before');
+  s.git.names = names;
+  await s.capture('m1', 1);
+  for (const name of names) s.write(name, 'after');
+  await s.seal(2);
+  const outside = newFolder('outside');
+  writeFileSync(join(outside, 'file'), 'after');
+  rmSync(s.path('link'), { recursive: true });
+  symlinkSync(outside, s.path('link'), 'junction');
+  linkSync(s.path('hard'), s.path('second-name'));
+  rmSync(s.path('folder'));
+  mkdirSync(s.path('folder'));
+  // Held as another program holds a file it is writing: nobody may replace it.
+  const root = await openRoot(s.folder);
+  const lock = await root.openFile('locked');
+  const preview = await s.history.previewRestore(s.request('m1', 'files'));
+  assert.deepEqual(preview.files.filter((file) => file.unavailable).map((file) => file.path), ['folder', 'hard', 'link/file']);
+  const result = await s.restore('m1', 'files', 3, names);
+  lock.close();
+  root.close();
+  assert.deepEqual([result.restored, result.failed, result.partial, result.recovery], [['plain'], ['folder', 'hard', 'link/file', 'locked'], true, false]);
+  assert.equal(readFileSync(join(outside, 'file'), 'utf8'), 'after');
+  assert.deepEqual([s.read('second-name'), s.read('locked'), s.read('plain')], ['after', 'after', 'before']);
+  assert.deepEqual(readdirSync(s.folder).filter((name) => name.startsWith('.faber-rewind-')), []);
+});
+
+test('a read-only file goes back and leaves nothing to finish', async () => {
+  const s = await changed();
+  chmodSync(s.path('file'), 0o444);
+  const { restored, recovery } = await s.restore('m1', 'files', 3);
+  assert.deepEqual([restored, recovery, s.read('file')], [['file'], false, 'before']);
+  assert.deepEqual(readdirSync(s.folder), ['file']);
+});
+
+test('a file whose name changed only in its case is one file, which is never removed for its new name', { skip: process.platform !== 'win32' }, async () => {
+  const s = await Desk.start();
+  for (const name of ['Name', 'Same']) s.write(name, 'before');
+  s.git.names = ['Name', 'Same'];
+  await s.capture('m1', 1);
+  renameSync(s.path('Name'), s.path('name'));
+  renameSync(s.path('Same'), s.path('same'));
+  s.write('name', 'after');
+  s.git.names = ['name', 'same'];
+  await s.seal(2);
+  assert.deepEqual((await s.history.previewRestore(s.request('m1', 'files'))).files, [{ path: 'name', action: 'replace', conflict: false, unavailable: false }]);
+  const { id, restored } = await s.restore('m1', 'files', 3);
+  assert.deepEqual([restored, s.read('name'), s.read('same')], [['name'], 'before', 'before']);
+  await s.history.acknowledge(id);
+  await s.redo(id, 4);
+  assert.equal(s.read('name'), 'after');
+});
+
+test('the AI\'s own session goes back too only when it made the last answer and the messages go back', async () => {
+  for (const [vendor, mode, native, kept] of [['codex', 'conversation', true, true], ['codex', 'both', true, true], ['codex', 'files', true, false], ['claude', 'conversation', true, false], ['codex', 'conversation', false, false]] as const) {
+    const s = await Desk.start();
+    const { id } = await s.capture('cut', 1);
+    await s.seal(2);
+    const path = join(s.store, 'points', `${id}.json`);
+    const point = json(path);
+    if (native) point.saved.native = { thread: 'native-thread', before_turn: 'native-cut' };
+    writeFileSync(path, JSON.stringify(point));
+    await s.reopen(3);
+    s.saved.messages.push(message('answer', { role: 'assistant', vendor }));
+    const result = await s.restore('cut', mode, 4);
+    assert.deepEqual([s.saved.native !== undefined, s.saved.sessions.codex, result.notice], [kept, kept ? 'native-thread' : undefined, kept ? null : 'note.rewind.savedMessages'], `${vendor} ${mode} ${native}`);
+  }
+});
