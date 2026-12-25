@@ -1,6 +1,6 @@
 // Which drive holds each tool. One the person moved, or installed after choosing another drive, has a record in `locations/`;
 // while that drive is away its place stays taken, and nothing is installed a second time somewhere else.
-import { lstat, mkdir, rm } from 'node:fs/promises';
+import { lstat, mkdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { type Disk, missing, realDisk, replaceFile } from '../../lib/files.ts';
 import { Fail } from '../../shared/failure.ts';
@@ -15,6 +15,13 @@ import type { Stock } from './stock.ts';
 export type Place = Pick<Stock, 'data' | 'root'>;
 const RECORDS = 'locations';
 export const recordOf = ({ root }: Place, id: string): string => join(root, RECORDS, `${id}.json`);
+/** Whether `root` is what `sourceRoot` answers for a tool whose record names nothing that can be used now. */
+export const isAway = (place: Place, root: string): boolean => root === unavailable(place);
+/** Says the person removed this tool while its drive was away. The first engine reads only the `.json` records. */
+export const forgottenOf = ({ root }: Place, id: string): string => join(root, RECORDS, `${id}.forgotten`);
+/** Whether two spellings are one folder: a record may name a drive in another letter case. */
+export const sameStore = async (a: string, b: string): Promise<boolean> =>
+  a === b || Promise.all([stat(a, { bigint: true }), stat(b, { bigint: true })]).then(([x, y]) => x.dev === y.dev && x.ino === y.ino, () => false);
 /** A path nothing can be at: the ledger is a file. */
 const unavailable = ({ root }: Place): string => join(root, 'installed.json', '.unavailable');
 
@@ -88,6 +95,9 @@ export const usable = (place: Place, root: string): Promise<boolean> => checkRoo
 export async function fileRoots(stock: Stock): Promise<string[]> {
   const roots = [stock.root];
   const chosen = await stock.newRoot();
-  for (const root of new Set([...(await moved(stock)).values(), ...(chosen === undefined ? [] : [chosen])])) if (root !== stock.root && (await usable(stock, root))) roots.push(root);
+  for (const root of new Set([...(await moved(stock)).values(), ...(chosen === undefined ? [] : [chosen])])) {
+    const seen = await Promise.all(roots.map((other) => sameStore(other, root)));
+    if (!seen.includes(true) && (await usable(stock, root))) roots.push(root);
+  }
   return roots;
 }
