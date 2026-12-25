@@ -3914,6 +3914,8 @@ export const fr: Messages = {
   'set.storage.oldHint': "{size} dans le dossier de données principal. Faber ne les utilise plus.",
   'set.storage.oldRemove': "Supprimer",
   'set.storage.oldConfirm': "Supprimer les anciennes copies ? C’est définitif.",
+  'set.storage.held': "Outils en attente de retour",
+  'set.storage.heldHint': "{size} dans le dossier de données principal, à la suite d’un déplacement interrompu. Faber garde ces copies et remet chacune en place quand son emplacement est libre. Si vous supprimez l’outil, elles deviennent d’anciennes copies.",
   'reason.storage.moveChanged': "il a changé pendant sa copie.",
   'reason.storage.moveInUse': "un programme utilisait ses fichiers.",
   'reason.storage.moveFailed': "sa copie n’a pas pu être vérifiée.",

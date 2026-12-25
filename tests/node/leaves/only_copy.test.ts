@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { moveStatus, realMover } from '../../../src/host/storage_choice/storage_move.ts';
+import { openChoice } from '../../../src/host/storage_choice.ts';
 import { plan, recover, removeOld, run } from '../../../src/projects/tools/moving.ts';
 import { fresh, open, put, read, shelf, skill } from '../projects/support/tool_depot.ts';
 import { SKILL } from '../projects/support/tool_files.ts';
@@ -275,4 +277,12 @@ test('what a cut write left beside its file goes at the next check', async () =>
   for (const file of left) put(file, 'x');
   await f.store().prune();
   assert.deepEqual(left.map((file) => existsSync(file)), [false, false, false]);
+});
+
+test('Storage says what an original waiting to go back takes', async () => {
+  const f = await stranded();
+  await recover(f.data, disk);
+  const choice = await openChoice(f.data, false);
+  const status = await moveStatus(f.data, choice, false, realMover);
+  assert.ok((status.heldBytes ?? 0) > 0 && status.oldBytes === 0);
 });

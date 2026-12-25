@@ -16,7 +16,7 @@ import { isReal, realPath } from '../project/lease.ts';
 import { linked, plainFolder } from '../tool_inventory.ts';
 import { smallFile } from './kits/files.ts';
 import { external, locationUnavailable, type Place, record, recordOf, sourceRoot } from './location.ts';
-import { FOLDER, JOURNAL, OLD, PAYLOADS, placeIn, recover, STAGING } from './moving/recovery.ts';
+import { FOLDER, HELD, JOURNAL, OLD, PAYLOADS, placeIn, recover, STAGING } from './moving/recovery.ts';
 import { settledReceipt } from './replacement.ts';
 import { copyTree, exists, hashFile, makeDirs, type Manifest, type MoveDisk, moveDisk, mustBePlainRoot, readTree, removeDurable, removeTree, sameTree, type Tick, treeBytes, writeDurable } from './moving/tree.ts';
 import { isPin, validId } from './names.ts';
@@ -304,8 +304,8 @@ export async function run(data: string, target: string, step: OnStep = () => {},
   return outcome;
 }
 
-/** What the originals kept from earlier moves take, one half removed included; nothing when it cannot be read. */
-export async function oldBytes(data: string): Promise<number | undefined> {
+/** What the folders of `storage-move` that `counted` names take; nothing when they cannot be read. */
+async function bytesOf(data: string, counted: (name: string) => boolean): Promise<number | undefined> {
   const sizeOf = async (path: string): Promise<number> => {
     const own = await lstat(path);
     if (await linked(path, own)) return 0;
@@ -316,12 +316,16 @@ export async function oldBytes(data: string): Promise<number | undefined> {
   };
   try {
     let sum = 0;
-    for (const name of await namesIn(join(data, FOLDER))) if (name === OLD || name.startsWith(REMOVING)) sum += await sizeOf(join(data, FOLDER, name));
+    for (const name of await namesIn(join(data, FOLDER))) if (counted(name)) sum += await sizeOf(join(data, FOLDER, name));
     return sum;
   } catch {
     return undefined;
   }
 }
+/** What the originals kept from earlier moves take, one half removed included. */
+export const oldBytes = (data: string): Promise<number | undefined> => bytesOf(data, (name) => name === OLD || name.startsWith(REMOVING));
+/** What the originals that could not go back to their place take. */
+export const heldBytes = (data: string): Promise<number | undefined> => bytesOf(data, (name) => name === HELD);
 async function namesIn(folder: string): Promise<string[]> {
   const found = await listed(folder);
   if (!found) throw new Error('The folder of old copies cannot be read');
