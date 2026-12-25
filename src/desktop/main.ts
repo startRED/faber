@@ -26,6 +26,7 @@ import * as refusal from './refusal.ts';
 import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed } from './rules.ts';
 import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { hearSessionEnd } from './session-end.ts';
+import { keepSpellingHere } from './spelling.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
 import { createTray, type FaberTray } from './tray.ts';
@@ -73,7 +74,6 @@ app.commandLine.appendSwitch('disable-features', ['SpareRendererForSitePerProces
 // The screen drops a whole conversation each time another is opened: collected early, it does not pile up (src/host/heap.ts does
 // the same for the engine, which these do not reach).
 app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=2 --initial-old-space-size=32 --heap-growing-percent=50');
-app.commandLine.appendSwitch('disable-spell-checking');
 app.commandLine.appendSwitch('dns-prefetch-disable');
 app.commandLine.appendSwitch('disable-preconnect');
 // The GPU process is ended on purpose whenever the window closes; that must not count as crashes.
@@ -472,6 +472,9 @@ function listenToScreen(): void {
     // The page's own words for it come by another way, and can come a moment after this.
     else if (action === 'stored') setTimeout(() => own.isDestroyed() || own.webContents.session.flushStorageData(), 250);
   });
+  ipcMain.on('faber:correct', (event, word: unknown) => {
+    if (fromScreen(event) && typeof word === 'string') event.sender.replaceMisspelling(word);
+  });
   ipcMain.handle('faber:window-maximized', (event) => fromScreen(event) && window.current()?.isMaximized() === true);
 }
 
@@ -498,6 +501,7 @@ app.on('before-quit', (event) => {
 });
 
 void app.whenReady().then(async () => {
+  keepSpellingHere(session.defaultSession);
   installScreen(screenFolder, pages, (token, range) =>
     engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });

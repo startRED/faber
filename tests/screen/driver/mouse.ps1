@@ -3,7 +3,8 @@
 #   hit X Y ...          what Windows takes each point for (1 the page, 2 the title bar), and moves no mouse
 #   middle X Y           a press of the middle button as Windows tells a window of one on its title bar, with no mouse
 #   move|left|right|double X Y, drag X Y X2 Y2   the real mouse of this PC: only for a machine nobody uses
-#   escape               the real key
+#   escape, menu         the real keys
+#   type WORDS           small letters and spaces, by the real keyboard
 #   window               left top width height, 1 when it is maximized, 1 when a system menu is open
 param([int]$Process)
 $ErrorActionPreference = 'Stop'
@@ -60,6 +61,7 @@ public static class Mouse {
     if (SendInput(1, inputs, Marshal.SizeOf(typeof(Input))) != 1) throw new Exception("Windows took no input: " + Marshal.GetLastWin32Error());
   }
   static void Move(Point at) { SetCursorPos(at.X, at.Y); Button(1); Thread.Sleep(60); }
+  static void Key(byte key) { keybd_event(key, 0, 0, IntPtr.Zero); keybd_event(key, 0, 2, IntPtr.Zero); }
   static void Click(uint down, uint up) { Button(down); Thread.Sleep(40); Button(up); Thread.Sleep(40); }
   public static string Do(string line) {
     var word = line.Split(' ');
@@ -82,7 +84,9 @@ public static class Mouse {
         Move(from); Button(2); Thread.Sleep(150);
         for (int i = 1; i <= 20; i++) { SetCursorPos(from.X + (to.X - from.X) * i / 20, from.Y + (to.Y - from.Y) * i / 20); Button(1); Thread.Sleep(20); }
         Thread.Sleep(300); Button(4); return "ok";
-      case "escape": keybd_event(27, 0, 0, IntPtr.Zero); keybd_event(27, 0, 2, IntPtr.Zero); return "ok";
+      case "escape": Key(27); return "ok";
+      case "menu": Key(93); return "ok";
+      case "type": foreach (char letter in line.Substring(5)) { Key((byte)char.ToUpperInvariant(letter)); Thread.Sleep(30); } return "ok";
       case "window":
         Rect r; GetWindowRect(own, out r);
         bool menu = false;
