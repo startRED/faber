@@ -127,6 +127,7 @@ export interface Service {
   readonly life: Life;
   /** Commands to the server still unread: an idle stop would lose them. */
   readonly queued: () => number;
+  readonly checkTree: (key: number) => Promise<void>;
   /** A command of Faber's own ended. */
   readonly commandDone: (key: number, request: unknown, output: CommandOutput) => void;
   nextId: number;
@@ -136,7 +137,7 @@ const STARTUP_GRACE = 30_000;
 export const HEALTH_GRACE = 5000;
 
 export const newService = (
-  parts: Pick<Service, 'options' | 'process' | 'life' | 'queued' | 'commandDone'>,
+  parts: Pick<Service, 'options' | 'process' | 'life' | 'queued' | 'checkTree' | 'commandDone'>,
 ): Service => {
   const now = parts.options.clock.now();
   return {
@@ -205,7 +206,13 @@ export const dropThread = (svc: Service, key: number, message: string): void => 
 
 /** False for a replayed recording: no process stands behind the pipes. */
 export const ownsProcess = (svc: Service): boolean => svc.process.tree !== undefined;
-export const publish = (svc: Service, t: Thread): void => publishWriters(t, svc.subagents, ownsProcess(svc));
+export const publish = (svc: Service, t: Thread): void => {
+  const recheck = async (): Promise<void> => {
+    await svc.process.named?.();
+    if (!svc.life.over && svc.threads.get(t.key) === t) await svc.checkTree(t.key);
+  };
+  publishWriters(t, svc.subagents, ownsProcess(svc), svc.process.named && !svc.life.over && !t.end.closing ? recheck : undefined);
+};
 
 /** Terminals leave the server's group on Unix, so every conversation shares the doubt about what is still running. */
 export const sharedDoubt = (svc: Service): boolean => svc.process.externalDescendants !== undefined;

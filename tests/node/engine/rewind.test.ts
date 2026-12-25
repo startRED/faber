@@ -209,23 +209,87 @@ test('a process the AI left behind holds the files back; an AI that only waits f
   assert.equal(desk.read('a.txt'), 'before');
 });
 
+const recordingAuthors = (suspected: boolean[]): Promise<Bench> => bench({
+  open: async (options) => {
+    const thread = await openHistory(options);
+    const call = (name: string, ...args: never[]): Promise<unknown> => {
+      if (name === 'capture') suspected.push((args as unknown as [{ unknownAuthor: boolean }])[0].unknownAuthor);
+      return (thread.call as (...all: unknown[]) => Promise<unknown>)(name, ...args);
+    };
+    return { ...thread, call: call as HistoryThread['call'] };
+  },
+});
+
 test("a turn that begins beside a process the AI left behind says that the files may be somebody else's", async () => {
   const suspected: boolean[] = [];
-  const desk = await bench({
-    open: async (options) => {
-      const thread = await openHistory(options);
-      const call = (name: string, ...args: never[]): Promise<unknown> => {
-        if (name === 'capture') suspected.push((args as unknown as [{ unknownAuthor: boolean }])[0].unknownAuthor);
-        return (thread.call as (...all: unknown[]) => Promise<unknown>)(name, ...args);
-      };
-      return { ...thread, call: call as HistoryThread['call'] };
-    },
-  });
+  const desk = await recordingAuthors(suspected);
   const { id } = await worked(desk);
   desk.port.writers(id, sidOf(desk, id), ['process-tree:99'], true);
   await desk.s.turns.sendByItself(id, 'More work.', { why: 'wake.asked' });
   await until(() => suspected.length === 2);
   assert.deepEqual(suspected, [false, true]);
+});
+
+test('undo keeps an edit between turns when the last worker disappears at the next baseline', async () => {
+  const desk = await bench();
+  desk.write('a.txt', 'before');
+  const { id } = await desk.working('project');
+  await until(() => desk.s.turns.current(id)?.sid);
+  const sid = sidOf(desk, id);
+  const first = desk.s.conversations.get(id)?.messages[0]?.id ?? '';
+  desk.write('a.txt', 'first turn');
+  desk.port.writers(id, sid, ['process-tree:7'], true, async () => desk.port.writers(id, sid, [], false));
+  desk.done(id);
+  await settled();
+  desk.write('a.txt', 'mine');
+  await desk.s.turns.sendByItself(id, 'Just read.', { why: 'wake.asked' });
+  await until(() => desk.s.turns.current(id)?.sid);
+  desk.done(id);
+  await desk.sealed(id);
+  assert.equal((await desk.preview(id, first, 'files')).conflicts, 1);
+  assert.deepEqual((await desk.restore(id, first, 'files')).kept, ['a.txt']);
+  assert.equal(desk.read('a.txt'), 'mine');
+});
+
+test('a helper in another folder is not asked for names', async () => {
+  const suspected: boolean[] = [];
+  const desk = await recordingAuthors(suspected);
+  const { id } = await worked(desk);
+  let asked = false;
+  desk.port.writers('helper-owner', 7, ['admission'], true, undefined, newFolder('other'));
+  desk.port.writers('helper-owner', 7, ['process-tree:7'], true, async () => { asked = true; });
+  await desk.s.turns.sendByItself(id, 'More work.', { why: 'wake.asked' });
+  await until(() => suspected.length === 2);
+  assert.equal(asked, false);
+  assert.equal(suspected[1], false);
+});
+
+test('all outstanding names share one second before the author is recorded', async () => {
+  for (const stalled of [false, true]) {
+    const suspected: boolean[] = [];
+    const desk = await recordingAuthors(suspected);
+    const { id } = await worked(desk);
+    const sid = sidOf(desk, id);
+    const naming = Promise.withResolvers<void>();
+    let asked = 0;
+    for (const owner of [sid, sid + 1]) {
+      desk.port.writers(id, owner, ['process-tree:7'], true, async () => {
+        asked++;
+        await naming.promise;
+        desk.port.writers(id, owner, [], false);
+      });
+    }
+    await desk.s.turns.sendByItself(id, 'More work.', { why: 'wake.asked' });
+    await until(() => asked === 2 || suspected.length === 2);
+    assert.equal(asked, 2);
+    desk.clock.tick(999);
+    await settled();
+    assert.deepEqual(suspected, [false]);
+    if (stalled) desk.clock.tick(1);
+    else naming.resolve();
+    await until(() => suspected.length === 2);
+    assert.deepEqual(suspected, [false, stalled]);
+  }
 });
 
 test('checks that may still write hold the files back, whoever started them and until their end is known', async () => {
@@ -386,6 +450,23 @@ test('a session that was let go counts until its processes are known to have end
   assert.equal(await keyOf(desk.restore(id, message)), 'ok');
 });
 
+test('late writer reports cannot register another check after either end of a session', async () => {
+  const desk = await bench();
+  const { id, message } = await worked(desk);
+  const sid = sidOf(desk, id);
+  const retired = sid + 1;
+  desk.s.news.say('sessionStarted', { conversation: id, sid, vendor: 'claude' });
+  desk.s.news.say('sessionStarted', { conversation: id, sid: retired, vendor: 'claude' });
+  desk.s.news.say('sessionEnded', { conversation: id, sid: retired, vendor: 'claude' });
+  desk.s.news.say('writersGone', { conversation: id, sid });
+  let calls = 0;
+  for (const owner of [sid, retired]) desk.port.writers(id, owner, [], false, async () => { calls++; });
+  assert.equal((await desk.preview(id, message)).running[0]?.unknown, true);
+  assert.equal(calls, 0);
+  desk.s.news.say('writersGone', { conversation: id, sid: retired });
+  assert.deepEqual((await desk.preview(id, message)).running, []);
+});
+
 test('deleting a conversation does not end what it left writing', async () => {
   const desk = await bench();
   const { id, message } = await worked(desk);
@@ -401,6 +482,52 @@ test('deleting a conversation does not end what it left writing', async () => {
   desk.s.news.say('writersGone', { conversation: other, sid });
   await settled();
   assert.equal(await keyOf(desk.restore(id, message)), 'ok');
+});
+
+test('an idle tree is sampled again before publishing and before undo', async () => {
+  let busy = false;
+  let scans = 0;
+  const desk = await bench({
+    open: around(async (name, run) => {
+      const result = await run();
+      if (name === 'scan' && ++scans === 1) busy = true;
+      return result;
+    }),
+  });
+  desk.write('a.txt', 'before');
+  const { id } = await desk.working('project');
+  await until(() => desk.s.turns.current(id)?.sid);
+  const sid = sidOf(desk, id);
+  const message = desk.s.conversations.get(id)?.messages[0]?.id ?? '';
+  const report = async (): Promise<void> => desk.port.writers(id, sid, busy ? ['process-tree:7'] : [], busy, report);
+  await report();
+  desk.done(id);
+  await until(() => desk.port.writing(id) || desk.point(id)?.sealed);
+  assert.equal(desk.point(id)?.sealed, false);
+  desk.write('a.txt', 'late');
+  busy = false;
+  await report();
+  await desk.sealed(id);
+  assert.equal(scans, 2);
+  busy = true;
+  assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.running');
+  assert.equal(desk.read('a.txt'), 'late');
+});
+
+test('an idle tree that stops answering cannot authorize undo', async () => {
+  const desk = await bench();
+  const { id, message } = await worked(desk);
+  const sid = sidOf(desk, id);
+  const asking = Promise.withResolvers<void>();
+  desk.port.writers(id, sid, [], false, () => {
+    asking.resolve();
+    return new Promise(() => {});
+  });
+  const restore = keyOf(desk.restore(id, message));
+  await Promise.race([asking.promise, restore]);
+  desk.clock.tick(1_000);
+  assert.equal(await restore, 'error.rewind.running');
+  assert.equal(desk.read('a.txt'), 'after');
 });
 
 test('what begins while the files are read makes that reading worthless', async () => {
@@ -855,12 +982,24 @@ test('a conversation whose cut restore lost its folder for good can be deleted, 
   const away = `${desk.project}-moved`;
   renameSync(desk.project, away);
   fails = false;
-  const next = await bench({ folder, disk });
+  // On Windows even a reader polling the journal can prevent its atomic replacement.
+  let setApart = false;
+  const next = await bench({
+    folder, disk,
+    open: around(async (name, run) => {
+      const result = await run();
+      if (name === 'setApart') setApart = true;
+      return result;
+    }),
+  });
   await next.port.mayRemove(id);
   await next.s.conversations.remove(id);
   assert.equal(next.s.conversations.get(id), undefined);
-  await until(() => record().conversation_done);
-  assert.deepEqual([record().files_done, record().operations.length], [false, cut.operations.length], 'what it saved is still named');
+  await until(() => setApart || next.logged.some((line) => line.includes('a restore was not set apart')));
+  assert.ok(setApart, next.logged.join('\n'));
+  const kept = record();
+  assert.equal(kept.conversation_done, true);
+  assert.deepEqual([kept.files_done, kept.operations], [false, cut.operations], 'what it saved is still named');
   const { id: other } = next.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
   assert.equal(next.port.blocked(other), false, 'the new folder of that name waits for nothing');
   await next.engine.stop();
@@ -869,7 +1008,7 @@ test('a conversation whose cut restore lost its folder for good can be deleted, 
   renameSync(away, next.project);
   const last = await bench({ folder, disk });
   assert.equal(last.port.blocked(id), false);
-  await until(() => record().files_done);
+  assert.equal(record().files_done, true);
   assert.equal(last.read('a.txt'), 'before');
 });
 

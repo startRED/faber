@@ -398,6 +398,7 @@ const opened = async (svc: Service, t: Thread, message: unknown, reverted: boole
   }
   if (model !== '') reading.model = model;
   delete opening.beforeTurn;
+  if (svc.process.named) publish(svc, t);
   t.sink({ type: 'started', sessionId: id, model: reading.model === '' ? 'codex' : reading.model });
   reportStart(svc, t);
   const replaced = svc.byId.get(id);

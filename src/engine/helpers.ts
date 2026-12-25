@@ -65,7 +65,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
   /** One helper's failure stays its own. */
   const heard = (run: Run, event: EngineEvent): void => {
     const { conversation, hsid } = run;
-    if (event.type === 'writers') return unlessMissing(() => s.changes.writers(conversation, hsid, event.active, event.unknown), undefined);
+    if (event.type === 'writers') return unlessMissing(() => s.changes.writers(conversation, hsid, event.active, event.unknown, event.recheck), undefined);
     if (event.type === 'writerExit') {
       if (event.confirmed) {
         commandsOf(s).exited(conversation, hsid);
@@ -104,7 +104,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
       ready: vendor !== 'codex',
       early: [], questionTimed: false, sent: 0, timers: new Set(),
     };
-    unlessMissing(() => s.changes.writers(conversation, hsid, ['admission'], true), undefined);
+    unlessMissing(() => s.changes.writers(conversation, hsid, ['admission'], true, undefined, folder), undefined);
     const key = keyOf(run);
     runs.get(key)?.session.close();
     runs.set(key, run);

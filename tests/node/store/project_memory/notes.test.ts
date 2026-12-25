@@ -4,7 +4,7 @@ import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSyn
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type HeldFile, openMemoryDirectory } from '../../../../src/native/index.ts';
-import { appendApproved, apply, edit, hasNotesIndex, keptForCard, listFaber, readAdoptedSource, removes, revision, writeFaberFile } from '../../../../src/store/project_memory.ts';
+import { appendApproved, apply, edit, hasNotesIndex, keptForCard, list, listFaber, readAdoptedSource, removes, revision, writeFaberFile } from '../../../../src/store/project_memory.ts';
 import { editWith } from '../../../../src/store/project_memory/edit.ts';
 import { noteTarget } from '../../../../src/store/project_memory/entries.ts';
 import { Project, checkOpened, normal, readUpTo } from '../../../../src/store/project_memory/folder.ts';
@@ -73,7 +73,8 @@ test('the CLI folders stay private below a linked home, by a dotted path and whe
   await assert.rejects(all(`${join(root, 'alias')}/.`), REFUSED);
 });
 
-test('each note has a size of its own, and only what is over it is marked', async () => {
+test('each note has a size of its own, and only what is over it is marked', async (t) => {
+  t.mock.method(performance, 'now', () => 0);
   const root = project();
   for (const [size, over] of [[7, false], [8, false], [9, true]] as const) {
     put(root, DECISIONS, 'x'.repeat(size * 1024));
@@ -81,7 +82,13 @@ test('each note has a size of its own, and only what is over it is marked', asyn
   }
   const targets = { 'rules.md': 3, 'taste.md': 1, 'lessons.md': 2, 'tasks/next.md': 6, 'notes/index.md': 6, 'notes/a.md': 12 };
   for (const [name, target] of Object.entries(targets)) put(root, `.faber/${name}`, 'x'.repeat(target * 1024 + 1));
-  for (const [name, target] of Object.entries(targets)) assert.deepEqual((await listed(root, `.faber/${name}`)).overLimit, [target * 1024 + 1, target * 1024], name);
+  const found = await list(root);
+  assert.equal(found.incomplete, false);
+  for (const [name, target] of Object.entries(targets)) {
+    const file = found.files.find((one) => one.path === `.faber/${name}`);
+    assert.ok(file, name);
+    assert.deepEqual(file.overLimit, [target * 1024 + 1, target * 1024], name);
+  }
   assert.deepEqual([noteTarget('sub/.faber/decisions.md'), noteTarget('sub/decisions.md'), noteTarget('.faber/tasks/a.txt')], [8 * 1024, undefined, undefined]);
   await assert.rejects(apply(root, change(await listed(root, '.faber/rules.md'), 0, {})), REFUSED, 'the rules are written by Faber alone');
   put(root, 'CLAUDE.md', 'x'.repeat(256 * 1024 + 1));
@@ -102,6 +109,12 @@ test("Faber's own list opens nothing else of a big project, and leaves out a not
   assert.deepEqual(await notes(project()), { files: [], incomplete: false });
   const older = ['plans', 'recipes', 'learning', 'memory'].map((name) => `.faber/${name}.md`);
   assert.deepEqual(paths(await listFaber(project(Object.fromEntries(older.map((path) => [path, '- Older note\n']))))), older.toSorted());
+});
+
+test('the list reports an incomplete scan at five seconds', async (t) => {
+  const root = project({ [DECISIONS]: '- A decision\n' });
+  t.mock.method(performance, 'now', () => 5_000).mock.mockImplementationOnce(() => 0);
+  assert.deepEqual(await all(root), { files: [], incomplete: true });
 });
 
 test('the list stops at its number of files, and says so', async (t) => {

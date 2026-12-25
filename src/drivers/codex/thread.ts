@@ -201,7 +201,7 @@ export const nativePending = (t: Thread, subagents: Subagents): boolean =>
   commandsPending(t.reading.commands) || ownSubagents(t, subagents).some((sub) => commandsPending(sub.state.commands));
 
 const LETTING_GO: readonly Release['kind'][] = ['unconfirmedOpen', 'lateOpen', 'onClose', 'onIdle', 'pending'];
-export const publishWriters = (t: Thread, subagents: Subagents, ownsServer: boolean): void => {
+export const publishWriters = (t: Thread, subagents: Subagents, ownsServer: boolean, recheck?: () => Promise<void>): void => {
   const { writers, turn, end, reading } = t;
   const helpers = subagentWriters(subagents, t.key);
   const heldByTree = ownsServer && writers.tree;
@@ -220,7 +220,7 @@ export const publishWriters = (t: Thread, subagents: Subagents, ownsServer: bool
     writers.unconfirmed.size > 0 ||
     commandsUnknown(reading.commands) ||
     (active(turn) && turn.id === undefined);
-  t.sink({ type: 'writers', active: names.sort(), unknown });
+  t.sink({ type: 'writers', active: names.sort(), unknown, ...(recheck && { recheck }) });
 };
 
 /** Nothing of this conversation runs any more. */

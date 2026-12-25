@@ -33,6 +33,7 @@ class Line<T> {
 }
 
 export type WireEvent =
+  | { readonly kind: 'tree'; readonly key: number; readonly done: () => void }
   | { readonly kind: 'line'; readonly line: string; readonly release?: (() => void) | undefined }
   | { readonly kind: 'exit' }
   | { readonly kind: 'commandDone'; readonly key: number; readonly request: unknown; readonly output: CommandOutput };
@@ -55,7 +56,10 @@ export class Inbox {
   }
 
   hear(event: WireEvent): void {
-    if (this.closed) return;
+    if (this.closed) {
+      if (event.kind === 'tree') event.done();
+      return;
+    }
     this.wire.push({ at: this.count++, event });
     this.wake();
   }
@@ -96,7 +100,10 @@ export class Inbox {
   /** Nothing is read from now on. Conversations still in the queue hear `message`. */
   close(message: string): void {
     this.closed = true;
-    while (this.wire.size) this.take(true);
+    while (this.wire.size) {
+      const event = this.take(true);
+      if (event?.kind === 'tree') event.done();
+    }
     for (let one = this.commands.shift(); one; one = this.commands.shift()) {
       if (one.command.kind === 'open') refuseOpen(one.command.open, message);
       else dropCommand(one.command);
