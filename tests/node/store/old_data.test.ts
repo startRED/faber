@@ -1,17 +1,21 @@
 // Records other versions of Faber left, opened and saved by this one. `chat-of-a-later-faber.json` has every field of a chat of
-// 2.0, and in every object that is not a map a field no Faber has yet.
+// 2.0, and in every object that is not a map a field no Faber has yet. `folder-of-2.0.json` is what else a data folder of 2.0 holds,
+// as 2.0 itself left it after ordinary work on made data: the text of each file by its path.
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { cloned, keepingUnknown, parseJson } from '../../../src/shared/codec/codec.ts';
+import { testClock } from '../../../src/lib/clock.ts';
 import { decode, encode, toWire } from '../../../src/shared/codec/json.ts';
 import { conversation as codec } from '../../../src/shared/codec/model.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { recordsWith } from '../../../src/projects/rewind/records.ts';
 import { openArchive } from '../../../src/store/archive.ts';
+import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { editable } from '../../../src/store/messages.ts';
 import { SPLIT } from '../../../src/store/records.ts';
+import { openStore } from '../../../src/store/store.ts';
 import { temporaryFolder } from '../temp.ts';
 import { partFiles, said } from './support.ts';
 
@@ -85,4 +89,39 @@ test('an undo on the disk keeps them for the redo of another day', () => {
   const again = encode(journal, decode(journal, JSON.stringify(file)));
   assert.ok(laterIn(JSON.stringify(messages)) > 400);
   assert.equal(laterIn(again), laterIn(JSON.stringify(messages)));
+});
+
+const folder = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures/folder-of-2.0.json'), 'utf8')) as Record<string, string>;
+/** The names of the files, and the text of each. */
+const filesIn = (dir: string): Record<string, string> =>
+  Object.fromEntries((readdirSync(dir, { recursive: true }) as string[]).filter((name) => statSync(join(dir, name)).isFile()).sort().map((name) => [name.replaceAll('\\', '/'), readFileSync(join(dir, name), 'utf8')]));
+
+test('every file 2.0 left holds the same after this Faber opened the folder, and after it wrote each one again', async () => {
+  const dir = join(base, 'folder');
+  for (const [name, text] of Object.entries(folder)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
+  const store = await openStore(dir, { parts: { sanitizeLedger }, clock: testClock(1_700_000_100_000) });
+  const project = 'bakery';
+  try {
+    assert.ok(store.settings.now().userName && store.projects.now().length && store.groups.now().length && store.localModels.now());
+    assert.ok((await store.lessons.read(project)).length);
+    await store.settled();
+    for (const [name, text] of Object.entries(folder)) assert.equal(filesIn(dir)[name], text, `${name} after it was opened`);
+
+    const lessons = await store.lessons.read(project);
+    const written = ['settings', 'projects', 'chat-groups', 'recents', 'local-models', 'auto-learned', 'tool-checks', 'budget', 'faber-trust/own-mcp/servers', 'faber-trust/lessons'].map((name) => join(dir, `${name}.json`));
+    // The same value writes nothing, a copy of it does: the file is then another one.
+    const file = (name: string): bigint => statSync(name, { bigint: true }).ino;
+    const before = written.map(file);
+    for (const kept of [store.settings, store.projects, store.groups, store.recents, store.localModels, store.learned, store.toolChecks, store.ledger, store.ownServers]) await (kept as typeof store.recents).change((now) => (Array.isArray(now) ? [...now] : { ...now }) as typeof now);
+    await store.lessons.change(project, () => lessons);
+    written.forEach((name, i) => assert.notEqual(file(name), before[i], `${name} was not written`));
+    await store.settled();
+  } finally {
+    await store.close();
+  }
+  const now = filesIn(dir);
+  for (const [name, text] of Object.entries(folder)) assert.equal(now[name], text, `${name} after it was written`);
 });
