@@ -62,6 +62,43 @@ test('a deletion that is refused still saves what was not saved yet', async (t) 
   assert.deepEqual(saved(id).messages.map((m) => m.id), ['one', 'two']);
 });
 
+test('a streaming reply is written a tenth of a second after it changed, and once more for all that came during a write', async (t) => {
+  const { files, clock, port, saved } = await opened(t);
+  const { id } = port.create({ area: 'chat', title: 'Streams' });
+  await port.appendSaved(id, [says('q'), { ...says('r'), role: 'assistant', text: '', status: 'streaming' }]);
+  const { write } = files;
+  let writes = 0;
+  let release = (): void => {};
+  files.write = async (...args) => {
+    writes += 1;
+    await new Promise<void>((done) => (release = done));
+    return write(...args);
+  };
+  try {
+    const adds = (text: string): void => void port.message(id, 'r', (m) => void (m.text += text));
+    adds('One');
+    clock.tick(99);
+    await new Promise((done) => setImmediate(done));
+    assert.equal(writes, 0);
+    clock.tick(1);
+    await until(() => writes === 1);
+    for (const text of [' two', ' three']) {
+      adds(text);
+      clock.tick(100);
+    }
+    await new Promise((done) => setImmediate(done));
+    assert.equal(writes, 1, 'one write at a time');
+    release();
+    await until(() => writes === 2);
+    release();
+    await until(() => saved(id).messages[1]?.text === 'One two three');
+  } finally {
+    // Before the engine stops, which waits for the write under way.
+    files.write = write;
+    release();
+  }
+});
+
 test('a conversation deleted while it opens does not come back', async (t) => {
   const dataDir = join(root, `w${++worlds}`);
   const first = await opened(t, dataDir);
