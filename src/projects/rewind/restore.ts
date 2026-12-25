@@ -399,7 +399,8 @@ export class Restorer extends Store {
   #owesMessages({ id, folder, conversation, at, redo, conversation_done, before, after }: Journal, { saved }: Conversing): boolean {
     if (!redo || !conversation_done || this.keepsAll(folder) || sameMessages(before.messages, after.messages) || !sameMessages(after.messages, saved.messages)) return false;
     return ![...this.journals.values()].some((other) =>
-      other.id !== id && other.conversation === conversation && (other.at >= at || (!other.redo && hasAll(other.before, before))) && !sameMessages(other.before.messages, other.after.messages) && sameMessages(other.after.messages, saved.messages));
+      other.id !== id && other.conversation === conversation && (other.at >= at || !other.redo) && !sameMessages(other.before.messages, other.after.messages) &&
+      sameMessages(other.after.messages, saved.messages) && hasAll(other.before, before));
   }
   #offered(journal: Journal, conversation: Conversing, at: number): boolean {
     return (!journal.redo || unfinished(journal) || this.#owesMessages(journal, conversation)) && journal.files_done && journal.expires > at;

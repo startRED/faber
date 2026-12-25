@@ -1,7 +1,7 @@
 // A restore cut at each of its steps, as the disk is then: what the next start makes of it.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { closeSync, ftruncateSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, ftruncateSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { openRoot, swapPaths } from '../../../../src/native/index.ts';
@@ -180,11 +180,16 @@ test('an earlier restore to the same message does not hide the messages of a cut
   s.saved.messages.push(message('m2', { at: 4 }));
   const second = await s.restore('m2', 'conversation', 5);
   await s.history.acknowledge(second.id);
-  const path = join(s.store, 'journals', `${second.id}.json`);
+  // A restore of only messages is kept beside the project's own history folder, and random names give their order.
+  const path = readdirSync(join(s.data, 'rewind')).map((folder) => join(s.data, 'rewind', folder, 'journals', `${second.id}.json`)).find((one) => existsSync(one));
+  assert.ok(path);
   // As Faber 2.0 closes a redo that was cut.
   writeFileSync(path, JSON.stringify({ ...json(path), redo: true, files_done: true, conversation_done: true }));
   await s.reopen(6);
   assert.deepEqual(s.history.redos(s.conversation, 7).map((one) => one.id), [second.id, id]);
+  writeFileSync(path, JSON.stringify({ ...json(path), at: 2 }));
+  await s.reopen(8);
+  assert.deepEqual(s.history.redos(s.conversation, 9).map((one) => one.id), [id, second.id], 'the clock was set back');
 });
 
 test('a redo stays offered for the file the person changed, until they choose it', async () => {

@@ -218,13 +218,13 @@ export class Store {
         const told = `${one.folder}/journals/${one.id}${TOLD}`;
         if (!this.#told.has(told)) await this.#writeNew(told, Buffer.alloc(0), true);
         this.#told.add(told);
-        this.#setAside.set(name, { ...one, apart: true });
+        this.#setAside.set(name, { ...one, apart: true, written: Date.now() });
         continue;
       }
       const kept = `${one.folder}/journals/${one.id}${APART}`;
       await this.root.renameNew(name, kept);
       this.#setAside.delete(name);
-      this.#setAside.set(kept, { ...one, apart: true });
+      this.#setAside.set(kept, { ...one, apart: true, written: Date.now() });
       const charge = this.#charges.get(name);
       this.#charges.delete(name);
       if (charge !== undefined) this.#charges.set(kept, charge);
@@ -281,7 +281,10 @@ export class Store {
         // Every Faber passes over a record that says this, so nobody changes the messages for it later.
         const over = kind === 'points' || whole?.conversation_done === true;
         const said = later && !over ? { ...(typeof whole?.root === 'string' && { root: whole.root }), ...(typeof whole?.conversation === 'string' && { conversation: whole.conversation }) } : {};
-        this.#setAside.set(name, { folder, kind, id, damaged: damaged && (!later || over), later, apart: later && over && this.#told.has(`${folder}/${kind}/${id}${TOLD}`), written: found.mtimeMs, ...said });
+        const told = `${folder}/${kind}/${id}${TOLD}`;
+        const apart = later && over && this.#told.has(told);
+        const written = apart ? Math.max(found.mtimeMs, (await lstat(join(this.data, told))).mtimeMs) : found.mtimeMs;
+        this.#setAside.set(name, { folder, kind, id, damaged: damaged && (!later || over), later, apart, written, ...said });
       }
     }
     this.work.pathChecks += check.resolved;

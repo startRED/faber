@@ -526,6 +526,8 @@ test('a damaged restore older than a month waits for its conversation to be told
     assert.deepEqual([existsSync(path), s.history.damagedFor(), s.packs()], [true, [[CONVERSATION, false]], kept]);
   }
   await s.history.putDamagedApart();
+  await s.history.cleanup(now);
+  assert.equal(existsSync(`${path}.damaged`), true);
   for (const [at, there] of [[now, true], [now + 29 * day, true], [now + 31 * day, false]] as const) {
     await s.reopen(at);
     assert.equal(existsSync(`${path}.damaged`), there);
@@ -548,10 +550,13 @@ test('a restore of a later Faber keeps its name and holds nobody once told, is f
   const { operations, ...rest } = JSON.parse(text);
   const later = JSON.stringify({ ...rest, steps: operations });
   writeFileSync(path, later);
+  const old = new Date(now - 40 * 24 * 3600 * 1000);
+  utimesSync(path, old, old);
   const kept = s.packs();
   await s.reopen(now);
   assert.deepEqual([s.history.brokenRoots(), s.history.damagedFor()], [[s.folder], [[CONVERSATION, true]]]);
   assert.deepEqual(await s.history.putDamagedApart(), []);
+  await s.history.cleanup(now);
   for (let start = 0; start < 2; start++) {
     assert.deepEqual([readFileSync(path, 'utf8'), s.packs(), s.history.brokenRoots(), s.history.damagedFor(), await s.history.readAgain()], [later, kept, [], [], []]);
     await s.reopen(now);
