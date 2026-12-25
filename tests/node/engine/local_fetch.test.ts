@@ -125,6 +125,13 @@ test('a file that is not what the source announced never gets its name', withSit
   assert.deepEqual(web.asked, [[SECOND, 0]]);
 }));
 
+test('a file that came whole and is no model joins no list, and says so', withSite(async (desk, web) => {
+  web.announce([Buffer.alloc(300_000, 7), Buffer.alloc(200_000, 9)]);
+  await desk.call('download_local_model', BIG);
+  await ends(desk, 'paused', 'error.localModel.file');
+  assert.equal((await desk.call('local_models', {})).models.length, 0);
+}));
+
 test('a source that is gone waits for the person, who may give it up', withSite(async (desk, web) => {
   web.cuts.set(FIRST, 50_000);
   web.leaving.add(FIRST);

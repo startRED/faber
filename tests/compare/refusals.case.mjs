@@ -52,6 +52,13 @@ export default [
     steps: commands.filter(({ name }) => !NOT_BLINDLY.includes(name)).map(({ name, args }) => ({ cmd: name, args: samples(args), either: true })),
   },
   {
+    name: 'test-builds', env: { FABER_CHECKS_OUT: '$world\\checks.json' },
+    steps: [
+      { cmd: 'checks_progress', args: { note: '1/2 a check' } }, { cmd: 'checks_progress', args: { note: '2/2 é' } }, { cmd: 'checks_progress', args: {}, bad: true },
+      ...[['visual_policy'], ['report_checks', { json: '[]' }], ['test_site_probe', { capture: true }], ['test_host_size', { width: 800, height: 600 }], ['test_site_refuse_once']].map(([cmd, args = {}]) => ({ cmd, args, bad: true })),
+    ],
+  },
+  {
     name: 'from-an-ai',
     seed: {
       files: {

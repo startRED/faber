@@ -58,6 +58,16 @@ test('a row of the table is priced on what its account and its model cost now', 
   assert.equal(late.stepOk, false);
 });
 
+test('a reading of an earlier run is shown from the start, until its window is over', async () => {
+  const ledger = newLedger();
+  const reading = { used: 0.4, read_at: NOW - 600 };
+  of(newBooks(ledger), 'codex').saved.readings = { seven_day: { ...reading, resets_at: NOW + DAY }, five_hour: { ...reading, resets_at: NOW - 1 } } as never;
+  const d = await routingDesk({ ledger });
+  assert.deepEqual(d.port.quotas(), [{ vendor: 'codex', window: 'seven_day', used: 0.4, resetsAt: NOW + DAY }]);
+  d.port.quota('claude', { window: 'five_hour', used: 0.1, resetsAt: NOW + DAY });
+  assert.deepEqual(d.port.quotas().map((one) => one.vendor), ['claude', 'codex']);
+});
+
 test('Antigravity stays out of Auto where publishing waits for the person', async () => {
   const guarded = { id: 'p', name: 'P', path: 'P', separateCopies: true, limits: { requirePublishApproval: true } };
   const free = { id: 'q', name: 'Q', path: 'Q', separateCopies: true };
@@ -180,6 +190,34 @@ test('a question on the side does not settle the answer that still runs', async 
   d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 3, costUsd: 0.01, incomplete: false });
   await settle();
   assert.equal(load(d.disk.ledger).unbounded.claude, 1);
+});
+
+test('what is asked on the side is in flight until its cost is counted, whatever turns do', async () => {
+  const d = await routingDesk();
+  d.sent('c', 'Fix it.');
+  d.turn('c', 'claude');
+  const [one, two] = [d.port.paying?.('claude'), d.port.paying?.('claude')];
+  await settle();
+  const inFlight = () => load(d.disk.ledger).unbounded.claude;
+  assert.equal(inFlight(), 3, 'a Faber that dies now knows at its next start that they may have cost something');
+  one?.();
+  one?.();
+  await settle();
+  assert.equal(inFlight(), 2, 'each ends once');
+  d.port.spent({ part: 'main', conversation: 'c', vendor: 'claude', model: 'm', startedAt: 2, costUsd: 0.1, incomplete: false });
+  two?.();
+  await settle();
+  assert.equal(inFlight(), 0);
+});
+
+test('a price that comes after its call was cut adds the money, and no second call', async () => {
+  const d = await routingDesk();
+  d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 2, incomplete: true });
+  d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 2, costUsd: 0.5, incomplete: false, late: true });
+  await settle();
+  const { saved } = of(newBooks(d.disk.ledger), 'claude');
+  assert.equal(d.port.usage().find((u) => u.vendor === 'claude')?.ownSpendUsd, 0.5);
+  assert.deepEqual([saved.spans.length, saved.unmetered], [1, { [Math.floor(NOW / DAY)]: 1 }]);
 });
 
 test('a turn that ends without a price counts as one of unknown cost', async () => {

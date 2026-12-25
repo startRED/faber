@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
+import type { Workers } from '../../../src/lib/workers.ts';
 import type { Fail } from '../../../src/shared/failure.ts';
 import { resolveCli } from '../../../src/store/cli.ts';
 import {
@@ -315,6 +316,18 @@ test('a Codex that cannot be replaced whole stays as it was', async (t) => {
   assert.deepEqual([tree(r.destination), readFileSync(path.join(r.destination, 'codex.exe'), 'utf8')], [['codex.exe', 'helper.exe', 'more/a.txt', 'z.dll'], 'new']);
 });
 
+test('a Codex that an earlier Faber was killed over is back before anything is downloaded', windows, async (t) => {
+  const r = rig(t, 'codex');
+  const id = '0123456789ab';
+  const program = path.join(r.destination, 'codex.exe');
+  writeFileSync(`${program}.${id}.faber-old`, 'old');
+  writeFileSync(`${program}.${id}.faber-new`, 'new');
+  writeFileSync(path.join(r.destination, '.faber-swap.json'), JSON.stringify({ id, files: [{ name: 'codex.exe', had: true }] }));
+  delete r.responses[RELEASE];
+  await r.failing();
+  assert.deepEqual([tree(r.destination), readFileSync(program, 'utf8')], [['codex.exe'], 'old']);
+});
+
 test('a program in the release\'s bin folder is found, named and put on the PATH there', windows, async (t) => {
   for (const name of ['bin/codex.exe', 'bin/codex-x86_64-pc-windows-msvc.exe']) {
     const r = rig(t, 'codex');
@@ -398,8 +411,24 @@ test('an Antigravity manifest cannot send the download elsewhere or name another
 test('an agy.exe already in place is left alone', async (t) => {
   const r = rig(t, 'gemini');
   writeFileSync(path.join(r.destination, 'agy.exe'), 'running');
-  await r.run();
-  assert.deepEqual([readFileSync(path.join(r.destination, 'agy.exe'), 'utf8'), r.requests, r.calls], ['running', [], []]);
+  const ran: string[] = [];
+  await r.run({ run: async (program, args) => (ran.push(`${path.basename(program)} ${args.join(' ')}`), { code: 0, stdout: '1.5.14', stderr: '' }) });
+  assert.deepEqual([readFileSync(path.join(r.destination, 'agy.exe'), 'utf8'), r.requests, ran], ['running', [], ['agy.exe --version']]);
+});
+
+test('an agy.exe that does not start is replaced by a whole one', async (t) => {
+  for (const broken of [() => Promise.reject(new Error('not a program')), async () => ({ code: 3221225595, stdout: '', stderr: '' })]) {
+    const r = rig(t, 'gemini');
+    const program = path.join(r.destination, 'agy.exe');
+    writeFileSync(program, 'cut half way');
+    const ran: string[] = [];
+    const run: InstallPorts['run'] = (_program, args) => {
+      ran.push(args.join(' '));
+      return args[0] === '--version' ? broken() : Promise.resolve({ code: 0, stdout: '', stderr: '' });
+    };
+    assert.equal(await r.run({ run }), program);
+    assert.deepEqual([readFileSync(program, 'utf8'), ran, tree(r.destination)], ['abc', ['--version', 'install'], ['agy.exe']]);
+  }
 });
 
 test('a copy cut half way never has the program\'s name, and the next install takes it away', async (t) => {
@@ -491,7 +520,7 @@ test('the PATH gains the folder once and keeps every other entry and its kind', 
   let locked = 0;
   const holding = (read: UserPath['read']): UserPath => {
     let now: PathValue | undefined;
-    return { read: async () => now ?? read(), write: async (value) => void wrote.push((now = value)), lock: async () => (locked++, { close: () => void locked-- }) };
+    return { read: async () => now ?? read(), change: async (_seen, value) => (wrote.push((now = value)), true), lock: async () => (locked++, { close: () => void locked-- }) };
   };
   await registerPath('C:\\x', holding(async () => ({ text: 'C:\\y', kind: 'plain' })));
   await registerPath('C:\\x', holding(async () => null));
@@ -502,29 +531,43 @@ test('the PATH gains the folder once and keeps every other entry and its kind', 
   assert.deepEqual([wrote.length, locked], [2, 0], 'and nobody is left waiting');
 });
 
+test('a folder already on the PATH asks for no lock, and one that is not waits for it a bounded time', async (t) => {
+  const held = (lock: UserPath['lock']): UserPath => ({ read: async () => ({ text: 'C:\\x', kind: 'plain' }), change: () => assert.fail('nothing to change'), lock });
+  await registerPath('C:\\X\\', held(() => assert.fail('the lock was asked for')));
+  await assert.rejects(registerPath('C:\\y', held(() => Promise.reject(new Error('no such folder')))), /no such folder/);
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  // Each try takes a while on a busy PC.
+  await assert.rejects(registerPath('C:\\y', held(async () => ((now += 1000), null))), /another Faber/);
+  assert.equal(now, 5000);
+});
+
 test('what another program writes to the PATH meanwhile stays, and a folder it wrote over is added again', async () => {
-  /** A PATH that others change just before the reads and just after the writes given. */
+  /** A PATH that others change just before the changes and just after the writes given. */
   const shared = (others: Record<string, (now: string) => string>) => {
-    const state = { now: 'C:\\a', reads: 0, writes: 0 };
+    const state = { now: 'C:\\a', changes: 0, writes: 0 };
     const other = (when: string): void => void (state.now = others[when]?.(state.now) ?? state.now);
     const path: UserPath = {
-      read: async () => (other(`read ${++state.reads}`), { text: state.now, kind: 'plain' }),
-      write: async ({ text }) => {
+      read: async () => ({ text: state.now, kind: 'plain' }),
+      change: async (seen, { text }) => {
+        other(`change ${++state.changes}`);
+        if (state.now !== seen?.text) return false;
         state.now = text;
         other(`write ${++state.writes}`);
+        return true;
       },
       lock: async () => ({ close: () => {} }),
     };
     return { state, path };
   };
-  const between = shared({ 'read 2': (now) => `${now};C:\\other` });
+  const between = shared({ 'change 1': (now) => `${now};C:\\other` });
   await registerPath('C:\\x', between.path);
   assert.deepEqual([between.state.now, between.state.writes], ['C:\\a;C:\\other;C:\\x', 1]);
   const over = shared({ 'write 1': () => 'C:\\a;C:\\other' });
   await registerPath('C:\\x', over.path);
   assert.deepEqual([over.state.now, over.state.writes], ['C:\\a;C:\\other;C:\\x', 2]);
   let turn = 0;
-  const never: UserPath = { read: async () => ({ text: `C:\\${++turn}`, kind: 'plain' }), write: () => assert.fail('it changed since it was read'), lock: async () => ({ close: () => {} }) };
+  const never: UserPath = { read: async () => ({ text: `C:\\${++turn}`, kind: 'plain' }), change: async () => false, lock: async () => ({ close: () => {} }) };
   await assert.rejects(registerPath('C:\\x', never), /keeps changing/);
 });
 
@@ -763,7 +806,7 @@ test('a long download goes on from what is there, and starts again when the serv
   const go = (page: string) => continueDownload(origin + page, dest, 10, reach, (length, growing) => heard.push([length, growing]));
   writeFileSync(dest, '0123');
   assert.equal(await go('/part'), sha(whole));
-  assert.deepEqual([ranges, heard, readFileSync(dest, 'utf8')], [['bytes=4-'], [[0, false], [10, true]], '0123456789']);
+  assert.deepEqual([ranges, heard, readFileSync(dest, 'utf8')], [['bytes=4-'], [[10, true], [10, false]], '0123456789']);
   assert.equal(await go('/part'), sha(whole), 'nothing is asked when it is all there');
   assert.equal(ranges.length, 1);
   for (const before of ['01', 'longer than the whole']) {
@@ -777,6 +820,27 @@ test('a long download goes on from what is there, and starts again when the serv
   assert.equal(await faultOf(go('/more')), 'refused');
   assert.equal((await fetchHead(`${origin}/whole`, 4, reach)).toString(), '0123');
   await assert.rejects(continueDownload(`${origin}/part`, dest, 10, { ...reach, signal: AbortSignal.abort() }, () => {}));
+});
+
+test('a file of many megabytes is hashed in a thread of its own, which ends with it or when it is given up', async (t) => {
+  const [small, large] = [path.join(folder(t), 'small'), path.join(folder(t), 'large')];
+  const bytes = Buffer.alloc(8 * 1024 * 1024 + 1, 7);
+  writeFileSync(small, 'abc');
+  writeFileSync(large, bytes);
+  assert.equal(await digestOf(large), sha(bytes));
+  const seen: string[] = [];
+  const thread = () => {
+    const { promise, reject } = Promise.withResolvers<never>();
+    return { run: (name: string) => (seen.push(name), promise), close: async () => void (seen.push('closed'), reject(new Error('closing'))) } as unknown as Workers;
+  };
+  assert.equal(await digestOf(small, undefined, 'sha256', thread), BINARY_SHA);
+  assert.equal(seen.length, 0);
+  const over = new AbortController();
+  const work = digestOf(large, over.signal, 'sha256', thread);
+  while (seen.length === 0) await new Promise((next) => setImmediate(next));
+  over.abort(new Error('given up'));
+  await assert.rejects(work, /given up/);
+  assert.deepEqual([seen[0], seen.includes('closed')], ['hashWhole', true]);
 });
 
 test('a whole install goes through the real download', async (t) => {

@@ -111,6 +111,43 @@ test('a message that joins the reply keeps what the person allowed, and one of t
   }
 });
 
+test('a report that joins the reply leaves the computer with it, and saved settings give it to no other reply', async () => {
+  const w = await world(77);
+  w.hold();
+  w.d.done(w.id);
+  await settled();
+  await w.send('Open the editor.');
+  await settled();
+  const reply = w.d.lastOf(w.id).id;
+  await w.d.s.turns.sendByItself(w.id, 'The part is done.', { why: 'wake.childDone' });
+  await w.d.call('send_queued', { id: w.id, turnId: w.d.s.conversations.get(w.id)?.queued?.[0]?.id as string, cut: false });
+  await settled();
+  const handed = w.d.commands.findLast(({ command }) => command.kind === 'steer')?.command;
+  assert.ok(handed?.kind === 'steer');
+  w.d.says(w.id, { type: 'injected', tag: handed.tag });
+  await settled();
+  assert.notEqual(w.d.lastOf(w.id).id, reply, 'the report has a reply of its own');
+  assert.deepEqual(w.said(), { ...w.said(), turn: reply, joined: false });
+  const saves = async (programsOutOfReach: string[]): Promise<void> => {
+    const before = w.d.s.store.settings.now();
+    w.d.s.news.say('settings', { before, after: await w.d.s.store.settings.change((now) => ({ ...now, programsOutOfReach })) } as never);
+    await settled();
+  };
+  await saves(['bank.exe']);
+  assert.deepEqual(w.said(), { turn: reply, joined: false, private: ['bank.exe'] });
+
+  // A finished reply waits for a line the CLI has not read: nobody works now.
+  await w.send('And the browser.');
+  await settled();
+  w.d.says(w.id, { type: 'tool', id: 't', name: 'Read', input: {} });
+  w.d.says(w.id, { type: 'toolResult', id: 't', ok: true, declined: false, text: '', parts: [] });
+  await settled();
+  w.d.done(w.id);
+  assert.ok(!existsSync(w.file) && w.d.s.turns.current(w.id));
+  await saves([]);
+  assert.ok(!existsSync(w.file));
+});
+
 test('a message read only as the turn after is one of its own, and a reply that fails lets go', async () => {
   const w = await world(77);
   w.hold();

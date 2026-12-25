@@ -351,6 +351,54 @@ test('a request too large to be read is refused at once, and a long file is not'
   assert.deepEqual(d.answers().at(-1), 'file:yes');
 });
 
+/** A message of the person's goes into the running turn, whose answer goes on in a new reply. */
+const joins = async (d: Desk, id: string): Promise<string> => {
+  await d.s.turns.send({ conversationId: id, area: 'project', projectId: null, text: 'And the tests too', images: [], files: [], choice: { vendor: 'claude' } } as never);
+  const turnId = d.s.conversations.get(id)?.queued?.[0]?.id as string;
+  await d.call('send_queued', { id, turnId, cut: false });
+  await settled();
+  d.says(id, { type: 'injected', tag: turnId });
+  await settled();
+  return d.lastOf(id).id;
+};
+
+test('what a helper at work asks can still be answered after a message joined the turn, and only there', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working('project', covered);
+  await d.asks(id, 'x', 'Bash', rm);
+  assert.deepEqual(d.waiting(id, turn.reply), ['x']);
+  const now = await joins(d, id);
+  assert.notEqual(now, turn.reply);
+  assert.deepEqual([d.waiting(id, turn.reply), d.waiting(id, now)], [[], ['x']]);
+  assert.equal(await answer(d, id, turn.reply, 'x'), STALE, 'what was drawn on the old reply is not there any more');
+  assert.equal(await answer(d, id, now, 'x'), 'ok');
+  assert.deepEqual([d.answers(), d.waiting(id, now)], [['x:yes'], []]);
+  d.done(id);
+  assert.equal(await answer(d, id, now, 'x'), STALE);
+});
+
+test('a card of Faber’s own, or of a process that was replaced, does not follow a message into the new reply', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working('project', covered);
+  const heard: string[] = [];
+  d.approvals.own(turn, { requestId: 'faber', tool: 'faber.settings', input: {}, answered: async () => {}, dropped: () => void heard.push('dropped') });
+  const now = await joins(d, id);
+  assert.deepEqual([d.waiting(id, turn.reply), d.waiting(id, now), heard], [[], [], ['dropped']]);
+});
+
+test('a request being looked at while a message joins gets its card on the new reply, not a no', async () => {
+  const d = await desk();
+  const { id } = await d.working('project', covered);
+  const folders = holdFolders(d);
+  d.says(id, { type: 'permission', requestId: 'x', tool: 'Bash', input: rm });
+  await until(() => folders.looks.length === 1);
+  folders.back();
+  const now = await joins(d, id);
+  await folders.let(0);
+  await until(() => d.waiting(id, now).length === 1);
+  assert.deepEqual([d.waiting(id, now), d.answers()], [['x'], []]);
+});
+
 test('a click never answers another request that took the id of the card while the folder was read', async () => {
   const d = await desk();
   const { id, turn } = await d.working();

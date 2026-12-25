@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { lockFile, readUserPath, writeUserPath } from '../../../src/native/index.ts';
-import { registerPath, type UserPath } from '../../../src/store/install/user_path.ts';
+import { changeUserPath, lockFile, readUserPath } from '../../../src/native/index.ts';
+import { type PathValue, registerPath, type UserPath } from '../../../src/store/install/user_path.ts';
 import { temporaryFolder } from '../temp.ts';
 import { windows } from './helpers.ts';
 
@@ -29,6 +29,8 @@ const kept = (): string => {
   reg('export', FULL, file, '/y');
   return readFileSync(file, 'utf16le').replaceAll('\\\r\n  ', '').split('\r\n').find((line) => line.startsWith('"Path"')) ?? '';
 };
+/** Over whatever is there. */
+const set = async (value: PathValue): Promise<void> => assert.ok(await changeUserPath(KEY, await readUserPath(KEY), value));
 const text = (value: string): Buffer => Buffer.from(value, 'utf16le');
 const [PLAIN, BINARY, EXPAND, NUMBER, MANY] = [1, 3, 2, 4, 7];
 
@@ -39,13 +41,13 @@ test('a PATH is read and written whole, in its own kind', only, async () => {
   const long = Array.from({ length: 900 }, (_, i) => `C:\\Ferramentas ação 你好 😀\\${i}`).join(';');
   for (const kind of ['expand', 'plain'] as const) {
     for (const one of ['%USERPROFILE%\\bin;C:\\a;;C:\\a\\;', '', long]) {
-      await writeUserPath(KEY, { text: one, kind });
+      await set({ text: one, kind });
       assert.deepEqual(await readUserPath(KEY), { text: one, kind });
     }
   }
-  await writeUserPath(KEY, { text: 'C:\\b', kind: 'expand' });
+  await set({ text: 'C:\\b', kind: 'expand' });
   assert.equal(kept(), `"Path"=hex(2):${[...text('C:\\b\0')].map((byte) => byte.toString(16).padStart(2, '0')).join(',')}`);
-  await writeUserPath(KEY, { text: 'C:\\b', kind: 'plain' });
+  await set({ text: 'C:\\b', kind: 'plain' });
   assert.equal(kept(), '"Path"="C:\\\\b"');
   // With no zero at its end, or several.
   put(EXPAND, text('C:\\a'));
@@ -55,25 +57,39 @@ test('a PATH is read and written whole, in its own kind', only, async () => {
 });
 
 /** As the running app does it, over this run's own key and lock. */
-const own: UserPath = { read: () => readUserPath(KEY), write: (value) => writeUserPath(KEY, value), lock: () => lockFile(path.join(folder, 'path.lock')) };
+const own: UserPath = { read: () => readUserPath(KEY), change: (seen, value) => changeUserPath(KEY, seen, value), lock: () => lockFile(path.join(folder, 'path.lock')) };
 
 test('folders added at once are all kept, with the entry another program writes in between', only, async () => {
   const names = Array.from({ length: 8 }, (_, i) => `C:\\new ${i}`);
   for (let round = 0; round < 25; round++) {
-    await writeUserPath(KEY, { text: 'C:\\a', kind: 'expand' });
+    await set({ text: 'C:\\a', kind: 'expand' });
     await Promise.all(names.map((name) => registerPath(name, own)));
     const { text: now, kind } = (await readUserPath(KEY))!;
     assert.deepEqual([now.split(';').sort(), kind], [['C:\\a', ...names], 'expand']);
   }
-  await writeUserPath(KEY, { text: 'C:\\a', kind: 'expand' });
-  let looks = 0;
-  const read: UserPath['read'] = async () => {
-    // Between the first look and the write.
-    if (++looks === 2) reg('add', FULL, '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', 'C:\\a;C:\\other', '/f');
-    return readUserPath(KEY);
+  await set({ text: 'C:\\a', kind: 'expand' });
+  // After the look, however long the write takes to come.
+  let others = 0;
+  const change: UserPath['change'] = async (seen, value) => {
+    if (others++ === 0) reg('add', FULL, '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', 'C:\\a;C:\\other', '/f');
+    return changeUserPath(KEY, seen, value);
   };
-  await registerPath('C:\\new', { ...own, read });
-  assert.deepEqual(await readUserPath(KEY), { text: 'C:\\a;C:\\other;C:\\new', kind: 'expand' });
+  await registerPath('C:\\new', { ...own, change });
+  assert.deepEqual([await readUserPath(KEY), others], [{ text: 'C:\\a;C:\\other;C:\\new', kind: 'expand' }, 2]);
+});
+
+test('a PATH is written only over the very value that was seen', only, async () => {
+  const now: PathValue = { text: 'C:\\a', kind: 'expand' };
+  const next: PathValue = { text: 'C:\\a;C:\\b', kind: 'expand' };
+  await set(now);
+  for (const seen of [null, { ...now, kind: 'plain' }, { ...now, text: 'C:\\A' }, { ...now, text: '' }] as const) assert.equal(await changeUserPath(KEY, seen, next), false);
+  assert.deepEqual(await readUserPath(KEY), now);
+  assert.equal(await changeUserPath(KEY, now, next), true);
+  assert.deepEqual(await readUserPath(KEY), next);
+  reg('delete', FULL, '/v', 'Path', '/f');
+  assert.equal(await changeUserPath(KEY, next, now), false, 'gone since');
+  assert.equal(await readUserPath(KEY), null);
+  assert.equal(await changeUserPath(KEY, null, now), true);
 });
 
 test('one that cannot be understood is an error, and adding a folder leaves it as it was', only, async () => {
@@ -90,13 +106,13 @@ test('one that cannot be understood is an error, and adding a folder leaves it a
   await registerPath('C:\\new', own);
   assert.deepEqual(await readUserPath(KEY), { text: '%USERPROFILE%\\bin;C:\\a;C:\\new', kind: 'expand' });
   const before = kept();
-  await assert.rejects(writeUserPath(KEY, { text: 'C:\\\ud800', kind: 'expand' }), { code: 'InvalidInput' });
+  await assert.rejects(changeUserPath(KEY, await readUserPath(KEY), { text: 'C:\\\ud800', kind: 'expand' }), { code: 'InvalidInput' });
   assert.equal(kept(), before);
 });
 
 test('no name stands for the whole registry of the person', only, async () => {
   for (const key of ['', '\\', 'a\0b']) {
     await assert.rejects(readUserPath(key), { code: 'InvalidInput' });
-    await assert.rejects(writeUserPath(key, { text: 'x', kind: 'plain' }), { code: 'InvalidInput' });
+    await assert.rejects(changeUserPath(key, null, { text: 'x', kind: 'plain' }), { code: 'InvalidInput' });
   }
 });

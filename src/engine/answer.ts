@@ -94,6 +94,11 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     const live = s.sessions.live(id);
     return turn && live && turn.reply === reply && turn.sid === live.sid ? { turn, live } : undefined;
   };
+  /** The turn this process runs now. A message that joined it since gave it another reply. */
+  const runs = (id: string, sid: number): TurnRef | undefined => {
+    const turn = s.turns.current(id);
+    return turn?.sid === sid ? sessionOf(id, turn.reply)?.turn : undefined;
+  };
   const replyOf = (id: string, reply: string) => s.conversations.get(id)?.messages.findLast((m) => m.id === reply);
   const asksToPublish = (id: string): boolean => {
     const project = s.conversations.get(id)?.projectId;
@@ -211,7 +216,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
 
   /** Says yes without a card. One the CLI did not take, or did not confirm in time, becomes a card, so no turn is left blocked. */
   const allowNow = (turn: TurnRef, asks: readonly Permission[], folder: string | null): void => {
-    const { conversation: id, reply, sid } = turn;
+    const { conversation: id, sid } = turn;
     const live = s.sessions.live(id);
     if (live?.sid !== sid) return;
     if (s.conversations.get(id)?.stopped) {
@@ -227,11 +232,12 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     void delivered(due.map((ask) => [ask.requestId, live.session.answer(ask.requestId, true)] as const)).then((results) => {
       const asking = results.filter(([request]) => waits.delete(request));
       if (waits.size === 0 && passing.get(id) === waits) passing.delete(id);
-      if (sessionOf(id, reply)?.live.sid !== sid) return;
+      const now = runs(id, sid);
+      if (!now) return;
       for (const [request, delivery] of asking) {
         const ask = due.find((one) => one.requestId === request);
         // `unknown`: the CLI no longer waits for it, so there is nothing to ask.
-        if (ask && delivery !== 'delivered' && delivery !== 'unknown' && !cards.shown(id, reply, request)) cards.put(turn, { ...ask, askedAt: ask.askedAt ?? s.clock.now() }, epoch);
+        if (ask && delivery !== 'delivered' && delivery !== 'unknown' && !cards.shown(id, now.reply, request)) cards.put(now, { ...ask, askedAt: ask.askedAt ?? s.clock.now() }, epoch);
       }
     });
   };
@@ -374,8 +380,9 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     const stillAsked = open.get(requestId) === request && open.delete(requestId);
     if (open.size === 0 && deciding.get(id) === open) deciding.delete(id);
     if (!stillAsked) return;
-    if (sessionOf(id, reply)?.live !== live || replyOf(id, reply)?.status !== 'streaming') return deny();
-    decide(turn, live, request, folder, refused);
+    const now = runs(id, sid);
+    if (!now || s.sessions.live(id) !== live || replyOf(id, now.reply)?.status !== 'streaming') return deny();
+    decide(now, live, request, folder, refused);
   };
 
   return {
