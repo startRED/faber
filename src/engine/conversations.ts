@@ -21,6 +21,7 @@ import type { Conversation, Message, RunState, Summary, ToolUse } from '../share
 import { editable } from '../store/messages.ts';
 import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
+import { appsOf } from './apps.ts';
 import { removeOwned } from './conversations/attachments.ts';
 import { afterReading, freezeTools } from './conversations/load.ts';
 import { rowsOf } from './conversations/rows.ts';
@@ -46,7 +47,7 @@ interface Entry {
 const gone = (): Fail => new Fail('error.conversationGone');
 const isGone = (e: unknown): boolean => e instanceof Fail && e.key === 'error.conversationGone';
 /** Why a deletion was refused, when the screen has something to say or ask about it. */
-const KEPT_WHY = new Set(['error.copy.unsaved', 'error.host.notPorted']);
+const KEPT_WHY = new Set(['error.copy.unsaved', 'reason.runApp.stopFailed', 'error.host.notPorted']);
 const saveKey = (e: unknown): string => (e instanceof Fail && e.key === 'error.store.full' ? 'error.chat.saveFull' : 'error.chat.saveFailed');
 
 export const conversations: ModuleFactory<'conversations'> = (s) => {
@@ -218,6 +219,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     let putBack = async (): Promise<void> => {};
     try {
       putBack = await leaveGroups(id);
+      // The app it runs has files open there, and may hold them for a moment after it was told to end.
+      await appsOf(s)?.end({ conversation: id, ...(head?.copy && { copy: head.copy.path }) });
       if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
       // Its process goes first: a turn still running would write the record again.
       s.sessions.retire(id, true);
