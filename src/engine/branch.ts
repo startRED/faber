@@ -8,7 +8,7 @@ import type { TranscriptStore } from '../store/transcript.ts';
 import type { Services } from '../contract/ports.ts';
 import { Fail } from '../shared/failure.ts';
 import type { BranchRequest } from '../shared/engine.ts';
-import type { Conversation, Message } from '../shared/model.ts';
+import type { Conversation, Message, WorkCopy } from '../shared/model.ts';
 import type { Attachment } from '../shared/store.ts';
 import type { SendRequest } from '../shared/engine.ts';
 import type { Wake } from '../shared/model.ts';
@@ -43,8 +43,6 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
     throw new Fail('error.messageGone');
   });
   if (source.temporary) throw new Fail('error.messageGone');
-  // contract-request: the port `copies` makes a branch's copy from its source's branch; until then a copied project is refused.
-  if (source.copy) throw new Fail('error.host.notPorted', 'branch of a conversation with a copy');
   const at = source.messages.findIndex((m) => m.id === req.messageId);
   if (at < 0) throw new Fail('error.messageGone');
   const id = s.newId();
@@ -56,6 +54,10 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   const details = tools.flatMap((t): [string, number][] => (t.detail ? [[t.id, t.detail.pages]] : []));
   const apps = tools.flatMap((t): [string, number][] => (t.app?.result ? [[appKey(t.id), t.app.result.pages]] : []));
   const attachments = join(s.dataDir, 'attachments', id);
+  const undo = async (): Promise<void> => {
+    await rm(attachments, { recursive: true, force: true }).catch(() => {});
+    await transcripts.removeConversation(id).catch(() => {});
+  };
   try {
     await transcripts.copyCalls(source.id, id, calls);
     await transcripts.copyDetails(source.id, id, details);
@@ -63,8 +65,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
     await sentTexts(s.dataDir).copy(source.id, id, retained);
     if (source.area === 'project') await copyProjectAttachments(s, source, id, source.messages.slice(0, at));
   } catch (e) {
-    await rm(attachments, { recursive: true, force: true }).catch(() => {});
-    await transcripts.removeConversation(id).catch(() => {});
+    await undo();
     throw e;
   }
 
@@ -96,7 +97,16 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   if (pieces?.length) draft.pieceValues = pieces;
 
   const { id: _none, ...fields } = draft;
-  s.conversations.create({ ...fields, id, area: source.area, ...(source.projectId === undefined ? {} : { projectId: source.projectId }) });
+  const create = async (copy: WorkCopy | null): Promise<void> => {
+    s.conversations.create({ ...fields, id, area: source.area, ...(source.projectId === undefined ? {} : { projectId: source.projectId }), ...(copy ? { copy } : {}) });
+  };
+  try {
+    // A project's conversation gets a copy of its own, from the work of its source.
+    await (source.area === 'project' ? s.copies.branched(source.id, { id, title: req.text }, create) : create(null));
+  } catch (e) {
+    await undo();
+    throw e;
+  }
   if (source.area === 'chat') {
     await s.store.groups.change((all) =>
       all.map((g) => (g.conversationIds.includes(source.id) ? { ...g, conversationIds: [...g.conversationIds, id] } : g)),

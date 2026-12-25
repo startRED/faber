@@ -1,5 +1,5 @@
-// The branches of copies that are being deleted. They are still there for a moment (a folder with node_modules takes
-// seconds), and what only they hold is about to go: they keep nobody else's work.
+// The branches of copies that keep nobody else's work: those being deleted, still there for a moment (a folder with
+// node_modules takes seconds), and those being made, which go again when no conversation comes of them.
 const going = new Set<string>();
 let begun = 0;
 
@@ -11,7 +11,9 @@ export function leaving(branch: string): boolean {
   begun++;
   return true;
 }
-/** A copy was made on it again. Its deletion ending is not told here: git's list may be from the moment before. */
+/** A copy is being made on it, and no conversation has it yet. */
+export const notYet = (branch: string): void => void going.add(`refs/heads/${branch}`);
+/** A conversation has a copy on it. That a deletion ended is not told here: git's list may be from the moment before. */
 export const inUse = (branch: string): void => void going.delete(`refs/heads/${branch}`);
 export const isLeaving = (ref: string): boolean => going.has(ref);
 /** Goes up with each deletion: a look at what a copy holds is only good while this stays the same. */

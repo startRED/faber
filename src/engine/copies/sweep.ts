@@ -66,7 +66,7 @@ type Outcome = 'retired' | 'unmerged' | 'busy' | null;
 function stateIn({ s, needs, storage, state }: Sweeping, id: string, data: string): CopyState | null {
   const now = state(id);
   if (!now || storage.of(id, now.copy) !== data) return null;
-  const busy = now.busy || s.sessions.live(id) !== undefined || s.turns.busy(id) || s.changes.blocked(id) || needs.inUse(id, now.copy.path);
+  const busy = now.busy || s.sessions.live(id) !== undefined || s.turns.busy(id) || s.changes.blocked(id) || (needs.inUse?.(id, now.copy.path) ?? false);
   return { ...now, busy };
 }
 /** Does the work with the conversation in memory; null when it cannot be read. */
@@ -116,6 +116,7 @@ async function sweepOne(sweeping: Sweeping, data: string, id: string, stopped: S
  * on a drive short of room give them up after an hour (R600). */
 async function makeRoom(sweeping: Sweeping, stopped: Stopped[]): Promise<void> {
   const { git, needs, allowed } = sweeping;
+  if (!needs.inUse) return;
   stopped.sort((a, b) => a.age - b.age);
   const rooms = new Map<string, boolean>();
   for (const { data } of stopped) if (!rooms.has(data)) rooms.set(data, ((await needs.room(data)) ?? 0) >= KEEP_FREE);

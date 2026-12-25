@@ -17,7 +17,7 @@ import { lines, trim } from '../../lib/text.ts';
 import { canonicalizeLater, exists } from '../../store/permissions/disk.ts';
 import { WINDOWS, ancestors, join, parent, relative, samePath } from '../../store/permissions/path.ts';
 import { externalRootName } from './copy/external.ts';
-import { inUse, leaving } from './copy/leaving.ts';
+import { leaving } from './copy/leaving.ts';
 import { copyFolder, home, ownBranch, validConversation } from './copy/names.ts';
 import { removeTree } from './copy/tree.ts';
 import { isFolder } from './copy/unsaved.ts';
@@ -25,7 +25,7 @@ import { ask, nativePath, sameFolder, validOid, type Executor } from './git.ts';
 import { realPath, realPathNow } from './lease.ts';
 
 export type { WorkCopy };
-export { deletionsBegun, leaving } from './copy/leaving.ts';
+export { deletionsBegun, inUse, leaving, notYet } from './copy/leaving.ts';
 export { branchFor, copyFolder, home } from './copy/names.ts';
 export { hasAny, hasWork, merged, namesOf, unsaved, type Unsaved } from './copy/unsaved.ts';
 export { BUILD_KEEP, cleanup, type Cleaning } from './copy/cleanup.ts';
@@ -191,7 +191,6 @@ export async function make(git: Executor, { folder, data, id, branch, from, at }
     made = await ask(git, root, [...add, '-b', branch, '--', path, start]);
   }
   if (made === null) throw failed();
-  inUse(branch);
   return copy;
 }
 
