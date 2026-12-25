@@ -8,10 +8,13 @@ import { buildTools } from '../../../src/engine/tools.ts';
 import * as box from '../../../src/projects/toolbox.ts';
 import { InstallRefused } from '../../../src/projects/tools/kits.ts';
 import type { Conversation, Settings } from '../../../src/shared/model.ts';
-import { item, server, shop } from '../projects/support/tool_store.ts';
+import { item, NODE, server, shop } from '../projects/support/tool_store.ts';
 import { temporaryFolder } from '../temp.ts';
 import { openDesk, settled, until } from './support/desk.ts';
 import { fakeInstaller } from './support/installer.ts';
+
+// Nobody's own folders are read.
+process.env['USERPROFILE'] = process.env['HOME'] = temporaryFolder('home');
 
 const RUNTIME = { kind: 'file', source: 'https://github.com/x/y', sha256: 'aa', size: 3, weights_license: '', capability: 'computer', command: 'control.exe' } as const;
 const stock = () =>
@@ -30,7 +33,7 @@ const agent = async (permissions: Permissions = 'ask', { settings, area = 'proje
   const desk = await openDesk({
     folder: temporaryFolder('toolbox'),
     settings: { webSearch: 'off', ...settings },
-    replaced: { tools: (s) => buildTools(s, { shop: () => ({ kits: store.kits, installer: bench.installer }), computer }) },
+    replaced: { tools: (s) => buildTools(s, { shop: () => ({ kits: store.kits, installer: bench.installer, node: () => NODE, vram: async () => null }), computer }) },
   });
   desk.mode.now = permissions;
   const { id, turn } = await desk.working(area, more);

@@ -62,7 +62,8 @@ export interface Installer {
 
   /** The copy that is there now, exactly, for the person to confirm its replacement. Downloads nothing. */
   capture(id: string): Promise<ReplacementPlan>;
-  /** Rejects when the copy is no longer the confirmed one. */
+  /** Rejects when the copy is no longer the confirmed one, or the plan (which the screen sends back) names another pin than
+   * today's catalog. */
   check(plan: ReplacementPlan): Promise<void>;
   /** Rejects with `InstallRefused`. */
   download(plan: ReplacementPlan): Promise<Downloaded>;

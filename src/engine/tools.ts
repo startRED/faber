@@ -3,6 +3,7 @@ import type { Built, ModuleFactory, Services, Tools } from '../contract/ports.ts
 import type { EngineEvent, Tuning } from '../contract/driver.ts';
 import type { Commands } from '../core/commands.ts';
 import { tuningOf } from '../core/model.ts';
+import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
 import { type CatalogKit, mcpServers, NO_CATALOG } from './mcp_servers.ts';
 import { catalogKit, type ComputerUse } from './kits.ts';
@@ -12,6 +13,11 @@ import { projectSettings } from './project_settings.ts';
 import { type LessonSkills, projectSkills } from './project_skills.ts';
 import { faberCall } from './faber_tool.ts';
 import { limitsAndOffers, type Shop, toolbox } from './toolbox.ts';
+import { catalogCommands, toolLists } from './tools/commands.ts';
+import { setup, type SetupParts } from './tools/setup.ts';
+import { openSearch } from '../projects/open_search.ts';
+import { resources } from '../projects/tools/catalog.ts';
+import { english } from '../projects/toolbox.ts';
 import { patientReader } from '../projects/tool_inventory.ts';
 
 /** What other lanes bring. Without the shop there is no catalog: its commands and the agent's `Catalog` say they are not there. */
@@ -22,6 +28,8 @@ export interface ToolsParts {
   // contract-request: `src/host/agent_commands.ts` of lane channel.
   /** Faber's own commands as an agent may find and run them. */
   readonly commands?: Commands;
+  /** The guide that installs the CLIs and opens their sign-in. */
+  readonly setup?: SetupParts;
   /** For a test of what a start gets: a catalog with no store behind it. */
   readonly catalog?: (s: Services) => CatalogKit;
   /** What a skill is written from. */
@@ -36,7 +44,7 @@ export interface ToolsPlus extends Tools {
   working(conversation: string): boolean;
 }
 
-export function buildTools(s: Services, { shop: opened, computer, commands, catalog: stocked, lessons }: ToolsParts = {}): Omit<Built<'tools'>, 'port'> & { readonly port: ToolsPlus } {
+export function buildTools(s: Services, { shop: opened, computer, commands, setup: guide, catalog: stocked, lessons }: ToolsParts = {}): Omit<Built<'tools'>, 'port'> & { readonly port: ToolsPlus } {
   const settings = projectSettings(s);
   const skills = projectSkills(s, lessons);
   const shop = opened?.(s);
@@ -49,7 +57,13 @@ export function buildTools(s: Services, { shop: opened, computer, commands, cata
   };
   const drawn = mcpApps(s, identityOf);
   const reader = patientReader(s.clock);
-  const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), reader, outside: servers.outside });
+  let words: ReadonlyMap<string, string> = new Map();
+  const directories = openSearch({ net: s.net, clock: s.clock, checked: () => ({ items: shop?.kits.store.resources ?? resources(), nameOf: (id) => words.get(`catalog.name.${id}`) }) });
+  const search = async (query: string): Promise<OpenHit[]> => {
+    words = await english();
+    return directories.search(query);
+  };
+  const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), reader, search, outside: servers.outside });
 
   /** The person's settings and, in a project, whether this folder's own settings for that CLI load and what is held there. */
   const tuning = async (conversation: string, vendor: Vendor, folder: string): Promise<Tuning> => {
@@ -68,7 +82,7 @@ export function buildTools(s: Services, { shop: opened, computer, commands, cata
   };
   return {
     port: { delivery: servers.delivery, tuning, servers: servers.servers, busy: () => box?.busy() ?? false, working: drawn.working, app: (conversation, event) => void drawn.keep(conversation, event).catch(() => s.log('an app could not be kept with its step')) },
-    handlers: { ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
+    handlers: { ...toolLists(s, shop, reader, search), ...(shop ? catalogCommands(s, shop, computer) : {}), ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
     ...(commands ? { calls: { faberCall: faberCall(s, commands) } } : {}),
     tools: { ...limitsAndOffers(s), ...box?.tools },
   };
