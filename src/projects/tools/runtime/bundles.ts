@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setImmediate as breathe } from 'node:timers/promises';
 import { bool, type Codec, list, map, req, str, struct, u64 } from '../../../shared/codec/codec.ts';
 import { decode } from '../../../shared/codec/json.ts';
 import type { ToolItem } from '../../../shared/projects.ts';
@@ -52,13 +53,19 @@ function objectAt(text: Buffer, from: number): Buffer {
   throw new Error('The wheel index is cut');
 }
 /** The files each of these wheels installs, by its digest, with the digest of each file. Nothing for a wheel that is not in
- * the index. The index is 7 MB, so it is read when asked and not kept. */
+ * the index. The index is 7 MB, so it is read when asked and not kept, and the engine answers others between two steps: one
+ * wheel may be 1.3 MB of it. */
 export async function wheelFiles(hashes: readonly string[]): Promise<(Record<string, string> | undefined)[]> {
   const text = await readFile(beside('wheel-files.json'));
-  return hashes.map((hash) => {
+  const found: (Record<string, string> | undefined)[] = [];
+  for (const hash of hashes) {
+    await breathe();
     const at = text.indexOf(`"${hash}": {`);
-    return at < 0 ? undefined : (JSON.parse(objectAt(text, at + hash.length + 4).toString('utf8')) as Record<string, string>);
-  });
+    const own = at < 0 ? undefined : objectAt(text, at + hash.length + 4);
+    await breathe();
+    found.push(own && (JSON.parse(own.toString('utf8')) as Record<string, string>));
+  }
+  return found;
 }
 
 const script = async (name: string): Promise<string> => (await readFile(beside(name), 'utf8')).replaceAll('\r\n', '\n');

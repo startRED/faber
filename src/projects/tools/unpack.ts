@@ -4,6 +4,7 @@ import { mkdir, open, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Fail } from '../../shared/failure.ts';
 import { sanitizeArchivePath } from '../../store/install.ts';
+import { withoutLast } from '../project_skills/front.ts';
 import { portableName, portablePath } from './names.ts';
 import { checkFile } from './npm/file.ts';
 import { tarEntries } from './unpack/tar.ts';
@@ -153,7 +154,7 @@ export async function unpackZip(archive: string, dest: string): Promise<void> {
     if (zip.entries.length > RELEASE_FILES) throw new Fail('error.tools.size');
     const admit = admission();
     for (const entry of zip.entries) {
-      const path = entry.name.replace(/\/+$/, '');
+      const path = withoutLast(entry.name, '/');
       admit(path, entry.link, entry.size);
       if (entry.folder) await mkdir(join(dest, path), { recursive: true });
       else await writePieces(join(dest, path), zip.pieces(entry), entry.size);
@@ -167,7 +168,7 @@ export async function unpackTar(archive: string, dest: string): Promise<void> {
   const admit = admission();
   let count = 0;
   for await (const entry of tarEntries(archive, Number.POSITIVE_INFINITY)) {
-    const path = entry.raw.toString('utf8').replace(/\/+$/, '');
+    const path = withoutLast(entry.raw.toString('utf8'), '/');
     admit(path, entry.kind === 'other' || ++count > RELEASE_FILES, entry.kind === 'file' ? entry.size : 0);
     if (entry.kind === 'folder') await mkdir(join(dest, path), { recursive: true });
     else await writePieces(join(dest, path), entry.pieces(), entry.size);
