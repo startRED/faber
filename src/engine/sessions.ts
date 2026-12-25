@@ -24,6 +24,7 @@ import type { KitDelivery } from './mcp_servers.ts';
 import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
 import type { WithWindow } from './tools.ts';
+import { heardStart } from './tools/start_reports.ts';
 import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
@@ -75,6 +76,7 @@ interface Held extends LiveSession {
   /** Its thread was opened so that the goal a Stop held does not go on by itself. */
   goalHeld: boolean;
   used: number;
+  readonly process: Process;
   /** Where its driver says what happens. */
   readonly sink: (event: EngineEvent) => void;
   cancelIdle?: () => void;
@@ -126,10 +128,18 @@ export interface WithAgain {
   startAgain(conversation: string): boolean;
 }
 
+// contract-request: `Sessions.stopReplaced`.
+export interface WithReplaced {
+  /** Stop, for the processes others took the place of: what they left running stops as well. */
+  stopReplaced(conversation: string): void;
+}
+
 /** `parts`: a test brings its own reading of the memory. Without one it measures nothing: how full this PC is must not decide it. */
 export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'sessions'> => (s) => {
   const memory = workerMemory(s, { measured: !s.test, ...parts });
   const open = new Map<string, Held>();
+  /** Processes let go of that may still run something, by number, until each is known to be gone. */
+  const replaced = new Map<number, { readonly conversation: string; readonly session: Session }>();
   /** The two halves of how full a context is, as each was last reported. */
   const reported = new Map<string, { readonly used?: number; readonly window?: number }>();
   const starts = keyedMutex();
@@ -153,6 +163,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     open.delete(conversation);
     held.cancelIdle?.();
     held.letGo();
+    if (!held.process.gone) replaced.set(held.sid, { conversation, session: held.session });
     if (now) held.session.close();
     else held.session.retire();
     s.news.say('sessionEnded', { conversation, sid: held.sid, vendor: held.vendor });
@@ -269,7 +280,6 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         held.unsaved = event.sessionId;
         return false;
       case 'turnStarted':
-      case 'startReport':
       case 'capabilities':
         return true;
       case 'context':
@@ -314,6 +324,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   };
   const hear = (conversation: string, from: Process, event: EngineEvent): void => {
     const { sid } = from;
+    // What a CLI said it loaded is about the CLI, whichever process said it.
+    if (event.type === 'startReport') return void heardStart(s, from.vendor, event.seen);
     if (event.type === 'background') return heardCommand(conversation, from, event.update);
     if (event.type === 'writers') {
       background.writers(conversation, sid, event.active);
@@ -329,6 +341,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (event.type === 'writerExit') {
       if (!event.confirmed) return;
       from.gone = true;
+      replaced.delete(sid);
       if (!closing) background.exited(conversation, sid);
       s.news.say('writersGone', { conversation, sid });
       return;
@@ -552,7 +565,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw e;
     }
     process.session = session;
-    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), sink, letGo };
+    const live: Held = { ...wanted, sid, process, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), sink, letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
@@ -564,7 +577,10 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   s.news.on('gone', ({ conversation, removed }) => {
     retire(conversation, true);
     reported.delete(conversation);
-    if (removed) background.forget(conversation);
+    if (!removed) return;
+    background.forget(conversation);
+    // Nobody is left to stop what these run.
+    for (const one of replaced.values()) if (one.conversation === conversation) one.session.close();
   });
   s.news.on('clis', ({ vendors }) => {
     for (const vendor of vendors) probed.delete(vendor);
@@ -578,7 +594,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known, memory.owns, IDLE);
   const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
-  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits & WithDraft & WithGoal = {
+  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
     takeDraft: warmth.takeDraft,
     dropDraft: warmth.dropDraft,
     live: (conversation) => open.get(conversation),
@@ -621,6 +637,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       if (held?.sid === sid) held.sink({ type: 'error', message: why, fatal: true });
     },
     retire,
+    stopReplaced(conversation) {
+      for (const one of replaced.values()) if (one.conversation === conversation) one.session.interrupt();
+    },
     holdGoal(conversation) {
       const record = s.conversations.get(conversation);
       if (!record) return;

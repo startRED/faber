@@ -49,8 +49,9 @@ import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
 import { computerOf } from './computer.ts';
+import { hasOpenPermission } from './wait/rules.ts';
 import { unattended } from './worker_memory.ts';
-import type { WithAgain, WithCommands, WithFirst, WithGoal } from './sessions.ts';
+import type { WithAgain, WithCommands, WithFirst, WithGoal, WithReplaced } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, readsCommands, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
@@ -1247,6 +1248,28 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
 
   // ---- What others ask ----
 
+  /** What a reply that Stop ends no longer says: what it waited for, and any way to go on. */
+  const stoppedReply = (m: Message): void => {
+    m.status = 'stopped';
+    for (const field of ['waitUntil', 'error', 'recovery', 'permissions', 'openingSession', 'overloadRetry'] as const) delete m[field];
+  };
+  const stopWaiting = (id: string): boolean => soft('routing.stopWaiting', () => router().stopWaiting?.(id) ?? false, false);
+  /** Stop with no turn open: the last reply may wait for its quota, or move to another AI. Nothing of it is sent any more. */
+  const endWaiting = (id: string): void => {
+    const c = s.conversations.get(id);
+    const last = c?.messages.at(-1);
+    if (last?.role !== 'assistant' || c?.compacting || ending.has(id)) return;
+    const offered = stopWaiting(id);
+    const waited = last.status === 'streaming';
+    if (!waited && !offered) return;
+    s.conversations.message(id, last.id, stoppedReply);
+    watch.over(id, last.id);
+    screen.show(id, last.id, true);
+    s.news.say('listed', { conversation: id });
+    s.news.say('work', { conversation: id });
+    // One that had ended said so then.
+    if (waited) said({ conversation: id, reply: last.id, sid: 0 }, false);
+  };
   const interrupt: Turns['interrupt'] = (id, byPerson) => {
     const c = s.conversations.get(id);
     if (!c) return;
@@ -1280,21 +1303,22 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     contextOf(s)?.drop(id);
     if (byPerson) soft('waits.off', () => s.waits.off(id), undefined);
     soft('helpers.stop', () => s.helpers.stop(id, `${byPerson ? 'an explicit stop request' : turn && watch.silenced(id, turn.reply) ? 'the silence watchdog' : 'the engine'} interrupted the calling conversation`), undefined);
+    soft('sessions.stopReplaced', () => (s.sessions as Partial<WithReplaced>).stopReplaced?.(id), undefined);
     const live = s.sessions.live(id);
     if (turn && (rested || live?.sid !== turn.sid)) {
       // Its CLI never had it, is gone, or rests after a cut: there is nothing to wait for. What runs beside the turn still stops.
       if (rested) live?.session.interrupt();
-      change(turn, (m) => {
-        m.status = 'stopped';
-        delete m.error;
-      });
+      stopWaiting(id);
+      change(turn, stoppedReply);
       if (computerOf(s)?.holds(id)) s.sessions.retire(id, true);
       return finish(turn);
     }
     live?.session.interrupt();
     // The process that may operate the computer goes with the reply, and its hold on the desktop with it.
     computerOf(s)?.endSession(id);
-    if (!turn) soft('checks.stop', () => s.checks.stop(id), undefined);
+    if (turn) return;
+    soft('checks.stop', () => s.checks.stop(id), undefined);
+    endWaiting(id);
   };
 
   /** The person's own Stop. */
@@ -1549,13 +1573,43 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       await (cut ? cutIn : sendQueued)(id, turnId);
     },
   };
+  /** Closing Faber cuts what still answers. That is not the person's Stop: the next start offers to go on, and says it was cut. */
+  const cutByClosing = (c: Read): void => {
+    const last = c.messages.at(-1);
+    if (!last) return;
+    // The answer to a request on its reply may still change things: what the wait brings goes after the person's own word.
+    if (hasOpenPermission(c) && c.queued?.some((q) => q.wake?.why === 'wake.wait')) {
+      s.conversations.edit(c.id, 'turns', (r) => {
+        r.queued = (r.queued ?? []).map((q) => (q.wake?.why === 'wake.wait' ? { ...q, wake: { ...q.wake, waitRestart: { needsSend: { after: last.id } } } } : q));
+      });
+    }
+    if (last.status !== 'streaming') return;
+    // contract-request: the leader hears of it at the next start, which `siblings` does.
+    if (!c.stopped && c.startedBy !== undefined && !c.keepGoing) s.conversations.edit(c.id, 'siblings', (r) => void (r.pendingParentReport = true));
+    s.conversations.message(c.id, last.id, (m) => {
+      if (!c.stopped) m.closed = true;
+      m.status = 'stopped';
+      for (const name of ['overloadRetry', 'openingSession', 'waitUntil', 'error', 'recovery', 'permissions'] as const) delete m[name];
+    });
+    screen.show(c.id, last.id, true);
+    s.news.say('work', { conversation: c.id });
+  };
   return {
     port,
     handlers,
     tools: viewTools(s),
     async stop() {
       closing = true;
-      for (const turn of open.values()) turn.steering.length = 0;
+      for (const turn of open.values()) {
+        turn.steering.length = 0;
+        const reply = replyOf(turn);
+        // What it spent is not known any more. Its session may be closed by now: what had one was asked for something.
+        const vendor = turn.sid > 0 ? reply?.vendor : undefined;
+        if (reply && vendor) soft('routing.spent', () => s.routing.spent({ part: 'main', vendor, model: reply.model ?? '', startedAt: reply.at, incomplete: true }), undefined);
+      }
+      open.clear();
+      ending.clear();
+      for (const c of [...s.conversations.loaded()]) soft('the cut of a reply', () => cutByClosing(c), undefined);
       await Promise.all([...recording, ...scratch.values(), pages.settled()]);
     },
   };
