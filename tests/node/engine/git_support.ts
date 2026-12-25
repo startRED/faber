@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { Conversations, Git, Services, SideQuestion } from '../../../src/contract/ports.ts';
 import type { LiveConversation } from '../../../src/contract/state.ts';
+import type { Snap } from '../../../src/core/budget.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { type TestClock, testClock } from '../../../src/lib/clock.ts';
 import type { Executor } from '../../../src/projects/project/git.ts';
 import { Fail } from '../../../src/shared/failure.ts';
-import type { Message, Project, Settings } from '../../../src/shared/model.ts';
+import type { Message, Project, Settings, Vendor, Wake } from '../../../src/shared/model.ts';
 import type { AppEvent } from '../../../src/shared/screen.ts';
 
 export interface World {
@@ -28,7 +29,11 @@ export interface World {
   readonly shown: string[];
   readonly drained: string[];
   readonly questions: SideQuestion[];
-  readonly state: { installing: boolean; gitMissing: boolean; settings: Settings; answer: string | null; checking: boolean; helpers: string[] };
+  /** What Faber sent by itself, and what its next one is refused with. */
+  readonly wakes: { conversation: string; text: string; wake: Wake }[];
+  /** Windows of the subscription and why it may not serve. */
+  readonly quota: { windows: Snap['windows']; why: string | null; vendors: Vendor[] };
+  readonly state: { refuses: string | null; installing: boolean; gitMissing: boolean; settings: Settings; answer: string | null; checking: boolean; helpers: string[] };
 }
 const gone = (): Fail => new Fail('error.conversationGone');
 
@@ -39,8 +44,9 @@ export const world = (dataDir: string, git: Executor): World => {
   const projects = new Map<string, Project>();
   const [working, live, rewinding] = [new Set<string>(), new Set<string>(), new Set<string>()];
   const w: Omit<World, 'services'> = {
-    clock, records, asleep, projects, working, live, rewinding, saved: [], logged: [], told: [], shown: [], drained: [], questions: [],
-    state: { installing: false, gitMissing: false, settings: {}, answer: null, checking: false, helpers: [] },
+    clock, records, asleep, projects, working, live, rewinding, saved: [], logged: [], told: [], shown: [], drained: [], questions: [], wakes: [],
+    quota: { windows: [], why: null, vendors: ['claude'] },
+    state: { refuses: null, installing: false, gitMissing: false, settings: {}, answer: null, checking: false, helpers: [] },
   };
   const change = (id: string, make: (c: LiveConversation) => void): boolean => {
     const record = records.get(id);
@@ -80,10 +86,24 @@ export const world = (dataDir: string, git: Executor): World => {
     news: eventBus<EngineNews>((name, error) => { throw new Error(`${name}: ${String(error)}`); }),
     log: (line: string) => void w.logged.push(line),
     tell: (event: AppEvent) => void w.told.push(event),
-    store: { projects: { now: () => [...projects.values()] }, settings: { now: () => w.state.settings } },
+    store: { projects: { now: () => [...projects.values()] }, settings: { now: () => w.state.settings }, conversations: {
+      list: () => [...asleep.values(), ...records.values()].map((c) => ({ id: c.id, area: c.area, updatedAt: c.updatedAt })),
+      read: async (id: string) => (asleep.has(id) ? { conversation: asleep.get(id), version: {} } : null),
+    } },
     turns: {
-      current: (id: string) => (working.has(id) ? { conversation: id, reply: 'r', sid: 1 } : undefined),
+      current: (id: string) => (working.has(id) ? { conversation: id, reply: records.get(id)?.messages.findLast((m) => m.role === 'assistant')?.id ?? '', sid: 1 } : undefined),
       busy: (id: string) => working.has(id), show: (id: string) => void w.shown.push(id), drain: (id: string) => void w.drained.push(id),
+      // A turn starts: the message and its reply are in the record, also when the reply failed at once.
+      async sendByItself(id: string, text: string, wake: Wake) {
+        w.wakes.push({ conversation: id, text, wake });
+        await Promise.resolve();
+        const n = records.get(id)?.messages.length ?? 0;
+        records.get(id)?.messages.push(message(`${id}-${n}`, 'user', { text, wake }), message(`${id}-${n + 1}`, 'assistant', { status: w.state.refuses === null ? 'streaming' : 'error' }));
+        if (w.state.refuses !== null) throw new Fail(w.state.refuses);
+      },
+    },
+    routing: {
+      vendors: () => w.quota.vendors, codexModels: () => [], whyNot: () => w.quota.why, snap: () => ({ windows: w.quota.windows }),
     },
     sessions: {
       live: (id: string) => (live.has(id) ? {} : undefined),
@@ -94,6 +114,7 @@ export const world = (dataDir: string, git: Executor): World => {
     helpers: { running: () => w.state.helpers },
     tools: { busy: () => w.state.installing },
     projects: {
+      paused: (id: string) => projects.get(id)?.paused === true,
       get: (id: string) => projects.get(id),
       edit: async (id: string, edit: (project: Project) => Project) => {
         const project = projects.get(id);
