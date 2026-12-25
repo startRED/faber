@@ -126,7 +126,8 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
     if (!cli) return;
     const help = await parts.programs
       .run({ file: cli.command, args: [...cli.prefix, '--help'], cwd: parts.dataDir, env: markedEnv(), withinMs: HELP_MS })
-      .then(({ stdout }) => new TextDecoder().decode(stdout), () => '');
+      // Only a help that ran to its end says which flags there are.
+      .then(({ code, cut, stdout }) => (code === 0 && !cut ? new TextDecoder().decode(stdout) : ''), () => '');
     flags = flagsFromHelp(help);
     forks = supportsFork(help);
   };
