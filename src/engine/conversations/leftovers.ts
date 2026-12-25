@@ -9,6 +9,7 @@ import type { Conversation } from '../../shared/model.ts';
 import { inBatches } from '../../lib/batch.ts';
 import { isTemporary, missing, realDisk, replaceFile } from '../../lib/files.ts';
 import { validId } from '../../lib/ids.ts';
+import { keyedMutex } from '../../lib/mutex.ts';
 import { pathWithin } from '../../projects/project/git.ts';
 import { removeFolder } from '../../store/removal.ts';
 
@@ -96,6 +97,8 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
   const folderOf = (id: string, kind: Kind): string => join(kind === 'work' ? chatDir : attached, id);
   const going = new Map<string, Promise<void>>();
   const waiting = new Map<string, () => void>();
+  /** One folder is gone through at a time: a start may find many notes, and the disk is for what the person does. */
+  const walks = keyedMutex();
   let stopped = false;
 
   const drop = (id: string): Promise<void> => unlink(noteOf(id)).catch(() => {});
@@ -165,9 +168,11 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
   /** `since`: the deletion, for a try that comes later. */
   const stays = async (used: ReturnType<typeof userOf>, path: string, since: number | undefined): Promise<boolean> => {
     try {
+      const others = await chosenNow();
+      if (since === undefined) return await used(others);
       // A clock that went back says nothing of what is newer.
-      if (since !== undefined && (clock.now() < since || (await newerThan(path, since, () => stopped)))) return true;
-      return await used(await chosenNow());
+      if (clock.now() < since || (await used(others)) || (await walks.run('', () => newerThan(path, since, () => stopped)))) return true;
+      return await used(others);
     } catch {
       return true;
     }
