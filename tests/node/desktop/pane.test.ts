@@ -164,6 +164,14 @@ test('a page that crashed is said to its agent at once, on every call but one th
   assert.equal((await world.wait(world.agent('c', 't2', { kind: 'read' }))).title, 'Fake page', 'another tab goes on');
 });
 
+test('a page that dies while its agent’s call is under way is said to have crashed', async () => {
+  const world = makeWorld();
+  await world.open('c', 't1', A);
+  // The death is heard between the call's start and what it asks of the page.
+  world.own['Emulation.setFocusEmulationEnabled'] = () => void world.news({ kind: 'gone', crashed: true });
+  await assert.rejects(world.wait(world.agent('c', 't1', { kind: 'read' })), /^Error: the page crashed; open it again with its address$/);
+});
+
 test('news of an opening that is over is dropped even while a newer view is open', async () => {
   const world = makeWorld();
   await world.open('c', 't1', A);
@@ -547,15 +555,4 @@ test('the window commands answer with the shapes the screen reads', async () => 
   assert.deepEqual(await handlers.site_errors!({ id: 'c' }, call), [{ text: 'boom', at: '', network: false }]);
   assert.deepEqual(await handlers.site_errors!({ id: 'd' }, call), []);
   assert.deepEqual(await handlers.site_extensions!({}, call), []);
-});
-
-test('a page that crashes while its agent\'s call is on its way is said too', async () => {
-  const world = makeWorld();
-  world.tabs.set('c', { tabs: [{ id: 't1', url: A }], front: 't1' } as never);
-  await world.open('c', 't1', A);
-  world.own['Emulation.setFocusEmulationEnabled'] = () => {
-    world.news({ kind: 'gone', crashed: true });
-    throw new Error('gone');
-  };
-  await assert.rejects(world.wait(world.agent('c', 't1', { kind: 'read' })), /^Error: the page crashed; open it again with its address$/);
 });

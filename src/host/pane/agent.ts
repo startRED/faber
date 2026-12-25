@@ -74,7 +74,7 @@ async function does(pane: Pane, conversation: string, tab: string, request: Requ
   let action: Parameters<typeof runAct>[1] | null = null;
   if (request.kind !== 'open') {
     if (!pane.open) {
-      // It may have crashed since `send` looked.
+      // It may have died after this call began: then that is what happened.
       stillAlive(pane, conversation, tab);
       throw new Error('no page is open; open one with its address first');
     }
