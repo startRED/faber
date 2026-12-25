@@ -177,9 +177,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }, undefined);
     screen.showQueue(id);
   };
-  /** Whether the question of a reply reached its CLI, while nothing else in the reply shows it. One nobody can vouch for did not. */
+  /**
+   * Whether the question of a reply reached its CLI, while nothing else in the reply shows it. One nobody can vouch for did
+   * not: also one that an earlier run handed over, and Faber closed before a word came back.
+   */
   const reach = new Map<string, boolean>();
-  const reached = (m: Message): boolean => reach.get(m.id) ?? m.sent !== undefined;
+  const reached = (m: Message): boolean => reach.get(m.id) ?? (m.sent !== undefined && !(m.closed && nothingSaid(m)));
   /** News of files taken back that a message carried without reaching its CLI: the next one says it. */
   const undone = new Map<string, string>();
   /** Records of what was sent that are still being written. */
