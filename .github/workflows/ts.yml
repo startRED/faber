@@ -181,6 +181,9 @@ jobs:
       - run: node tests/node/desktop/window.proof.mjs
         if: ${{ !cancelled() }}
         timeout-minutes: 10
+      - run: node tests/node/host/answered.proof.mjs ${{ runner.temp }}\answered
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
       - run: node tests/node/host/one_engine.proof.mjs ${{ runner.temp }}\one-engine
         if: ${{ !cancelled() }}
         timeout-minutes: 10

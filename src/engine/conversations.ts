@@ -71,9 +71,10 @@ export interface WithSavedBy {
   /**
    * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
    * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
-   * tried again by itself, and the screen hears of the first one.
+   * tried again by itself, and the screen hears of the first one. With `atMost` the answer waits no longer than that for the
+   * disk, and the save goes on.
    */
-  savedBy<T>(work: () => Promise<T>): Promise<T>;
+  savedBy<T>(work: () => Promise<T>, atMost?: number): Promise<T>;
 }
 
 // contract-request: `patient` in `write` of the store's conversations.
@@ -161,10 +162,17 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
   };
 
-  const savedBy: WithSavedBy['savedBy'] = async (work) => {
+  const savedBy: WithSavedBy['savedBy'] = async (work, atMost) => {
     const mine = new Set<string>();
     const answer = await changedBy.run(mine, work);
-    await Promise.all([...mine].map((id) => saves.flush(id).catch((e: unknown) => saveFailed(id, e))));
+    const saved = Promise.all([...mine].map((id) => saves.flush(id).catch((e: unknown) => saveFailed(id, e))));
+    if (atMost === undefined) await saved;
+    else {
+      const late = Promise.withResolvers<void>();
+      const cancel = s.clock.after(atMost, late.resolve);
+      await Promise.race([saved, late.promise]);
+      cancel();
+    }
     return answer;
   };
 
