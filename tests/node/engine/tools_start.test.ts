@@ -26,6 +26,8 @@ interface Starting extends ToolsBench {
   readonly opened: SessionOpen['launch'][];
   /** How often the catalog's copy was asked for. */
   tries(): number;
+  /** How often all that a start may have was looked at, since it was last asked to open. */
+  looks(): number;
   /** Runs once: while the catalog's copy is made, or after the catalog was looked at for the `n`th time. */
   readonly meanwhile: { copy?: () => unknown; look?: readonly [n: number, work: () => unknown] };
   open(vendor: Vendor): Promise<SessionOpen['launch']>;
@@ -53,7 +55,8 @@ const starting = async (): Promise<Starting> => {
       async standing() {
         const said = await real.standing();
         const { look } = meanwhile;
-        if (look?.[0] === ++looks) await look[1]();
+        looks += 1;
+        if (look?.[0] === looks) await look[1]();
         return said;
       },
     };
@@ -77,6 +80,7 @@ const starting = async (): Promise<Starting> => {
   return {
     ...made, opened, meanwhile, skill,
     tries: () => tries,
+    looks: () => looks,
     async open(vendor) {
       looks = 0;
       await made.engine.services.sessions.start('c', { vendor, model: null, effort: null, reason: '' } as never, 'turn');
@@ -149,4 +153,6 @@ test('nothing changed: one session, opened at the first try with all that is on'
   await a.engine.handlers.save_own_mcp_server!({ server: { name: 'docs', revision: '', url: 'https://example.com/mcp' }, edit: false }, call);
   const { tools } = await a.open('claude');
   assert.deepEqual([tools.projectSkills?.inUse, tools.own.servers.map(({ name }) => name), a.opened.length, a.tries()], [['deploy'], ['own-docs'], 1, 1]);
+  await a.open('claude');
+  assert.deepEqual([a.opened.length, a.tries(), a.looks()], [1, 1, 0], 'the next message goes to it, and the project is not read again');
 });

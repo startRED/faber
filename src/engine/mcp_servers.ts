@@ -77,6 +77,8 @@ export interface Standing {
 // contract-request: `standing` on `Tools`.
 export interface WithStanding {
   standing(start: Pick<Start, 'conversation' | 'vendor' | 'permissions' | 'folder'>): Promise<Standing>;
+  /** `Standing.own` alone, for an open session: it reads no file of the project. */
+  own(start: Pick<Start, 'conversation' | 'vendor' | 'permissions'>): Promise<Standing['own']>;
 }
 /** The installed catalog as a start and the list of servers read it (`engine/kits.ts`). */
 export interface CatalogKit {
@@ -222,6 +224,12 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     }
   };
 
+  const own: WithStanding['own'] = async ({ conversation, vendor, permissions }) => {
+    const { area = 'chat', projectId } = s.conversations.get(conversation) ?? {};
+    const withheld = await catalog.withheld(vendor);
+    return ownIdentity(s.store.ownServers.now(), { area, permissions, disabled: disabledWith(projectId, withheld) });
+  };
+
   const delivery = async (start: Start): Promise<KitDelivery> => {
     const { conversation, vendor, permissions, folder, request, helper } = start;
     const helps = helper === 'is' || helper === 'reviewer';
@@ -279,6 +287,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
   return {
     delivery,
     standing,
+    own,
     outside(project, vendor, folder) {
       const reading = readings.get(keyOf(project, vendor));
       return reading?.folder === folder ? reading.servers.filter((server) => !reading.added.has(server.name)).map((server) => server.name) : [];

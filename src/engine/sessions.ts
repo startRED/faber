@@ -413,7 +413,8 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     }
     return fresh;
   };
-  const begin = async (conversation: string, asked: Pick, mode: StartMode): Promise<{ live: LiveSession; fresh: boolean }> => {
+  /** `opens`: no open session goes on, so what the project's files say is read at once. */
+  const begin = async (conversation: string, asked: Pick, mode: StartMode, opens = !open.has(conversation)): Promise<{ live: LiveSession; fresh: boolean }> => {
     const pick = available(s, asked);
     const { vendor } = pick;
     const cli = s.launcher.cli(vendor);
@@ -429,7 +430,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const settings = await seen.tuning();
     // Its server first: another address or another size of context is another session, as any other setting is.
     const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
-    const before = await seen.standing(permissions);
+    const before = opens ? await seen.standing(permissions) : { own: await seen.own(permissions) };
     if (seen.moved(level)) return begin(conversation, asked, mode);
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
@@ -446,6 +447,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     // One that was only prepared did not know the words yet: its tools are chosen again. Codex keeps those a thread began with.
     const again = same && held.prepared && mode === 'turn';
     if (same && !again) return reused(held);
+    if (!('all' in before)) return begin(conversation, asked, mode, true);
     if (held && (!again || vendor === 'codex')) retire(conversation, false);
     if (!cli) throw new Fail('error.notConnected');
     const forked = record.nativeFork;

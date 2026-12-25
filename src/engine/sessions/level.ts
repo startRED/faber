@@ -48,11 +48,14 @@ export const looking = (s: Services, { conversation, vendor, folder, level }: Lo
     settings = tuningOf(s.store.settings.now());
     return s.tools.tuning(conversation, vendor, folder);
   };
-  const standing = (permissions: Permissions): Promise<Standing> => (s.tools as Tools & WithStanding).standing({ conversation, vendor, permissions, folder });
+  const tools = s.tools as Tools & WithStanding;
+  const standing = (permissions: Permissions): Promise<Standing> => tools.standing({ conversation, vendor, permissions, folder });
   const moved = (before: Level): boolean => !isDeepStrictEqual(level(), before) || !isDeepStrictEqual(tuningOf(s.store.settings.now()), settings);
   return {
     tuning,
     standing,
+    /** `Standing.own` alone, which is all an open session is compared by. */
+    own: (permissions: Permissions): Promise<Standing['own']> => tools.own({ conversation, vendor, permissions }),
     /** The level or a setting is another one now. Throws when nothing may start any more. */
     moved,
     /** Anything read before is another thing now. Nothing may wait between this answer and the opening. */
