@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { connectUserPipe, listenUserPipe, openRoot, spawn } from '../../../../src/native/index.ts';
-import { all, alive, eventually, terminal, until } from '../helpers.ts';
+import path from 'node:path';
+import { inspect } from 'node:util';
+import { connectUserPipe, listenUserPipe, openPty, openRoot, spawn } from '../../../../src/native/index.ts';
+import { all, alive, answerCursor, eventually, until } from '../helpers.ts';
 
 // Electron runs as plain Node when asked to, so the children need no Node of their own.
 const env = { ELECTRON_RUN_AS_NODE: '1' };
@@ -32,9 +34,12 @@ async function channel(): Promise<void> {
   server.close();
 }
 
+// Electron is a window program and cannot write to a terminal, so the shell here is the system's own.
 async function shell(): Promise<void> {
-  const pty = await terminal(tmpdir(), 'console.log("size " + process.stdout.columns)', env);
-  await until(pty.output, 'size 90');
+  const cmd = path.join(process.env.SystemRoot ?? '', 'System32', 'cmd.exe');
+  const pty = await openPty({ file: cmd, args: ['/d', '/c', 'mode', 'con'], cwd: tmpdir(), cols: 97, rows: 30 });
+  answerCursor(pty);
+  await until(pty.output, /\b97\b/);
   assert.equal(await pty.exited, 0);
 }
 
@@ -50,9 +55,7 @@ try {
     await check();
     console.log(`ok ${check.name} ${Math.round(performance.now() - started)} ms`);
   }
-  console.log(`the addon works in the utilityProcess of Electron ${process.versions.electron}`);
-  process.exit(0);
+  process.stdout.write(`the addon works in the utilityProcess of Electron ${process.versions.electron}\n`, () => process.exit(0));
 } catch (error) {
-  console.error(error);
-  process.exit(1);
+  process.stderr.write(`${inspect(error)}\n`, () => process.exit(1));
 }

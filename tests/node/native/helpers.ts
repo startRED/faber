@@ -38,10 +38,15 @@ export async function node(t: TestContext, script: string, options: Partial<Spaw
   return child;
 }
 
-/** Node running `script` in a terminal that answers what every terminal must: Windows asks where the cursor is first. */
+/** Answers what every terminal must: Windows asks where the cursor is before it shows anything. */
+export function answerCursor(pty: NativePty): void {
+  pty.output.on('data', (part: Buffer) => { if (part.includes('\x1b[6n')) pty.input.write('\x1b[1;1R'); });
+}
+
+/** Node running `script` in a terminal. */
 export async function terminal(cwd: string, script: string, env: Record<string, string> = {}): Promise<NativePty> {
   const pty = await openPty({ file: process.execPath, args: ['-e', script], cwd, env, cols: 90, rows: 30 });
-  pty.output.on('data', (part: Buffer) => { if (part.includes('\x1b[6n')) pty.input.write('\x1b[1;1R'); });
+  answerCursor(pty);
   return pty;
 }
 
