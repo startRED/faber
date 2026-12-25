@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
-import { browserClosed, databaseFolders, digestOf, type Draft, draftsOf, due, findSource, MARKER, meet, type Move, moveFrom2, seenOf, snapshot, sources } from '../../src/desktop/legacy_drafts.ts';
+import { test, type TestContext } from 'node:test';
+import { browserClosed, databaseFolders, digestOf, type Draft, draftsFrom1, draftsOf, due, findSource, MARKER, meet, type Move, moveFrom2, seenOf, snapshot, sources } from '../../src/desktop/legacy_drafts.ts';
 
 function profile(t: { after: (end: () => void) => void }) {
   const at = mkdtempSync(path.join(tmpdir(), 'faber-drafts-test-'));
@@ -14,6 +14,87 @@ function profile(t: { after: (end: () => void) => void }) {
   };
   return { at, put };
 }
+
+function pages(t: TestContext, hang?: 'reader' | 'writer', mark = ['faber.unsent-attachments.a', '1'], attached = false) {
+  const { at, put } = profile(t);
+  if (attached) put(at, `new/${MARKER}`, JSON.stringify({ storage: null, failed: 0, drafts: { a: digestOf({ text: 'hello', files: '{}' }) } }));
+  put(at, 'webview/Local Storage/leveldb/CURRENT', 'draft');
+  const closed: string[] = [];
+  const written: string[] = [];
+  const pending = Promise.withResolvers<void>();
+  const old = { webRequest: { onBeforeRequest() {} }, protocol: { handle() {} }, async clearStorageData() {} };
+  class BrowserWindow {
+    readonly side: 'reader' | 'writer';
+    constructor({ webPreferences }: { webPreferences: { session: unknown } }) {
+      this.side = webPreferences.session === old ? 'reader' : 'writer';
+    }
+    async loadURL() {}
+    destroy() { closed.push(this.side); }
+    webContents = {
+      executeJavaScript: async (script: string) => {
+        if (this.side === 'writer') written.push(script);
+        if (this.side === hang && (hang === 'reader' || script.includes('readwrite'))) {
+          t.mock.timers.tick(hang === 'reader' ? 25_000 : 30_000);
+          return pending.promise;
+        }
+        if (script.includes('Object.keys(localStorage)')) return {
+          local: this.side === 'reader' ? [['faber.unsent.a', 'hello'], mark] : attached ? [['faber.unsent.a', 'hello'], ['faber.unsent-attachments.a', '1']] : [],
+        };
+        if (attached && this.side === 'writer' && script.includes('.get(key)')) return '{}';
+        return script.includes('let written') ? 0 : undefined;
+      },
+    };
+  }
+  if (hang) t.mock.timers.enable({ apis: ['setTimeout'] });
+  const move = {
+    dataDir: at, localAppData: at, temp: at, profile: path.join(at, 'new'),
+    electron: { BrowserWindow, session: { fromPath: () => old } }, into: { session: { flushStorageData() {} }, page: 'blank' },
+  } as unknown as Move;
+  return { move, closed, written, pending };
+}
+
+test('forgotten words stay deleted during the move', async (t) => {
+  const { move, written } = pages(t, undefined, ['faber.unsent-attachments.a', 'forget']);
+  assert.deepEqual(await moveFrom2(move), { local: 0, attachments: 0, failed: 0 });
+  assert.ok(!written.some((script) => script.includes('hello')));
+});
+
+test('missing marked attachments leave a retry', async (t) => {
+  const { move } = pages(t);
+  assert.deepEqual(await moveFrom2(move), { local: 1, attachments: 0, failed: 1 });
+  const seen = seenOf(readFileSync(path.join(move.profile, MARKER), 'utf8'))!;
+  assert.ok(due(seen, seen.storage));
+});
+
+test('missing source files preserve imported attachments', async (t) => {
+  const { move, written } = pages(t, undefined, undefined, true);
+  assert.deepEqual(await moveFrom2(move), { local: 0, attachments: 0, failed: 1 });
+  assert.ok(!written.some((script) => script.includes('readwrite')));
+  const seen = seenOf(readFileSync(path.join(move.profile, MARKER), 'utf8'))!;
+  assert.equal(seen.drafts['a'], digestOf({ text: 'hello', files: '{}' }));
+});
+
+test('attachment removal clears the marker before deletion', async (t) => {
+  const { move, written } = pages(t, undefined, ['faber.unsent-attachments.a', '0'], true);
+  assert.deepEqual(await moveFrom2(move), { local: 1, attachments: 0, failed: 0 });
+  const clear = written.findIndex((script) => script.includes('localStorage.removeItem(mark)'));
+  assert.ok(clear >= 0 && clear < written.findIndex((script) => script.includes('readwrite')));
+});
+
+test('timeout destroys the pending draft writer before returning', async (t) => {
+  const { move, closed, written, pending } = pages(t, 'writer');
+  assert.equal(await moveFrom2(move), 'failed');
+  assert.deepEqual(closed.sort(), ['reader', 'writer']);
+  pending.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!written.some((script) => script.includes('localStorage.setItem')));
+});
+
+test('the 1.0 reader closes after 25 seconds', async (t) => {
+  const { move, closed } = pages(t, 'reader');
+  await assert.rejects(draftsFrom1(move, []), /timed out/);
+  assert.deepEqual(closed, ['reader']);
+});
 
 test('the profile 2.0 used is the one read, whichever Faber came before', async (t) => {
   const { at, put } = profile(t);
@@ -119,17 +200,47 @@ test('words that came without their picture come only once, and the picture foll
   assert.equal(meet(whole, draft('rewritten', 'ours'), last), null);
 });
 
-test('unsent words of 1.0 come with their attachments, and one whose attachments are gone says so', () => {
+test('unsent words of 1.0 come with their attachments, and one whose attachments are gone says so', async () => {
   const bytes = { 'faber:blob': 'aGk=', type: 'image/png' };
   const record = { images: [{ name: 'a.png', mediaType: 'image/png', bytes }], files: [], inlined: ['x'] };
   const local: [string, string][] = [
     ['faber.unsent.chat', 'hello'], ['faber.unsent-attachments.chat', '1'], ['faber.unsent.sent', 'old'], ['faber.unsent-attachments.gone', '1'],
     ['faber.unsent.forgot', 'x'], ['faber.unsent-attachments.forgot', 'forget'], ['faber.place', '{"p":1}'],
   ];
-  assert.deepEqual(draftsOf(local, new Map([['chat', record]]), ['sent']), {
+  assert.deepEqual(await draftsOf(local, async (script) => script.includes('"chat"') ? { size: 64, record } : undefined, ['sent']), {
     drafts: [{ key: 'chat', text: 'hello', attachments: { images: [{ name: 'a.png', mediaType: 'image/png', type: 'image/png', bytes: 'aGk=' }], files: [], inlined: ['x'] } }],
     place: '{"p":1}',
     incomplete: true,
     more: false,
   });
+});
+
+test('both pending import markers hide partial drafts', async (t) => {
+  for (const kind of ['tauri', 'legacy']) {
+    const mark: [string, string] = [`faber.${kind}-drafts-imported.a`, 'pending'];
+    const { move, written } = pages(t, undefined, mark);
+    assert.deepEqual(await moveFrom2(move), { local: 0, attachments: 0, failed: 0 });
+    assert.ok(!written.some((script) => script.includes('hello')));
+    assert.deepEqual(await draftsOf([['faber.unsent.a', 'half'], mark], async () => assert.fail(), []),
+      { drafts: [], place: null, incomplete: true, more: false });
+  }
+});
+
+test('only unfinished attachments are read and a failure leaves the next draft', async () => {
+  const reads: string[] = [];
+  const batch = await draftsOf([['faber.unsent-attachments.a', '1'], ['faber.unsent-attachments.b', '1'], ['faber.unsent.c', 'ok']], async (script) => {
+    reads.push(script);
+    throw new Error('unreadable');
+  }, ['a']);
+  assert.equal(reads.length, 1);
+  assert.match(reads[0]!, /"b"/);
+  assert.deepEqual(batch, { drafts: [{ key: 'c', text: 'ok', attachments: undefined }], place: null, incomplete: true, more: false });
+});
+
+test('legacy batches stop at 256 fields or 24 MiB and bound the saved place', async () => {
+  const local = Array.from({ length: 257 }, (_, i): [string, string] => [`faber.unsent.${i}`, 'x']);
+  const batch = await draftsOf([...local, ['faber.place', 'x'.repeat(4097)]], async () => assert.fail(), []);
+  assert.deepEqual([batch.drafts.length, batch.more, batch.place], [256, true, null]);
+  const sized = await draftsOf([['faber.unsent.a', 'x'], ['faber.unsent-attachments.b', '1']], async () => ({ size: 24 * 1024 * 1024 - 4 }), []);
+  assert.deepEqual(sized, { drafts: [{ key: 'a', text: 'x', attachments: undefined }], place: null, incomplete: false, more: true });
 });

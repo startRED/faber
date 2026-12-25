@@ -13,16 +13,16 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { type Disk, missing, replaceFile, writeFault } from '../lib/files.ts';
-import { type Codec, type Writing, parseJson } from '../shared/codec/codec.ts';
+import { type Disk, missing, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
+import { type Codec, type Writing, keepingUnknown, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, encodeSorted, fromWire } from '../shared/codec/json.ts';
-import { conversation as conversationCodec, message as messageCodec, toolUse } from '../shared/codec/model.ts';
+import { conversation, message, toolUse as step } from '../shared/codec/model.ts';
 import { recordEarlier } from '../shared/codec/store.ts';
 import type { Conversation, Message, ToolUse } from '../shared/model.ts';
 import type { RecordPart } from '../shared/store.ts';
 import { fault, readFault, utf8 } from './fault.ts';
 import { KEPT, settle, settled } from './messages.ts';
-import type { Rest } from './pace.ts';
+import { type Rest, paced } from './pace.ts';
 import { type Stamp, folderThere, readPlain } from './plain.ts';
 import { cutList } from './scan.ts';
 
@@ -30,13 +30,17 @@ import { cutList } from './scan.ts';
 export const SPLIT = 3 << 20;
 /** A part takes messages until it reaches this. */
 export const PART = 4 << 20;
-/** A file longer than this is parsed a message at a time. */
-const WHOLE = 4 << 20;
+/** Above this size, parse a message or tool at a time, even within a single part. */
+const WHOLE = 512 << 10;
 /** How a main file with parts begins; every other conversation file begins with its own first field. */
 const MARK = '{"earlierMessages":';
 const NEWEST = '"newestMessages":[';
 
 type Json = Record<string, unknown>;
+/** A later Faber may have written the record: what this one does not know goes back as it came. */
+const conversationCodec = keepingUnknown(conversation);
+const messageCodec = keepingUnknown(message);
+const toolUse = keepingUnknown(step);
 
 /** Where a message lies: message number `index` of the part `file`. */
 interface Home {
@@ -75,11 +79,14 @@ const made = <T>(codec: Codec<T>, value: T, sorted = false): Ready => {
   return { value: codec.write(value, to), ordered: to.ordered };
 };
 
+/** The fields of a value made ready: a `Map` when one is named like an index, as a later Faber may name it. */
+const fieldsOf = (value: unknown): [string, unknown][] => (value instanceof Map ? [...(value as Map<string, unknown>)] : Object.entries(value as Json));
+
 /** The object's text around the list under `key`, which is left for the caller to fill: what comes before it and after. */
 const around = ({ value, ordered }: Ready, key: string): [string, string] => {
-  const fields = Object.entries(value as Json);
+  const fields = fieldsOf(value);
   const at = fields.findIndex(([name]) => name === key);
-  const text = (some: [string, unknown][]): string => encode(ready, { value: Object.fromEntries(some), ordered });
+  const text = (some: [string, unknown][]): string => encode(ready, { value: ordered ? new Map(some) : Object.fromEntries(some), ordered });
   const before = text(fields.slice(0, at)).slice(0, -1);
   const after = text(fields.slice(at + 1));
   const name = `${JSON.stringify(key)}:[`;
@@ -308,8 +315,8 @@ const mainText = (frozen: Frozen, parts: RecordPart[], newest: Pieces): Pieces =
     const [before, after] = around(frozen.head, 'messages');
     return [Buffer.from(before), ...newest, Buffer.from(after)];
   }
-  const { messages: _, ...fields } = frozen.sortedHead.value as Json;
-  const head = encodeSorted(ready, { value: fields, ordered: false });
+  const fields = fieldsOf(frozen.sortedHead.value).filter(([name]) => name !== 'messages');
+  const head = encodeSorted(ready, { value: new Map(fields), ordered: false });
   const before = `${MARK}${encode(recordEarlier, { newest: lengthOf(newest), parts })},${head.slice(1, -1)},${NEWEST}`;
   return [Buffer.from(before), ...newest, Buffer.from(']}')];
 };
@@ -322,7 +329,7 @@ const forget = async (directory: string, id: string, written: readonly string[])
   if (!written.length) return;
   let named: readonly RecordPart[];
   try {
-    named = split(await readFile(mainFile(directory, id)))?.parts ?? [];
+    named = (await split(await readFile(mainFile(directory, id))))?.parts ?? [];
   } catch (e) {
     if (!missing(e)) return;
     named = [];
@@ -358,14 +365,20 @@ export const sweep = async (directory: string, id: string): Promise<void> => {
 interface Split {
   /** Its fields, with the newest messages under `messages`. */
   fields: Json;
+  items?: Buffer[];
   parts: RecordPart[];
 }
 const PART_NAME = /^[0-9a-fA-F]{32}\.json$/;
-const split = (main: Buffer): Split | undefined => {
+const split = async (main: Buffer, rest = paced()): Promise<Split | undefined> => {
   if (!main.subarray(0, MARK.length).equals(Buffer.from(MARK))) return undefined;
-  const fields = parseJson(utf8(main)) as Json;
+  const cut = main.length > WHOLE ? await cutList(main, 'newestMessages', rest) : undefined;
+  const fields = parseJson(cut?.rest ?? utf8(main)) as Json;
+  const { earlierMessages } = fields;
   fields.messages = fields.newestMessages;
-  return { fields, parts: namedParts(main, fields.earlierMessages) };
+  // Names of the file, not of the conversation: they would stay as fields it does not know.
+  delete fields.newestMessages;
+  delete fields.earlierMessages;
+  return { fields, parts: namedParts(main, earlierMessages), ...(cut && { items: cut.items }) };
 };
 const namedParts = (main: Buffer, earlierMessages: unknown): RecordPart[] => {
   const { newest, parts } = fromWire(recordEarlier, earlierMessages);
@@ -380,7 +393,17 @@ const namedParts = (main: Buffer, earlierMessages: unknown): RecordPart[] => {
 const readMessages = async (texts: Iterable<Buffer>, rest: Rest): Promise<Message[]> => {
   const messages: Message[] = [];
   for (const text of texts) {
-    messages.push(decode(messageCodec, utf8(text)));
+    const tools = text.length > WHOLE ? await cutList(text, 'tools', rest) : undefined;
+    const message = decode(messageCodec, tools?.rest ?? utf8(text));
+    if (tools) {
+      message.tools = [];
+      for (const item of tools.items) {
+        message.tools.push(decode(toolUse, utf8(item)));
+        const pause = rest();
+        if (pause) await pause;
+      }
+    }
+    messages.push(message);
     const wait = rest();
     if (wait) await wait;
   }
@@ -398,7 +421,7 @@ const readWhole = async (main: Buffer, rest: Rest): Promise<Conversation> => {
 
 const readPart = async (bytes: Buffer, count: number, rest: Rest): Promise<Message[]> => {
   let messages: Message[];
-  if (bytes.length > 2 * PART) {
+  if (bytes.length > WHOLE) {
     const cut = await cutList(Buffer.concat([Buffer.from('{"messages":'), bytes, Buffer.from('}')]), 'messages', rest);
     messages = await readMessages(cut?.items ?? [], rest);
   } else {
@@ -444,7 +467,7 @@ export interface Newest {
 }
 const loadOnce = async (directory: string, id: string, rest: Rest, newest?: Newest): Promise<Loaded> => {
   const main = await readFile(mainFile(directory, id));
-  const apart = split(main);
+  const apart = await split(main, rest);
   if (!apart) {
     const c = await readWhole(main, rest);
     delete c.earlier;
@@ -452,6 +475,7 @@ const loadOnce = async (directory: string, id: string, rest: Rest, newest?: Newe
     return { conversation: c, parts: [], homes: [] };
   }
   const c = fromWire(conversationCodec, apart.fields);
+  if (apart.items) c.messages = await readMessages(apart.items, rest);
   const folder = partsFolder(directory, id);
   const open = (part: RecordPart | undefined): Promise<Buffer> | undefined => {
     const reading = part && readFile(join(folder, part.file));
@@ -507,10 +531,12 @@ export const load = async (directory: string, id: string, rest: Rest, newest?: N
  */
 export const loadMain = async (directory: string, id: string, rest: Rest): Promise<Conversation | undefined> => {
   try {
-    const main = await readFile(mainFile(directory, id));
-    const apart = split(main);
+    const main = await retryBusy(() => readFile(mainFile(directory, id)));
+    const apart = await split(main, rest);
     if (!apart) return await readWhole(main, rest);
-    return { ...fromWire(conversationCodec, apart.fields), earlier: apart.parts.reduce((sum, part) => sum + part.count, 0) };
+    const c = fromWire(conversationCodec, apart.fields);
+    if (apart.items) c.messages = await readMessages(apart.items, rest);
+    return { ...c, earlier: apart.parts.reduce((sum, part) => sum + part.count, 0) };
   } catch (e) {
     if (missing(e)) return undefined;
     throw readFault(e);
@@ -595,5 +621,5 @@ export const withRecord = async <T>(directory: string, id: string, rest: Rest, u
 export async function* recordBytes(directory: string, id: string): AsyncGenerator<Buffer> {
   const main = await readFile(mainFile(directory, id));
   yield main;
-  for (const part of split(main)?.parts ?? []) yield await readFile(join(partsFolder(directory, id), part.file));
+  for (const part of (await split(main))?.parts ?? []) yield await readFile(join(partsFolder(directory, id), part.file));
 }

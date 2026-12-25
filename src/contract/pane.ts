@@ -18,6 +18,10 @@ export interface PaneNews {
     | { kind: 'started'; url: string }
     /** It finished, at the address it ended up. */
     | { kind: 'finished'; url: string }
+    /** Chromium never started the requested load. The previous page is still there. */
+    | { kind: 'failed'; url: string }
+    | { kind: 'stayed'; url: string }
+    | { kind: 'reopen'; url: string }
     /** The main frame moved within the same document. */
     | { kind: 'moved'; url: string }
     | { kind: 'titled' }

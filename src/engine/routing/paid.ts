@@ -1,4 +1,5 @@
 // Credits and pay per use are the person's money: a turn that began to spend them without the person's word ends at once.
+import type { EngineNews } from '../../contract/news.ts';
 import type { Services } from '../../contract/ports.ts';
 import type { TurnRef } from '../../contract/state.ts';
 import { exhausted } from '../../core/budget.ts';
@@ -18,12 +19,8 @@ export const byHand = (s: Services, { conversation, reply }: Pick<TurnRef, 'conv
   return !c.messages[at - 1]?.joins || before === undefined || byHand(s, { conversation, reply: before.id });
 };
 
-// contract-request: `EngineNews.quota.spent`.
 /** The news `quota`. `spent`: paid credit of this account went away since it last said how much is left. */
-export interface QuotaNews {
-  readonly vendor: Vendor;
-  readonly spent?: boolean;
-}
+export type QuotaNews = EngineNews['quota'];
 export interface PaidStop {
   /** `spent`: the CLI said that credit went away. */
   (vendor: Vendor, spent: boolean): void;
@@ -44,7 +41,8 @@ export const paidStop = (s: Services, accounts: Accounts, { approved, chosen, go
   if (!paid && !unknown && !billed) return;
   const turns = [...s.conversations.loaded()].flatMap(({ id }) => {
     const turn = s.turns.current(id);
-    if (!turn || s.sessions.live(id)?.vendor !== vendor) return [];
+    const live = s.sessions.live(id);
+    if (!turn || !turn.sid || live?.sid !== turn.sid || live.vendor !== vendor) return [];
     const mine = chosen(turn);
     const stops = (!mine && (unknown || billed)) || (paid && !approved(turn, vendor) && !(mine && billed));
     return stops ? [turn] : [];
@@ -60,8 +58,8 @@ export const paidStop = (s: Services, accounts: Accounts, { approved, chosen, go
     }
     if (why === 'error.quotaOut' && goOn(turn)) continue;
     s.turns.heard(conversation, sid, { type: 'reason', key: why });
-    s.turns.heard(conversation, sid, { type: 'done', ok: false, reason: 'interrupted', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: true });
     s.sessions.retire(conversation, true);
+    s.turns.heard(conversation, sid, { type: 'done', ok: false, reason: 'interrupted', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: true });
     s.log(`a turn stopped before it spent money nobody approved (${vendor}, ${reply})`);
   }
 };

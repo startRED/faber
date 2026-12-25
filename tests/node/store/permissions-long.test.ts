@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { allows, commandArgv, deniesDataWrite, namesProtected, touchesCredentials, touchesSignIn } from '../../../src/store/permissions.ts';
 import { localLinks, target } from '../../../src/store/permissions/links.ts';
 import { leadsInto } from '../../../src/store/permissions/lookup.ts';
@@ -114,17 +115,16 @@ test('a long request gets the answers of a short one, and holds nothing up', win
   assert.ok(!full.answer && full.most < BRIEF, `Full access: ${full.most} ms`);
 });
 
-test('a short request is judged at once, and one that names many places in the worker', windows, async (t) => {
+test('a short request is judged in the main loop, and one that names many places in the worker', windows, async (t) => {
   stores(t);
   const root = folder(t);
-  /** Whether anything else had its turn before the answer came. */
-  const waited = async (count: number): Promise<boolean> => {
-    let others = false;
-    setImmediate(() => void (others = true));
+  const { mock } = t.mock.method(Worker.prototype, 'postMessage');
+  const sent = async (count: number): Promise<number> => {
+    mock.resetCalls();
     assert.equal(await touchesSignIn({ paths: Array.from({ length: count }, (_, n) => `${root.slice(0, 2)}${n}`) }, root, none), false);
-    return others;
+    return mock.callCount();
   };
-  assert.deepEqual([await waited(5), await waited(100)], [false, true]);
+  assert.deepEqual([await sent(5), await sent(100)], [0, 1]);
 });
 
 test('a request nobody can read whole is refused', windows, async (t) => {

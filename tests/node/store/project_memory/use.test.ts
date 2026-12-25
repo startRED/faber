@@ -317,6 +317,21 @@ test('the protected paths have a limit, and none is one that a permission rule r
   assert.deepEqual(found, names.slice(0, found.length));
 });
 
+test('rebuilt approvals come first under both protected path limits', async () => {
+  for (const length of [1, 110]) {
+    const names = Array.from({ length: 32 }, (_, i) => 'a'.repeat(length) + i);
+    const rule = '- Never touch `secret`.';
+    const root = project({
+      [DECISIONS]: [rule, ...names.map((name) => `- Never touch \`${name}\`.`)].map((line) => `${line} [by person]\n`).join(''),
+      secret: '', ...Object.fromEntries(names.map((name) => [name, ''])),
+    });
+    const found = await keptProtected(root, [keptOf(rule)], true);
+    assert.equal(found[0], 'secret');
+    assert.ok(found.length > 1 && found.length <= 32);
+    assert.ok(found.reduce((size, name) => size + root.length + 1 + name.length, 0) <= 2048);
+  }
+});
+
 test('the marks of a closing stop between two notes, and nobody waits for the look at the files', async () => {
   const root = project({ '.faber/memory.md': '- `src/a.rs`\n- `src/b.rs`\n', '.faber/plans.md': '- `src/c.rs`\n' });
   const stop = new AbortController();

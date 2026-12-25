@@ -196,6 +196,7 @@ test('a request the agent read is not said to have been missed', async (t) => {
       await send(d, id, 'JOINS');
       d.says(id, { type: 'tool', id: 'step', name: 'Bash', input: {} });
       d.says(id, { type: 'toolResult', id: 'step', ok: true, declined: false, text: '', parts: [] });
+      await settled();
       d.says(id, { type: 'injected', tag: queued(d, id)[0]?.id ?? '' });
       assert.equal(d.s.conversations.get(id)?.messages.at(-2)?.text, 'JOINS');
     }

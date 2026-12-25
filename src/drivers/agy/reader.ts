@@ -316,7 +316,6 @@ export class AcpReader {
   }
 }
 
-// contract-request: `seenAntigravity` belongs to src/core/sentinels.ts (engine-core/src/sentinels.rs).
 /** The version of `initialize` and, of the models `session/new` (or `resume`) lists, those Auto may choose. */
 export const seenAntigravity = (version: string, models: unknown): Seen => {
   if (!Array.isArray(models)) return { vendor: 'gemini', version: cleanVersion(version) };

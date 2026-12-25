@@ -21,12 +21,6 @@ const QUOTA = new Set(['error.quotaOut', 'error.quotaWait']);
 const MOVED = 'act.recovery.moved';
 const ALONE = { userTurn: { byHand: false } } as const;
 
-/** contract-request: these two on `Waits`, whose record of "Keep going" counts the moves. */
-interface Moves {
-  anotherMove(conversation: string): boolean;
-  switched(conversation: string): void;
-}
-
 /** What one reply was asked to do, kept while it is the last one. */
 interface Transfer {
   readonly reply: string;
@@ -99,7 +93,6 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
       return otherwise;
     }
   };
-  const moves = s.waits as unknown as Partial<Moves>;
   const lastOf = (id: string): Readonly<Message> | undefined => s.conversations.get(id)?.messages.at(-1);
   const change = (id: string, reply: string, make: (m: Message) => void): void => {
     s.conversations.message(id, reply, make);
@@ -161,7 +154,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
   const pending = (id: string, reply: string): Transfer => {
     const last = lastOf(id);
     const running = s.turns.current(id);
-    const t = last?.id === reply && limited(last) && (running === undefined || (running.reply === reply && !s.sessions.live(id))) ? transferOf(id, reply, last.status === 'error') : undefined;
+    const t = last?.id === reply && limited(last) && (running === undefined || (running.reply === reply && s.sessions.live(id)?.sid !== running.sid)) ? transferOf(id, reply, last.status === 'error') : undefined;
     if (!t) throw new Fail('error.permission.stale');
     return t;
   };
@@ -301,7 +294,8 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     timers.set(id, s.clock.after(Math.max(1, (at - now) * 1000), () => void wake(id, t.reply, at)));
   };
   const wake = async (id: string, reply: string, at: number): Promise<void> => {
-    if (!active(id, reply) || lastOf(id)?.waitUntil !== at || s.sessions.live(id)) return;
+    const live = s.sessions.live(id);
+    if (!active(id, reply) || lastOf(id)?.waitUntil !== at || (live && live.sid === s.turns.current(id)?.sid)) return;
     const c = s.conversations.get(id);
     const t = transferOf(id, reply);
     if (!c || !t) return;
@@ -334,7 +328,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     // While "Keep going" is on nobody clicks "move": the work goes to an AI with room, more than once in a turn if it must.
     const unattended = keepsGoing(id);
     if (t.byHand && !explicit && !unattended) return fail(id, reply, 'error.quotaOut'), true;
-    if (t.retried && !(unattended && soft(() => moves.anotherMove?.(id) ?? false, false))) return moveFailed(id, t), true;
+    if (t.retried && !(unattended && soft(() => s.waits.anotherMove(id), false))) return moveFailed(id, t), true;
     const same = unchanged(id, t);
     const project = s.conversations.get(id)?.area === 'project';
     const verdict = verdictOf(t);
@@ -355,7 +349,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     t.retried = true;
     if (s.sessions.live(id)) s.sessions.retire(id, true);
     if (pick.vendor === t.pick.vendor) return await again(id, t, pick), true;
-    if (unattended) soft(() => moves.switched?.(id), undefined);
+    if (unattended) soft(() => s.waits.switched(id), undefined);
     return await moveTo(id, t, pick), true;
   };
   const inBackground = (id: string, reply: string, explicit: boolean): void =>

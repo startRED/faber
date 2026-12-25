@@ -26,7 +26,7 @@ const STRICT: Access = { familyOf: (id) => id, fullAccess: () => false, backgrou
 /** `helper` was started by c1; a private chat is in no family. */
 const familyOf = (id: string): string | undefined => (id === 'private' ? undefined : id === 'helper' ? 'c1' : id);
 /** The real table and dispatcher over a few answers. */
-const host = () => {
+const host = (recovered = async (): Promise<void> => {}) => {
   const ran: [string, unknown][] = [];
   let requests = 0;
   const answers = {
@@ -40,7 +40,7 @@ const host = () => {
     start_conversation: async (given: { by?: string }) => (ran.push(['start_conversation', given]), 'new'),
   };
   const dispatch = dispatcher({ handlers: answers as never, access: STRICT, asks: askBook(() => 0, () => `r${++requests}`), announce: () => {}, crashed: () => {} });
-  return { ran, ...channelHost({ version: '9.8.7-preview.2', testHooks: false, dispatch, isPrivate: (id) => id === 'private', familyOf, feed: feed() }) };
+  return { ran, ...channelHost({ version: '9.8.7-preview.2', testHooks: false, recovered, dispatch, isPrivate: (id) => id === 'private', familyOf, feed: feed() }) };
 };
 const errorOf = async (client: Client, command: string, args: unknown = {}): Promise<unknown> => {
   const answer = await client.call(command, args);
@@ -61,6 +61,20 @@ test('the command line gets the table without the screen\'s commands, and each r
   assert.deepEqual(await errorOf(person, 'state'), { key: 'error.reach.screen' });
   assert.deepEqual(await errorOf(person, 'site_go', { id: 'c', url: 'http://a' }), { key: 'error.host.noWindow' });
   assert.deepEqual(await errorOf(person, 'save_settings', { patch: { appearance: { base: 'nowhere' } } }), { key: 'error.look.fileInvalid', detail: 'base' });
+});
+
+test('the channel answers reads while writes wait for recovery', async () => {
+  const ready = Promise.withResolvers<void>();
+  const { backend, ran } = host(() => ready.promise);
+  const person = { kind: 'person' } as const;
+  const write = backend.dispatch(person, 'interrupt', { id: 'c1' });
+  const read = backend.dispatch(person, 'projects', {});
+  await settled();
+  assert.equal(ran.length, 0);
+  assert.deepEqual(await Promise.race([read, Promise.resolve('blocked')]), []);
+  ready.resolve();
+  await write;
+  assert.equal(ran.length, 1);
 });
 
 test('an AI is held to its own conversation, asks for the rest, and speaks in no other name', async () => {

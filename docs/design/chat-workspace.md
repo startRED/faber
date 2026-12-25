@@ -4,10 +4,11 @@ On Windows, default Chat work lives outside Faber's data folder. Startup recover
 directory identity before loading conversations; an ambiguous destination refuses startup without replacing either
 folder. Reopening keeps the same files, and removing a chat removes its private work. A folder the person picked
 remains theirs and is never removed with the conversation, also when it is a private one: a private folder that a
-project or another chat works in, or in a folder inside it, stays, and so does one while Faber cannot tell. The folder of a
-deleted chat is first renamed to `.faber-gone-<id>-<random>`, and only there is anything deleted. While something in it is in
-use the rename is refused: it is tried again later, from a note (`attachments/.removing-<id>`), and the folder stays
-once anything was done in it after the deletion. On macOS and Linux, startup also moves private Chat
+project or another chat works in, or in a folder inside it, stays, and so does one while Faber cannot tell. Before a deletion is
+answered, the chat's folder and what was attached are renamed to `.faber-gone-<id>-<random>`; from there they go in the
+background, and the next start finishes what was left. While something in a folder is in use the rename is refused: what can go
+is deleted at its place before the answer, and the rest stays for good. Nothing at the old place is touched after the answer.
+On macOS and Linux, startup also moves private Chat
 work to a sibling named by appending `-chat-work` to the resolved data-folder name. A separate
 `chat-workspace-unix.json` record binds the work root by device and inode before
 an atomic move that never replaces a destination. Reopening or recovering an interrupted move preserves the

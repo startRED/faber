@@ -7,6 +7,7 @@ import { type Box, cardBox } from './question-rules.ts';
 
 export interface Question {
   title: string;
+  timeout?: number;
   text?: string;
   fields?: { label: string; secret?: boolean; value?: string }[];
   /** One of these is picked; the first one is, to begin with. */

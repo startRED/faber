@@ -50,12 +50,6 @@ interface Seen {
   readonly answer: string;
   readonly used: number;
 }
-// contract-request: `Sessions.commands`, the `results` and `running` of waits/background.ts.
-export interface CommandResults {
-  results(conversation: string, id: string | null, limit: number): readonly CommandRecord[];
-  running(conversation: string, id: string | null, limit: number): readonly CommandRecord[];
-}
-
 // ---- What a page says ----
 
 const failed = (call: ToolUse): boolean => call.ok === false && !call.declined && !call.interrupted;
@@ -168,12 +162,12 @@ export const reading = (s: Services) => {
    * `live` of the conversation in memory, else what `saved` read of its file. The person may open or move it meanwhile, so
    * the memory is asked again after the file.
    */
-  const from = async <T>(reader: string, id: string, live: (c: Read) => T, saved: () => Promise<Found<T> | null>): Promise<T> => {
+  const from = async <T>(reader: string, id: string, live: (c: Read) => T, saved: (project: string) => Promise<Found<T> | null>): Promise<T> => {
     const project = projectOf(reader) ?? refuse(NO_PROJECT);
     const open = inMemory(id, project);
     if (open) return live(open);
     // The record is read after the rest: unchanged since then, both are of the same file.
-    const found = await saved().catch(() => null);
+    const found = await saved(project).catch(() => null);
     const head = found && (await files.head(id).catch(() => null));
     const current = found !== null && (await files.current(id, found.version));
     if (projectOf(reader) !== project) refuse(OUTSIDE);
@@ -188,7 +182,6 @@ export const reading = (s: Services) => {
       return read && { version: read.version, of: (head) => ({ id, startedBy: head.startedBy, count: read.total, messages: read.messages }) };
     });
 
-  // contract-request: `headers` of the store with a role, and with the version it read. With one, no whole conversation is read here.
   const headers = (reader: string, id: string, start: number, limit: number, role: Role | null): Promise<ConversationHeaders> =>
     from(reader, id, (c) => headersOf(c as Conversation, start, limit, role ?? undefined), async () => {
       const read = await files.read(id);
@@ -206,13 +199,18 @@ export const reading = (s: Services) => {
   /** Nothing runs a conversation that is not in memory: a reply its file calls under way was cut off. */
   const savedState = (row: Summary | undefined, last: Readonly<Message> | undefined): RunStateName => (last?.status === 'streaming' ? 'interrupted' : (row?.state ?? 'unconcluded'));
   const preview = (reader: string, id: string): Promise<Preview> =>
-    from(reader, id, previewOf, async () => {
-      // The newest reply is one of the last messages; the state of the whole is in the list already.
-      const read = await files.page(id, -4, 4);
+    from(reader, id, previewOf, async (project) => {
+      const read = await files.projectHistoryRecord(id, project);
       if (!read) return null;
-      const last = read.messages.findLast((m) => m.role === 'assistant');
+      const { history, version } = read;
+      if ('latest' in history) {
+        const { title, state, id: reply, words } = history.latest;
+        return { version, of: () => ({ title, state, reply, words }) };
+      }
+      const { messages } = history.complete;
+      const last = messages.findLast((m) => m.role === 'assistant');
       const row = files.list().find((one) => one.id === id);
-      return { version: read.version, of: (head) => ({ title: head.title, state: savedState(row, read.messages.at(-1)), reply: last?.id, words: last ? said(last) : '' }) };
+      return { version, of: (head) => ({ title: head.title, state: savedState(row, messages.at(-1)), reply: last?.id, words: last ? said(last) : '' }) };
     });
 
   /** Reading the same answer again in one turn is answered briefly, unless the context shrank since: it was compacted. */
@@ -273,8 +271,7 @@ export const reading = (s: Services) => {
     const id = asked.id ?? reader;
     const { startedBy } = await page(reader, id, 0, 0);
     if (reader !== id && startedBy !== reader) refuse('command results are available to their conversation or its direct starter');
-    const { commands } = s.sessions as { readonly commands?: CommandResults };
-    if (!commands) return refuse('this version of Faber does not keep command results yet');
+    const { commands } = s.sessions;
     const rows = asked.runningOnly ? commands.running(id, asked.tool, asked.limit) : commands.results(id, asked.tool, asked.limit);
     if (asked.tool !== null && rows.length === 0) refuse(asked.runningOnly ? 'no running command with that id was found' : 'no result with that id remains in this Faber run');
     return commandRows(id, rows, asked.tool !== null, asked.runningOnly);

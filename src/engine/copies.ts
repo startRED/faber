@@ -23,19 +23,6 @@ const CLOSING = 3_000;
 /** A copy being made when Faber closes gets longer: cut short, it has to be made again. */
 const CLOSING_MADE = 10_000;
 
-// contract-request: this belongs to `Copies` once a warm-up in `sessions` also serves projects.
-export interface CopyPort extends Copies {
-  /** A sweep of the copies is under way: a restart would cut it. */
-  sweeping(): boolean;
-  /** It will get a copy at its first message: nothing may start in the project's folder before. */
-  due(conversation: string): boolean;
-  /**
-   * Names the copy its first turn will make, before that message is saved: the screen shows the branch from what `send` left,
-   * and a restart finds it. Answers how to take the name back, when it gave one.
-   */
-  name(conversation: string): (() => void) | undefined;
-}
-
 interface Making {
   readonly folder: string;
   readonly data: string;
@@ -180,7 +167,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
   /** A record without a repository (`root`) is only a name. */
   const nameCopy = (id: string, plan: Making): void =>
     void s.conversations.edit(id, 'projects', (c) => void (c.copy = { path: join(home(plan.data), id), branch: plan.branch, root: '' }));
-  const port: CopyPort = {
+  const port: Copies = {
     name(id) {
       const plan = closing || making.has(id) || s.git.missing() || s.conversations.get(id)?.copy ? null : planOf(id, '');
       if (!plan) return undefined;
@@ -194,10 +181,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       if (c.area !== 'project') return false;
       return c.copy ? !made(c.copy) : (c.messages.length === 0 || c.projectStartPending === true) && (projectOf(c)?.separateCopies ?? false);
     },
-    folder: (id) => {
-      const copy = s.conversations.get(id)?.copy;
-      return copy ? storage.folder(id, copy) : null;
-    },
+    folder: (id, copy = s.conversations.get(id)?.copy) => copy ? storage.folder(id, copy) : null,
     async ready(id, reply) {
       const under = making.get(id);
       if (under) return under;

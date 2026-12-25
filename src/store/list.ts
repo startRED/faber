@@ -138,7 +138,12 @@ export const rowsOf = ({ directory, file, clock, build = buildOf(import.meta.fil
     }
   };
 
-  const ids = async (): Promise<string[]> => (await readdir(directory).catch(() => [])).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5));
+  const ids = async (): Promise<string[]> => (await readdir(directory)).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5));
+  let missed = false;
+  const now = (): Summary[] => {
+    const seen = [...rows.values()].map(shown).concat([...unreadable].map(([id, u]) => (rows.has(id) ? undefined : u.row)));
+    return seen.filter((row) => row !== undefined).sort((a, b) => b.updatedAt - a.updatedAt);
+  };
 
   /** What stands in the list for a file that failed twice: the person sees there is something, and its bytes are kept. */
   const damagedRow = async (id: string, stamp: Stamp): Promise<Summary | undefined> => {
@@ -183,7 +188,9 @@ export const rowsOf = ({ directory, file, clock, build = buildOf(import.meta.fil
   };
   const listed = async (): Promise<Summary[]> => {
     await ready();
-    const all = await ids();
+    const all = await ids().catch(() => undefined);
+    missed = !all;
+    if (!all) return now();
     const there = new Set(all);
     for (const id of rows.keys()) if (!there.has(id)) dirty = rows.delete(id) || dirty;
     for (const id of unreadable.keys()) if (!there.has(id)) unreadable.delete(id);
@@ -196,12 +203,9 @@ export const rowsOf = ({ directory, file, clock, build = buildOf(import.meta.fil
   };
 
   return {
-    now() {
-      const seen = [...rows.values()].map(shown).concat([...unreadable].map(([id, u]) => (rows.has(id) ? undefined : u.row)));
-      return seen.filter((row) => row !== undefined).sort((a, b) => b.updatedAt - a.updatedAt);
-    },
+    now,
     has: (id) => rows.has(id) || unreadable.has(id),
-    unsure: () => [...unreadable.values()].some((u) => !u.row && !u.dismissed),
+    unsure: () => missed || [...unreadable.values()].some((u) => !u.row && !u.dismissed),
     forget(id) {
       dirty = rows.delete(id) || dirty;
       unreadable.delete(id);
@@ -224,7 +228,7 @@ export const rowsOf = ({ directory, file, clock, build = buildOf(import.meta.fil
       inTurn(async () => {
         if (loaded && dirty && build !== '' && (now || clock.steady() - keptAt >= KEEP_EVERY_MS)) await write();
       }),
-    ids,
+    ids: () => ids().catch(() => []),
     async damaged(id) {
       if (!plainId(id)) throw fault('read');
       const copy = `${path(id)}.damaged`;

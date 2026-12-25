@@ -10,7 +10,7 @@ import { bool, def, parseJson, req, str, struct } from '../shared/codec/codec.ts
 import type { Conversation, Message, Role, RunStateName, Summary } from '../shared/model.ts';
 import type { ChildOnStart, ConversationHeaders } from '../shared/store.ts';
 import { savedState } from '../core/conversation_state.ts';
-import { fault, plainId, utf8 } from './fault.ts';
+import { fault, isFault, plainId, utf8 } from './fault.ts';
 import { type Row, type Rows, stampOf } from './list.ts';
 import { type Page, type ProjectHistory, type Selection, inProject, readHeaders, readLatest, readPage } from './history.ts';
 import { type Rest, paced } from './pace.ts';
@@ -395,7 +395,11 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     get: async (id) => (await getAsOf(id))?.conversation,
     getAsOf,
     async head(id) {
-      const c = plainId(id) ? await loadMain(directory, id, paced()).catch(() => undefined) : undefined;
+      if (!plainId(id)) return undefined;
+      const c = await loadMain(directory, id, paced()).catch((e: unknown) => {
+        if (isFault(e, 'corrupt')) return undefined;
+        throw e;
+      });
       return c?.id === id ? c : undefined;
     },
     still: async (id, version) => (await stampOf(path(id))) === version,

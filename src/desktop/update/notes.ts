@@ -5,6 +5,7 @@
 // - `update-failed`: `{"version","reason"}`, the last install that did not happen; the screen shows it until that version
 //   or a later one runs. The installer writes the last one too (installer/windows/faber.nsi).
 import { closeSync, fsyncSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { withoutEnds } from '../../lib/text.ts';
 import { compareVersions, parseVersion } from './version.ts';
@@ -94,8 +95,12 @@ export function forgetFailed(dataDir: string): void {
 }
 
 export function readFailed(dataDir: string): Failed | null {
+  return parseFailed(read(dataDir, FAILED));
+}
+
+function parseFailed(text: string | null): Failed | null {
   try {
-    const value: unknown = JSON.parse(read(dataDir, FAILED) ?? 'null');
+    const value: unknown = JSON.parse(text ?? 'null');
     if (value === null || typeof value !== 'object') return null;
     const { version, reason } = value as Record<string, unknown>;
     if (typeof version !== 'string' || typeof reason !== 'string') return null;
@@ -107,9 +112,26 @@ export function readFailed(dataDir: string): Failed | null {
 
 /** The failed install to tell the person about: none once the version that runs is that one or a later one. */
 export function failedInstall(dataDir: string, running: string): Failed | null {
-  const failed = readFailed(dataDir);
+  return newerFailure(readFailed(dataDir), running);
+}
+
+function newerFailure(failed: Failed | null, running: string): Failed | null {
   const [tried, now] = [parseVersion(failed?.version ?? ''), parseVersion(running)];
   return failed && tried && now && compareVersions(tried, now) > 0 ? failed : null;
+}
+
+export async function loadFailure(dataDir: string, running: string, signal: AbortSignal): Promise<Failed | null> {
+  const text = await readFile(path.join(dataDir, FAILED), { encoding: 'utf8', signal }).catch(() => '');
+  signal.throwIfAborted();
+  return newerFailure(parseFailed(text), running);
+}
+
+export async function installNotes(dataDir: string, running: string, signal: AbortSignal): Promise<{ failed: Failed | null; tried: string }> {
+  const [failed, tried] = await Promise.all([
+    loadFailure(dataDir, running, signal), readFile(path.join(dataDir, TRIED), { encoding: 'utf8', signal }).catch(() => ''),
+  ]);
+  signal.throwIfAborted();
+  return { failed, tried };
 }
 
 /** Why a file or a program could not be written or started. */

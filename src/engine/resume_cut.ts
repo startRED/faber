@@ -7,7 +7,6 @@ import { type InstallGate, RESUME_WAIT } from './install_gate.ts';
 import { unlessMissing } from './not_ported.ts';
 import { conclusionLine } from './turns/running.ts';
 import { cutWhileResumingWait } from './wait/rules.ts';
-import type { WaitsPlus } from './waits.ts';
 import type { Tools } from './waits/tools.ts';
 
 /** What others bring back themselves: what an update cut, and leaders nobody else will wake (`resumeLeaders`). */
@@ -83,10 +82,6 @@ export const resumeCut = (s: Services, t: Tools, closed: ClosedReplies, resumeQu
   };
 };
 
-// contract-request: `Siblings.quietTeams`: the leaders of teams where nobody works any more, with their members, as `siblings` read them at start.
-export interface WithQuietTeams {
-  quietTeams?(): ReadonlyMap<string, readonly string[]>;
-}
 /**
  * What closing Faber cut, in the order that leaves each conversation to one of the three: an update, this file, a leader's
  * own return. Asked once, when every module started. A part that fails is told and never keeps Faber from opening.
@@ -100,10 +95,10 @@ export const resumeAtStart = async (s: Services, gate: Pick<InstallGate, 'resume
       return undefined;
     }
   };
-  const waits = s.waits as WaitsPlus;
+  const waits = s.waits;
   // A list that failed brings nobody back itself, so theirs is work like any other.
   const updated = (await tried('the work an update cut', () => gate.resumeAfterUpdate())) ?? [];
-  const teams = unlessMissing(() => (s.siblings as WithQuietTeams).quietTeams?.(), undefined) ?? new Map<string, readonly string[]>();
+  const teams = unlessMissing(() => s.siblings.quietTeams(), new Map<string, readonly string[]>());
   await tried('the work closing Faber cut', () => waits.resumeCut({ updated, leaders: new Set(teams.keys()) }));
   if (teams.size > 0) waits.resumeLeaders(teams);
 };

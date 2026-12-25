@@ -61,8 +61,30 @@ async function watch(ctx: Ctx, name: string, page: Page, names: string[], act: (
   mkdirSync(ctx.shots, { recursive: true });
   writeFileSync(path.join(ctx.shots, `trace-${name.replace(/[^a-z0-9]/gi, '-')}.json`), JSON.stringify(out));
   const problem = sx.coverageProblem(out, names);
-  ensure(!problem, `infrastructure: incomplete sampling for ${name}: ${problem}`);
+  if (problem) {
+    const detail = names.includes('tutorial.card') ? ` ${JSON.stringify(tutorialTiming(out))}` : '';
+    throw new Error(`infrastructure: incomplete sampling for ${name}: ${problem}${detail}`);
+  }
   return { samples: names.map((n) => out.samples[n] ?? []), anims: out.animations ?? [], elsewhere: out.elsewhere ?? [] };
+}
+
+export function tutorialTiming(out: sx.Trace | null) {
+  const rows = out?.samples?.['tutorial.card'] ?? [];
+  const nonpositive = [];
+  let maxGap: { ms: number; before: sx.Sample; after: sx.Sample } | undefined;
+  for (let i = 1; i < rows.length; i++) {
+    const before = rows[i - 1]!;
+    const after = rows[i]!;
+    const ms = after[0]! - before[0]!;
+    if (ms <= 0) nonpositive.push({ i, ms, from: before[0], to: after[0] });
+    if (!maxGap || ms > maxGap.ms) maxGap = { ms, before, after };
+  }
+  const longTasks = out?.longTasks?.filter(({ at, ms }) => maxGap && at < maxGap.after[0]! && at + ms > maxGap.before[0]!);
+  return {
+    elapsed: out?.elapsed, first: rows[0]?.[0] ?? null, nonpositive, maxGap: maxGap ?? null,
+    firstVisible: rows.find((r) => r[1] === 1 && r[6]! > 0)?.[0] ?? null,
+    longTasks: out?.longTasksSupported === false ? 'unsupported' : longTasks ?? [], milestones: out?.milestones,
+  };
 }
 
 const caught = (what: string, found: boolean) => ensure(found, `planted defect not caught: ${what}`);
@@ -77,6 +99,8 @@ function judgeMotion(ctx: Ctx, found: sx.Finding[], screen: string, surface: str
 
 /** Opens or closes the running column from the keyboard: a new conversation has no top bar, so no run button either. */
 const toggleRunning = (page: Page) => page.press('Control+.');
+const tagPanel = (page: Page, selector: string, surface: string) =>
+  page.on(css(selector), 'attached', `el.dataset.surface = ${JSON.stringify(surface)}; return {};`);
 const click = (page: Page, selector: string) => page.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw new Error('nothing matches'); el.click(); return true; })()`);
 const screenOf = (page: Page) => page.eval<string>("document.querySelector('[data-screen]')?.dataset.screen ?? 'unknown'");
 
@@ -228,7 +252,7 @@ async function shortMenus(ctx: Ctx, page: Page, mode: string, found: sx.Finding[
         }
         if (selector === '.cmenu') await page.rightClick(css('.composer textarea'));
         else await page.click(css('#set-permissions-pick'));
-        await page.eval(`document.querySelector(${JSON.stringify(selector)}).dataset.surface = ${JSON.stringify(surface)}; true`);
+        await tagPanel(page, selector, surface);
       });
       if (mode === 'full') judgeMotion(ctx, found, selector === '.cmenu' ? 'chat.new' : 'settings', surface, step, mode, watched.samples[0]!);
       else {
@@ -287,6 +311,19 @@ async function motion(ctx: Ctx): Promise<void> {
     const trace = await window.__sx.finish(); host.remove(); return { state, animations: trace.animations }; })()`);
   ensure(seen.state[0] === 1 && Math.abs((seen.state[5] ?? 0) - 0.5) < 0.01, `the probe must count the opacity of a shadow host (present, then 0.5 opacity wanted): ${JSON.stringify(seen)}`);
   ensure(seen.animations.some((a) => a.target.includes('probe-twin')), 'the probe must record animations inside the exit shadow root');
+
+  await page.eval("setTimeout(() => { const panel = document.createElement('div'); panel.id = 'late-panel'; document.body.append(panel); }, 50); true");
+  await tagPanel(page, '#late-panel', 'late');
+  equal(await page.eval("(() => { const panel = document.querySelector('#late-panel'); panel?.remove(); return panel?.dataset.surface; })()"), 'late', 'a late panel is tagged once attached');
+
+  const timing = tutorialTiming({
+    samples: { 'tutorial.card': [[0, 0], [12, 0], [12, 0], [11, 0], [141, 1, 0, 0, 1, 1, 1]] },
+    longTasks: [{ at: 20, ms: 90 }, { at: 160, ms: 60 }],
+  });
+  caught('tutorial clock duplicates, reversals and a long task in the largest gap',
+    timing.first === 0 && timing.firstVisible === 141 && timing.nonpositive.map((d) => d.ms).join() === '0,-1'
+    && timing.maxGap?.ms === 130 && timing.maxGap.before[0] === 11 && timing.maxGap.after[0] === 141
+    && Array.isArray(timing.longTasks) && timing.longTasks.length === 1 && timing.longTasks[0]?.at === 20);
 
   // The tutorial card, coming in and moving to the next step.
   await page.waitVisible(await page.named('heading', 'first.start.title'));
@@ -351,7 +388,7 @@ async function motion(ctx: Ctx): Promise<void> {
 
   // A recorded provider reply, not a simulated DOM animation.
   await selectModel(page, 'Claude Haiku');
-  await page.eval("document.querySelector('.app').dataset.surface = 'rehearsal.app'; true");
+  await tagPanel(page, '.app', 'rehearsal.app');
   await watch(ctx, 'reply streams', page, ['rehearsal.app'], async () => {
     await ask(page, QUESTION);
     await page.waitFor('the recorded reply to finish', "!!document.querySelector('article.ai .actions') && document.querySelector('article.ai .md')?.textContent.includes('Rayleigh scattering')");

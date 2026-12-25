@@ -31,7 +31,7 @@ const SIGN_IN_FILES = [
 /**
  * Faber's approval records may be read but never changed; an Edit rule covers Write too. The person's own MCP servers are
  * under them and may not be read either: they hold keys.
- * contract-request: the names are `FABER_RECORDS` and `ENGINE_NOTES` of src/store/permissions.ts and `own_servers::FOLDER`.
+ * The names are `FABER_RECORDS` and `ENGINE_NOTES` of src/store/permissions.ts and `own_servers::FOLDER`.
  */
 const RECORD_RULES = [
   'Edit(//**/decisions-kept.json)',

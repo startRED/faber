@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { Launcher, Programs } from '../contract/ports.ts';
 import { driverProcess } from '../drivers/native_process.ts';
+import { systemClock } from '../lib/clock.ts';
 import { processes, programsNamed, spawn, type NativeChild } from '../native/index.ts';
 import { onBudget } from '../projects/verify/budget.ts';
 import { Fail } from '../shared/failure.ts';
@@ -10,6 +11,7 @@ import type { Vendor } from '../shared/model.ts';
 import { findCliSoon } from '../store/cli.ts';
 import { putBackCut } from '../store/install/place.ts';
 import type { Cli } from '../shared/store.ts';
+import { LATE, within } from './pane/wait.ts';
 
 const agentSpawn = onBudget(spawn);
 
@@ -35,7 +37,10 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
   const bin = standIns && process.env['FABER_DATA_DIR'] ? join(process.env['FABER_DATA_DIR'], 'bin') : undefined;
   const look = async (vendor: Vendor): Promise<Cli | undefined> => {
     const given = standIns ? named(vendor) : undefined;
-    return given === undefined ? ((await findCliSoon(COMMANDS[vendor], bin)) ?? undefined) : (given ?? undefined);
+    if (given !== undefined) return given ?? undefined;
+    // Leave time for the channel to open within the command line's ten-second startup wait.
+    const cli = await within(systemClock, 8_000, findCliSoon(COMMANDS[vendor], bin));
+    return cli === LATE ? undefined : cli ?? undefined;
   };
   // Where Faber puts Codex and Antigravity (engine/tools/setup.ts). A test run looks at the person's own folders in nothing but its
   // search.
@@ -64,10 +69,10 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
       found = now;
       if (moved.length > 0) changed(moved);
     },
-    async open({ cli, args, cwd, env }) {
+    async open({ cli, args, cwd, env, belowNormal = false }) {
       let child: NativeChild;
       try {
-        child = await agentSpawn({ file: cli.command, args: [...cli.prefix, ...args], cwd, env });
+        child = await agentSpawn({ file: cli.command, args: [...cli.prefix, ...args], cwd, env, belowNormal });
       } catch (e) {
         if ((e as { code?: string }).code === 'NotFound') throw new Fail('error.notConnected');
         throw e;

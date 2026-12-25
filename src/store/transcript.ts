@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { inBatches } from '../lib/batch.ts';
 import { type Disk, realDisk, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import { revision } from '../lib/ids.ts';
 import { keyedMutex } from '../lib/mutex.ts';
@@ -140,6 +141,7 @@ let temporaries = 0;
 
 export const transcriptStore = (root: string, disk: Disk = realDisk): TranscriptStore => {
   const locks = keyedMutex();
+  const writing = new Map<Promise<unknown>, string>();
   const checked = (conversation: string, call?: string): void => {
     if (!validConversation(conversation) || (call !== undefined && !validCall(call))) throw fault('corrupt');
   };
@@ -291,7 +293,10 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
     async keepInput(conversation, call, name, input) {
       const text = valueText(input);
       if (byteLength(text) <= 4096) return undefined;
-      const detail = await keepWhole(conversation, call, text).catch(() => undefined);
+      const saving = keepWhole(conversation, call, text).catch(() => undefined);
+      writing.set(saving, conversation);
+      const detail = await saving;
+      writing.delete(saving);
       if (!detail) return undefined;
       const wholeRoot = name === 'commandExecution' && typeof input === 'string';
       return { input: shorten(parseJson(text), wholeRoot, ['Agent', 'Task', 'Helper'].includes(name)), detail };
@@ -313,13 +318,21 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
       return texts.join('');
     },
     async copyDetails(source, destination, calls) {
-      for (const [call, pages] of calls) {
-        for (let page = 0; page < pages; page++) {
+      const all = calls.flatMap(([call, pages]) => Array.from({ length: pages }, (_, page): [string, number] => [call, page]));
+      // Each page waits for the disk three times. One that fails ends the copy only once those beside it are done: the caller
+      // then removes the folder, and nothing may be written into it any more.
+      const failed: unknown[] = [];
+      await inBatches(all, async ([call, page]) => {
+        if (failed.length) return;
+        try {
           const entries = await read(source, call, page, true);
           if (!entries) throw fault('corrupt');
           await append(destination, call, page, entries, true);
+        } catch (e) {
+          failed.push(e);
         }
-      }
+      });
+      if (failed.length) throw failed[0];
     },
     appendTool: (conversation, call, page, tool) => appendBeside(conversation, call, `${numbered(page)}.tool.json`, encode(toolUse, tool)),
     appendCall: (conversation, message, tool) => appendBeside(conversation, tool.id, CALL_FILE, encode(transcriptCallRecord, { message, tool })),
@@ -391,6 +404,14 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
     },
     async removeConversation(conversation) {
       checked(conversation);
+      const pending = [...writing].filter(([, id]) => id === conversation).map(([work]) => work);
+      if (pending.length) {
+        let timer: NodeJS.Timeout | undefined;
+        const limit = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(fault('write')), 5_000);
+        });
+        await Promise.race([Promise.all(pending), limit]).finally(() => clearTimeout(timer));
+      }
       if (!(await folderThere(root))) return;
       const folder = join(root, conversation);
       if (!(await folderThere(folder))) return;

@@ -16,6 +16,7 @@ import { temporaryFolder } from '../temp.ts';
 import { openDesk, until } from './support/desk.ts';
 import { fakeInstaller } from './support/installer.ts';
 import { libraryWorld } from './library/world.ts';
+import { quietChanges } from './support/quiet.ts';
 
 // Nobody's own folders are read.
 process.env['USERPROFILE'] = process.env['HOME'] = temporaryFolder('home');
@@ -94,7 +95,7 @@ test('a branch of a conversation that made the offer starts with the offer spent
   const w = await libraryWorld([]);
   const s = Object.assign(Object.create(w.services) as Services, {
     turns: { busy: () => false, current: () => undefined, moving: () => () => {} },
-    changes: { blocked: () => false, writing: () => false },
+    changes: { ...quietChanges, blocked: () => false, writing: () => false },
   });
   s.conversations.create({ id: 'c', area: 'chat', title: 'Page', biggerOffered: true, messages: [{ id: 'm', role: 'user', text: 'Fix the button', at: 1 }] });
   await s.conversations.saved('c');

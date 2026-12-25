@@ -3,7 +3,7 @@ import { render } from 'solid-js/web';
 import themes from '../../assets/themes.json';
 import { api, type Area, type Message, type Project, type RunningItem, type Summary, type Unsaved } from '../../ui/api.ts';
 import { ContextMenuHost } from '../../ui/ContextMenu.tsx';
-import { installContextMenu, openMenu } from '../../ui/contextmenu.ts';
+import { installContextMenu, menu, openField, openMenu } from '../../ui/contextmenu.ts';
 import { pickUp } from '../../ui/running.ts';
 import { type FoldItem, foldHelpers, nest } from '../../ui/sidebar.ts';
 import { Sidebar } from '../../ui/Sidebar.tsx';
@@ -74,6 +74,22 @@ function sidebar(
     root,
   );
 }
+
+check('right-click: dismissal cancels a field menu waiting for spelling', async () => {
+  const root = stage();
+  try {
+    const field = root.appendChild(document.createElement('textarea'));
+    for (const dismiss of [clickOutside, () => root.dispatchEvent(new Event('scroll'))]) {
+      openField(new MouseEvent('contextmenu'), field, true);
+      dismiss();
+      await settle(300);
+      equal(menu(), undefined);
+    }
+  } finally {
+    clickOutside();
+    root.remove();
+  }
+});
 
 check('right-click: an empty area, a button and the chrome show no menu and the browser menu is stopped', async () => {
   const root = stage();

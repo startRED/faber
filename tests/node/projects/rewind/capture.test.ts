@@ -5,11 +5,11 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { ProtectedRoot } from '../../../../src/native/index.ts';
 import { FILE_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
-import { recordsWith } from '../../../../src/projects/rewind/records.ts';
+import { journalTexts, recordsWith } from '../../../../src/projects/rewind/records.ts';
 import { decode, encode } from '../../../../src/shared/codec/json.ts';
 import { rewindJournal, rewindSavedPoint } from '../../../../src/shared/codec/projects.ts';
 import { type Between, during } from './cuts.ts';
-import { CONVERSATION, Desk, emptySaved, json, key, newFolder } from './support.ts';
+import { CONVERSATION, Desk, emptySaved, json, key, message, newFolder } from './support.ts';
 
 type Captured = Awaited<ReturnType<ProtectedRoot['openCaptured']>>;
 /** Not every volume keeps the journal that gives a file its token; there everything is read again. This one gives them all. */
@@ -309,6 +309,41 @@ test('points and journals are the text the shared format writes', async () => {
   assert.equal(encode(rewindJournal, decode(rewindJournal, journal)), journal);
   assert.equal(encode(own.journal, decode(own.journal, journal)), journal);
 });
+test('a journal written step by step is the text of the shared format, and an unchanged version is made into text once', async () => {
+  const s = await Desk.start();
+  s.write('a', 'before');
+  s.git.names = ['a', 'gone'];
+  await s.capture('m1', 1);
+  s.write('a', 'after');
+  s.write('gone', 'new');
+  await s.seal(2);
+  const { id } = await s.restore('m1', 'both', 3);
+  const own = recordsWith();
+  const journal = decode(own.journal, readFileSync(join(s.store, 'journals', `${id}.json`), 'utf8'));
+  const [operation] = journal.operations;
+  assert.ok(operation?.before && journal.operations.length === 2);
+  let made = 0;
+  const { protection, ...rest } = operation.before;
+  operation.before = Object.defineProperty({ ...rest, protection }, 'protection', { enumerable: true, get: () => (made++, protection) });
+  const expected = structuredClone(journal);
+  const text = journalTexts(own);
+  made = 0;
+  const steps: ((one: typeof journal) => void)[] = [
+    () => {},
+    (one) => void (one.operations[0]!.applied = false),
+    (one) => void (one.operations[0]!.temporary = { path: 'q "\u2028\ud800é', identity: null }),
+    (one) => void (one.operations[1]!.displaced = { path: '7', identity: '\0\xff' }),
+    (one) => void one.retained.push(['__proto__', { oid: 'f'.repeat(64), bytes: 0, protection: '', identity: '\x01', offset: 7, pack: 'e'.repeat(64) }]),
+    (one) => void (one.before = { ...one.before, summary: 'sum', messages: [message('é"', { text: '\ud800\n' })] }),
+    (one) => void Object.assign(one, { point: null, message_id: null, mode: null, operations: [], partial: true, files_done: true }),
+  ];
+  for (const step of steps) {
+    step(journal);
+    step(expected);
+    assert.equal(text(journal), encode(own.journal, expected));
+  }
+  assert.equal(made, 1);
+});
 
 test('the turn of the AI\'s own session goes on the point only for the session that was there before', async () => {
   const s = await Desk.start();
@@ -429,7 +464,7 @@ test('what only a damaged restore needed stays as long as its text, which a star
   writeFileSync(path, '{');
   const kept = s.packs();
   await s.reopen(now);
-  assert.deepEqual([s.history.brokenRoots(), s.history.damagedFor()], [[s.folder], [CONVERSATION]]);
+  assert.deepEqual([s.history.brokenRoots(), s.history.damagedFor()], [[s.folder], [[CONVERSATION, false]]]);
   assert.deepEqual(await s.history.putDamagedApart(), []);
   for (let start = 0; start < 2; start++) {
     assert.deepEqual([existsSync(path), readFileSync(apart, 'utf8'), s.packs(), s.history.brokenRoots(), s.history.damagedFor(), await s.history.readAgain()], [false, '{', kept, [], [], []]);
@@ -438,4 +473,101 @@ test('what only a damaged restore needed stays as long as its text, which a star
   assert.deepEqual((await s.restore('m1', 'files', now, ['file'])).failed, [], 'the folder serves');
   await s.reopen(now + 31 * 24 * 3600 * 1000);
   assert.equal(existsSync(apart), false);
+});
+
+test('a restore that a later Faber has not finished holds its folder and conversation until that one does, however old it is', async () => {
+  const now = Date.now();
+  const s = await Desk.start();
+  s.write('file', 'before');
+  s.git.names = ['file'];
+  await s.capture('m1', now);
+  s.write('file', 'after');
+  await s.seal(now);
+  const { id } = await s.restore('m1', 'files', now);
+  const path = join(s.store, 'journals', `${id}.json`);
+  const text = readFileSync(path, 'utf8');
+  const { operations, ...rest } = JSON.parse(text);
+  const later = JSON.stringify({ ...rest, steps: operations });
+  writeFileSync(path, later);
+  const kept = s.packs();
+  const holds = () => [s.history.brokenRoots(), s.history.brokenFor(), s.history.damagedFor()];
+  const held = [[s.folder], [CONVERSATION], []];
+  for (const at of [now, now + 31 * 24 * 3600 * 1000, now + 400 * 24 * 3600 * 1000]) {
+    await s.reopen(at);
+    assert.deepEqual(holds(), held);
+    assert.deepEqual([await s.history.putDamagedApart(), await s.history.readAgain()], [[s.folder], [s.folder]]);
+    assert.deepEqual([holds(), readFileSync(path, 'utf8'), readdirSync(join(s.store, 'journals')), s.packs()], [held, later, [`${id}.json`], kept]);
+  }
+  // The point beside it is of that Faber too.
+  const [point = ''] = readdirSync(join(s.store, 'points'));
+  writeFileSync(join(s.store, 'points', point), '{"format":3}');
+  await s.reopen(now);
+  assert.deepEqual(holds(), held, 'the record itself says where, and whose it is');
+  writeFileSync(path, text);
+  assert.deepEqual([await s.history.readAgain(), s.history.brokenFor(), s.history.recoveryFor(CONVERSATION)], [[], [], true]);
+});
+
+test('a damaged restore older than a month waits for its conversation to be told, and stays a month more', async () => {
+  const day = 24 * 3600 * 1000;
+  const now = Date.now();
+  const s = await Desk.start();
+  s.write('file', 'before');
+  s.git.names = ['file'];
+  await s.capture('m1', now - 40 * day);
+  s.write('file', 'after');
+  await s.seal(now - 40 * day);
+  const { id } = await s.restore('m1', 'files', now - 40 * day);
+  const path = join(s.store, 'journals', `${id}.json`);
+  writeFileSync(path, '{"cut in ha');
+  utimesSync(path, new Date(now - 40 * day), new Date(now - 40 * day));
+  const kept = s.packs();
+  for (let start = 0; start < 2; start++) {
+    await s.reopen(now);
+    assert.deepEqual([existsSync(path), s.history.damagedFor(), s.packs()], [true, [[CONVERSATION, false]], kept]);
+  }
+  await s.history.putDamagedApart();
+  await s.history.cleanup(now);
+  assert.equal(existsSync(`${path}.damaged`), true);
+  for (const [at, there] of [[now, true], [now + 29 * day, true], [now + 31 * day, false]] as const) {
+    await s.reopen(at);
+    assert.equal(existsSync(`${path}.damaged`), there);
+  }
+  assert.deepEqual(s.packs(), []);
+});
+
+test('a restore of a later Faber keeps its name and holds nobody once told, is found by that Faber, and goes when it is old', async () => {
+  const now = Date.now();
+  const s = await Desk.start();
+  s.write('file', 'before');
+  s.git.names = ['file'];
+  await s.capture('m1', now);
+  s.write('file', 'after');
+  await s.seal(now);
+  const { id } = await s.restore('m1', 'files', now);
+  await s.history.acknowledge(id);
+  const path = join(s.store, 'journals', `${id}.json`);
+  const text = readFileSync(path, 'utf8');
+  const { operations, ...rest } = JSON.parse(text);
+  const later = JSON.stringify({ ...rest, steps: operations });
+  writeFileSync(path, later);
+  const old = new Date(now - 40 * 24 * 3600 * 1000);
+  utimesSync(path, old, old);
+  const kept = s.packs();
+  await s.reopen(now);
+  assert.deepEqual([s.history.brokenRoots(), s.history.damagedFor()], [[s.folder], [[CONVERSATION, true]]]);
+  assert.deepEqual(await s.history.putDamagedApart(), []);
+  await s.history.cleanup(now);
+  for (let start = 0; start < 2; start++) {
+    assert.deepEqual([readFileSync(path, 'utf8'), s.packs(), s.history.brokenRoots(), s.history.damagedFor(), await s.history.readAgain()], [later, kept, [], [], []]);
+    await s.reopen(now);
+  }
+  // That Faber can read it: here, with the text put back.
+  writeFileSync(path, text);
+  await s.reopen(now);
+  assert.deepEqual([[...s.history.journals.keys()], readdirSync(join(s.store, 'journals'))], [[id], [`${id}.json`]], 'nothing of the note is left');
+  writeFileSync(path, later);
+  await s.reopen(now);
+  await s.history.putDamagedApart();
+  await s.reopen(now + 31 * 24 * 3600 * 1000);
+  assert.deepEqual([readdirSync(join(s.store, 'journals')), s.packs()], [[], []], 'it holds nothing for ever');
 });

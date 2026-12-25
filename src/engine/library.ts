@@ -4,10 +4,8 @@ import { detect as piecesOf, saveValue } from '../core/pieces.ts';
 import { list as visualsOf } from '../projects/visual.ts';
 import { find as findMentions } from '../projects/mention.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
-import type { WithAdvertised } from './sessions.ts';
 import type { Read } from '../contract/state.ts';
 import type { Search } from '../store/search.ts';
-import type { TranscriptStore } from '../store/transcript.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AgentCommand, Conversation, Vendor } from '../shared/model.ts';
 import { groupsPart } from './groups.ts';
@@ -22,12 +20,6 @@ import { versionsOf } from './versions.ts';
 
 const VENDORS: readonly Vendor[] = ['claude', 'codex', 'gemini', 'local'];
 
-// contract-request: `Store` needs `search` (query, promptHistory); `conversations.search` answers too little for the screen.
-const searchOf = (s: Services): Search => (s.store as unknown as { readonly search: Search }).search;
-
-// contract-request: `Store.transcripts` (readPage).
-const transcriptsOf = (s: Services): TranscriptStore => (s.store as unknown as { readonly archive: { readonly transcripts: TranscriptStore } }).archive.transcripts;
-
 /** The step `callId` of the conversation, if it has it. */
 const callOf = async (s: Services, id: string, callId: string) => (await found(s, id))?.messages.flatMap((m) => m.tools ?? []).find((t) => t.id === callId);
 
@@ -41,9 +33,8 @@ const found = (s: Services, id: string): Promise<Read | null> =>
 /** The last advertised commands: the conversation's own, else what any session of that AI said last. No CLI is started. */
 function commandsOf(s: Services, id: string | null | undefined, vendor: Vendor | null | undefined): AgentCommand[] {
   const own = id == null ? undefined : s.conversations.get(id);
-  const { advertised } = s.sessions as Partial<WithAdvertised>;
   return VENDORS.filter((v) => vendor == null || v === vendor).flatMap((v) =>
-    (own?.commands?.[v] ?? advertised?.get(v) ?? []).map((command) => ({ ...command, vendor: v })),
+    (own?.commands?.[v] ?? s.sessions.advertised.get(v) ?? []).map((command) => ({ ...command, vendor: v })),
   );
 }
 
@@ -55,29 +46,16 @@ export const library: LeafFactory<'library'> = (s) => {
 
   const savePieceValue = async (id: string, messageId: string, block: number, value: unknown): Promise<void> => {
     const record = await s.conversations.open(id);
-    const previous = record.pieceValues;
     const draft = { ...record } as unknown as Conversation;
     const why = saveValue(draft, messageId, block, value);
     if (why) throw new Fail(why);
-    const put = (values: Conversation['pieceValues']): void => {
-      s.conversations.edit(id, 'library', (c) => {
-        if (values === undefined) delete c.pieceValues;
-        else c.pieceValues = values;
-      });
-    };
-    put(draft.pieceValues);
-    try {
-      await s.conversations.saved(id);
-    } catch (e) {
-      put(previous);
-      throw e;
-    }
+    await s.conversations.saved(id, draft.pieceValues);
   };
 
   return {
     // The words of every conversation are read once, in the background; until then the answers say they are not all there.
     async start() {
-      void (searchOf(s) as Search | undefined)?.start();
+      void (s.store.search as Search | undefined)?.start();
       archive.start();
     },
     async stop() {
@@ -91,7 +69,7 @@ export const library: LeafFactory<'library'> = (s) => {
       async child_transcript({ id, callId, page }) {
         const status = (await callOf(s, id, callId))?.transcript;
         if (!status || page >= status.pages) throw new Fail('error.messageGone');
-        const entries = await transcriptsOf(s).readPage(id, callId, page);
+        const entries = await s.store.archive.transcripts.readPage(id, callId, page);
         if (!entries) throw new Fail('error.store.corrupt');
         return entries;
       },
@@ -114,7 +92,7 @@ export const library: LeafFactory<'library'> = (s) => {
         const rows = s.store.conversations.list().flatMap((row) => (row.projectId === projectId && row.results ? [[row.id, row.title, row.results] as const] : []));
         return project(rows);
       },
-      search_messages: ({ query, area }) => searching({ ready: true, hits: [] }, (signal) => searchOf(s).query(query, area, signal)),
+      search_messages: ({ query, area }) => searching({ ready: true, hits: [] }, (signal) => s.store.search.query(query, area, signal)),
       async prompt_history({ requestId, cancel, conversationId, area, projectId }) {
         if (cancel === true) {
           reads.cancel(requestId);
@@ -123,7 +101,7 @@ export const library: LeafFactory<'library'> = (s) => {
         const signal = reads.start(requestId);
         if (!signal) return [];
         try {
-          return await searchOf(s).promptHistory(conversationId ?? undefined, area, projectId ?? undefined, signal);
+          return await s.store.search.promptHistory(conversationId ?? undefined, area, projectId ?? undefined, signal);
         } finally {
           reads.finish(requestId);
         }

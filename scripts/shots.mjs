@@ -6,7 +6,7 @@
 //   node scripts/shots.mjs after             (when the change is done)
 //   node scripts/shots.mjs after --filter homes:
 //
-// The folder is `<target>/faber-test/critique/<label>/`. It runs hidden like every screen test (C006): the window lives on
+// The folder is `.faber/verify/critique/<label>/`. It runs hidden like every screen test (C006): the window lives on
 // a desktop no monitor shows. Nothing here calls an AI: the critique is a separate session that reads the folder.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { build, launch, resize } from './app.mjs';
+import { CRITIQUE } from './council.mjs';
 
 /** The screens the composition scenario photographs, by the name its photos start with. */
 export const SCREENS = ['chat-home', 'project-home', 'conversation', 'project-conversation', 'settings'];
@@ -83,6 +84,7 @@ export function statusPaths(text) {
 
 /** A label names one folder inside the critique folder, nothing else. */
 export const LABEL = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+export { CRITIQUE };
 
 function git(root, args) {
   const out = spawnSync('git', ['-c', 'core.quotepath=false', ...args], { cwd: root, encoding: 'utf8', windowsHide: true });
@@ -137,7 +139,7 @@ async function main(argv) {
   }
   const extra = argv.includes('--filter') ? argv[argv.indexOf('--filter') + 1] : undefined;
   const screens = argv.includes('--every-screen') ? [...SCREENS] : keep(changed(root));
-  const folder = join(root, '.faber', 'verify', 'critique', label);
+  const folder = join(CRITIQUE, label);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
   await photograph(screens, folder);

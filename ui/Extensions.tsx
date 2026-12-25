@@ -4,9 +4,6 @@ import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import { en, type Key } from './locales/en.ts';
 
-// contract-request: `missing` belongs in `SiteExtension` (src/shared/screen.ts).
-type Row = SiteExtension & { missing?: string[] };
-
 /** Extension developer mode as the screen has it (R616): whether it is on, and how the panel's switch turns it off. App sets it
  * from the saved settings; while it is off the browser's bar has no Extensions button. */
 export const [extensionMode, setExtensionMode] = createSignal<{ on: boolean; save: (on: boolean) => Promise<boolean> }>({
@@ -32,7 +29,7 @@ export function ExtensionsButton(props: { open: boolean; onToggle: () => void })
  * browser has not, so an extension that half works does not look broken. It sits in the column's flow, as the page's
  * errors do: the page is a native view, and nothing may lie over it. */
 export function ExtensionsPanel() {
-  const [rows, setRows] = createSignal<Row[]>([]);
+  const [rows, setRows] = createSignal<SiteExtension[]>([]);
   const [error, setError] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
   let reading = 0;
@@ -95,8 +92,8 @@ export function ExtensionsPanel() {
                       <Icon name="close" />
                     </button>
                   </div>
-                  <Show when={row.missing?.length}>
-                    <p class="site-extension-missing">{t('site.extensions.missing', { list: row.missing!.join(', ') })}</p>
+                  <Show when={row.missing.length}>
+                    <p class="site-extension-missing">{t('site.extensions.missing', { list: row.missing.join(', ') })}</p>
                   </Show>
                 </li>
               );

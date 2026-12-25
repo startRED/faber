@@ -4,7 +4,7 @@ export { connectStoreRoots, guarded, type Permissions, type StoreRoots } from '.
 export { ENGINE_NOTES, FABER_RECORDS, claudeRulePath, credentialPiece, leavesFolder, relocatedCredentials, relocatedSignIns, secret, type Var } from './permissions/places.ts';
 export { planBoundary, planPaths, planProbe, type Boundary, type Demand, type Why } from './permissions/boundary.ts';
 export { editsOwnCopy, namesRecord, storeEditRules, type Landing } from './permissions/names.ts';
-export { deniesDataWrite, landing, namesProtected, touchesCredentials, touchesSignIn } from './permissions/request.ts';
+export { deniesDataWrite, landing, landings, namesProtected, touchesCredentials, touchesSignIn } from './permissions/request.ts';
 export { hostWriteAllowed } from './permissions/links.ts';
 export { checkedFolder, cleanTmp, forbiddenFolder, hasTmp, prepareTmp, unattendedRoot, workingRoot } from './permissions/folders.ts';
 export { childEnv, dataSandboxConfig, keepReadOnly, managedCopyConfig, sandboxConfig } from './permissions/sandbox.ts';

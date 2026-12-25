@@ -1,7 +1,8 @@
 // Visual answers (pages, drawings and diagrams) are derived from reply text and from the files a turn wrote; the conversation
 // already keeps their history. Which addresses a drawn page may reach is src/desktop/address.ts, its only reader.
 import { isUtf8 } from 'node:buffer';
-import { Marked, type Token } from 'marked';
+import { decodeHTML } from 'entities';
+import { Marked, type Token, type Tokens } from 'marked';
 import { edited } from '../core/nudge.ts';
 import { asciiLower, byteLength, trim, trimEnd, words } from '../lib/text.ts';
 import { openRoot } from '../native/index.ts';
@@ -150,41 +151,34 @@ function blocks(original: string): Block[] {
   const back = (at: number): number => at + dropped.filter((gone) => gone < at).length;
   const found: Block[] = [];
   let block = 0;
-  let cursor = 0;
-  markdown.walkTokens(markdown.lexer(text), (token: Token) => {
-    if (token.type !== 'code' || token['codeBlockStyle'] === 'indented') return;
-    const mine = block++;
-    const rows = trimEnd(token.raw).split('\n');
-    const opening = trim(rows[0] ?? '');
-    // Tokens come in the order of the text, so each opening line is the next one there. A quote's marks stay between its rows.
-    const start = text.indexOf(opening, cursor);
-    if (start < 0) return;
-    let end = start;
-    for (let left = rows.length; left > 0 && end >= 0; left--) end = text.indexOf('\n', end + (left === rows.length ? 0 : 1));
-    if (end < 0) end = text.length;
-    cursor = end;
-    const kind = kindSaid(token['lang']);
-    const source = kind && fenced(token.raw);
-    if (kind && source !== undefined) found.push({ block: mine, start: back(start), end: back(end), kind, source });
-  });
+  // Marked strips quote and list prefixes from child tokens but preserves their line breaks.
+  const starts = [0];
+  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+  function visit(tokens: Token[], line: number): void {
+    for (const token of tokens) {
+      const first = line;
+      line += token.raw.match(/\n/g)?.length ?? 0;
+      if (token.type === 'list') visit((token as Tokens.List).items, first);
+      else if (token.type === 'blockquote' || token.type === 'list_item') visit(token.tokens ?? [], first);
+      else if (token.type === 'code' && token['codeBlockStyle'] !== 'indented') {
+        const mine = block++;
+        const kind = kindSaid(token['lang']);
+        const source = kind && fenced(token.raw);
+        if (!kind || source === undefined) continue;
+        const rows = trimEnd(token.raw).split('\n');
+        const opening = trim(rows[0] ?? '');
+        const at = starts[first] ?? text.length;
+        const offset = text.slice(at, starts[first + 1]).indexOf(opening);
+        const end = (starts[first + rows.length] ?? text.length + 1) - 1;
+        if (offset >= 0) found.push({ block: mine, start: back(at + offset), end: back(end), kind, source });
+      }
+    }
+  }
+  visit(markdown.lexer(text), 0);
   return found;
 }
 
 // ----- A page's title -----
-
-const LATIN = 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml';
-// ponytail: the names people write in a title; any other stays as written.
-const ENTITIES = new Map<string, string>([
-  ...LATIN.split(' ').map((name, i): [string, string] => [name, String.fromCharCode(160 + i)]),
-  ...Object.entries({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', hellip: '…', bull: '•', trade: '™', euro: '€', larr: '←', uarr: '↑', rarr: '→', darr: '↓', le: '≤', ge: '≥', ne: '≠', infin: '∞' }),
-]);
-function decoded(text: string): string {
-  return text.replace(/&(?:#x([0-9a-f]+)|#([0-9]+)|([A-Za-z][A-Za-z0-9]*));?/gi, (whole: string, hex?: string, decimal?: string, name = '') => {
-    if (hex === undefined && decimal === undefined) return (whole.endsWith(';') && ENTITIES.get(name)) || whole;
-    const code = hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
-    return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : '\ufffd';
-  });
-}
 
 const RAW = ['script', 'style', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes'];
 /** Where the end tag of a raw element starts, or the end of the source. */
@@ -203,7 +197,7 @@ function title(source: string): string | undefined {
     const tag = asciiLower(name);
     if (closing !== '' || !(tag === 'title' || RAW.includes(tag))) continue;
     const end = endOf(source, tag, mark.lastIndex);
-    if (tag === 'title') return words(decoded(source.slice(mark.lastIndex, end))).join(' ') || undefined;
+    if (tag === 'title') return words(decodeHTML(source.slice(mark.lastIndex, end))).join(' ') || undefined;
     mark.lastIndex = end;
   }
   return undefined;

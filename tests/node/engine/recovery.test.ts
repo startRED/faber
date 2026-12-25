@@ -296,3 +296,42 @@ test('work moves only to an AI that may start in that folder, at that level', as
     assert.equal(d.last('c').waitUntil, moves ? undefined : NOW + HOUR);
   }
 });
+
+test('an idle session lets a quota wait wake', async () => {
+  const d = await two();
+  full(d, 'claude', NOW + HOUR);
+  d.sent('c', 'x', { area: 'chat' });
+  await d.out('c', 'claude', chosen);
+  d.live.set('c', { sid: 3, vendor: 'codex' });
+  await d.port.waitForReset('c', d.last('c').id);
+  d.port.signals('claude', { reach: 'clear' });
+  d.clock.tick(HOUR * 1000);
+  await settle();
+  assert.equal(d.dispatched[0]?.pick.vendor, 'claude');
+});
+
+test('a credit stop retires the session before done', async () => {
+  const d = await two();
+  d.sent('c', 'x', { area: 'chat' });
+  Object.assign(d.last('c'), chosen, { vendor: 'claude' });
+  d.turn('c', 'claude');
+  const heard = d.s.turns.heard;
+  const alive: boolean[] = [];
+  d.s.turns.heard = (id, sid, event) => {
+    if (event.type === 'done') alive.push(d.live.has(id));
+    heard(id, sid, event);
+  };
+  d.port.signals('claude', { overageActive: true });
+  assert.deepEqual(alive, [false]);
+});
+
+test('idle credit news spares a new request', async () => {
+  const d = await two();
+  const reply = d.sent('c', 'x', { area: 'chat' });
+  Object.assign(d.last('c'), chosen, { vendor: 'codex' });
+  d.live.set('c', { sid: 1, vendor: 'claude' });
+  d.running.set('c', { conversation: 'c', reply, sid: 0 });
+  d.port.signals('claude', { overageActive: true });
+  assert.deepEqual(d.retired, []);
+  assert.ok(d.running.has('c'));
+});

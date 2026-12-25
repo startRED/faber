@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ServerLaunch } from '../contract/driver.ts';
-import type { LiveSession, Services } from '../contract/ports.ts';
+import type { ComputerControl, LiveSession, Services, Tools } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { DEFAULT_OUT_OF_REACH } from '../core/model.ts';
 import { COMPUTER, launchName } from '../projects/tools/kits/store.ts';
@@ -23,24 +23,10 @@ export interface ComputerParts {
   /** The process that owns Faber's windows, which no AI may operate. In the desktop app that is not the engine's own. */
   readonly windowsPid: number | undefined;
 }
-export interface Computer extends ComputerUse {
-  holds(conversation: string): boolean;
-  /** Whether a session of this conversation that starts for a turn now would have it. */
-  due(conversation: string, session: Pick<LiveSession, 'vendor' | 'permissions'>): Promise<boolean>;
-  /** `turns` says each one, before the CLI reads the message: a turn is about to go out, or a message joined the running one (`joined`: what the person allowed in it still holds). */
-  turn(conversation: string, reply: string, joined: boolean): void;
-  endTurn(conversation: string): void;
-  /** Nobody may be there for this message: it came from the command line. With none named, the last one, which Faber goes on with by itself. */
-  unattended(conversation: string, message?: string): void;
-  /** After a Stop: the process goes, and its hold on the desktop with it. The next message resumes in a new one. */
-  endSession(conversation: string): void;
-}
-// contract-request: `Tools.computer`, which `turns` calls around each turn.
-export interface WithComputer {
-  readonly computer?: Computer;
-}
-export const computerOf = (s: Services): Computer | undefined => {
-  const computer = (s.tools as WithComputer | undefined)?.computer;
+/** What the tools ask of it as well. */
+export interface Computer extends ComputerControl, ComputerUse {}
+export const computerOf = (s: Services): ComputerControl | undefined => {
+  const computer = (s.tools as Tools | undefined)?.computer;
   // A port nobody wrote yet answers a function for any name.
   return typeof computer === 'object' ? computer : undefined;
 };

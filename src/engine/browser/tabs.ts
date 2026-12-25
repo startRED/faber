@@ -4,6 +4,7 @@ import type { Conversations } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { agentTab, bring, close, closeOthers, getTab, keptUrl, newTab, record, reopen, show } from '../../core/browser/tabs.ts';
 import type { TabStep } from '../../host/pane/state.ts';
+import { cloned } from '../../shared/codec/codec.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { SiteTabs } from '../../shared/model.ts';
 
@@ -55,7 +56,7 @@ export function keptTabs(conversations: Conversations): Tabs {
       else delete record.browser;
     });
   /** A copy to change, so a step that comes to nothing leaves the record as it was. */
-  const copyOf = (record: Read): SiteTabs => (record.browser ? structuredClone(record.browser) : { tabs: [] });
+  const copyOf = (record: Read): SiteTabs => (record.browser ? (cloned(record.browser) as SiteTabs) : { tabs: [] });
 
   return {
     of: async (id) => (await found(conversations, id))?.browser ?? null,

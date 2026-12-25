@@ -2,13 +2,12 @@
 // touch no more. A helper keeps the lists of its start, also in the turns its CLI begins by itself.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { WithTakenBackFromHelpers } from '../../../src/engine/helpers.ts';
 import type { Settings } from '../../../src/shared/model.ts';
 import { settled, until } from './support/desk.ts';
 import { crewDesk, type CrewDesk } from './support/helpers.ts';
 
 const server = (name: string) => ({ name, command: 'node', args: [], env: {} });
-const port = (d: CrewDesk) => d.s.helpers as unknown as WithTakenBackFromHelpers;
+const port = (d: CrewDesk) => d.s.helpers;
 /** What nobody may touch is this from now on. `null`: it cannot be read. */
 const forbids = (d: CrewDesk, paths: readonly string[] | null): unknown[][] => {
   const asked: unknown[][] = [];
@@ -57,6 +56,17 @@ test('one more path nobody may touch ends the helpers of that project, fewer pat
   await port(d).neverTouch('p');
   assert.deepEqual([d.atWork(id), h0!.closed], [[], true]);
   assert.match(d.replies()[0]?.[2] ?? '', /changed what nobody may touch/);
+});
+
+test('helpers share the save deadline and stop on a late cached answer', async (t) => {
+  const d = await crewDesk(t);
+  const { id } = await d.crew(1);
+  const asked = forbids(d, []);
+  const deadline = d.s.clock.steady() + 1;
+  const checking = port(d).neverTouch('p', deadline);
+  d.clock.tick(1);
+  await checking;
+  assert.deepEqual([asked[0]?.[2], d.atWork(id)], [deadline, []]);
 });
 
 test('rules that cannot be read count as taken back', async (t) => {

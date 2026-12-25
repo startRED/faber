@@ -1,5 +1,6 @@
 // What Codex reads back when a request of its own is answered, where it is not the usual `{decision}`: a question, a grant of
 // more permissions, and an MCP server's form (`mcpServer/elicitation/request`).
+import { rawJson } from '../../shared/codec/codec.ts';
 import { FORM_TOOL, TOOL_CALL } from '../contract.ts';
 import { at, isObject, list, str, text } from '../json.ts';
 import { trim } from '../text.ts';
@@ -68,10 +69,14 @@ const typed = (field: Field, words: string): unknown => {
   if (choice) return choice.value;
   if (field.choices.length > 0) return undefined;
   if (field.kind === 'string') return words;
-  const whole = field.kind === 'integer' ? /^[+-]?\d+$/ : /^[+-]?(\d+(?:\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
-  const value = whole.test(words) ? Number(words) : Number.NaN;
-  const fits = field.kind === 'integer' ? Number.isSafeInteger(value) : Number.isFinite(value);
-  return fits ? value : undefined;
+  if (field.kind === 'integer') {
+    if (!/^[+-]?0*\d{1,19}$/.test(words)) return undefined;
+    const value = BigInt(words);
+    if (BigInt.asIntN(64, value) !== value) return undefined;
+    return Number.isSafeInteger(Number(value)) ? Number(value) : rawJson(String(value));
+  }
+  const value = /^[+-]?(\d+(?:\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(words) ? Number(words) : Number.NaN;
+  return Number.isFinite(value) ? value : undefined;
 };
 /** The content of an accepted form; undefined when a required field is empty or a number is not one. */
 const filledForm = (fields: readonly Field[], reply: unknown): Record<string, unknown> | undefined => {

@@ -12,6 +12,7 @@ import { systemTimers, type Timers, within } from './runner.ts';
 export type Child = Pick<NativeChild, 'stdin' | 'stdout' | 'stderr' | 'exited' | 'kill' | 'close' | 'tree'>;
 
 const LF = 10;
+const QUEUE_BYTES = 1024 * 1024;
 /** How long an ended process has to say its code. */
 const CODE_MS = 1_000;
 const CONSOLE = 'conhost.exe';
@@ -143,8 +144,19 @@ export const driverProcess = (
   const code = child.exited.then(String, () => 'unknown');
   let reading = false;
   let spoke = false;
+  let queued = 0;
   return {
     stdin: { write: writer(child.stdin) },
+    holdLine(line) {
+      // Count UTF-16 storage and a minimum per entry so even empty lines fill the queue.
+      const bytes = Math.max(128, line.length * 2);
+      queued += bytes;
+      if (queued >= QUEUE_BYTES) child.stdout.pause();
+      return () => {
+        queued -= bytes;
+        if (queued <= QUEUE_BYTES / 2 && child.stdout.isPaused()) child.stdout.resume();
+      };
+    },
     onLine: (listener) => {
       lineListeners.push(listener);
     },

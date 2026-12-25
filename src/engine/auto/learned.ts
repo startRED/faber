@@ -35,10 +35,8 @@ export const learning = (s: Services): Learning => {
       .catch((e: unknown) => s.log(`what an answer taught was not saved: ${e instanceof Error ? e.message : 'unknown'}`));
   const kind = (answer: Readonly<Message> | undefined): string | undefined => (answer?.status === 'done' ? kindOf(answer.reason ?? '') : undefined);
 
-  s.news.on('turnStarted', ({ conversation }) => {
-    const c = s.conversations.get(conversation);
-    const [, first, next] = c?.messages ?? [];
-    const kept = c?.messages.length === 4 && !c.temporary && next?.role === 'user' && next.wake === undefined ? kind(first) : undefined;
+  s.news.on('answerKept', ({ reason }) => {
+    const kept = kindOf(reason);
     if (kept !== undefined) learn(kept, 'kept');
   });
   return {
@@ -50,15 +48,10 @@ export const learning = (s: Services): Learning => {
       learn(what, stepUp ? 'stepUp' : 'redo');
     },
     async forget() {
-      await s.store.learned
-        .change((held) => {
-          const next = structuredClone(held);
-          forget(next);
-          return next;
-        })
-        .catch(() => {
-          throw new Fail('error.autoLearned.forget');
-        });
+      forget(s.store.learned.now());
+      await s.store.learned.change(() => ({ kinds: {} })).catch(() => {
+        throw new Fail('error.autoLearned.forget');
+      });
     },
   };
 };

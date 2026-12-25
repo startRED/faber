@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { snap } from '../../../src/core/budget.ts';
 import { ROUTER } from '../../../src/core/route.ts';
 import { routerInstructions } from '../../../src/engine/auto/guess.ts';
-import type { WithDraft } from '../../../src/engine/sessions/warm.ts';
 import type { Routing, Services } from '../../../src/contract/ports.ts';
 import type { Choice, Pick, Settings, Vendor } from '../../../src/shared/model.ts';
 import { settled } from './support/desk.ts';
@@ -26,6 +26,30 @@ const picks = (w: World, pick: Partial<Pick>): void => {
   routing(w).fallback = () => ({ vendor: 'claude', model: 'claude-sonnet-5-6', effort: 'medium', reason: 'reason.chosen', pace: null, ...pick });
 };
 const saves = (w: World, patch: Partial<Settings>) => w.d.s.store.settings.change((now) => ({ ...now, ...patch }));
+
+test('warming another project during a copy keeps the first agent in its copy', both(async (w) => {
+  const { s, project } = w.d;
+  routing(w).snap = () => snap({ billing: 'subscription' });
+  const path = join(project, 'copy');
+  const other = join(project, 'other');
+  await mkdir(path);
+  await mkdir(other);
+  await s.store.projects.change((all) => [...all, { id: 'other', name: 'Other', path: other }]);
+  Object.assign(s.projects, { folder: async (id: string) => id === 'other' ? other : project });
+  const copy = { path, branch: 'faber/first', root: project };
+  Object.assign(s.copies, {
+    async ready(id: string) {
+      s.conversations.edit(id, 'projects', (c) => void (c.copy = copy));
+      await type(w, { vendor: 'claude' }, { area: 'project', projectId: 'other' });
+      return copy;
+    },
+    folder: () => path,
+  });
+  const id = await s.turns.send({ area: 'project', projectId: 'p', text: 'Start here', images: [], files: [], choice: { vendor: 'claude' } } as never);
+  await until('the agent is asked', () => w.asked().flat().length > 0);
+  assert.deepEqual(s.conversations.get(id)?.copy, copy);
+  assert.equal(s.sessions.live(id)?.folder, path);
+}, CLAUDE));
 
 test('the first message of a new chat goes to the process that started while it was typed', both(async (w) => {
   await type(w);
@@ -113,7 +137,7 @@ test('a message sent while the process still starts waits for that one', both(as
 }, CLAUDE));
 
 test('a blank chat given up while its process starts opens none, and one already open goes with it', both(async (w) => {
-  const { dropDraft } = w.d.s.sessions as unknown as WithDraft;
+  const { dropDraft } = w.d.s.sessions;
   const tools = held(w, 'tools');
   const typing = type(w);
   await until('the start waits', tools.reached);
@@ -125,15 +149,12 @@ test('a blank chat given up while its process starts opens none, and one already
   await type(w);
   assert.equal(open(w), 1);
   const [draft] = blanks(w);
-  assert.ok(draft);
-  let removed = false;
-  const off = w.d.s.news.on('gone', (event) => {
-    if (event.conversation === draft) removed = event.removed;
-  });
+  const removed: string[] = [];
+  w.d.s.news.on('gone', (e) => { if (e.removed) removed.push(e.conversation); });
   // It was begun with the old name.
   w.d.s.news.say('settings', { before: {}, after: { userName: 'Ana' }, picked: ['userName'] });
-  await until('it closes and the draft is removed', () => open(w) === 0 && removed);
-  off();
+  await until('it closes', () => open(w) === 0);
+  await until('the draft is removed', () => removed.includes(draft!));
   assert.deepEqual(blanks(w), []);
 }, CLAUDE));
 

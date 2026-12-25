@@ -86,7 +86,7 @@ const eventQueue = () => {
 
 /** Talks over any connected stream, and says `hello` first. */
 export const clientOver = async (stream: Duplex, { client, agentDepth = 0, secret = '', token }: Greeting): Promise<Client> => {
-  const asked = new Map<number, { answered(answer: Answer): void; failed(why: Error): void }>();
+  const asked = new Map<number | bigint, { answered(answer: Answer): void; failed(why: Error): void }>();
   const events = eventQueue();
   let over = false;
   let subscribed = false;

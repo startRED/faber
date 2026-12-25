@@ -2,7 +2,8 @@
 // approvals and waits. No process and no CLI: a session here only writes down what it is told.
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { siblings, type SiblingsPlus } from '../../../src/engine/siblings.ts';
+import type { Siblings } from '../../../src/contract/ports.ts';
+import { siblings } from '../../../src/engine/siblings.ts';
 import { plans } from '../../../src/engine/plans.ts';
 import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { parkedCommand } from './support/siblings.ts';
@@ -47,7 +48,7 @@ const reportsTo = (desk: Desk, lead: string): string[] => {
   const c = desk.s.conversations.get(lead);
   return [...(c?.messages ?? []), ...(c?.queued ?? [])].filter((m) => m.wake?.why === 'wake.childDone').map((m) => m.text);
 };
-const port = (desk: Desk): SiblingsPlus => desk.s.siblings as SiblingsPlus;
+const port = (desk: Desk): Siblings => desk.s.siblings;
 
 // ---- Who asks ----
 
@@ -450,6 +451,7 @@ test('what a close cut off reports at the next start, and a quiet team leaves it
   ]);
   const desk = await open(t, { disk });
   assert.deepEqual([...port(desk).quietTeams()], [['quiet-lead', ['quiet']]]);
+  assert.ok(!desk.wasRead.includes('quiet'), 'a start reads no chat that has nothing to say');
   // The person sees it as Faber opens; what is paid waits for the accounts.
   for (const lead of ['cut-lead', 'owed-lead']) assert.deepEqual([desk.s.conversations.get(lead)?.queued?.length, desk.s.turns.current(lead)], [1, undefined], lead);
   assert.deepEqual([desk.s.conversations.get('owed-lead')?.waitingOn, desk.s.conversations.get('owed')?.pendingParentReport], [undefined, undefined]);
@@ -577,7 +579,6 @@ test('command results are for the conversation that ran them and the one that st
   const { id: lead } = await desk.working('project');
   const { id: peer } = await desk.working('project');
   const child = resting(desk, { startedBy: lead });
-  assert.match((await calls(desk, lead, { action: 'command_results', id: child })).text, /does not keep command results yet/);
   Object.assign(desk.s.sessions, { commands: parkedCommand(child) });
   const list = JSON.parse((await calls(desk, lead, { action: 'command_results', id: child })).text);
   assert.deepEqual([list.items[0].label, list.items[0].output, list.items[0].state], ['[sensitive diagnostic line hidden]\nbuild', undefined, 'failed']);
@@ -671,4 +672,18 @@ test('the command that archives asks as the agent whenever one is named, also wi
   assert.ok(desk.s.conversations.get(other)?.pinnedAt);
   await desk.call('archive', { id: over, on: false });
   assert.equal(at(over), undefined, 'the person brings it back');
+});
+
+test('removing a queued message admits an owed report', async (t) => {
+  const d = await open(t);
+  const queued = Array.from({ length: 10 }, (_, i) => ({ id: `w${i}`, text: 'Later', at: 1, choice: { vendor: 'claude' as const }, held: true }));
+  const id = resting(d, { queued });
+  d.s.conversations.edit(id, 'turns', (c) => void (c.stopped = true));
+  const child = resting(d, { startedBy: id });
+  port(d).report(child);
+  await settled();
+  assert.equal(d.s.conversations.get(child)?.pendingParentReport, true);
+  await d.call('remove_queued', { id, turnId: 'w0' });
+  await settled();
+  assert.equal(reportsTo(d, id).length, 1);
 });

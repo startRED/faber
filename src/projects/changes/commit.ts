@@ -12,11 +12,9 @@ import { byteLength, charCount, lastChars, lines, takeChars, trim } from '../../
 import { GitError, exactly, personInvocation, type Executor, type Output } from '../project/git.ts';
 import { plainSize, safe } from './files.ts';
 import { records, textOf } from './records.ts';
-import { LIST_BYTES, MAX_FILES, inWorkTree, reading, requestFor, whole, type Request } from './request.ts';
+import { LIST_BYTES, MAX_FILES, PATH_ARGS, inWorkTree, reading, requestFor, whole, type Request } from './request.ts';
 
 const MESSAGE_BYTES = 8 * 1024;
-/** Bytes of paths in one save: with the longest message, under what Windows takes in a command line. */
-const SAVE_PATHS = 20 * 1024;
 /** A hook may run the project's tests; this is the longest a save waits for git. */
 const SAVE_TIME = 180_000;
 /** Putting the staging back after a failed save gets a limit of its own: the save's may be spent, and git would be killed
@@ -75,7 +73,7 @@ export async function pending(git: Executor, copy: WorkCopy): Promise<string[]> 
 async function chosen(request: Request, root: string, paths: readonly string[]): Promise<{ wanted: string[]; partial: string[] }> {
   const wanted = [...new Set(paths)].sort(byteOrder);
   if (wanted.length === 0 || wanted.length > MAX_FILES) throw refused('error.commit.pick');
-  if (wanted.reduce((sum, path) => sum + byteLength(exactly(path)) + 1, 0) > SAVE_PATHS || !wanted.every(safe)) throw refused('error.commit.changed');
+  if (wanted.reduce((sum, path) => sum + byteLength(path) + 1, 0) > PATH_ARGS || !wanted.every(safe)) throw refused('error.commit.changed');
   const now = await changed(request, root);
   if (!now) throw refused('error.commit.read');
   if (!wanted.every((path) => now.has(path))) throw refused('error.commit.changed');
@@ -168,8 +166,14 @@ interface Saving {
   readonly deadline: number;
 }
 /** A call of the person's: their identity and settings, and the repository's hooks. */
-const asPerson = ({ git, root }: Saving, args: readonly string[], deadline: number): Promise<Output> =>
-  git.executePerson(inWorkTree(root, personInvocation(root, args, deadline)));
+function asPerson({ git, root }: Saving, args: readonly string[], deadline: number, paths?: readonly string[]): Promise<Output> {
+  const call = inWorkTree(root, personInvocation(root, args, deadline));
+  if (!paths) return git.executePerson(call);
+  const specs = paths.map(exactly);
+  if (specs.reduce((sum, spec) => sum + byteLength(spec) + 3, 0) <= PATH_ARGS)
+    return git.executePerson({ ...call, args: [...call.args, '--', ...specs] });
+  return git.executePerson({ ...call, args: [...call.args, '--pathspec-from-file=-', '--pathspec-file-nul'], stdin: specs.join('\0') + '\0' });
+}
 
 /** The person's name and address, without which git would stop after everything was staged. */
 async function needIdentity(saving: Saving): Promise<void> {
@@ -189,7 +193,7 @@ async function putBack(saving: Saving, before: ReadonlySet<string>, why: Fail, k
   const fresh = saving.wanted.filter((path) => !before.has(path));
   if (fresh.length === 0) return why;
   try {
-    if ((await asPerson(saving, ['reset', '--quiet', '--', ...fresh.map(exactly)], performance.now() + UNSTAGE_TIME)).success) return why;
+    if ((await asPerson(saving, ['reset', '--quiet'], performance.now() + UNSTAGE_TIME, fresh)).success) return why;
   } catch (e) {
     if (!(e instanceof GitError)) throw e;
   }
@@ -233,10 +237,10 @@ export async function save(git: Executor, copy: WorkCopy, paths: readonly string
   // What the person had staged already stays staged if this save fails; everything this save staged goes back.
   const staged = await reading(requestFor(git), root, ['diff', '--cached', '--name-only', '-z', '--no-renames', '--', ...wanted], LIST_BYTES);
   const before = names(staged ?? Buffer.alloc(0));
-  for (const args of [['add', '--', ...wanted.map(exactly)], ['commit', '--quiet', '--only', '-m', text, '--', ...wanted.map(exactly)]]) {
+  for (const args of [['add'], ['commit', '--quiet', '--only', '-m', text]]) {
     let out: Output;
     try {
-      out = await asPerson(saving, args, deadline);
+      out = await asPerson(saving, args, deadline, wanted);
     } catch (e) {
       if (!(e instanceof GitError)) throw e;
       const killed = e.why === 'timeout';

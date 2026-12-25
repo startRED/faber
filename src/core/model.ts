@@ -128,7 +128,7 @@ export function planCovers(plan: Plan, size: PlanSize): boolean {
 }
 export const planCount = (plan: Plan): PlanCount => ({ done: plan.steps.filter((s) => s.state === 'done').length, total: plan.steps.length });
 /** When the map last changed; on a plan saved before that was kept, the newest change of a part. */
-export const partsChanged = (plan: Plan): number => Math.max(plan.partsAt ?? 0, ...(plan.parts ?? []).map((part) => part.since ?? 0));
+export const partsChanged = (plan: Pick<Plan, 'parts' | 'partsAt'>): number => Math.max(plan.partsAt ?? 0, ...(plan.parts ?? []).map((part) => part.since ?? 0));
 
 /** Whether Faber still looks at the pull request. */
 export const followOpen = (state: Follow['state']): boolean => state === 'pending' || state === 'failing' || state === 'conflict';

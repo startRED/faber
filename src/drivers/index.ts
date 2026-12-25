@@ -5,7 +5,7 @@ import { antigravityDriver, type AntigravityParts } from './agy/open.ts';
 import { claudeDriver, type ClaudeParts } from './claude/open.ts';
 import { codexDriver, type CodexParts } from './codex/open.ts';
 
-/** Codex and Antigravity need modules still on their way (`contract-request` in their parts): without them they stay closed. */
+/** Codex and Antigravity stay closed without their parts. */
 export interface DriverParts extends ClaudeParts {
   readonly codex?: Omit<CodexParts, 'launcher' | 'dataDir'>;
   readonly gemini?: Omit<AntigravityParts, 'launcher' | 'dataDir' | 'server'>;

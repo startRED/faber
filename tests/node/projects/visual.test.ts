@@ -49,6 +49,14 @@ test('closed pages and drawings are found and keep their versions, for both CLIs
   }
 });
 
+test('mentioning an opening fence in prose leaves the prose intact', () => {
+  const fence = '```html\r\n<p>Page</p>\r\n```';
+  const text = 'Use ```html\r\nKeep this line.\r\n\r\n' + fence + '\r\nAfter';
+  const version = detect([reply('m', text)])[0]?.versions[0];
+  assert.ok(version);
+  assert.equal(text.slice(version.start, version.end), fence);
+});
+
 test('a visual waits for its matching fence, and its source and place are exact', () => {
   const found = (text: string) => detect([reply('m', text)]);
   for (const open of ['```html\n<p>open</p>', '````html\n<p>short closer</p>\n```', '~~~svg\n<svg/>\n```', '```html']) assert.deepEqual(found(open), [], open);
@@ -63,6 +71,11 @@ test('a visual waits for its matching fence, and its source and place are exact'
   const quoted = '> ```html\n> <p>a</p>\n> ```';
   assert.deepEqual(place(`Said:\n\n${quoted}\n\nAfter`), [quoted.slice(2)], 'a quote keeps its marks between the rows');
   assert.equal(found('    ```html\n    <p>indented code</p>\n    ```').length, 0);
+});
+
+test('equivalent HTML titles share a version history', () => {
+  const pages = detect([reply('a', '```html\n<title>&alpha;</title>\n```'), reply('b', '```html\n<title>α</title>\n```')]);
+  assert.deepEqual(pages.map((page) => [page.name, page.versions.length]), [['α', 2]]);
 });
 
 test("a page's title is the one a browser reads", () => {

@@ -6,8 +6,15 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { specOf } from '../../../src/contract/info.ts';
-import { startHost } from '../../../src/host/run.ts';
+import { startHost, toShell } from '../../../src/host/run.ts';
 import { folder } from '../leaves/support/chosen.ts';
+
+test('Keep Going sends the halt reason to the tray', () => {
+  const sent: unknown[] = [];
+  const event = { type: 'halted', conversationId: 'c', title: 'Task', why: 'reason.keepGoing.limit', vendor: null } as const;
+  toShell(async (name, args) => { sent.push([name, args]); return undefined as never; }, event);
+  assert.deepEqual(sent, [['halted', event]]);
+});
 
 const start = async () => {
   const { root } = folder('runninghost');

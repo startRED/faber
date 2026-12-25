@@ -43,6 +43,7 @@ export async function joinScripts(staged, entries, keep = []) {
   });
   const { output } = await bundle.generate({
     format: 'esm', entryFileNames: '[name].js', chunkFileNames: `${SHARED}/[name].js`, minify: false, keepNames: true,
+    charset: 'ascii', comments: { legal: true, annotation: false, jsdoc: false },
   });
   await bundle.close();
   const inside = new Set(output.flatMap((one) => (one.type === 'chunk' ? one.moduleIds.filter((id) => path.isAbsolute(id)).map(at) : [])));

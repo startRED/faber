@@ -8,7 +8,7 @@ import type { Step, Steps, WriteOutcome } from './steps.ts';
 import type { Clock } from './turn_watch.ts';
 
 export type Input<Later> =
-  | { readonly kind: 'line'; readonly line: string }
+  | { readonly kind: 'line'; readonly line: string; readonly release?: (() => void) | undefined }
   | { readonly kind: 'exit' }
   | { readonly kind: 'tick' }
   | { readonly kind: 'command'; readonly command: SessionCommand }
@@ -19,12 +19,16 @@ export interface Machine<Later> {
   handle(input: Input<Later>): Steps;
   /** When the machine wants a `tick`, on the clock's `now`. */
   readonly deadline: number | undefined;
+  /** Stop cannot wait behind queued output. */
+  readonly stopDeadline: number | undefined;
   /** A result that came after the machine was over: whoever waits for it hears that nothing came. */
   dropLater(result: Later): void;
   /** Nothing more will be taken. */
   readonly over: boolean;
 }
 
+/** Read queued answers before declaring them late, but never let a flood postpone Stop indefinitely. */
+export const MOST_BEFORE_TIMER = 500;
 const WRITE_LIMIT = 30_000;
 const EXIT_LIMIT = 1_000;
 const systemClock: Clock = { now: () => performance.now(), unix: () => Date.now() };
@@ -104,7 +108,8 @@ export const run = <Later>(
     }
   };
   const drop = (input: Input<Later>): void => {
-    if (input.kind === 'command') dropCommand(input.command);
+    if (input.kind === 'line') input.release?.();
+    else if (input.kind === 'command') dropCommand(input.command);
     else if (input.kind === 'later') machine.dropLater(input.result);
   };
   const finish = (): void => {
@@ -118,7 +123,20 @@ export const run = <Later>(
   const drain = async (): Promise<void> => {
     cancelTimer?.();
     cancelTimer = undefined;
-    for (let input = inbox.shift(); input && !machine.over; input = inbox.shift()) await carryOut(machine.handle(input));
+    let read = 0;
+    while (!machine.over) {
+      const due = inbox.length === 0 || read >= MOST_BEFORE_TIMER ? machine.deadline : machine.stopDeadline;
+      if (due !== undefined && due <= timers.now() && inbox[0]?.kind !== 'tick') {
+        read = 0;
+        await carryOut(machine.handle({ kind: 'tick' }));
+        continue;
+      }
+      const input = inbox.shift();
+      if (!input) break;
+      read = input.kind === 'tick' ? 0 : read + 1;
+      if (input.kind === 'line') input.release?.();
+      await carryOut(machine.handle(input));
+    }
     if (machine.over) return finish();
     busy = false;
     const deadline = machine.deadline;
@@ -132,7 +150,9 @@ export const run = <Later>(
     drain().catch(crash);
   };
 
-  process.onLine((line) => put({ kind: 'line', line }));
+  process.onLine((line) => {
+    if (!closed) put({ kind: 'line', line, release: process.holdLine?.(line) });
+  });
   process.onExit(() => put({ kind: 'exit' }));
   carryOut(machine.start(put)).then(drain).catch(crash);
   return (command) => put({ kind: 'command', command });

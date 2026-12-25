@@ -65,6 +65,19 @@ test('the title is asked once, after the first answer and not before, in the mes
   assert.equal(t.asked.length, 1);
 });
 
+test('controls disappear before counting title words', () => {
+  assert.equal(cleanTitle('Project\nReview two three four five six seven'), 'ProjectReview two three four five six');
+});
+
+test('a repeated router title ends naming', async () => {
+  const t = await desk();
+  const id = await t.send('Short request');
+  t.d.s.conversations.title(id, 'Short request', 'router');
+  await t.answered(id);
+  assert.equal(t.asked.length, 0);
+  assert.equal(t.title(id), 'Short request');
+});
+
 test('the title reads the first exchange only, and a branch, a started or a picked up conversation is not named', async () => {
   const t = await desk();
   const id = await t.send('Primeira mensagem');

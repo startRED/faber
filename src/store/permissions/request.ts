@@ -1,8 +1,11 @@
 // The checks of one request, as the rest of Faber asks them. An AI chooses how long a request is, and judging a megabyte takes
 // seconds: a short one is judged at once, any other in a thread of its own, so that nothing else in Faber waits.
 import { type Workers, workers } from '../../lib/workers.ts';
+import { systemClock } from '../../lib/clock.ts';
+import { GIT_VARIABLES } from './git_places.ts';
+import { moves } from './moves.ts';
 import * as names from './names.ts';
-import { type Var, SIGN_IN_VARIABLES } from './places.ts';
+import { type Var, SIGN_IN_VARIABLES, environment } from './places.ts';
 import { type Permissions, type StoreRoots, connectStoreRoots, openRoots } from './ports.ts';
 
 /** As the engine's own limit: no model writes that much in one call. */
@@ -43,6 +46,15 @@ export type Check = keyof Asked;
 const SHORT = 1_000;
 /** The files looked up at once: the disk is asked about each folder on the way to one, about a millisecond in all. */
 const AT_ONCE = 5;
+/** The moves of a command (`cd a`) followed at once. */
+const MOVED_AT_ONCE = 2;
+let last: Promise<unknown> = Promise.resolve();
+/** Each look on the main loop in a turn of its own, one after another: a request has five, and many may come together. */
+function inTurn<T>(look: () => T): Promise<T> {
+  const mine = last.then(() => new Promise<void>((done) => void setImmediate(done))).then(look);
+  last = mine.catch(() => {});
+  return mine;
+}
 export type Question = { [C in Check]: { check: C; asked: Asked[C]; place: Place } }[Check];
 
 function judged({ check, asked, place }: Question): boolean {
@@ -72,7 +84,9 @@ async function ask(input: unknown, question: Question): Promise<boolean> {
   // Only the check of credentials reads what a request writes.
   const long = size(input, LONGEST, question.check === 'touchesCredentials');
   if (long > LONGEST) return true;
-  if (long <= SHORT && names.pathTexts(input, false).length <= AT_ONCE) return judged(question);
+  // A command is read again from each folder it moves to, and each move counts from all of those before it.
+  const moved = long <= SHORT ? moves(input) : [];
+  if (long * (1 + moved.flat().length) <= SHORT && moved.every((line) => line.length <= MOVED_AT_ONCE) && names.pathTexts(input, false).length <= AT_ONCE) return inTurn(() => judged(question));
   thread ??= workers();
   return thread.run('judgeRequest', question);
 }
@@ -100,11 +114,13 @@ export const touchesSignIn = (input: unknown, cwd: string | null, read: Var, too
   ask(input, { check: 'touchesSignIn', asked: [input, tool], place: placeOf(cwd, read) });
 /** `names.landing`, without holding the main loop. */
 export const landing = async (paths: readonly string[], cwd: string | null, edits: boolean): Promise<names.Landing> => {
-  if (paths.length <= AT_ONCE && size(paths, SHORT, true) <= SHORT) {
-    // A turn of the loop of its own: the other checks of the request take some milliseconds too.
-    await new Promise((done) => setImmediate(done));
-    return names.landing(paths, cwd, edits);
-  }
   thread ??= workers();
-  return thread.run('landing', paths, cwd, edits);
+  const cancel = systemClock.after(60_000, () => void thread?.close());
+  return thread.run('landing', paths, cwd, edits, Object.fromEntries(GIT_VARIABLES.map((name) => [name, environment(name)]))).finally(cancel);
+};
+/** `names.landings`, without holding the main loop. */
+export const landings = async (asked: readonly (readonly string[])[], cwd: string | null): Promise<string[]> => {
+  thread ??= workers();
+  const cancel = systemClock.after(60_000, () => void thread?.close());
+  return thread.run('landings', asked, cwd).finally(cancel);
 };

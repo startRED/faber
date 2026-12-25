@@ -10,6 +10,8 @@ export type Refusal = { why: string | null; path: string | null; detail: string 
 
 /** Another Faber has the data open. */
 export const RUNNING = 'running';
+/** The engine broke after Faber opened. */
+export const STOPPED = 'stopped';
 
 /** The words in `language` ("pt-BR", "de_DE.UTF-8"): the same language whatever its region, else English. */
 export function words(language: string): Words {
@@ -40,7 +42,8 @@ export function message(said: Words, refusal: Refusal, dataDir: string): string 
     detail: refusal.detail,
   };
   const text = (said[known] ?? '').replace(/\{(\w+)\}/g, (hole, name: string) => values[name] ?? hole);
-  return `${said.start}\n\n${text}`;
+  // Every other one is a Faber that did not open.
+  return known === STOPPED ? text : `${said.start}\n\n${text}`;
 }
 
 /** Runs `show` unless the message of an earlier call is still up. */

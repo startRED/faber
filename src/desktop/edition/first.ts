@@ -5,10 +5,10 @@ import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import catalog from '../../../ui/locales/test-edition.json' with { type: 'json' };
+import { orStop } from '../../host/pane/wait.ts';
 import { BUNDLE } from '../legacy_drafts.ts';
 import { holdPlace, olderGone } from '../older.ts';
 import type { Words } from '../refusal.ts';
-import { bring, clean, NoRoom } from './bring.ts';
 
 /** The edition's own sentences in `language`: the same language whatever its region, else English. */
 export function editionWords(language: string): Words {
@@ -37,6 +37,7 @@ export async function firstStart({ name, data, from, installed, words, hidden, l
   const mark = `${data}-started.json`;
   if (existsSync(mark)) return true;
   const answered = (brought: boolean) => writeFile(mark, JSON.stringify({ brought, at: new Date().toISOString() }));
+  const { bring, clean, NoRoom } = await orStop(import('./bring.ts'), AbortSignal.timeout(30_000));
   await clean(data);
   if (hidden) return answered(false).then(() => true);
 

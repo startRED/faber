@@ -39,6 +39,11 @@ test('the progress line is the last words outside fences, cut by characters', ()
   assert.equal(s.line(' a \n b c ', 3), 'a b…');
 });
 
+test('running checks do not ask for attention', () => {
+  const c = chat([reply({ wrapUp: { recap: 'Done', done: true }, checks: { state: 'running', passed: 0, failed: [] } })]);
+  assert.equal(s.resultKind(c), 'done');
+});
+
 test('the ways a turn ends', () => {
   const kind = (over: Partial<Message>, extra: Partial<s.Live> = {}) => s.resultKind(chat([reply(over)], extra));
   assert.equal(kind({}), 'done');

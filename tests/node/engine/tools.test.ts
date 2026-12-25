@@ -165,6 +165,15 @@ test('the values of a server\'s variables and headers are saved and never read b
   await assert.rejects(async () => engine.handlers.save_own_mcp_server!({ server: { name: 'x', revision: '', command: 'faber-no-such-program' }, edit: false }, call), { key: 'error.ownServer.command' });
 });
 
+test('a project launch without helpers updates its server report', async () => {
+  const { start, engine, tools } = await toolsBench();
+  await start({ vendor: 'claude', helper: 'off' });
+  engine.services.news.say('sessionStarted', { conversation: 'c', sid: 7, vendor: 'claude' });
+  tools.servers('c', 7, [{ name: 'mine' }]);
+  const lists = await engine.handlers.mcp_servers!({ projectId: 'p' }, call);
+  assert.ok(lists.find((one) => one.vendor === 'claude')?.rows.some((row) => row.name === 'mine'));
+});
+
 test('the list of servers is what the CLI said of its open session, with where each came from', async () => {
   const handed: ServerLaunch = { name: 'faber-context7', command: 'node', args: [], env: {} };
   const { start, tools, engine, project, live } = await toolsBench({
@@ -178,7 +187,8 @@ test('the list of servers is what the CLI said of its open session, with where e
   live.set('c', liveCodex(7, project, [{ name: 'faber-context7', status: 'ready' }, { name: 'own-docs' }, { name: 'repo' }, { name: 'mine' }]));
   const lists = await engine.handlers.mcp_servers!({ projectId: 'p' }, call);
   assert.deepEqual(lists.map((one) => one.vendor), ['claude', 'codex']);
-  assert.equal(typeof lists[1]?.readAt, 'number');
+  // In seconds, as the screen reads it: milliseconds showed a date in the year 58952.
+  assert.ok(Math.abs((lists[1]?.readAt ?? 0) - engine.services.clock.now() / 1000) < 60, String(lists[1]?.readAt));
   assert.deepEqual(lists[1]?.rows, [
     { name: 'faber-context7', source: 'catalog', status: 'ready', enabled: true },
     { name: 'faber-other', source: 'catalog', enabled: true },

@@ -27,6 +27,8 @@ export interface SiteExtension {
   enabled: boolean;
   /** A save in its folder reloaded it in the pane open now. */
   reloaded: boolean;
+  /** The parts of a browser its manifest asks for that Faber's own does not have. */
+  missing: string[];
 }
 /** What the person does to the tabs of a conversation's browser. */
 export type SiteTabStep = 'new' | 'reopen' | 'bring' | 'close' | 'closeOthers';

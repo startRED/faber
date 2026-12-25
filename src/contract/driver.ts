@@ -114,6 +114,7 @@ export interface ToolDelivery {
     /** The servers of the thread this start goes on with, for the CLI that keeps them. */
     readonly saved?: SavedServers;
   };
+  report?(reply: string): Promise<void>;
   /** Keeps the prepared files while the session lives. */
   release(): void;
 }

@@ -232,7 +232,7 @@ export function mediaWith(s: Services, net: Net): Media {
 
 const made = new WeakMap<Services, Media>();
 /**
- * The one media route of an engine. contract-request: `shell` spreads `mediaOf(s).handlers` into its own, and
+ * The one media route of an engine. `shell` spreads `mediaOf(s).handlers` into its own, and
  * src/host/electron.ts answers `mediaRead` and `mediaClear` with `read` and `clear`.
  */
 export const mediaOf = (s: Services): Media => {

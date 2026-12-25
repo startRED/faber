@@ -110,7 +110,7 @@ export async function holdUnchanged(folder: string, name: string, sha256: string
     }
     // A Windows program starts with "MZ"; anything else is not run.
     if (start === 'MZ' && hash.digest('hex') === sha256) return file;
-    throw new Error('installer changed after download');
+    throw Object.assign(new Error('installer changed after download'), { code: 'Changed' });
   } catch (error) {
     file.close();
     throw error;

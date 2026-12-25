@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { type CopyPort, copies, copiesWith } from '../../../src/engine/copies.ts';
+import { copies, copiesWith } from '../../../src/engine/copies.ts';
 import type { CopyNeeds } from '../../../src/engine/copies/needs.ts';
 import { PRESSED_WAIT, buildWaits } from '../../../src/engine/copies/sweep.ts';
 import type { Copies } from '../../../src/contract/ports.ts';
@@ -24,7 +24,7 @@ interface Setup extends World {
   readonly data: string;
   readonly root: string;
   readonly git: Repo;
-  readonly port: CopyPort;
+  readonly port: Copies;
   start(): Promise<void>;
   stop(): Promise<void>;
   /** One sweep, an hour after the last, to its end. */
@@ -40,7 +40,7 @@ const setup = (needs: Partial<CopyNeeds> = {}): Setup => {
   const w = world(data, git);
   w.projects.set('p', { id: 'p', name: 'Project', path: root, separateCopies: true });
   const { port, start, stop } = copiesWith(() => needs)(w.services);
-  const own = port as Copies as CopyPort;
+  const own = port;
   const swept = async (): Promise<void> => {
     const before = w.logged.length;
     w.clock.tick(3_600_000);
@@ -606,6 +606,14 @@ test('two stopped copies of a project keep their builds for a week, the rest and
   assert.deepEqual(buildWaits(['/p/app', '/p/site', '/p/app', '/p/app', '/p/site'].map((root) => room(root))), [BUILD_KEEP, BUILD_KEEP, BUILD_KEEP, PRESSED_WAIT, BUILD_KEEP]);
   assert.deepEqual(buildWaits([room('/p/app', false), room('/p/app')]), [PRESSED_WAIT, BUILD_KEEP]);
   if (WINDOWS) assert.equal(buildWaits([room('C:\\P\\App'), room('c:/p/app'), room('C:/p/APP')])[2], PRESSED_WAIT);
+});
+
+test('a game starting during repository discovery stops maintenance', { timeout: 5000 }, async () => {
+  const s: Setup = setup({ playing: async () => s.git.said().some((line) => line.includes('--git-common-dir')) });
+  mkdirSync(join(s.root, '.git/objects'), { recursive: true });
+  await s.swept();
+  assert.ok(s.git.said().some((line) => line.includes('--git-common-dir')));
+  assert.ok(!s.git.said().some((line) => line.includes('maintenance run')));
 });
 
 test('a project without conversations is tidied, at most once an hour, and not while a goal or a turn runs', async () => {

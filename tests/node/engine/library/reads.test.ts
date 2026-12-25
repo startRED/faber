@@ -52,6 +52,24 @@ test('the versions of a message are the family members that hold the same start'
 
 const output = (id: string, text: string, at: number, more: Partial<Message> = {}): Message => ({ id, role: 'assistant', text, at, status: 'done', finishedAt: at + 1000, ...more });
 
+test('deliveries and mentions use the project subfolder in the copy', async () => {
+  const w = await libraryWorld([{ id: 'site', name: 'Site', path: temporaryFolder('site') }]);
+  const path = join(w.dataDir, 'copies', 'work');
+  const folder = join(path, 'apps', 'web');
+  mkdirSync(join(folder, 'src'), { recursive: true });
+  writeFileSync(join(folder, 'src', 'price.js'), '');
+  const at = Date.now() + 10_000;
+  const report = join(folder, 'report.pdf');
+  writeFileSync(report, '');
+  utimesSync(report, new Date(at + 200), new Date(at + 200));
+  w.services.conversations.create({
+    id: 'work', area: 'project', projectId: 'site', copy: { path, branch: 'b', sub: 'apps/web' },
+    messages: [{ id: 'asked', role: 'user', text: 'Report', at }, output('answer', '[Report](report.pdf)', at)],
+  });
+  assert.deepEqual(await w.run('mentions', { id: 'work', projectId: 'site', query: 'pri' }), [{ path: 'src/price.js', dir: false }]);
+  assert.equal((await w.run('request_deliveries', { id: 'work', request: 'asked' }))[0]?.state, 'current');
+});
+
 test('plain folder deliveries are scoped to the request, and proof expires when the file changes', async () => {
   const folder = temporaryFolder('deliveries');
   const at = Date.now() + 10_000;

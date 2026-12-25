@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { snap } from '../../../src/core/budget.ts';
-import type { WithTakenBack } from '../../../src/engine/sessions.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
 import { flush, greet, openAs, turnEnded, turnStarted } from '../drivers/codex-wire.ts';
 import { keyOf, settled } from './support/desk.ts';
@@ -21,7 +20,7 @@ const picks = async (w: World, change: object): Promise<void> => {
   await settings(w, change);
   w.d.s.news.say('settings', { before, after: w.d.s.store.settings.now(), picked: [] } as never);
 };
-const takenBack = (w: World) => w.d.s.sessions as unknown as WithTakenBack;
+const takenBack = (w: World) => w.d.s.sessions;
 /** Its session was given this tool server. */
 const given = (w: World, id: string, name: string): void => {
   const live = w.d.s.sessions.live(id);
@@ -232,6 +231,7 @@ for (const when of ['only its helpers are left at work', 'a step ends meanwhile'
       await settled();
       assert.notEqual(d.s.turns.current(id), undefined, 'its turn is not over');
       const saved = Promise.withResolvers<void>();
+      const { steer } = d.s.changes;
       const onItsWay = when === 'it was on its way';
       if (onItsWay) Object.assign(d.s.changes, { steer: () => saved.promise });
       const read = Promise.withResolvers<string[]>();
@@ -247,7 +247,7 @@ for (const when of ['only its helpers are left at work', 'a step ends meanwhile'
       saved.resolve();
       await settled();
       assert.equal(w.asked()[0]?.length, 1, 'not while nobody knows');
-      Object.assign(d.s.changes, { steer: undefined });
+      Object.assign(d.s.changes, { steer });
       read.resolve(more ? ['F:/two'] : []);
       await taking;
       await settled();

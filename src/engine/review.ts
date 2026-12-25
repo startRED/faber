@@ -6,7 +6,6 @@ import type { CallAnswerer, LiveSession, Services } from '../contract/ports.ts';
 import { candidates } from '../core/route.ts';
 import { asked as askedOf } from '../core/proof.ts';
 import { blocks, brief, type Finding, fromRisk, MAX_ROUNDS, next, type Next, parse, parseRisk, reasonKey, REVIEW_DEPTHS, type ReviewDepth, type Role, type Row, score, type Verdict } from '../core/review.ts';
-import type { OneRead } from '../core/route.ts';
 import { asText, field } from '../lib/json.ts';
 import { byteLength, charCount, cutBytes, isBlank, takeChars } from '../lib/text.ts';
 import { listPage, patch as patchOf } from '../projects/changes.ts';
@@ -118,10 +117,6 @@ export interface ReviewParts {
   /** Opens one; it answers through `ended`, or `failed` here with whether the account refused it. */
   readonly open: (asking: { readonly conversation: string; readonly call: string; readonly input: unknown; readonly review: Vendor }) => Promise<{ readonly quota: boolean } | null>;
 }
-// contract-request: `Routing.lastRead(conversation)`: the router's one read of the request just sent, whose risk and size say how
-// deep its review goes. Without it every request counts as unread.
-type WithRead = { lastRead?(conversation: string): OneRead | undefined };
-
 export const reviews = (s: Services, { busy, open }: ReviewParts) => {
   /** By conversation, which has one at a time: a CLI may give two conversations the same call id. */
   const under = new Map<string, Review>();
@@ -134,7 +129,7 @@ export const reviews = (s: Services, { busy, open }: ReviewParts) => {
     const request = c?.messages[at - 1];
     // Only a new request of the person sizes it; what goes on by itself keeps the one it had.
     if (!c || request?.role !== 'user' || request.wake !== undefined) return;
-    const read = (s.routing as WithRead).lastRead?.(conversation);
+    const read = s.routing.lastRead(conversation);
     depths.set(conversation, { reply, depth: c.area !== 'project' ? 'none' : read ? fromRisk(read.risk, read.size) : 'crossMaker' });
   });
   s.news.on('gone', ({ conversation }) => void depths.delete(conversation));
