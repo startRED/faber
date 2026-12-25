@@ -1,5 +1,7 @@
 // What the setup guide needs in the running app: the accounts of the routing, the start reports the store keeps, the person's
 // terminal and the installers' downloads.
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Services } from '../../contract/ports.ts';
 import { broken } from '../../core/sentinels.ts';
 import { loginArgs } from '../../drivers/account.ts';
@@ -8,18 +10,22 @@ import { defaultDownload, defaultFetch, type Reach, registerPath } from '../../s
 import type { RoutingPlus } from '../routing.ts';
 import type { SetupParts } from './setup.ts';
 import { checksOf } from './start_reports.ts';
+import { testSource } from './test_source.ts';
 
 /** Short on purpose: the screen waits for this answer to show Connected, and a plan missed here is read again later. */
 const PLAN_LIMIT = 5000;
 /** The key of the person's own environment, under `HKEY_CURRENT_USER`. */
 const PERSON = 'Environment';
+/** Every Faber of this person, whatever its data folder, finds the same one: the PATH is one too. */
+const PATH_LOCK = 'faber-user-path.lock';
 
 /** `openTerminal`: for a test. */
 export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = openTerminalWindow): SetupParts {
-  const source = process.env['FABER_SETUP_SOURCE']?.replace(/(?<!\/)\/+$/, '');
+  const source = testSource(s);
   const reach: Reach = { version: s.version, loopback: source ?? null };
   // contract-request: `account` and `checkPlans` belong in the port.
   const routing = (): RoutingPlus => s.routing as RoutingPlus;
+  let dropped = false;
   return {
     accounts: {
       check: (vendor) => routing().account(vendor),
@@ -29,8 +35,13 @@ export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = ope
         let cancel = (): void => {};
         await Promise.race([routing().checkPlans(), new Promise<void>((done) => void (cancel = s.clock.after(PLAN_LIMIT, done)))]).finally(() => cancel());
       },
-      // The routing drops what it knew of an Antigravity that is not there. The others are asked nothing.
-      gone: (vendor) => void (vendor === 'gemini' && routing().account(vendor).catch(() => {})),
+      // The routing drops what it knew of an Antigravity that is not there, and says so to the screen: once, until it knows
+      // something of it again. The others are asked nothing.
+      gone(vendor) {
+        if (vendor !== 'gemini' || (dropped && !routing().vendors().includes(vendor) && !routing().antigravityModels())) return;
+        dropped = true;
+        void routing().account(vendor).catch(() => {});
+      },
       loginArgs,
     },
     breaks(vendor) {
@@ -42,7 +53,12 @@ export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = ope
       ...(source === undefined ? {} : { source }),
       fetch: (url) => defaultFetch(url, reach),
       download: (url, dest) => defaultDownload(url, dest, reach),
-      register: (dir) => registerPath(dir, { read: () => s.native.readUserPath(PERSON), write: (value) => s.native.writeUserPath(PERSON, value) }),
+      register: (dir) =>
+        registerPath(dir, {
+          read: () => s.native.readUserPath(PERSON),
+          write: (value) => s.native.writeUserPath(PERSON, value),
+          lock: () => s.native.lockFile(join(tmpdir(), PATH_LOCK)),
+        }),
     },
   };
 }

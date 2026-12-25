@@ -28,6 +28,7 @@ import type { AppEvent } from '../../../../src/shared/screen.ts';
 import { connectStoreRoots } from '../../../../src/store/permissions.ts';
 import { summary } from '../../../../src/store/row.ts';
 import { standIns } from './modules.ts';
+import { stopBeforeRemoval } from '../../temp.ts';
 
 /** Lets everything that is due at once happen, writes of a small file included. */
 export const settled = async (): Promise<void> => {
@@ -269,6 +270,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     if (!handler) throw new Error(`nobody answers ${name}`);
     return Promise.resolve().then(() => handler(args, { outside: false, checkRevoked: () => {} }));
   };
+  stopBeforeRemoval(realpathSync(folder), () => engine.stop());
   const lastOf = (id: string): Readonly<Message> => s.conversations.get(id)?.messages.at(-1) as Message;
   return {
     s, engine, around, clock, told, logged, failing, disk, files, heard, commands, script, live, mode, retired, stopped, loose, project, dataDir, call, lastOf,

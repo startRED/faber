@@ -5,22 +5,28 @@ import { dropCommand } from './runner.ts';
 
 export interface LateSession {
   readonly session: Session;
-  /** Aborted by a close that comes before the process. */
+  /** Aborted once nobody wants it any more: a process that does not exist yet need not start. */
   readonly closing: AbortSignal;
-  /** Whether a message waits for the process. */
-  readonly asked: boolean;
   /** The process runs: what waited goes to it first, in order. */
   attach(send: (command: SessionCommand) => void, tree: ProcessTree | undefined): void;
   /** No process will come: whoever waits for an answer hears that nothing came. */
   giveUp(): void;
 }
 
-export const lateSession = (identity?: ConversationIdentity): LateSession => {
+/** `stopped`: a Stop came while a message still waited for the process. It never left, and never will. */
+export const lateSession = (identity: ConversationIdentity | undefined, stopped: () => void): LateSession => {
   let waiting: SessionCommand[] = [];
   const closing = new AbortController();
   let send = (command: SessionCommand): void => {
+    if (command.kind === 'interrupt' || command.kind === 'close') {
+      const kept = waiting.filter(({ kind }) => kind !== 'send' && kind !== 'steer');
+      const dropped = kept.length < waiting.length;
+      waiting = kept;
+      if (command.kind === 'close') closing.abort();
+      // Whoever stops it may be in the middle of a change of its own.
+      if (dropped && command.kind === 'interrupt') return queueMicrotask(() => void (closing.signal.aborted || stopped()));
+    }
     waiting.push(command);
-    if (command.kind === 'close') closing.abort();
   };
   let tree: ProcessTree | undefined;
   const settle = (to: (command: SessionCommand) => void): void => {
@@ -35,9 +41,6 @@ export const lateSession = (identity?: ConversationIdentity): LateSession => {
   return {
     session,
     closing: closing.signal,
-    get asked() {
-      return waiting.some(({ kind }) => kind === 'send');
-    },
     attach: (to, owned) => {
       tree = owned;
       settle(to);

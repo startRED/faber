@@ -97,23 +97,23 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, fork?: Fork, given?: Gua
   const { launch, world, timers = systemTimers } = opts;
   const copy = given && scoped(opts) ? given : undefined;
   const plain = argsOf(opts, fork);
-  const late = lateSession(opts.identity);
   const fail = (message: string, confirmed: boolean): void => {
     onEvent({ type: 'error', message, fatal: true });
     onEvent({ type: 'writerExit', confirmed });
   };
+  const late = lateSession(opts.identity, () => {
+    onEvent({ type: 'unsent' });
+    onEvent({ type: 'error', message: 'error.cli.interruptTimeout', fatal: true });
+  });
   const begin = async (): Promise<void> => {
     // A folder that could not be looked at keeps every rule on Faber's data.
     const ownCopy = copy && (await unlessCalledOff(namesOf(copy, opts.cwd), late.closing, timers));
     const args = ownCopy ? argsOf({ ...opts, launch: { ...launch, tuning: { ...launch.tuning, ownCopy } } }, fork) : plain;
     const config = await privateConfig(args, launch.tools.own);
     if (late.closing.aborted) {
-      const { asked } = late;
       await config.remove();
       late.giveUp();
-      if (!asked) return onEvent({ type: 'writerExit', confirmed: true });
-      onEvent({ type: 'unsent' });
-      return fail('Claude Code was closed before it started.', true);
+      return onEvent({ type: 'writerExit', confirmed: true });
     }
     let process: DriverProcess;
     try {

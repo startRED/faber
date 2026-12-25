@@ -183,6 +183,43 @@ test('Claude Code gets the same token, hidden and ended the same way', async () 
   assert.ok(identity.revoked > 0);
 });
 
+test('a message whose process still starts never goes to it after a Stop or a close', async (t) => {
+  for (const vendor of ['claude', 'gemini'] as const) {
+    for (const ends of ['stop', 'close'] as const) {
+      const [process, heard, spawned] = [new FakeProcess(), new Heard(), Promise.withResolvers<void>()];
+      const played = launcherOf(() => process);
+      const launcher = { ...played, open: async (start: Parameters<PlayedLauncher['open']>[0]) => (await spawned.promise, played.open(start)) };
+      const start = { launch: launchOf({ area: 'chat', helper: 'off' }), sink: heard.sink, identity: identityOf() };
+      const session =
+        vendor === 'claude'
+          ? claudeDriver('claude', { ...claudeParts(process), launcher }).open(start)
+          : antigravityDriver({ launcher, server, dataDir: folder(t), toolServer: { command: 'faber.exe', args: ['serve'] }, bringsOwnConfig: async () => false, timers: heldClock() }).open(start);
+      session.send({ text: 'SECRET WORK' });
+      if (ends === 'stop') {
+        session.interrupt();
+        await settle();
+        const said = heard.all.map((event) => (event.type === 'error' ? `${event.message} ${event.fatal}` : event.type));
+        assert.deepEqual(said, ['unsent', 'error.cli.interruptTimeout true'], `${vendor}: the reply does not wait for the process`);
+      }
+      session.close();
+      await settle();
+      assert.deepEqual(heard.of('unsent').length, ends === 'stop' ? 1 : 0, `${vendor} ${ends}: said once`);
+      spawned.resolve();
+      await heard.until('writerExit');
+      assert.ok(!JSON.stringify(process.written).includes('SECRET WORK'), `${vendor} ${ends}`);
+    }
+  }
+});
+
+test('Claude Code does not start for a session closed right after it was asked for', async () => {
+  const [process, heard] = [new FakeProcess(), new Heard()];
+  const parts = claudeParts(process);
+  const session = claudeDriver('claude', parts).open({ launch: launchOf({ area: 'chat', helper: 'off' }), sink: heard.sink, identity: identityOf() });
+  session.close();
+  assert.equal((await heard.until('writerExit')).confirmed, true);
+  assert.equal(parts.launcher.starts.length, 0);
+});
+
 const RUN = { server: 1, port: 41_234, context: 65_536, name: 'Big' };
 test('an agent on a model of this PC is sent to its server, and to nothing of the sign-in of the person', async () => {
   const parts = { ...claudeParts(new FakeProcess()), localEnvironment: ({ port }: typeof RUN) => agentEnvironment(modelOf('C:/big.gguf', 'local-big'), port, 'key-of-the-server') };

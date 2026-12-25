@@ -270,12 +270,14 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     const run = runs.get(call);
     return run?.conversation === conversation ? run : undefined;
   };
+  /** A conversation that is gone, or cannot be read, has no helper at work: the answer says that of the helper. */
+  const loaded = (id: string) => s.conversations.open(id).catch(() => undefined);
   const handlers: HandlersOf<'helpers'> = {
     ...side.handlers,
     async tell_helper({ id, callId, text }) {
       const words = trim(text);
       if (words === '') throw new Fail('error.helperEmpty');
-      await s.conversations.open(id);
+      await loaded(id);
       const run = ofConversation(id, callId);
       if (!run && !isStarting(id, callId)) throw new Fail('error.helperDone');
       const note = s.newId();
@@ -284,7 +286,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
       else early.set(callId, [...(early.get(callId) ?? []), [note, words]]);
     },
     async stop_helper({ id, callId }) {
-      await s.conversations.open(id);
+      await loaded(id);
       const run = ofConversation(id, callId);
       // Only the person's own conversation of that helper stops it, and its lead hears who did.
       if (!run) throw new Fail(isStarting(id, callId) ? 'error.helperStarting' : 'error.helperOver');

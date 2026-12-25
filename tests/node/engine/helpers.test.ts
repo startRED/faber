@@ -242,15 +242,16 @@ test('what a helper says and does is on the disk, in the pages of its call, in o
   h0?.says({ type: 'break', finalAnswer: true });
   h0?.says({ type: 'text', text: 'It is fixed.' });
   h0?.done();
-  // The last page is the result of the call itself.
-  assert.deepEqual(await kept(id, 5), [['text', 'I read the parser.'], ['tool', ''], ['result', 'all pass'], ['text', 'It is fixed.'], ['result', 'It is fixed.']]);
+  assert.deepEqual(await kept(id, 5), [['text', 'I read the parser.'], ['tool', ''], ['result', 'all pass'], ['text', 'It is fixed.'], ['result', 'It is fixed.']], 'and what its call answered');
   const { id: other, team: [long] } = await d.crew(1);
   long?.says({ type: 'text', text: 'x'.repeat(9000) });
   await until(() => (d.tool(other, 'h0')?.transcript?.pages ?? 0) > 0);
   const held = d.tool(other, 'h0')?.transcript?.pages ?? 0;
   assert.equal((await kept(other, held)).map(([, text]) => text).join(''), 'x'.repeat(9000), 'a long answer is not held whole');
   long?.says(died);
-  assert.deepEqual((await kept(other, held + 1)).map(([kind]) => kind), [...Array(held).fill('text'), 'result'], 'nor kept twice');
+  await until(() => (d.tool(other, 'h0')?.transcript?.pages ?? 0) > held);
+  const all = (await Promise.all(Array.from({ length: d.tool(other, 'h0')?.transcript?.pages ?? 0 }, (_, page) => transcripts.readPage(other, 'h0', page)))).flatMap((page) => page ?? []);
+  assert.equal(all.filter((entry) => entry.kind === 'text').length, held, 'nor kept twice');
 });
 
 test("the result a CLI gives for a call of a helper is not the helper's own word", async (t) => {
@@ -361,6 +362,8 @@ test('the person stops one helper and the other goes on', async (t) => {
   assert.equal(await keyOf(d.call('stop_helper', { id, callId: 'h0' })), 'error.helperOver');
   assert.equal(await keyOf(d.call('tell_helper', { id, callId: 'h0', text: 'Hi' })), 'error.helperDone');
   assert.equal(await keyOf(d.call('tell_helper', { id, callId: 'h1', text: '  ' })), 'error.helperEmpty');
+  assert.equal(await keyOf(d.call('stop_helper', { id: 'gone', callId: 'h0' })), 'error.helperOver', 'nor in a conversation that is gone');
+  assert.equal(await keyOf(d.call('tell_helper', { id: 'gone', callId: 'h0', text: 'Hi' })), 'error.helperDone');
   assert.ok(!h1?.commands.some((c) => c.kind === 'interrupt'));
   await d.call('stop_helper', { id, callId: 'h1' });
   assert.ok(h1?.commands.some((c) => c.kind === 'interrupt'));
@@ -650,6 +653,11 @@ test('an account with no plan or no quota left helps nobody', async (t) => {
   assert.match(await refused(d, id), /may be billed per use/);
 });
 
+/** The conversation runs on a saved model of this PC. */
+const onModel = (d: Awaited<ReturnType<typeof crewDesk>>, id: string, briefOnly: boolean): void => {
+  Object.assign(d.s.sessions.live(id)!, { model: 'local-a' });
+  d.models.push({ id: 'local-a', briefOnly });
+};
 test('the model on this PC helps nobody, and has one helper at a time', async (t) => {
   const d = await crewDesk(t, { vendor: 'local', on: 'local' });
   const { id } = await d.crew(0, { messages: [newMessage('q1', 'user', 'Fix the parser.', 1)] });
@@ -657,6 +665,7 @@ test('the model on this PC helps nobody, and has one helper at a time', async (t
   const alone = (await d.working('project')).id;
   assert.match(await refused(d, alone), /there are no words from the person/, 'only the wake of the engine');
   d.tools.tuning = { local: { port: 1, context: 2, name: 'm' } };
+  onModel(d, id, false);
   d.around.vendors = ['codex'];
   d.around.snaps.codex = snap({ billing: 'subscription' });
   const h = await d.hire(id, 'h1', { title: 'Piece 1', brief: 'Check it.' });
@@ -668,4 +677,16 @@ test('the model on this PC helps nobody, and has one helper at a time', async (t
   await until(() => d.replies().length > before);
   assert.match(d.replies().at(-1)?.[2] ?? '', /memory for one/);
   assert.ok(d.opened.every((one) => one.vendor !== 'local'));
+});
+
+test('the person may keep their own words out of what a model on this PC hands over, and the other AI is told', async (t) => {
+  const d = await crewDesk(t, { vendor: 'local', on: 'local' });
+  const { id } = await d.crew(0, { messages: [newMessage('q1', 'user', 'Fix the parser.', 1)] });
+  d.around.vendors = ['codex'];
+  d.around.snaps.codex = snap({ billing: 'subscription' });
+  assert.match(await refused(d, id, 'h0', { title: 'Piece 0', brief: 'Check it.' }), /could not be read/, 'an unknown choice is no yes');
+  onModel(d, id, true);
+  const h = await d.hire(id, 'h1', { title: 'Piece 1', brief: 'Check it.' });
+  assert.match(h.sent[0] ?? '', /Check it\.[^]*messages were not sent/);
+  assert.doesNotMatch(h.sent[0] ?? '', /Fix the parser|person_request/);
 });

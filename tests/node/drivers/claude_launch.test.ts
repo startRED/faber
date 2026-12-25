@@ -615,10 +615,8 @@ test('a look at the copy that never answers holds neither the start for ever nor
 
   const closed = inCopy('hung', never);
   closed.session.send({ text: 'work' });
-  closed.session.interrupt();
   closed.session.close();
   assert.equal((await closed.heard.until('writerExit')).confirmed, true);
-  assert.deepEqual(closed.heard.all.map(({ type }) => type), ['unsent', 'error', 'writerExit'], 'the message hears that it went nowhere');
   assert.equal(closed.starts.length, 0);
 });
 

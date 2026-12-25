@@ -55,10 +55,27 @@ test('a server never ends by itself, and a box with nothing left is the personâ€
   assert.deepEqual([box('done'), box('needsYou', ' '), box('blocked', 'All of it'), LEFT, box('done', 'The review')].map(closes), [true, true, true, false, false]);
 });
 
+test('a command of a helper is on the list of the conversation that called it, apart from the session with the same number', async () => {
+  const { d, id } = await ended();
+  const { helper } = d.background;
+  const start = { kind: 'start', id: 'render', command: 'npm test', stoppable: false, turnEnded: false } as const;
+  assert.equal(helper.heard(id, 1, 'codex', quiet, start), true);
+  assert.equal(helper.heard(id, 1, 'codex', quiet, start), false, 'said twice');
+  assert.deepEqual(d.background.list().items.map((row) => [row.command, row.vendor, row.state]), [['hyperframes render .', 'claude', 'running'], ['npm test', 'codex', 'running']]);
+  assert.equal(row(d, id)?.background?.commands, 2);
+  helper.heard(id, 1, 'codex', quiet, { kind: 'end', id: 'render', state: 'done' });
+  helper.turnOver(id, 1);
+  assert.deepEqual([helper.running(1), d.background.list().items.map((row) => row.command)], [false, ['hyperframes render .']]);
+  helper.heard(id, 1, 'codex', quiet, { ...start, id: 'other' });
+  helper.exited(id, 1);
+  assert.equal(d.background.list().items.length, 1);
+});
+
 test('a turn that ends while its render runs waits for it, not for the person', async () => {
   const { d, id } = await ended();
   const item = row(d, id);
   assert.deepEqual([item?.state, item?.keepWait?.why, item?.background?.commands, item?.background?.label], ['working', 'command', 1, 'hyperframes render .']);
+  assert.deepEqual(Object.keys(item?.background ?? {}).sort(), ['agents', 'commands', 'label', 'since'], 'what only the engine reads stays in it');
   assert.equal(d.around.reports.length, 1, 'only what every end of a turn says');
   await passes(d, 3600);
   assert.ok(waits(d, id), 'an hour later it still waits');

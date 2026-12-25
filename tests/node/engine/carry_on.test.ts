@@ -123,6 +123,11 @@ const cut = async (more: Partial<Conversation> = {}): Promise<{ d: Desk; id: str
   await d.s.conversations.open(id);
   return { d, id, last: turn.reply };
 };
+test('waiting for a reply of a conversation that is gone is refused as an old request', async () => {
+  const d = await desk();
+  assert.equal(await keyOf(d.call('wait_turn', { id: 'gone', turnId: 'x' })), 'error.permission.stale');
+});
+
 test('Continue sends one turn of Faber’s own, and at most three in five minutes', async () => {
   const { d, id, last } = await cut();
   const go = (turn: string): Promise<string> => keyOf(d.call('continue_closed', { id, turnId: turn }));
