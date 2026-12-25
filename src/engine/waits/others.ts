@@ -1,42 +1,22 @@
-// What the waits need from other modules and their ports do not offer yet, in one place. Each one is a contract request: when
-// the owner has it, the call moves there and this file goes.
-import type { Services } from '../../contract/ports.ts';
-import type { BackgroundWait, QueuedTurn } from '../../shared/model.ts';
+// What the waits ask of other modules, in one place.
+import type { BackgroundWork, Services } from '../../contract/ports.ts';
+import type { QueuedTurn } from '../../shared/model.ts';
 import { correct } from '../conclude.ts';
 import { dryRuns } from '../dry_run.ts';
 import { needsSend } from '../wait/rules.ts';
 
-// contract-request: `Sessions.background` with the commands themselves, and whether its CLI goes on by itself when one ends.
-export interface Running {
-  readonly command: string;
-  /** Milliseconds since the epoch. */
-  readonly started: number;
-}
-export interface Work extends BackgroundWait {
-  readonly running?: readonly Running[];
-  /** The CLI tracks some of them as tasks of its own. */
-  readonly tracked?: boolean;
-}
-// contract-request: `Turns.sendQueued`, which `turns` already has inside. It starts this queued message now, whatever the
-// last reply ended as, and refuses with the key of why.
-type Sender = { sendQueued?(conversation: string, turn: string): Promise<void> };
-// contract-request: `Routing.retry()`. A limit its CLI told without a reset is only known to be over by trying: the mark goes,
-// and the accounts are read again.
-type Retrier = { retry?(): void };
-
 export const others = (s: Services) => ({
-  work: (id: string): Work | null => s.sessions.background(id),
+  work: (id: string): BackgroundWork | null => s.sessions.background(id),
   async sendQueued(id: string, turn: string): Promise<void> {
-    await (s.turns as Sender).sendQueued?.(id, turn);
+    await s.turns.sendQueued(id, turn);
   },
-  retryLimits: (): void => (s.routing as Retrier).retry?.(),
+  retryLimits: (): void => s.routing.retry(),
   dry: dryRuns(s),
   correctConclusion(id: string): string | null {
     const c = s.conversations.get(id);
     return c ? correct(c) : null;
   },
 
-  // contract-request: these two as `Turns.unqueue(conversation, which)` and `Turns.resumed(conversation, turn)`.
   /** A continuation Faber queued never goes out once "Keep going" is off. */
   dropOwnTurns(id: string): void {
     const own = (q: QueuedTurn): boolean => !q.sending && (q.wake?.why === 'wake.keepGoing' || q.wake?.why === 'wake.stuck');

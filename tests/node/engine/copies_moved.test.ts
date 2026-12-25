@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { type CopyPort, copies, copiesWith } from '../../../src/engine/copies.ts';
+import { copies, copiesWith } from '../../../src/engine/copies.ts';
 import type { CopyNeeds } from '../../../src/engine/copies/needs.ts';
 import type { Copies } from '../../../src/contract/ports.ts';
 import type { LiveConversation } from '../../../src/contract/state.ts';
@@ -22,7 +22,7 @@ interface Setup extends World {
   readonly data: string;
   readonly root: string;
   readonly git: Repo;
-  readonly port: CopyPort;
+  readonly port: Copies;
   start(): Promise<void>;
   stop(): Promise<void>;
   /** One sweep, an hour after the last, to its end. */
@@ -38,7 +38,7 @@ const setup = (needs: Partial<CopyNeeds> = {}): Setup => {
   const w = world(data, git);
   w.projects.set('p', { id: 'p', name: 'Project', path: root, separateCopies: true });
   const { port, start, stop } = copiesWith(() => needs)(w.services);
-  const own = port as Copies as CopyPort;
+  const own = port;
   const swept = async (): Promise<void> => {
     const before = w.logged.length;
     w.clock.tick(3_600_000);
@@ -87,7 +87,7 @@ test('a moved chat makes its copy only at its next turn, also after a restart, a
   const s = setup();
   conversation(s, 'moved', { messages: earlier.slice(0, 2) });
   // Another engine over the same record, as after Faber was closed: nothing was made yet.
-  const port = copiesWith(() => ({}))(s.services).port as Copies as CopyPort;
+  const port = copiesWith(() => ({}))(s.services).port;
   assert.equal(s.records.get('moved')!.copy, undefined);
   assert.equal(port.due('moved'), true);
   s.records.get('moved')!.messages.push(...structuredClone(earlier.slice(2)));

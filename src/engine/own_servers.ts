@@ -9,7 +9,6 @@ import { trim } from '../lib/text.ts';
 import { resolve } from '../projects/own_launch.ts';
 import { Fail } from '../shared/failure.ts';
 import type { OwnServer } from '../shared/model.ts';
-import type { WithTakenBack } from './sessions.ts';
 
 export type OwnServers = Pick<HandlersOf<'tools'>, 'own_mcp_servers' | 'save_own_mcp_server' | 'remove_own_mcp_server'>;
 
@@ -23,7 +22,7 @@ export function ownServers(s: Services, find: typeof resolve = resolve): OwnServ
   return handlers(s, find);
 }
 /** A session that was given it still has it as it was. */
-const gone = (s: Services, name: string): void => (s.sessions as Partial<WithTakenBack>).serverGone?.(name);
+const gone = (s: Services, name: string): void => s.sessions.serverGone(name);
 const handlers = (s: Services, find: typeof resolve): OwnServers => ({
   /** Never with the values of variables and headers; `off` is the switch of the project. */
   own_mcp_servers({ projectId }) {

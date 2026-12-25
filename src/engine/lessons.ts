@@ -17,7 +17,7 @@ import { existsInside } from '../store/project_memory.ts';
 import { answerTo, questionFor } from './lessons/question.ts';
 import { type Place, lessonSkills } from './lessons/skills.ts';
 import { type Source, endedWell, sourceOf } from './lessons/source.ts';
-import { projectOf, reasonOf, trusted } from './memory/trusted.ts';
+import { projectOf, reasonOf } from './memory/trusted.ts';
 
 /**
  * What a conversation's turn ends left: the reply last looked at, and whether its request had its question. A request gets
@@ -134,7 +134,7 @@ export function lessonsOf(s: Services): Lessons {
 }
 
 function createLessons(s: Services): Lessons {
-  const store = trusted(s);
+  const { store } = s;
   const skills = lessonSkills(s);
   /** One change of a project's record at a time, from its reading to its saving. */
   const records = keyedMutex();

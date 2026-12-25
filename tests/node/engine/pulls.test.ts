@@ -11,6 +11,7 @@ import type { Follow } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { scripted } from '../projects/git_support.ts';
 import { type World, conversation, message, rest, world } from './git_support.ts';
+import { quietWaits } from './support/quiet.ts';
 
 const base = temporaryFolder('pulls');
 const URL = 'https://github.com/acme/app/pull/93';
@@ -43,7 +44,7 @@ const setup = async (): Promise<Setup> => {
     if (said === undefined || said instanceof Fail) throw said ?? new Fail('reason.remote.unreachable');
     return { code: 0, stdout: said, stderr: '' };
   };
-  Object.assign(w.services, { switches: { automatic: () => true, off: () => false }, goals: { ...w.services.goals, capped: (id: string) => void capped.push(id) }, checks: { ...w.services.checks, stop: () => {} }, turns: { ...w.services.turns, showQueue: () => {} }, waits: { off: () => {}, goBack: async (id: string, cause: string) => void returned.push(`${id}: ${cause}`) } });
+  Object.assign(w.services, { switches: { automatic: () => true, off: () => false }, goals: { ...w.services.goals, capped: (id: string) => void capped.push(id) }, checks: { ...w.services.checks, stop: () => {} }, turns: { ...w.services.turns, showQueue: () => {} }, waits: { ...quietWaits, off: () => {}, goBack: async (id: string, cause: string) => void returned.push(`${id}: ${cause}`) } });
   const built = pullsWith({
     gh: () => gh,
   })(w.services);

@@ -459,16 +459,6 @@ export async function resumeCommand(s: Services, id: string): Promise<TerminalCo
   return { command: cli.command, args: [...cli.prefix, vendor === 'claude' ? '--resume' : 'resume', session], cwd: folder };
 }
 
-// contract-request: a port `terminals`: a project's removal ends the ones of its conversations, and the sweep of copies respects
-// the folder one stands in. Until then they find them here.
-export interface OpenTerminals {
-  holds(conversation: string): boolean;
-  endOf(project: string): void;
-}
-const kept = new WeakMap<Services['conversations'], OpenTerminals>();
-/** The terminals of this engine; undefined in one built without them. */
-export const terminalsOf = (s: Pick<Services, 'conversations'>): OpenTerminals | undefined => kept.get(s.conversations);
-
 export const terminals: LeafFactory<'terminals'> = (s) => {
   const registry = terminalRegistry(s, nativeBackend(s));
   /** The project of each when it opened, for a conversation that left memory and is in no list (it has no title yet). */
@@ -477,13 +467,14 @@ export const terminals: LeafFactory<'terminals'> = (s) => {
     const known = s.conversations.get(conversation) ?? s.conversations.listed().find(({ id }) => id === conversation);
     return known ? known.projectId : places.get(conversation);
   };
-  kept.set(s.conversations, { holds: registry.holds, endOf: (project) => registry.endWhere((conversation) => projectOf(conversation) === project) });
   s.news.on('gone', ({ conversation, removed }) => {
     if (!removed) return;
     registry.end(conversation);
     places.delete(conversation);
   });
   return {
+    // A project's removal ends the ones of its conversations, and the sweep of copies respects the folder one stands in.
+    gives: { terminals: { holds: registry.holds, endOf: (project) => registry.endWhere((conversation) => projectOf(conversation) === project) } },
     handlers: {
       async open_terminal({ id }) {
         const command = await resumeCommand(s, id);

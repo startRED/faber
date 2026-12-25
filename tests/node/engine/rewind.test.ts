@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
-import type { ModuleFactory } from '../../../src/contract/ports.ts';
+import type { Changes, ModuleFactory } from '../../../src/contract/ports.ts';
 import { changesWith } from '../../../src/engine/changes.ts';
 import { cards } from '../../../src/engine/projects/card.ts';
 import { buildChecks } from '../../../src/engine/checks.ts';
-import type { RewindPort } from '../../../src/engine/rewind.ts';
 import type { HistoryCalls } from '../../../src/engine/rewind/calls.ts';
 import { type HistoryThread, type OpenHistory, openHistory } from '../../../src/engine/rewind/history.ts';
 import { newId } from '../../../src/lib/ids.ts';
@@ -18,6 +17,7 @@ import type { RewindMode, RewindPreview, RewindRedoInfo, RewindResult } from '..
 import { Listing, newFolder } from '../projects/rewind/support.ts';
 import { printed, silent } from '../projects/verify_support.ts';
 import { type Desk, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
+import { quietCopies } from './support/quiet.ts';
 
 /** The real thread, with a step of the test around each call. */
 const around = (step: (name: string, run: () => Promise<unknown>) => Promise<unknown>): OpenHistory => async (options) => {
@@ -34,7 +34,7 @@ afterEach(async () => {
 
 interface Bench extends Desk {
   readonly git: Listing;
-  readonly port: RewindPort;
+  readonly port: Changes;
   write(name: string, text: string): void;
   read(name: string): string | null;
   /** The point of the last message the person sent. */
@@ -55,7 +55,7 @@ const bench = async (options: Partial<DeskOptions> & { readonly open?: OpenHisto
   const asked = (id: string) => desk.s.conversations.get(id)?.messages.findLast((m) => m.role === 'user');
   const made: Bench = Object.assign(desk, {
     git,
-    port: desk.s.changes as RewindPort,
+    port: desk.s.changes,
     write: (name: string, text: string) => writeFileSync(path(name), text),
     read: (name: string) => (existsSync(path(name)) ? readFileSync(path(name), 'utf8') : null),
     point: (id: string) => asked(id)?.rewind,
@@ -481,7 +481,8 @@ test('a restore has its folder to itself', async () => {
 /** Copies in `folder`; `look` says whether what git found still holds when the deletion goes on, or throws why it may not. */
 const copied = (folder: () => string, look: (discard: boolean) => Promise<boolean>, judged: () => void = () => {}): ModuleFactory<'copies'> => () => ({
   port: {
-    ready: async () => null, guarded: () => null, folder, storage: () => null, branched: async (_source, _branch, create) => create(null), sweep: () => {}, sweeping: () => false,
+    ...quietCopies,
+    folder,
     async release(_id, discard) {
       const holds = await look(discard);
       return { stands: () => (judged(), holds), drop: () => {} };

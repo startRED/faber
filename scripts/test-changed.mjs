@@ -73,7 +73,7 @@ export function importsOf(file, text) {
 }
 
 /** `test` and everything it imports, each with how many imports away it is. `read` answers null for what cannot be read. */
-export function closure(test, read) {
+export function closure(test, read, imports = importsOf) {
   const found = new Map();
   let level = [test];
   for (let distance = 0; level.length; distance++) {
@@ -83,7 +83,7 @@ export function closure(test, read) {
       const text = read(file);
       if (text === null) continue;
       found.set(file, distance);
-      if (/\.(ts|tsx|mjs|cjs|js)$/.test(file)) next.push(...importsOf(file, text));
+      if (/\.(ts|tsx|mjs|cjs|js)$/.test(file)) next.push(...imports(file, text));
     }
     level = next;
   }
@@ -265,7 +265,10 @@ function graphOf() {
     if (!texts.has(file)) texts.set(file, existsSync(join(root, file)) && dirname(file) !== file ? readOrNull(join(root, file)) : null);
     return texts.get(file);
   };
-  const of = (patterns) => new Map(patterns.flatMap((pattern) => globSync(pattern, { cwd: root })).map((file) => file.replaceAll('\\', '/')).map((file) => [file, closure(file, read)]));
+  // Hundreds of tests share the same files: each file's imports are read out of it once, not once for each test.
+  const named = new Map();
+  const imports = (file, text) => named.get(file) ?? named.set(file, importsOf(file, text)).get(file);
+  const of = (patterns) => new Map(patterns.flatMap((pattern) => globSync(pattern, { cwd: root })).map((file) => file.replaceAll('\\', '/')).map((file) => [file, closure(file, read, imports)]));
   return { tests: of([NODE_TESTS, SCRIPT_TESTS]), checks: of([CHECK_FILES]), read };
 }
 

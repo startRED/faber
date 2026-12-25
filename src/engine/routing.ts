@@ -1,29 +1,26 @@
 // Auto, the quota windows, the ledger and moving work to another vendor.
-import type { Choice, Message, QuotaReading, Vendor } from '../shared/model.ts';
-import type { WithLast } from './build.ts';
+import type { QuotaReading, Vendor } from '../shared/model.ts';
 import type { Built, Routing, Services } from '../contract/ports.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { ModelInfo } from '../shared/engine.ts';
-import { type AccountStatus, accountStatus } from '../drivers/account.ts';
-import { pick as pickOf, type Asked, type Factor, type OneRead, type Profile } from '../core/route.ts';
+import { accountStatus } from '../drivers/account.ts';
+import { pick as pickOf, type Asked } from '../core/route.ts';
 import type { EngineEvent } from '../contract/driver.ts';
 import { VENDOR_ORDER } from '../core/model.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
-import { type Auto, autoOf } from './auto.ts';
+import { autoOf } from './auto.ts';
 import { clarifyOf } from './clarify.ts';
 import { expiringQuota } from './expiring_quota.ts';
 import { overloadOf } from './overload.ts';
-import { type Stronger, strongerOf } from './stronger.ts';
+import { strongerOf } from './stronger.ts';
 import { cleanTitle } from './turns/naming.ts';
-import type { QueuedReads } from './auto/queued.ts';
-import type { TurnRef } from '../contract/state.ts';
 import { guesses as guessesOf } from './auto/guess.ts';
 import { busyOf } from './auto/held.ts';
 import { learning } from './auto/learned.ts';
 import { routerOf } from './auto/turn.ts';
 import { quotaWatch } from './quota_watch.ts';
 import { recoveryOf } from './recovery.ts';
-import { type AccountParts, type WithAlone, accountsOf } from './routing/books.ts';
+import { type AccountParts, accountsOf } from './routing/books.ts';
 import { antigravityOf } from './routing/antigravity.ts';
 import { mayRunOf } from './routing/may_run.ts';
 import { paidStop, type QuotaNews } from './routing/paid.ts';
@@ -35,52 +32,11 @@ const SIGN_IN_LIMIT = 20_000;
 /** Seconds a list of Codex's models serves before a sign-in check asks for it again. */
 const MODELS_FOR = 600;
 
-/** contract-request: these belong in the port. Until then a caller narrows `services.routing` to this. */
-export interface RoutingPlus extends Routing, WithAlone {
-  /** Reads the accounts again (after a sign-in). */
-  checkPlans(): Promise<void>;
-  /** The rest of a wait for quota is over: a limit the CLI gave no reset for is tried again. */
-  retry(): void;
-  /** Asks Codex for its models in the background, while there are none or they were read long ago. */
-  renewModels(): void;
-  /** The reply of a plan limit waits in its place until the quota is back. */
-  waitForReset(conversation: string, reply: string): Promise<void>;
-  /** Asks the CLI whether it is signed in, and learns its plan on the way. For the setup's own check. */
-  account(vendor: Vendor): Promise<AccountStatus>;
-  /** The models Antigravity listed at its last check. */
-  antigravityModels(): readonly ModelInfo[] | undefined;
-  /** The latest reading of each quota window. */
-  quotas(): QuotaReading[];
-  /** An answer was asked again (`again`: the first request, word for word) on this choice. */
-  redone(answer: Readonly<Message>, again: boolean, choice: Choice): void;
-  /** The turn ended for `why` (`reason.fail.*`). True: it rests and goes on by itself in the same session and reply. */
-  overloaded(turn: TurnRef, why: string | undefined): boolean;
-  /** Nobody waits for that any more. True while it rested: the caller ends the reply, for no CLI is at work. */
-  stopRest(conversation: string): boolean;
-  /** Stop on a reply no CLI works on: it no longer waits for its quota or moves. True when it had ended for its quota with a way to go on. */
-  stopWaiting(conversation: string): boolean;
-  /** The turn did not end well. True: it had moved to this AI, and its reply was ended as a move that failed. */
-  moveBroke(turn: Pick<TurnRef, 'conversation' | 'reply'>, limit: boolean): boolean;
-  /** The text that goes to the CLI, with what the read of a first request adds after the person's words. */
-  noted(conversation: string, reply: string, text: string): string;
-  /** What was read of the messages that wait. `sent`: right after one was added. */
-  readonly queued: Pick<QueuedReads, 'sent' | 'newSubject' | 'apart' | 'drop' | 'tidy'>;
-  /** The pick, or another AI's when it is Antigravity and that level is not one it may run at. Throws when there is no other. */
-  offAntigravity: Auto['offAntigravity'];
-  /** Counts the end of a handed-out conversation's turn; answers the line its report adds, or null. */
-  emptyEnd: Stronger['emptyEnd'];
-  /** What a row of the table costs the quota of this moment: a helper's model is priced as Auto prices it. */
-  factor(profile: Profile): Factor;
-  /** The router's one read of the request the last reply answers: its risk and size say how deep the review goes. Undefined when
-   * nothing read it, as for a model picked by hand. */
-  lastRead(conversation: string): OneRead | undefined;
-}
-
 /** Letters kept of a plan's name the person typed. */
 const PLAN_NAME = 40;
 type Handlers = Pick<HandlersOf<'routing'>, 'quota' | 'quota_attention' | 'answer_plan' | 'approve_credits' | 'move_turn' | 'forget_auto_learned' | 'route_draft'>;
 
-export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & WithLast & { readonly port: RoutingPlus; readonly handlers: Handlers } => {
+export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & { readonly port: Routing; readonly handlers: Handlers } => {
   const accounts = accountsOf(s, parts);
   const auto = autoOf(s, accounts);
   let models: readonly ModelInfo[] = [];
@@ -216,7 +172,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     }
   };
 
-  const port: RoutingPlus = {
+  const port: Routing = {
     route: (request) => router.route(request),
     fallback: (choice, area, project) => auto.fallback(choice, area, project),
     given: router.given,

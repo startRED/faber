@@ -34,7 +34,7 @@ const WITHIN_MS = 45_000;
 
 /** The cheapest model that may take it. Antigravity cannot open a session for a question of its own yet. */
 function cheapest({ routing }: Services): Profile {
-  // contract-request: `routing.whyNot` refuses a Codex model the account does not list, so its list is not needed here.
+  // `routing.whyNot` refuses a Codex model the account does not list, so its list is not needed here.
   const codex = PROFILES.filter((profile) => profile.vendor === 'codex').map((profile) => profile.model);
   const able = candidates(routing.vendors(), codex).filter((profile) => profile.vendor !== 'gemini');
   if (able.length === 0) throw new Fail('error.lesson.noModel');

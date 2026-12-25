@@ -77,6 +77,8 @@ export class Replay {
     if (msg.method !== recorded?.method) {
       if (['skills/list', 'thread/name/set'].includes(msg.method)) return [];
       if (msg.method === 'config/read') return [{ id: msg.id, result: { config: {} } }];
+      // Asked of the newer releases only, before a thread at rest is let go.
+      if (msg.method === 'thread/goal/get') return [{ id: msg.id, result: { goal: null } }];
       if (msg.method === 'thread/unsubscribe') return [{ id: msg.id, result: { status: 'notLoaded' } }];
     }
     if (this.any && isTurn(msg)) return this.anyTurn(msg);

@@ -32,13 +32,6 @@ export interface MemoryParts {
   readonly measured: boolean;
   readonly snapshot?: () => Promise<Snapshot>;
 }
-// contract-request: `Sessions.workWaits`, which the install gate asks before an unattended install, and `Sessions.owns`, for
-// who opens a session of its own (the helpers).
-export interface WithWorkWaits {
-  workWaits?(): boolean;
-  owns?: WorkerMemory['owns'];
-}
-
 interface Waiting {
   key: string;
   conversation: string;

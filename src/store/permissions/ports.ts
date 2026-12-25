@@ -1,6 +1,5 @@
 // What the checks take from the open Stores: where their folders are.
 
-/** contract-request: `src/store/store.ts` (lane store) should connect these when it is on ts/base. */
 export interface StoreRoots {
   /** Every open Store's folder and the places its links lead to, as `Store::data_roots`. */
   dataRoots(): readonly string[];
@@ -24,11 +23,10 @@ export function storeRoots(): StoreRoots {
   return connected;
 }
 
-/** contract-request: `crate::storage::CHOICE_FILE` and `crate::local_models::FILE`, for lane store to export and share. */
 export const CHOICE_FILE = 'Faber-storage.json';
 export const LOCAL_MODELS_FILE = 'local-models.json';
 
-/** contract-request: the shared `PermissionMode` leaves out Rust's `Isolated`, which only the engine uses. */
+/** The shared `PermissionMode`, and `isolated`, which only the engine uses. */
 export type Permissions = 'ask' | 'acceptEdits' | 'plan' | 'auto' | 'dontAsk' | 'isolated';
 /** `Permissions::guarded`. */
 export const guarded = (mode: Permissions): boolean => mode !== 'dontAsk' && mode !== 'isolated';

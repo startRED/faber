@@ -1,13 +1,8 @@
-// What the copies need from lanes whose ports do not say it yet. Each has an answer for an engine without that lane.
-// contract-request: these belong in src/contract/ports.ts; until then `copiesWith` receives them.
+// What the copies ask of other modules, in one place. Each has an answer for an engine without that module.
 import type { Services } from '../../contract/ports.ts';
 import type { WorkCopy } from '../../shared/model.ts';
 import type { Erase, EraseWithin } from '../../projects/project/copy/tree.ts';
-import type { GoalsPlus } from '../goals.ts';
-import { appsOf } from '../apps.ts';
 import { editWorkerStep } from '../plans/members.ts';
-import type { ProjectsPlus } from '../projects.ts';
-import { terminalsOf } from '../terminals.ts';
 import { availableSpaceOf } from './space.ts';
 
 export interface CopyNeeds {
@@ -45,19 +40,18 @@ export const NONE: CopyNeeds = {
 };
 /** What the running engine gives. The goals are built after the copies, so their port is read when it is asked. */
 export const given = (s: Services): Partial<CopyNeeds> => ({
-  startAt: (conversation) => (s.goals as GoalsPlus).startAt(conversation),
-  goalRunning: () => (s.goals as GoalsPlus).goalRunning(),
-  seed: (s.projects as ProjectsPlus).seeds,
-  storage: () => (s.projects as ProjectsPlus).storage(),
+  startAt: (conversation) => s.goals.startAt(conversation),
+  goalRunning: () => s.goals.goalRunning(),
+  seed: s.projects.seeds,
+  storage: () => s.projects.storage(),
   stepStarted(conversation, { branch, base }) {
     const lead = s.conversations.get(conversation)?.startedBy;
     // What the step started from stays: a copy made again after it retired starts elsewhere.
     if (lead !== undefined) editWorkerStep(s, lead, conversation, ({ worker }) => void (worker && !worker.branch && Object.assign(worker, { branch, base })));
   },
-  // contract-request: `Helpers.asking(conversation)`, a question on the side whose process works in this folder.
   inUse: (conversation, folder) =>
-    (appsOf(s)?.active(conversation, folder) ?? false) || (terminalsOf(s)?.holds(conversation) ?? false) || (s.checks.verifier?.activeIn(folder) ?? false) ||
-    ((s.helpers as { asking?(conversation: string): boolean }).asking?.(conversation) ?? false),
+    s.apps.active(conversation, folder) || s.terminals.holds(conversation) || (s.checks.verifier?.activeIn(folder) ?? false) ||
+    s.helpers.asking(conversation),
   quiet: () => s.checks.verifier?.idle() ?? true,
   playing: async () => (await s.checks.verifier?.gameInFront()) ?? false,
 });

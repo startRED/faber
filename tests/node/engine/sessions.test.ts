@@ -11,11 +11,11 @@ import { buildModules } from '../../../src/engine/build.ts';
 import { SERVER } from '../../../src/engine/computer.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import { heldBy } from '../../../src/engine/auto/held.ts';
-import type { WithAdvertised, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset, WithTakenBack } from '../../../src/engine/sessions.ts';
 import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
+import { quietChanges, quietWaits } from './support/quiet.ts';
 
 test('forgetting a session drops its saved and its unproven id, and leaves the other vendors theirs', () => {
   const record = { sessions: { claude: 'a', codex: 'b' }, tentative: { claude: 'c', codex: 'd' } };
@@ -65,12 +65,12 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
       tools: port({ working: () => false, tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
-      turns: port({ busy: () => false, current: () => undefined, heard: () => {}, ...turns }),
+      turns: port({ busy: () => false, current: () => undefined, heard: () => {}, looked: () => {}, ...turns }),
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),
-      projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [], get: () => undefined }),
-      waits: port({ waitingCommand: () => null, ceiled: () => ceiled }),
-      changes: port({ writers: () => {}, blocked: () => false }),
+      projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [], get: () => undefined, changing: async () => () => {} }),
+      waits: port({ ...quietWaits, waitingCommand: () => null, ceiled: () => ceiled }),
+      changes: port({ ...quietChanges, writers: () => {}, blocked: () => false }),
     },
   );
   const start = () => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');
@@ -109,7 +109,7 @@ test('a CLI updated in its place ends what only got ready with the old one, and 
     const program = join(temporaryFolder('sessions-old-cli'), 'cli.exe');
     writeFileSync(program, 'one');
     const { start, done, sinks, services } = await withSession(false, {}, vendor, program);
-    if (talked) (services.sessions as unknown as WithFirst).first('x', 'Hello', []);
+    if (talked) services.sessions.first('x', 'Hello', []);
     await start();
     assert.deepEqual([done, sinks.length], [[], 1], 'the same program keeps it');
     writeFileSync(program, 'another');
@@ -124,7 +124,7 @@ test('the commands a CLI names are known to every new chat, whatever becomes of 
   const { say, services, pass } = await withSession();
   say({ type: 'commands', commands: [{ name: 'review', skill: false }] } as unknown as EngineEvent);
   pass(120_000);
-  assert.deepEqual([...(services.sessions as unknown as WithAdvertised).advertised], [['claude', [{ name: 'review', skill: false }]]]);
+  assert.deepEqual([...services.sessions.advertised], [['claude', [{ name: 'review', skill: false }]]]);
 });
 
 test('an idle process closes after two minutes', async () => {
@@ -333,7 +333,7 @@ test('a Codex session that is to go waits for all that runs in it, and not for K
     'a turn': [() => void (current = {}), () => void (current = undefined)],
     'a reply that begins': [(at) => void (at.record.messages[0]!.status = 'streaming'), (at) => void (at.record.messages[0]!.status = 'done')],
     'a compaction': [(at) => void Object.assign(at.record, { compacting: true }), (at) => void Object.assign(at.record, { compacting: false })],
-    'a command': [(at) => at.say(STARTED), (at) => (at.say(ENDED), (at.services.sessions as unknown as WithCommands).commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0))],
+    'a command': [(at) => at.say(STARTED), (at) => (at.say(ENDED), at.services.sessions.commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0))],
     'the checks': [(at) => void Object.assign(at.services.checks, { running: () => true }), (at) => void Object.assign(at.services.checks, { running: () => false })],
     'what the person clicked in a drawn app': [(at) => void Object.assign(at.services.tools, { working: () => true }), (at) => void Object.assign(at.services.tools, { working: () => false })],
     'a command the reply waits for': [(at) => void Object.assign(at.services.waits, { waitingCommand: () => 'npm test' }), (at) => void Object.assign(at.services.waits, { waitingCommand: () => null })],
@@ -351,7 +351,7 @@ test('a Codex session that is to go waits for all that runs in it, and not for K
   }
 });
 
-const takenBack = (at: { services: Services }) => at.services.sessions as unknown as WithTakenBack;
+const takenBack = (at: { services: Services }) => at.services.sessions;
 /** A conversation of a project whose session has these paths nobody may touch; `now` is what the person says. */
 const guarded = async () => {
   const at = await withSession(false, { current: () => undefined });
@@ -635,7 +635,7 @@ test('a command the CLI names is listed and keeps its process until it ends', as
   at.pass(600_000);
   assert.deepEqual(at.done, []);
   at.say(ENDED);
-  (at.services.sessions as unknown as WithCommands).commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0);
+  at.services.sessions.commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0);
   assert.deepEqual([listed(at), at.services.sessions.background('x')], [[], null]);
   at.pass(120_000);
   assert.deepEqual(at.done, ['close']);
@@ -652,7 +652,7 @@ test('a conversation that is removed leaves no result behind, one that only went
   const at = await withSession();
   at.say(STARTED);
   at.say(ENDED);
-  const { commands } = at.services.sessions as unknown as WithCommands;
+  const { commands } = at.services.sessions;
   assert.equal(commands.results('x', null, 9).length, 1);
   at.services.news.say('gone', { conversation: 'x', removed: false });
   assert.equal(commands.results('x', null, 9).length, 1);
@@ -688,9 +688,9 @@ test('Stop reaches every process another replaced, until each is known to be gon
   const at = await withSession();
   await another(at);
   await another(at);
-  const stop = (): void => (at.services.sessions as unknown as WithReplaced).stopReplaced('x');
+  const stop = (): void => at.services.sessions.stopReplaced('x');
   at.done.length = 0;
-  (at.services.sessions as unknown as WithReplaced).stopReplaced('other');
+  at.services.sessions.stopReplaced('other');
   stop();
   assert.deepEqual(at.done, ['interrupt', 'interrupt 2'], 'the open one is the turn\'s to stop');
   at.done.length = 0;
@@ -780,7 +780,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
       tools: port({ tuning: async () => ({ ...rules.tuning }), own: async () => rules.own, standing: async () => ({ own: rules.own, all: `${rules.own} ${rules.switches}` }), delivery, computer: { due: async () => rules.due ?? false } }),
       turns: port({ busy: () => rules.first !== 'prepare', current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),
-      changes: port({ writers: () => {}, blocked: () => rules.blocked ?? false }),
+      changes: port({ ...quietChanges, writers: () => {}, blocked: () => rules.blocked ?? false }),
     },
   );
   const start = (mode: 'turn' | 'prepare' = 'turn'): Promise<string | undefined> => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, mode).then(() => undefined, (e: { key?: string }) => e.key ?? String(e));
@@ -794,7 +794,7 @@ test('a session left for its new start card says so once the turn needs it, and 
   const left = async (now: string, first?: 'prepare', cards = { claude: ['s1', card('old')] } as object) => {
     const { opened, record, services } = await starting('claude', { delivery: { startCard: card(now) }, ...(first ? { first } : {}), record: { messages, sessions: { claude: 's1' }, sessionStartCards: cards } });
     const before = record.rewindNotice;
-    const started = await (services.sessions as unknown as WithReset).start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');
+    const started = await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');
     return [opened[0]?.resume, before, started?.fresh, started?.reset, record.rewindNotice];
   };
   const saved = 'note.rewind.savedMessages';
@@ -864,7 +864,7 @@ test('a Codex thread that planned is told to leave Plan once its plan was approv
 test('a goal of a Codex thread that the person stopped does not go on by itself, until nothing of it is left or Keep going is on', async () => {
   const { starts, start, say, record, services } = await starting('codex', { record: { sessions: { codex: 'thread' } } });
   const goals = (): unknown[] => starts.map((s) => s.nativeGoal);
-  const { holdGoal, rearmGoal } = services.sessions as unknown as WithGoal;
+  const { holdGoal, rearmGoal } = services.sessions;
   holdGoal('x');
   assert.deepEqual(record.codexGoalIntent, { thread: 'thread', hold: true });
   await start();
@@ -995,8 +995,8 @@ test('what the person takes back while a session starts is not handed over', asy
 });
 
 const told = { catalogReady: true, skillInstructions: 'skill words', guideNote: 'the guide', kit: { ids: ['a'], identity: 'one' } };
-const first = (services: { sessions: unknown }, text: string): string => {
-  const { ahead, body } = (services.sessions as WithFirst).first('x', text, []);
+const first = (services: Pick<Services, 'sessions'>, text: string): string => {
+  const { ahead, body } = services.sessions.first('x', text, []);
   return ahead + body;
 };
 

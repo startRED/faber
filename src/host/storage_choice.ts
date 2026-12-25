@@ -3,7 +3,7 @@
 import { lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat, statfs, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { Buffer } from 'node:buffer';
-import type { Services } from '../contract/ports.ts';
+import type { Services, StoragePlace } from '../contract/ports.ts';
 import { realDisk, replaceFile } from '../lib/files.ts';
 import { newEpoch } from '../lib/ids.ts';
 import { keyedMutex } from '../lib/mutex.ts';
@@ -245,12 +245,11 @@ export async function openChoice(data: string, isolated: boolean, pool: () => Wo
   };
 }
 
-const opened = new WeakMap<Services, Promise<Choice>>();
+const opened = new WeakMap<Services, Promise<StoragePlace>>();
 /** The one choice of a running engine: `app` shows it, `storage` changes it, `copies` reads it. */
-export const choiceOf = (s: Services): Promise<Choice> => {
+export const choiceOf = (s: Services): Promise<StoragePlace> => {
   let choice = opened.get(s);
-  // contract-request: `storageChoice` on `Services`: the host opens it before it writes anything in the data folder.
-  const first = (s as Services & { storageChoice?: Choice }).storageChoice;
-  if (!choice) opened.set(s, (choice = first ? Promise.resolve(first) : openChoice(s.dataDir, s.test)));
+  // The host opened it before it wrote anything in the data folder; a test's world may have none.
+  if (!choice) opened.set(s, (choice = s.storageChoice ? Promise.resolve(s.storageChoice) : openChoice(s.dataDir, s.test)));
   return choice;
 };

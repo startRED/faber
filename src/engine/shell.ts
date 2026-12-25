@@ -13,7 +13,6 @@ import { checked, folderOf } from './library/folder.ts';
 import { mediaOf } from './media.ts';
 import { openFolders } from './projects.ts';
 import { remember, rules } from './projects/recents.ts';
-import type { WithDraft } from './sessions/warm.ts';
 import { checkedFolder, forbiddenFolder, workingRoot } from '../store/permissions.ts';
 import { insideFolder } from '../store/workspace.ts';
 
@@ -88,7 +87,7 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
   const folder = path === null ? undefined : await chosenFolder(path);
   // The disk took a while: a message may have been sent since.
   await locked();
-  if (id === null) (s.sessions as Partial<WithDraft>).dropDraft?.();
+  if (id === null) s.sessions.dropDraft();
   const chat = id ?? s.conversations.create({ area: 'chat' }).id;
   s.sessions.retire(chat, true);
   s.projects.workIn(chat, folder ?? null);

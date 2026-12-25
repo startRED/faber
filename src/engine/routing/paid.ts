@@ -1,4 +1,5 @@
 // Credits and pay per use are the person's money: a turn that began to spend them without the person's word ends at once.
+import type { EngineNews } from '../../contract/news.ts';
 import type { Services } from '../../contract/ports.ts';
 import type { TurnRef } from '../../contract/state.ts';
 import { exhausted } from '../../core/budget.ts';
@@ -18,12 +19,8 @@ export const byHand = (s: Services, { conversation, reply }: Pick<TurnRef, 'conv
   return !c.messages[at - 1]?.joins || before === undefined || byHand(s, { conversation, reply: before.id });
 };
 
-// contract-request: `EngineNews.quota.spent`.
 /** The news `quota`. `spent`: paid credit of this account went away since it last said how much is left. */
-export interface QuotaNews {
-  readonly vendor: Vendor;
-  readonly spent?: boolean;
-}
+export type QuotaNews = EngineNews['quota'];
 export interface PaidStop {
   /** `spent`: the CLI said that credit went away. */
   (vendor: Vendor, spent: boolean): void;

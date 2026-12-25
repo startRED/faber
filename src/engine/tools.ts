@@ -5,11 +5,10 @@ import type { Commands } from '../core/commands.ts';
 import { tuningOf } from '../core/model.ts';
 import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
-import { type Computer, computerUse, type WithComputer } from './computer.ts';
-import { type CatalogKit, mcpServers, NO_CATALOG, type WithStanding } from './mcp_servers.ts';
+import { type Computer, computerUse } from './computer.ts';
+import { type CatalogKit, mcpServers, NO_CATALOG } from './mcp_servers.ts';
 import { catalogKit, type ComputerUse } from './kits.ts';
 import { mcpApps } from './mcp_apps.ts';
-import type { WithInstalled } from './plans/batch.ts';
 import { ownServers } from './own_servers.ts';
 import { projectSettings } from './project_settings.ts';
 import { type LessonSkills, projectSkills } from './project_skills.ts';
@@ -19,7 +18,7 @@ import { limitsAndOffers, type Shop, toolbox } from './toolbox.ts';
 import { catalogCommands, toolLists } from './tools/commands.ts';
 import { ownSetup } from './tools/own_setup.ts';
 import { setup, type SetupParts } from './tools/setup.ts';
-import { type OwnShop, ownRuntime, ownShop, type WithRuntime } from './tools/shop.ts';
+import { type OwnShop, ownRuntime, ownShop } from './tools/shop.ts';
 import { openSearch } from '../projects/open_search.ts';
 import { resources } from '../projects/tools/catalog.ts';
 import { COMPUTER } from '../projects/tools/kits.ts';
@@ -33,7 +32,6 @@ export interface ToolsParts {
   readonly computer?: ComputerUse;
   /** The process that owns Faber's windows. Not known, the computer is operated by nobody. */
   readonly windowsPid?: number | undefined;
-  // contract-request: `src/host/agent_commands.ts` of lane channel.
   /** Faber's own commands as an agent may find and run them. */
   readonly commands?: Commands;
   /** The guide that installs the CLIs and opens their sign-in. */
@@ -42,12 +40,6 @@ export interface ToolsParts {
   readonly catalog?: (s: Services) => CatalogKit;
   /** What a skill is written from. */
   readonly lessons?: LessonSkills;
-}
-
-// contract-request: belongs in `Services`.
-export interface WithWindow {
-  /** Faber runs with no window: there is no browser of its own to offer. */
-  readonly windowless?: boolean;
 }
 
 /** The one that turns can tell of, and not only what a test hands to a start. */
@@ -73,7 +65,7 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
     words = await english();
     return directories.search(query);
   };
-  // contract-request: `settings_change.ts` writes in the same file under a lock of its own.
+  // `settings_change.ts` writes in the same file under a lock of its own.
   const log = decisionLog(s.dataDir);
   const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), log, reader, search, outside: servers.outside });
 
@@ -92,7 +84,7 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
     if (projectId === undefined) return { ...own, projectSettings: loads };
     return { ...own, projectSettings: loads, protected: await s.projects.neverTouch(projectId, folder, deadline), publishApproval: s.projects.asksToPublish(projectId) };
   };
-  const port: Tools & Partial<WithInstalled> & WithStanding & WithComputer & WithRuntime & WithWindow = {
+  const port: Tools = {
     windowless: windowsPid === undefined,
     ...(isWhole(computer) ? { computer } : {}),
     ...(shop && 'open' in shop ? { runtime: ownRuntime(shop) } : {}),

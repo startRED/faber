@@ -2,13 +2,12 @@
 // touch no more. A helper keeps the lists of its start, also in the turns its CLI begins by itself.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { WithTakenBackFromHelpers } from '../../../src/engine/helpers.ts';
 import type { Settings } from '../../../src/shared/model.ts';
 import { settled, until } from './support/desk.ts';
 import { crewDesk, type CrewDesk } from './support/helpers.ts';
 
 const server = (name: string) => ({ name, command: 'node', args: [], env: {} });
-const port = (d: CrewDesk) => d.s.helpers as unknown as WithTakenBackFromHelpers;
+const port = (d: CrewDesk) => d.s.helpers;
 /** What nobody may touch is this from now on. `null`: it cannot be read. */
 const forbids = (d: CrewDesk, paths: readonly string[] | null): unknown[][] => {
   const asked: unknown[][] = [];

@@ -2,7 +2,7 @@
 //
 // The box is on the reply at once, because the end of the turn reads it in the same breath. What needs the disk comes after,
 // and takes it back when that fails: a conclusion nobody could save is not one.
-import type { Services } from '../../contract/ports.ts';
+import type { RefusedDone, Services } from '../../contract/ports.ts';
 import type { TurnRef } from '../../contract/state.ts';
 import { assess, MAX_ASKS, REFUSED, refusal, refusals, worthShowing } from '../../core/proof.ts';
 import { tally } from '../../core/results.ts';
@@ -11,7 +11,6 @@ import { keyedMutex } from '../../lib/mutex.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Conversation, Estimate, WrapUp } from '../../shared/model.ts';
 import { note } from '../../store/method_log.ts';
-import type { RefusedDone } from '../verifying.ts';
 import { finishTasks, sentTasks, writeTasks } from './follow_ups.ts';
 import { tellPlan } from './members.ts';
 

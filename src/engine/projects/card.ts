@@ -1,6 +1,6 @@
 // What a session of a project starts with: its rules file made again, the start card and what the person said never to touch.
 import { lstat } from 'node:fs/promises';
-import type { Services } from '../../contract/ports.ts';
+import type { Projects, Services } from '../../contract/ports.ts';
 import { keptDecisionMatches } from '../../core/model.ts';
 import { missing } from '../../lib/files.ts';
 import { keyedMutex } from '../../lib/mutex.ts';
@@ -13,7 +13,6 @@ import { checkedFolder } from '../../store/permissions.ts';
 import { join, samePath } from '../../store/permissions/path.ts';
 import type { protectedRules } from '../../store/project_memory/card.ts';
 import { type Facts, cardWithContext, facts, noFacts } from '../../store/project_rules.ts';
-import type { Store } from '../../store/store.ts';
 import { overDecisions, reasonOf } from '../memory/trusted.ts';
 import { RULE_WAIT } from '../sessions/taken_back.ts';
 
@@ -22,31 +21,19 @@ const READ_AGAIN = 250;
 
 const isGone = (path: string): Promise<boolean> => lstat(path).then(() => false, missing);
 
-// contract-request: `Projects.changing`.
-export interface WithFreshRules {
-  /** Acquires the project's rules until the caller finishes the save. */
-  changing(project: string): Promise<() => void>;
-}
-// contract-request: `turns` asks this in `Projects`.
-export interface WithRulesFile {
-  /** `.faber/rules.md` made again for a turn that is about to begin. Never throws: the rules are an addition, never a condition. */
-  rulesFile(conversation: string): Promise<void>;
-}
 type Rules = Awaited<ReturnType<typeof protectedRules>>;
 type Snapshot = { rules: Rules; current: boolean };
 type Known = Map<string, Snapshot>;
 const NOTHING = '';
 
-export interface Cards extends WithFreshRules, WithRulesFile {
-  neverTouch(project: string, folder: string, deadline?: number): Promise<readonly string[]>;
+export interface Cards extends Pick<Projects, 'neverTouch' | 'changing' | 'rulesFile'> {
   card(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
   /** The rules files being written now are whole. */
   settled(): Promise<unknown>;
 }
 
 export function cards(s: Services): Cards {
-  // contract-request: the person's approvals (`approvedLearning`, `refreshRules`) on the contract's `Store`.
-  const store = s.store as Store;
+  const { store } = s;
   const projectOf = (conversation: string): Project | undefined => {
     const c = s.conversations.get(conversation);
     return c?.area === 'project' ? s.store.projects.now().find((p) => p.id === c.projectId) : undefined;

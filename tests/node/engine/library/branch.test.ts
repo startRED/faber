@@ -13,6 +13,7 @@ import type { SendRequest } from '../../../../src/shared/engine.ts';
 import type { Conversation, Message } from '../../../../src/shared/model.ts';
 import { temporaryFolder } from '../../temp.ts';
 import { libraryWorld } from './world.ts';
+import { quietSessions } from '../support/quiet.ts';
 
 const sent: SendRequest[] = [];
 const world = async (project?: string) => {
@@ -23,7 +24,7 @@ const world = async (project?: string) => {
       return req.conversationId!;
     }, busy: () => false, current: () => undefined, running: () => ({ revision: 0, items: [] }), showQueue: () => {}, moving: () => () => {} },
     changes: { blocked: () => false, writing: () => false },
-    sessions: { retire: () => {} },
+    sessions: { ...quietSessions, retire: () => {} },
   });
   return { w, s };
 };
