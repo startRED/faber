@@ -28,6 +28,11 @@ export class Listing {
   ignored: string[] = [];
   calls: Invocation[] = [];
   noRepository = false;
+  /** Where the project is in its repository. */
+  prefix = '\n';
+  leftOut: string[] = [];
+  /** Git never answers while this is not left out. */
+  lostWithout = '';
   fail: boolean | Error = false;
   readonly executor = executorOver(async (call) => {
     let args = [...call.args];
@@ -40,8 +45,12 @@ export class Listing {
       assert.ok(args[1]?.startsWith('--work-tree='));
       args = args.slice(2);
     }
+    if (args[0] === 'rev-parse') return { success: !this.noRepository, stdout: Buffer.from(this.prefix) };
     const ignored = args.includes('--ignored');
+    this.leftOut = args.filter((arg) => arg.startsWith('--exclude='));
+    args = args.filter((arg) => !arg.startsWith('--exclude='));
     assert.deepEqual(args, ['ls-files', ...(ignored || own ? [] : ['--cached']), '--others', ...(ignored ? ['--ignored'] : []), '--exclude-standard', ...(ignored ? ['--directory'] : []), '-z', '--']);
+    if (this.lostWithout && !this.leftOut.includes(this.lostWithout)) return new Promise(() => {});
     if (this.fail) throw this.fail === true ? new Error('git failed') : this.fail;
     return { success: !this.noRepository || own, stdout: Buffer.from((ignored ? this.ignored : this.names).map((name) => `${name}\0`).join('')) };
   }, () => assert.fail('the history never asks for maintenance'));
