@@ -24,7 +24,10 @@ const chat = async (): Promise<{ d: QuotaDesk; id: string; next: (text: string, 
     await until(() => reads > before);
     await settled();
     await d.send(id, text, 'auto');
+    // An end said before its session answers the turn would be nobody's.
+    await until(() => d.live.has(id) && d.s.turns.current(id)?.sid === d.live.get(id)?.sid);
     d.done(id);
+    await until(() => d.s.turns.current(id) === undefined);
     await settled();
     return d.s.conversations.get(id)?.title;
   };
