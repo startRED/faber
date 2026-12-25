@@ -12,8 +12,8 @@
 // With `"hold":true` it answers no turn before the case releases it; with `"credits":true` the account pays past its plan.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { eachLine } from './lines.mjs';
 
 const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../tests/fixtures');
 const GUIDE = "Faber's own guide: ";
@@ -246,8 +246,9 @@ async function main([world, vendor, ...args]) {
   // The control questions are answered at once, also while a recording is held; the rest waits for its turn.
   const waiting = [];
   let wake = () => {};
-  const input = createInterface({ input: process.stdin });
-  input.on('line', (line) => {
+  let closed = false;
+  let busy = false;
+  eachLine(process.stdin, (line) => {
     if (!line.trim()) return;
     const msg = JSON.parse(line);
     note({ in: msg, at: Date.now() });
@@ -259,10 +260,7 @@ async function main([world, vendor, ...args]) {
       waiting.push(msg);
       wake();
     }
-  });
-  let closed = false;
-  let busy = false;
-  input.on('close', () => { closed = true; wake(); });
+  }, () => { closed = true; wake(); });
 
   for (;;) {
     while (!waiting.length && !closed) await new Promise((done) => { wake = done; });
