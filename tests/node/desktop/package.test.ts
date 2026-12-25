@@ -84,7 +84,10 @@ test('a folder whose files are chosen at run time is needed whole, as the reposi
 test('a start reads a few scripts, not one for each module of the engine', async () => {
   const joined = path.join(folder, 'joined');
   cpSync(staged, joined, { recursive: true });
-  const { files } = await joinApp(joined);
+  // Named from the working folder, as `dist.mjs --out <folder>` names it.
+  const here = process.cwd();
+  process.chdir(folder);
+  const { files } = await joinApp('joined').finally(() => process.chdir(here));
   const text = (file: string) => readFileSync(path.join(joined, file), 'utf8');
   /** What is loaded before the first line of `file` runs, and what it goes on to load at once. */
   const loadedBy = (file: string, seen = new Set<string>()): Set<string> => {
