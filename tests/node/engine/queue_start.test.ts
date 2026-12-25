@@ -69,6 +69,27 @@ test('a queued message removed or rewritten while its folder is looked at is not
   }
 });
 
+test('words the person changed in the queue reach the running reply only once they are on the disk', async (t) => {
+  const d = await desk(t);
+  const { id } = await d.working('project');
+  await send(d, id, 'as it was');
+  const turnId = queued(d, id)[0]?.id ?? '';
+  await d.s.conversations.saved(id);
+  d.failing.saves = true;
+  await d.call('edit_queued', { id, turnId, text: 'as it is now' });
+  // A step ends, twice: the disk refuses both times.
+  for (let step = 0; step < 2; step++) {
+    d.says(id, { type: 'mainIdle' } as never);
+    await settled();
+    assert.deepEqual([given(d).length, queued(d, id).map((q) => [q.text, q.sending ?? false])], [1, [['as it is now', false]]]);
+  }
+  d.failing.saves = false;
+  d.says(id, { type: 'mainIdle' } as never);
+  assert.equal(given(d).length, 1, 'not before the save ended');
+  await settled();
+  assert.deepEqual([given(d).length, given(d)[1]?.includes('as it is now'), d.disk.get(id)?.queued?.map((q) => q.text)], [2, true, ['as it is now']]);
+});
+
 test('a project paused while the folder is looked at keeps the message, and Send now in a paused project uses nothing up', async (t) => {
   const d = await desk(t);
   const { id, look, turn } = await looking(d);
