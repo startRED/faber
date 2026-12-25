@@ -7,7 +7,7 @@ import { type TestContext, test } from 'node:test';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
-import { conversations } from '../../../src/engine/conversations.ts';
+import { conversations, type WithTemporary } from '../../../src/engine/conversations.ts';
 import { saveAttachments } from '../../../src/engine/conversations/attachments.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { testClock } from '../../../src/lib/clock.ts';
@@ -343,7 +343,7 @@ test('closing a temporary chat never deletes a record another program put in its
   const file = join(w.dataDir, 'conversations', `${id}.json`);
   writeFileSync(file, JSON.stringify({ ...w.saved(id), temporary: undefined, title: 'Kept' }));
   await assert.rejects(async () => w.engine.handlers.close_chat?.({ id }, { by: undefined } as never), { key: 'error.chat.deleteFailed' });
-  await w.port.closeOtherTemporary();
+  await (w.port as unknown as WithTemporary).closeOtherTemporary();
   assert.deepEqual([w.told.filter((e) => e.type === 'saveFailed'), w.saved(id).title], [[{ type: 'saveFailed', key: 'error.chat.deleteFailed' }], 'Kept']);
 });
 
