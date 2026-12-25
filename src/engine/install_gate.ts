@@ -54,7 +54,7 @@ export const installGate = (s: Services, resumeWait: (id: string) => Promise<boo
   return {
     admit() {
       const queued = [...s.conversations.loaded()].some((c) => c.queued?.length);
-      if (held || s.tools.busy() || s.turns.running().length > 0 || queued) throw refused();
+      if (held || s.tools.busy() || s.turns.running().items.length > 0 || queued) throw refused();
       return close();
     },
     admitStopping() {

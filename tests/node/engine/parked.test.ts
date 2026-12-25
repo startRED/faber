@@ -119,7 +119,7 @@ test('a command that cannot be read to its end reaches as far as it could', () =
 
 type D = Awaited<ReturnType<typeof desk>>;
 const denied = (d: D, id: string, toolUseId: string, tool: string, input: unknown): void => d.says(id, { type: 'parked', toolUseId, tool, input });
-const itemOf = (d: D, id: string) => d.s.turns.running().find((item) => item.conversationId === id);
+const itemOf = (d: D, id: string) => d.s.turns.running().items.find((item) => item.conversationId === id);
 
 test('a denied request is kept once, survives the end of the turn and needs the person; nothing answers the CLI', async () => {
   const d = await desk();
