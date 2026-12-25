@@ -39,8 +39,12 @@ export const encodeSorted = <T>(codec: Codec<T>, value: T): string => orderedTex
 /** Reads text; throws `DecodeError` or `SyntaxError`. A byte order mark is refused, as serde refuses it. */
 export const decode = <T>(codec: Codec<T>, source: string): T => codec.read(parseJson(source), '');
 
-/** The value as it crosses to the screen or into `serde_json::Value`: fields omitted as in a file, numbers as they are. */
-export const toWire = <T>(codec: Codec<T>, value: T): unknown => codec.write(value, { text: false, ordered: false });
+/**
+ * The value as it crosses to the screen or into `serde_json::Value`: fields omitted as in a file, numbers as they are. A
+ * single-precision one (the codec `f32`) crosses as the double nearest to it (11.003 is 11.003000259399414), as Rust sent it;
+ * a file keeps its short text, and reading it back makes it short again.
+ */
+export const toWire = <T>(codec: Codec<T>, value: T): unknown => codec.write(value, { text: false, ordered: false, value: true });
 export const fromWire = <T>(codec: Codec<T>, value: unknown): T => codec.read(value, '');
 
 /** `Value::to_string()`: keys sorted at every level. What hashes and the agent's own tools read. */
