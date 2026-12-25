@@ -11,6 +11,15 @@ import { temporaryFolder } from '../temp.ts';
 
 // ---- The wire
 
+test('the channel echoes unsigned 64-bit ids as numbers', () => {
+  const request = parseRequest('{"id":18446744073709551615,"cmd":"state"}');
+  assert.ok(request);
+  const line = replyLine(request.id, { ok: true });
+  assert.equal(line, '{"id":18446744073709551615,"ok":true}');
+  assert.deepEqual(parseFromFaber(line), { id: 18446744073709551615n, answer: { ok: true } });
+  assert.equal(parseRequest('{"id":18446744073709551616,"cmd":"state"}'), undefined);
+});
+
 test('replies and events read back as written', () => {
   assert.deepEqual(parseFromFaber(replyLine(3, { ok: { a: 1 } })), { id: 3, answer: { ok: { a: 1 } } });
   assert.deepEqual(parseFromFaber(replyLine(4, { error: { key: 'error.x' } })), { id: 4, answer: { error: { key: 'error.x' } } });

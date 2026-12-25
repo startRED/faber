@@ -63,6 +63,11 @@ export const workers = (entry: URL = new URL('../worker/entry.ts', import.meta.u
           worker!.ref();
         } catch (e) {
           waiting.delete(id);
+          if (!waiting.size && worker) {
+            const failed = worker;
+            worker = undefined;
+            void failed.terminate();
+          }
           fail(e);
         }
       });

@@ -11,7 +11,6 @@ import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message } from '../shared/model.ts';
 import { nativePath } from '../projects/project/git.ts';
 import { folderOf } from './library/folder.ts';
-import { unlessMissing } from './not_ported.ts';
 
 const fault = (e: unknown): never => {
   throw writeFault(e);
@@ -21,7 +20,7 @@ const fault = (e: unknown): never => {
 export async function copyProjectAttachments(s: Services, source: Read, id: string, messages: readonly Readonly<Message>[]): Promise<void> {
   const chat = source.area === 'chat';
   // The rules read plain paths, and the chat folder may come in Windows' long form.
-  const root = nativePath(chat ? (folderOf(s, source) as string) : s.dataDir);
+  const root = nativePath(chat ? ((await folderOf(s, source)) as string) : s.dataDir);
   const target = join(s.dataDir, 'attachments', id);
   for (const name of new Set(messages.flatMap((m) => m.attachments ?? []))) {
     const from = await insideFolder(root, chat ? `attachments/${name}` : `attachments/${source.id}/${name}`);
@@ -52,7 +51,7 @@ export async function copyProjectAttachments(s: Services, source: Read, id: stri
 
 /** In the running list too: a request the person has not answered, or a wait the agent declared. */
 const busy = (s: Services, c: Read): boolean =>
-  unlessMissing(() => s.helpers.asking(c.id), false) ||
+  s.helpers.asking(c.id) ||
   s.turns.running().items.some((item) => item.conversationId === c.id) || s.turns.busy(c.id) || s.turns.current(c.id) !== undefined || Boolean(c.queued?.length) || Boolean(c.keepGoing) || c.messages.some((m) => m.status === 'streaming') || s.changes.writing(c.id);
 
 /** Wired by the lane of turns as the `move_to_project` command. Its second argument is checked as it was. */
@@ -60,7 +59,7 @@ export async function moveToProject(s: Services, id: string, projectId: string):
   const record = await s.conversations.open(id);
   if (record.temporary || record.area !== 'chat' || record.archivedAt !== undefined) throw new Fail('error.moveChat.unavailable');
   if (s.changes.blocked(id)) throw new Fail('error.rewind.busy');
-  if (busy(s, record) || s.helpers.asking(id)) throw new Fail('error.moveChat.busy');
+  if (busy(s, record)) throw new Fail('error.moveChat.busy');
   // No turn starts while its files are copied: what is said meanwhile waits, and goes out in the project.
   const over = s.turns.moving(id);
   try {
@@ -83,7 +82,10 @@ async function move(s: Services, id: string, projectId: string): Promise<Read> {
     const source = await s.conversations.open(id);
     const moved = { ...source, messages: [...source.messages] } as unknown as Conversation;
     change(moved, project.id);
-    if (await s.store.moveChatToProject(moved, generation, () => copyProjectAttachments(s, source, id, source.messages))) break;
+    if (await s.store.moveChatToProject(moved, generation, async () => {
+      await copyProjectAttachments(s, source, id, source.messages);
+      if (s.helpers.asking(id)) throw new Fail('error.moveChat.busy');
+    })) break;
     if (attempt === 1) throw new Fail('error.store.write');
   }
   s.sessions.retire(id, true);

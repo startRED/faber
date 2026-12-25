@@ -6,6 +6,7 @@ import { find as findMentions } from '../projects/mention.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import type { Search } from '../store/search.ts';
+import { keyedMutex } from '../lib/mutex.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AgentCommand, Conversation, Vendor } from '../shared/model.ts';
 import { groupsPart } from './groups.ts';
@@ -43,6 +44,7 @@ export const library: LeafFactory<'library'> = (s) => {
   const searching = latestOnly(true);
   const reads = promptReads();
   const archive = autoArchive(s);
+  const choices = keyedMutex();
 
   const savePieceValue = async (id: string, messageId: string, block: number, value: unknown): Promise<void> => {
     const record = await s.conversations.open(id);
@@ -117,13 +119,25 @@ export const library: LeafFactory<'library'> = (s) => {
         const message = c?.messages.find((m) => m.id === messageId);
         return message ? piecesOf(message, c?.pieceValues ?? []) : [];
       },
-      save_piece_value: ({ id, messageId, block, value }) => savePieceValue(id, messageId, block, value),
+      save_piece_value: ({ id, messageId, block, value }) => {
+        const late = Promise.withResolvers<never>();
+        let expired = false;
+        const cancel = s.clock.after(10_000, () => {
+          expired = true;
+          late.reject(new Fail('error.store.write'));
+        });
+        const saving = choices.run(id, () => {
+          cancel();
+          return expired ? undefined : savePieceValue(id, messageId, block, value);
+        });
+        return Promise.race([saving, late.promise]);
+      },
       commands: ({ id, vendor }) => commandsOf(s, id, vendor),
       mentions: ({ id, projectId, query }) =>
         listing([], async () => {
           const c = id == null ? undefined : s.conversations.get(id);
-          const path = c ? folderOf(s, c) : s.store.projects.now().find((p) => p.id === projectId)?.path;
-          const root = await checked(path);
+          const path = c ? await folderOf(s, c) : s.store.projects.now().find((p) => p.id === projectId)?.path;
+          const root = await checked(s, path);
           if (root === undefined) return [];
           return findMentions(root, s.git.missing() ? null : s.git, query).catch(() => []);
         }),

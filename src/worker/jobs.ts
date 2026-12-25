@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { answer, scan } from '../core/map.ts';
 import { LOCAL_JOBS } from '../engine/local/look.ts';
+import { storageOf } from '../engine/copies/storage.ts';
+import type { WorkCopy } from '../shared/model.ts';
 import { roomsOf } from '../engine/rooms.ts';
 import { copyRoots } from '../host/storage_choice/saved.ts';
 import { changedFiles, folderFiles } from '../projects/verify/changes.ts';
@@ -15,6 +17,8 @@ import { result } from '../projects/verify/outcome.ts';
 import { exportJob } from '../store/export.ts';
 import { hashWhole } from '../store/install/download.ts';
 import { STORE_JOBS } from '../store/jobs.ts';
+import { checkedFolder } from '../store/permissions/folders.ts';
+import { insideFolder } from '../store/workspace.ts';
 import { searchNotes } from '../projects/memory_search.ts';
 import { NOTE_JOBS } from '../store/project_memory/jobs.ts';
 import { landing, landings } from '../store/permissions/names.ts';
@@ -35,6 +39,9 @@ export const JOBS = {
   savedUsage,
   /** The drives the saved conversations name copies on, for a storage choice that cannot be read. */
   copyRoots,
+  checkedFolder,
+  insideFolder,
+  copyFolder: (data: string, roots: readonly string[], id: string, copy: WorkCopy) => storageOf(data, () => roots).folder(id, copy),
   /** The words, matches and prompts of one saved conversation. */
   ...STORE_JOBS,
   /** The notes of a project, which come with its repository. */

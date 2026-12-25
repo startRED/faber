@@ -8,6 +8,8 @@ import { conversation as codec } from '../../../src/shared/codec/model.ts';
 import { listFile, listRow } from '../../../src/shared/codec/store.ts';
 import type { Conversation } from '../../../src/shared/model.ts';
 import { savedState } from '../../../src/core/conversation_state.ts';
+import { keyedMutex } from '../../../src/lib/mutex.ts';
+import { MOVE_LOCK } from '../../../src/store/conversations.ts';
 import { isFault } from '../../../src/store/fault.ts';
 import { pageOf, said } from '../../../src/store/history.ts';
 import { type Archive, openArchive } from '../../../src/store/archive.ts';
@@ -21,6 +23,19 @@ import { long, recorded, step } from './support.ts';
 const from = (fields: Record<string, unknown>): Conversation =>
   decode(codec, JSON.stringify({ title: 'Saved', area: 'project', projectId: 'local', createdAt: 1, updatedAt: 2, messages: [], ...fields }));
 const fileOf = (root: string, id: string): string => join(root, 'conversations', `${id}.json`);
+test('temporary attachment checks leave the move lock free', async () => {
+  const locks = keyedMutex();
+  const store = openArchive(temporaryFolder('move'), { locks });
+  await store.saveChecked(from({ id: 'temp', temporary: true }));
+  let checked = false;
+  await store.removeTemporaryChecked('temp', async () => {
+    assert.equal(locks.busy(MOVE_LOCK), false);
+    checked = true;
+    return [];
+  });
+  assert.ok(checked);
+});
+
 const put = (root: string, id: string, value: unknown): void => writeFileSync(fileOf(root, id), typeof value === 'string' ? value : JSON.stringify(value));
 /** Other bytes under the length and the time the file had: only who does not open it is fooled. */
 const blank = (path: string): void => {

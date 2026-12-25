@@ -130,7 +130,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   // The resend carries what the selected message carried: its images and attached files. A chat workspace copy already holds
   // the files, so they are taken out of it and saved again under the same names by the send.
   const picked = source.messages[at]!;
-  const kept = source.area === 'chat' ? join(folderOf(s, source) as string, 'attachments') : join(s.dataDir, 'attachments', source.id);
+  const kept = source.area === 'chat' ? join((await folderOf(s, source)) as string, 'attachments') : join(s.dataDir, 'attachments', source.id);
   const files: Attachment[] = [];
   for (const name of picked.attachments ?? []) {
     const bytes = await readFile(join(kept, name)).catch(() => undefined);

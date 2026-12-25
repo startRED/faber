@@ -43,6 +43,43 @@ test('Keep going waits for follow-up refusal', async () => {
   assert.ok(c.keepGoing);
 });
 
+for (const ending of ['failure', 'timeout', 'Stop'] as const) {
+  test(`closing save ends once on ${ending}`, async () => {
+    const d = await openDesk({ folder: temporaryFolder('closing-save'), replaced: { plans } });
+    const estimate = { cents: 100, base: 0, economy: false };
+    const { id } = await d.working('project', { estimate, messages: [newMessage('a', 'user', 'Fix export', 1)] });
+    const task = await writeFollowUp(d.project, { title: 'Fix export', done: 'Export works' });
+    d.s.conversations.edit(id, 'plans', (c) => void (c.followUps = [{ ...task, sent: true, message: 'a' }]));
+    let cleanup = 0;
+    Object.assign(d.s.store, { readAdoptedTasks: async () => void (cleanup += 1) });
+    const save = Promise.withResolvers<void>();
+    const saved = d.s.conversations.saved;
+    d.s.conversations.saved = () => save.promise;
+    const ends: boolean[] = [];
+    d.s.news.on('turnEnded', (event) => void ends.push(event.ok));
+    const box = { outcome: 'done', did: 'Fixed export', result: 'Export works', verified: 'Export test passes' };
+    d.says(id, { type: 'text', text: `Done.\n<|faber-wrap-up|>\n${JSON.stringify(box)}\n<|/faber-wrap-up|>` });
+    d.done(id);
+    await settled();
+    d.s.conversations.saved = saved;
+    assert.equal(d.lastOf(id).status, 'streaming');
+    assert.equal(d.s.conversations.get(id)?.estimate, undefined);
+    if (ending === 'failure') save.reject(new Error('ENOSPC'));
+    else if (ending === 'Stop') await d.call('interrupt', { id });
+    else d.clock.tick(30_000);
+    await settled();
+    assert.deepEqual(ends, [false]);
+    assert.deepEqual(d.s.conversations.get(id)?.estimate, estimate);
+    assert.equal(d.lastOf(id).wrapUp, undefined);
+    assert.equal(d.lastOf(id).status, ending === 'Stop' ? 'stopped' : 'error');
+    if (ending !== 'Stop') assert.equal(d.lastOf(id).error, 'error.chat.saveFailed');
+    save.resolve();
+    d.clock.tick(30_000);
+    await settled();
+    assert.deepEqual([ends, cleanup, d.s.conversations.get(id)?.followUps?.length], [[false], 0, 1]);
+  });
+}
+
 test('a stalled closing save releases the turn', async () => {
   const d = await openDesk({ folder: temporaryFolder('stalled-follow-up'), replaced: { plans } });
   const { id } = await d.working('project');

@@ -205,10 +205,19 @@ export const quotaWatch = (s: Services, { accounts, vendors, running, heard, cha
   };
 
   /** The person may have installed git, or taken it away, in another window. */
-  const lookForGit = (): void => {
-    const before = s.git.missing();
-    s.git.refresh();
-    if (s.git.missing() !== before) s.tell({ type: 'list' });
+  let lookingForGit = false;
+  const lookForGit = async (): Promise<void> => {
+    if (lookingForGit || closed) return;
+    lookingForGit = true;
+    try {
+      const before = s.git.missing();
+      await s.git.refresh();
+      if (!closed && s.git.missing() !== before) s.tell({ type: 'list' });
+    } catch {
+      s.log('git could not be located');
+    } finally {
+      lookingForGit = false;
+    }
   };
 
   const checkClaude = async (withWindows = false): Promise<void> => {
@@ -253,7 +262,7 @@ export const quotaWatch = (s: Services, { accounts, vendors, running, heard, cha
       cancel();
     },
     attention(visible, focused) {
-      if (focused) lookForGit();
+      if (focused) void lookForGit();
       event(() => cadence.attention(now(), vendors(), visible, focused));
     },
     again: () => event(() => cadence.event(now(), vendors())),

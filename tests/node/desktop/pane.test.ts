@@ -9,7 +9,7 @@ import { close, heard } from '../../../src/host/pane/lifecycle.ts';
 import type { Request, Step } from '../../../src/core/browser.ts';
 import { named, viewportName } from '../../../src/core/screens.ts';
 import { clearConversation, forgetCookies, go, history, park, pick, place, setRound, setSize, showPage, step, stepTabs } from '../../../src/host/pane/person.ts';
-import { IDLE } from '../../../src/host/pane/rules.ts';
+import { CALL, IDLE } from '../../../src/host/pane/rules.ts';
 import { cookieProfiles, cookieSites, heldSites, importCookies } from '../../../src/host/pane/signins.ts';
 import { temporaryFolder } from '../temp.ts';
 import { A, B, makeWorld, settled, type World } from './pane-world.ts';
@@ -437,6 +437,42 @@ test('clearing a conversation closes its page and empties its tabs', async () =>
   await world.wait(showPage(world.pane, 'd', B));
   await world.wait(clearConversation(world.pane, 'c'));
   assert.equal(world.logged('close main'), 1, "another conversation's page is left as it is");
+});
+
+test('closing onto a blank tab releases the old page', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  await stepTabs(world.pane, 'c', { kind: 'new' });
+  await world.wait(stepTabs(world.pane, 'c', { kind: 'close', tab: 't1' }));
+  assert.equal(world.tabs.get('c')?.front, 't2');
+  assert.deepEqual([world.pane.open, world.pane.tab, world.pane.url], [false, null, null]);
+});
+
+test('a refused closeOthers never clears the live page', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  await stepTabs(world.pane, 'c', { kind: 'new' });
+  world.pane.home.tab = async () => null;
+  for (const answer of [true, 'timeout']) {
+    world.own['Faber.leave'] = () => answer;
+    assert.equal(await world.wait(stepTabs(world.pane, 'c', { kind: 'closeOthers', tab: 't2' })), null);
+    assert.deepEqual([world.pane.open, world.pane.url], [true, A]);
+  }
+  assert.deepEqual(world.callsOf('Faber.leave'), [{}, {}]);
+});
+
+test('a late Leave answer releases the pane and keeps the tab', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  const decision = Promise.withResolvers<boolean>();
+  world.own['Faber.leave'] = () => decision.promise;
+  const closing = stepTabs(world.pane, 'c', { kind: 'close', tab: 't1' });
+  await settled();
+  await world.pass(CALL);
+  decision.resolve(true);
+  assert.equal(await closing, null);
+  assert.equal(world.tabs.get('c')?.front, 't1');
+  assert.ok(world.pane.open);
 });
 
 test('closing the last tab waits for Leave and respects Stay', async () => {

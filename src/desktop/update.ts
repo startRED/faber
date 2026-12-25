@@ -16,6 +16,7 @@ import { access, mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
+import { codeOf, missing } from '../lib/files.ts';
 import { removeFolder } from '../store/removal.ts';
 import { savedSettings } from './rules.ts';
 import { decodePublicKey, type PublicKey } from './update/minisign.ts';
@@ -34,6 +35,7 @@ const FOLDER = 'faber-update-';
 /** The whole name both give one, version and six random characters: the temporary folder is everybody's. */
 const OURS = /^faber-update-\d[\w.-]*-[A-Za-z0-9]{6}$/;
 const INSTALLER = 'Faber-setup.exe';
+const unusable = (error: unknown): boolean => missing(error) || ['Changed', 'EACCES', 'EPERM', 'PermissionDenied', 'EBUSY', 'ResourceBusy'].includes(codeOf(error) ?? '');
 
 /** The update as the screen reads it: where it is now, and the last install that failed. */
 export interface Shown extends Status { failed?: Failed }
@@ -207,7 +209,7 @@ export function createUpdater(host: UpdateHost): Updater {
       late.reject(new Error('update check timed out'));
     }, START_CHECK);
     try {
-      const present = previous ? access(path.join(previous.folder, INSTALLER)).then(() => true, (error: NodeJS.ErrnoException) => error.code !== 'ENOENT') : true;
+      const present = previous ? access(path.join(previous.folder, INSTALLER)).then(() => true, (error: unknown) => !unusable(error)) : true;
       const [notes, exists] = await Promise.race([Promise.all([installNotes(host.dataDir, host.version, controller.signal), present]), late.promise]);
       ({ failed, tried } = notes);
       if (!exists && previous === kept && !gate.installing) {
@@ -264,7 +266,8 @@ export function createUpdater(host: UpdateHost): Updater {
     const admitted = await admit(gate, who, {
       close: async () => {
         const late = Promise.withResolvers<null>();
-        let timer = setTimeout(() => late.resolve(null), START_CHECK);
+        // Admission and the rehash share one short deadline while new work is blocked.
+        const timer = setTimeout(() => late.resolve(null), 3_000);
         let reopen: (() => void) | null = null;
         try {
           // A missing download should not interrupt work on a manual restart.
@@ -276,8 +279,6 @@ export function createUpdater(host: UpdateHost): Updater {
             return null;
           }
           if (busy() || chosen !== kept) return null;
-          clearTimeout(timer);
-          timer = setTimeout(() => late.resolve(null), LATER_DOWNLOAD);
           const checking = holdUnchanged(chosen.folder, INSTALLER, chosen.sha256);
           const held = await Promise.race([checking, late.promise]);
           if (!held) {
@@ -287,8 +288,7 @@ export function createUpdater(host: UpdateHost): Updater {
           closeFile = () => held.close();
           return reopen;
         } catch (error) {
-          const code = (error as NodeJS.ErrnoException).code;
-          invalid = code === 'Changed' || code === 'NotFound' || code === 'ENOENT';
+          invalid = unusable(error);
           return null;
         } finally {
           clearTimeout(timer);

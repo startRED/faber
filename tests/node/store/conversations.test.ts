@@ -288,6 +288,15 @@ describe('the window of an open conversation', () => {
 });
 
 describe('damage', () => {
+  test('a large part rejects trailing bytes', async () => {
+    const dir = root();
+    const messages = Array.from({ length: 5 }, (_, n) => said(String(n), 'x'.repeat(1 << 20), n));
+    await openArchive(dir).saveChecked({ id: 'long', title: '', area: 'chat', sessions: {}, createdAt: 0, updatedAt: 4, messages });
+    const part = join(dir, 'conversations/long.parts', partFiles(dir)[0]!);
+    writeFileSync(part, readFileSync(part, 'utf8') + 'junk');
+    assert.equal(await openArchive(dir).get('long'), undefined);
+  });
+
   test('a lost part is a damaged conversation and a strange name is never opened', async () => {
     const dir = root();
     await openArchive(dir).saveChecked(long(12));

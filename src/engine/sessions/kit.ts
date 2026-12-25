@@ -7,6 +7,7 @@ import type { Vendor } from '../../shared/model.ts';
 import { firstInput, guideCompacted, type LiveGuide, liveGuide, resourceDigest, resourcesChanged, resumeResources, sessionCard } from '../kits.ts';
 
 export interface SessionKit {
+  report?(reply: string): Promise<void>;
   readonly vendor: Vendor;
   readonly ids: readonly string[];
   readonly identity: string | undefined;
@@ -67,7 +68,7 @@ export const sessionKit = ({ vendor, record, delivery, resume, mode }: Asked): P
   const guide = liveGuide(delivery.guideNote, { mode, firstInput: inInput, saved, resume: session, digest: record.sessionGuideDigests?.[vendor] });
   const before = compacting ? (mine?.[1] ?? (saved ? [] : (record.messages.findLast((m) => m.vendor === vendor && m.toolKit != null)?.toolKit?.ids ?? []))) : ids;
   const now = compacting ? (mine?.[2] ?? undefined) : identity;
-  const { startCard: _card, ...tools } = delivery;
+  const { startCard: _card, report, ...tools } = delivery;
   return {
     resume: goesOn ? resume : null,
     reset: leaves,
@@ -75,6 +76,7 @@ export const sessionKit = ({ vendor, record, delivery, resume, mode }: Asked): P
     kit: {
       vendor,
       ids: before,
+      ...(!compacting && report ? { report } : {}),
       identity: now,
       card,
       guide,

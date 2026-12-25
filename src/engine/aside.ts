@@ -218,6 +218,7 @@ export const asides = (s: Services) => {
 
   const handlers: Pick<HandlersOf<'helpers'>, 'ask_aside' | 'stop_aside' | 'clear_asides' | 'asides'> = {
     async ask_aside({ id, question, model }) {
+      if (s.turns.isMoving(id)) throw new Fail('error.moveChat.busy');
       const words = trim(question);
       if (words === '') throw new Fail('error.aside.empty');
       if (busy(id)) throw new Fail('error.aside.busy');
@@ -232,7 +233,10 @@ export const asides = (s: Services) => {
     stop_aside: ({ asideId }) => end(asideId, 'stopped'),
     async clear_asides({ id }) {
       close(id);
-      if (!threads.has(id)) await thread(id);
+      if (!threads.has(id)) {
+        await thread(id);
+        close(id);
+      }
       threads.set(id, []);
       await store.saveSideChat(id, codec, []).catch(() => s.log('a side thread was not cleared'));
       tell(id);

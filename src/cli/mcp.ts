@@ -1,6 +1,6 @@
 // The running app's commands as tools over standard input and output, with the identity this process was given.
 import { type Client, connect } from '../channel/client.ts';
-import { readLines } from '../channel/wire.ts';
+import { parseWithId, readLines } from '../channel/wire.ts';
 import type { Args } from './args.ts';
 import { call, dataOf, greeting, version } from './connect.ts';
 import { at, DONE, type Io, isObject, jsonText, listOf, textOf, UNREACHED } from './out.ts';
@@ -49,7 +49,7 @@ export const serveMcp = async (args: Args, io: Io): Promise<number> => {
     for await (const line of readLines(io.stdin, MAX_REQUEST)) {
       let request: unknown;
       try {
-        request = JSON.parse(line);
+        request = parseWithId(line);
       } catch {
         await say({ id: null, error: { code: -32700, message: 'Parse error' } });
         continue;

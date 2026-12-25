@@ -1,7 +1,7 @@
 // Files, media and the window: what the engine answers with the desktop's main process. A command the window answers by itself
 // (`screen_ready`, `visual_*`) never comes here (src/desktop/main.ts).
 import { constants } from 'node:fs';
-import { copyFile, open, rename, rm, stat } from 'node:fs/promises';
+import { chmod, copyFile, open, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
@@ -9,7 +9,7 @@ import { localFolder } from '../host/folder.ts';
 import { failedView, view } from '../projects/fileview.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Project } from '../shared/model.ts';
-import { checked, folderOf } from './library/folder.ts';
+import { folderOf } from './library/folder.ts';
 import { mediaOf } from './media.ts';
 import { openFolders } from './projects.ts';
 import { remember, rules } from './projects/recents.ts';
@@ -40,6 +40,7 @@ async function saveCopy(source: string, target: string): Promise<void> {
   const beside = join(dirname(target), `.faber-${newEpoch().slice(0, 12)}`);
   try {
     await copyFile(source, beside, constants.COPYFILE_EXCL);
+    if (process.platform === 'win32') await chmod(beside, 0o600);
     const file = await open(beside, 'r+');
     try {
       await file.sync();
@@ -58,7 +59,8 @@ async function chatFiles(s: Services, id: string): Promise<string | null> {
   try {
     const c = await s.conversations.open(id);
     if (c.area === 'chat') return await s.conversations.folder(id);
-    return (await checked(folderOf(s, { ...c, area: 'chat' }))) ?? null;
+    const folder = await folderOf(s, { ...c, area: 'chat' });
+    return folder == null ? null : await checkedFolder(folder);
   } catch (error) {
     if (error instanceof Fail && error.key !== 'error.host.notPorted') return null;
     throw error;

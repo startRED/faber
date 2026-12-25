@@ -12,9 +12,10 @@ import {
 } from '../projects/project/git.ts';
 import { maintenanceCall } from '../projects/project/maintenance.ts';
 import { confirmTree } from '../projects/verify/run.ts';
-import { findCli, resolveCli, type Cli, type Computer } from '../store/cli.ts';
+import { findCli, findCliSoon, resolveCli, type Cli, type Computer } from '../store/cli.ts';
 import { WINDOWS, isAbsolute } from '../store/permissions/path.ts';
 import { exists, isFile } from '../store/permissions/disk.ts';
+import { LATE, within } from './pane/wait.ts';
 
 export type GitService = Git;
 
@@ -140,12 +141,13 @@ async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>
   }
 }
 
-export function gitService({ spawn = nativeSpawn, find = locate, env = process.env, housekeeping = MAINTENANCE_TIME, clock = systemClock }: GitParts = {}): GitService {
+export function gitService({ spawn = nativeSpawn, find, env = process.env, housekeeping = MAINTENANCE_TIME, clock = systemClock }: GitParts = {}): GitService {
   const pc = { spawn, clock };
   // A git that is not there is remembered too, until `refresh`.
   let known: string | null | undefined;
+  let looking: Promise<void> | undefined;
   const look = (): string | null => {
-    if (known === undefined) known = find();
+    if (known === undefined) known = (find ?? locate)();
     return known;
   };
   const program = (): string => {
@@ -231,7 +233,17 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
     },
     missing: () => look() === null,
     refresh() {
-      known = undefined;
+      if (find) {
+        known = find();
+        return;
+      }
+      if (looking) return looking;
+      known ??= null;
+      const dirs = installDirs(WINDOWS, (name) => env[name]);
+      looking = within(clock, COMMAND_TIME, findCliSoon('git', undefined, dirs)).then((cli) => {
+        if (cli !== LATE) known = cli && locate(() => cli);
+      }).finally(() => (looking = undefined));
+      return looking;
     },
   };
   return service;

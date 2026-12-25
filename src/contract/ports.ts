@@ -79,8 +79,8 @@ export interface Git extends Executor {
   asPerson(call: { readonly root: string; readonly args: readonly string[]; readonly withinMs?: number }): Promise<Finished>;
   /** Whether git is installed, as last looked for. */
   missing(): boolean;
-  /** Looks for git again at the next question: the person may have installed it meanwhile. */
-  refresh(): void;
+  /** Keeps the last answer while looking for a new installation. */
+  refresh(): void | Promise<void>;
 }
 /** A request over HTTPS to an address Faber itself names. No redirect leaves the hosts allowed. */
 export interface Net {
@@ -122,9 +122,9 @@ export interface Conversations {
    * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
    * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
    * tried again by itself, and the screen hears of the first one. With `atMost` the answer waits no longer than that for the
-   * disk, and the save goes on.
+   * disk, and the save goes on. A draft needs the failure too, to keep the editor open.
    */
-  savedBy<T>(work: () => Promise<T>, atMost?: number): Promise<T>;
+  savedBy<T>(work: () => Promise<T>, atMost?: number, draft?: boolean): Promise<T>;
   create(first: { readonly area: Area; readonly projectId?: string; readonly id?: string } & Partial<Conversation>): Read;
   remove(id: string): Promise<void>;
   /** Its deletion is past the last look, so nothing may begin in it that changes files. */
@@ -181,6 +181,7 @@ export interface Turns {
   looked(conversation: string): void;
   /** Has the conversation until the answer is called: a message sent meanwhile waits. */
   moving(conversation: string): () => void;
+  isMoving(conversation: string): boolean;
   /** One thing the subagent of `call` said or did, kept as pages. `tool`: the step it is about. A call without pages keeps nothing. */
   keepChild(conversation: string, call: string, kind: TranscriptEntry['kind'], text: string, tool?: string): void;
   /** The long inputs a conversation kept whole before Faber moved them out. Looked at once each time it is read from the disk. */
@@ -261,6 +262,8 @@ export interface SideQuestion {
   readonly part: UsagePart;
   readonly withinMs: number;
   readonly sent?: () => void;
+  /** A creative comparison dispatches both questions only once both sessions are open. */
+  readonly dispatch?: (send: () => void) => void;
   /** The account and money it is counted on. */
   readonly conversation?: string;
   readonly stop?: AbortSignal;
@@ -486,7 +489,7 @@ export interface Waits {
 
 export interface Routing {
   /** Picks for a request in Auto. `only` keeps the vendor. Null when nobody can answer. */
-  route(request: { readonly conversation: string; readonly text: string; readonly attached: number; readonly fileBytes: number; readonly only?: Vendor; readonly before?: ModelPick }): Promise<ModelPick | null>;
+  route(request: { readonly conversation: string; readonly text: string; readonly attached: number; readonly images?: number; readonly fileBytes: number; readonly only?: Vendor; readonly before?: ModelPick }): Promise<ModelPick | null>;
   /**
    * The pick when nobody has to be asked. Throws the key of why nobody answers. `project`: where publishing waits for the
    * person, Auto leaves Antigravity out; without it, work in a project leaves it out when any project asks to publish.
@@ -642,7 +645,7 @@ export interface Plans {
    * The closing block of a reply, taken off its text: `turns` hands it over when the CLI says the turn is done, before anything
    * reads how the reply ended. The box is on the reply when this returns, or why it was refused.
    */
-  closed(turn: TurnRef, block: ClosingBlock): void | Promise<void>;
+  closed(turn: TurnRef, block: ClosingBlock, signal?: AbortSignal): void | Promise<void>;
   /** Weighs a closing block again, as when it came with the reply. */
   conclude(turn: TurnRef, input: unknown): void;
   /** The done Faber refused on this reply, taken once: what the block said and how many calls the reply had by then. */
@@ -757,7 +760,7 @@ export interface Copies {
   ready(conversation: string, reply: string): Promise<WorkCopy | null>;
   guarded(conversation: string, permissions: Permissions): GuardedCopy | null;
   /** Where its agent works, when it has a copy; null when that folder is not what Faber made. */
-  folder(conversation: string, copy?: WorkCopy): string | null;
+  folder(conversation: string, copy?: WorkCopy): Promise<string | null>;
   /** The data folder its copy is in, or the chosen one; null when it has none or that drive is away. */
   storage(conversation: string): string | null;
   /** Throws `error.copy.unsaved` when the copy holds what is found nowhere else, with a few of the files, unless `discard`. */

@@ -297,22 +297,25 @@ test('a question about a game that is never answered holds no check for long, an
   assert.ok(ok(await ended(clock, verify(v, request(dir, 'fast', { 'docs/a.md': 'h1' }, only)))));
 });
 
-test('fast reuses a 2.0 Node pass', async () => {
-  const dir = folder();
-  const tool = join(dir, 'node');
-  writeFileSync(tool, 'v1');
-  utimesSync(tool, 1700000000, 1700000000);
-  const time = process.platform === 'win32' ? 'intervals: 133444736000000000' : 'tv_sec: 1700000000, tv_nsec: 0';
-  const local = { env: [], path: [dir] };
-  const command = 'node check.js';
-  const asked = request(dir, 'fast', { 'a.js': 'h' }, { commands: [command], local });
-  const content = inputKey({ command, tokens: ['node', 'check.js'], watch: 'all', heavy: false }, local, asked.changed!)!;
-  const variables = Object.entries(process.env).flatMap(([name, value]) => (value !== undefined && resultVariable(name) ? [[name, value] as const] : []));
-  const passes = ledger(join(dir, 'passes'));
-  await passes.record(proofKey({ content, command, toolchain: `${tool}:2:Some(SystemTime { ${time} })`, variables: [...variables, ['project', dir]] }));
-  const { v } = made_(passing(), { ledger: passes });
-  assert.equal(checkOf(await verify(v, asked), command).verdict, 'unchanged');
-});
+for (const program of ['node', 'node.exe', 'NODE', 'npm', 'pnpm', 'npx']) {
+  test(`fast reuses a 2.0 ${program} pass`, async () => {
+    const dir = folder();
+    writeFileSync(join(dir, 'node'), 'v1');
+    const tool = join(dir, program);
+    writeFileSync(tool, 'v1');
+    utimesSync(tool, 1700000000, 1700000000);
+    const time = process.platform === 'win32' ? 'intervals: 133444736000000000' : 'tv_sec: 1700000000, tv_nsec: 0';
+    const local = { env: [], path: [dir] };
+    const command = `${program} check.js`;
+    const asked = request(dir, 'fast', { 'a.js': 'h' }, { commands: [command], local });
+    const content = inputKey({ command, tokens: [program, 'check.js'], watch: 'all', heavy: false }, local, asked.changed!)!;
+    const variables = Object.entries(process.env).flatMap(([name, value]) => (value !== undefined && resultVariable(name) ? [[name, value] as const] : []));
+    const passes = ledger(join(dir, 'passes'));
+    await passes.record(proofKey({ content, command, toolchain: `${tool}:2:Some(SystemTime { ${time} })`, variables: [...variables, ['project', dir]] }));
+    const { v } = made_(passing(), { ledger: passes });
+    assert.equal(checkOf(await verify(v, asked), command).verdict, 'unchanged');
+  });
+}
 
 test("a tool's upgrade changes what names it", async () => {
   const bin = folder();
