@@ -326,6 +326,22 @@ test('nothing begins by itself while a path is being added, and a session that o
   await assert.rejects(failed, { key: 'error.memory.write' });
 });
 
+test('helpers at work are told of what is taken back once it is, and one that cannot be told stops nothing', async () => {
+  for (const broken of [false, true]) {
+    const { at, project } = await guarded();
+    const told: unknown[] = [];
+    const tell = (...what: unknown[]) => {
+      told.push([...what, project.paths.length]);
+      if (broken) throw new Error('broken');
+    };
+    Object.assign(at.services.helpers, { serverGone: tell, neverTouch: async (...what: unknown[]) => tell(...what) });
+    takenBack(at).serverGone('files', 'p');
+    await takenBack(at).neverTouch('p', async () => void (project.paths = ['F:/one', 'F:/two']));
+    assert.deepEqual(told, [['files', 'p', 1], ['p', 2]]);
+    assert.equal(at.services.sessions.live('x'), undefined);
+  }
+});
+
 test('only three idle processes stay warm; the threads of Codex, which share theirs, are not counted', async () => {
   const left = async (vendor: 'claude' | 'codex'): Promise<number> => {
     const at = await withSession(false, { current: () => undefined }, vendor);

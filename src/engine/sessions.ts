@@ -179,6 +179,12 @@ export interface WithTakenBack {
   neverTouch<T>(project: string, change: () => Promise<T>): Promise<T>;
 }
 
+// contract-request: the same on `Helpers`, for those at work: they end.
+export interface WithTakenBackFromHelpers {
+  serverGone(name: string, project?: string): void;
+  neverTouch(project: string): Promise<void>;
+}
+
 /** `parts`: a test brings its own reading of the memory. Without one it measures nothing: how full this PC is must not decide it. */
 export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'sessions'> => (s) => {
   const memory = workerMemory(s, { measured: !s.test, ...parts });
@@ -275,6 +281,14 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     held.retiring = true;
     rest(conversation);
   };
+  /** Helpers at work have it too. That they could not be told keeps nobody else from losing it. */
+  const helpersLose = async (tell: (helpers: Partial<WithTakenBackFromHelpers>) => unknown): Promise<void> => {
+    try {
+      await unlessMissing(() => tell(s.helpers as Partial<WithTakenBackFromHelpers>), undefined);
+    } catch (e) {
+      s.log(`the helpers were not told what was taken back: ${e instanceof Fail ? e.key : 'unknown'}`);
+    }
+  };
   /** How often something was taken back: a start during which it moved read what is no longer true, and begins again. */
   let takings = 0;
   const takenBack: WithTakenBack = {
@@ -288,6 +302,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         if (project !== undefined && s.conversations.get(id)?.projectId !== project) continue;
         if (held.given.some((part) => part.kind === 'server' && part.name === name)) narrow(id, held);
       }
+      void helpersLose((helpers) => helpers.serverGone?.(name, project));
     },
     async neverTouch(project, change) {
       const mark = () => {
@@ -311,6 +326,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
           const more = paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
           if (more && open.get(id) === held) narrow(id, held);
         }));
+        await helpersLose((helpers) => helpers.neverTouch?.(project));
       }
     },
   };
