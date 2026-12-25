@@ -5,9 +5,9 @@ import { broken } from '../../core/sentinels.ts';
 import { loginArgs } from '../../drivers/account.ts';
 import { openTerminalWindow } from '../../host/terminal.ts';
 import { defaultDownload, defaultFetch, type Reach, registerPath } from '../../store/install.ts';
-import type { Store as WholeStore } from '../../store/store.ts';
 import type { RoutingPlus } from '../routing.ts';
 import type { SetupParts } from './setup.ts';
+import { checksOf } from './start_reports.ts';
 
 /** Short on purpose: the screen waits for this answer to show Connected, and a plan missed here is read again later. */
 const PLAN_LIMIT = 5000;
@@ -18,9 +18,8 @@ const PERSON = 'Environment';
 export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = openTerminalWindow): SetupParts {
   const source = process.env['FABER_SETUP_SOURCE']?.replace(/(?<!\/)\/+$/, '');
   const reach: Reach = { version: s.version, loopback: source ?? null };
-  // contract-request: `account` and `checkPlans` belong in the port, and `toolChecks` in the store's.
+  // contract-request: `account` and `checkPlans` belong in the port.
   const routing = (): RoutingPlus => s.routing as RoutingPlus;
-  const checks = (): WholeStore['toolChecks'] | undefined => (s.store as Partial<Pick<WholeStore, 'toolChecks'>>).toolChecks;
   return {
     accounts: {
       check: (vendor) => routing().account(vendor),
@@ -35,7 +34,7 @@ export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = ope
       loginArgs,
     },
     breaks(vendor) {
-      const kept = checks();
+      const kept = checksOf(s);
       return kept ? broken(kept.now(), vendor) : [];
     },
     terminal: openTerminal,
