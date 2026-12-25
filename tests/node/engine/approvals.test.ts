@@ -45,6 +45,18 @@ test('a delivered answer takes the card off, and remembers nothing that was not 
   assert.equal(grants(d, id), undefined);
 });
 
+test('a reply of Codex keeps the empty list of what was answered, as Rust writes it, and one of Claude Code none', async () => {
+  for (const vendor of ['codex', 'claude'] as const) {
+    const d = await desk({ vendor });
+    const { id, turn } = await d.working();
+    await d.asks(id, 'r1', 'Bash', { command: 'npm test' });
+    assert.equal(await answer(d, id, turn.reply, 'r1'), 'ok');
+    d.done(id);
+    await settled();
+    assert.deepEqual([d.lastOf(id).status, d.lastOf(id).permissions], ['done', vendor === 'codex' ? [] : undefined]);
+  }
+});
+
 test('a second answer is stale, before, while and after the first one travels', async () => {
   const d = await desk();
   const { id, turn } = await d.working();

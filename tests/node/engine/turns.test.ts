@@ -706,3 +706,15 @@ test('a chat whose agent waits for something does not move to a project', async 
   desk.s.news.say('work', { conversation: id });
   await assert.rejects(async () => move(), { key: 'error.projectGone' });
 });
+
+test('the point a CLI can go back to is kept with the reply: one it can really use, and never of a temporary chat', async (t) => {
+  const [session, entry] = ['0f0f0f0f-1111-4222-8333-444444444444', '1f0f0f0f-1111-4222-8333-444444444444'];
+  const desk = await deskOf(t);
+  for (const [temporary, said, kept] of [[false, entry, { session, cursor: { entry, turn: null } }], [false, 'not-an-id', undefined], [true, entry, undefined]] as const) {
+    const { id } = await desk.working('chat', { sessions: { claude: session }, ...(temporary ? { temporary } : {}) });
+    desk.says(id, { type: 'cursor', entry: said });
+    ends(desk, id);
+    await settled();
+    assert.deepEqual(desk.lastOf(id).nativePoint, kept);
+  }
+});
