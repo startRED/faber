@@ -1,6 +1,6 @@
 // What a conversation carries from one turn, start or restart to the next.
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { SessionOpen } from '../../../src/contract/driver.ts';
@@ -145,4 +145,17 @@ test('an effort picked by hand changes nothing of what Auto picks, and no unknow
   for (const chosen of ['high', 'xhigh'] as const) assert.deepEqual(picked({ effort: chosen }), picked({}));
   assert.equal(pickModel({ vendor: 'claude', model: 'haiku', effort: 'xhigh' }, ['claude'], null)!.effort, 'xhigh');
   for (const unknown of ['max', 'unknown']) assert.throws(() => decode(effort, JSON.stringify(unknown)), unknown);
+});
+
+test('a start leaves the chat folders nobody owns, with their files and the conversations beside them', async () => {
+  const folder = temporaryFolder('orphans');
+  const orphan = join(folder, 'chats', 'orphan');
+  mkdirSync(orphan, { recursive: true });
+  writeFileSync(join(orphan, 'untracked.txt'), 'mine');
+  const record = { id: 'kept', area: 'chat', title: 'Kept', createdAt: 1, updatedAt: 1, messages: [], sessions: {} } as unknown as Conversation;
+  const disk = new Map([[record.id, record]]);
+  await openDesk({ folder, disk });
+  await settled();
+  assert.equal(readFileSync(join(orphan, 'untracked.txt'), 'utf8'), 'mine');
+  assert.ok(disk.has('kept'));
 });
