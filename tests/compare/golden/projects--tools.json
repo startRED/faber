@@ -1,0 +1,70 @@
+{
+"steps":[
+{"$value":"3fef6a6d1143e65f"},
+{"command":"tools_search","error":"error.tools.searchUnavailable"},
+{"command":"tools_inventory","ok":[{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[],"vendor":"claude"},{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[],"vendor":"codex"},{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[],"vendor":"gemini"}]},
+{"command":"tools_in_use","ok":[]},
+{"command":"tools_clear_removed","ok":null},
+{"command":"tools_restore","error":"error.tools.unknown"},
+{"command":"tools_set_enabled","error":"error.tools.unknown"},
+{"command":"tools_remove","error":"error.tools.unknown"},
+{"command":"tools_prepare_replacement","error":"error.tools.unknown"},
+{"command":"save_own_mcp_server","ok":null},
+{"command":"save_own_mcp_server","ok":null},
+{"command":"save_own_mcp_server","error":"error.ownServer.exists"},
+{"command":"save_own_mcp_server","error":"error.ownServer.name"},
+{"command":"save_own_mcp_server","error":"error.ownServer.address"},
+{"command":"own_mcp_servers","ok":[{"args":["notes.js"],"command":"node","env":["TOKEN"],"headers":[],"name":"notes","off":false,"url":""},{"args":[],"command":"","env":[],"headers":["Authorization"],"name":"web","off":false,"url":"https://example.com/mcp"}]},
+{"command":"own_mcp_servers","ok":[{"args":["notes.js"],"command":"node","env":["TOKEN"],"headers":[],"name":"notes","off":false,"url":""},{"args":[],"command":"","env":[],"headers":["Authorization"],"name":"web","off":false,"url":"https://example.com/mcp"}]},
+{"command":"set_mcp_server","ok":null},
+{"command":"own_mcp_servers","ok":[{"args":["notes.js"],"command":"node","env":["TOKEN"],"headers":[],"name":"notes","off":true,"url":""},{"args":[],"command":"","env":[],"headers":["Authorization"],"name":"web","off":false,"url":"https://example.com/mcp"}]},
+{"command":"own_mcp_servers","ok":[{"args":["notes.js"],"command":"node","env":["TOKEN"],"headers":[],"name":"notes","off":false,"url":""},{"args":[],"command":"","env":[],"headers":["Authorization"],"name":"web","off":false,"url":"https://example.com/mcp"}]},
+{"command":"remove_own_mcp_server","ok":null},
+{"command":"remove_own_mcp_server","ok":null},
+{"command":"local_models","ok":{"about":{},"chosen":null,"downloads":[],"driver":false,"engine":null,"folder":"<world>\\data\\local-models","found":[],"models":[],"ownEngine":{"here":false,"old":false,"size":"<size>","used":false},"status":null,"testing":null}},
+{"command":"add_local_model","ok":{"imported":false,"model":{"batch":null,"cacheK":"q8_0","cacheV":"q8_0","checkpoints":null,"context":32768,"cpuExperts":null,"draft":null,"expertCache":false,"extra":"","file":"<world>\\models\\tiny.gguf","gpuLayers":null,"id":"<model 1>","idleMinutes":10,"minP":null,"name":"tiny","parallel":1,"repeatPenalty":null,"temperature":null,"thinking":null,"threads":null,"topK":null,"topP":null}}},
+{"command":"add_local_model","error":"error.localModel.file"},
+{"command":"add_local_model","ok":null},
+{"command":"save_local_model","error":"error.localModel.gone"},
+{"command":"remove_local_model","ok":null},
+{"command":"local_use","ok":"<the memory in use on this PC>"},
+{"command":"stop_local_model","ok":null},
+{"command":"choose_local_folder","ok":false},
+{"command":"choose_local_engine","ok":true},
+{"command":"local_download","ok":null},
+{"command":"local_models","ok":{"about":{"<model 1>":{"context":null,"experts":false,"size":16}},"chosen":null,"downloads":[],"driver":false,"engine":null,"folder":"<world>\\data\\local-models","found":[],"models":[{"batch":null,"cacheK":"q8_0","cacheV":"q8_0","checkpoints":null,"context":32768,"cpuExperts":null,"draft":null,"expertCache":false,"extra":"","file":"<world>\\models\\tiny.gguf","gpuLayers":null,"id":"<model 1>","idleMinutes":10,"minP":null,"name":"tiny","parallel":1,"repeatPenalty":null,"temperature":null,"thinking":null,"threads":null,"topK":null,"topP":null}],"ownEngine":{"here":false,"old":false,"size":"<size>","used":false},"status":null,"testing":null}},
+{"command":"dictation_status","ok":{"chosen":null,"cores":"<cores>","device":null,"freeMb":"<freeMb>","kit":{"available":true,"installed":false,"size":170289796,"uv":false},"loaded":null,"models":[{"id":"tiny","installed":false,"recommended":"<recommended>","size":0},{"id":"base","installed":false,"recommended":"<recommended>","size":147882941},{"id":"small","installed":false,"recommended":"<recommended>","size":486212372},{"id":"medium","installed":false,"recommended":"<recommended>","size":1530571735}]}},
+{"command":"dictation_start","error":"error.dictation.notInstalled"},
+{"command":"dictation_piece","error":"error.dictation.failed"},
+{"command":"dictation_end","ok":null},
+{"command":"dictation_model_remove","error":"error.dictation.model"}
+],
+"says":{
+"everywhere":[{"kind":"catalog"},{"kind":"list"}],
+"orders":[{"filter":{"extensions":["gguf"],"name":"GGUF"},"kind":"pick","mode":"file","name":null},{"filter":null,"kind":"pick","mode":"folder","name":null}]
+},
+"calls":[
+
+],
+"files":{
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"data/conversation-list.json":"{\"build\":\"0.1.0-72054272-1798156004953161700\",\"rows\":[{\"file\":\"work.json\",\"index\":{\"agent\":{\"copy_path\":null,\"latest_reply\":{\"count\":2,\"id\":\"w2\",\"position\":1},\"state\":\"concluded\"},\"message_count\":2,\"row\":{\"area\":\"project\",\"id\":\"work\",\"pinnedAt\":1700000150000,\"projectId\":\"bakery\",\"replyState\":\"concluded\",\"results\":{\"cost\":{\"byVendor\":{\"claude\":{\"outputTokens\":0,\"turns\":1,\"usd\":0,\"workMs\":\"<workMs>\"}},\"inputTokens\":0,\"outputTokens\":0,\"spanMs\":\"<spanMs>\",\"turns\":1,\"unpriced\":1,\"usd\":0,\"workMs\":\"<workMs>\"},\"delivered\":{\"answers\":1,\"artifacts\":1,\"checksFailed\":0,\"checksPassed\":0,\"checksRun\":0,\"commits\":0,\"concluded\":true,\"edits\":1,\"files\":1,\"prs\":0},\"dry\":{\"byItself\":0,\"since\":null,\"turns\":0,\"usd\":0,\"workMs\":\"<workMs>\"},\"lastDelivery\":1700000101000},\"state\":\"concluded\",\"title\":\"Fix the price\",\"updatedAt\":1700000200000}},\"len\":\"<len>\",\"modified\":[1767323585,0],\"temporary\":false}]}",
+"data/conversations/work.json":{"$text":"62427fece83f0734"},
+"data/faber-trust/own-mcp/servers.json":"[\n  {\n    \"name\": \"notes\",\n    \"revision\": \"<id 1>\",\n    \"command\": \"node\",\n    \"args\": [\n      \"notes.js\"\n    ],\n    \"env\": {\n      \"TOKEN\": \"abc\"\n    }\n  }\n]",
+"data/local-models.json":"{\n  \"models\": [\n    {\n      \"id\": \"<model 1>\",\n      \"name\": \"tiny\",\n      \"file\": \"<world>\\\\models\\\\tiny.gguf\",\n      \"context\": 32768,\n      \"parallel\": 1,\n      \"thinking\": null,\n      \"idleMinutes\": 10,\n      \"gpuLayers\": null,\n      \"cpuExperts\": null,\n      \"expertCache\": false,\n      \"threads\": null,\n      \"batch\": null,\n      \"cacheK\": \"q8_0\",\n      \"cacheV\": \"q8_0\",\n      \"checkpoints\": null,\n      \"draft\": null,\n      \"temperature\": null,\n      \"topP\": null,\n      \"topK\": null,\n      \"minP\": null,\n      \"repeatPenalty\": null,\n      \"extra\": \"\"\n    }\n  ]\n}",
+"data/projects.json":"[\n  {\n    \"id\": \"bakery\",\n    \"name\": \"Bakery\",\n    \"path\": \"<world>\\\\site\",\n    \"separateCopies\": false,\n    \"disabledMcpServers\": [\n      \"own-notes\"\n    ]\n  }\n]",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n",
+"models/tiny.gguf":"GGUF not a model",
+"site/.env":"SECRET=1\n",
+"site/.gitignore":"node_modules/\n.env\n",
+"site/index.html":"<!doctype html>\n<title>Bakery</title>\n<h1>Bread every day</h1>\n",
+"site/package.json":"{\n  \"name\": \"bakery\",\n  \"type\": \"module\",\n  \"scripts\": { \"test\": \"node --test\" }\n}\n",
+"site/README.md":"# Bakery\n\nA page for a bakery.\n",
+"site/src/price.js":"export const price = (loaves) => loaves * 4;\n",
+"site/test/price.test.js":"import assert from 'node:assert/strict';\nimport test from 'node:test';\nimport { price } from '../src/price.js';\ntest('two loaves', () => assert.equal(price(2), 8));\n"
+},
+"repos":{
+"site":{"branches":["refs/heads/main first"],"commits":["first | Ana | HEAD -> main"],"worktrees":["branch refs/heads/main","worktree <world>/site"],"status":[""]}
+}
+}
