@@ -21,7 +21,7 @@ import { itemCapability, projectStacks } from './kits/selection.ts';
 import { InvalidItem, type Snapshot, snapshot, sourceDigest, sweep, uuidOf, type Wanted } from './kits/snapshot.ts';
 import { isComputer, launchName, ownerOf, serves, type ToolStore } from './kits/store.ts';
 
-export { agentOverrides, checkedDescription, instructions, resources, skillIndex } from './kits/choose.ts';
+export { agentOverrides, checkedDescription, instructions, isClaude, resources, skillIndex } from './kits/choose.ts';
 export { jobAllowsSkill } from './kits/selection.ts';
 export { COMPUTER, isComputer, launchName, serves } from './kits/store.ts';
 export type { AgentPart, PluginParts, Runtimes, ToolStore } from './kits/store.ts';

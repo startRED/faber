@@ -10,13 +10,14 @@ import { type LessonSkills, projectSkills } from './project_skills.ts';
 
 /** What other lanes bring: the installed catalog and the lessons a skill is written from. */
 export interface ToolsParts {
-  readonly catalog?: CatalogKit;
+  readonly catalog?: (s: Services) => CatalogKit;
   readonly lessons?: LessonSkills;
 }
 
-export function buildTools(s: Services, { catalog = NO_CATALOG, lessons }: ToolsParts = {}): Built<'tools'> {
+export function buildTools(s: Services, { catalog: stocked, lessons }: ToolsParts = {}): Built<'tools'> {
   const settings = projectSettings(s);
   const skills = projectSkills(s, lessons);
+  const catalog = stocked?.(s) ?? NO_CATALOG;
   const servers = mcpServers(s, { settings, skills, catalog });
 
   /** The person's settings and, in a project, whether this folder's own settings for that CLI load and what is held there. */
@@ -36,7 +37,7 @@ export function buildTools(s: Services, { catalog = NO_CATALOG, lessons }: Tools
   };
   return {
     port: { delivery: servers.delivery, tuning, servers: servers.servers, busy: () => false },
-    handlers: { ...settings.handlers, ...skills.handlers, ...servers.handlers, ...ownServers(s) },
+    handlers: { ...settings.handlers, ...skills.handlers, ...servers.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
   };
 }
 
