@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { decide, failureAction, notice, pullRequest, revertMessage, revertsOf } from './revert-red.mjs';
 
 test('only a red commit on a green parent gate, not fixed later, is reverted', () => {
@@ -32,8 +33,18 @@ test('only confirmed required failures identify a culprit', () => {
   assert.equal(failureAction([job('docs', null)]), 'skip');
   assert.equal(failureAction([{ ...job('docs'), runner_id: null, steps: [] }]), 'skip');
   assert.equal(failureAction([{ ...job('docs'), steps: [] }]), 'skip');
-  assert.equal(failureAction([job('screen (1/8)')]), 'revert');
-  assert.equal(failureAction([job('check (lint)')]), 'revert');
-  assert.equal(failureAction([job('check (lint)'), job('screen (1/8)', 'cancelled')]), 'revert');
-  assert.equal(failureAction([job('screen (1/8)', 'cancelled'), job('docs', 'timed_out')]), 'skip');
+  assert.equal(failureAction([job('Screen scenarios (1/4)')]), 'revert');
+  assert.equal(failureAction([job('Lint, types, docs, build')]), 'revert');
+  assert.equal(failureAction([job('Lint, types, docs, build'), job('Screen scenarios (1/4)', 'cancelled')]), 'revert');
+  assert.equal(failureAction([job('Screen scenarios (1/4)', 'cancelled'), job('docs', 'timed_out')]), 'skip');
+});
+
+test('a red job of ci.yml, whichever the gate waits for, names a culprit', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const needs = /\n  gate:\n    needs: \[([^\]]+)\]/.exec(ci)[1].split(', ');
+  for (const id of needs) {
+    const block = new RegExp(`\\n  ${id}:\\n((?:    .*\\n|\\n)*)`).exec(ci)[1];
+    const name = (/^    name: (.*)$/m.exec(block)?.[1] ?? id).replace('${{ matrix.part }}', '1');
+    assert.equal(failureAction([{ name, conclusion: 'failure', runner_id: 1, steps: [{ conclusion: 'failure' }] }]), 'revert', name);
+  }
 });

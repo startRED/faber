@@ -3,7 +3,7 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export function failureAction(jobs) {
-  const required = jobs.filter((j) => /^(changes$|preflight$|docs$|check \(|app$|costs$|ui$|screen \()/.test(j.name));
+  const required = jobs.filter((j) => /^(changes$|preflight$|docs$|Lint, types|Node tests \(|Screen checks \(|Screen scenarios \(|Proofs$)/.test(j.name));
   // A job that ran on a runner and has a failed step is the commit's own failure. Cancelled, timed-out or never-started
   // jobs say nothing either way: a failed job often cancels its siblings, so they must not hide it.
   const confirmed = (j) => j.conclusion === 'failure' && j.runner_id && j.steps?.some((step) => step.conclusion === 'failure');
