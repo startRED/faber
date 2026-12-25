@@ -131,9 +131,13 @@ test('Faber ends in the middle of a deletion: before the record goes nothing is 
   const never = new Promise<never>(() => {});
   // Stopped with the record still there, and the other one with it gone and the branches not looked at.
   const { remove, branches } = files;
-  files.remove = () => never;
+  let reached = false;
+  files.remove = () => {
+    reached = true;
+    return never;
+  };
   void port.remove(one);
-  await until(() => noted(dataDir).includes(`.removing-${one}`));
+  await until(() => reached && noted(dataDir).includes(`.removing-${one}`));
   files.remove = remove;
   files.branches = () => { throw new Error('ended here'); };
   await port.remove(two).catch(() => {});
