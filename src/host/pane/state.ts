@@ -107,6 +107,7 @@ export interface Pane {
   open: boolean;
   /** Which opening the view is of. */
   made: number;
+  checkingLeave?: boolean;
   profile: PaneProfile | null;
   /** The address of the page, as the view last said. */
   url: string | null;

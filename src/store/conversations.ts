@@ -1,9 +1,9 @@
 // Saving, opening and removing conversations. Each keeps its own small state here (what of it is on the disk); none is held
 // in memory.
-import { mkdirSync } from 'node:fs';
-import { open as openFile, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { constants, mkdirSync } from 'node:fs';
+import { access, open as openFile, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { openMemoryDirectory } from '../native/index.ts';
+import { type HeldFile, type MemoryDirectory, openMemoryDirectory } from '../native/index.ts';
 import { type Disk, missing, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import type { KeyedMutex } from '../lib/mutex.ts';
 import { fromWire } from '../shared/codec/json.ts';
@@ -284,19 +284,27 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
         if (c) files.push(path(id));
         // A locked file must refuse the whole close before the first private page goes.
         using held = new DisposableStack();
-        const discard: (() => Promise<void>)[] = [];
+        const dirs = new Map<string, MemoryDirectory>();
+        const discard: { dir: MemoryDirectory; handle: HeldFile }[] = [];
         for (const file of files) {
           const found = await look(file);
           if (!found?.isFile()) throw fault('write');
+          const parent = dirname(file);
           if (process.platform === 'win32') {
             if (!(found.mode & 0o222n)) throw fault('write');
-            const dir = held.use(await openMemoryDirectory(dirname(file)));
+            const dir = dirs.get(parent) ?? held.use(await openMemoryDirectory(parent));
+            dirs.set(parent, dir);
             const handle = held.use(await retryBusy(() => dir.removalFile(basename(file))));
-            discard.push(() => dir.discard(handle));
-          } else discard.push(() => retryBusy(() => rm(file, { force: true })));
+            discard.push({ dir, handle });
+          } else await access(parent, constants.W_OK | constants.X_OK);
         }
+        for (const { handle } of discard) if ((await handle.metadata()).readOnly) throw fault('write');
         await clear();
-        for (const drop of discard) await drop();
+        if (process.platform === 'win32') {
+          for (const { dir, handle } of discard) await dir.discard(handle);
+        } else {
+          for (const file of files) await retryBusy(() => rm(file, { force: true }));
+        }
       }));
       await removed();
     });

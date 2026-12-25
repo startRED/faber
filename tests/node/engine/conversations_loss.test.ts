@@ -123,6 +123,19 @@ test('closing Faber writes a conversation whose last save failed', async (t) => 
   assert.equal(saved(id).messages.length, 2);
 });
 
+test('deleting a chat after a cut move removes its recovered membership', async (t) => {
+  const { store, port, dataDir } = await opened(t);
+  const { id } = port.create({ area: 'chat' });
+  await port.appendSaved(id, [says('one')]);
+  const group = { id: newId(), name: 'Work', instructions: '', files: [], conversationIds: ['other'] };
+  await store.groups.change(() => [group]);
+  writeFileSync(join(dataDir, 'chat-group-move.json'), JSON.stringify({ conversationId: id, groups: [{ ...group, conversationIds: ['other', id] }] }));
+  await port.remove(id);
+  assert.deepEqual(store.groups.now()[0]!.conversationIds, ['other']);
+  assert.deepEqual(JSON.parse(readFileSync(join(dataDir, 'chat-groups.json'), 'utf8')), [group]);
+  assert.ok(!existsSync(join(dataDir, 'chat-group-move.json')));
+});
+
 test('a chat whose group cannot be written is not deleted at all', async (t) => {
   const { store, port, saved, dataDir } = await opened(t);
   const { id } = port.create({ area: 'chat', title: 'Grouped' });

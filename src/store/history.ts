@@ -7,6 +7,7 @@ import type { ConversationHeaders, ReplyIndex } from '../shared/store.ts';
 import { visibleWords } from '../core/model.ts';
 import { trim } from '../lib/text.ts';
 import { fault } from './fault.ts';
+import { distinctSteps } from './messages.ts';
 import type { Rest } from './pace.ts';
 import type { Stamp } from './plain.ts';
 import type { Opened, Run } from './records.ts';
@@ -145,7 +146,7 @@ export const readPage = async (record: Opened, select: Selection, rest: Rest): P
       const all = await paced(raw, (m) => fromWire(facts, m), rest);
       last ??= all.at(-1);
       conclusion ??= conclusionIn(all);
-      if (first < after) pieces.unshift(await paced(raw.slice(first - from, after - from), (m) => fromWire(messageCodec, m), rest));
+      if (first < after) pieces.unshift(await paced(raw.slice(first - from, after - from), (m) => distinctSteps(fromWire(messageCodec, m)), rest));
     }
     end = from;
   }

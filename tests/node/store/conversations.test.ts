@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { Worker } from 'node:worker_threads';
@@ -22,6 +24,30 @@ const mainOf = (dir: string, id = 'long'): string => join(dir, 'conversations', 
 const rejects = (work: Promise<unknown>, key: string): Promise<void> => assert.rejects(work, (e) => e instanceof Fail && e.key === key);
 
 describe('a conversation on the disk', () => {
+  test('an attachment made read-only during cleanup keeps the private pages', { skip: process.platform !== 'win32' }, async (t) => {
+    const dir = root();
+    const store = openArchive(dir);
+    await store.saveChecked({ id: 'chat', temporary: true, area: 'chat', title: 'Private', createdAt: 0, updatedAt: 1, sessions: {}, messages: [] });
+    await store.transcripts.appendDetail('chat', 'call', 'private');
+    const file = join(dir, 'attachment');
+    writeFileSync(file, 'private');
+    const real = fs.lstat;
+    t.mock.method(fs, 'lstat', (async (name: string, options: never) => {
+      const found = await real(name, options);
+      if (name === file) chmodSync(file, 0o444);
+      return found;
+    }) as never);
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(store.removeTemporaryChecked('chat', async () => [file]));
+      assert.equal(await store.transcripts.readDetail('chat', 'call', 1, 7), 'private');
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      chmodSync(file, 0o644);
+    }
+  });
+
   test('a split head paces the newest tool list', async () => {
     const dir = root();
     const tools = Array.from({ length: 5 }, (_, n) => step(String(n), { output: 'x'.repeat(1 << 20) }));

@@ -77,8 +77,8 @@ export interface Git extends Executor {
   run(call: { readonly root: string; readonly args: readonly string[]; readonly withinMs?: number; readonly limit?: number }): Promise<Finished>;
   /** With the person's own identity, hooks and signing: only for a commit they asked for. */
   asPerson(call: { readonly root: string; readonly args: readonly string[]; readonly withinMs?: number }): Promise<Finished>;
-  /** Whether git is installed, as last looked for. */
-  missing(): boolean;
+  /** Undefined until the first look answers. */
+  missing(): boolean | undefined;
   /** Keeps the last answer while looking for a new installation. */
   refresh(): void | Promise<void>;
 }
@@ -118,6 +118,8 @@ export interface Conversations {
   restored(id: string, saved: RewindSavedConversation): boolean;
   /** Saves pending changes. A piece choice is rolled back on failure and reports the storage error inline. */
   saved(id: string, pieces?: Conversation['pieceValues']): Promise<void>;
+  /** Save a draft before announcing it when the caller keeps the editor open on failure. */
+  saveDraft(id: string, change: (record: Editable<'turns'>) => void): Promise<void>;
   /**
    * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
    * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
@@ -263,7 +265,7 @@ export interface SideQuestion {
   readonly withinMs: number;
   readonly sent?: () => void;
   /** A creative comparison dispatches both questions only once both sessions are open. */
-  readonly dispatch?: (send: () => void) => void;
+  readonly dispatch?: (send: () => void, live: () => boolean) => void;
   /** The account and money it is counted on. */
   readonly conversation?: string;
   readonly stop?: AbortSignal;
@@ -936,6 +938,7 @@ export interface Services extends LatePorts {
   readonly net: Net;
   readonly shell: Shell;
   readonly workers: Workers;
+  folderWorker?: Workers | null;
   /** To the screen. Everything on it is already allowed to be there. */
   readonly tell: (event: AppEvent) => void;
   /** Any other event the screen listens to (the browser pane's `faber:site…`). The engine's own go through `tell`. */

@@ -102,27 +102,37 @@ const findOn = (name: string, computer: Computer, first?: string): Cli | null =>
 export const findCli = (name: string): Cli | null => findOn(name, thisComputer);
 
 const isFile = (path: string): Promise<boolean> => stat(path).then((own) => own.isFile(), () => false);
-/** Ask only for the first unknown file. A provisional match stops the search until the disk answers. */
+/** Probe ahead in PATH order, without waiting for anything beyond a match. */
 export async function findCliSoon(name: string, first?: string, last = ''): Promise<Cli | null> {
   const [found, texts] = [new Map<string, boolean>(), new Map<string, string>()];
+  const probes = new Map<string, Promise<boolean>>();
   for (;;) {
-    let pending: Promise<unknown> | undefined;
+    const pending = new Set<Promise<boolean>>();
+    const limit = first !== undefined && !found.size ? 1 : 32;
+    let reading: Promise<unknown> | undefined;
     const computer: Computer = {
       ...thisComputer,
       exists(path) {
         if (found.has(path)) return found.get(path)!;
-        pending ??= isFile(path).then((there) => found.set(path, there));
-        return true;
+        if (reading || pending.size >= limit) return true;
+        const probe = probes.get(path) ?? isFile(path).then((there) => {
+          found.set(path, there);
+          return there;
+        });
+        probes.set(path, probe);
+        pending.add(probe);
+        return pending.size >= limit;
       },
       read(path) {
         if (texts.has(path)) return texts.get(path)!;
-        pending ??= readFile(path).then((bytes) => texts.set(path, textOf(bytes)), () => texts.set(path, ''));
+        if (found.get(path)) reading ??= readFile(path).then((bytes) => texts.set(path, textOf(bytes)), () => texts.set(path, ''));
         return '';
       },
     };
     const cli = findOn(name, computer, first) ?? resolveCli(name, last, computer);
-    if (!pending) return cli;
-    await pending;
+    if (reading) await reading;
+    else if (!pending.size) return cli;
+    else for (const probe of pending) if (await probe) break;
   }
 }
 /** Where a program is, remembered while it stays there. One that is missing is looked for each time: the person may just have

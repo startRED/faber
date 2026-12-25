@@ -76,5 +76,5 @@ export const planBatch = (before: Plan | undefined, steps: readonly PlanStep[], 
       !same(prior.waits ?? [], step.waits ?? []);
     changedAfter[id] = (changed ? undefined : old?.changedAfter[id]) ?? now;
   }
-  return { integratedCheck: check, items: batch.items, changedAfter };
+  return { ...(old ?? batch), changedAfter };
 };

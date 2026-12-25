@@ -10,7 +10,8 @@ import { newId } from '../lib/ids.ts';
 import { literal } from '../projects/fileview.ts';
 import { nativePath } from '../projects/project/git.ts';
 import { Fail } from '../shared/failure.ts';
-import { checkedFolder, relocatedCredentials } from '../store/permissions.ts';
+import { checked } from './library/folder.ts';
+import { relocatedCredentials } from '../store/permissions.ts';
 import { bounds, CHUNK, IMAGE_LIMIT, kind, type MediaChunk, MediaError, PATH_LIMIT } from './media/kind.ts';
 import { fetchMedia, mode, type Net, policy, realNet } from './media/web.ts';
 
@@ -128,7 +129,7 @@ export function mediaWith(s: Services, net: Net): Media {
     let folder = known?.path;
     if (folder === undefined) {
       folder = await s.conversations.folder(id).catch(() => undefined);
-      if (folder === undefined || (await checkedFolder(folder)) === null) throw new MediaError(GONE);
+      if (folder === undefined || (await checked(s, folder)) === undefined) throw new MediaError(GONE);
     }
     const root = await pin(s, folder);
     if (!root || (known && !known.identity.equals(root.identity))) {

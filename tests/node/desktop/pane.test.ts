@@ -475,6 +475,21 @@ test('a late Leave answer releases the pane and keeps the tab', async () => {
   assert.ok(world.pane.open);
 });
 
+test('a minute reading the Leave question still closes the tab', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  const decision = Promise.withResolvers<boolean>();
+  world.own['Faber.leave'] = () => {
+    world.news({ kind: 'checkingLeave' });
+    return decision.promise;
+  };
+  const closing = stepTabs(world.pane, 'c', { kind: 'close', tab: 't1' });
+  await world.pass(60_000);
+  decision.resolve(true);
+  assert.equal((await world.wait(closing))?.tabs.tabs.length, 0);
+  assert.equal(world.pane.open, false);
+});
+
 test('closing the last tab waits for Leave and respects Stay', async () => {
   const world = makeWorld();
   await world.wait(showPage(world.pane, 'c', A));

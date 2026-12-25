@@ -181,6 +181,28 @@ test('a branch of a chat that moved to a project keeps the file cards, also once
   assert.equal(await world.ask('read_image', { id: made, path: 'picture.png' }), 'data:image/png;base64,cG5n');
 });
 
+test('closing retires the folder worker and refuses later checks', async (t) => {
+  const world = await windowWorld(join(root, `w${++worlds}`));
+  const { id, folder } = await chat(world);
+  writeFileSync(join(folder, 'a.txt'), 'a');
+  const { mock } = t.mock.method(world.s.folderWorker!, 'close');
+  await world.engine.stop();
+  assert.equal(mock.callCount(), 1);
+  await world.ask('show_file', { id, path: 'a.txt' });
+  assert.deepEqual(callsOf(world, 'reveal'), []);
+  assert.equal(world.s.folderWorker, null);
+});
+
+test('show_file respects the folder worker refusal', async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  writeFileSync(join(folder, 'a.txt'), 'a');
+  const pool = world.s.folderWorker!;
+  Object.assign(pool, { run: async (name: string) => name === 'checkedFolder' ? folder : undefined });
+  await world.ask('show_file', { id, path: 'a.txt' });
+  assert.deepEqual(callsOf(world, 'reveal'), []);
+});
+
 test("show_file shows only what is in the conversation's folder", async (t) => {
   const world = await opened(t);
   const { id, folder } = await chat(world);

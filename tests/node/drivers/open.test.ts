@@ -436,6 +436,8 @@ test('a temporary chat of Antigravity is kept in a profile of its own, gone when
   const old = keeps(join(data, 'antigravity', 'temporary', '7-00000000-0000-4000-8000-000000000000'));
   const normal = antigravity(t, { area: 'chat', helper: 'off' }, {}, { dataDir: data });
   await prompted(normal);
+  // It is removed behind the chat that starts: a busy disk may take its time.
+  for (const end = Date.now() + 10_000; existsSync(old) && Date.now() < end; ) await new Promise((next) => setTimeout(next, 10));
   assert.ok(!existsSync(old), 'the start of Faber removed it');
   const shared = keeps(profileOf(normal));
   assert.equal(profileOf(normal), join(data, 'antigravity', 'profile'));
