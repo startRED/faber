@@ -109,3 +109,38 @@ test('with Keep going on, a second limit after a move is no failed move: the wor
   await dies(d, id, LIMIT);
   assert.deepEqual([d.lastOf(id).status, d.lastOf(id).error, d.lastOf(id).waitUntil], ['streaming', undefined, NOW + HOUR]);
 });
+
+/** A reply that ran out in an earlier Faber, whose file says nothing of who chose the model. */
+const older = async (): Promise<{ d: QuotaDesk; id: string; ends: unknown[]; button: (name: 'wait_turn' | 'approve_credits', more?: object) => Promise<unknown> }> => {
+  const d = await quotaDesk(temporaryFolder('quota-end'));
+  const id = d.chat();
+  d.s.conversations.append(id, [
+    { id: 'q', role: 'user', text: 'Fix the page', at: 1 },
+    { id: 'a', role: 'assistant', text: '', at: 2, status: 'error', error: 'error.quotaOut', vendor: 'claude', model: 'claude-haiku-5-5' },
+  ]);
+  const ends: unknown[] = [];
+  d.s.news.on('turnEnded', (e) => ends.push(e));
+  return { d, id, ends, button: (name, more = {}) => d.call(name, { id, turnId: 'a', ...more } as never) };
+};
+test('a reply of an earlier Faber waits for its own model alone, and one that can only be refused never begins again', async () => {
+  const { d, id, ends, button } = await older();
+  d.out('claude', NOW + 48 * HOUR);
+  d.out('codex', NOW + HOUR);
+  const from = d.told.length;
+  await button('wait_turn');
+  await settled();
+  const last = d.lastOf(id);
+  assert.deepEqual([last.status, last.error, last.reason, last.waitUntil, last.recovery?.by_hand], ['error', 'error.quotaWait', 'reason.waiting', NOW + 48 * HOUR, true]);
+  assert.deepEqual(ends, [], 'it ended long ago');
+  const said = d.told.slice(from).flatMap((e) => (e.type === 'message' ? [e.message] : []));
+  assert.deepEqual([said.map((m) => m.status), said.some((m) => m.recovery)], [['error'], false], 'the screen never saw it at work, nor what it would send again');
+});
+
+test('a reply that goes on with its own AI keeps why that one was chosen', async () => {
+  const { d, id, button } = await older();
+  d.s.conversations.message(id, 'a', (m) => void (m.reason = 'reason.route.code.hard'));
+  d.routing.signals('claude', { billing: 'subscription', paidFallback: true, reach: { out: null } });
+  await button('approve_credits', { vendor: 'claude' });
+  await settled();
+  assert.deepEqual([d.lastOf(id).status, d.lastOf(id).reason, d.lastOf(id).vendor], ['streaming', 'reason.route.code.hard', 'claude']);
+});

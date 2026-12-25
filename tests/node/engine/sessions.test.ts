@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { temporaryFolder } from '../temp.ts';
 import { type EngineEvent, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
-import type { WithCommands, WithFirst, WithGoal, WithReplaced } from '../../../src/engine/sessions.ts';
+import type { WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from '../../../src/engine/sessions.ts';
+import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
 
@@ -20,7 +24,7 @@ test('forgetting a session drops its saved and its unproven id, and leaves the o
 });
 
 /** A conversation with one session open, a clock moved by hand and the session's own sink. */
-const withSession = async (ceiled = false) => {
+const withSession = async (ceiled = false, turns: object = {}, command = 'c') => {
   let now = 0;
   const timers = new Set<{ at: number; then: () => void }>();
   const clock = { now: () => now, steady: () => now, after: (ms: number, then: () => void) => (timers.add({ at: now + ms, then }), () => [...timers].forEach((one) => one.then === then && timers.delete(one))) };
@@ -32,7 +36,8 @@ const withSession = async (ceiled = false) => {
   let sink: (event: EngineEvent) => void = () => {};
   const sinks: ((event: EngineEvent) => void)[] = [];
   let opened = 0;
-  const driver = { probe: async () => {}, runs: (mode: string) => mode, open: (start: SessionOpen) => {
+  let probes = 0;
+  const driver = { probe: async () => void (probes += 1), runs: (mode: string) => mode, open: (start: SessionOpen) => {
     const of = opened++ ? ` ${opened}` : '';
     sinks.push((sink = start.sink));
     return sessionFrom((command) => {
@@ -45,23 +50,37 @@ const withSession = async (ceiled = false) => {
   const record = { id: 'x', area: 'chat', title: '', messages: [{ id: 'r', role: 'assistant', text: '', at: 0, status: 'done' }], sessions: {} };
   const port = (made: object) => (() => ({ port: made })) as never;
   const { services, handlers } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
+    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command, prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
     {
       sessions,
-      routing: port({ codexModels: () => [] }),
+      routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
+      plans: port({ economy: () => false }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
       tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
-      turns: port({ busy: () => false, current: () => undefined, heard: () => {} }),
+      turns: port({ busy: () => false, current: () => undefined, heard: () => {}, ...turns }),
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),
       waits: port({ waitingCommand: () => null, ceiled: () => ceiled }),
       changes: port({ writers: () => {}, blocked: () => false }),
     },
   );
-  await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
-  return { done, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
+  const start = () => services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');
+  await start();
+  return { record, start, probes: () => probes, done, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
 };
+
+test('a CLI updated in its place is asked again what it can do, before the next start', async () => {
+  const program = join(temporaryFolder('sessions-cli'), 'claude.exe');
+  writeFileSync(program, 'one');
+  const { start, probes } = await withSession(false, {}, program);
+  await start();
+  assert.equal(probes(), 1);
+  writeFileSync(program, 'another');
+  await start();
+  await start();
+  assert.equal(probes(), 2);
+});
 
 test('an idle process closes after two minutes', async () => {
   const { done, pass, services } = await withSession();
@@ -161,6 +180,48 @@ test('Stop reaches every process another replaced, until each is known to be gon
   assert.deepEqual(at.done, ['interrupt'], 'an exit nobody saw proves nothing');
 });
 
+for (const [what, event] of [
+  ['its process went without an error', { type: 'writerExit', confirmed: true }],
+  ['its process went and nobody saw it go', { type: 'writerExit', confirmed: false }],
+  ['the tools of Antigravity went', { type: 'reason', key: 'agy.bridgeClosed' }],
+] as const) {
+  test(`a session at rest is not used again once ${what}`, async () => {
+    const at = await withSession();
+    const { sid } = at.services.sessions.live('x') ?? {};
+    at.say(event);
+    await settle();
+    assert.equal(at.services.sessions.live('x'), undefined);
+    const next = await at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');
+    assert.notEqual(next?.live.sid, sid);
+  });
+}
+
+test('a process that went without a word, with a reply on it: it starts again once, and a stopped one, or one that cannot, ends', async () => {
+  const heard: unknown[] = [];
+  let again = 0;
+  let can = true;
+  const at = await withSession(false, {
+    current: () => ({ conversation: 'x', reply: 'r', sid: 1 }), busy: () => true,
+    startAgain: () => ((again += 1), can),
+    heard: (_id: string, _sid: number, event: EngineEvent) => void (event.type === 'error' && heard.push(event.message)),
+  });
+  const goes = async (): Promise<void> => {
+    at.say({ type: 'writerExit', confirmed: true });
+    await settle();
+  };
+  await goes();
+  assert.deepEqual([again, heard], [1, []]);
+  can = false;
+  await goes();
+  assert.deepEqual([again, heard, at.services.sessions.live('x')], [2, ['error.driverStopped'], undefined]);
+
+  const stopped = await withSession(false, { current: () => ({ conversation: 'x', reply: 'r', sid: 1 }), startAgain: () => assert.fail('it was stopped'), heard: (_id: string, _sid: number, event: EngineEvent) => void (event.type === 'error' && heard.push(event.message)) });
+  Object.assign(stopped.record, { stopped: true });
+  stopped.say({ type: 'writerExit', confirmed: true });
+  await settle();
+  assert.deepEqual(heard, ['error.driverStopped', 'error.cli.interruptTimeout']);
+});
+
 test('removing a conversation closes what its replaced processes still run; one that only went back to its file keeps them', async () => {
   const at = await withSession();
   await another(at);
@@ -190,7 +251,8 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
     { news: eventBus<EngineNews>(() => {}), clock: { now: () => 0, steady: () => 0, after: () => () => {} }, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver, codex: driver, gemini: driver }, store: { settings: { now: () => ({ userHooks: rules.hooks ?? false }) }, groups: { now: () => [] } } } as never,
     {
       sessions,
-      routing: port({ codexModels: () => [] }),
+      routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
+      plans: port({ economy: () => false }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: (_: string, __: string, change: (c: Conversation) => void) => change(record) }),
       approvals: port({ mode: rules.mode ?? (() => 'ask') }),
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
@@ -203,6 +265,21 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
   const say = (event: object): void => starts.at(-1)?.sink(event as EngineEvent);
   return { error: await start(rules.first), opened, starts, start, record, say, services, delivered: () => delivered, kept: () => delivered - released };
 };
+
+test('a session left for its new start card says so once the turn needs it, and the reply tells of the saved messages', async () => {
+  const card = (facts: string): string => `\`\`\`faber-start-card\n${facts}\n\`\`\``;
+  const messages = ['q', 'a', 'q2', 'a2'].map((id, at) => ({ id, role: at % 2 ? 'assistant' : 'user', text: id, at, ...(at === 1 ? { vendor: 'claude', status: 'done' } : {}) }));
+  const left = async (now: string, first?: 'prepare') => {
+    const { opened, record, services } = await starting('claude', { delivery: { startCard: card(now) }, ...(first ? { first } : {}), record: { messages, sessions: { claude: 's1' }, sessionStartCards: { claude: ['s1', card('old')] } } });
+    const before = record.rewindNotice;
+    const started = await (services.sessions as unknown as WithReset).start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');
+    return [opened[0]?.resume, before, started?.fresh, started?.reset, record.rewindNotice];
+  };
+  const saved = 'note.rewind.savedMessages';
+  assert.deepEqual(await left('new'), [undefined, saved, true, true, saved]);
+  assert.deepEqual(await left('new', 'prepare'), [undefined, undefined, true, true, saved], 'typing alone says nothing');
+  assert.deepEqual(await left('old'), ['s1', undefined, false, undefined, undefined]);
+});
 
 test('a start the rules forbid opens nothing and keeps nothing', async () => {
   const refused = [

@@ -72,7 +72,7 @@ const waiting = async (d: World): Promise<string> => {
 const left = ({ status, waitUntil, error, recovery, permissions, openingSession }: Readonly<Message>) => ({ status, waitUntil, error, recovery, permissions, openingSession });
 const STOPPED = { status: 'stopped', waitUntil: undefined, error: undefined, recovery: undefined, permissions: undefined, openingSession: undefined };
 
-test('Stop ends a reply that waits for its quota: nothing goes at the reset, and what is typed next goes at once', async (t) => {
+test('Stop ends a reply that waits for its quota: nothing goes at the reset, and what is typed next goes at once', async () => {
   const d = await world(temporaryFolder('stop-waiting'));
   const id = await waiting(d);
   const ended: string[] = [];
@@ -89,7 +89,7 @@ test('Stop ends a reply that waits for its quota: nothing goes at the reset, and
   assert.match(texts(d)[0] ?? '', /something else$/);
 });
 
-test('a second Stop, and one on a reply that ended for its quota, leave no way for it to go on', async (t) => {
+test('a second Stop, and one on a reply that ended for its quota, leave no way for it to go on', async () => {
   const d = await world(temporaryFolder('stop-waiting'));
   const id = chat(d);
   out(d, 'claude', NOW + HOUR);
@@ -104,17 +104,14 @@ test('a second Stop, and one on a reply that ended for its quota, leave no way f
   await assert.rejects(async () => d.routing.waitForReset(id, reply), { key: 'error.permission.stale' });
 });
 
-test('Stop while the summary for another AI is written: the writer is let go and the other AI gets nothing', async (t) => {
-  const d = await world(temporaryFolder('stop-waiting'));
-  const long = 'word '.repeat(60_000);
-  const id = chat(d, { messages: [
-    { id: 'u0', role: 'user', text: long, at: 1 },
-    { id: 'a0', role: 'assistant', text: long, at: 2, status: 'done', vendor: 'claude', model: 'claude-sonnet-5-6' },
-  ] as Message[] });
-  out(d, 'claude', NOW + HOUR);
-  await send(d, id, 'expensive');
-  await d.call('move_turn', { id, turnId: d.lastOf(id).id });
-  await settled();
+const LONG = 'word '.repeat(60_000);
+const before = (): Partial<Conversation> => ({ messages: [
+  { id: 'u0', role: 'user', text: LONG, at: 1 },
+  { id: 'a0', role: 'assistant', text: LONG, at: 2, status: 'done', vendor: 'claude', model: 'claude-sonnet-5-6' },
+] as Message[] });
+/** The other AI is told a summary first. Stop comes while it is written. */
+const stopsTheMove = async (d: World, id: string): Promise<void> => {
+  const sent = texts(d).length;
   const [summary] = d.asked.filter((q) => q.part === 'recovery');
   assert.ok(summary, 'the summary is being written');
   assert.equal(d.lastOf(id).status, 'streaming');
@@ -123,10 +120,32 @@ test('Stop while the summary for another AI is written: the writer is let go and
   d.answer('A summary.');
   await settled();
   assert.deepEqual(left(d.lastOf(id)), STOPPED);
-  assert.deepEqual(texts(d), []);
+  assert.equal(texts(d).length, sent);
+};
+test('Stop while the summary for another AI is written: the writer is let go and the other AI gets nothing', async () => {
+  const d = await world(temporaryFolder('stop-waiting'));
+  const id = chat(d, before());
+  out(d, 'claude', NOW + HOUR);
+  await send(d, id, 'expensive');
+  await d.call('move_turn', { id, turnId: d.lastOf(id).id });
+  await settled();
+  await stopsTheMove(d, id);
+});
+test('the same for a reply that was cut in the middle, whose turn is still open', async () => {
+  const d = await world(temporaryFolder('stop-waiting'));
+  const id = chat(d, before());
+  // Paid credits stand behind the plan, so it is cut at once.
+  d.routing.signals('claude', { paidFallback: true });
+  await d.s.turns.sendByItself(id, 'Do the work.', { why: 'wake.asked' });
+  await settled();
+  assert.equal(texts(d).length, 1);
+  out(d, 'claude', NOW + HOUR);
+  await settled();
+  assert.ok(d.s.turns.current(id), 'its turn is open');
+  await stopsTheMove(d, id);
 });
 
-test('Faber closed after that Stop: the reply is stopped on the disk too, and nothing brings it back', async (t) => {
+test('Faber closed after that Stop: the reply is stopped on the disk too, and nothing brings it back', async () => {
   const folder = temporaryFolder('stop-waiting');
   const d = await world(folder);
   const id = await waiting(d);

@@ -65,6 +65,8 @@ export const planCards = (s: Services, levels: Levels, cards: Cards, answers: An
     const back = s.conversations.get(id)?.access?.wasDefault === true && mode === (s.store.settings.now().permissions ?? 'dontAsk');
     const change = levels.put(id, back ? undefined : mode);
     const message = s.newId();
+    // Said before the message that goes out under it.
+    let told = levels.applied(id, change, true);
     try {
       // The save that takes the message in has the level in it too.
       await s.turns.sendByItself(id, words, { why: 'wake.approvedPlan' }, message);
@@ -74,12 +76,12 @@ export const planCards = (s: Services, levels: Levels, cards: Cards, answers: An
       // Nothing was approved: a save that failed had the level in it.
       const why = e instanceof Fail && !e.key.startsWith('error.chat.save') ? e : new Fail('error.settings.saveFailed');
       change.undo();
+      if (s.conversations.get(id)) told = levels.applied(id, { ...change, stricter: false }, true);
       s.conversations.message(id, reply, (m) => void (m.error = why.key));
       throw why;
     } finally {
       if (s.conversations.get(id)) {
-        // The turn that runs by now began under this level.
-        await levels.applied(id, change, true);
+        await told;
         s.turns.show(id, reply, true);
       }
     }

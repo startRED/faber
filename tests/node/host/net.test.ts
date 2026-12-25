@@ -1,36 +1,36 @@
 // The way to the catalog's public directories: https to a host that was named, no redirect, and no answer without an end.
 import assert from 'node:assert/strict';
-import { createServer, request as plain } from 'node:http';
-import type { request } from 'node:https';
-import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { publicNet } from '../../../src/host/net.ts';
+import type { PublicAsk } from '../../../src/lib/public_request.ts';
 
-test('only the named host is asked, over https; a redirect, an error and too long an answer are refused', async (t) => {
-  const asked: (string | undefined)[] = [];
-  const server = createServer((req, res) => {
-    asked.push(req.url, req.headers['user-agent']);
-    if (req.url === '/moved') res.writeHead(302, { location: 'https://elsewhere.example/' }).end();
-    else if (req.url === '/broken') res.writeHead(500).end('no');
-    else if (req.url === '/never') res.write('{');
-    else res.end('{"skills":[]}');
+test('only the named host is asked, over https; a redirect, an error and too long an answer are refused', async () => {
+  const asked: unknown[] = [];
+  let left = 0;
+  const body = (text: string, ends = true) => new ReadableStream<Uint8Array>({
+    start(to) {
+      to.enqueue(Buffer.from(text));
+      if (ends) to.close();
+    },
+    cancel: () => void left++,
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  t.after(() => server.close().closeAllConnections());
-  const { port } = server.address() as AddressInfo;
-  // The address stays https for the rules; only the connection goes to this server.
-  const send = ((url: URL, options: object) => plain({ ...options, host: '127.0.0.1', port, path: url.pathname })) as unknown as typeof request;
-  const net = publicNet(send);
+  const answers: Record<string, () => Response> = {
+    '/api': () => new Response(body('{"skills":[]}')),
+    '/moved': () => new Response(body('', false), { status: 302, headers: { location: 'https://elsewhere.example/' } }),
+    '/broken': () => new Response(body('no', false), { status: 500 }),
+    '/long': () => new Response(body('too long', false)),
+    '/none': () => new Response(null, { status: 204 }),
+  };
+  const net = publicNet(async (url: string, ask: PublicAsk = {}) => {
+    asked.push(url, ask.headers?.['user-agent'], ask.signal instanceof AbortSignal);
+    return answers[new URL(url).pathname]!();
+  });
   const hosts = ['directory.example'];
-  assert.equal(String(await net.fetch('https://directory.example/api', { hosts })), String(Buffer.from('{"skills":[]}')));
-  assert.deepEqual(asked, ['/api', 'Faber catalog search']);
-  for (const [address, options] of [
-    ['http://directory.example/api', {}],
-    ['https://elsewhere.example/api', {}],
-    ['https://directory.example/moved', {}],
-    ['https://directory.example/broken', {}],
-    ['https://directory.example/api', { limit: 5 }],
-    ['https://directory.example/never', { stop: AbortSignal.timeout(100) }],
-  ] as const) await assert.rejects(net.fetch(address, { hosts, ...options }), address);
-  assert.ok(!asked.includes('elsewhere.example'));
+  assert.equal(String(await net.fetch('https://directory.example/api', { hosts })), '{"skills":[]}');
+  assert.deepEqual(asked, ['https://directory.example/api', 'Faber catalog search', true], 'it always has an end');
+  assert.equal((await net.fetch('https://directory.example/none', { hosts })).length, 0);
+  for (const address of ['http://directory.example/api', 'https://elsewhere.example/api', 'https://directory.example:8443/api']) await assert.rejects(net.fetch(address, { hosts }), /not an address/);
+  assert.equal(asked.length, 6);
+  for (const path of ['/moved', '/broken', '/long']) await assert.rejects(net.fetch(`https://directory.example${path}`, { hosts, limit: 5 }), path);
+  assert.equal(left, 3, 'what was not read is given up');
 });
