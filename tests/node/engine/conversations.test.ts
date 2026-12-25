@@ -7,8 +7,9 @@ import { type TestContext, test } from 'node:test';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
-import { conversations, type WithSettled, type WithTemporary } from '../../../src/engine/conversations.ts';
+import { conversations, type WithSavedBy, type WithTemporary } from '../../../src/engine/conversations.ts';
 import { saveAttachments } from '../../../src/engine/conversations/attachments.ts';
+import { savedFirst } from '../../../src/host/access.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { testClock } from '../../../src/lib/clock.ts';
 import { newId } from '../../../src/lib/ids.ts';
@@ -46,6 +47,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
   return { engine, store, files: store.conversations as { -readonly [K in keyof typeof store.conversations]: (typeof store.conversations)[K] }, clock, told, shell, port: engine.services.conversations, saved, dataDir };
 };
 const says = (id: string): Message => ({ id, role: 'user', text: id, at: 1 });
+const savedBy = (port: object): WithSavedBy['savedBy'] => (port as WithSavedBy).savedBy;
 const busy = (): Promise<never> => Promise.reject(new Fail('error.store.write'));
 const until = async (what: () => unknown): Promise<void> => {
   for (let i = 0; i < 400 && !what(); i++) await new Promise((done) => setTimeout(done, 5));
@@ -232,12 +234,41 @@ test('a change that cannot be saved is no failure of the command: the screen hea
   await port.appendSaved(id, [says('one')]);
   const { write } = files;
   files.write = busy;
-  port.edit(id, 'conversations', (c) => void (c.pinnedAt = 1));
-  await (port as Partial<WithSettled>).settled?.(id);
+  await savedBy(port)(async () => port.edit(id, 'conversations', (c) => void (c.pinnedAt = 1)));
   assert.equal(told.filter((e) => e.type === 'saveFailed').length, 1);
   files.write = write;
   clock.tick(5_100);
   await until(() => saved(id).pinnedAt === 1);
+});
+
+test('a command waits for what it changed itself, named or not, and for nothing else', async (t) => {
+  const { files, port } = await opened(t);
+  const [writing, lead] = ['Writing', 'Lead'].map((title) => port.create({ area: 'chat', title }).id) as [string, string];
+  for (const id of [writing, lead]) await port.appendSaved(id, [says('one')]);
+  const { write } = files;
+  const disk: (() => void)[] = [];
+  files.write = async (c) => (await new Promise<void>((go) => disk.push(go)), write(c));
+  const run = savedFirst({ conversations: port }, async (_caller, command) => {
+    await new Promise(setImmediate);
+    if (command === 'rename') port.edit(lead, 'conversations', (c) => void (c.title = 'Changed'));
+    if (command === 'interrupt') port.edit(writing, 'turns', (c) => void (c.stopped = true));
+    if (command === 'archive') throw new Fail('error.projectGone');
+    return command;
+  });
+  const command = (name: string): Promise<unknown> => run({ kind: 'screen' }, name, { id: writing, conversationId: writing });
+  const early = (work: Promise<unknown>): Promise<unknown> => Promise.race([work, new Promise((done) => setTimeout(done, 200, 'waits'))]);
+  // A reply is being written, and the disk is slow.
+  port.append(writing, [says('two')]);
+  assert.equal(await early(command('terminal_write')), 'terminal_write', 'a key changes no conversation');
+  assert.equal(await early(command('interrupt')), 'interrupt', 'Stop acts at once');
+  await assert.rejects(command('archive'), { key: 'error.projectGone' });
+  assert.equal(disk.length, 0);
+  const rename = command('rename');
+  assert.equal(await early(rename), 'waits', 'it changed a conversation that no argument names');
+  assert.equal(disk.length, 1);
+  disk[0]?.();
+  assert.equal(await rename, 'rename');
+  files.write = write;
 });
 
 test('a file that already failed is not waited for at each change, and is again once it was saved', async (t) => {
@@ -255,8 +286,7 @@ test('a file that already failed is not waited for at each change, and is again 
   mkdirSync(file);
   const change = async (at: number): Promise<number> => {
     waits.length = 0;
-    port.edit(id, 'conversations', (c) => void (c.pinnedAt = at));
-    await (port as Partial<WithSettled>).settled?.(id);
+    await savedBy(port)(async () => port.edit(id, 'conversations', (c) => void (c.pinnedAt = at)));
     return waits.length;
   };
   const patient = process.platform === 'win32' ? 8 : 0;
@@ -265,7 +295,7 @@ test('a file that already failed is not waited for at each change, and is again 
   writeFileSync(file, text);
   clock.tick(5_100);
   await until(() => saved(id).pinnedAt === 3);
-  await (port as Partial<WithSettled>).settled?.(id);
+  await port.saved(id);
   rmSync(file);
   mkdirSync(file);
   assert.equal(await change(4), patient);

@@ -2,6 +2,7 @@
 // `edit`, `message`, `tool` and `append`, which also save it. What a change means belongs to the module that asked for it.
 //
 // A conversation is written from its first message on: one still being typed is only in memory, and goes with its session.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdir, realpath } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { runState } from '../core/conversation_state.ts';
@@ -65,10 +66,14 @@ export interface WithTemporary {
   /** Closes the temporary chats but this one. One that cannot be deleted stays, and the screen is told. */
   closeOtherTemporary(keep?: string): Promise<void>;
 }
-// contract-request: `Conversations.settled`.
-export interface WithSettled {
-  /** What changed in it is on the disk. When that fails nothing is thrown: the screen is told, and it is tried again by itself. */
-  settled(id: string): Promise<void>;
+// contract-request: `Conversations.savedBy`.
+export interface WithSavedBy {
+  /**
+   * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
+   * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
+   * tried again by itself, and the screen hears of the first one.
+   */
+  savedBy<T>(work: () => Promise<T>): Promise<T>;
 }
 
 // contract-request: `patient` in `write` of the store's conversations.
@@ -82,6 +87,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const reading = new Map<string, Promise<Read>>();
   /** The ones whose last save failed: the screen hears of the first, and of another only once all of them were saved. */
   const failing = new Set<string>();
+  /** The ones whose file was not replaced at the last try. Known before anybody hears of the failure. */
+  const refused = new Set<string>();
   const retries = new Map<string, () => void>();
   /** What the CLIs of one that left memory said their commands are: only a session hears it, and the file never has it. */
   const commandsOf = new Map<string, LiveConversation['commands']>();
@@ -99,7 +106,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const entry = memory.get(id);
     if (!entry?.kept) return void failing.delete(id);
     // One that failed already is not waited for at each change: whoever clicks would wait for nothing. The retry comes by itself.
-    await (s.store.conversations as WithPatience).write(entry.record, !failing.has(id));
+    const patient = !refused.has(id);
+    refused.add(id);
+    await (s.store.conversations as WithPatience).write(entry.record, patient);
+    refused.delete(id);
     failing.delete(id);
     stopRetry(id);
   };
@@ -120,10 +130,14 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     retries.delete(id);
   };
   const saves = coalesced(s.clock, SAVE_AFTER, write, saveFailed);
+  /** The conversations changed by the work that runs now, for `savedBy`. */
+  const changedBy = new AsyncLocalStorage<Set<string>>();
   const touch = (entry: Entry, wait = SAVE_AFTER): void => {
     changed();
     if (entry.record.messages.length > 0) entry.kept = true;
-    if (entry.kept) saves.mark(entry.record.id, wait);
+    if (!entry.kept) return;
+    saves.mark(entry.record.id, wait);
+    changedBy.getStore()?.add(entry.record.id);
   };
   const saveNow = async (id: string): Promise<void> => {
     const entry = memory.get(id);
@@ -141,8 +155,11 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
   };
 
-  const settled = async (id: string): Promise<void> => {
-    if (saves.pending(id)) await saves.flush(id).catch((e: unknown) => saveFailed(id, e));
+  const savedBy: WithSavedBy['savedBy'] = async (work) => {
+    const mine = new Set<string>();
+    const answer = await changedBy.run(mine, work);
+    await Promise.all([...mine].map((id) => saves.flush(id).catch((e: unknown) => saveFailed(id, e))));
+    return answer;
   };
 
   for (const name of ['listed', 'turnStarted', 'turnEnded', 'running'] as const) s.news.on(name, changed);
@@ -237,6 +254,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     memory.delete(id);
     changed();
     failing.delete(id);
+    refused.delete(id);
     stopRetry(id);
     if (deleted) removed.add(id);
     if (deleted) commandsOf.delete(id);
@@ -341,7 +359,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     });
   };
 
-  const port: Conversations & WithTemporary & WithLater & WithSettled = {
+  const port: Conversations & WithTemporary & WithLater & WithSavedBy = {
     closeOtherTemporary,
     get: (id) => memory.get(id)?.record,
     async open(id) {
@@ -426,7 +444,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       }
     },
     saved: saveNow,
-    settled,
+    savedBy,
     create(first) {
       const now = s.clock.now();
       const userName = cleanName(s.store.settings.now().userName ?? '');

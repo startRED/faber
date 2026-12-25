@@ -1,10 +1,11 @@
 // What the rules of who may send a command (dispatch.ts) need to know of the conversations, read at each call from what the
 // engine holds and never from what an agent sends. What cannot be read counts as the strictest answer.
 import { onThisPc, strictness } from '../core/model.ts';
+import type { CommandName } from '../contract/commands.ts';
 import type { AllHandlers } from '../contract/handlers.ts';
 import { specOf } from '../contract/info.ts';
 import type { Services } from '../contract/ports.ts';
-import type { WithSettled } from '../engine/conversations.ts';
+import type { WithSavedBy } from '../engine/conversations.ts';
 import { noteRanUnasked } from '../engine/faber_tool.ts';
 import type { Conversation, PermissionMode } from '../shared/model.ts';
 import type { Access, Dispatch } from './dispatch.ts';
@@ -78,20 +79,19 @@ export const loadedFirst = ({ conversations }: Pick<Services, 'conversations'>, 
   return dispatch(caller, command, args, sending);
 };
 
-/** Where a command names the conversation it changes. */
-const NAMED = ['id', 'conversationId'] as const;
 /**
- * A command that changes a conversation answers once the change is on the disk: what the person was told is done is not lost when
- * Faber is ended right after. Only a reply that is being written is saved later. `seen` counts as a reading, and changes it too.
+ * These act at once and the person waits for that alone, so they never stand behind the disk. Stop: what it ended is saved a
+ * moment later, and a reply cut before that is found as interrupted. Everything else is told by what it changed (`savedBy`),
+ * so a new command needs no entry anywhere: one that changes no conversation, as a key typed in a terminal, waits for none.
  */
-export const savedFirst = ({ conversations }: Pick<Services, 'conversations'>, dispatch: Dispatch): Dispatch => async (caller, command, args, sending) => {
-  const answer = await dispatch(caller, command, args, sending);
-  const kind = specOf(command)?.kind;
-  if ((kind === 'write' || kind === 'startsTurn' || command === 'seen') && typeof args === 'object' && args !== null) {
-    for (const name of NAMED) {
-      const id = (args as Record<string, unknown>)[name];
-      if (typeof id === 'string') await (conversations as Partial<WithSettled>).settled?.(id);
-    }
-  }
-  return answer;
+const AT_ONCE: ReadonlySet<string> = new Set<CommandName>(['interrupt']);
+/**
+ * A command answers once what it changed in the conversations is on the disk: what the person was told is done is not lost when
+ * Faber is ended right after. A file that cannot be written now does not hold the answer: the screen hears of the first such
+ * failure, as in 2.0, and until the file can be written again only memory has the change.
+ */
+export const savedFirst = ({ conversations }: Pick<Services, 'conversations'>, dispatch: Dispatch): Dispatch => (caller, command, args, sending) => {
+  const { savedBy } = conversations as Partial<WithSavedBy>;
+  const work = (): Promise<unknown> => dispatch(caller, command, args, sending);
+  return savedBy && !AT_ONCE.has(command) ? savedBy(work) : work();
 };
