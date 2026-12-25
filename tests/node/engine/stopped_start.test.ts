@@ -1,88 +1,12 @@
-// Stop, a new level and the end of the server while a session starts or is summed up: the real conversations, turns, sessions and
-// driver of the agent, for the person's own account and for a model of this PC, whose agents and server are only pipes.
+// Stop, a new level and the end of the server while a session starts or is summed up, for the person's own account and for a
+// model of this PC.
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Services } from '../../../src/contract/ports.ts';
-import { claudeDriver } from '../../../src/drivers/claude/open.ts';
-import { WORDS } from '../../../src/drivers/persona.ts';
+import { STOPPED_REQUEST } from '../../../src/core/handover.ts';
 import { type Compaction, contextOf } from '../../../src/engine/compact.ts';
-import { sessions } from '../../../src/engine/sessions.ts';
-import type { Message, Vendor } from '../../../src/shared/model.ts';
-import { server } from '../drivers/agy_support.ts';
-import { launcherOf, NOTHING } from '../drivers/open_support.ts';
-import { FakeProcess, settle } from '../drivers/replay.ts';
-import { keyOf, openDesk, settled } from './support/desk.ts';
-import { type LocalDesk, until, withDesk } from './support/local_desk.ts';
-import { standIns } from './support/modules.ts';
-
-const BOTH = ['claude', 'local'] as const;
-const LOADED = '0.24.428.961 I srv  server_run_i: model loaded';
-const nothing = async () => ({ code: 0, stdout: new Uint8Array(), stderr: new Uint8Array(), cut: false });
-const world = async (desk: LocalDesk, vendor: Vendor) => {
-  const agents: FakeProcess[] = [];
-  const launcher = launcherOf(() => {
-    const agent = new FakeProcess();
-    agents.push(agent);
-    return agent;
-  });
-  const driver = (own: 'claude' | 'local') => claudeDriver(own, {
-    launcher, server, words: WORDS, programs: { run: nothing }, shorten: async () => undefined, dataRoots: () => [], dataDir: desk.dir, originalSkills: [],
-    localEnvironment: (asked) => desk.port.environment(asked),
-  });
-  const { id: model } = desk.model('first');
-  /** What each wait of a start does besides answering. */
-  const during = { settings: async () => {}, tools: async () => {} };
-  const settings = { now: {} as object };
-  const d = await openDesk({
-    folder: join(desk.dir, 'engine'), vendor,
-    replaced: {
-      sessions: (s) => sessions(Object.assign(s, { launcher, drivers: { claude: driver('claude'), local: driver('local') } as unknown as Services['drivers'] })),
-      local: () => ({ port: desk.port }),
-      tools: () => ({ port: { busy: () => false, servers: () => {}, tuning: async () => (await during.settings(), settings.now), standing: async () => ({ all: '' }), delivery: async () => (await during.tools(), NOTHING) } as never }),
-      routing: (s) => {
-        const made = standIns.routing!(s);
-        return { port: { ...made.port, vendors: () => [vendor], fallback: () => ({ vendor, model: vendor === 'local' ? model : 'claude-sonnet-5-6', effort: 'medium', reason: 'reason.chosen', pace: null }) } };
-      },
-    },
-  });
-  // The models of this PC ask the real modules who uses them.
-  Object.assign(desk.services, { conversations: d.s.conversations, turns: d.s.turns, sessions: d.s.sessions });
-  d.s.news.on('sessionStarted', (e) => desk.services.news.say('sessionStarted', e));
-  const { id } = d.s.conversations.create({ area: 'chat', choice: { vendor, model } });
-  const send = async (text: string): Promise<string> => keyOf(d.s.turns.send({ conversationId: id, area: 'chat', text, images: [], files: [], choice: { vendor, model } } as never));
-  /** The questions each agent was asked, in order. */
-  const asked = (): string[][] => agents.map((agent) => agent.written.filter((line) => line.type === 'user').map((line) => JSON.stringify(line.message.content)));
-  return { d, id, model, agents, launcher, during, settings, send, asked, last: () => d.lastOf(id) };
-};
-type World = Awaited<ReturnType<typeof world>>;
-const both = (run: (w: World, desk: LocalDesk, vendor: Vendor) => Promise<void>, vendors: readonly Vendor[] = BOTH) => async (): Promise<void> => {
-  for (const vendor of vendors) {
-    await withDesk({}, async (desk) => {
-      const w = await world(desk, vendor);
-      try {
-        await run(w, desk, vendor);
-      } finally {
-        w.d.s.sessions.retire(w.id, true);
-        for (const agent of w.agents) agent.exit();
-        await settle();
-        await w.d.engine.stop();
-      }
-    })();
-  }
-};
-const said = (vendor: Vendor): Message[] => [
-  { id: 'u0', role: 'user', text: 'my name is Ana', at: 1 },
-  { id: 'a0', role: 'assistant', text: 'Hello Ana', at: 2, status: 'done', vendor, model: 'm' },
-] as Message[];
-/** Holds the next look at `what` until the answer is called. */
-const held = (w: World, what: 'settings' | 'tools'): { readonly reached: () => boolean; readonly go: () => void } => {
-  let go = (): void => {};
-  let reached = false;
-  const wait = new Promise<void>((resolve) => void (go = resolve));
-  w.during[what] = () => ((reached = true), wait);
-  return { reached: () => reached, go: () => { w.during[what] = async () => {}; go(); } };
-};
+import { settled } from './support/desk.ts';
+import { until } from './support/local_desk.ts';
+import { both, held, LOADED, said } from './support/start_world.ts';
 
 test('a message stopped while its agent starts reaches the next one, with all that came before', both(async (w, desk, vendor) => {
   await w.d.s.conversations.appendSaved(w.id, said(vendor));
@@ -97,7 +21,7 @@ test('a message stopped while its agent starts reaches the next one, with all th
   desk.starts.at(-1)?.log(LOADED);
   await until('the agent is asked', () => (w.asked().at(-1)?.length ?? 0) > 0);
   const [question = '', ...more] = w.asked().flat();
-  assert.deepEqual([more, ['my name is Ana', 'WRITE THE REPORT', 'in blue please'].map((words) => question.split(words).length - 1)], [[], [1, 1, 1]], `${vendor}: ${question}`);
+  assert.deepEqual([more, ['my name is Ana', 'WRITE THE REPORT', STOPPED_REQUEST, 'in blue please'].map((words) => question.split(words).length - 1)], [[], [1, 1, 1, 1]], `${vendor}: ${question}`);
 }));
 
 test('an agent that goes on from its own session hears what was stopped before it reached it, once', both(async (w, desk, vendor) => {

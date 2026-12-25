@@ -49,13 +49,19 @@ function toolResult(tool: ToolUse): string {
   return `unfinished (verify effects before repeating); recorded request:\n${brief}\nRecorded result: ${output}`;
 }
 
+/** Said where a request was stopped, wherever it is read later: without it the request reads as one still to be done. */
+export const STOPPED_REQUEST = '[The user stopped this request before it was answered. Do not do it unless they ask for it again.]';
+const STOPPED_ANSWER = '\n[This answer was stopped here, before its end.]';
+
 /** Every message as `User: ...` / `Assistant: ...`, tool results shortened. */
 export function transcript(history: readonly Message[]): string {
   return history
     .map((m) => {
       const who = m.role === 'user' ? 'User' : 'Assistant';
       const tools = (m.tools ?? []).map((t) => `\n[${t.name} -> ${toolResult(t)}]`).join('');
-      return `${who}: ${said(m)}${tools}`;
+      const words = `${said(m)}${tools}`;
+      if (m.role !== 'assistant' || m.status !== 'stopped') return `${who}: ${words}`;
+      return words.trim() === '' ? `${who}: ${STOPPED_REQUEST}` : `${who}: ${words}${STOPPED_ANSWER}`;
     })
     .join('\n\n');
 }
