@@ -22,15 +22,16 @@ interface Entry {
   /** The hour of the wait, while there is a `cancel`. */
   due: number;
   running: Promise<void> | undefined;
+  /** The one save that comes after the running one, for everybody who asks meanwhile. */
+  next: Promise<void> | undefined;
 }
 
 /** `failed` hears the error of a save nobody waits for. The key stays marked, so the next mark or flush tries again. */
 export const coalesced = (clock: Clock, ms: number, save: (key: string) => Promise<void>, failed: (key: string, error: unknown) => void): Coalesced => {
   const entries = new Map<string, Entry>();
-  const run = async (key: string, entry: Entry): Promise<void> => {
+  const start = async (key: string, entry: Entry): Promise<void> => {
     entry.cancel?.();
     entry.cancel = undefined;
-    while (entry.running) await entry.running.catch(() => {});
     if (!entry.marked) return;
     entry.marked = false;
     // Started in a microtask, so a `save` that throws at once still settles this promise.
@@ -46,13 +47,23 @@ export const coalesced = (clock: Clock, ms: number, save: (key: string) => Promi
       if (!entry.marked && entries.get(key) === entry) entries.delete(key);
     }
   };
+  /** However many ask while a save is slow, the last of them waits for that save and one more, never for a line of them. */
+  const run = (key: string, entry: Entry): Promise<void> => {
+    if (entry.next) return entry.next;
+    if (!entry.running) return start(key, entry);
+    entry.next = entry.running.catch(() => {}).then(() => {
+      entry.next = undefined;
+      return start(key, entry);
+    });
+    return entry.next;
+  };
   const flush = async (key: string): Promise<void> => {
     const entry = entries.get(key);
     if (entry) await run(key, entry);
   };
   return {
     mark(key, wait = ms) {
-      const entry = entries.get(key) ?? { marked: false, cancel: undefined, due: 0, running: undefined };
+      const entry = entries.get(key) ?? { marked: false, cancel: undefined, due: 0, running: undefined, next: undefined };
       entries.set(key, entry);
       entry.marked = true;
       const due = clock.steady() + wait;

@@ -30,13 +30,13 @@ import { summary } from '../../../../src/store/row.ts';
 import { standIns } from './modules.ts';
 import { stopBeforeRemoval } from '../../temp.ts';
 
-/** Lets everything that is due at once happen, writes of a small file included. */
+/** Lets everything that is due at once happen. What waits for the real disk may come later: that is for `until`. */
 export const settled = async (): Promise<void> => {
   for (let i = 0; i < 6; i += 1) await new Promise((done) => setImmediate(done));
 };
 /** Waits for something that touches the real disk. */
 export const until = async (what: () => unknown): Promise<void> => {
-  for (const limit = performance.now() + 10_000; !what() && performance.now() < limit; ) await new Promise((done) => setTimeout(done, 5));
+  for (const limit = performance.now() + 60_000; !what() && performance.now() < limit; ) await new Promise((done) => setTimeout(done, 5));
   if (!what()) throw new Error('it never came');
 };
 export const keyOf = (work: Promise<unknown>): Promise<string> => work.then(() => 'ok', (e: unknown) => (e instanceof Fail ? e.key : String(e)));
@@ -300,7 +300,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       await settled();
       // The folder of the conversation is looked at on the real disk: it is over when the request has a new answer or a card.
       const decided = (): boolean => heard.length > before || (s.conversations.get(id)?.messages.some((m) => m.permissions?.some((p) => p.requestId === requestId)) ?? false);
-      for (let i = 0; i < 400 && !decided(); i += 1) await new Promise((done) => setTimeout(done, 5));
+      await until(decided);
       await settled();
     },
     done(id: string, ok = true, from = live.get(id)?.sid ?? 0): void {
