@@ -158,13 +158,43 @@ test('with no other AI, one that cannot run at the level of the conversation ref
   await settled();
   const c = d.s.conversations.get(id);
   assert.deepEqual([c?.messages.length, c?.queued?.map((q) => q.text)], [2, ['And the footer']], 'one that waited goes on waiting');
+  assert.equal(await keyOf(d.call('send_queued', { id, turnId: c?.queued?.[0]?.id as string, cut: false })), 'error.access.noAi');
+  await settled();
+  const after = d.s.conversations.get(id);
+  assert.deepEqual([after?.messages.length, after?.queued?.map((q) => q.text)], [2, ['And the footer']], 'also when the person sends it');
+});
+
+test('a message the process says it never took goes once to a new one, and to none after a Stop', async () => {
+  const goes = async (d: QuotaDesk, id: string, again: boolean): Promise<void> => {
+    d.says(id, { type: 'unsent', ...(again ? { again } : {}) });
+    await dies(d, id, 'the pipe broke');
+  };
+  const { d, id } = await working();
+  await goes(d, id, true);
+  assert.deepEqual([d.texts().length, d.lastOf(id).status, d.lastOf(id).error], [2, 'streaming', undefined]);
+  assert.equal(d.texts()[1], d.texts()[0]);
+  await goes(d, id, true);
+  assert.deepEqual([d.texts().length, d.lastOf(id).status, d.lastOf(id).error], [2, 'error', 'the pipe broke']);
+
+  const other = await working();
+  await goes(other.d, other.id, false);
+  assert.deepEqual([other.d.texts().length, other.d.lastOf(other.id).status], [1, 'error'], 'whoever does not say that it may go again');
+
+  const stopped = await working();
+  stopped.d.s.conversations.edit(stopped.id, 'turns', (c) => void (c.stopped = true));
+  await goes(stopped.d, stopped.id, true);
+  assert.equal(stopped.d.texts().length, 1);
+  assert.notEqual(stopped.d.lastOf(stopped.id).status, 'streaming');
 });
 
 test('the second try of a reply is never made again by itself, though its session was lost before a word', async () => {
   const { d, id, first } = await working();
   // Only the model that ran is out: another of the same AI goes on.
+  const { reason } = d.lastOf(id);
+  d.s.conversations.message(id, d.lastOf(id).id, (m) => void (m.pace = { kind: 'learned' } as never));
   assert.equal(await d.s.routing.recover(id, d.lastOf(id).id), true);
   assert.deepEqual([d.texts().length, d.lastOf(id).vendor, d.lastOf(id).status], [2, first, 'streaming']);
+  assert.deepEqual([d.lastOf(id).reason, d.lastOf(id).pace?.kind === 'learned'], [reason, false], 'it was not learning that lifted this model');
   await dies(d, id, 'no rollout found for thread id x');
   assert.deepEqual([d.texts().length, d.lastOf(id).status, d.lastOf(id).error], [2, 'error', 'error.sessionLost']);
 });

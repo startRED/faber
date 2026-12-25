@@ -844,7 +844,7 @@ test('a turn that moved to another AI with the conversation in its text is told 
     await settled();
     await desk.s.turns.send(asks('And tomorrow?', { conversationId: id }));
     const { start } = desk.s.sessions;
-    Object.assign(desk.s.sessions, { start: async (...asked: Parameters<typeof start>) => ({ ...(await start(...asked)), fresh: true }) });
+    Object.assign(desk.s.sessions, { context: { pinned: (_id: string, text: string) => `Earlier words. ${text}`, handed: () => {}, returned: () => {}, planned: () => false }, start: async (...asked: Parameters<typeof start>) => ({ ...(await start(...asked)), fresh: true }) });
     await desk.s.turns.dispatch({ conversation: id, reply: desk.lastOf(id).id, pick: { vendor: 'claude', model: null, effort: 'medium', reason: 'reason.moved.full', pace: null }, text: 'Summary: It is open. Now: And tomorrow?', images: [], byHand: false, ...(whole ? { whole } : {}) });
     const words = sent(desk).at(-1) ?? '';
     assert.deepEqual([words.split('It is open.').length - 1, words.startsWith('Summary:')], whole ? [1, true] : [2, false], words);
