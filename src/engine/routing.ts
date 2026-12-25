@@ -1,5 +1,6 @@
 // Auto, the quota windows, the ledger and moving work to another vendor.
 import type { Choice, Message, QuotaReading, Vendor } from '../shared/model.ts';
+import type { WithLast } from './build.ts';
 import type { Built, Routing, Services } from '../contract/ports.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { ModelInfo } from '../shared/engine.ts';
@@ -77,7 +78,7 @@ export interface RoutingPlus extends Routing, WithAlone {
 const PLAN_NAME = 40;
 type Handlers = Pick<HandlersOf<'routing'>, 'quota' | 'quota_attention' | 'answer_plan' | 'approve_credits' | 'move_turn' | 'forget_auto_learned' | 'route_draft'>;
 
-export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & { readonly port: RoutingPlus; readonly handlers: Handlers } => {
+export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & WithLast & { readonly port: RoutingPlus; readonly handlers: Handlers } => {
   const accounts = accountsOf(s, parts);
   const auto = autoOf(s, accounts);
   let models: readonly ModelInfo[] = [];
@@ -330,6 +331,8 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       watch.stop();
       await accounts.close();
     },
+    // A reply that the close cuts is counted by whoever ran it, after this module stopped.
+    last: () => accounts.close(),
   };
 };
 export const routing = routingWith();

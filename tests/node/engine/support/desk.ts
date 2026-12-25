@@ -15,7 +15,7 @@ import { type BackgroundWork, backgroundWork } from '../../../../src/engine/wait
 import type { Work } from '../../../../src/engine/waits/others.ts';
 import { gate, snap, type Snap } from '../../../../src/core/budget.ts';
 import type { Copies, Helpers, LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
-import type { WithClose } from '../../../../src/engine/helpers.ts';
+import type { WithAsking, WithClose, WithWorkers } from '../../../../src/engine/helpers.ts';
 import type { TurnRef } from '../../../../src/contract/state.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
 import type { Handler } from '../../../../src/contract/handlers.ts';
@@ -240,7 +240,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         return { vendor: picked, model: null, effort: 'medium', reason: 'reason.chosen', pace: null };
       } } };
     },
-    helpers: () => ({ port: { running: (id) => around.helpers.get(id) ?? [], stop: (id) => void stopped.push(id), close: (id: string) => void stopped.push(id), leave: () => {}, settle: () => {}, stopLooser: (web) => void loose.push(web), start: () => {} } as Helpers & WithClose }),
+    helpers: () => ({ port: { running: (id) => around.helpers.get(id) ?? [], stop: (id) => void stopped.push(id), close: (id: string) => void stopped.push(id), leave: () => {}, settle: () => {}, stopLooser: (web) => void loose.push(web), start: () => {}, asking: () => false, workers: (id: string) => around.helpers.get(id)?.length ?? 0 } as Helpers & WithClose & WithAsking & WithWorkers }),
     projects: (s) => ({
       port: {
         get: (id) => s.store.projects.now().find((p) => p.id === id),

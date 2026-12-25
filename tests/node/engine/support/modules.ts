@@ -44,7 +44,7 @@ export const standIns: Replaced = {
       mayWorkAlone: () => true,
     } as Routing & WithAlone,
   }),
-  helpers: () => ({ port: { running: () => [], stop: () => {}, settle: () => {}, stopLooser: () => {}, start: () => {}, leave: () => {} } }),
+  helpers: () => ({ port: { running: () => [], stop: () => {}, settle: () => {}, stopLooser: () => {}, start: () => {}, leave: () => {}, asking: () => false, workers: () => 0 } }),
   plans: (s) => ({
     port: {
       shown: () => null,
