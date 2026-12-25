@@ -45,7 +45,7 @@ export const scenarios: Scenario[] = [
       }
       await ctx.shot(app, 'review-change-findings');
       await ctx.close(app);
-      sameInput(ctx, app, 'the fake CLI received different review words');
+      sameInput(app, 'the fake CLI received different review words');
     },
   },
   {
@@ -107,7 +107,7 @@ export const scenarios: Scenario[] = [
       await page.waitFor('the side chat to settle', settled);
       await ctx.shot(app, 'recap-idle');
       await ctx.close(app);
-      sameInput(ctx, app, 'the fake CLI received a different question');
+      sameInput(app, 'the fake CLI received a different question');
       // And after a restart, from its own file beside the conversation, which it never touched.
       const turns = JSON.parse(readFileSync(path.join(ctx.sandbox.data, 'side-chats', 'recap-idle.json'), 'utf8')) as unknown[];
       equal(turns.length, 1, 'turns kept in the side chat file');

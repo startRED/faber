@@ -216,7 +216,7 @@ export const scenarios: Scenario[] = [
       ctx.notes.push(numbers);
       ensure(peak <= BUDGET_MB && closed <= BUDGET_MB, `${numbers}; over the ${BUDGET_MB} MB budget`);
       await ctx.close(app);
-      sameInput(ctx, app, 'the fake CLI received an unexpected agent message');
+      sameInput(app, 'the fake CLI received an unexpected agent message');
     },
   },
 ];

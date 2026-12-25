@@ -22,6 +22,8 @@ export type Target = { kind: 'electron'; main: string } | { kind: 'program'; fil
 export type Opened = { page: Page; pid: number; output: () => string };
 type Live = { child: ChildProcess; seen: Proc[]; output: string; page?: Page };
 
+const parts = (now: Proc[]): string => now.map((p) => `${p.role === 'main' ? p.name : p.role} ${p.privateMb.toFixed(1)}${p.role === 'stand-in' ? ' (not counted)' : ''}`).join(', ');
+
 const freePort = () => new Promise<number>((resolve, reject) => {
   const server = createServer().on('error', reject).listen(0, '127.0.0.1', () => {
     const { port } = server.address() as { port: number };
@@ -36,6 +38,8 @@ export class Ctx {
   readonly sandbox = new Sandbox();
   readonly notes: string[] = [];
   readonly #live: Live[] = [];
+  /** The largest memory reading so far, process by process, for a failure to show where it sat. */
+  #peak = { mb: 0, parts: '' };
   readonly target: Target;
   readonly shots: string;
 
@@ -100,20 +104,27 @@ export class Ctx {
 
   /** The private working set of the app and its whole tree, in MiB, as Task Manager counts it. */
   async memoryMb(app: Opened): Promise<number> {
-    return (await this.#record(this.#of(app))).reduce((sum, p) => sum + p.privateMb, 0);
+    return this.#sum(await this.#record(this.#of(app)));
+  }
+
+  /** The stand-in CLI is left out: it is Node here and weighs tens of MB, where the Rust one of the budgets weighed a few. */
+  #sum(now: Proc[]): number {
+    const sum = now.filter((p) => p.role !== 'stand-in').reduce((all, p) => all + p.privateMb, 0);
+    if (sum > this.#peak.mb) this.#peak = { mb: sum, parts: parts(now) };
+    return sum;
   }
 
   /** The same, for a budget that is only proven when the screen's own renderer is in the sample. */
   async screenMemoryMb(app: Opened): Promise<number> {
     const now = await this.#record(this.#of(app));
     if (!now.some((p) => p.renderer)) throw new Error('the memory sample has no renderer process');
-    return now.reduce((sum, p) => sum + p.privateMb, 0);
+    return this.#sum(now);
   }
 
   /** Each process of the app with its private memory, the app's first: where the memory sits when a check fails. */
   async memoryParts(app: Opened): Promise<string> {
     const now = await this.#record(this.#of(app));
-    return now.sort((a, b) => Number(a.pid !== app.pid) - Number(b.pid !== app.pid)).map((p) => `${p.name} ${p.privateMb.toFixed(1)}`).join(', ');
+    return parts(now.sort((a, b) => Number(a.pid !== app.pid) - Number(b.pid !== app.pid)));
   }
 
   /** The app and everything it started that is alive now, the app first. */
@@ -152,6 +163,7 @@ export class Ctx {
     const folder = path.join(this.sandbox.data, 'conversations');
     const conversations = existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => readFileSync(path.join(folder, name), 'utf8').slice(-700)) : [];
     return [
+      this.#peak.parts && `largest memory reading ${this.#peak.mb.toFixed(1)} MB: ${this.#peak.parts}`,
       ...this.#live.map((live) => live.output.trim().slice(-1500)),
       talk,
       ...conversations,
