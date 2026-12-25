@@ -73,6 +73,12 @@ export interface WithSettled {
   settled(id: string): Promise<void>;
 }
 
+// contract-request: `patient` in `write` of the store's conversations.
+interface WithPatience {
+  /** `patient` false does not wait for a file another program holds. */
+  write(conversation: Conversation, patient?: boolean): Promise<void>;
+}
+
 export const conversations: ModuleFactory<'conversations'> = (s) => {
   const memory = new Map<string, Entry>();
   const reading = new Map<string, Promise<Read>>();
@@ -94,7 +100,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const write = async (id: string): Promise<void> => {
     const entry = memory.get(id);
     if (!entry?.kept) return void failing.delete(id);
-    await s.store.conversations.write(entry.record);
+    // One that failed already is not waited for at each change: whoever clicks would wait for nothing. The retry comes by itself.
+    await (s.store.conversations as WithPatience).write(entry.record, !failing.has(id));
     failing.delete(id);
     stopRetry(id);
   };

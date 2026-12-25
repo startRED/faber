@@ -143,7 +143,7 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
   },
   head: async (id) => (await saved.head(id)) ?? null,
   current: (id, version) => saved.still(id, stampOfVersion(version)),
-  write: (c) => saved.saveChecked(c),
+  write: (c: Conversation, patient?: boolean) => saved.saveChecked(c, patient),
   async remove(id) {
     // A temporary chat keeps its record until every private file is gone, so a clean-up that fails is tried again.
     if ((await saved.head(id))?.temporary) {

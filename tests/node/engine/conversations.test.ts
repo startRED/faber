@@ -1,7 +1,7 @@
 // The conversations in memory over the real store: what a refused deletion, a deletion during an opening and a full disk
 // leave behind. The clock is the test's own, and so is the disk's bad day.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { EngineNews } from '../../../src/contract/news.ts';
@@ -213,6 +213,38 @@ test('a change that cannot be saved is no failure of the command: the screen hea
   files.write = write;
   clock.tick(5_100);
   await until(() => saved(id).pinnedAt === 1);
+});
+
+test('a file that already failed is not waited for at each change, and is again once it was saved', async (t) => {
+  const dataDir = join(root, 'held');
+  const { port, clock, saved } = await opened(t, dataDir);
+  const { id } = port.create({ area: 'chat', title: 'Held' });
+  await port.appendSaved(id, [says('one')]);
+  const waits: number[] = [];
+  const { setTimeout: real } = globalThis;
+  t.mock.method(globalThis, 'setTimeout', ((work: () => void, ms: number) => (waits.push(ms), real(work, 1))) as never);
+  // Another program holds the file: here a folder in its place, which nothing replaces.
+  const file = join(dataDir, 'conversations', `${id}.json`);
+  const text = readFileSync(file);
+  rmSync(file);
+  mkdirSync(file);
+  const change = async (at: number): Promise<number> => {
+    waits.length = 0;
+    port.edit(id, 'conversations', (c) => void (c.pinnedAt = at));
+    await (port as Partial<WithSettled>).settled?.(id);
+    return waits.length;
+  };
+  const patient = process.platform === 'win32' ? 8 : 0;
+  assert.deepEqual([await change(1), await change(2), await change(3)], [patient, 0, 0]);
+  rmdirSync(file);
+  writeFileSync(file, text);
+  clock.tick(5_100);
+  await until(() => saved(id).pinnedAt === 3);
+  await (port as Partial<WithSettled>).settled?.(id);
+  rmSync(file);
+  mkdirSync(file);
+  assert.equal(await change(4), patient);
+  rmdirSync(file);
 });
 
 test('a chat whose file is damaged opens as none, and its file stays for the person to decide', async (t) => {
