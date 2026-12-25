@@ -103,7 +103,7 @@ test('the start card is the lead\'s, a question on the side gets nothing, and no
   for (const helper of ['offers', 'aside'] as const) await assert.rejects(start({ vendor: 'codex', helper }), { key: 'error.skills.uncovered' });
 });
 
-test('a lesson\'s skill follows its lessons, and says so while nobody brings them', async () => {
+test('a lesson\'s skill follows its lessons', async () => {
   const off: string[] = [];
   const { project, engine, store } = await toolsBench({ lessons: { skillTurn: (_, work) => work(), offWithSkill: async (_, name) => void off.push(name), skillStaysOff: async () => false } });
   skillFile(project, 'learned-tests');
@@ -114,11 +114,13 @@ test('a lesson\'s skill follows its lessons, and says so while nobody brings the
   await engine.handlers.remove_project_skill!({ projectId: 'p', name: 'learned-tests' }, call);
   assert.deepEqual([off, await store.keptSkills('p'), existsSync(join(project, '.agents/skills/learned-tests'))], [['learned-tests'], {}, false]);
 
+  // With the engine's own lessons, a skill of that name with no lesson behind it is the person's to turn on and remove.
   const alone = await toolsBench();
   skillFile(alone.project, 'learned-tests');
-  await assert.rejects(async () => alone.engine.handlers.set_project_skill!({ projectId: 'p', name: 'learned-tests', on: true, revision: skill.revision! }, call), { key: 'error.skills.lesson' });
-  await assert.rejects(async () => alone.engine.handlers.remove_project_skill!({ projectId: 'p', name: 'learned-tests' }, call), { key: 'error.host.notPorted' });
-  assert.ok(existsSync(join(alone.project, '.agents/skills/learned-tests/SKILL.md')));
+  await alone.engine.handlers.set_project_skill!({ projectId: 'p', name: 'learned-tests', on: true, revision: skill.revision! }, call);
+  assert.deepEqual((await alone.store.keptSkills('p'))['learned-tests'], [skill.revision]);
+  await alone.engine.handlers.remove_project_skill!({ projectId: 'p', name: 'learned-tests' }, call);
+  assert.deepEqual([await alone.store.keptSkills('p'), existsSync(join(alone.project, '.agents/skills/learned-tests'))], [{}, false]);
   for (const name of ['', '.git', 'a/b', 'a\\b']) await assert.rejects(async () => alone.engine.handlers.remove_project_skill!({ projectId: 'p', name }, call), { key: 'error.skills.refused' });
 });
 
