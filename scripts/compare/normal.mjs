@@ -118,6 +118,7 @@ export class Normal {
       .replace(/process-tree:\d+/g, 'process-tree:<pid>')
       .replace(/local-[0-9a-f]{12}(?![0-9a-f])/g, (id) => this.named('model', id))
       .replace(/"build":"[^"]*"/g, '"build":"<the program>"')
+      .replace(/Build commit: (?:[0-9a-f]{7,40}|unknown)/g, 'Build commit: <the program>')
       // A file's time with its nanoseconds.
       .replace(/\[(\d{10}),\d{1,9}\]/g, (all, digits) => (this.near(digits) ? '<time>' : all))
       // Generated ids, by the order they are met: which conversation is which still has to agree.

@@ -1,14 +1,16 @@
 // The Rust engine and the TypeScript one, given the same work and compared: answers, events, what the CLIs were sent and the
 // files left on disk. How to write a case: tests/compare/README.md.
 //
-//   node scripts/compare/run.mjs [--cases <texts or globs, with commas>] [--engine both|rust|ts|golden] [--workers 4] [--all] [--report <file>]
+//   node scripts/compare/run.mjs [--cases <texts or globs, with commas>] [--engine both|rust|ts|golden] [--workers 4] [--all] [--report <file>] [--table <file>]
 //   node scripts/compare/run.mjs record [--cases ...]     stores the Rust answers in tests/compare/golden/
 //   node scripts/compare/run.mjs coverage                 the commands no stored answer covers
 //
 // both     runs Rust and TypeScript and compares them (the default)
 // golden   runs TypeScript and compares it with what `record` stored: needs no Rust program, which is what CI runs
 // --report writes what became of each command: equal, different, missing (not written yet) or unreached
+// --table  the same as a page to read, with every command there is; run it with every case
 // rust, ts runs one engine twice and compares it with itself, to find what is not steady
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -17,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { differences, explanations, judge, unexplained } from './differ.mjs';
 import { program, ROOT } from './engine.mjs';
 import { play } from './play.mjs';
+import { table } from './table.mjs';
 
 const CASES = path.join(ROOT, 'tests/compare');
 const GOLDEN = path.join(CASES, 'golden');
@@ -31,7 +34,7 @@ function options(argv) {
     if (['record', 'coverage'].includes(arg)) opts.mode = arg;
     else if (arg === '--all') opts.all = true;
     else if (arg === '--keep') opts.keep = true;
-    else if (['--cases', '--engine', '--workers', '--report'].includes(arg) && argv[i + 1]) opts[arg.slice(2)] = argv[++i];
+    else if (['--cases', '--engine', '--workers', '--report', '--table'].includes(arg) && argv[i + 1]) opts[arg.slice(2)] = argv[++i];
     else throw new Error(`unknown argument ${arg}`);
   }
   if (!['both', 'rust', 'ts', 'golden'].includes(opts.engine)) throw new Error('--engine is both, rust, ts or golden');
@@ -113,6 +116,10 @@ export function coverage(list) {
   };
 }
 
+function commitOf(file) {
+  try { return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: path.dirname(file), encoding: 'utf8', windowsHide: true }).trim(); } catch { return undefined; }
+}
+
 async function main() {
   const opts = options(process.argv.slice(2));
   const list = await cases(opts.cases);
@@ -148,7 +155,7 @@ async function main() {
       } else {
         const [a, b] = opts.engine === 'golden' ? [unpack(JSON.parse(readFileSync(golden, 'utf8'))), plays[0].transcript] : plays.map((one) => one.transcript);
         found = unexplained(test.name, differences(a, b), accepted);
-        judge(tally, a, b, found);
+        judge(tally, a, b, found, test.name);
       }
       const failed = problems.length || found.length;
       console.log(`${failed ? 'FAIL' : 'ok  '} ${test.name} ${(Math.max(...plays.map((one) => one.ms)) / 1000).toFixed(1)}s${plays[0].trace.length ? ` (${plays[0].trace.join(', ')})` : ''}`);
@@ -176,9 +183,12 @@ async function main() {
   if (!opts.keep) rmSync(run, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   else console.log(`worlds kept in ${run}`);
   if (tally.size && kinds.includes('ts')) {
-    const of = (state) => [...tally].filter(([, held]) => held === state).map(([name]) => name).sort();
+    const of = (state) => [...tally].filter(([, held]) => held.state === state).map(([name]) => name).sort();
     console.log(`commands: ${of('equal').length} equal, ${of('different').length} different, ${of('missing').length} not written, ${of('unreached').length} not reached`);
     for (const [state, words] of [['different', 'different'], ['missing', 'not written']]) if (of(state).length) console.log(`  ${words}: ${of(state).join(' ')}`);
+    // An engine that never answered says nothing of any command: the page keeps what it said before.
+    if (opts.table && tally.size === of('unreached').length) console.log(`${opts.table} was not written: the engine answered nothing`);
+    else if (opts.table) writeFileSync(opts.table, table(JSON.parse(readFileSync(path.join(CASES, 'commands.json'), 'utf8')), tally, { cases: list.length, equal: results.filter((one) => !one.failed).length, host: program('ts')[1][0], commit: process.env.FABER_TS_COMMIT ?? commitOf(program('ts')[1][0]) }));
     if (opts.report) writeFileSync(opts.report, `${JSON.stringify(Object.fromEntries([...tally].sort(([a], [b]) => (a < b ? -1 : 1))), null, 1)}\n`);
   }
   const failed = results.filter((one) => one.failed).length;
