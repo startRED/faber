@@ -13,6 +13,7 @@ import { sameModel } from '../core/router.ts';
 import { apiPriceForPrompt } from '../core/usage.ts';
 import { newEpoch } from '../lib/ids.ts';
 import { isBlank, trim } from '../lib/text.ts';
+import { Trailer } from '../drivers/progress.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { DoneEvent, EngineEvent } from '../contract/driver.ts';
 import type { Dispatch, LiveSession, ModuleFactory, Turns } from '../contract/ports.ts';
@@ -27,8 +28,12 @@ import { around, sentTexts } from './sent.ts';
 import { SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
+import { branch, branchHere } from './branch.ts';
+import { partsOf } from './parts.ts';
+import { ownCli } from './pick_up.ts';
+import type { PlansMore } from './plans.ts';
 import { installHold } from './install_gate.ts';
-import { isCliCommand, sessionWasLost, unheard, withHistory } from './turns/history.ts';
+import { isCliCommand, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
 import { naming } from './turns/naming.ts';
 import { available } from './turns/pick.ts';
 import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, timed } from './turns/queue.ts';
@@ -37,7 +42,7 @@ import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
 import type { WithAgain, WithFirst } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
-import { changeTool, endStep, newStream, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
+import { changeTool, endStep, newStream, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
 import { turnScreen } from './turns/screen.ts';
 
@@ -148,8 +153,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   // ---- Starting a turn ----
 
   const placeOf = (c: Read) => (file: string): string => (c.area === 'chat' ? `attachments/${file}` : `${s.dataDir}/attachments/${c.id}/${file}`);
-  const withFiles = (c: Read, text: string, files: readonly string[] = []): string =>
-    files.length === 0 ? text : `${text}\n\nAttached files${c.area === 'chat' ? ' (in your working folder)' : ''}:\n${files.map((file) => `- ${placeOf(c)(file)}`).join('\n')}`;
+  const withFiles = (c: Read, text: string, files: readonly string[] = []): string => withAttachments(text, c.area, files.map(placeOf(c)));
 
   /** What goes to the CLI: with all that was said before when its session knows none of it. */
   const textFor = (turn: Turn, work: Dispatch, fresh: boolean): string => {
@@ -249,12 +253,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     turn.resumed = !fresh;
     if (live.model !== undefined) change(turn, (m) => named(m, pick, live.model as string));
     const text = textFor(turn, work, fresh);
-    const whole = (s.sessions as Partial<WithFirst>).first?.(conversation, text) ?? text;
-    live.session.send({ text: whole, images: work.images });
+    const { ahead, body, images } = (s.sessions as Partial<WithFirst>).first?.(conversation, text, work.images) ?? { ahead: '', body: text, images: work.images };
+    live.session.send({ text: ahead + body, images });
     contextOf(s)?.handed(conversation, work.text);
     watch.listen(refOf(turn));
-    const ahead = trim(whole.slice(0, whole.length - text.length));
-    record(turn, ahead === '' ? live.given : [...live.given, { kind: 'guide', text: ahead }], text);
+    record(turn, isBlank(ahead) ? live.given : [...live.given, { kind: 'guide', text: trim(ahead) }], body);
     s.news.say('turnStarted', { ...refOf(turn), vendor: pick.vendor });
     s.news.say('work', { conversation });
     show(turn, true);
@@ -635,7 +638,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const tool = toolIn(owner, event.id);
     // A helper in the background answers its call as soon as it starts; its end comes as `helperDone`.
     if (owner && tool && (event.declined || !runsInBackground(tool))) {
-      s.conversations.message(conversation, owner.id, (m) => endStep(m, event, folder, s.clock.now()));
+      const parts = event.parts.length ? partsOf(s).keep(conversation, event.id, event.parts) : [];
+      s.conversations.message(conversation, owner.id, (m) => endStep(m, event, parts, folder, s.clock.now()));
       screen.show(conversation, owner.id);
       s.news.say('toolEnded', { conversation, reply: owner.id, call: event.id, ok: event.ok, output: event.text });
       watch.ended(conversation, event.id);
@@ -663,6 +667,27 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
     watch.weigh(conversation);
     screen.show(conversation, owner.id, true);
+  };
+  const inProject = (turn: Turn): boolean => s.conversations.get(turn.conversation)?.area === 'project';
+  /** The words held back show, and a closing block among them is handed over: `kept` is false for a reply that did not end well. */
+  const flush = (turn: Turn, kept: boolean): void => {
+    if (turn.trailer.isEmpty()) return;
+    let payload: ReturnType<typeof release>;
+    change(turn, (m) => void (payload = release(m, turn)));
+    const closing = payload;
+    // contract-request: `Plans.closed`.
+    if (kept && closing) soft('plans.closed', () => void (s.plans as Partial<PlansMore>).closed?.(refOf(turn), closing), undefined);
+  };
+  /** A project's reply may end with a block for Faber alone: its words wait until it is known that they are none. */
+  const withoutClosing = (turn: Turn, event: Extract<EngineEvent, { type: 'text' }>): EngineEvent => {
+    if (event.text !== '') turn.settled = false;
+    return { ...event, text: turn.trailer.feed(event.text) };
+  };
+  const atBoundary = (turn: Turn, event: EngineEvent): void => {
+    if (event.type === 'break' || (event.type === 'tool' && event.parent === undefined)) {
+      flush(turn, true);
+      turn.trailer.begin(replyOf(turn)?.text.length ?? 0);
+    } else if (event.type === 'settled' || event.type === 'mainIdle' || event.type === 'done') flush(turn, event.type !== 'done' || event.ok);
   };
   /** Words and steps: the reply moves, and it is not over after all when the main thread goes on. */
   const content = (turn: Turn, event: EngineEvent): void => {
@@ -695,6 +720,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return withdrawn(conversation, event.requestId);
       case 'toolResult':
         return stepEnded(conversation, turn, event, live?.folder ?? '');
+      case 'native':
+        return soft('parts.note', () => partsOf(s).note(conversation, event.vendor, event.kind, event.call, event.payload), undefined);
       case 'app':
         // Its step may belong to a reply that ended already.
         return soft('tools.app', () => s.tools.app(conversation, event), undefined);
@@ -722,11 +749,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       default:
     }
     if (!turn) return;
+    if (inProject(turn)) atBoundary(turn, event);
     switch (event.type) {
       case 'started':
         change(turn, (m) => named(m, turn.work?.pick, event.model));
         return show(turn, true);
       case 'text':
+        return content(turn, inProject(turn) ? withoutClosing(turn, event) : event);
       case 'thinking':
       case 'break':
       case 'tool':
@@ -890,7 +919,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
     s.conversations.edit(conversation, 'turns', (r) => delete r.waitingOn);
     s.conversations.append(conversation, [question, reply]);
-    Object.assign(turn, { reply: reply.id, answerStarted: false, breakPending: false, settled: false });
+    Object.assign(turn, { reply: reply.id, answerStarted: false, breakPending: false, settled: false, trailer: new Trailer() });
     if (turn.work) turn.work = { ...turn.work, reply: reply.id, text: withFiles(c, item.text, item.attachments), images: item.images ?? [], ...(item.wake ? { byHand: false } : {}) };
     watch.listen(refOf(turn));
     record(turn, s.sessions.live(conversation)?.given ?? [], inTheirLanguage(withFiles(c, item.text, item.attachments), item.text));
@@ -1029,9 +1058,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
 
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
-  const send = async (req: Parameters<Turns['send']>[0], level?: PermissionMode): Promise<string> => {
+  const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, wake?: Wake): Promise<string> => {
     nothingHeld();
-    const known = req.conversationId ? await s.conversations.open(req.conversationId) : undefined;
+    const known = asking.conversationId ? await s.conversations.open(asking.conversationId) : undefined;
+    // A session picked up from a terminal is asked again with its own CLI.
+    const req = ownCli(s, asking);
     const area = known?.area ?? req.area;
     const projectId = known ? known.projectId : (req.projectId ?? undefined);
     if (area === 'project') {
@@ -1051,7 +1082,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       throw e;
     });
     const fileBytes = req.files.reduce((all, { base64 }) => all + Math.floor(base64.length / 4) * 3, 0);
-    const asked: Asked = { id: s.newId(), text: req.text, images: req.images, attachments, fileBytes, choice: req.choice };
+    const asked: Asked = { id: s.newId(), text: req.text, images: req.images, attachments, fileBytes, choice: req.choice, ...(wake ? { wake } : {}) };
     await (waits() ? enqueue(id, asked) : begin(id, asked, pick));
     return id;
   };
@@ -1168,6 +1199,16 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (await loaded(id).catch(() => undefined)) interrupt(id, true);
     },
     send: ({ req, access }) => send(req, access ?? undefined),
+    // contract-request: `Plans.followUp`.
+    follow_up: ({ id, file, dismiss }) => (s.plans as PlansMore).followUp(id, file, dismiss),
+    async branch({ req }) {
+      nothingHeld();
+      return branch(s, req, false, (request, wake) => send(request, undefined, wake));
+    },
+    async branch_here({ conversationId, messageId }) {
+      nothingHeld();
+      return branchHere(s, conversationId, messageId);
+    },
     sent_text: ({ id, text }) => texts.read(id, text),
     async remove_queued({ id, turnId }) {
       const c = await loaded(id).catch(() => undefined);
