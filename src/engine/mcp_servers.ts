@@ -9,7 +9,7 @@ import { VENDOR_ORDER } from '../core/model.ts';
 import { FOLDER, fullName } from '../core/own_servers.ts';
 import { type Guide, note, plugin, resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { projectNames, rows } from '../projects/mcp_servers.ts';
-import { session as ownSession } from '../projects/own_launch.ts';
+import { identity as ownIdentity, joined, session as ownSession } from '../projects/own_launch.ts';
 import { file as instructionsFile, textForCodex } from '../projects/project_instructions.ts';
 import { foundBy, home, loads } from '../projects/project_settings.ts';
 import { session as skillSession, skipAll } from '../projects/project_skills.ts';
@@ -38,20 +38,43 @@ export interface KitAsked {
   readonly stacks: readonly string[];
   readonly conversation: string;
 }
+/** The servers of the thread this start goes on with, for the CLI that keeps them. */
+export interface SavedServers {
+  /** Their key by what is installed and switched on now. */
+  readonly now: string;
+  /** The ids to save for the thread: the ones of its earlier turns stay while its servers are the same. */
+  merge(ids: readonly string[], identity: string | undefined): readonly string[];
+}
 export interface KitPart extends Pick<ToolDelivery, 'catalogReady' | 'root' | 'plugin' | 'skills' | 'skillIds' | 'servers' | 'skillInstructions' | 'agentOverrides' | 'release'> {
   /** What the session is started with, for `sessionIdentity`. */
-  readonly kit?: StartedWith & { readonly ids: readonly string[] };
+  readonly kit?: StartedWith & { readonly ids: readonly string[]; readonly saved?: SavedServers };
   /** Puts on the reply which tools this start chose; only for the conversation's own session. */
   report?(): Promise<void>;
 }
 // contract-request: `kit` on `ToolDelivery`. `sessions` saves both in `sessionKits`, and starts again when the identity differs.
 export interface KitDelivery extends ToolDelivery {
-  readonly kit?: { readonly ids: readonly string[]; readonly identity: string | undefined };
+  readonly kit?: { readonly ids: readonly string[]; readonly identity: string | undefined; readonly saved?: SavedServers };
+}
+/**
+ * What a start may have at this moment. The person may take something back while the start waits for the catalog's copy, or
+ * while an earlier session is still open, so `sessions` compares it.
+ */
+export interface Standing {
+  /** The person's own servers, by name and version. An open session with another value may not go on. */
+  readonly own: string | undefined;
+  /** All of it: the switches, the own servers, the catalog, and whether the project's own settings may load. */
+  readonly all: string;
+}
+// contract-request: `standing` on `Tools`.
+export interface WithStanding {
+  standing(start: Pick<Start, 'conversation' | 'vendor' | 'permissions' | 'folder'>): Promise<Standing>;
 }
 /** The installed catalog as a start and the list of servers read it (`engine/kits.ts`). */
 export interface CatalogKit {
   /** Verified against its pins at this very start. */
   kit(asked: KitAsked): Promise<KitPart>;
+  /** What is installed and switched on, as one word. */
+  standing(): Promise<string>;
   /** The names its installed servers are listed under. */
   installed(): Promise<ReadonlySet<string>>;
   /** Every server of the catalog, installed or not. */
@@ -64,6 +87,7 @@ export interface CatalogKit {
 /** No catalog on this computer: nothing of it is offered, and nothing pretends to be. */
 export const NO_CATALOG: CatalogKit = {
   kit: async () => ({ catalogReady: false, servers: [], agentOverrides: [], release: () => {} }),
+  standing: async () => '',
   installed: async () => new Set(),
   serves: () => false,
   withheld: async () => [],
@@ -83,7 +107,7 @@ interface Reading {
   readAt?: number;
 }
 
-export interface McpServers extends Pick<Tools, 'delivery' | 'servers'> {
+export interface McpServers extends Pick<Tools, 'delivery' | 'servers'>, WithStanding {
   readonly handlers: Pick<HandlersOf<'tools'>, 'mcp_servers' | 'set_mcp_server'>;
   /** The servers this CLI listed at its latest start in this very folder that Faber did not give it. */
   outside(project: string, vendor: Vendor, folder: string): readonly string[];
@@ -162,8 +186,21 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     return { ...NOTHING, catalogReady: false, own, release: () => {}, ...(projectSkills ? { projectSkills } : {}) };
   };
 
+  const standing: WithStanding['standing'] = async ({ conversation, vendor, permissions, folder }) => {
+    const { area = 'chat', projectId } = s.conversations.get(conversation) ?? {};
+    const disabled = await disabledFor(projectId, vendor);
+    const project = area === 'project';
+    const [trusted, found] = project ? [await settings.trusted(projectId), await foundBy(vendor, folder, home())] : [{}, new Map()];
+    const catalogNow = await catalog.standing();
+    // Last, with nothing to wait for after it.
+    const own = ownIdentity(s.store.ownServers.now(), { area, permissions, disabled });
+    return { own, all: JSON.stringify([disabled, own ?? null, catalogNow, trusted, [...found]]) };
+  };
+
   const delivery = async (start: Start): Promise<KitDelivery> => {
     const { conversation, vendor, permissions, folder, request, helper } = start;
+    // contract-request: `job` and `skills` of a helper on this start. Without them the catalog would give it what changes things.
+    if (helper === 'is' || helper === 'reviewer') throw new Fail('error.host.notPorted', 'the tools of a helper');
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
     const { area, projectId } = record;
@@ -181,7 +218,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
       const added = new Set([...given.servers, ...own.servers].map((server: ServerLaunch) => server.name));
       started.set(conversation, { key: keyOf(projectId, vendor), added, folder });
     }
-    const chosen = kit && { kit: { ids: kit.ids, identity: sessionIdentity(vendor, kit, own.identity) } };
+    const chosen = kit && { kit: { ids: kit.ids, identity: sessionIdentity(vendor, kit, own.identity), ...(kit.saved ? { saved: { now: joined(kit.saved.now, own.identity), merge: kit.saved.merge } } : {}) } };
     return { ...NOTHING, ...context, ...guide, ...given, ...chosen, disabledServers: disabled, own: { servers: own.servers, folder: own.folder } };
   };
 
@@ -207,6 +244,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
 
   return {
     delivery,
+    standing,
     outside(project, vendor, folder) {
       const reading = readings.get(keyOf(project, vendor));
       return reading?.folder === folder ? reading.servers.filter((server) => !reading.added.has(server.name)).map((server) => server.name) : [];

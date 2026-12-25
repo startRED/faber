@@ -10,7 +10,7 @@ import { byteLength } from '../lib/text.ts';
 import { joined } from '../projects/own_launch.ts';
 import { agentOverrides, COMPUTER, isClaude, type Kits, launchName, resources, serves } from '../projects/tools/kits.ts';
 import type { Conversation, KitReport, Vendor } from '../shared/model.ts';
-import type { CatalogKit, KitAsked } from './mcp_servers.ts';
+import type { CatalogKit, KitAsked, SavedServers } from './mcp_servers.ts';
 
 type Read = NonNullable<ReturnType<Services['conversations']['get']>>;
 /** `[native session, catalog ids, identity of what it was started with]`. */
@@ -171,6 +171,11 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
   });
   s.news.on('gone', ({ conversation }) => waiting.delete(conversation));
 
+  const savedServers = (record: Read, { vendor, area, permissions, disabled }: KitAsked, previous: readonly string[]): SavedServers => ({
+    now: kits.serverIdentity(previous, { area, permissions, disabled }),
+    merge: (ids, identity) => idsToSave(kits, vendor, { ids, identity }, record.sessionKits?.[vendor]),
+  });
+
   return {
     async kit(asked) {
       const { vendor, area, folder, conversation } = asked;
@@ -196,7 +201,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
           servers: launches,
           ...(words === undefined ? {} : { skillInstructions: words }),
           agentOverrides: agentOverrides(choice),
-          kit: { servers: got.servers, identity: got.identity, plugin: plugin !== undefined, launches, ids: got.report.ids },
+          kit: { servers: got.servers, identity: got.identity, plugin: plugin !== undefined, launches, ids: got.report.ids, ...(vendor === 'codex' && record ? { saved: savedServers(record, asked, previous) } : {}) },
           report: () => report(conversation, { ...got.report, ...(error == null ? {} : { error }) }),
           release: got.release,
         };
@@ -205,6 +210,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
         throw e;
       }
     },
+    standing: async () => JSON.stringify([[...(await kits.installed())].sort(([a], [b]) => (a < b ? -1 : 1)), await kits.selection()]),
     async installed() {
       const installed = await kits.installed();
       return new Set(kits.store.resources.filter((item) => serves(item) && installed.has(item.id)).map(launchName));

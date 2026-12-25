@@ -107,6 +107,16 @@ test('the file stands for the person’s turn alone', async () => {
   assert.ok(!existsSync(file), 'a session without the server gets no file');
 });
 
+test('what was switched off for the project reaches neither a start nor a turn of a session that has it', async () => {
+  const { d, id, computer, reply, file } = await world();
+  const server: ServerLaunch = { name: SERVER, command: 'python.exe', args: [], env: {} };
+  // With no news yet: the start or the turn was already under way.
+  await d.s.projects.edit('p', (p) => ({ ...p, disabledMcpServers: [SERVER] }));
+  assert.equal(computer.launch(id, server, 'claude'), undefined);
+  computer.turn(id, reply, false);
+  assert.ok(!existsSync(file));
+});
+
 test('nobody may be there for a message of the command line, nor for one Faber goes on with after a limit', async () => {
   const line = await world();
   line.computer.unattended(line.id, line.d.s.conversations.get(line.id)?.messages.at(-2)?.id);

@@ -494,3 +494,62 @@ test('an app of a call reaches the tools after its reply ended too, and keeps th
   asking = true;
   assert.equal(desk.s.turns.busy(id), true);
 });
+
+const BLOCK = '<|faber-wrap-up|>\n{"outcome":"done"}\n<|/faber-wrap-up|>';
+const withPlans = (closed: unknown[]) => ({
+  plans: ((s: Services) => {
+    const { port } = (standIns.plans as ModuleFactory<'plans'>)(s);
+    return { port: Object.assign(port, { closed: ({ conversation }: { conversation: string }, payload: unknown) => void closed.push([payload, s.turns.current(conversation) !== undefined]) }) };
+  }) as ModuleFactory<'plans'>,
+});
+test('the closing block of a project reply is handed over and never shown', async (t) => {
+  const closed: unknown[] = [];
+  const desk = await deskOf(t, { replaced: withPlans(closed) });
+  const { id } = await desk.working('project');
+  const says = (text: string): void => desk.says(id, { type: 'text', text });
+  for (const text of ['Done.\n<', '|faber-wr', BLOCK.slice(10, 40)]) says(text);
+  assert.equal(desk.lastOf(id).text, 'Done.\n');
+  says(BLOCK.slice(40));
+  ends(desk, id);
+  assert.equal(desk.lastOf(id).text, 'Done.\n');
+  assert.deepEqual(closed, [[{ ok: true, value: { outcome: 'done' } }, true]], 'while the turn still stands');
+
+  const other = await desk.working('project');
+  desk.says(other.id, { type: 'text', text: `Half\n${BLOCK}` });
+  desk.done(other.id, false);
+  assert.deepEqual([desk.lastOf(other.id).text, closed.length], ['Half\n', 1], 'a reply that was cut concludes nothing');
+});
+
+test('words that only look like a closing block come out before the next step, and a chat has none', async (t) => {
+  const closed: unknown[] = [];
+  const desk = await deskOf(t, { replaced: withPlans(closed) });
+  const { id } = await desk.working('project');
+  desk.says(id, { type: 'text', text: 'It starts with `<|faber-wrap-up|>` here' });
+  assert.equal(desk.lastOf(id).text, 'It starts with `');
+  desk.says(id, { type: 'tool', id: 't', name: 'Read', input: {} });
+  assert.deepEqual([desk.lastOf(id).text, desk.lastOf(id).tools?.[0]?.at], ['It starts with `<|faber-wrap-up|>` here', 39]);
+  const chat = await desk.working('chat');
+  desk.says(chat.id, { type: 'text', text: BLOCK });
+  assert.equal(desk.lastOf(chat.id).text, BLOCK);
+  assert.deepEqual(closed, []);
+});
+
+test('the first message to a session picked up from a terminal goes to its own CLI, though Auto was asked', async (t) => {
+  const desk = await deskOf(t);
+  desk.around.vendors = ['codex', 'claude'];
+  const { id } = desk.s.conversations.create({ area: 'chat', sessions: { claude: 's1' }, choice: { vendor: 'claude', model: 'opus' } });
+  await desk.s.turns.send(asks('go on', { conversationId: id, choice: { vendor: 'auto' } }));
+  assert.deepEqual([desk.s.conversations.get(id)?.choice?.vendor, desk.s.conversations.get(id)?.choice?.model], ['claude', 'opus']);
+});
+
+test('a picture of a result is kept as a file, and what has no name here is a plain step', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working();
+  desk.says(id, { type: 'tool', id: 't', name: 'Shot', input: {} });
+  desk.says(id, { type: 'toolResult', id: 't', ok: true, text: 'seen', parts: [{ type: 'image', mediaType: 'image/png', data: 'AAAA' }], declined: false } as never);
+  desk.says(id, { type: 'native', vendor: 'claude', kind: 'notice', payload: { message: 'Careful.' } });
+  const [shot, notice] = desk.lastOf(id).tools ?? [];
+  const [part] = shot?.parts ?? [];
+  assert.ok(part?.type === 'image' && part.stored?.hash && !('data' in part));
+  assert.deepEqual([notice?.name, notice?.output], ['notice', 'Careful.']);
+});

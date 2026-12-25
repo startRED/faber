@@ -75,9 +75,11 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
   };
   const holders = (): string[] => [...s.conversations.loaded()].map((c) => c.id).filter((id) => holder(id));
   /** All but the switch in Catalog, which is on the disk. */
-  const mayHold = (id: string, { vendor, permissions }: Pick<LiveSession, 'vendor' | 'permissions'>): boolean => {
+  const mayHold = (id: string, { vendor, permissions }: Pick<LiveSession, 'vendor' | 'permissions'>): boolean => permissions === 'dontAsk' && !withheld(vendor) && allowedIn(id);
+  /** A project whose own switch leaves it on. */
+  const allowedIn = (id: string): boolean => {
     const c = s.conversations.get(id);
-    if (c?.area !== 'project' || permissions !== 'dontAsk' || withheld(vendor)) return false;
+    if (c?.area !== 'project') return false;
     const project = c.projectId === undefined ? undefined : s.projects.get(c.projectId);
     return !(project?.disabledMcpServers ?? []).includes(SERVER);
   };
