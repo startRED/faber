@@ -10,7 +10,7 @@ import type { Services } from '../../contract/ports.ts';
 import type { Conversation } from '../../shared/model.ts';
 import { inBatches } from '../../lib/batch.ts';
 import { isTemporary, missing, realDisk, replaceFile, retryBusy } from '../../lib/files.ts';
-import { validId } from '../../lib/ids.ts';
+import { newEpoch, validId } from '../../lib/ids.ts';
 import { keyedMutex } from '../../lib/mutex.ts';
 import { pathWithin } from '../../projects/project/git.ts';
 import { ancestors } from '../../store/permissions/path.ts';
@@ -21,8 +21,6 @@ const ASIDE = '.faber-gone-';
 /** How long a folder in use is tried for at a time: what the AI started there may take a moment to end. */
 const LIMIT = 10_000;
 const AGAIN = 100;
-/** The disk's times and the clock's differ by some milliseconds: the last file its AI wrote is not newer than the deletion. */
-const SLACK = 20;
 /** How long after a try that left something the next one comes. Twice as long each time: a dev server may hold it for hours. */
 const LATER = 10 * 60_000;
 
@@ -30,7 +28,7 @@ const LATER = 10 * 60_000;
 const KINDS = ['work', 'attached'] as const;
 type Kind = (typeof KINDS)[number];
 interface Note {
-  /** When it was deleted, in Unix milliseconds. */
+  /** When it was deleted, in Unix milliseconds: right before its record went. */
   readonly at: number;
   /** Still at their place, or renamed and not looked at since. */
   readonly there: readonly Kind[];
@@ -38,6 +36,8 @@ interface Note {
   readonly aside: readonly Kind[];
   /** What was in the ones that would not go at once (`stateOf`). */
   readonly seen: Readonly<Partial<Record<Kind, string>>>;
+  /** What ends the name they are given, new for each deletion: a folder that has the name already is not Faber's. */
+  readonly tag: string;
 }
 
 /** The folders of a conversation that is about to be deleted, written down already: Faber may end at any moment from here on. */
@@ -98,7 +98,7 @@ const stateOf = async (top: string, at: number, stopped: () => boolean): Promise
     const times = [own.birthtimeMs, own.mtimeMs, inside ? own.ctimeMs : 0];
     const text = JSON.stringify([inside, own.isDirectory() ? 0 : own.size, ...times]);
     sum += createHash('sha256').update(text).digest().readBigUInt64LE();
-    return Math.max(...times) < at + SLACK;
+    return Math.max(...times) <= at;
   };
   const all = async (some: string[]): Promise<boolean> => {
     if (stopped()) throw new Error('Faber closes');
@@ -125,7 +125,7 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
   const noteOf = (id: string): string => join(attached, `${NOTE}${id}`);
   const recordOf = (id: string): string => join(records, `${id}.json`);
   const folderOf = (id: string, kind: Kind): string => join(kind === 'work' ? chatDir : attached, id);
-  const asideOf = (id: string, kind: Kind): string => join(kind === 'work' ? chatDir : attached, `${ASIDE}${id}`);
+  const asideOf = (id: string, kind: Kind, { tag }: Pick<Note, 'tag'>): string => join(kind === 'work' ? chatDir : attached, `${ASIDE}${id}${tag && `-${tag}`}`);
   const going = new Map<string, Promise<void>>();
   const waiting = new Map<string, { cancel(): void; now(): void }>();
   /** One folder is gone through at a time: a start may find many notes, and the disk is for what the person does. */
@@ -138,10 +138,10 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
     mkdir(attached, { recursive: true }).then(() => replaceFile(realDisk, noteOf(id), JSON.stringify(note))).catch(() => {});
   const read = async (id: string): Promise<Note | undefined> => {
     try {
-      const { at, there, aside, seen } = JSON.parse(await readFile(noteOf(id), 'utf8')) as Partial<Record<keyof Note, unknown>>;
-      if (typeof at === 'number' && at > 0 && Array.isArray(there) && Array.isArray(aside) && typeof seen === 'object' && seen) {
+      const { at, there, aside, seen, tag = '' } = JSON.parse(await readFile(noteOf(id), 'utf8')) as Partial<Record<keyof Note, unknown>>;
+      if (typeof at === 'number' && at > 0 && Array.isArray(there) && Array.isArray(aside) && typeof seen === 'object' && seen && typeof tag === 'string' && /^(?:[0-9a-f]{12})?$/.test(tag)) {
         const [first, second] = [there, aside].map((all) => KINDS.filter((kind) => all.includes(kind)));
-        return { at, there: first!, aside: second!, seen };
+        return { at, there: first!, aside: second!, seen, tag };
       }
     } catch {
       // Nobody can say since when it is going.
@@ -203,9 +203,9 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
   };
 
   /** Gives the folder its name back, or one beside it when somebody made another there meanwhile. False: it would not go. */
-  const putBack = async (id: string, kind: Kind): Promise<boolean> => {
+  const putBack = async (id: string, kind: Kind, note: Note): Promise<boolean> => {
     for (const to of [folderOf(id, kind), `${folderOf(id, kind)}-kept`]) {
-      if ((await absent(to)) && (await retryBusy(() => rename(asideOf(id, kind), to)).then(() => true, () => false))) return true;
+      if ((await absent(to)) && (await retryBusy(() => rename(asideOf(id, kind, note), to)).then(() => true, () => false))) return true;
     }
     return false;
   };
@@ -219,9 +219,10 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
   };
   /** Takes the folder from its place. `aside`: it may be deleted there. `kept`: it is somebody's, or there is none. `asked`:
    * the person deleted the chat just now. */
-  const take = async (id: string, kind: Kind, { at, seen }: Note, asked: boolean): Promise<{ now: 'aside' | 'kept' | 'later'; state?: string | undefined }> => {
-    const [path, aside] = [folderOf(id, kind), asideOf(id, kind)];
-    let state = seen[kind];
+  const take = async (id: string, kind: Kind, note: Note, asked: boolean): Promise<{ now: 'aside' | 'kept' | 'later'; state?: string | undefined }> => {
+    const { at } = note;
+    const [path, aside] = [folderOf(id, kind), asideOf(id, kind, note)];
+    let state = note.seen[kind];
     /** Nothing was done in it since the deletion, nor since it was looked at first. */
     const same = async (folder: string): Promise<boolean> => {
       const now = await walks.run('', () => stateOf(folder, at, () => stopped));
@@ -229,7 +230,7 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
       state ??= now;
       return fits;
     };
-    const back = async () => ({ now: (await putBack(id, kind)) ? ('kept' as const) : ('later' as const), state });
+    const back = async () => ({ now: (await putBack(id, kind, note)) ? ('kept' as const) : ('later' as const), state });
     try {
       // Faber ended right after the rename.
       const moved = !(await absent(aside));
@@ -237,24 +238,27 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
       const used = userOf(id, path);
       const by = await used(await chosenNow());
       // A clock that went back says nothing of what is newer.
-      if (by === 'used' || clock.now() < at) return moved ? await back() : { now: 'kept' };
+      if (by === 'used' || (!asked && clock.now() < at)) return moved ? await back() : { now: 'kept' };
       if (by === 'unclear' || stopped) return { now: 'later', state };
       if (!moved) {
         let went = asked ? await setAside(path, aside) : 'in use';
-        // The folder as it was when the person deleted the chat.
-        if (went === 'done' && (await used()) === 'free') return { now: 'aside' };
         const until = performance.now() + limit;
         if (went === 'in use') {
           // Looked at in its place first, so that a folder somebody works in does not vanish for a moment.
           if (!(await same(path))) return { now: 'kept' };
-          while ((went = await setAside(path, aside)) === 'in use') {
+          for (;;) {
+            // Asked while its place still leads somewhere: a link or a network name does not lead to the renamed one.
+            if ((await used()) === 'used') return { now: 'kept' };
+            went = await setAside(path, aside);
+            if (went !== 'in use') break;
             if (stopped || performance.now() + AGAIN >= until) return { now: 'later', state };
             await new Promise((resolve) => setTimeout(resolve, AGAIN));
           }
         }
         if (went === 'gone') return { now: 'kept' };
       }
-      // Nobody writes in it by its old name any more: what was not done yet cannot be lost.
+      // Nobody writes in it by its old name any more: what was not done yet cannot be lost. Looked at also right after the
+      // deletion, which was answered a moment ago: the person may have written there since.
       if ((await used()) !== 'free' || !(await same(aside))) return await back();
       return { now: 'aside' };
     } catch {
@@ -277,7 +281,7 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
     const before = async (): Promise<void> => {
       if (!(await absent(recordOf(id)))) throw BACK;
     };
-    const left = stopped ? aside : (await Promise.all(aside.map((kind) => removeFolder(asideOf(id, kind), limit, false, before).then(() => [], async (e: unknown) => (e === BACK && (await putBack(id, kind)) ? [] : [kind]))))).flat();
+    const left = stopped ? aside : (await Promise.all(aside.map((kind) => removeFolder(asideOf(id, kind, note), limit, false, before).then(() => [], async (e: unknown) => (e === BACK && (await putBack(id, kind, note)) ? [] : [kind]))))).flat();
     if (!there.length && !left.length) return drop(id);
     const rest = { ...note, there, aside: left, seen };
     if (JSON.stringify(rest) !== JSON.stringify(note)) await write(id, rest);
@@ -308,11 +312,14 @@ export const leftoversOf = ({ dataDir, chatDir, clock, log, store }: LeftoverNee
         const kept = (await absent(path)) || (chosen !== undefined && (await meets(await placeOf(path), await placeOf(chosen))));
         return kept ? [] : [kind];
       }));
-      const note: Note = { at: clock.now(), there: there.flat(), aside: [], seen: {} };
+      const note: Note = { at: clock.now(), there: there.flat(), aside: [], seen: {}, tag: newEpoch().slice(0, 12) };
       if (note.there.length) await write(id, note);
+      // The time the disk gave the note: the clock may be some milliseconds beside the disk's, and then the last file its AI
+      // wrote would look newer, or a page written at once older.
+      const at = await lstat(noteOf(id)).then((own) => own.mtimeMs, () => note.at);
       return {
         go: () => {
-          if (note.there.length) begin(id, note, LATER, true);
+          if (note.there.length) begin(id, { ...note, at }, LATER, true);
         },
         stay: () => drop(id),
       };
