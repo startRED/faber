@@ -35,8 +35,8 @@ const SELECTION = 'selection.json';
 /** The person's switches. Nothing when they cannot be read: then everything counts as off. */
 async function readSelection(store: ToolStore): Promise<KitSelection | undefined> {
   const path = join(store.root, SELECTION);
-  const moved: string[] = [];
-  for (const { id } of store.items) if (await store.switchedOff(id)) moved.push(id);
+  const off = await Promise.all(store.items.map(({ id }) => store.switchedOff(id)));
+  const moved = store.items.filter((_, at) => off[at]).map(({ id }) => id);
   // A link or a folder in its place is there and cannot be read.
   const absent = await lstat(path).then(() => false, missing);
   const saved = absent ? { disabled: [], always: [] } : await smallFile(path).then((bytes) => bytes && parsed(bytes));
