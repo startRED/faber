@@ -42,6 +42,8 @@ export interface RoutingPlus extends Routing {
   account(vendor: Vendor): Promise<AccountStatus>;
   /** The models Antigravity listed at its last check. */
   antigravityModels(): readonly ModelInfo[] | undefined;
+  /** The latest reading of each quota window. */
+  quotas(): QuotaReading[];
   /** An answer was asked again (`again`: the first request, word for word) on this choice. */
   redone(answer: Readonly<Message>, again: boolean, choice: Choice): void;
   /** The turn ended for `why` (`reason.fail.*`). True: it rests and goes on by itself in the same session and reply. */
@@ -74,8 +76,14 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   const auto = autoOf(s, accounts);
   let models: readonly ModelInfo[] = [];
   let closing = false;
-  /** The latest reading of each window, as its CLI said it. */
+  /** The latest reading of each window, as its CLI said it: what an earlier run read counts until its window is over. */
   const readings = new Map<string, QuotaReading>();
+  for (const vendor of VENDOR_ORDER) {
+    for (const [window, { used, resets_at: resetsAt }] of Object.entries(accounts.account(vendor).saved.readings)) {
+      if (resetsAt > accounts.now()) readings.set(`${vendor} ${window}`, { vendor, window, used, resetsAt });
+    }
+  }
+  const quotas = (): QuotaReading[] => [...readings.values()].toSorted((a, b) => VENDOR_ORDER.indexOf(a.vendor) - VENDOR_ORDER.indexOf(b.vendor) || byteOrder(a.window, b.window));
 
   const usage: Routing['usage'] = () => {
     // A confirmed Antigravity plan shows before its CLI was looked for again.
@@ -95,11 +103,13 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
 
   const guesses = guessesOf(s, auto, mayAsk);
   const clarify = clarifyOf(s, mayAsk);
+  const rename = (id: string, title: string, why: 'router' | 'newSubject'): void => {
+    const name = cleanTitle(title);
+    if (name !== '' && !s.switches.off('title') && s.switches.automatic('title')) s.conversations.title(id, name, why);
+  };
   const titled = (id: string, title: string | null): void => {
     const c = s.conversations.get(id);
-    const name = cleanTitle(title ?? '');
-    if (!c || name === '' || c.messages.length !== 2 || c.branchOf !== undefined || c.startedBy !== undefined) return;
-    if (!s.switches.off('title') && s.switches.automatic('title')) s.conversations.title(id, name, 'router');
+    if (c?.messages.length === 2 && c.branchOf === undefined && c.startedBy === undefined) rename(id, title ?? '', 'router');
   };
   const router = routerOf(s, auto, guesses, busyOf(s), {
     unread: clarify.ask,
@@ -107,6 +117,8 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       clarify.read(id, reply, text, read.clarify);
       titled(id, read.title);
     },
+    // Never over a name the person gave it.
+    newSubject: (id, title) => rename(id, title, 'newSubject'),
   });
   const recovery = recoveryOf(s, { accounts, auto, mayRun: mayRunOf(s, auto.guarded), mayAsk, confidence: (id) => router.lastRead(id)?.asked.confidence });
   const stopPaid = paidStop(s, accounts, recovery);
@@ -210,6 +222,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     },
     recover: recovery.recover,
     waitForReset: recovery.waitForReset,
+    paying: flight.aside,
     spent,
     checkPlans: () => check(['claude', 'codex']),
     async account(vendor) {
@@ -218,6 +231,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       return cli ? accountStatus(vendor, { programs: s.programs, cli, cwd: s.dataDir, withinMs: SIGN_IN_LIMIT }) : 'unknown';
     },
     antigravityModels: antigravity.models,
+    quotas,
     redone: learned.redone,
     overloaded: overload.again,
     stopRest: overload.stop,
@@ -245,7 +259,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       await s.conversations.open(id).catch(() => undefined);
       recovery.move(id, turnId);
     },
-    quota: () => ({ quotas: [...readings.values()].toSorted((a, b) => VENDOR_ORDER.indexOf(a.vendor) - VENDOR_ORDER.indexOf(b.vendor) || byteOrder(a.window, b.window)), usage: [...usage()] }),
+    quota: () => ({ quotas: quotas(), usage: [...usage()] }),
     quota_attention({ visible, focused }) {
       if (focused) s.news.say('focused', {});
       return watch.attention(visible, focused);

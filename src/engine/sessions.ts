@@ -14,8 +14,10 @@ import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Image, Pick, Vendor } from '../shared/model.ts';
 import type { ChatGroup } from '../shared/store.ts';
+import { stamp } from '../store/cli.ts';
 import { groupFiles } from './groups.ts';
 import { isCliCommand, withAttachments } from './turns/history.ts';
+import { offersHelper, subagentModels, type WithSubagents } from './helpers/subagents.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
 import { BRIDGE_CLOSED } from '../drivers/agy/driver.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
@@ -42,7 +44,7 @@ const IDLE = 120_000;
 const MAX_AGAIN = 5;
 
 type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
-interface Held extends LiveSession {
+interface Held extends LiveSession, WithSubagents {
   /** What was asked for; `model` is what the CLI said it runs. */
   readonly asked: string | null;
   model?: string;
@@ -71,6 +73,8 @@ interface Held extends LiveSession {
   unsaved?: string;
   /** The CLI has heard nothing of this conversation yet: the first turn brings the history along. */
   untold: boolean;
+  /** Faber left the conversation's session for this one, whose context or servers are not the same any more. */
+  readonly reset?: boolean;
   /** Puts back what the message on its way took along: it never left the driver. */
   giveBack?: () => void;
   /** That happened, and no message went out since: the end of its turn shows nothing of the session. */
@@ -115,7 +119,7 @@ export interface WithFirst {
 // contract-request: `Sessions.commands`.
 export interface WithCommands {
   /** The commands and tasks the CLIs left running: for the screen, the end of a turn, and the agent that may read a result. */
-  readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver']: BackgroundWork[N] };
+  readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver' | 'helper']: BackgroundWork[N] };
 }
 
 // contract-request: `Sessions.holdGoal` and `rearmGoal`.
@@ -124,6 +128,12 @@ export interface WithGoal {
   holdGoal(conversation: string): void;
   /** "Keep going" is on again: the held goal may. */
   rearmGoal(conversation: string): void;
+}
+
+// contract-request: `reset` on what `Sessions.start` answers.
+export interface WithReset {
+  /** `reset`: Faber left the conversation's own session, whose project context or servers changed; its history goes along. */
+  start(...asked: Parameters<Sessions['start']>): Promise<(NonNullable<Awaited<ReturnType<Sessions['start']>>> & { readonly reset?: true }) | null>;
 }
 
 // contract-request: `Turns.startAgain`.
@@ -149,11 +159,16 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const starts = keyedMutex();
   let lastSid = 0;
   let closing = false;
-  const probed = new Map<Vendor, Promise<void>>();
+  /** What each CLI can do, with the stamp of the program it was read from: one updated in its place is read again. */
+  const probed = new Map<Vendor, { readonly from: string; readonly read: Promise<void> }>();
   const known = (vendor: Vendor): Promise<void> => {
-    const under = probed.get(vendor) ?? s.drivers[vendor].probe();
-    probed.set(vendor, under);
-    return under;
+    const cli = s.launcher.cli(vendor);
+    const from = cli ? stamp(cli) : '';
+    const last = probed.get(vendor);
+    if (last?.from === from) return last.read;
+    const read = s.drivers[vendor].probe();
+    probed.set(vendor, { from, read });
+    return read;
   };
 
   const background = backgroundWork(s);
@@ -437,7 +452,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (vendor === 'gemini' && level.permissions !== 'ask' && level.permissions !== 'dontAsk') throw new Fail('error.antigravity.permissions');
     return level;
   };
-  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, userHooks }: Level, folder: string, tuning: Tuning, group: string, from: string | null, mode: StartMode): Promise<Omit<Planned, 'tools'> & { launch: SessionOpen['launch'] }> => {
+  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, userHooks, toPublish }: Level, folder: string, tuning: Tuning, group: string, from: string | null, mode: StartMode): Promise<Omit<Planned, 'tools'> & { launch: SessionOpen['launch'] }> => {
     const { area } = record;
     const research = researchPhase(record.messages, permissions);
     const project = area === 'project';
@@ -445,14 +460,16 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const local = pick.vendor === 'local';
     // Codex keeps the tools of its first turn for the whole thread: it has these in every mode, and each call asks the mode of now.
     const fullTools = project && (full || pick.vendor === 'codex');
-    const helper = project ? 'offers' : 'off';
+    const helper = offersHelper(s, area, pick.vendor);
+    // Where publishing waits for the person, its subagents stay on the CLI's own choice.
+    const subagents = helper === 'offers' && !local && !toPublish ? subagentModels(s, conversation, pick.vendor, pick.model) : undefined;
     const request = record.messages.findLast((m) => m.role === 'user')?.text ?? '';
     const delivery: KitDelivery = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
     if (delivery.projectSkills?.uncovered && !['claude', 'local'].includes(pick.vendor)) {
       delivery.release();
       throw new Fail('error.skills.uncovered');
     }
-    const { kit, resume, tools } = sessionKit({ vendor: pick.vendor, record, delivery, resume: from, mode });
+    const { kit, resume, reset, tools } = sessionKit({ vendor: pick.vendor, record, delivery, resume: from, mode });
     const launch: SessionOpen['launch'] = {
       area,
       cwd: folder,
@@ -477,8 +494,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       verify: fullTools,
       progress: !local && project,
       faber: !local,
+      ...(subagents ? { subagents } : {}),
     };
-    return { kit, resume, launch };
+    return { kit, resume, reset, launch };
   };
   /** What Faber gives the CLI for every reply of this session, by name. */
   const givenOf = async (launch: SessionOpen['launch'], vendor: Vendor, runs: Permissions): Promise<readonly Given[]> => {
@@ -505,7 +523,14 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   };
   /** Whether the history goes with this turn. The session owes it until a message is handed to it (`first`). */
   const heardFirst = (held: Held, record: Read): boolean => held.untold && contextMessages(read(record)).length > 0;
-  type Started = Awaited<ReturnType<Sessions['start']>>;
+  type Started = Awaited<ReturnType<WithReset['start']>>;
+  /** Faber left the old session by itself: the reply says that the conversation goes on from the saved messages. */
+  const leftBehind = (held: Held, record: Read, mode: StartMode): { readonly reset?: true } => {
+    if (mode !== 'turn' || !held.reset || !heardFirst(held, record)) return {};
+    s.conversations.edit(record.id, 'conversations', (c) => delete c.nativeFork);
+    s.conversations.edit(record.id, 'changes', (c) => void (c.rewindNotice = 'note.rewind.savedMessages'));
+    return { reset: true };
+  };
   /** `stands`: whoever asked still wants it. It is asked again after every wait: a stopped reply loads no model and opens nothing.
    * `opens`: no open session goes on, so what the project's files say is read at once. */
   const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0, opens = !open.has(conversation)): Promise<Started> => {
@@ -549,7 +574,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const reused = (live: Held): Started => {
       live.used = s.clock.steady();
       live.cancelIdle?.();
-      return { live, fresh: heardFirst(live, record) };
+      return { live, fresh: heardFirst(live, record), ...leftBehind(live, record, mode) };
     };
     // One that was only prepared did not know the words yet: its tools are chosen again. Codex keeps those a thread began with.
     const again = same && held.prepared && mode === 'turn';
@@ -566,7 +591,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     }
     const saved = resumable(read(record), vendor);
     const from = saved ?? (forks ? forked.point.session : null);
-    const { launch, kit, resume } = await launchOf(conversation, record, pick, level, folder, tuning, group?.instructions ?? '', from, mode);
+    const { launch, kit, resume, reset } = await launchOf(conversation, record, pick, level, folder, tuning, group?.instructions ?? '', from, mode);
     let given: readonly Given[];
     let files: GroupFiles | undefined;
     let stale: boolean;
@@ -618,12 +643,12 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw e;
     }
     process.session = session;
-    const live: Held = { ...wanted, sid, process, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), sink, letGo };
+    const live: Held = { ...wanted, sid, process, asked: pick.model, tuning, session, given, kit, ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, ...(reset ? { reset } : {}), writing: false, used: s.clock.steady(), sink, letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
     if (mode === 'prepare') rest(conversation);
-    return { live, fresh: heardFirst(live, record) };
+    return { live, fresh: heardFirst(live, record), ...leftBehind(live, record, mode) };
   };
 
   s.news.on('work', ({ conversation }) => rest(conversation));

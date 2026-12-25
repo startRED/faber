@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { temporaryFolder } from '../temp.ts';
 import { type EngineEvent, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
-import type { WithCommands, WithFirst, WithGoal, WithReplaced } from '../../../src/engine/sessions.ts';
+import type { WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from '../../../src/engine/sessions.ts';
 import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
@@ -21,7 +24,7 @@ test('forgetting a session drops its saved and its unproven id, and leaves the o
 });
 
 /** A conversation with one session open, a clock moved by hand and the session's own sink. */
-const withSession = async (ceiled = false, turns: object = {}) => {
+const withSession = async (ceiled = false, turns: object = {}, command = 'c') => {
   let now = 0;
   const timers = new Set<{ at: number; then: () => void }>();
   const clock = { now: () => now, steady: () => now, after: (ms: number, then: () => void) => (timers.add({ at: now + ms, then }), () => [...timers].forEach((one) => one.then === then && timers.delete(one))) };
@@ -33,7 +36,8 @@ const withSession = async (ceiled = false, turns: object = {}) => {
   let sink: (event: EngineEvent) => void = () => {};
   const sinks: ((event: EngineEvent) => void)[] = [];
   let opened = 0;
-  const driver = { probe: async () => {}, runs: (mode: string) => mode, open: (start: SessionOpen) => {
+  let probes = 0;
+  const driver = { probe: async () => void (probes += 1), runs: (mode: string) => mode, open: (start: SessionOpen) => {
     const of = opened++ ? ` ${opened}` : '';
     sinks.push((sink = start.sink));
     return sessionFrom((command) => {
@@ -46,10 +50,11 @@ const withSession = async (ceiled = false, turns: object = {}) => {
   const record = { id: 'x', area: 'chat', title: '', messages: [{ id: 'r', role: 'assistant', text: '', at: 0, status: 'done' }], sessions: {} };
   const port = (made: object) => (() => ({ port: made })) as never;
   const { services, handlers } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
+    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command, prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
     {
       sessions,
-      routing: port({ codexModels: () => [] }),
+      routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
+      plans: port({ economy: () => false }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
       tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
@@ -60,9 +65,22 @@ const withSession = async (ceiled = false, turns: object = {}) => {
       changes: port({ writers: () => {}, blocked: () => false }),
     },
   );
-  await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');
-  return { record, done, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
+  const start = () => services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');
+  await start();
+  return { record, start, probes: () => probes, done, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
 };
+
+test('a CLI updated in its place is asked again what it can do, before the next start', async () => {
+  const program = join(temporaryFolder('sessions-cli'), 'claude.exe');
+  writeFileSync(program, 'one');
+  const { start, probes } = await withSession(false, {}, program);
+  await start();
+  assert.equal(probes(), 1);
+  writeFileSync(program, 'another');
+  await start();
+  await start();
+  assert.equal(probes(), 2);
+});
 
 test('an idle process closes after two minutes', async () => {
   const { done, pass, services } = await withSession();
@@ -233,7 +251,8 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
     { news: eventBus<EngineNews>(() => {}), clock: { now: () => 0, steady: () => 0, after: () => () => {} }, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver, codex: driver, gemini: driver }, store: { settings: { now: () => ({ userHooks: rules.hooks ?? false }) }, groups: { now: () => [] } } } as never,
     {
       sessions,
-      routing: port({ codexModels: () => [] }),
+      routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
+      plans: port({ economy: () => false }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: (_: string, __: string, change: (c: Conversation) => void) => change(record) }),
       approvals: port({ mode: rules.mode ?? (() => 'ask') }),
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
@@ -246,6 +265,21 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
   const say = (event: object): void => starts.at(-1)?.sink(event as EngineEvent);
   return { error: await start(rules.first), opened, starts, start, record, say, services, delivered: () => delivered, kept: () => delivered - released };
 };
+
+test('a session left for its new start card says so once the turn needs it, and the reply tells of the saved messages', async () => {
+  const card = (facts: string): string => `\`\`\`faber-start-card\n${facts}\n\`\`\``;
+  const messages = ['q', 'a', 'q2', 'a2'].map((id, at) => ({ id, role: at % 2 ? 'assistant' : 'user', text: id, at, ...(at === 1 ? { vendor: 'claude', status: 'done' } : {}) }));
+  const left = async (now: string, first?: 'prepare') => {
+    const { opened, record, services } = await starting('claude', { delivery: { startCard: card(now) }, ...(first ? { first } : {}), record: { messages, sessions: { claude: 's1' }, sessionStartCards: { claude: ['s1', card('old')] } } });
+    const before = record.rewindNotice;
+    const started = await (services.sessions as unknown as WithReset).start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');
+    return [opened[0]?.resume, before, started?.fresh, started?.reset, record.rewindNotice];
+  };
+  const saved = 'note.rewind.savedMessages';
+  assert.deepEqual(await left('new'), [undefined, saved, true, true, saved]);
+  assert.deepEqual(await left('new', 'prepare'), [undefined, undefined, true, true, saved], 'typing alone says nothing');
+  assert.deepEqual(await left('old'), ['s1', undefined, false, undefined, undefined]);
+});
 
 test('a start the rules forbid opens nothing and keeps nothing', async () => {
   const refused = [

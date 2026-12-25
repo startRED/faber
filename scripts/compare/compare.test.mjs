@@ -110,6 +110,9 @@ test('every settings event counts but for the switch the reference turns late, a
   assert.equal(differences(settings(off, on, next), settings(off, on, off, next)).length, 0);
   assert.notEqual(differences(settings(off, next), settings(next)).length, 0);
   assert.notEqual(differences(settings(off, next), settings(next, off)).length, 0);
+  const ran = (vendor, state) => alike({ says: { chat: [{ kind: 'background <id 9>', item: { vendor, state } }, { kind: 'running', item: null }] } });
+  assert.deepEqual(ran('codex', 'done'), alike({ says: { chat: [{ kind: 'running', item: null }] } }), 'whether the list was drawn in time is chance');
+  assert.notDeepEqual(ran('claude', 'done'), ran('claude', 'running'));
   const usage = (conversations, copies = 0) => alike({ steps: [{ command: 'storage_usage', ok: { byKind: { conversations, copies } } }] });
   assert.equal(differences(usage(3395), usage(3677)).length, 0);
   assert.equal(differences(usage(3395), usage(0)).length, 1);
@@ -188,6 +191,24 @@ test('a preview that Rust alone fills because the AI waits is accepted, and any 
   assert.notEqual(found(rust, preview([file('a', 'recreate')])), 0);
   assert.notEqual(found(rust, preview([file('a', 'replace'), file('c', 'replace')])), 0, 'a file Rust did not save');
   assert.notEqual(found(preview([file('a', 'replace', true), file('gone', 'recreate', true)], waits), preview([file('a', 'replace')])), 0, 'a file that has to come back');
+});
+
+test('what Rust takes its console for is accepted: another author, and a stop sent to an AI that only waits', () => {
+  const found = (a, b) => differences(a, openAsRust(a, b)).length;
+  const record = (unknown, id = 1) => `{"info":{"id":"<id ${id}>"},"writers":["turn:<id 5>"],"unknown_author":${unknown}}`;
+  assert.equal(found(record(true), record(false)), 0);
+  assert.notEqual(found(record(false), record(true)), 0, 'never the other way round');
+  assert.notEqual(found(record(true), record(false, 2)), 0);
+  const [words, stop] = [{ type: 'user', text: 'Hi' }, { type: 'control_request', request_id: 'faber-1', request: { subtype: 'interrupt' } }];
+  const idle = 'sent control_request interrupt, recorded (no input expected)';
+  const call = (sent, ...mismatches) => ({ calls: [{ sent, ...(mismatches.length ? { mismatches } : {}) }] });
+  assert.equal(found(call([words, stop], idle), call([words])), 0);
+  assert.equal(found(call([words, stop], 'x', idle), call([words], 'x')), 0);
+  assert.notEqual(found(call([words, stop]), call([words])), 0, 'the AI was at work');
+  assert.notEqual(found(call([words]), call([words, stop], idle)), 0, 'never the other way round');
+  assert.notEqual(found(call([words, stop], idle), call([])), 0, 'something else was not sent');
+  assert.notEqual(found(call([words, stop], idle, 'x'), call([words])), 0);
+  assert.notEqual(found(call([words, { ...stop, request: { subtype: 'set_model' } }], idle), call([words])), 0);
 });
 
 test('the place of the AI in a saved point moves no other id', () => {
