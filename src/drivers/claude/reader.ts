@@ -1,10 +1,12 @@
 // One stream-json line of Claude Code as events of the engine. Its JSON is loosely typed, so every field is read
 // defensively, and a line that carries nothing the app shows gives no events.
 import { familyOf } from '../../core/budget.ts';
+import { cleanVersion } from '../../core/sentinels.ts';
 import { claudeSignals } from '../../core/signals.ts';
 import { type AdvertisedCommand, type EngineEvent, native, type Seen } from '../contract.ts';
 import { at, isObject, list, num, str, text, uint } from '../json.ts';
 import { jsonPart, parts } from '../pending/content.ts';
+import { reported } from '../reported.ts';
 import { take, trim } from '../text.ts';
 import { toolLabel } from './faber_server.ts';
 import { promptTokens, resultEvents } from './usage.ts';
