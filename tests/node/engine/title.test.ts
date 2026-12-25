@@ -1,7 +1,6 @@
 // The title a conversation gets once, from its first exchange (the first engine's `tests/title.rs`). Left out: a run that
-// replaces the router starts no title (`opts.ask`, which only its own tests set), a benchmark run without titles
-// (`tests/node/engine/switches.test.ts` has the switches), and the closing of the model's process when its conversation goes,
-// which `sessions.ask` does by itself.
+// replaces the router starts no title (`opts.ask`, which only its own tests set), and a benchmark run without titles
+// (`tests/node/engine/switches.test.ts` has the switches).
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,9 +19,9 @@ const deskOf = async (t: TestContext, options: Partial<DeskOptions> = {}) => {
     await desk.engine.stop();
     await rm(folder, { recursive: true, force: true, maxRetries: 5 });
   });
-  const asked: { readonly instructions: string; readonly text: string; readonly withinMs: number; readonly model: string; answer(title: string | null): Promise<void> }[] = [];
+  const asked: { readonly instructions: string; readonly text: string; readonly withinMs: number; readonly model: string; readonly stop?: AbortSignal; answer(title: string | null): Promise<void> }[] = [];
   Object.assign(desk.s.sessions, {
-    ask: (request: { instructions: string; text: string; withinMs: number; model: string }) => {
+    ask: (request: { instructions: string; text: string; withinMs: number; model: string; stop?: AbortSignal }) => {
       const { promise, resolve } = Promise.withResolvers<string | null>();
       asked.push({ ...request, answer: async (title) => (resolve(title), settled()) });
       return promise;
@@ -119,7 +118,9 @@ test('an answer that is empty, or comes for a conversation that is gone, changes
   assert.equal(title(empty), 'Link: example.com');
   const gone = await send('Delete this');
   await answers(gone);
+  assert.equal(asked[1]!.stop?.aborted, false);
   await desk.call('remove', { id: gone });
+  assert.deepEqual(asked.map(({ stop }) => stop?.aborted), [false, true], 'its question ends with it');
   await asked[1]!.answer('Late answer');
   assert.equal(desk.s.conversations.get(gone), undefined);
   assert.equal(desk.disk.has(gone), false);

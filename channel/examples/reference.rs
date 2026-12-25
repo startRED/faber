@@ -146,7 +146,8 @@ fn main() {
     if let Some(code) = faber_engine::agy::stdio_mode().or_else(faber_engine::proc::guard_mode) {
         std::process::exit(code);
     }
-    let cli = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(if cfg!(windows) { "faber.exe" } else { "faber" })));
+    let cli =
+        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(if cfg!(windows) { "faber.exe" } else { "faber" })));
     if let Some(cli) = cli.filter(|path| path.is_file()) {
         faber_engine::proc::set_cli(cli);
     }
