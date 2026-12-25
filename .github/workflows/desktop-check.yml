@@ -1,0 +1,50 @@
+# Throwaway: the browser pane's proofs in the real window.
+name: desktop check
+on:
+  push:
+    branches: ['check/ts-desktop-*']
+permissions:
+  contents: read
+jobs:
+  pane:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [first, questions, pane, window, engine, ends, profiles, profiles-old, person, person-old, facts, sentinel, sentinel-unheard, size]
+    env:
+      FABER_PROOF_DIR: ${{ github.workspace }}\..\proof
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: mkdir -p ../proof
+        shell: bash
+      - shell: bash
+        run: |
+          bad=0
+          turn() { timeout 900 node "tests/node/desktop/$1.proof.mjs" "${@:2}" || { bad=$((bad+1)); echo "FAILED $1"; }; }
+          case ${{ matrix.what }} in
+            first) for i in $(seq 1 60); do turn questions --first; done ;;
+            questions) for i in 1 2 3; do turn questions; done ;;
+            facts) mkdir -p ../proof/tls; MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -keyout ../proof/tls/k.pem -out ../proof/tls/c.pem 2>/dev/null
+              for f in late floor; do echo "== $f"; timeout 400 node_modules/electron/dist/electron.exe facts/$f.mjs || bad=1; done ;;
+            profiles-old) cp facts/old/profiles.ts facts/old/views.ts src/desktop/pane/; turn profiles ;;
+            person-old) cp facts/old/main.ts src/desktop/main.ts; turn person ;;
+            profiles|person) turn ${{ matrix.what }} ;;
+            sentinel*|size)
+              [ ${{ matrix.what }} = sentinel-unheard ] && sed -i 's/^  hearSessionEnd(endWithWindows);//' src/desktop/main.ts
+              node node_modules/vite/bin/vite.js build --mode test --outDir ../dist-test --logLevel warn
+              if [ ${{ matrix.what }} = size ]; then for n in "browser pane" "photograph"; do node tests/screen/run.ts "$n" || bad=$((bad+1)); done
+              else for i in 1 2 3 4 5 6 7 8; do node tests/screen/run.ts "panels move" || bad=$((bad+1)); done; fi ;;
+            *) npm run build -- --logLevel warn; for i in 1 2; do turn ${{ matrix.what }}; done ;;
+          esac
+          echo "RESULT ${{ matrix.what }}: $bad failed"
+          [ $bad -eq 0 ]
