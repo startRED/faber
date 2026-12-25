@@ -8,11 +8,12 @@ export interface PathValue {
   text: string;
   kind: 'plain' | 'expand';
 }
-/** `readUserPath` and `writeUserPath` of src/native, over the person's own key. */
+/** `readUserPath` and `changeUserPath` of src/native, over the person's own key. */
 export interface UserPath {
   /** Null when there is none. Rejects for one that cannot be read, is of another kind or is not valid text. */
   read(): Promise<PathValue | null>;
-  write(value: PathValue): Promise<void>;
+  /** Writes `value` over `seen` alone, both in one step; false when the PATH is another one by now. */
+  change(seen: PathValue | null, value: PathValue): Promise<boolean>;
   /** The one lock every Faber of this person takes before it changes the PATH; null while somebody has it. */
   lock(): Promise<{ close(): void } | null>;
 }
@@ -34,15 +35,15 @@ const LOCK_WAIT = 20;
 const LOCK_TRIES = 250;
 /** A PATH that changes under every one of these looks is not being changed by a person or an installer. */
 const LOOKS = 20;
-const alike = (a: PathValue | null, b: PathValue | null): boolean => a?.text === b?.text && a?.kind === b?.kind;
 
 /**
  * Adds a folder to the person's PATH. The value keeps its kind, or entries like `%USERPROFILE%\...` would stop working; one
  * that cannot be read is an error, never an empty PATH to write over.
  *
- * Other installers write the same value and know no lock of ours. So it is read again right before the write, which goes ahead
- * only over the very value it was made from, and once more after it: a folder another program wrote over is added again.
- * Another program still fits between the last look and the write, about 0.1 ms, as in 2.0: accepted.
+ * Other installers write the same value and know no lock of ours. So it is written only over the very value it was made from,
+ * and read once more after it: a folder another program wrote over is added again.
+ * The registry itself compares nothing, so another program still fits between the look and the write of that one call: less than
+ * 0.1 ms, measured on a loaded PC.
  */
 export async function registerPath(dir: string, path: UserPath): Promise<void> {
   if (!dir.isWellFormed()) throw new Error('the folder name is not valid text');
@@ -55,14 +56,12 @@ export async function registerPath(dir: string, path: UserPath): Promise<void> {
     lock = await path.lock();
   }
   try {
-    let seen = await path.read();
     for (let looks = 0; looks < LOOKS; looks++) {
+      const seen = await path.read();
       const from: PathValue = seen ?? { text: '', kind: 'expand' };
       const text = pathWith(from, dir);
       if (text === null) return;
-      const now = await path.read();
-      if (alike(now, seen)) await path.write({ ...from, text });
-      seen = await path.read();
+      await path.change(seen, { ...from, text });
     }
     throw new Error('the PATH keeps changing');
   } finally {

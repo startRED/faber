@@ -283,12 +283,12 @@ test('the running app asks the routing of an account, and its plan only while th
   let path = { text: '%USERPROFILE%\\bin', kind: 'expand' };
   const native = {
     readUserPath: async (key: string) => (keys.push(key), path),
-    writeUserPath: async (key: string, value: typeof path) => void keys.push(key, (path = value)),
+    changeUserPath: async (key: string, _seen: unknown, value: typeof path) => (keys.push(key, (path = value)), true),
     lockFile: async (file: string) => (keys.push(basename(file)), { close: () => void keys.push('let go') }),
   };
   const { accounts, breaks, install } = ownSetup({ routing, clock, version: '1', native, store: { toolChecks: checks } } as unknown as Services);
   await install.register('C:\\new');
-  assert.deepEqual(keys, ['faber-user-path.lock', 'Environment', 'Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }, 'Environment', 'let go']);
+  assert.deepEqual(keys, ['faber-user-path.lock', 'Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }, 'Environment', 'let go']);
   assert.equal(await accounts.check('codex', 1), 'signedIn');
   const waited = accounts.signedIn('codex');
   fired!();

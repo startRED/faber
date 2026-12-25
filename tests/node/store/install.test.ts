@@ -491,7 +491,7 @@ test('the PATH gains the folder once and keeps every other entry and its kind', 
   let locked = 0;
   const holding = (read: UserPath['read']): UserPath => {
     let now: PathValue | undefined;
-    return { read: async () => now ?? read(), write: async (value) => void wrote.push((now = value)), lock: async () => (locked++, { close: () => void locked-- }) };
+    return { read: async () => now ?? read(), change: async (_seen, value) => (wrote.push((now = value)), true), lock: async () => (locked++, { close: () => void locked-- }) };
   };
   await registerPath('C:\\x', holding(async () => ({ text: 'C:\\y', kind: 'plain' })));
   await registerPath('C:\\x', holding(async () => null));
@@ -503,28 +503,31 @@ test('the PATH gains the folder once and keeps every other entry and its kind', 
 });
 
 test('what another program writes to the PATH meanwhile stays, and a folder it wrote over is added again', async () => {
-  /** A PATH that others change just before the reads and just after the writes given. */
+  /** A PATH that others change just before the changes and just after the writes given. */
   const shared = (others: Record<string, (now: string) => string>) => {
-    const state = { now: 'C:\\a', reads: 0, writes: 0 };
+    const state = { now: 'C:\\a', changes: 0, writes: 0 };
     const other = (when: string): void => void (state.now = others[when]?.(state.now) ?? state.now);
     const path: UserPath = {
-      read: async () => (other(`read ${++state.reads}`), { text: state.now, kind: 'plain' }),
-      write: async ({ text }) => {
+      read: async () => ({ text: state.now, kind: 'plain' }),
+      change: async (seen, { text }) => {
+        other(`change ${++state.changes}`);
+        if (state.now !== seen?.text) return false;
         state.now = text;
         other(`write ${++state.writes}`);
+        return true;
       },
       lock: async () => ({ close: () => {} }),
     };
     return { state, path };
   };
-  const between = shared({ 'read 2': (now) => `${now};C:\\other` });
+  const between = shared({ 'change 1': (now) => `${now};C:\\other` });
   await registerPath('C:\\x', between.path);
   assert.deepEqual([between.state.now, between.state.writes], ['C:\\a;C:\\other;C:\\x', 1]);
   const over = shared({ 'write 1': () => 'C:\\a;C:\\other' });
   await registerPath('C:\\x', over.path);
   assert.deepEqual([over.state.now, over.state.writes], ['C:\\a;C:\\other;C:\\x', 2]);
   let turn = 0;
-  const never: UserPath = { read: async () => ({ text: `C:\\${++turn}`, kind: 'plain' }), write: () => assert.fail('it changed since it was read'), lock: async () => ({ close: () => {} }) };
+  const never: UserPath = { read: async () => ({ text: `C:\\${++turn}`, kind: 'plain' }), change: async () => false, lock: async () => ({ close: () => {} }) };
   await assert.rejects(registerPath('C:\\x', never), /keeps changing/);
 });
 

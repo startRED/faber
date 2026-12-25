@@ -56,7 +56,7 @@ export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = ope
       register: (dir) =>
         registerPath(dir, {
           read: () => s.native.readUserPath(PERSON),
-          write: (value) => s.native.writeUserPath(PERSON, value),
+          change: (seen, value) => s.native.changeUserPath(PERSON, seen, value),
           lock: () => s.native.lockFile(join(tmpdir(), PATH_LOCK)),
         }),
     },
