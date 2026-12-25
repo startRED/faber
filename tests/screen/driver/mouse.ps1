@@ -17,7 +17,8 @@ public static class Mouse {
   delegate bool Each(IntPtr window, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
-  [StructLayout(LayoutKind.Sequential)] struct Input { public int Type; public int X, Y; public uint Data, Flags, Time; public IntPtr Extra; }
+  [StructLayout(LayoutKind.Sequential)] struct Press { public int X, Y; public uint Data, Flags, Time; public IntPtr Extra; }
+  [StructLayout(LayoutKind.Sequential)] struct Input { public int Type; public Press Mouse; }
   [DllImport("user32")] static extern bool EnumWindows(Each each, IntPtr l);
   [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
   [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder name, int most);
@@ -55,7 +56,7 @@ public static class Mouse {
   }
   static IntPtr Pack(Point at) { return (IntPtr)(((at.Y & 0xffff) << 16) | (at.X & 0xffff)); }
   static void Button(uint flags) {
-    var inputs = new[] { new Input { Type = 0, Flags = flags } };
+    var inputs = new[] { new Input { Type = 0, Mouse = new Press { Flags = flags } } };
     if (SendInput(1, inputs, Marshal.SizeOf(typeof(Input))) != 1) throw new Exception("Windows took no input: " + Marshal.GetLastWin32Error());
   }
   static void Move(Point at) { SetCursorPos(at.X, at.Y); Button(1); Thread.Sleep(60); }
