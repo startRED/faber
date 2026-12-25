@@ -9,13 +9,7 @@ import { ledger as ledgerCodec } from '../shared/codec/store.ts';
 import type { Ledger, VendorLedger } from '../shared/store.ts';
 import { fault, isFault } from './fault.ts';
 import { type KeptFile, keptFile, readKept } from './kept.ts';
-
-export interface LedgerRules {
-  /** Throws for budgets of projects that cannot be right (`project_budget.rs`, `Budget::load`). */
-  checkBudgets(ledger: Ledger): void;
-  /** The ledger with what a hand edit or an older Faber left out of range put right (`ledger.rs`, `Ledger::sanitize`). */
-  sanitizeLedger(ledger: Ledger): Ledger;
-}
+import { load as loadBudgets } from './project_budget.ts';
 
 export interface LedgerFile extends KeptFile<Ledger> {
   /**
@@ -34,7 +28,7 @@ const ALONE = process.platform === 'win32' ? 0x1000_0000 : process.platform === 
 
 const vendors = (ledger: Ledger): VendorLedger[] => [ledger.claude, ledger.codex, ledger.gemini];
 
-export const ledgerFile = async (dataDir: string, disk: Disk, locks: KeyedMutex, { checkBudgets, sanitizeLedger }: LedgerRules): Promise<LedgerFile> => {
+export const ledgerFile = async (dataDir: string, disk: Disk, locks: KeyedMutex, sanitizeLedger: (ledger: Ledger) => Ledger): Promise<LedgerFile> => {
   const path = join(dataDir, 'budget.json');
   const quarantine = `${path}.quarantine`;
   let owner: FileHandle | undefined;
@@ -49,7 +43,8 @@ export const ledgerFile = async (dataDir: string, disk: Disk, locks: KeyedMutex,
       try {
         const found = await readKept(path, ledgerCodec);
         if (!found) return undefined;
-        checkBudgets(found);
+        // Throws for budgets of projects that cannot be right.
+        loadBudgets(found);
         if (vendors(found).some((v) => Object.values(v.own_spend).some((cost) => !(cost! >= 0 && cost! < Infinity)))) throw fault('corrupt');
         return sanitizeLedger(found);
       } catch (e) {
