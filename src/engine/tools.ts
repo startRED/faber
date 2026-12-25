@@ -16,6 +16,7 @@ import { faberCall } from './faber_tool.ts';
 import { limitsAndOffers, type Shop, toolbox } from './toolbox.ts';
 import { catalogCommands, toolLists } from './tools/commands.ts';
 import { setup, type SetupParts } from './tools/setup.ts';
+import { type OwnShop, ownShop } from './tools/shop.ts';
 import { openSearch } from '../projects/open_search.ts';
 import { resources } from '../projects/tools/catalog.ts';
 import { english } from '../projects/toolbox.ts';
@@ -23,8 +24,8 @@ import { patientReader } from '../projects/tool_inventory.ts';
 
 /** What other lanes bring. Without the shop there is no catalog: its commands and the agent's `Catalog` say they are not there. */
 export interface ToolsParts {
-  // contract-request: lane installs gives the store and what changes it; lane waits, the computer's control.
-  readonly shop?: (s: Services) => Shop;
+  readonly shop?: (s: Services) => Shop | OwnShop;
+  // contract-request: lane waits gives the computer's control.
   readonly computer?: ComputerUse;
   // contract-request: `src/host/agent_commands.ts` of lane channel.
   /** Faber's own commands as an agent may find and run them. */
@@ -88,7 +89,14 @@ export function buildTools(s: Services, { shop: opened, computer, commands, setu
     handlers: { ...toolLists(s, shop, reader, search), ...(shop ? catalogCommands(s, shop, log, computer) : {}), ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
     ...(commands ? { calls: { faberCall: faberCall(s, commands) } } : {}),
     tools: { ...limitsAndOffers(s), ...box?.tools },
+    // Its files are checked outside the start: a catalog that is not ready yet never holds up a session.
+    async start() {
+      if (shop && 'open' in shop) void shop.open().catch(() => s.log('the catalog could not be prepared'));
+    },
+    async stop() {
+      shop?.kits.close();
+    },
   };
 }
 
-export const tools: ModuleFactory<'tools'> = (s) => buildTools(s);
+export const tools: ModuleFactory<'tools'> = (s) => buildTools(s, { shop: ownShop });

@@ -218,7 +218,6 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
       if (!(await desk.record({ ...change, result: 'allowed' }))) return [false, removing ? 'Nothing was changed: Faber could not write its record of the removal.' : box.NO_RECORD] as const;
       const [done, said, result] = await act[kind](wanted);
       await desk.record({ ...change, result });
-      await kits.changed(kind === 'install').catch(() => s.log('the catalog could not be read again after a change'));
       if (kind !== 'install') computer?.revoke();
       return [done, said] as const;
     });
