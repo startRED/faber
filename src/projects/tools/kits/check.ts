@@ -1,6 +1,5 @@
 // The last look before a CLI starts: every file it will be shown is read again and must be the pinned one. A file that could
 // not be read is no proof of damage, and never marks a tool for reinstalling.
-import { join } from 'node:path';
 import type { ToolItem } from '../../../shared/projects.ts';
 import { type Choice, instructions, isClaude, usable } from './choose.ts';
 import { folderDigest, plainWay } from './files.ts';

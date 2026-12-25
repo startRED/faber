@@ -4,20 +4,32 @@ import type { Tuning } from '../contract/driver.ts';
 import { tuningOf } from '../core/model.ts';
 import type { Vendor } from '../shared/model.ts';
 import { type CatalogKit, mcpServers, NO_CATALOG } from './mcp_servers.ts';
+import { catalogKit, type ComputerUse } from './kits.ts';
 import { ownServers } from './own_servers.ts';
 import { projectSettings } from './project_settings.ts';
 import { type LessonSkills, projectSkills } from './project_skills.ts';
+import { limitsAndOffers, type Shop, toolbox } from './toolbox.ts';
+import { patientReader } from '../projects/tool_inventory.ts';
 
-/** What other lanes bring: the installed catalog and the lessons a skill is written from. */
+/** What other lanes bring. Without the shop there is no catalog: its commands and the agent's `Catalog` say they are not there. */
 export interface ToolsParts {
-  readonly catalog?: CatalogKit;
+  // contract-request: lane installs gives the store and what changes it; lane waits, the computer's control.
+  readonly shop?: (s: Services) => Shop;
+  readonly computer?: ComputerUse;
+  /** For a test of what a start gets: a catalog with no store behind it. */
+  readonly catalog?: (s: Services) => CatalogKit;
+  /** What a skill is written from. */
   readonly lessons?: LessonSkills;
 }
 
-export function buildTools(s: Services, { catalog = NO_CATALOG, lessons }: ToolsParts = {}): Built<'tools'> {
+export function buildTools(s: Services, { shop: opened, computer, catalog: stocked, lessons }: ToolsParts = {}): Built<'tools'> {
   const settings = projectSettings(s);
   const skills = projectSkills(s, lessons);
+  const shop = opened?.(s);
+  const catalog = shop ? catalogKit(s, shop.kits, computer && { computer }) : (stocked?.(s) ?? NO_CATALOG);
   const servers = mcpServers(s, { settings, skills, catalog });
+  const reader = patientReader(s.clock);
+  const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), reader, outside: servers.outside });
 
   /** The person's settings and, in a project, whether this folder's own settings for that CLI load and what is held there. */
   const tuning = async (conversation: string, vendor: Vendor, folder: string): Promise<Tuning> => {
@@ -35,8 +47,9 @@ export function buildTools(s: Services, { catalog = NO_CATALOG, lessons }: Tools
     return { ...own, projectSettings: loads, protected: await s.projects.neverTouch(projectId, folder), publishApproval: s.projects.asksToPublish(projectId) };
   };
   return {
-    port: { delivery: servers.delivery, tuning, servers: servers.servers, busy: () => false },
-    handlers: { ...settings.handlers, ...skills.handlers, ...servers.handlers, ...ownServers(s) },
+    port: { delivery: servers.delivery, tuning, servers: servers.servers, busy: () => box?.busy() ?? false },
+    handlers: { ...settings.handlers, ...skills.handlers, ...servers.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
+    tools: { ...limitsAndOffers(s), ...box?.tools },
   };
 }
 
