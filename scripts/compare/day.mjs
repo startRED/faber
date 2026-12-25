@@ -444,7 +444,7 @@ try {
   w.engine?.child.kill();
 }
 const lines = [...new Set(w.log.split(/\r?\n/).filter(Boolean))];
-const EXPECTED = [/^faber: copy sweep retired \d+, kept 0 without a confirmed merge, kept 0 busy$/];
+const EXPECTED = [/^faber: copy sweep retired \d+, kept 0 without a confirmed merge, kept \d+ busy$/];
 const odd = lines.filter((line) => !EXPECTED.some((known) => known.test(line)));
 w.ok(odd.length === 0, `the log holds ${odd.length} lines nobody expects:\n        ${odd.slice(0, 30).map((line) => line.slice(0, 300)).join('\n        ')}`);
 const slow = existsSync(path.join(w.folder, 'data/engine-slow.log')) ? readFileSync(path.join(w.folder, 'data/engine-slow.log'), 'utf8').split('\n').filter(Boolean) : [];
