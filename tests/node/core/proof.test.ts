@@ -680,7 +680,7 @@ test('a failing check carries its exit code and error output, cut by characters'
 });
 
 test('a passing verify and a check receipt reject later failures', () => {
-  const verify = verifyTool(`${RAN}fast checks`);
+  const verify = verifyTool(`${RAN}fast checks of this folder in 1 s: 1 passed.\n\npassed: npm test (1 s)`);
   const e = edit('/w/src/a.rs');
   const both = (calls: ToolUse[]) => {
     const c = conversation(calls);
@@ -690,6 +690,9 @@ test('a passing verify and a check receipt reject later failures', () => {
   assert.deepEqual(both([e, verify]), [true, true]);
   assert.equal(both([verify, e])[0], false);
   assert.deepEqual(both([e, verify, bash('cargo test', false)]), [false, false]);
+  // Nothing passed in it: every check was left out, or no file had changed.
+  assert.equal(both([e, verifyTool(`${RAN}fast checks of this folder in 1 s: 1 left out.\n\nleft out: npm test`)])[0], false);
+  assert.equal(both([e, { ...verifyTool('No file changed in this folder since its base.'), verify_checks: { passed: [], failed: [] } }])[0], false);
 });
 
 test('a file receipt names the file the call opened', () => {

@@ -34,6 +34,7 @@ import { ownCli } from './pick_up.ts';
 import type { PlansMore } from './plans.ts';
 import { installHold } from './install_gate.ts';
 import { isCliCommand, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
+import { cleanTmp, hasTmp } from '../store/permissions.ts';
 import { naming } from './turns/naming.ts';
 import { available } from './turns/pick.ts';
 import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, timed } from './turns/queue.ts';
@@ -84,6 +85,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const open = new Map<string, Turn>();
   /** Turns whose checks hold their end. */
   const ending = new Map<string, Turn>();
+  /** The temporary files of a chat's last turn, while they are being removed. */
+  const scratch = new Map<string, Promise<void>>();
   const names = naming(s);
   const texts = sentTexts(s.dataDir);
   /** Conversations whose next turn looks at its folder first: what comes meanwhile waits behind it. Each with what to do if none starts. */
@@ -229,6 +232,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (why !== null) return elsewhere(work, why);
     const turn: Turn = { ...newStream(message), conversation, reply, sid: 0, work, retried: before?.reply === reply && before.retried, resumed: false, steering: [] };
     open.set(conversation, turn);
+    const cleaning = scratch.get(conversation);
     change(turn, (m) => {
       m.vendor = pick.vendor;
       if (pick.model === null) delete m.model;
@@ -244,6 +248,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const { area } = s.conversations.get(conversation) as Read;
     // Its own copy of the project is made before anything runs or is looked at there.
     if (area === 'project') await s.copies.ready(conversation, reply);
+    // The last turn's temporary files go before this one makes its own.
+    if (cleaning) await cleaning;
     s.conversations.edit(conversation, 'turns', (c) => delete c.projectStartPending);
     await capture(turn);
     if (!stands(turn)) return;
@@ -423,6 +429,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     turn.steering.length = 0;
     open.delete(conversation);
     const unsent = unsend(conversation);
+    cleanScratch(conversation);
     const ok = replyOf(turn)?.status === 'done';
     // Its own request goes with it; a compaction an earlier turn started does not.
     if (!ok && !s.conversations.get(conversation)?.compacting) contextOf(s)?.drop(conversation);
@@ -444,6 +451,15 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (soft('sessions.background', () => s.sessions.background(conversation), null)) soft('waits.waitForCommand', () => s.waits.waitForCommand(conversation, turn.reply), undefined);
     shown(turn, ok, unsent);
     goOn(turn, ok, approving, read);
+  };
+  /** A chat's own folder keeps no temporary files of the turn that ended. */
+  const cleanScratch = (id: string): void => {
+    const c = s.conversations.get(id);
+    if (c?.area !== 'chat' || c.workingFolder !== undefined) return;
+    const folder = s.sessions.live(id)?.folder;
+    if (folder !== undefined && !soft('the scratch folder', () => hasTmp(folder), false)) return;
+    const cleaning = s.conversations.folder(id).then(cleanTmp).catch(() => {}).finally(() => void (scratch.get(id) === cleaning && scratch.delete(id)));
+    scratch.set(id, cleaning);
   };
   const shown = (turn: Turn, ok: boolean, unsent: boolean): void => {
     const { conversation } = turn;

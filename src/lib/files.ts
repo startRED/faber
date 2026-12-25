@@ -55,21 +55,27 @@ export const realDisk: Disk = {
 };
 
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY', 'PermissionDenied', 'ResourceBusy']);
+/** Another program has the file open: Windows' own number, which the native calls carry beside a code of theirs. */
+const held = (e: unknown): boolean => typeof e === 'object' && e !== null && 'osCode' in e && (e.osCode === 32 || e.osCode === 33);
+const busy = (e: unknown): boolean => BUSY.has(codeOf(e) ?? '') || held(e);
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 /**
  * Runs a file operation again while Windows reports the file busy: an antivirus or indexer may hold a file it has just seen
- * for a few milliseconds. Gives up after about 0.9 s with the last error, which is never hidden.
+ * for a few milliseconds. Gives up after about 0.9 s with the last error, which is never hidden. `retryHeld` waits only for a
+ * file another program has open, so that one nobody may read costs no wait.
  */
-export const retryBusy = async <T>(work: () => Promise<T>, { windows = process.platform === 'win32', wait = sleep } = {}): Promise<T> => {
+export const retryBusy = async <T>(work: () => Promise<T>, { windows = process.platform === 'win32', wait = sleep, when = busy } = {}): Promise<T> => {
   for (let attempt = 0; ; attempt++) {
     try {
       return await work();
     } catch (e) {
-      if (!windows || attempt >= 8 || !BUSY.has(codeOf(e) ?? '')) throw e;
+      if (!windows || attempt >= 8 || !when(e)) throw e;
       await wait(25 * (attempt + 1));
     }
   }
 };
+
+export const retryHeld = <T>(work: () => Promise<T>, options: Parameters<typeof retryBusy>[1] = {}): Promise<T> => retryBusy(work, { ...options, when: held });
 
 /** A name beside `path` for what is to replace it, never the same twice: two programs that write one file do not share it. */
 export const temporaryBeside = (path: string): string => `${path}.${newEpoch().slice(0, 12)}.tmp`;

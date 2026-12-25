@@ -1,0 +1,177 @@
+// Who may be writing in a folder now. A point is closed, and files go back, only while nobody is.
+import type { Services } from '../../contract/ports.ts';
+import type { Read } from '../../contract/state.ts';
+import type { RewindRunning } from '../../shared/projects.ts';
+import { committing } from '../commit.ts';
+import { unlessMissing } from '../not_ported.ts';
+import { overlap } from './places.ts';
+
+interface Session {
+  readonly conversation: string;
+  readonly sid: number;
+  /** Where it was started. Null: nobody knows, so it may write anywhere. */
+  readonly folder: string | null;
+  active: readonly string[];
+  unknown: boolean;
+  /** Its conversation let it go; its processes may still be ending. */
+  closing: boolean;
+  /** All its processes ended before the conversation let it go. */
+  ended: boolean;
+}
+interface Activity {
+  readonly writers: readonly string[];
+  readonly unknown: boolean;
+}
+export type Writers = ReturnType<typeof writersOf>;
+
+export const writersOf = (s: Services, capturing: (conversation: string) => boolean) => {
+  const sessions = new Map<string, Session>();
+  /** Deleted conversations whose writers may still be at work, and the folder of each. */
+  const deleted = new Map<string, string | null>();
+  /** Where each conversation works, with what the answer was made from. */
+  const places = new Map<string, { readonly from: string; readonly folder: string | null }>();
+  const revisions = new Map<string, number>();
+  const known = new Map<string, string>();
+  /** What wrote since the conversation's last point was closed. */
+  const seen = new Map<string, Set<string>>();
+
+  const keyOf = (conversation: string, sid: number): string => `${sid} ${conversation}`;
+  const ownSessions = (id: string): Session[] => [...sessions.values()].filter((session) => session.conversation === id);
+  const sessionOf = (conversation: string, sid: number): Session => {
+    const key = keyOf(conversation, sid);
+    const live = s.sessions.live(conversation);
+    const session = sessions.get(key) ?? { conversation, sid, folder: live?.sid === sid ? live.folder : null, active: [], unknown: false, closing: false, ended: false };
+    sessions.set(key, session);
+    return session;
+  };
+
+  /** `others`: without the conversation's own turn and its session's start, for the turn that is about to begin. */
+  const activity = (id: string, others = false): Activity => {
+    const reported = new Set<string>();
+    let unknown = false;
+    for (const session of ownSessions(id)) {
+      for (const writer of session.active) reported.add(writer);
+      unknown ||= session.unknown;
+      if (session.closing) reported.add('session-closing');
+      const live = s.sessions.live(id);
+      // A CLI that is starting runs the person's hooks before it says anything.
+      const starting = !others && live?.sid === session.sid && live.model === undefined && !session.ended;
+      if (starting) reported.add('startup');
+      unknown ||= session.closing || starting;
+    }
+    const writers = [...reported].sort();
+    const c = s.conversations.get(id);
+    if (!others && (s.turns.current(id) !== undefined || c?.messages.at(-1)?.status === 'streaming')) writers.push('turn');
+    if (!others && capturing(id)) writers.push('admission');
+    if (c?.compacting) writers.push('compaction');
+    if (committing(s, id)) writers.push('commit');
+    if (unlessMissing(() => s.helpers.running(id), []).length > 0) writers.push('helpers');
+    if (unlessMissing(() => s.checks.running(id), false)) writers.push('checks');
+    return { writers, unknown };
+  };
+  const writes = ({ writers, unknown }: Activity): boolean => writers.length > 0 || unknown;
+
+  const bump = (id: string): void => void revisions.set(id, (revisions.get(id) ?? 0) + 1);
+  /** Notes that something began or ended; saying the same thing again changes nothing. */
+  const observe = (id: string): void => {
+    const now = JSON.stringify(activity(id));
+    if ((known.get(id) ?? '{"writers":[],"unknown":false}') === now) return;
+    known.set(id, now);
+    bump(id);
+  };
+
+  /** What the folder of a conversation is made from: when it moves, the folder is asked for again. */
+  const placeFrom = (c: Read): string =>
+    [c.area, c.projectId, c.projectId === undefined ? '' : unlessMissing(() => s.projects.get(c.projectId as string)?.path, ''), c.workingFolder, c.copy?.path, c.copy?.sub].join('\n');
+  /** Undefined: it was not looked at yet. Null: it cannot be told. */
+  const place = (id: string): string | null | undefined => {
+    const c = s.conversations.get(id);
+    if (!c) return deleted.get(id) ?? null;
+    const found = places.get(id);
+    return found?.from === placeFrom(c) ? found.folder : undefined;
+  };
+  /** Its folder, checked now. Throws as `conversations.folder` does. */
+  const locate = async (id: string): Promise<string> => {
+    const c = s.conversations.get(id);
+    const from = c && placeFrom(c);
+    let folder: string | null = null;
+    try {
+      return (folder = await s.conversations.folder(id));
+    } finally {
+      if (from !== undefined && s.conversations.get(id)) places.set(id, { from, folder });
+    }
+  };
+  const owners = (): string[] => [...new Set([...[...s.conversations.loaded()].map((c) => c.id), ...deleted.keys(), ...[...sessions.values()].map((session) => session.conversation)])];
+  /** Runs `then` in the same step in which every conversation at work has its folder: nothing can start between the two. */
+  const located = async <T>(then: () => T): Promise<T> => {
+    const asked = new Set<string>();
+    for (;;) {
+      const missing = owners().filter((id) => !asked.has(id) && writes(activity(id)) && place(id) === undefined);
+      if (missing.length === 0) return then();
+      for (const id of missing) {
+        asked.add(id);
+        await locate(id).catch(() => {});
+      }
+    }
+  };
+  /** Whether the conversation has something in the folder; undefined when nobody can tell where it is. */
+  const inside = (id: string, folder: string): boolean | undefined => {
+    const own = [place(id) ?? null, ...ownSessions(id).map((session) => session.folder)].filter((path) => path !== null);
+    return own.length === 0 ? undefined : own.some((path) => overlap(path, folder));
+  };
+  /** What runs over any part of the folder. Only inside `located`. `but`: the conversation whose turn is about to begin. */
+  const running = (folder: string, but?: string): RewindRunning[] =>
+    owners().flatMap((id) => {
+      const now = activity(id, id === but);
+      if (!writes(now)) return [];
+      const here = inside(id, folder);
+      return here === false ? [] : [{ conversationId: id, writers: [...now.writers], unknown: now.unknown || here === undefined }];
+    });
+  /** Changes whenever anything began or ended over the folder. */
+  const revision = (folder: string): string => {
+    const here = owners().filter((id) => inside(id, folder) !== false).sort();
+    here.forEach(observe);
+    return here.map((id) => `${id}:${revisions.get(id) ?? 0}`).join(' ');
+  };
+
+  return {
+    place, locate, located, running, revision, observe, bump, deleted,
+    active: (id: string): boolean => writes(activity(id)),
+    writing: (id: string): boolean => ownSessions(id).some((session) => session.active.length > 0 || session.unknown || (s.sessions.live(id)?.sid === session.sid && s.sessions.live(id)?.model === undefined && !session.ended)),
+    started: (conversation: string, sid: number): void => {
+      sessionOf(conversation, sid);
+      observe(conversation);
+    },
+    reported(conversation: string, sid: number, active: readonly string[], unknown: boolean): void {
+      const session = sessionOf(conversation, sid);
+      session.active = [...active];
+      session.unknown = unknown;
+      const own = seen.get(conversation) ?? new Set();
+      for (const writer of active) own.add(writer);
+      seen.set(conversation, own);
+      observe(conversation);
+    },
+    letGo(conversation: string, sid: number): void {
+      const session = sessions.get(keyOf(conversation, sid));
+      if (session?.ended) sessions.delete(keyOf(conversation, sid));
+      else if (session) session.closing = true;
+      observe(conversation);
+    },
+    ended(conversation: string, sid: number): void {
+      const session = sessions.get(keyOf(conversation, sid));
+      if (session && s.sessions.live(conversation)?.sid === sid) Object.assign(session, { active: [], unknown: false, ended: true });
+      else sessions.delete(keyOf(conversation, sid));
+      observe(conversation);
+    },
+    seen: (): [string, readonly string[]][] => [...seen].map(([id, writers]) => [id, [...writers]]),
+    /** Its points are closed: what wrote before says nothing of the next one. */
+    settled: (id: string): void => void seen.delete(id),
+    /** Deleting what the person sees does not end what still writes. */
+    remove: (id: string): void => void deleted.set(id, places.get(id)?.folder ?? null),
+    forget(id: string): void {
+      places.delete(id);
+      if (ownSessions(id).length > 0) return;
+      for (const all of [revisions, known, seen]) all.delete(id);
+    },
+  };
+};

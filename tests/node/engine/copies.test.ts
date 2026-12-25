@@ -253,6 +253,25 @@ test('an agent at work, or a message while git looked, makes the deletion ask', 
   assert.equal((await s.port.release('one', true)).stands(), true);
 });
 
+test('of two related copies deleted in a row, the second asks while the first is going', async () => {
+  const s = setup();
+  const [first] = [await idle(s, 'aaaa-1'), await idle(s, 'bbbb-2'), await idle(s, 'cccc-3')];
+  s.git.related = true;
+  const [release, looked] = [await s.port.release('aaaa-1', false), await s.port.release('cccc-3', false)];
+  assert.equal(release.stands(), true, 'the other branches hold its commits');
+  assert.equal(looked.stands(), false, 'a look from before the first one went is worth nothing');
+  s.git.busy = true;
+  s.records.delete('aaaa-1');
+  const two = await s.port.release('bbbb-2', false);
+  assert.equal(two.stands(), true, 'the third one still holds them');
+  await assert.rejects(s.port.release('cccc-3', false), failsWith('error.copy.unsaved'), 'nobody else does');
+  // The branch is gone: what is asked of git says so by itself.
+  s.git.busy = false;
+  release.drop();
+  await until(() => s.git.said().includes(`branch -D ${first.branch}`));
+  await assert.rejects(s.port.release('cccc-3', false), failsWith('error.copy.unsaved'));
+});
+
 test('a copy a program still holds is tried again a few times', async () => {
   const s = setup();
   const copy = await idle(s, 'one');
