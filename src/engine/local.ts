@@ -95,13 +95,13 @@ export const localWith =
         server.claim(served, conversation);
         await served.started;
         if (server.current() !== served) throw new Fail('error.localModel.stopped');
-        return { port: served.port, context: served.model.context, name: served.model.name };
+        return { server: served.number, port: served.port, context: served.model.context, name: served.model.name };
       },
       whyMissing: (id) => (!list.now().models.some((m) => m.id === id) ? 'error.localModel.gone' : driven() ? null : 'error.localModel.driver'),
       untilLoaded: server.untilLoaded,
       async stop() {
         trial.stop();
-        server.stop();
+        server.close();
         await Promise.all([server.over(), fetches.close()]);
       },
       environment: server.environment,

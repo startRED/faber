@@ -46,9 +46,9 @@ pub fn tray_side(scale: f64) -> u32 {
 
 pub fn tray_png(side: u32) -> &'static [u8] {
     match side {
-        16 => include_bytes!("../../../src-tauri/icons/tray-16.png"),
-        24 => include_bytes!("../../../src-tauri/icons/tray-24.png"),
-        _ => include_bytes!("../../../src-tauri/icons/tray-32.png"),
+        16 => include_bytes!("../../../assets/tray-16.png"),
+        24 => include_bytes!("../../../assets/tray-24.png"),
+        _ => include_bytes!("../../../assets/tray-32.png"),
     }
 }
 

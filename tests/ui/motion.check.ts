@@ -1,6 +1,6 @@
 import { createComponent, createSignal, Show } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { animateDetails, animateList, leaveColumn, sentMessage } from '../../ui/motion.ts';
 import { check, deepEqual, equal, finished, frames, ok } from './check.ts';
 

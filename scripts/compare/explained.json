@@ -1,1 +1,4 @@
-[]
+[
+  {"case":"^rewind/edited-between-turns$","where":"^/steps/5/ok/(conflicts|files/1/conflict)$","reason":"Rust takes back a file the person changed between two turns without saying so; here it is a conflict"},
+  {"case":"^(projects/tools|refusals/names-nothing)$","where":"^/steps/\\d+/ok/12[678]/runtimeFits$","reason":"the three tools that need a graphics card fit by the memory free on it at that moment"}
+]

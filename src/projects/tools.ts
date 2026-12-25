@@ -1,7 +1,6 @@
 // The curated tools on this computer: what is installed, and every way it changes. One store for the whole engine; the kits of
 // the sessions read it, and the Catalog screen and the agent's `catalog` tool change it through the same functions.
-import { isAbsolute, join } from 'node:path';
-import { findCli } from '../store/cli.ts';
+import { join } from 'node:path';
 import type { Reach } from '../store/install.ts';
 import { availableVramMb, spawn } from '../native/index.ts';
 import type { PluginDefinition, ReplacementPlan, ToolItem } from '../shared/projects.ts';
@@ -12,6 +11,7 @@ import type { Sources } from './tools/download.ts';
 import { type Installer, InstallRefused } from './tools/kits/installer.ts';
 import { type ToolStore } from './tools/kits/store.ts';
 import { checkRoot, fileRoots, locationUnavailable, sourceRoot, usable } from './tools/location.ts';
+import { type FindNode, nodeOnPath } from './tools/node.ts';
 import { pluginParts } from './tools/plugin_delivery.ts';
 import { expand, itemOf as pluginItem, partSource } from './tools/plugins.ts';
 import { prune } from './tools/prune.ts';
@@ -38,7 +38,7 @@ export interface StoreOptions {
   readonly items?: readonly ToolItem[];
   readonly plugins?: readonly PluginDefinition[];
   /** Node by its whole path; looked up on PATH by default. */
-  readonly node?: () => string | undefined;
+  readonly node?: FindNode;
   readonly runtimes?: RuntimePorts;
   /** Cuts a change short (tests). */
   readonly fault?: (step: Step) => void | Promise<void>;
@@ -64,10 +64,6 @@ export interface Tools extends ToolStore, Installer {
 }
 
 const thisComputer: RuntimePorts = { uv: findUv, start: spawn, vram: availableVramMb, space: spaceAt };
-const nodeOnPath = (): string | undefined => {
-  const command = findCli('node')?.command;
-  return command !== undefined && isAbsolute(command) ? command : undefined;
-};
 function stockOf({ data, newStorage, items = catalog(), plugins = pluginCatalog() }: StoreOptions): Stock {
   const all = [...items, ...plugins.map(pluginItem).filter(({ id }) => !items.some((item) => item.id === id))];
   const newRoot = async (): Promise<string | undefined> => {
@@ -109,8 +105,8 @@ export function tools(options: StoreOptions): Tools {
       const own = find(item.id);
       return own !== undefined && sameItem(own, item);
     },
-    lacksNode: async (item) => lacksNode(depot, item),
-    uvAvailable: async () => runtimes.uv() !== undefined,
+    lacksNode: (item) => lacksNode(depot, item),
+    uvAvailable: async () => (await runtimes.uv()) !== undefined,
     runtimeAvailable: (item) => item.runtime === undefined || available(item),
     downloadSize,
     hasCopy: (id) =>

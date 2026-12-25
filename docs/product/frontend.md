@@ -9,8 +9,8 @@ Faber supplies two original instruction skills beside its own guide in the exist
 
 | Skill | When it applies | Source |
 | :--- | :--- | :--- |
-| frontend-craft | Before writing anything a person sees in a browser: a site, an app screen, a form or an explainer, even one HTML file | [Instructions](../../engine-projects/src/frontend-skills/frontend-craft/SKILL.md) |
-| frontend-proof | Before saying a page or screen is done, or an explicitly requested audit | [Instructions](../../engine-projects/src/frontend-skills/frontend-proof/SKILL.md) |
+| frontend-craft | Before writing anything a person sees in a browser: a site, an app screen, a form or an explainer, even one HTML file | [Instructions](../../src/projects/guide/skills/frontend-craft/SKILL.md) |
+| frontend-proof | Before saying a page or screen is done, or an explicitly requested audit | [Instructions](../../src/projects/guide/skills/frontend-proof/SKILL.md) |
 
 These are first-party instructions, not copies or bundled versions of catalog skills. Existing design, motion and
 framework skills remain useful; these supply the project-aware interaction and proof workflow between them. They

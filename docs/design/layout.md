@@ -126,7 +126,7 @@ placement and parks the box. Layers covering the page still take it out of the w
 hit-tested as painted content synchronously, with its input block restored before returning; the stage behind it
 does not hide its native page during an overlay exit either.
 The pane is a native rectangle, so the shell draws the box's corners over the page in the card's colour, smooth, and gives
-the page the screen's thin scrollbars (`src-tauri/src/pane/round.js`, in a world of its own the page's scripts never see,
+the page the screen's thin scrollbars (`src/host/pane/round.js`, in a world of its own the page's scripts never see,
 `site_round`). With no page yet the box stays, calm, with a globe and what it is for in its middle. Where Firefox keeps a profile, the
 More menu has "Sign in with your Firefox": a dialog on the rewind dialog's surface (the page steps aside
 for it like for any layer) with one primary action per step, Continue, then Bring over; the site list scrolls inside a

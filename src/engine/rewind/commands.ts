@@ -27,6 +27,8 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
   /** `history` when anything was ever kept here: asking never makes an empty one. */
   const existing = async (): Promise<HistoryThread | null> => (historyThere(s.dataDir) ? rewind.history() : null);
   const runningIn = (folder: string) => writers.located(() => writers.running(folder));
+  /** A restore was left half done here, or may have been. */
+  const unfinished = (folder: string | null): boolean => rewind.recovering || rewind.broken(folder);
   const taken = (folder: string): boolean => [...admission].some((other) => overlap(other, folder));
 
   /**
@@ -67,7 +69,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
       const folder = await writers.locate(id);
       const now = await rewind.history();
       await writers.located(() => {
-        if (rewind.recovering) throw new Fail('error.rewind.recovery');
+        if (unfinished(folder)) throw new Fail('error.rewind.recovery');
         if (taken(folder)) throw new Fail('error.rewind.busy');
         if (writers.running(folder).length > 0) throw new Fail('error.rewind.running');
         if (!now) throw new Fail('error.rewind.unavailable');
@@ -194,22 +196,23 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
       const c = await s.conversations.open(id);
       const now = await existing();
       const infos = now && (await now.call('restored', id)) ? await now.call('redos', id, await handOver(c), s.clock.now()) : [];
-      return rewind.recovering && !infos.some((info) => info.recovery) ? [{ id: '', messageId: '', mode: 'both', expiresAt: 0, recovery: true }, ...infos] : infos;
+      return unfinished(writers.about(id)) && !infos.some((info) => info.recovery) ? [{ id: '', messageId: '', mode: 'both', expiresAt: 0, recovery: true }, ...infos] : infos;
     },
     async rewind_redo_preview({ request }) {
       const c = await s.conversations.open(request.conversationId);
       const folder = await writers.locate(request.conversationId);
-      if (request.id === '' && rewind.recovering) return { ...emptyPreview({ incomplete: true }, true), running: await runningIn(folder) };
+      if (request.id === '' && unfinished(folder)) return { ...emptyPreview({ incomplete: true }, true), running: await runningIn(folder) };
       const now = await existing();
       if (!now) throw new Fail('error.rewind.unavailable');
       const preview = await now.call('redoPreview', request, await handOver(c), s.clock.now());
       const root = preview.recovery ? undefined : await now.call('redoRoot', request.id);
       if (root !== undefined) await sameFolder(folder, root);
-      return { ...preview, running: await runningIn(folder), recovery: preview.recovery || rewind.recovering };
+      return { ...preview, running: await runningIn(folder), recovery: preview.recovery || unfinished(folder) };
     },
     async rewind_recover({ id }) {
       await s.conversations.open(id);
       await recover();
+      if (rewind.broken(await writers.locate(id).catch(() => writers.about(id)))) throw new Fail('error.rewind.recovery');
     },
     async rewind_preview({ request }) {
       const { conversationId: id, messageId, mode } = request;
@@ -225,7 +228,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
         if (files) throw error;
         return emptyPreview();
       }) : emptyPreview({ unavailable: files, incomplete: files });
-      const preview: RewindPreview = { ...asked, running: await runningIn(folder), messages, recovery: asked.recovery || rewind.recovering, notice: OLD_HANDLE };
+      const preview: RewindPreview = { ...asked, running: await runningIn(folder), messages, recovery: asked.recovery || unfinished(folder), notice: OLD_HANDLE };
       if (!files || !(markers.some((marker) => marker.coverage.unavailable) || (now && (await now.call('missing', markers))))) return preview;
       return { ...preview, coverage: { ...preview.coverage, incomplete: true, unavailable: true }, files: preview.files.map((file) => ({ ...file, conflict: true })), conflicts: preview.files.length };
     },

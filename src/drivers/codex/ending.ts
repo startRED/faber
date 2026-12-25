@@ -9,7 +9,7 @@ import { treeGone } from './process.ts';
 import { settleCommand } from './requests.ts';
 import { endProcess, now, ownsProcess, refreshWriters, removeThread, retryCommands, sharedDoubt } from './service.ts';
 import type { Service } from './service.ts';
-import { nativePending } from './thread.ts';
+import { failed, nativePending } from './thread.ts';
 import type { Thread } from './thread.ts';
 import { writerExitDetail } from './words.ts';
 
@@ -41,7 +41,7 @@ export const wireEnded = async (svc: Service): Promise<void> => {
     const { commands, unconfirmed } = t.writers;
     const confirmed = serverGone(svc, t) && commands.size === 0 && unconfirmed.size === 0;
     t.sink({ type: 'writers', active: [], unknown: true });
-    t.sink({ type: 'error', message: `${writerExitDetail(t.params.helper, confirmed)}${message}`, fatal: true });
+    failed(t, `${writerExitDetail(t.params.helper, confirmed)}${message}`);
   }
 };
 

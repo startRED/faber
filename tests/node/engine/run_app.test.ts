@@ -133,6 +133,7 @@ test('an edit of the scripts or of npm\'s settings asks again, and nothing start
   d.declares('first');
   const id = d.conversation();
   const first = seenOf(await d.start(id));
+  await assert.rejects(d.confirm(id, 'something else'), { key: 'error.host.badArgs' });
   d.declares('second');
   const second = seenOf(await d.confirm(id, first));
   writeFileSync(join(d.project, '.npmrc'), 'script-shell=custom-shell\n');

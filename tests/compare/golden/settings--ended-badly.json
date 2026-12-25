@@ -1,0 +1,21 @@
+{
+"steps":[
+{"command":"state","ok":{"background":{"items":[],"revision":"<revision>"},"conversations":[],"groups":[],"look":{"$value":"f45847cb0559ca6b"},"models":[],"profiles":{"$value":"0a87e11293fe9e36"},"projects":[],"quotas":[],"running":{"items":[],"revision":"<revision>"},"settings":{"autostart":false,"extensionDevMode":false,"extensionReload":true,"keepAwake":true,"notificationSound":true,"notifications":true,"permissions":"dontAsk","profile":"chat","programsOutOfReach":["1password.exe","bitwarden.exe","keepass.exe","keepassxc.exe","lastpass.exe","nordpass.exe","proton pass.exe","enpass.exe","roboform.exe","keeperpasswordmanager.exe","keeper password manager.exe","authenticator.exe","veracrypt.exe","kleopatra.exe","qw.exe","consent.exe","credentialuibroker.exe"],"resumeInterrupted":true,"seeOtherWindows":false,"strongerWhenStuck":false,"terminalFontSize":13,"terminalScrollback":5000,"terminalShell":"auto","userHooks":false},"storageChoice":{"ask":false,"custom":false,"folder":"<world>\\data","locked":true,"notice":null},"uncleanExit":{"at":"<time>","panic":false,"panicOnly":false,"started":1767322800000},"usage":[],"vendors":[],"version":"0.1.0"}},
+{"command":"problem_report","ok":{"environment":"Build commit: <the program>\nRelease channel: stable\nOperating system: windows 1126200\nCPU architecture: x86_64\nShell: unknown\nInterface language: en\nCrash kind: unclean-exit","url":"https://github.com/startRED/faber/issues/new?template=bug_report.yml&version=0.1.0&environment=Build+commit%3A+8cfa0a8f2765%0ARelease+channel%3A+stable%0AOperating+system%3A+windows+1126200%0ACPU+architecture%3A+x86_64%0AShell%3A+unknown%0AInterface+language%3A+en%0ACrash+kind%3A+unclean-exit","version":"0.1.0"}},
+{"command":"dismiss_unclean_exit","ok":null},
+{"$value":"4508e0ba4cd261c0"},
+{"$value":"4508e0ba4cd261c0"}
+],
+"says":{
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
+},
+"calls":[
+
+],
+"files":{
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"data/crashes.jsonl":"{\"at\":<time>,\"commit\":\"8cfa0a8f2765\",\"kind\":\"unclean-exit\",\"started\":1767322800000,\"version\":\"2.0.0\"}\n",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n"
+}
+}

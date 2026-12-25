@@ -201,6 +201,39 @@ test('a copy that was not switched goes once its drive is back', async () => {
   await f.whole('voice', true);
 });
 
+test('half a copy goes once its drive is back, and nothing else there does', async () => {
+  const f = fixture();
+  await crash(f, 'copied');
+  renameSync(f.chosen, join(f.base, 'Away'));
+  await mend(f);
+  await mend(f);
+  renameSync(join(f.base, 'Away'), f.chosen);
+  assert.ok(existsSync(join(f.target, 'move-staging')));
+  put(join(f.to, VOICE, 'theirs.txt'), "not Faber's");
+  assert.equal(await mend(f), undefined);
+  assert.deepEqual([existsSync(join(f.target, 'move-staging')), existsSync(join(f.data, FOLDER, 'halves.json'))], [false, false]);
+  assert.equal(read(f.to, `${VOICE}/theirs.txt`), "not Faber's");
+  assert.equal(await f.live('voice', VOICE), join(f.tools, VOICE));
+});
+
+test('a copy the first engine placed and had no time to note goes only while it equals its original', async () => {
+  for (const changed of [false, true]) {
+    const f = fixture();
+    await crash(f, 'published');
+    const journal = JSON.parse(read(f.journal)) as { items: { id: string; published: boolean; publishing?: boolean }[] };
+    for (const item of journal.items) {
+      delete item.publishing;
+      if (item.id === 'voice') item.published = false;
+    }
+    writeFileSync(f.journal, JSON.stringify(journal));
+    if (changed) put(join(f.to, VOICE, 'source'), 'theirs');
+    await mend(f);
+    assert.equal(existsSync(join(f.to, VOICE)), changed);
+    assert.ok(readFileSync(join(f.tools, VOICE, 'model.bin')).equals(model));
+    if (!changed) assert.deepEqual((await move(f)).moved, ['voice']);
+  }
+});
+
 test('what took the place meanwhile is never deleted, by the move or by the next start', async () => {
   for (const cut of [false, true]) {
     const f = fixture();

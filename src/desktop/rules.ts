@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { BUNDLE } from './legacy_drafts.ts';
-import themes from '../../src-tauri/src/themes.json' with { type: 'json' };
+import themes from '../../assets/themes.json' with { type: 'json' };
 
 export const SCREEN_SCHEME = 'faber';
 export const SCREEN_ORIGIN = `${SCREEN_SCHEME}://app`;

@@ -52,8 +52,7 @@ export const maskedDiagnostic = (text: string, limitBytes = MAX_DIAGNOSTIC_BYTES
 };
 
 /**
- * The end of a failure too long to be kept whole. contract-request: `turns` keeps it as the call's `failure_tail` when a tool
- * fails; until then a long failure shows its beginning.
+ * The end of a failure too long to be kept whole: `turns` keeps it as the call's `failure_tail`.
  */
 export const retainedFailureTail = (text: string): string | undefined => {
   if (byteLength(text) > MAX_FAILURE_SCAN_BYTES || charCount(text) <= TOOL_OUTPUT_CHARS) return undefined;

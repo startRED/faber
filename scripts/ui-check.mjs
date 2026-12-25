@@ -103,7 +103,7 @@ async function main(filter) {
       const debug = `http://127.0.0.1:${readFileSync(port, 'utf8').split('\n')[0]}/json/list`;
       const page = (await (await fetch(debug)).json()).find((target) => target.type === 'page');
       send = await connect(page.webSocketDebuggerUrl);
-      const themes = JSON.parse(readFileSync(join(root, 'src-tauri/src/themes.json'), 'utf8'));
+      const themes = JSON.parse(readFileSync(join(root, 'assets/themes.json'), 'utf8'));
       const effects = { ambient: false, texture: false, glow: false };
       const appearance = { base: 'sala', ground: 'sala', accent: '#f3f0e8', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'full', effects };
       const look = { vars: themes.css.base, scheme: 'dark', motion: 'full', effects, checks: [], notices: [], appearance };

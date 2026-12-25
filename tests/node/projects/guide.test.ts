@@ -107,16 +107,6 @@ test("Faber's own guides stay inside their share of the listing, in the form the
   assert.ok(cost <= FABER_GUIDES_TARGET, `Faber's guides cost ${cost} characters of ${FABER_GUIDES_TARGET}: shorten a description`);
 });
 
-/** Until the first engine is gone both keep the same words. */
-test('the texts are the ones of the first engine', { skip: !existsSync(join(ROOT, 'engine-projects/src/guide.md')) }, async () => {
-  assert.equal(await guideText(), read('engine-projects/src/guide.md'));
-  const folders = ['frontend-skills', 'game-skills', 'knowledge-skills', 'work-skills'];
-  for (const name of ORIGINAL_SKILLS) {
-    const from = folders.map((folder) => `engine-projects/src/${folder}/${name}/SKILL.md`).find((path) => existsSync(join(ROOT, path)));
-    assert.equal(await originalSkill(name), read(from!), name);
-  }
-});
-
 test('the screen\'s language is the chosen one, else the first of the system that Faber has', () => {
   const cases: [string | undefined, string[], Language][] = [
     ['de', ['fr'], 'de'], [undefined, ['ja-JP', 'pt_PT', 'fr'], 'pt-BR'], ['system', ['es-AR'], 'es'], [undefined, ['ja'], 'en'], [undefined, [], 'en'],

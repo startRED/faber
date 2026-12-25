@@ -1,6 +1,6 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import type { Message } from '../../ui/api.ts';
 import { quoted, ToEnd } from '../../ui/Floating.tsx';
 import { LANGUAGES, useLanguage, t } from '../../ui/i18n.ts';

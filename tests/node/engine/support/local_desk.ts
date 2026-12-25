@@ -76,6 +76,8 @@ export const localDesk = async (options: DeskOptions = {}) => {
   const retired: string[] = [];
   const records = new Map<string, { id: string; compacting?: boolean }>();
   const working = new Set<string>();
+  /** Conversations with a helper at work. */
+  const helped = new Set<string>();
   const sessions = new Map<string, { sid: number; vendor: string }>();
   const dialogs = { file: null as string | null, folder: null as string | null };
   const installed = new Set(['claude']);
@@ -104,11 +106,16 @@ export const localDesk = async (options: DeskOptions = {}) => {
       current: (id: string) => (working.has(id) ? { conversation: id, reply: 'r', sid: 1 } : undefined),
       heard: (id: string, _sid: number, event: EngineEvent) => void heard.push({ id, event }),
     },
+    helpers: { running: (id: string) => (helped.has(id) ? ['Helper'] : []) },
     sessions: {
       live: (id: string) => sessions.get(id),
       retire: (id: string) => void (retired.push(id), sessions.delete(id)),
+      died: (id: string, _sid: number, message: string) => {
+        retired.push(id);
+        sessions.delete(id);
+        heard.push({ id, event: { type: 'error', message, fatal: true } });
+      },
     },
-    helpers: { running: () => [] },
     native: {
       async spawn({ args = [], env = {} }: SpawnOptions) {
         const [stdin, stdout, stderr] = [new PassThrough(), new PassThrough(), new PassThrough()];
@@ -154,7 +161,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
   const run = handlers as Required<NonNullable<typeof handlers>>;
   const program = write(SERVER);
   const desk = {
-    dir, write, clock, told, said, starts, heard, retired, records, working, sessions, dialogs, installed, script, port, services, program,
+    dir, write, clock, told, said, starts, heard, retired, records, working, helped, sessions, dialogs, installed, script, port, services, program,
     saved: () => kept,
     keep: (change: Partial<LocalModels>) => void (kept = { ...kept, ...change }),
     /** The command, as the screen calls it. */

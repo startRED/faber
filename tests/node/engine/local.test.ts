@@ -165,6 +165,20 @@ test('an idle server ends with its agents, and a reply under way keeps it', plai
   assert.deepEqual([desk.states().at(-1), server!.ended, desk.retired], ['off', true, ['c']]);
 }));
 
+test('a helper asked for by an agent of this PC keeps its server after the reply ended', plain(async (desk) => {
+  await desk.port.serve('a', desk.model('first').id);
+  desk.conversation('c', false);
+  const [server] = desk.starts;
+  desk.helped.add('c');
+  assert.equal(await keyOf(desk.port.serve('other', desk.model('second').id)), 'error.localModel.busy', 'its report comes back to this very model');
+  server!.log('x server is entering sleeping state');
+  await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual([server!.ended, desk.retired], [false, []]);
+  desk.helped.clear();
+  desk.clock.tick(60_000);
+  assert.deepEqual([server!.ended, desk.retired], [true, ['c']]);
+}));
+
 test('a server that dies ends the reply that waited, and says what it said', plain(async (desk) => {
   const model = desk.model('first');
   await desk.port.serve('a', model.id);
@@ -198,19 +212,21 @@ test('an engine whose log says it another way is asked whether the model is load
 });
 
 test('what the agent is told waits until the model is loaded', plain(async (desk) => {
-  await desk.port.serve('a', desk.model('first').id);
+  const run = await desk.port.serve('a', desk.model('first').id);
   const heard: string[] = [];
   const revoked: string[] = [];
   const agent = () => sessionFrom((c: SessionCommand) => void heard.push(c.kind === 'send' ? c.turn.text : c.kind), { id: 'a', revoke: () => void revoked.push('a') });
-  const held = desk.port.untilLoaded(agent());
+  const held = desk.port.untilLoaded(agent(), run);
   held.send(turn('first words'));
   assert.deepEqual(heard, [], 'the CLI would knock on a closed door');
   // Stopped before the model is there: it has a turn to end.
-  const stopped = desk.port.untilLoaded(agent());
+  const stopped = desk.port.untilLoaded(agent(), run);
   stopped.send(turn('other words'));
   stopped.interrupt();
   assert.deepEqual(heard.splice(0), ['other words', 'interrupt']);
-  const closed = desk.port.untilLoaded(agent());
+  stopped.send(turn('words after the stop'));
+  assert.deepEqual(heard, [], 'the model is still loading');
+  const closed = desk.port.untilLoaded(agent(), run);
   closed.send(turn('never said'));
   closed.close();
   assert.deepEqual([heard.splice(0), revoked], [['close'], ['a']], 'what its tools were allowed ends with it');
@@ -218,9 +234,9 @@ test('what the agent is told waits until the model is loaded', plain(async (desk
   desk.starts[0]!.log('main: model loaded');
   await until('the agent hears it', () => heard.length > 0);
   held.send(turn('more words'));
-  assert.deepEqual(heard, ['first words', 'more words']);
+  assert.deepEqual(heard, ['first words', 'words after the stop', 'more words']);
   const after = agent();
-  assert.equal(desk.port.untilLoaded(after), after);
+  assert.equal(desk.port.untilLoaded(after, run), after);
 }));
 
 // `netstat -ano -p TCP` on a Windows in Portuguese, 2026-12-24.
@@ -259,7 +275,7 @@ test('an agent gets the address only once the engine itself listens there', asyn
     let served = false;
     const serving = desk.port.serve('a', model.id).then((run) => ((served = true), run));
     await until('the system was asked', () => looks === 1);
-    assert.throws(() => desk.port.environment({ port: 40_000, context: 1, name: '' }), { key: 'error.localModel.stopped' });
+    assert.throws(() => desk.port.environment({ server: 1, port: 40_000, context: 1, name: '' }), { key: 'error.localModel.stopped' });
     holders = [PID];
     await until('it is asked again', () => (desk.clock.tick(150), looks === 2));
     const run = await serving;
@@ -274,4 +290,29 @@ test('an agent gets the address only once the engine itself listens there', asyn
 test("the names set in Faber's environment are taken from both programs", withDesk({ parts: { names: () => ['LLAMA_ARG_TOOLS', 'OTEL_LOG_USER_PROMPTS'] } }, async (desk) => {
   const run = await desk.port.serve('a', desk.model('first').id);
   assert.deepEqual([desk.starts[0]!.env['LLAMA_ARG_TOOLS'], desk.port.environment(run)['OTEL_LOG_USER_PROMPTS']], [null, null]);
+  // The server is a program Faber starts like any other: it gets no word of who may command Faber.
+  assert.deepEqual([desk.starts[0]!.env['FABER_AGENT_TOKEN'], desk.starts[0]!.env['FABER_AGENT_DEPTH']], [null, '1']);
+}));
+
+test('another server on the same port is not the one an agent was started for', withDesk({ parts: { freePort: async () => 40_000 } }, async (desk) => {
+  const [first, second] = [desk.model('first'), desk.model('second')];
+  const before = await desk.port.serve('a', first.id);
+  const now = await desk.port.serve('b', second.id);
+  assert.equal(before.port, now.port);
+  assert.throws(() => desk.port.environment(before), { key: 'error.localModel.stopped' });
+  let closed = false;
+  const agent = sessionFrom((c) => void (closed ||= c.kind === 'close'));
+  assert.throws(() => desk.port.untilLoaded(agent, before), { key: 'error.localModel.stopped' });
+  assert.ok(closed, 'its words would go to the other model');
+  assert.ok(desk.port.environment(now)['ANTHROPIC_BASE_URL']);
+}));
+
+test('the processes of an agent that waits for its model show once it runs', plain(async (desk) => {
+  const run = await desk.port.serve('a', desk.model('first').id);
+  let tree: object | undefined;
+  const agent = Object.defineProperty(sessionFrom(() => {}), 'tree', { get: () => tree });
+  const held = desk.port.untilLoaded(agent, run);
+  assert.equal(held.tree, undefined);
+  tree = {};
+  assert.equal(held.tree, tree);
 }));

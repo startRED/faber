@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { guarded, type Permissions, type Tuning } from '../../contract/driver.ts';
 import type { Services, Tools } from '../../contract/ports.ts';
+import { tuningOf } from '../../core/model.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { PermissionMode, Vendor } from '../../shared/model.ts';
 import type { Standing, WithStanding } from '../mcp_servers.ts';
@@ -41,13 +42,21 @@ export interface Looked {
   readonly level: () => Level;
 }
 export const looking = (s: Services, { conversation, vendor, folder, level }: Looked) => {
-  const tuning = (): Promise<Tuning> => s.tools.tuning(conversation, vendor, folder);
-  const standing = (permissions: Permissions): Promise<Standing> => (s.tools as Tools & WithStanding).standing({ conversation, vendor, permissions, folder });
-  const moved = (before: Level): boolean => !isDeepStrictEqual(level(), before);
+  /** The person's settings as the last answer of `tuning` had them. */
+  let settings = tuningOf(s.store.settings.now());
+  const tuning = (): Promise<Tuning> => {
+    settings = tuningOf(s.store.settings.now());
+    return s.tools.tuning(conversation, vendor, folder);
+  };
+  const tools = s.tools as Tools & WithStanding;
+  const standing = (permissions: Permissions): Promise<Standing> => tools.standing({ conversation, vendor, permissions, folder });
+  const moved = (before: Level): boolean => !isDeepStrictEqual(level(), before) || !isDeepStrictEqual(tuningOf(s.store.settings.now()), settings);
   return {
     tuning,
     standing,
-    /** The level is another one now. Throws when nothing may start any more. */
+    /** `Standing.own` alone, which is all an open session is compared by. */
+    own: (permissions: Permissions): Promise<Standing['own']> => tools.own({ conversation, vendor, permissions }),
+    /** The level or a setting is another one now. Throws when nothing may start any more. */
     moved,
     /** Anything read before is another thing now. Nothing may wait between this answer and the opening. */
     async changed(before: Seen): Promise<boolean> {

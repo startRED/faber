@@ -159,7 +159,10 @@ export class FakeServer implements ServerProcess {
     return left;
   }
   async nextMessage(): Promise<Message> {
-    await flush();
+    // Real files are read on the way to some messages, which on a busy machine takes longer than one round.
+    const late = performance.now() + 5_000;
+    do await flush();
+    while (this.sent.length <= this.read && performance.now() < late);
     const message = this.sent[this.read];
     assert.ok(message, 'nothing was written to the server');
     this.read += 1;

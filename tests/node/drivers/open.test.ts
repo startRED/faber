@@ -139,7 +139,7 @@ test('Claude Code gets the same token, hidden and ended the same way', async () 
   assert.ok(identity.revoked > 0);
 });
 
-const RUN = { port: 41_234, context: 65_536, name: 'Big' };
+const RUN = { server: 1, port: 41_234, context: 65_536, name: 'Big' };
 test('an agent on a model of this PC is sent to its server, and to nothing of the sign-in of the person', async () => {
   const parts = { ...claudeParts(new FakeProcess()), localEnvironment: ({ port }: typeof RUN) => agentEnvironment(modelOf('C:/big.gguf', 'local-big'), port, 'key-of-the-server') };
   claudeDriver('local', parts).open({ launch: launchOf({ tuning: { local: RUN } }), sink: () => {}, identity: identityOf() });
@@ -180,4 +180,19 @@ test('a CLI whose parts are not here yet opens nothing and says why', () => {
   for (const vendor of ['codex', 'gemini'] as const) {
     assert.throws(() => all[vendor].open({ launch: launchOf(), sink: () => {} }), { key: 'error.host.notPorted' });
   }
+});
+
+test('Claude Code takes a plugin folder only when its own help says so, and nothing is known before it was read', async () => {
+  let help = '';
+  const parts = { ...claudeParts(new FakeProcess()), programs: { run: async () => ({ code: 0, stdout: new TextEncoder().encode(help), stderr: new Uint8Array(), cut: false }) } };
+  const driver = claudeDriver('claude', parts);
+  assert.equal(driver.takesPlugins(), undefined);
+  await driver.probe();
+  assert.equal(driver.takesPlugins(), undefined, 'a help that names nothing is no answer');
+  help = 'Options:\n  --autocompact <auto|tokens>            Compact at that size\n';
+  await driver.probe();
+  assert.equal(driver.takesPlugins(), false);
+  help += '  --plugin-dir <path>                    Load a plugin from a folder\n';
+  await driver.probe();
+  assert.equal(driver.takesPlugins(), true);
 });

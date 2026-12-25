@@ -39,6 +39,16 @@ test('an edit keeps the values the screen never got and a name is taken once', (
   assert.equal(o.fullName(next[0] as OwnServer), 'own-docs');
 });
 
+test('a header value saved for one site is never sent to another', () => {
+  const headers = (value: string): Pick<OwnServer, 'headers'> => ({ headers: { Authorization: value } });
+  const first = saved({ ...web('https://a.example/mcp'), ...headers('Bearer s3cret') });
+  assert.deepEqual(saved({ ...web('https://a.example/v2'), ...headers('') }, first, true)[0]?.headers, { Authorization: 'Bearer s3cret' }, 'the same site');
+  for (const other of ['https://b.example/mcp', 'https://a.example:8443/mcp', 'https://a.example.b.example/mcp']) assert.equal(error({ ...web(other), ...headers('') }, first, true), 'error.ownServer.again', other);
+  assert.deepEqual(saved({ ...web('https://b.example/mcp'), ...headers('Bearer new') }, first, true)[0]?.headers, { Authorization: 'Bearer new' });
+  assert.equal(saved(web('https://b.example/mcp'), first, true)[0]?.headers, undefined);
+  assert.equal(error({ ...web('https://b.example/mcp'), headers: { constructor: '' } }, first, true), null, 'nothing was saved under that name');
+});
+
 test('a web server drops what only a program has, and the limits hold', () => {
   assert.deepEqual(saved({ ...web(' https://x.com '), command: 'npx', args: ['a'], env: { A: 'b' } })[0], { name: 'docs', revision: '1', url: 'https://x.com' });
   const big = (name: string): OwnServer => ({ ...program(name), args: ['x'.repeat(9000)] });

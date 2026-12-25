@@ -1,7 +1,7 @@
 // What a session is opened with when the person takes something back while it starts: the real sessions and tools over a driver
 // that opens nothing.
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { SessionOpen } from '../../../src/contract/driver.ts';
@@ -10,6 +10,7 @@ import type { Services } from '../../../src/contract/ports.ts';
 import { catalogKit } from '../../../src/engine/kits.ts';
 import type { CatalogKit } from '../../../src/engine/mcp_servers.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
+import { buildTools } from '../../../src/engine/tools.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
 import { item, server, shop } from '../projects/support/tool_store.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -26,6 +27,8 @@ interface Starting extends ToolsBench {
   readonly opened: SessionOpen['launch'][];
   /** How often the catalog's copy was asked for. */
   tries(): number;
+  /** How often all that a start may have was looked at, since it was last asked to open. */
+  looks(): number;
   /** Runs once: while the catalog's copy is made, or after the catalog was looked at for the `n`th time. */
   readonly meanwhile: { copy?: () => unknown; look?: readonly [n: number, work: () => unknown] };
   open(vendor: Vendor): Promise<SessionOpen['launch']>;
@@ -53,7 +56,8 @@ const starting = async (): Promise<Starting> => {
       async standing() {
         const said = await real.standing();
         const { look } = meanwhile;
-        if (look?.[0] === ++looks) await look[1]();
+        looks += 1;
+        if (look?.[0] === looks) await look[1]();
         return said;
       },
     };
@@ -77,6 +81,7 @@ const starting = async (): Promise<Starting> => {
   return {
     ...made, opened, meanwhile, skill,
     tries: () => tries,
+    looks: () => looks,
     async open(vendor) {
       looks = 0;
       await made.engine.services.sessions.start('c', { vendor, model: null, effort: null, reason: '' } as never, 'turn');
@@ -135,6 +140,23 @@ test('a server switched off during the last look before a session opens is not g
   }
 });
 
+test('a setting changed during the last look before a session opens counts for it', async () => {
+  const a = await starting();
+  a.meanwhile.look = [2, () => a.store.settings.change((now) => ({ ...now, webSearch: 'off' }))];
+  const { tuning } = await a.open('codex');
+  assert.deepEqual([a.opened.length, tuning.web], [1, 'off']);
+});
+
+test('the keys a crash left on the disk are gone before a session opens, and the saved servers stay', async () => {
+  const a = await starting();
+  const folder = join(a.data, 'faber-trust/own-mcp');
+  mkdirSync(join(folder, 'launch'), { recursive: true });
+  writeFileSync(join(folder, 'launch/old.json'), '{"key":"s3cret"}');
+  writeFileSync(join(folder, 'servers.json'), '[]');
+  buildTools(a.engine.services);
+  assert.deepEqual([existsSync(join(folder, 'launch')), existsSync(join(folder, 'servers.json'))], [false, true]);
+});
+
 test('nothing changed: one session, opened at the first try with all that is on', async () => {
   const a = await starting();
   a.skill('deploy');
@@ -142,4 +164,6 @@ test('nothing changed: one session, opened at the first try with all that is on'
   await a.engine.handlers.save_own_mcp_server!({ server: { name: 'docs', revision: '', url: 'https://example.com/mcp' }, edit: false }, call);
   const { tools } = await a.open('claude');
   assert.deepEqual([tools.projectSkills?.inUse, tools.own.servers.map(({ name }) => name), a.opened.length, a.tries()], [['deploy'], ['own-docs'], 1, 1]);
+  await a.open('claude');
+  assert.deepEqual([a.opened.length, a.tries(), a.looks()], [1, 1, 0], 'the next message goes to it, and the project is not read again');
 });

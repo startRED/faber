@@ -11,17 +11,21 @@ import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
+import type { SiblingsPlus } from './siblings.ts';
 import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
 import type { Changes, Conversations, ModuleFactory } from '../contract/ports.ts';
 import type { LiveConversation, Read } from '../contract/state.ts';
+import type { FromAgent } from '../host/dispatch.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
 import { editable } from '../store/messages.ts';
 import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
+import { appsOf } from './apps.ts';
 import { removeOwned } from './conversations/attachments.ts';
 import { afterReading, freezeTools } from './conversations/load.ts';
+import { conversationReads, readRunState } from './conversations/reads.ts';
 import { rowsOf } from './conversations/rows.ts';
 import { typedTitle } from './conversations/title.ts';
 import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
@@ -45,7 +49,7 @@ interface Entry {
 const gone = (): Fail => new Fail('error.conversationGone');
 const isGone = (e: unknown): boolean => e instanceof Fail && e.key === 'error.conversationGone';
 /** Why a deletion was refused, when the screen has something to say or ask about it. */
-const KEPT_WHY = new Set(['error.copy.unsaved', 'error.host.notPorted']);
+const KEPT_WHY = new Set(['error.copy.unsaved', 'reason.runApp.stopFailed', 'error.host.notPorted']);
 const saveKey = (e: unknown): string => (e instanceof Fail && e.key === 'error.store.full' ? 'error.chat.saveFull' : 'error.chat.saveFailed');
 
 export const conversations: ModuleFactory<'conversations'> = (s) => {
@@ -217,6 +221,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     let putBack = async (): Promise<void> => {};
     try {
       putBack = await leaveGroups(id);
+      // The app it runs has files open there, and may hold them for a moment after it was told to end.
+      await appsOf(s)?.end({ conversation: id, ...(head?.copy && { copy: head.copy.path }) });
       if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
       // Its process goes first: a turn still running would write the record again.
       s.sessions.retire(id, true);
@@ -382,6 +388,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     state: (id): RunState | null => s.turns.running().items.find((item) => item.conversationId === id)?.state ?? null,
   };
 
+  const needsYou = (id: string): boolean => s.turns.needsYou(id);
   const show = async (id: string): Promise<Conversation | null> => {
     const record = await port.open(id).catch((e: unknown) => {
       if (isGone(e)) return undefined;
@@ -390,10 +397,19 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     if (!record) return null;
     await closeOtherTemporary(id);
     onScreen = id;
+    // One that was closed may wait for the person since before: the running list takes it now.
+    s.news.say('work', { conversation: id });
     void letGo();
     // Nothing waits between this copy and its answer, so no update of the reply can come in between.
-    return memory.get(id)?.record === record ? shownConversation(record, PAGE, port.state(id) === 'needsYou') : null;
+    return memory.get(id)?.record === record ? shownConversation(record, PAGE, needsYou(id)) : null;
   };
+  const reads = conversationReads(s);
+  /** What each one in the running list is doing, without those that only wait. */
+  const running = (): Map<string, RunState> =>
+    new Map(s.turns.running().items.flatMap((item) => {
+      const state = readRunState(s, item);
+      return state === undefined ? [] : [[item.conversationId, state] as const];
+    }));
   const handlers: HandlersOf<'conversations'> = {
     open: ({ id }) => show(id),
     async messages_before({ id, messageId }) {
@@ -401,7 +417,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       const at = record?.messages.findIndex((m) => m.id === messageId) ?? -1;
       return at < 0 ? null : (record?.messages.slice(Math.max(0, at - PAGE), at).map(shownMessage) ?? null);
     },
-    conversations: (filter) => rowsOf(list(), new Map(s.turns.running().items.map((item) => [item.conversationId, item.state])), filter),
+    conversations: (filter) => rowsOf(list(), running(), filter),
+    conversation: reads.conversation,
+    conversation_headers: reads.headers,
+    conversation_steps: reads.steps,
+    conversation_command_results: reads.commandResults,
+    tool_detail: reads.toolDetail,
+    start_card: reads.startCard,
     async start_temporary_chat() {
       const { id } = port.create({ area: 'chat', temporary: true });
       try {
@@ -415,6 +437,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       return id;
     },
     close_chat: ({ id }) => closeTemporary(id),
+    show_conversation: ({ id }) => s.shell('showConversation', { id }),
     async rename({ id, title }) {
       if (!(await port.open(id).catch(() => undefined))) return;
       const typed = typedTitle(title);
@@ -426,8 +449,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       });
       listed(id);
     },
-    async pin({ id, on, by }) {
-      if (by && !on) throw new Fail('error.session.refused', 'only the person unpins a conversation');
+    async pin({ id, on, by }, { agent = by != null }: FromAgent) {
+      if (agent && !on) throw new Fail('error.session.refused', 'only the person unpins a conversation');
       const { pinnedAt, archivedAt } = await port.open(id);
       if (on === (pinnedAt !== undefined) || (on && archivedAt !== undefined)) return;
       change(id, ({ record }) => {
@@ -437,15 +460,16 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       });
       listed(id);
     },
-    async archive({ id, on, by }) {
-      if (!by) return setArchived(s, id, on);
+    async archive({ id, on, by }, { agent = by != null }: FromAgent) {
+      if (!agent) return setArchived(s, id, on);
       if (!on) throw new Fail('error.session.refused', 'only the person can bring an archived conversation back');
-      // contract-request: `Siblings.archive(by, id)`, which checks that the conversation is of its project and rests.
-      throw new Fail('error.host.notPorted', 'archive by an agent');
+      // Without a token nobody knows whose conversation it is, so leaving the token out gives nothing.
+      if (by == null) throw new Fail('error.session.agentOnly');
+      return void (await (s.siblings as SiblingsPlus).archive(by, id));
     },
     async move_to_project({ id, projectId }) {
       const moved = await moveToProject(s, id, projectId);
-      return shownConversation(moved, PAGE, port.state(id) === 'needsYou');
+      return shownConversation(moved, PAGE, needsYou(id));
     },
     remove: ({ id, discard }) => remove(id, discard ?? false),
     async seen({ id }) {

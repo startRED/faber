@@ -4,7 +4,7 @@ import type { Built, Routing, Services } from '../contract/ports.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { ModelInfo } from '../shared/engine.ts';
 import { type AccountStatus, accountStatus } from '../drivers/account.ts';
-import { pick as pickOf, type Asked } from '../core/route.ts';
+import { pick as pickOf, type Asked, type Factor, type OneRead, type Profile } from '../core/route.ts';
 import type { EngineEvent } from '../contract/driver.ts';
 import { VENDOR_ORDER } from '../core/model.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
@@ -54,6 +54,11 @@ export interface RoutingPlus extends Routing {
   readonly queued: Pick<QueuedReads, 'sent' | 'newSubject' | 'apart' | 'tidy'>;
   /** Counts the end of a handed-out conversation's turn; answers the line its report adds, or null. */
   emptyEnd: Stronger['emptyEnd'];
+  /** What a row of the table costs the quota of this moment: a helper's model is priced as Auto prices it. */
+  factor(profile: Profile): Factor;
+  /** The router's one read of the request the last reply answers: its risk and size say how deep the review goes. Undefined when
+   * nothing read it, as for a model picked by hand. */
+  lastRead(conversation: string): OneRead | undefined;
 }
 
 /** Letters kept of a plan's name the person typed. */
@@ -213,6 +218,8 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     noted: clarify.noted,
     queued: router.queued,
     emptyEnd: strongerOf(s).emptyEnd,
+    factor: auto.factor,
+    lastRead: router.lastRead,
   };
 
   s.news.on('gone', ({ conversation }) => {
@@ -221,12 +228,13 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   });
   s.news.on('clis', ({ vendors }) => void check(vendors));
   const handlers: Handlers = {
+    // Without the conversation no turn of it waits for this answer: the card is stale.
     async approve_credits({ id, turnId, vendor }) {
-      await s.conversations.open(id);
+      await s.conversations.open(id).catch(() => undefined);
       await recovery.approve(id, turnId, vendor);
     },
     async move_turn({ id, turnId }) {
-      await s.conversations.open(id);
+      await s.conversations.open(id).catch(() => undefined);
       recovery.move(id, turnId);
     },
     quota: () => ({ quotas: [...readings.values()].toSorted((a, b) => VENDOR_ORDER.indexOf(a.vendor) - VENDOR_ORDER.indexOf(b.vendor) || byteOrder(a.window, b.window)), usage: [...usage()] }),

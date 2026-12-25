@@ -7,7 +7,7 @@
 {"command":"local_models","ok":{"about":{},"chosen":null,"downloads":[],"driver":false,"engine":null,"folder":"<world>\\data\\local-models","found":[],"models":[],"ownEngine":{"here":false,"old":false,"size":"<size>","used":false},"status":null,"testing":null}}
 ],
 "says":{
-"everywhere":[{"kind":"list"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
 },
 "calls":[
 

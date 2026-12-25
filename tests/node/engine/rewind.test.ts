@@ -4,14 +4,17 @@ import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { changesWith } from '../../../src/engine/changes.ts';
+import { buildChecks } from '../../../src/engine/checks.ts';
 import type { RewindPort } from '../../../src/engine/rewind.ts';
 import type { HistoryCalls } from '../../../src/engine/rewind/calls.ts';
 import { type HistoryThread, type OpenHistory, openHistory } from '../../../src/engine/rewind/history.ts';
 import { newId } from '../../../src/lib/ids.ts';
+import { type Verifier, verifier } from '../../../src/projects/verify.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation, RewindPoint } from '../../../src/shared/model.ts';
 import type { RewindMode, RewindPreview, RewindRedoInfo, RewindResult } from '../../../src/shared/projects.ts';
 import { Listing, newFolder } from '../projects/rewind/support.ts';
+import { printed, silent } from '../projects/verify_support.ts';
 import { type Desk, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
 
 /** The real thread, with a step of the test around each call. */
@@ -189,6 +192,54 @@ test('a process the AI left behind holds the files back; an AI that only waits f
   assert.deepEqual((await desk.preview(id, message)).running, []);
   assert.equal(await keyOf(desk.restore(id, message)), 'ok');
   assert.equal(desk.read('a.txt'), 'before');
+});
+
+test('checks that may still write hold the files back, whoever started them and until their end is known', async () => {
+  const ends: PromiseWithResolvers<boolean>[] = [];
+  let one: Verifier | undefined;
+  const checks = buildChecks((s) => (one = verifier({
+    clock: s.clock,
+    runner: {
+      async start() {
+        const end = Promise.withResolvers<boolean>();
+        ends.push(end);
+        return { stdout: silent(), stderr: printed(), exit: new Promise(() => {}), stop: () => {}, confirmed: end.promise };
+      },
+    },
+  })));
+  const desk = await bench({ replaced: { checks } });
+  assert.ok(one);
+  const v = one;
+  const check = async (): Promise<void> => {
+    const [nth, folder] = [ends.length, desk.project];
+    void v.start({ folder, owner: 'a goal', level: 'full', request: async () => ({ folder, level: 'full', commands: ['node check.js'] }) });
+    await until(() => ends.length > nth);
+    v.stop(folder, 'a goal');
+  };
+  desk.write('a.txt', 'before');
+  const { id } = await desk.working('project');
+  await until(() => desk.s.turns.current(id)?.sid);
+  desk.write('a.txt', 'after');
+  await check();
+  desk.done(id);
+  await settled();
+  const message = desk.s.conversations.get(id)?.messages[0]?.id ?? '';
+  assert.deepEqual((await desk.preview(id, message)).running, [{ conversationId: id, writers: ['checks'], unknown: false }]);
+  assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.running');
+  assert.equal(desk.point(id)?.sealed, false);
+  // Nobody says that they are over: the point is closed by itself a moment later.
+  ends[0]?.resolve(true);
+  await until(() => !v.activeIn(desk.project));
+  desk.clock.tick(5_000);
+  await desk.sealed(id);
+  assert.deepEqual((await desk.preview(id, message)).running, []);
+
+  await check();
+  ends[1]?.resolve(false);
+  await until(() => v.unknownIn(desk.project));
+  assert.deepEqual((await desk.preview(id, message)).running, [{ conversationId: id, writers: ['checks'], unknown: true }]);
+  assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.running');
+  assert.equal(desk.read('a.txt'), 'after');
 });
 
 test('a message sent as the last turn ends waits for its closing, and its own files are saved', async () => {
@@ -446,7 +497,7 @@ test('the next start finishes a restore that was cut, before anything goes on', 
   assert.equal(next.read('a.txt'), 'after');
 });
 
-test('a journal nobody can read keeps every turn from starting', async () => {
+test('a journal nobody can read keeps the turns of its own folder from starting, and no other', async () => {
   const folder = newFolder('desk');
   const disk = new Map<string, Conversation>();
   const first = await bench({ folder, disk });
@@ -465,9 +516,37 @@ test('a journal nobody can read keeps every turn from starting', async () => {
   assert.equal(await keyOf(next.call('rewind_recover', { id })), 'error.rewind.recovery');
   assert.equal(await keyOf(next.port.mayRemove(id)), 'error.rewind.deleteRecovery', 'what cannot be read may name this conversation');
   assert.equal(await keyOf(next.s.turns.sendByItself(id, 'Go on.', { why: 'wake.asked' })).then((key) => key === 'ok' && next.live.has(id)), false);
+  const chat = await next.working('chat');
+  await until(() => next.point(chat.id));
+  assert.deepEqual([next.port.blocked(chat.id), next.point(chat.id)?.coverage.unavailable], [false, false], 'a chat works elsewhere, and its point is kept');
+  await next.port.mayRemove(chat.id);
+  assert.deepEqual(await next.call('rewind_redos', { id: chat.id }), []);
+  next.done(chat.id);
+  await next.sealed(chat.id);
   writeFileSync(path, text);
   await next.call('rewind_recover', { id });
   assert.equal(next.port.blocked(id), false);
+});
+
+test('a history whose thread ended recovers by itself, and a finished restore keeps nobody waiting', async () => {
+  let lose = async (): Promise<void> => {};
+  let opened = 0;
+  const open: OpenHistory = async (options) => {
+    opened++;
+    const thread = await openHistory(options);
+    lose = async () => {
+      await thread.close();
+      options.lost();
+    };
+    return thread;
+  };
+  const desk = await bench({ open });
+  const { id, message } = await worked(desk);
+  await desk.restore(id, message);
+  await lose();
+  assert.equal(desk.port.blocked(id), true, 'only reading the journal tells that it is finished');
+  await until(() => !desk.port.blocked(id));
+  assert.equal(opened, 2);
 });
 
 test('an answer shows what its own turn changed, never a copy of the message', async () => {

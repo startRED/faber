@@ -57,6 +57,13 @@ export function unified(path: string): string {
   return local && /^[A-Za-z]\$$/.test(share) ? `${share[0]}:/${below}` : text;
 }
 
+/** A network path to the hidden share of a drive as the path on that drive, whatever the host is called: this PC answers to
+ * more names than anybody can list. Only for comparing with places of this PC. */
+export function onThisPc(text: string): string {
+  const share = /^\/\/[^/]+\/([A-Za-z])\$(\/.*)?$/s.exec(text);
+  return share ? `${share[1]}:${share[2] ?? '/'}` : text;
+}
+
 /** The form two paths are compared in: `unified`, lower case (Windows ignores case, and elsewhere the worst case is refusing
  * a folder that differs only by case), no trailing slash except on a root. */
 export function normal(path: string): string {
@@ -90,19 +97,37 @@ export function folded(path: string): string {
 /** Variables that name a place of the person's or of the system, in either shell. */
 const PLACES: ReadonlySet<string> = new Set([
   'home', 'userprofile', 'homepath', 'homedrive', 'appdata', 'localappdata', 'programdata', 'programfiles', 'public', 'onedrive', 'temp', 'tmp',
-  'tmpdir', 'systemroot', 'systemdrive', 'windir', 'oldpwd',
+  'tmpdir', 'systemroot', 'systemdrive', 'windir', 'oldpwd', 'allusersprofile', 'programw6432', 'commonprogramfiles', 'commonprogramw6432', 'homeshare',
+  'onedriveconsumer', 'onedrivecommercial', 'pshome', 'profile',
 ]);
 
 /** Whether a word of a command, or a tool's path, names a place outside `root`: an absolute path elsewhere, the home folder or
  * enough `..`. It reads the word alone, so a pattern that looks like a path counts as one. */
 export function leavesFolder(root: string, word: string): boolean {
-  const same = (path: string): string => (WINDOWS ? unified(path).toLowerCase() : unified(path));
   const start = trimStartOf(word, '0123456789<>&');
-  const value = splitOnce(start, '=')?.[1] ?? start;
+  const given = splitOnce(start, '=')?.[1];
+  const folder = trimEndOf(oneCase(root), '/');
+  return leaves(folder, start) || (given !== undefined && leaves(folder, given));
+}
+const oneCase = (path: string): string => (WINDOWS ? unified(path).toLowerCase() : unified(path));
+function leaves(folder: string, value: string): boolean {
+  const drive = /^[A-Za-z]:/.exec(folder)?.[0];
+  if (drive !== undefined) {
+    // A full path counts wherever a word holds it: `-oC:\x`, `@C:\x`, `file:///C:/x`.
+    const at = value.search(/[A-Za-z]:(?:\\|\/(?!\/))/);
+    if (at > 0 && !value.startsWith('\\\\')) return leaves(folder, value.slice(at));
+    // `C:x` counts from the folder last used on that drive.
+    if (at < 0 && /^[A-Za-z]:[^]/.test(value) && !value.includes('://')) {
+      return !sameAscii(value.slice(0, 2), drive) || value.includes(':', 2) || leaves(folder, value.slice(2));
+    }
+    // `\Users\me` is on the drive of the folder. What ends in a lone escape is a search (`\bname\b`).
+    const names = /^\\[^\\]/.test(value) ? value.slice(1).split(/[\\/]/) : [];
+    if (names.length > 1 && !/[+*?()[\]{}|^$]/.test(value) && !/^[AbBdDnrsStwWzZ.]$/.test(names.at(-1) ?? '')) return leaves(folder, drive + value);
+  }
+  if (/^file:/i.test(value)) return true;
   // A `\` before a letter or alone is an escape or a line that goes on.
   if (value.includes('://') || (value.startsWith('\\') && !value.startsWith('\\\\'))) return false;
-  const folder = trimEndOf(same(root), '/');
-  const text = same(value);
+  const text = oneCase(value);
   const name = trimStartOf(text.toLowerCase(), '$%{');
   const named = /^[\p{Alphabetic}\p{N}]*/u.exec(name)?.[0] ?? '';
   const variable = text.startsWith('$');
@@ -113,7 +138,7 @@ export function leavesFolder(root: string, word: string): boolean {
   const place = variable && named === 'pwd' ? `.${trimStartOf(name.slice(3), '}')}` : text;
   if (['', '/dev/null', 'nul'].includes(place)) return false;
   // Git Bash writes `C:/a` as `/c/a`.
-  const bash = /^\/[A-Za-z](\/|$)/.test(place) && /^[^]:/.test(folder);
+  const bash = /^\/[A-Za-z](\/|$)/.test(place) && drive !== undefined;
   const full = bash ? `${place[1]}:/${trimStartOf(place.slice(2), '/')}` : place;
   return !inside(absolute(full) ? folded(full) : resolve(folder, full), folder);
 }

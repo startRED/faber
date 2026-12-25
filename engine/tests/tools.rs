@@ -17,7 +17,7 @@ const SKILL: &[u8] = b"---\nname: careful\ndescription: Be careful.\n---\nBe car
 
 #[test]
 fn goal_kits_reference_existing_catalog_items() {
-    let file: serde_json::Value = serde_json::from_str(include_str!("../../engine-projects/src/tools.json")).unwrap();
+    let file: serde_json::Value = serde_json::from_str(include_str!("../../src/projects/tools/tools.json")).unwrap();
     let kits = faber_engine::tools::kits();
     assert_eq!(kits.iter().map(|kit| kit.id.as_str()).collect::<Vec<_>>(), ["site", "game", "video", "voice"]);
     for kit in kits {
@@ -409,7 +409,7 @@ async fn every_catalog_command_handles_empty_app_data_without_a_preexisting_stor
 #[test]
 fn curated_catalog_has_checked_metadata_locales_and_a_bounded_size() {
     use faber_engine::tools::{Tier, catalog};
-    let source = include_str!("../../engine-projects/src/tools.json");
+    let source = include_str!("../../src/projects/tools/tools.json");
     let file: serde_json::Value = serde_json::from_str(source).unwrap();
     let entries: Vec<_> = file["skills"]
         .as_array()

@@ -6,12 +6,12 @@ import type { ToolItem } from '../../shared/projects.ts';
 import { plainFolder } from '../tool_inventory.ts';
 import { checkShelves, type Depot, MANIFEST, writeManifest } from './depot.ts';
 import { holdsExactly, smallFile, sweepCopies } from './kits/files.ts';
-import { checkRoot, fileRoots, sourceRoot } from './location.ts';
+import { checkRoot, fileRoots, recordedRoot } from './location.ts';
 import { discard, listed } from './plain.ts';
 import { recoverRestores } from './receipts.ts';
 import { recoverAt } from './replacement.ts';
 import { verifyState } from './runtime.ts';
-import { disabledCopy, installed, itemOf, present, shelfOf, taken, verifyItem } from './stock.ts';
+import { disabledCopy, itemOf, present, shelfOf, standing, taken, verifyItem, writtenLedger } from './stock.ts';
 
 const SHELVES = ['plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled'] as const;
 type Verdict = 'keep' | 'leave' | 'out';
@@ -20,7 +20,10 @@ type Verdict = 'keep' | 'leave' | 'out';
 async function judge(depot: Depot, root: string, shelf: string, name: string, ledger: ReadonlyMap<string, string>): Promise<Verdict> {
   const off = shelf === 'disabled';
   const known = itemOf(depot, name);
-  const item: ToolItem | undefined = known && (off || shelfOf(depot, known) === shelf) && (await sourceRoot(depot, name)) === root ? known : undefined;
+  const home = known && (await recordedRoot(depot, name));
+  // Its record cannot be read now: this may be its only copy.
+  if (known && home === undefined) return 'leave';
+  const item: ToolItem | undefined = known && (off || shelfOf(depot, known) === shelf) && home === root ? known : undefined;
   const commit = ledger.get(name);
   // Only the person's own replacement may take the place of an older pin, or of its copy.
   if (item && commit !== undefined && commit !== item.commit) return 'leave';
@@ -54,16 +57,23 @@ export async function prune(depot: Depot): Promise<Set<string> | undefined> {
   const out = async (root: string, path: string): Promise<void> => discard(root, path).catch(() => void (clean = false));
   try {
     await checkShelves(depot, 'runtimes');
-    await recoverRestores(depot);
-    const ledger = await installed(depot);
+    const stuck = await recoverRestores(depot);
+    // One that cannot be read throws: taken for an empty one, it would cost the person every tool.
+    const ledger = await standing(depot, await writtenLedger(depot));
     const roots = await fileRoots(depot);
     for (const root of roots) {
       await checkRoot(depot, root);
-      if (root !== depot.root && !(await recoverAt(depot, root).then(() => true, () => false))) continue;
+      if (root !== depot.root) {
+        const failed = await recoverAt(depot, root).catch(() => undefined);
+        if (!failed) continue;
+        for (const id of failed.keys()) stuck.add(id);
+      }
       for (const shelf of SHELVES) {
         const names = await listed(join(root, shelf));
         if (!names) return undefined;
         for (const name of names) {
+          // Its replacement was cut and cannot be undone yet: what is there may be all that is left.
+          if (stuck.has(name)) continue;
           const path = join(root, shelf, name);
           // A link in the place of a tool's folder would be followed and read as if it were the folder.
           const verdict = (await plainFolder(path)) ? await judge(depot, root, shelf, name, ledger) : 'out';

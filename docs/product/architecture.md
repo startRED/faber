@@ -183,7 +183,7 @@ native full-app memory and processor measurements remain the lead's validation.
   harmless. Non-commercial and attribution licenses get a notice.
   - Planned, not built yet: first-run packs by area of work with "Install all recommended", and asking the person to
     accept a model's license on its hosting site.
-- **Curation is by hand.** The list is a file in the repository (`engine-projects/src/tools.json`), changed like any
+- **Curation is by hand.** The list is a file in the repository (`src/projects/tools/tools.json`), changed like any
   code. An item belongs there only if its license allows the use, it is maintained, it is not a weaker duplicate and it
   works with at least one supported CLI. An item is marked recommended only with evidence that it helps.
   - Planned, not built yet: an automated smoke test that installs each item from its source, a security scan, and a

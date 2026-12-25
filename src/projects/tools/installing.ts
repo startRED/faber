@@ -93,7 +93,7 @@ function slot({ root }: Depot, id: string): () => void {
 const refused = (e: unknown): InstallRefused => (e instanceof InstallRefused ? e : new InstallRefused('failed', e instanceof Fail ? e.key : e instanceof Error ? e.message : String(e)));
 
 async function bring(depot: Depot, item: ToolItem, agent: boolean): Promise<void> {
-  if (lacksNode(depot, item)) throw new InstallRefused('node');
+  if (await lacksNode(depot, item)) throw new InstallRefused('node');
   const downloaded = await fetchItem(depot, item);
   try {
     await installFrom(depot, item, downloaded, agent);
@@ -119,7 +119,7 @@ export async function downloadReplacement(depot: Depot, plan: ReplacementPlan): 
   const free = slot(depot, plan.item.id);
   let downloaded: Downloaded;
   try {
-    if (lacksNode(depot, plan.item)) throw new InstallRefused('node');
+    if (await lacksNode(depot, plan.item)) throw new InstallRefused('node');
     downloaded = await fetchItem(depot, plan.item);
   } catch (e) {
     free();

@@ -24,10 +24,13 @@ export const accessParts = (s: Services, handlers: AllHandlers): AccessParts => 
 });
 
 export const accessOf = ({ conversations, sessions, store, log }: Known, { background, note }: AccessParts): Access => {
+  /** A private chat is in no family, as it is in no list: its AI acts for nobody but itself, and asks for the rest. */
   const familyOf = (id: string): string | undefined => {
-    const rows = new Map(conversations.listed().map((row) => [row.id, row]));
+    let rows: Map<string, { readonly startedBy?: string }> | undefined;
     return familyRoot(id, (at) => {
-      const known = conversations.get(at) ?? rows.get(at);
+      const loaded = conversations.get(at);
+      if (loaded?.temporary) return undefined;
+      const known = loaded ?? (rows ??= new Map(conversations.listed().map((row) => [row.id, row]))).get(at);
       return known ? (known.startedBy ?? null) : undefined;
     });
   };
@@ -41,7 +44,7 @@ export const accessOf = ({ conversations, sessions, store, log }: Known, { backg
     fullAccess(id) {
       const stored = level(id);
       const running = sessions.live(id)?.permissions;
-      return stored !== undefined && fullAccess(stored, running === 'isolated' ? undefined : running);
+      return stored !== undefined && familyOf(id) !== undefined && fullAccess(stored, running === 'isolated' ? undefined : running);
     },
     backgroundOwner(id) {
       const list = background?.({}, { outside: true, checkRevoked: () => {} });

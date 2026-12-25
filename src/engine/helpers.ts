@@ -28,7 +28,15 @@ const CLOSING = 'the calling session is closing or its turn ended';
 /** How long a lead whose turn ended waits before the state of its helpers is looked at again. */
 const LOOK_AGAIN = 300_000;
 
-export const helpers = ((s: Services): Built<'helpers'> => {
+/**
+ * contract-request: `Helpers.released`: the CLI's result of this call is no word of the helper itself: it was a question or
+ * "still working", or the helper ended before it. The step keeps what it says; the call is no longer open.
+ */
+export interface WithReleased {
+  released(conversation: string, call: string): boolean;
+}
+
+export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased } => {
   const record = records(s);
   const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), closing: false };
   const { runs, starting, ending } = crew;
@@ -92,7 +100,7 @@ export const helpers = ((s: Services): Built<'helpers'> => {
     const { vendor, permissions, web, session, hsid, release, prompt } = opened;
     const run: Run = {
       conversation, call, sid: start.sid, hsid, vendor, model: opened.model ?? vendor, permissions, web, session, release,
-      startedAt: s.clock.now(), reviewer: start.reviewer, report: '', newBlock: false, refused: new Set(), waiting: [], told: [], wakes: 0, spent: null, unpriced: false,
+      startedAt: s.clock.now(), reviewer: start.reviewer, report: '', newBlock: false, kept: 0, refused: new Set(), waiting: [], told: [], wakes: 0, spent: null, unpriced: false,
       // Antigravity says no turn start; a note to it is refused at once, never held.
       ready: vendor !== 'codex',
       early: [], questionTimed: false, sent: 0, commands: new Set(), timers: new Set(),
@@ -196,6 +204,12 @@ export const helpers = ((s: Services): Built<'helpers'> => {
     for (const one of starting.values()) if (one.conversation === conversation) one.stop.abort();
     for (const run of runsIn(crew, conversation)) work.stop(run, close, why, 'the calling conversation stopped or ended and the helper did not finish within ten seconds');
   };
+  /** The reply was cut only because its CLI never took a report, which waits to be the next turn: the other helpers go on. */
+  const cutForReport = (conversation: string): boolean => {
+    const c = s.conversations.get(conversation);
+    const reply = c?.messages.find((m) => m.id === s.turns.current(conversation)?.reply);
+    return !crew.closing && !c?.stopped && reply?.status === 'stopped' && reply.error === undefined && (c?.queued?.some((q) => q.id.startsWith('helper-report-')) ?? false);
+  };
   const settle = (conversation: string): void => {
     letGo(conversation, 'the calling turn ended; the actual helper continues', true);
     for (const run of runsIn(crew, conversation)) talk.answer(run, NO_ANSWER, true);
@@ -263,10 +277,15 @@ export const helpers = ((s: Services): Built<'helpers'> => {
   return {
     port: {
       running,
-      stop: (conversation, why) => stopAll(conversation, why === undefined, why ?? (crew.closing ? 'the engine is shutting down' : CLOSING)),
+      stop: (conversation, why) => why === undefined && cutForReport(conversation) ? settle(conversation) : stopAll(conversation, why === undefined, why ?? (crew.closing ? 'the engine is shutting down' : CLOSING)),
       settle,
+      released(conversation, call) {
+        if (runs.get(call)?.conversation === conversation || starting.get(call)?.conversation === conversation || ending.get(call) === conversation) return true;
+        const tool = record.tool(conversation, call);
+        return tool?.name === 'Helper' && tool.team !== undefined && tool.ok !== undefined;
+      },
       stopLooser(web) {
-        for (const run of [...runs.values()]) {
+        for (const run of runs.values()) {
           // One whose level cannot be read is held to the strictest.
           const now = s.conversations.get(run.conversation) ? s.approvals.mode(run.conversation) : 'plan';
           if (strictness(run.permissions) < strictness(now) || webStrictness(run.web) < webStrictness(web)) work.end(run, false, "the person reduced the helper's permissions or web access");

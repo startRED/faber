@@ -6,7 +6,7 @@
 {"command":"local_models","ok":{"about":{},"chosen":"<world>\\engine\\llama-server.exe","downloads":[],"driver":false,"engine":"<world>\\engine\\llama-server.exe","folder":"<world>\\data\\local-models","found":[],"models":[],"ownEngine":{"here":false,"old":false,"size":"<size>","used":false},"status":null,"testing":null}}
 ],
 "says":{
-"everywhere":[{"kind":"list"},{"download":{"done":0,"engine":false,"error":"error.localModel.digest","id":"<id 1>","name":"Tiny-1B Q8_0","size":140,"speed":0,"state":"paused"},"kind":"localDownload"},{"download":{"done":0,"engine":false,"id":"<id 1>","name":"Tiny-1B Q8_0","size":140,"speed":0,"state":"gone"},"kind":"localDownload"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]},{"download":{"done":0,"engine":false,"error":"error.localModel.digest","id":"<id 1>","name":"Tiny-1B Q8_0","size":140,"speed":0,"state":"paused"},"kind":"localDownload"},{"download":{"done":0,"engine":false,"id":"<id 1>","name":"Tiny-1B Q8_0","size":140,"speed":0,"state":"gone"},"kind":"localDownload"}]
 },
 "calls":[
 

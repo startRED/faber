@@ -40,6 +40,13 @@ export interface DispatchOptions {
   crashed(command: string, error: unknown): void;
 }
 
+/**
+ * contract-request: `agent` on `Call` (src/contract/handlers.ts). The command came from an AI, also from one that gives no
+ * token and so has no `by`.
+ */
+export interface FromAgent extends Call {
+  readonly agent?: boolean;
+}
 export interface Sending {
   /** Aborted once the caller's access was taken away. */
   revoked?: AbortSignal;
@@ -108,7 +115,7 @@ export const dispatcher = ({ handlers, access, asks, announce, testHooks, firstU
     return undefined;
   };
 
-  const run = async (spec: CommandSpec, command: string, args: unknown, by: string | undefined, call: Call): Promise<unknown> => {
+  const run = async (spec: CommandSpec, command: string, args: unknown, by: string | undefined, call: FromAgent): Promise<unknown> => {
     if (firstUser && FIRST_USER_BLOCKED.has(command)) {
       firstUser.blocked(command);
       throw new Fail('error.host.firstUserBlocked');
@@ -150,7 +157,7 @@ export const dispatcher = ({ handlers, access, asks, announce, testHooks, firstU
 
     let ok = false;
     try {
-      let answer = await run(spec, command, args, agent, { outside, checkRevoked });
+      let answer = await run(spec, command, args, agent, { outside, agent: caller.kind === 'agent', checkRevoked });
       if (command === 'background_commands' && caller.kind === 'agent') answer = ownFamily(answer as BackgroundList, agent, access);
       const wire = onWire(spec, command, answer);
       ok = true;
