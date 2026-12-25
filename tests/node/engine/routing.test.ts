@@ -265,6 +265,20 @@ test('a first message is read once and the table picks for what it says', async 
   assert.equal(d.last('c').vendor, pick?.vendor);
 });
 
+test('the read of a request is there for the reply that answers it, and for no later one', async () => {
+  const d = await routingDesk();
+  d.subscribe('claude');
+  d.answers.ask = async () => JSON.stringify({ kind: 'code', difficulty: 'easy', check: 'machine', scope: 'tight', confidence: 1, size: 'small', risk: 'low' });
+  d.sent('c', 'Rename the button on the settings page to Done.');
+  assert.equal(d.port.lastRead('c'), undefined, 'nothing read it yet');
+  await d.route('c', 'Rename the button on the settings page to Done.');
+  const read = d.port.lastRead('c');
+  assert.deepEqual([read?.risk, read?.size], ['low', 'small']);
+  // The next one goes on a model picked by hand, so nobody reads it.
+  d.records.get('c')?.messages.push({ id: 'q2', role: 'user', text: 'Now rewrite the payments.', at: 2 }, { id: 'r2', role: 'assistant', text: '', at: 2, status: 'streaming' });
+  assert.equal(d.port.lastRead('c'), undefined);
+});
+
 test('a router that is late is not waited for, and its verdict counts for the next message', async () => {
   const d = await routingDesk();
   d.subscribe('claude');
