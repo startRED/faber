@@ -1,9 +1,11 @@
 // Codex's answers to Faber's own requests, each by what it was asked for.
 import { appAnswer, refusedWith } from './args.ts';
-import { at, list, str } from './json.ts';
+// contract-request: these two move to src/core/sentinels.ts and src/projects/mcp_servers.ts.
+import { cleanVersion, reported } from '../claude/reader.ts';
+import { at, list, str } from '../json.ts';
 import { forkAnswered, goalAnswered, openThread, revertAnswered, threadAnswered, unsubscribed } from './opening.ts';
 import { releaseAnswered, restAnswered } from './release.ts';
-import { askInterrupt, publish, refreshWriters, request, startCompaction, turnStartPending, write } from './service.ts';
+import { askInterrupt, ownsProcess, publish, refreshWriters, request, startCompaction, turnStartPending, write } from './service.ts';
 import type { NativeEnd, Service, Waiting } from './service.ts';
 import { compactFinished, finishTurn, nothingDone, revealTurn, active, shut } from './thread.ts';
 import { confirmGone, terminalOf } from './turn-state.ts';
@@ -53,7 +55,7 @@ export const answered = async (svc: Service, w: Waiting, message: unknown): Prom
     case 'nativeGone':
       if (refused === undefined) return nativeEnd(svc, w, message);
       // With a process behind it, the tree says what the terminal's own server could not.
-      return svc.process.real ? undefined : sayTo(svc, [w.key], 'error.rewind.stopUnconfirmed', false);
+      return ownsProcess(svc) ? undefined : sayTo(svc, [w.key], 'error.rewind.stopUnconfirmed', false);
   }
 };
 const sayTo = (svc: Service, keys: Iterable<number>, message: string, fatal: boolean): void => {
@@ -65,7 +67,7 @@ const greeted = async (svc: Service, message: unknown): Promise<void> => {
   const { greeting, openings, options } = svc;
   const result = at(message, 'result');
   const checked = checkedRelease(cliVersion(result));
-  greeting.seen = { version: options.rules.reading.cleanVersion(printedVersion(result) ?? '') };
+  greeting.seen = { version: cleanVersion(printedVersion(result) ?? '') };
   greeting.seenSent = false;
   greeting.guardedMxc = options.windows && checked;
   greeting.releases = checked;
@@ -151,7 +153,7 @@ const serversAnswered = async (svc: Service, w: Extract<Waiting, { for: 'mcpStat
   const data = at(result, 'data');
   const cursor = at(result, 'nextCursor');
   if (at(message, 'error') !== null || !Array.isArray(data) || w.rows.length + data.length > MOST_ROWS) return w.reply.send(null);
-  const rows = [...w.rows, ...svc.options.rules.reading.reported(data, 'runtimeStatus')];
+  const rows = [...w.rows, ...reported(data, 'runtimeStatus')];
   if (cursor === null) return w.reply.send(rows);
   const usable = typeof cursor === 'string' && Buffer.byteLength(cursor) <= MOST_CURSOR && w.cursors.size < MOST_PAGES && !w.cursors.has(cursor);
   if (!usable) return w.reply.send(null);

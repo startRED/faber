@@ -1,6 +1,8 @@
-// The process this driver talks to, as it needs it. Injected, so tests replay recordings without starting anything.
-import type { Readable, Writable } from 'node:stream';
-import { LineSplitter } from './framing.ts';
+// The app server's process: any driver's process, and what is still running in the tree that every conversation shares.
+import type { NativeChild } from '../../native/types.ts';
+import type { Timers } from '../runner.ts';
+import { driverProcess } from '../native_process.ts';
+import { type DriverProcess, WriteError } from '../process.ts';
 
 /** `torn`: some bytes may have gone out, so nothing written after them can be trusted. */
 export type Written = 'ok' | 'failed' | 'torn';
@@ -14,100 +16,31 @@ export interface OwnedTree {
   /** Whether every process of a tree already told to end is gone. Asks only, never ends anything. */
   confirmStopped(): boolean;
 }
-
-export interface ServerProcess {
-  readonly stdin: { write(line: string): Promise<Written> };
-  /** One line of output without its line end. Called from a later turn of the loop than the call that sets it. */
-  onLine(listener: (line: string) => void): void;
-  /** The output ended, or was no text. Nothing comes after it. */
-  onExit(listener: () => void): void;
-  /** Ends the process and everything it started. True once all of it is confirmed gone. */
-  kill(): Promise<boolean>;
-  /** How the root ended, for the message the person reads; `0` with no process behind the pipes. */
-  exitCode(): Promise<string>;
-  /** The last words of its error output. */
-  stderrTail(): string;
+export interface ServerProcess extends DriverProcess {
+  /** Absent for a replayed recording: nothing stands behind the pipes. */
   readonly tree?: OwnedTree;
-  /** False for a replayed recording: no process and no tree stand behind the pipes. */
-  readonly real: boolean;
 }
 
-const WRITE_LIMIT_MS = 30_000;
-const TAIL_BYTES = 2000;
-
-const writeTo = (stdin: Writable, line: string, limitMs: number): Promise<Written> => {
-  if (stdin.destroyed || stdin.writableEnded) return Promise.resolve('failed');
-  return new Promise((resolve) => {
-    // A write that gave up leaves the stream untrustworthy, even if no progress was seen.
-    const timer = setTimeout(() => resolve('torn'), limitMs);
-    stdin.write(line, (error) => {
-      clearTimeout(timer);
-      // Node does not say how much of a failed write went out.
-      resolve(error ? 'torn' : 'ok');
-    });
-  });
+/** The server over a child of `src/native`. */
+export const nativeServer = (child: NativeChild): ServerProcess => {
+  const process = driverProcess(child);
+  const tree: OwnedTree = {
+    descendants: () => process.descendants?.() ?? [],
+    confirmStopped: () => child.tree.retired || child.tree.activeCount() === 0,
+  };
+  return { ...process, tree };
 };
 
-export interface PipeOptions {
-  readonly stdin: Writable;
-  readonly stdout: Readable;
-  readonly stderr?: Readable;
-  readonly kill: () => Promise<boolean>;
-  readonly exitCode: () => Promise<string>;
-  readonly tree?: OwnedTree;
-  readonly real?: boolean;
-  readonly writeLimitMs?: number;
-}
-
-/** A server process over ordinary pipes (contract-request: `src/native` gives the pipes, the tree and `kill`). */
-export const pipedServer = (pipes: PipeOptions): ServerProcess => {
-  const { stdin, stdout, stderr, tree } = pipes;
-  let tail = Buffer.alloc(0);
-  stderr?.on('data', (chunk: Buffer) => (tail = Buffer.concat([tail, chunk]).subarray(-TAIL_BYTES)));
-  stderr?.on('error', () => {});
-  // A closed input is reported by the write that met it.
-  stdin.on('error', () => {});
-  let onLine: (line: string) => void = () => {};
-  let onExit: () => void = () => {};
-  let over = false;
-  const end = (): void => {
-    if (over) return;
-    over = true;
-    stdout.destroy();
-    onExit();
-  };
-  const splitter = new LineSplitter();
-  const deliver = (lines: () => readonly string[]): void => {
-    if (over) return;
-    try {
-      for (const line of lines()) onLine(line);
-    } catch {
-      end();
-    }
-  };
-  const listen = (): void => {
-    stdout.on('data', (chunk: Buffer) => deliver(() => splitter.push(chunk)));
-    stdout.on('error', end);
-    stdout.on('close', end);
-    stdout.on('end', () => {
-      deliver(() => {
-        const last = splitter.end();
-        return last === undefined ? [] : [last];
-      });
-      end();
-    });
-  };
-  return {
-    stdin: { write: (line) => writeTo(stdin, line, pipes.writeLimitMs ?? WRITE_LIMIT_MS) },
-    onLine: (listener) => {
-      onLine = listener;
-      listen();
-    },
-    onExit: (listener) => (onExit = listener),
-    kill: pipes.kill,
-    exitCode: pipes.exitCode,
-    stderrTail: () => tail.toString(),
-    ...(tree ? { tree } : {}),
-    real: pipes.real ?? true,
-  };
+const WRITE_LIMIT_MS = 30_000;
+/** Writes one line. One that gave up leaves the stream untrustworthy, even if no progress was seen. */
+export const writeLine = async (process: DriverProcess, line: string, timers: Pick<Timers, 'after'>): Promise<Written> => {
+  let cancel = (): void => {};
+  const late = new Promise<Written>((resolve) => (cancel = timers.after(WRITE_LIMIT_MS, () => resolve('torn'))));
+  const written = process.stdin.write(line).then(
+    (): Written => 'ok',
+    (error: unknown): Written => (error instanceof WriteError && !error.torn ? 'failed' : 'torn'),
+  );
+  const result = await Promise.race([written, late]);
+  cancel();
+  return result;
 };

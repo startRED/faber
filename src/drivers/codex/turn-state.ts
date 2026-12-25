@@ -1,6 +1,7 @@
 // What reading remembers across the notifications of one thread: its usage, the running turn and the commands left behind.
-import type { DoneEvent } from './contract.ts';
-import { at, filled, int, isObject, str, uint } from './json.ts';
+import type { DoneEvent } from '../contract.ts';
+import { at, isObject, str, uint } from '../json.ts';
+import { filled, int } from './fields.ts';
 
 /** The thread's token counts, as `thread/tokenUsage/updated` reports them in `total`. */
 export interface Totals {

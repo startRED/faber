@@ -1,5 +1,5 @@
 // What a request for approval shows on its card, and what the guards read of it.
-import { at, isObject, text } from './json.ts';
+import { at, isObject, text } from '../json.ts';
 import { PERMISSIONS } from './replies.ts';
 
 const picked = (params: unknown, names: readonly string[]): Record<string, unknown> =>

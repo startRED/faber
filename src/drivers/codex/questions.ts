@@ -1,5 +1,6 @@
 // Codex's question to the person (`item/tool/requestUserInput`) as the card Claude Code's `AskUserQuestion` makes.
-import { at, list, said, str, text } from './json.ts';
+import { at, list, str, text } from '../json.ts';
+import { said } from './fields.ts';
 
 /** One shown question: Codex's id for it and the text the card answers by. */
 export interface Asked {

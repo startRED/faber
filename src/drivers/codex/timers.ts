@@ -4,7 +4,8 @@ import { compactFinished, finishTurn, shut, stopDeadline, waitingOnTree, busy, n
 import type { Thread } from './thread.ts';
 import { abandonOpen, discardFork, failBeforeOpen, goalOverdue, IDLE_RESUME_UNCONFIRMED, openIfLive, OPEN_TIMEOUT } from './opening.ts';
 import { leaveClosed, nextRecheck, releaseThreads } from './release.ts';
-import { HEALTH_GRACE, isWaiting, now, publish, refreshWriters, stopServer, treeEmpty } from './service.ts';
+import { writeLine } from './process.ts';
+import { HEALTH_GRACE, isWaiting, now, ownsProcess, publish, refreshWriters, stopServer, treeEmpty } from './service.ts';
 import type { Service, Waiting } from './service.ts';
 import { subagentWriters } from './subagents.ts';
 import { STOP_UNCONFIRMED } from './turns.ts';
@@ -32,7 +33,7 @@ export const settle = async (svc: Service): Promise<void> => {
 
 /** Once a stopped conversation has nothing left to wait for, it hears whether everything it started is gone. */
 const reportStops = (svc: Service): void => {
-  if (!svc.process.real) return;
+  if (!ownsProcess(svc)) return;
   for (const t of [...svc.threads.values()]) {
     const waiting = isWaiting(svc, (w) => (w.for === 'nativeStop' || w.for === 'nativeGone') && w.key === t.key);
     if (!t.end.stopChildren || t.end.stopReported || busy(t.turn) || t.writers.commands.size > 0 || waiting) continue;
@@ -75,7 +76,7 @@ const leftServer = (svc: Service, t: Thread): boolean => {
     if (end.release.recheck !== undefined || asking || !treeEmpty(svc)) return false;
   }
   if (nativePending(t, svc.subagents)) return false;
-  return (!busy(turn) && !turn.stopOwed) || (svc.process.real && end.blocked);
+  return (!busy(turn) && !turn.stopOwed) || (ownsProcess(svc) && end.blocked);
 };
 
 // ------------------------------------------------------------------------------------------------------------- deadlines
@@ -154,7 +155,7 @@ const opensOverdue = async (svc: Service): Promise<void> => {
 
 const treePoll = (svc: Service): number | undefined => {
   const { health } = svc;
-  if (svc.process.real && [...svc.threads.values()].some(waitingOnTree)) return (health.treePollAt ??= now(svc) + TREE_POLL);
+  if (ownsProcess(svc) && [...svc.threads.values()].some(waitingOnTree)) return (health.treePollAt ??= now(svc) + TREE_POLL);
   delete health.treePollAt;
   return undefined;
 };
@@ -206,7 +207,7 @@ const checkServer = async (svc: Service, quietBy: number | undefined): Promise<v
  */
 const probe = async (svc: Service): Promise<void> => {
   const line = JSON.stringify({ id: HEALTH_REPLY_ID, method: 'thread/loaded/list', params: { limit: 1 } });
-  if ((await svc.process.stdin.write(`${line}\n`)) !== 'ok') return giveUp(svc, SHARED_SERVICE_STOPPED);
+  if ((await writeLine(svc.process, `${line}\n`, svc.options.clock)) !== 'ok') return giveUp(svc, SHARED_SERVICE_STOPPED);
   svc.health.lastCheck = now(svc);
   svc.health.until = svc.health.lastCheck + HEALTH_GRACE;
 };

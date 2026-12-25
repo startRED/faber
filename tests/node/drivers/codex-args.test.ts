@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { appAnswer, appRequest, codexArgs, initializeParams } from '../../../src/drivers/codex/args.ts';
-import type { Area, Permissions } from '../../../src/drivers/codex/contract.ts';
-import { at } from '../../../src/drivers/codex/json.ts';
+import type { Area, Permissions } from '../../../src/drivers/contract.ts';
+import { at } from '../../../src/drivers/json.ts';
 import { addServers, codexThread, holdProjectConfig, skipProjectSkills, startParams, steerParams, threadParams } from '../../../src/drivers/codex/params.ts';
 import { NO_DELIVERY } from '../../../src/drivers/codex/rules.ts';
 import type { CodexThread } from '../../../src/drivers/codex/rules.ts';

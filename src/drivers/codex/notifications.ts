@@ -1,14 +1,20 @@
 // Turns one `codex app-server` notification into engine events. Reads only; `state` is the thread's own memory.
-import { NATIVE_PAYLOAD_BYTES } from './contract.ts';
-import type { DoneEvent, EngineEvent } from './contract.ts';
+import { fromCodex, fromText, reason } from '../../core/failure.ts';
+import { apiPriceForPrompt } from '../../core/pending_a.ts';
+import { codexAccount, codexSignals, isEmpty } from '../../core/signals.ts';
+import { native } from '../contract.ts';
+import type { DoneEvent, EngineEvent, Signals } from '../contract.ts';
 import { appEvent, SUBAGENT, subagentTitle, toolInput, toolName, toolResult } from './items.ts';
-import { at, bytes, filled, int, num, str, take, text, uint, valueText } from './json.ts';
+import { at, num, str, text, uint, valueText } from '../json.ts';
+import { take, trim } from '../text.ts';
+import { filled, int } from './fields.ts';
+import { failureReason } from '../pending/failure.ts';
 import type { CodexRules } from './rules.ts';
 import { pendingExit, since, startTurnUsage, trackCommand } from './turn-state.ts';
 import type { CodexTurnState, Totals } from './turn-state.ts';
 
 /** What reading needs of the rest of the engine. */
-export type ReaderRules = Pick<CodexRules, 'reading' | 'tools'>;
+export type ReaderRules = Pick<CodexRules, 'tools'>;
 
 /** Above this many tokens in one request, a price tier changes: a turn-sized count is only a lower bound. */
 const SHORT_CONTEXT = 272_000;
@@ -104,14 +110,7 @@ const quiet = (method: string): boolean =>
 
 const nativeEvent = (method: string, params: unknown): EngineEvent => {
   const call = str(at(params, 'itemId')) ?? str(at(params, 'turnId'));
-  const words = valueText(params);
-  return {
-    type: 'native',
-    vendor: 'codex',
-    kind: take(method, 80),
-    payload: bytes(words) <= NATIVE_PAYLOAD_BYTES ? params : take(words, NATIVE_PAYLOAD_BYTES),
-    ...(call === undefined ? {} : { call }),
-  };
+  return native('codex', method, call, params);
 };
 
 const readNotification = (message: unknown, state: CodexTurnState, left: boolean, rules: ReaderRules): EngineEvent[] => {
@@ -131,19 +130,19 @@ const readNotification = (message: unknown, state: CodexTurnState, left: boolean
     case 'item/started':
       return itemStarted(at(params, 'item'), state, rules);
     case 'item/completed':
-      return itemCompleted(at(params, 'item'), state, left, rules);
+      return itemCompleted(at(params, 'item'), state, left);
     case 'turn/started':
       startTurnUsage(state);
       return [];
     case 'thread/tokenUsage/updated':
-      readUsage(at(params, 'tokenUsage'), state, rules);
+      readUsage(at(params, 'tokenUsage'), state);
       return [];
     case 'account/rateLimits/updated':
-      return limits(message, rules);
+      return limits(message);
     case 'account/updated':
-      return signals(rules.reading.codexAccount(message));
+      return signals(codexAccount(message));
     case 'turn/completed':
-      return turnCompleted(at(params, 'turn'), state, rules);
+      return turnCompleted(at(params, 'turn'), state);
     case 'error': {
       // A reconnect keeps this turn active. Its eventual completion reports whether the connection recovered.
       if (at(params, 'willRetry') === true) return [];
@@ -181,7 +180,7 @@ const itemStarted = (item: unknown, state: CodexTurnState, rules: ReaderRules): 
   }
 };
 
-const itemCompleted = (item: unknown, state: CodexTurnState, left: boolean, rules: ReaderRules): EngineEvent[] => {
+const itemCompleted = (item: unknown, state: CodexTurnState, left: boolean): EngineEvent[] => {
   const id = text(at(item, 'id'));
   if (left) return [{ type: 'toolDetached', id }];
   const words = text(at(item, 'text'));
@@ -190,7 +189,7 @@ const itemCompleted = (item: unknown, state: CodexTurnState, left: boolean, rule
     case 'contextCompaction':
       return [{ type: 'compacted' }];
     case 'plan':
-      if (words.trim() === '') return [];
+      if (trim(words) === '') return [];
       state.plan = { id, text: words };
       return [
         { type: 'break', finalAnswer: true },
@@ -206,7 +205,7 @@ const itemCompleted = (item: unknown, state: CodexTurnState, left: boolean, rule
       return [];
     default: {
       const app = appEvent(item);
-      return [toolResult(item, rules.reading), ...(app ? [app] : [])];
+      return [toolResult(item), ...(app ? [app] : [])];
     }
   }
 };
@@ -228,7 +227,7 @@ const shrank = (now: Totals, before: Totals): boolean =>
   now.output < before.output ||
   (now.written !== undefined && before.written !== undefined && now.written < before.written);
 
-const readUsage = (usage: unknown, state: CodexTurnState, rules: ReaderRules): void => {
+const readUsage = (usage: unknown, state: CodexTurnState): void => {
   const now = readTotals(at(usage, 'total'));
   const before = state.total;
   if (!now || (before && shrank(now, before))) {
@@ -236,10 +235,10 @@ const readUsage = (usage: unknown, state: CodexTurnState, rules: ReaderRules): v
     return;
   }
   state.total = now;
-  if (state.base && before) priceRequest(since(now, before), uint(at(usage, 'last', 'inputTokens')), state, rules);
+  if (state.base && before) priceRequest(since(now, before), uint(at(usage, 'last', 'inputTokens')), state);
 };
 
-const priceRequest = (used: Totals, last: number | undefined, state: CodexTurnState, rules: ReaderRules): void => {
+const priceRequest = (used: Totals, last: number | undefined, state: CodexTurnState): void => {
   if (used.input === 0 && used.output === 0) return;
   const cost = state.cost;
   if (used.input > 0) {
@@ -254,9 +253,9 @@ const priceRequest = (used: Totals, last: number | undefined, state: CodexTurnSt
   if (prompt === 0 && (used.input > SHORT_CONTEXT || used.input === 0)) cost.incomplete = true;
   const price =
     used.written === undefined
-      ? undefined
-      : rules.reading.apiPriceForPrompt(state.model, used.input, used.output, used.cached, used.written, 0, prompt);
-  if (price !== undefined) {
+      ? null
+      : apiPriceForPrompt(state.model, used.input, used.output, used.cached, used.written, 0, prompt);
+  if (price !== null) {
     cost.usd += price;
     cost.priced = true;
   } else if (state.model !== '') {
@@ -269,10 +268,10 @@ const windowName = (minutes: number): string => {
   if (minutes === 300) return 'five_hour';
   return minutes === 10080 ? 'seven_day' : `${minutes}_minutes`;
 };
-const signals = (found: ReturnType<ReaderRules['reading']['codexAccount']>): EngineEvent[] =>
-  Object.values(found).every((fact) => fact === undefined || fact === null) ? [] : [{ type: 'signals', signals: found }];
+const signals = (found: Signals): EngineEvent[] =>
+  isEmpty(found) ? [] : [{ type: 'signals', signals: found }];
 
-const limits = (message: unknown, rules: ReaderRules): EngineEvent[] => {
+const limits = (message: unknown): EngineEvent[] => {
   const windows = ['primary', 'secondary'].flatMap((name): EngineEvent[] => {
     const window = at(message, 'params', 'rateLimits', name);
     const minutes = int(at(window, 'windowDurationMins'));
@@ -281,7 +280,7 @@ const limits = (message: unknown, rules: ReaderRules): EngineEvent[] => {
     if (minutes === undefined || used === undefined || resetsAt === undefined) return [];
     return [{ type: 'quota', window: windowName(minutes), used: used / 100, resetsAt }];
   });
-  return [...windows, ...signals(rules.reading.codexSignals(message))];
+  return [...windows, ...signals(codexSignals(message))];
 };
 
 // ----------------------------------------------------------------------------------------------------------- the turn's end
@@ -290,24 +289,23 @@ const limits = (message: unknown, rules: ReaderRules): EngineEvent[] => {
  * Why a turn that did not complete ended, from the turn's own status, as a key; a generic one says the kind of failure the
  * turn's error names (`codexErrorInfo`, else its message).
  */
-const ending = (turn: unknown, status: string, rules: ReaderRules): { readonly events: EngineEvent[]; readonly reason: string } => {
+const ending = (turn: unknown, status: string): { readonly events: EngineEvent[]; readonly reason: string } => {
   const error = at(turn, 'error');
   const words = str(at(error, 'message'));
-  const { fromCodex, fromText, reason, failureReason } = rules.reading;
-  const kind = fromCodex(at(error, 'codexErrorInfo')) ?? (words === undefined ? undefined : fromText(words));
+  const kind = fromCodex(at(error, 'codexErrorInfo')) ?? (words === undefined ? null : fromText(words));
   // A plan limit Codex names in its own word goes to the quota recovery, whatever its message says.
   const limit = at(error, 'codexErrorInfo') === 'usageLimitExceeded';
   return {
-    events: status === 'completed' ? [] : [{ type: 'reason', key: reason(failureReason(status, undefined), kind) }],
+    events: status === 'completed' ? [] : [{ type: 'reason', key: reason(failureReason(status), kind) }],
     reason: `${limit ? 'usage_limit_reached: ' : ''}${words ?? status}`,
   };
 };
 
-const turnCompleted = (turn: unknown, state: CodexTurnState, rules: ReaderRules): EngineEvent[] => {
+const turnCompleted = (turn: unknown, state: CodexTurnState): EngineEvent[] => {
   const status = text(at(turn, 'status'));
   const plan = state.plan;
   delete state.plan;
-  const { events, reason } = ending(turn, status, rules);
+  const { events, reason } = ending(turn, status);
   const approval: EngineEvent[] =
     plan && status === 'completed'
       ? [{ type: 'permission', requestId: `plan:${plan.id}`, tool: 'ExitPlanMode', input: { plan: plan.text } }]

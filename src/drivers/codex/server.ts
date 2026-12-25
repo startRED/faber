@@ -3,9 +3,10 @@
 import { codexArgs, initializeParams } from './args.ts';
 import { serverCommand } from './commands.ts';
 import type { CodexOpen } from './commands.ts';
-import { sessionFrom } from './contract.ts';
-import type { Area, NativePoint, Permissions, EventSink, Session } from './contract.ts';
+import { sessionFrom } from '../contract.ts';
+import type { Area, NativePoint, Permissions, EventSink, Session } from '../contract.ts';
 import { drain, wireEnded } from './ending.ts';
+import { systemTimers } from '../runner.ts';
 import { Inbox } from './inbox.ts';
 import type { InboxEvent } from './inbox.ts';
 import type { OwnedTree, ServerProcess } from './process.ts';
@@ -22,13 +23,10 @@ import { readLine } from './wire.ts';
 /** Starts the CLI with these arguments, never through a shell. */
 export type ServerSpawner = (command: string, args: readonly string[], cwd: string) => ServerProcess | Promise<ServerProcess>;
 
-export const systemClock: Clock = {
-  now: () => performance.now(),
-  after: (ms, wake) => {
-    const timer = setTimeout(wake, Math.max(0, ms));
-    return () => clearTimeout(timer);
-  },
-};
+/** contract-request: `Session.tree`, the processes behind it, shared with every conversation of the same server. */
+export interface CodexSession extends Session {
+  tree(): OwnedTree | undefined;
+}
 
 export interface CodexServerOptions {
   readonly permissions: Permissions;
@@ -90,7 +88,7 @@ export class CodexServer {
   readonly ended: Promise<void>;
 
   private constructor(options: CodexServerOptions) {
-    const clock = options.clock ?? systemClock;
+    const clock = options.clock ?? systemTimers;
     this.inbox = new Inbox(clock);
     this.drawsApps = options.tools.drawsApps;
     this.ended = this.run(options, clock);
@@ -139,35 +137,36 @@ export class CodexServer {
   }
 
   /** Opens a conversation as a thread. The session behaves as if it had the process to itself. */
-  open(thread: CodexThread, sink: EventSink): Session {
+  open(thread: CodexThread, sink: EventSink): CodexSession {
     return this.openRequest({ thread, sink });
   }
   /** Uses the project's catalog choices for this launch, leaving already open conversations alone. */
-  openWithTools(thread: CodexThread, sink: EventSink, tools: CodexDelivery): Session {
+  openWithTools(thread: CodexThread, sink: EventSink, tools: CodexDelivery): CodexSession {
     return this.openRequest({ thread, sink, tools });
   }
-  openFork(thread: CodexThread, nativeFork: NativePoint, sink: EventSink): Session {
+  openFork(thread: CodexThread, nativeFork: NativePoint, sink: EventSink): CodexSession {
     return this.openRequest({ thread, sink, nativeFork });
   }
-  openIdentified(open: CodexOpen & { readonly identity: ThreadIdentity }): Session {
+  openIdentified(open: CodexOpen & { readonly identity: ThreadIdentity }): CodexSession {
     return this.openRequest(open);
   }
   /**
    * An idle shutdown competes with a new conversation, not with one already in the queue. Undefined when nothing was sent:
    * the same request can go to another server.
    */
-  tryOpen(open: CodexOpen): Session | undefined {
+  tryOpen(open: CodexOpen): CodexSession | undefined {
     return this.isAlive ? this.openRequest(open) : undefined;
   }
   /** Only one replacement is tried, so the second server reports its own failure normally. */
-  openRequest(open: CodexOpen): Session {
+  openRequest(open: CodexOpen): CodexSession {
     const { inbox } = this;
     const identity = open.identity?.identity;
     const sink = identity?.token === undefined ? open.sink : redactSink(open.sink, identity.token);
     const key = ++this.lastKey;
     inbox.tell({ kind: 'open', key, open: { ...open, sink } });
     // Straight into the server's queue, so commands from all conversations keep the order they were given in.
-    return sessionFrom((command) => inbox.tell({ kind: 'session', key, command }), identity, () => this.ownedTree());
+    const session = sessionFrom((command) => inbox.tell({ kind: 'session', key, command }), identity);
+    return { ...session, tree: () => this.ownedTree() };
   }
 
   /**

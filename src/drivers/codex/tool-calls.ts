@@ -1,6 +1,6 @@
 // Faber's own tools, called by the agent through Codex. Each one is a table row: who may call it, how the engine hears of
 // it, and what the agent reads when it may not.
-import type { CallType } from './contract.ts';
+import type { CallType } from '../contract.ts';
 import { draws } from './rules.ts';
 import type { CodexThread, ToolRules } from './rules.ts';
 

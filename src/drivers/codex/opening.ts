@@ -1,10 +1,12 @@
 // Opening a conversation's thread on the shared server: start, resume or fork, and every way it can fail before its first
 // turn. A server already holding the saved thread ignores new settings, so a resume lets go of it first (unsubscribe).
-import { guarded } from './contract.ts';
-import type { ConversationIdentity } from './contract.ts';
+import { guarded } from '../contract.ts';
+import type { ConversationIdentity } from '../contract.ts';
 import { refusedWith } from './args.ts';
-import { at, has, int, isObject, keys, list, str, take, text } from './json.ts';
-import type { Json } from './json.ts';
+import { at, has, isObject, list, str, text } from '../json.ts';
+import { take } from '../text.ts';
+import { int, keys } from './fields.ts';
+import type { Json } from '../json.ts';
 import { addServers, addWords, configOf, holdProjectConfig, skipProjectSkills, threadParams } from './params.ts';
 import type { Asked } from './params.ts';
 import type { CodexDelivery } from './rules.ts';
@@ -392,6 +394,7 @@ const opened = async (svc: Service, t: Thread, message: unknown, reverted: boole
 const reportStart = (svc: Service, t: Thread): void => {
   const { greeting } = svc;
   if (greeting.seenSent || !greeting.seen) return;
+  // contract-request: `Seen.skills`, true when Codex took the skills folder, else its refusal.
   t.sink({ type: 'startReport', seen: { vendor: 'codex', ...greeting.seen } });
   greeting.seenSent = greeting.tools.skills === undefined || greeting.seen.skills !== undefined;
 };

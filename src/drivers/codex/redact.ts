@@ -1,7 +1,7 @@
 // Keeps a conversation's command token out of everything it shows. A token cut between two pieces of text is held back until
 // the next piece says whether it was one.
-import type { EngineEvent, EventSink, Part } from './contract.ts';
-import { isObject } from './json.ts';
+import type { EngineEvent, EventSink, Part } from '../contract.ts';
+import { isObject } from '../json.ts';
 
 const GONE = '[redacted]';
 

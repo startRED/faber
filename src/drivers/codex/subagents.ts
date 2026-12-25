@@ -1,7 +1,8 @@
 // Codex's own subagents (its `multi_agent` feature, R161). Each works in a thread of its own that Faber never opened: the
 // thread that started it reports it as `subAgentActivity` items, and its own notifications name its thread.
-import type { DoneEvent, EngineEvent } from './contract.ts';
-import { at, str, text } from './json.ts';
+import type { DoneEvent, EngineEvent } from '../contract.ts';
+import { at, str, text } from '../json.ts';
+import { trim } from '../text.ts';
 import { parseCodexNotification } from './notifications.ts';
 import type { ReaderRules } from './notifications.ts';
 import { commandsUnknown, turnState } from './turn-state.ts';
@@ -126,7 +127,7 @@ export const childNews = (subagents: Subagents, message: unknown, rules: ReaderR
   const events = read.flatMap((event) => childEvent(event, call));
   // Each finished message is words of its own, kept on its call in order with its commands. Its final answer is its report,
   // which the call's result carries, so it is not kept twice.
-  if (words.trim() !== '' && at(item, 'phase') !== 'final_answer') events.push({ type: 'childWords', parent: call, text: words });
+  if (trim(words) !== '' && at(item, 'phase') !== 'final_answer') events.push({ type: 'childWords', parent: call, text: words });
   // A subagent's own subagent works for the same conversation and folds into the step it started from.
   const nested = trackSubagent(subagents, key, turn, message);
   if (nested) events.push(nested);

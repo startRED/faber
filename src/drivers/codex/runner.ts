@@ -1,5 +1,5 @@
 // The one command tool of an isolated conversation: Faber decides, starts and watches the command, never Codex.
-import type { ConversationIdentity } from './contract.ts';
+import type { ConversationIdentity } from '../contract.ts';
 
 /** The processes of a command whose end nobody could confirm yet. */
 export interface CommandTree {

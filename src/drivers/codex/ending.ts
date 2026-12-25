@@ -4,8 +4,9 @@ import { refuseOpen } from './commands.ts';
 import type { ServerCommand } from './commands.ts';
 import { dropCommand } from './inbox.ts';
 import type { Inbox } from './inbox.ts';
+import { trim } from '../text.ts';
 import { settleCommand } from './requests.ts';
-import { endProcess, now, refreshWriters, removeThread, retryCommands, sharedDoubt } from './service.ts';
+import { endProcess, now, ownsProcess, refreshWriters, removeThread, retryCommands, sharedDoubt } from './service.ts';
 import type { Service } from './service.ts';
 import { nativePending } from './thread.ts';
 import type { Thread } from './thread.ts';
@@ -14,12 +15,15 @@ import { writerExitDetail } from './words.ts';
 const EXIT_WAIT = 1000;
 const RECHECK = 1000;
 
-const exitCode = async (svc: Service): Promise<string> => {
+type LastWords = Awaited<ReturnType<Service['process']['ended']>>;
+const lastWords = async (svc: Service): Promise<LastWords> => {
   let cancel = (): void => {};
-  const late = new Promise<string>((resolve) => (cancel = svc.options.clock.after(EXIT_WAIT, () => resolve('unknown'))));
-  const code = await Promise.race([svc.process.exitCode(), late]);
+  const late = new Promise<LastWords>((resolve) => {
+    cancel = svc.options.clock.after(EXIT_WAIT, () => resolve({ code: 'unknown', stderr: '' }));
+  });
+  const words = await Promise.race([svc.process.ended(), late]);
   cancel();
-  return code;
+  return words;
 };
 
 /** Codex's output ended. Unless Faber asked for it, every conversation reads why. */
@@ -29,8 +33,8 @@ export const wireEnded = async (svc: Service): Promise<void> => {
   await endProcess(svc);
   if (svc.life.stopping) return;
   // Its error output was never cleaned of tokens, so it is shown only when there are none.
-  const tail = svc.tokens.used ? '' : svc.process.stderrTail();
-  const message = `Codex stopped (exit ${await exitCode(svc)}). ${tail}`.trim();
+  const { code, stderr } = await lastWords(svc);
+  const message = trim(`Codex stopped (exit ${code}). ${svc.tokens.used ? '' : stderr}`);
   if (sharedDoubt(svc)) refreshWriters(svc);
   for (const t of svc.threads.values()) {
     const { commands, unconfirmed } = t.writers;
@@ -44,7 +48,7 @@ export const wireEnded = async (svc: Service): Promise<void> => {
 const serverGone = (svc: Service, t: Thread): boolean => svc.life.confirmed && (!sharedDoubt(svc) || !t.writers.tree);
 const writersGone = (svc: Service, t: Thread): boolean =>
   t.writers.commands.size === 0 &&
-  (serverGone(svc, t) || (!svc.process.real && !t.end.blocked && !nativePending(t, svc.subagents)));
+  (serverGone(svc, t) || (!ownsProcess(svc) && !t.end.blocked && !nativePending(t, svc.subagents)));
 
 const sayWhatEnded = (svc: Service, announced: Set<number>): void => {
   const { failure } = svc.life;

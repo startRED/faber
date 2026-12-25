@@ -1,6 +1,7 @@
 // What this driver asks of the rest of the engine. Every group is shaped like the module it stands for, so the composition
 // is `{ access: permissions, helper, review, ... }` with the modules themselves; tests give small ones.
-import type { AdvertisedCommand, Area, Json, Part, Permissions, Reported, Signals, Tuning } from './contract.ts';
+import type { Permissions, Tuning } from '../contract.ts';
+import type { Json } from '../json.ts';
 
 /** engine-store/src/permissions.rs */
 export interface AccessRules {
@@ -51,26 +52,6 @@ export interface ToolRules {
   readonly showView: ToolSet;
 }
 
-/** engine-core: usage, signals, failure, content, router, and engine-projects/src/mcp_servers.rs */
-export interface ReadingRules {
-  apiPriceForPrompt(model: string, input: number, output: number, read: number, write: number, write1h: number, prompt: number): number | undefined;
-  codexSignals(message: unknown): Signals;
-  codexAccount(message: unknown): Signals;
-  /** The kind of failure Codex names in `codexErrorInfo`, or its words show. */
-  fromCodex(info: unknown): string | undefined;
-  fromText(words: string): string | undefined;
-  /** The key of an ending: the kind's own when the generic key says nothing better. */
-  reason(generic: string, kind: string | undefined): string;
-  /** The generic `reason.*` key for the word a turn ended with. */
-  failureReason(terminal: string | undefined, subtype: string | undefined): string;
-  /** What a result held besides words, `more` after its blocks. */
-  parts(blocks: unknown, more: readonly Part[]): readonly Part[];
-  jsonPart(value: unknown): Part | undefined;
-  reported(rows: readonly unknown[], status: string): readonly Reported[];
-  /** The version cut to what the update sentinels store. */
-  cleanVersion(version: string): string;
-}
-
 export interface LaunchRules {
   /** The last resort for a caller that chose no model and knows no account. */
   defaultModel(): string;
@@ -83,7 +64,6 @@ export interface CodexRules {
   readonly access: AccessRules;
   readonly words: WordRules;
   readonly tools: ToolRules;
-  readonly reading: ReadingRules;
   readonly launch: LaunchRules;
 }
 
@@ -172,5 +152,3 @@ export interface CodexThread {
 /** Whether `show_view` goes to this thread: a helper, a reviewer, a side question and Faber's own requests do not draw. */
 export const draws = (thread: CodexThread): boolean =>
   thread.instructions === undefined && (thread.helper === 'off' || thread.helper === 'offers');
-
-export type { AdvertisedCommand, Area };

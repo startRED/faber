@@ -1,7 +1,8 @@
 // How the app server is started and greeted.
-import { guarded } from './contract.ts';
-import type { AppAnswer, AppRequest, Area, Permissions } from './contract.ts';
-import { at, isObject, keys, list, str, valueText } from './json.ts';
+import { guarded } from '../contract.ts';
+import type { AppAnswer, AppRequest, Area, Permissions } from '../contract.ts';
+import { at, isObject, list, str, valueText } from '../json.ts';
+import { keys } from './fields.ts';
 
 /**
  * Every guarded mode (Ask, Accept edits, Plan, Auto) keeps the Ask setup. Isolated servers turn integrations off and require

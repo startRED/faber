@@ -1,9 +1,11 @@
 // The shared server's state, and the few actions every part of the driver needs: writing, asking, stopping.
 // One warm server serves every conversation of an area, so a mistake here reaches a peer: state is kept per thread or per
 // concern, and only this file ends the process.
-import type { AppAnswer, AppRequest, Area, IdleThreadRelease, Permissions, Reply, Reported, UserTurn } from './contract.ts';
+import type { AppAnswer, AppRequest, Area, IdleThreadRelease, Permissions, Reply, Reported, UserTurn } from '../contract.ts';
+import { writeLine } from './process.ts';
 import type { ServerProcess, Written } from './process.ts';
-import { WireTokens } from './framing.ts';
+import { WireTokens } from './tokens.ts';
+import type { Timers } from '../runner.ts';
 import { startParams } from './params.ts';
 import type { CodexDelivery, CodexRules } from './rules.ts';
 import type { CommandOutput, CommandRunner } from './runner.ts';
@@ -13,12 +15,8 @@ import { active, publishWriters, waitingOnTree } from './thread.ts';
 import type { Thread } from './thread.ts';
 import { stoppable } from './turn-state.ts';
 
-export interface Clock {
-  /** Milliseconds on a clock that only goes forward. */
-  now(): number;
-  /** Calls back once after `ms`; the result cancels it. */
-  after(ms: number, wake: () => void): () => void;
-}
+/** `now` in milliseconds on a clock that only goes forward; what `after` returns cancels it. */
+export type Clock = Pick<Timers, 'now' | 'after'>;
 
 /** What an answer from Codex is for. `by`: when Faber stops waiting for it. */
 export type Waiting =
@@ -169,7 +167,7 @@ export const stopServer = async (svc: Service): Promise<void> => {
 
 /** A torn line poisons the whole stream, for every conversation: the process ends. */
 export const write = async (svc: Service, message: unknown): Promise<Written> => {
-  const result = await svc.process.stdin.write(`${JSON.stringify(message)}\n`);
+  const result = await writeLine(svc.process, `${JSON.stringify(message)}\n`, svc.options.clock);
   if (result === 'torn') await endProcess(svc);
   return result;
 };
@@ -202,7 +200,9 @@ export const dropThread = (svc: Service, key: number, message: string): void => 
   t?.sink({ type: 'writerExit', confirmed: true });
 };
 
-export const publish = (svc: Service, t: Thread): void => publishWriters(t, svc.subagents, svc.process.real);
+/** False for a replayed recording: no process stands behind the pipes. */
+export const ownsProcess = (svc: Service): boolean => svc.process.tree !== undefined;
+export const publish = (svc: Service, t: Thread): void => publishWriters(t, svc.subagents, ownsProcess(svc));
 
 /** Terminals leave the server's group on Unix, so every conversation shares the doubt about what is still running. */
 export const sharedDoubt = (svc: Service): boolean => svc.process.tree?.externalDescendants !== undefined;
@@ -219,7 +219,7 @@ export const refreshWriters = (svc: Service, key?: number): void => {
   const shared = sharedDoubt(svc);
   const concerned = [...svc.threads.values()].filter((t) => shared || (key === undefined ? waitingOnTree(t) : t.key === key));
   if (concerned.length === 0) return;
-  const held = svc.process.real && !treeEmpty(svc);
+  const held = ownsProcess(svc) && !treeEmpty(svc);
   const changed = concerned.filter((t) => t.writers.tree !== held);
   for (const t of changed) t.writers.tree = held;
   for (const t of changed) publish(svc, t);

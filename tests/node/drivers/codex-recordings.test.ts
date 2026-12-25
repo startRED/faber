@@ -1,7 +1,7 @@
 // Recorded Codex sessions played through the driver: what the person gets must be what the recording holds.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { EngineEvent, Session } from '../../../src/drivers/codex/contract.ts';
+import type { EngineEvent, Session } from '../../../src/drivers/contract.ts';
 import { CodexServer } from '../../../src/drivers/codex/server.ts';
 import type { CodexThread } from '../../../src/drivers/codex/rules.ts';
 import { threadOf } from './codex-rules.ts';
@@ -220,7 +220,7 @@ test('a skipped question goes back unanswered', async () => {
 test('a request Codex resolved itself takes its card away and gets no answer', async () => {
   const recorded = recording('question');
   const at = questionAt(recorded);
-  const { id: requestId, params } = recorded[at]?.msg as Message;
+  const { id: requestId, params } = (recorded[at] as Entry).msg;
   const entries = structuredClone(recorded);
   entries[at + 1] = { input: false, msg: { method: 'serverRequest/resolved', params: { threadId: params.threadId, requestId } } };
   const { heard, mismatches } = await run(entries, untilDone);
@@ -266,7 +266,7 @@ test("a subagent's words reach its step in order with its commands", async () =>
   const entries = recording('subagent');
   const at = entries.findIndex((entry) => entry.msg['method'] === 'item/started' && itemOf(entry)['type'] === 'commandExecution');
   const item = { type: 'agentMessage', id: 'm1', text: 'I will copy the file first.', phase: 'commentary' };
-  const threadId = entries[at]?.msg['params'].threadId;
+  const { threadId } = (entries[at] as Entry).msg['params'];
   entries.splice(at, 0, { input: false, msg: { method: 'item/completed', params: { threadId, item } } });
   const { heard, mismatches } = await run(entries, allowAll);
   assert.deepEqual(mismatches, []);

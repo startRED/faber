@@ -3,19 +3,21 @@ import { readFileSync } from 'node:fs';
 import { PassThrough, Writable } from 'node:stream';
 import { test } from 'node:test';
 import { approvalAction, approvalDetails, samePath, withFolder } from '../../../src/drivers/codex/approvals.ts';
-import { MAX_FAILURE_SCAN_BYTES, TOOL_CALL } from '../../../src/drivers/codex/contract.ts';
-import type { EngineEvent } from '../../../src/drivers/codex/contract.ts';
-import { LineSplitter, WireTokens } from '../../../src/drivers/codex/framing.ts';
-import { at } from '../../../src/drivers/codex/json.ts';
+import { MAX_FAILURE_SCAN_BYTES } from '../../../src/drivers/codex/items.ts';
+import type { EngineEvent } from '../../../src/drivers/contract.ts';
+import { WireTokens } from '../../../src/drivers/codex/tokens.ts';
+import { at } from '../../../src/drivers/json.ts';
 import { commandNews, parseCodexNotification } from '../../../src/drivers/codex/notifications.ts';
-import { pipedServer } from '../../../src/drivers/codex/process.ts';
+import { nativeServer, writeLine } from '../../../src/drivers/codex/process.ts';
 import { questionAnswers, questionCard } from '../../../src/drivers/codex/questions.ts';
 import { redactSink } from '../../../src/drivers/codex/redact.ts';
-import { cardAnswer, cardDropped, elicitationCard, PERMISSIONS, refusal } from '../../../src/drivers/codex/replies.ts';
+import { cardAnswer, cardDropped, elicitationCard, PERMISSIONS, refusal, TOOL_CALL } from '../../../src/drivers/codex/replies.ts';
 import { childNews, subagentsAtWork, subagentWriters, trackSubagent } from '../../../src/drivers/codex/subagents.ts';
 import type { Subagents } from '../../../src/drivers/codex/subagents.ts';
 import { commandsUnknown, confirmGone, stoppable, trackCommand, turnState } from '../../../src/drivers/codex/turn-state.ts';
+import type { NativeChild } from '../../../src/native/types.ts';
 import { rules } from './codex-rules.ts';
+import { TestClock } from './codex-wire.ts';
 
 const read = (message: unknown, state = turnState(false)): EngineEvent[] => parseCodexNotification(message, state, rules);
 const completed = (item: object): unknown => ({ method: 'item/completed', params: { threadId: 'thread', item: { id: 'step', ...item } } });
@@ -26,22 +28,6 @@ const collect = (): [EngineEvent[], (event: EngineEvent) => void] => {
 };
 
 // ------------------------------------------------------------------------------------------------------------- the wire
-
-test('lines survive any cut, a huge line, a carriage return and a missing last line end', () => {
-  const huge = 'é'.repeat(300_000);
-  const whole = Buffer.from(`one\r\n${huge}\n\nlast`);
-  for (const size of [1, 7, 65_536]) {
-    const splitter = new LineSplitter();
-    const lines: string[] = [];
-    const step = size === 1 ? 4099 : size; // an odd size also cuts characters in half
-    for (let i = 0; i < whole.length; i += step) lines.push(...splitter.push(whole.subarray(i, i + step)));
-    assert.deepEqual(lines.map((line) => line.length), [3, huge.length, 0]);
-    assert.equal(lines[1], huge);
-    assert.equal(splitter.end(), 'last');
-    assert.equal(splitter.end(), undefined);
-  }
-  assert.throws(() => new LineSplitter().push(Buffer.from([0xff, 0x0a])), 'bytes that are no text end the stream');
-});
 
 test('the shared wire keeps ordinary lines and hides old tokens', () => {
   const tokens = new WireTokens();
@@ -54,28 +40,45 @@ test('the shared wire keeps ordinary lines and hides old tokens', () => {
   assert.equal(tokens.redact('old other-fixture or fa1.first'), 'old [redacted] or [redacted]');
 });
 
-test('a piped server gives lines, then its end once, and says when a write may be half out', async () => {
-  const [stdin, stdout, stderr] = [new PassThrough(), new PassThrough(), new PassThrough()];
-  const server = pipedServer({ stdin, stdout, stderr, kill: async () => true, exitCode: async () => '0' });
-  const lines: string[] = [];
-  let ends = 0;
-  const ended = new Promise<void>((resolve) => server.onExit(() => (ends++, resolve())));
-  server.onLine((line) => void lines.push(line));
-  assert.equal(await server.stdin.write('hello\n'), 'ok');
-  stderr.write('x'.repeat(3000));
-  stdout.write('{"a":');
-  stdout.write('1}\ntail');
-  stdout.end();
-  await ended;
-  assert.deepEqual([lines, ends, server.stderrTail().length], [['{"a":1}', 'tail'], 1, 2000]);
+/** A child of `src/native` over plain streams; `live` is how many of its processes still run. */
+const childOver = (stdin: Writable, live: { count: number }): NativeChild => {
+  const tree = {
+    retired: false,
+    activeCount: () => live.count,
+    descendants: () => Array.from({ length: live.count }, (_, pid) => ({ pid, created: 1n })),
+    terminate: () => {},
+    finish: async () => live.count === 0,
+  };
+  const [stdout, stderr] = [new PassThrough(), new PassThrough()];
+  return { pid: 1, stdin, stdout, stderr, tree, exited: Promise.resolve(3), kill: () => {}, close: () => {} } as unknown as NativeChild;
+};
 
+test('a server of a real process gives its lines and says whether its tree is gone', async () => {
+  const live = { count: 2 };
+  const child = childOver(new PassThrough(), live);
+  const server = nativeServer(child);
+  const lines: string[] = [];
+  const over = new Promise<void>((resolve) => server.onExit(resolve));
+  server.onLine((line) => void lines.push(line));
+  (child.stdout as PassThrough).end('{"a":1}\ntail');
+  await over;
+  assert.deepEqual(lines, ['{"a":1}', 'tail']);
+  assert.equal((await server.ended()).code, '3');
+  assert.deepEqual([await server.kill(), server.tree?.confirmStopped(), server.tree?.descendants().length], [false, false, 2]);
+  live.count = 0;
+  assert.deepEqual([server.tree?.confirmStopped(), await server.kill()], [true, true]);
+});
+
+test('a write says whether some of it may be out, and one that never ends counts as torn', async () => {
+  const write = (stdin: Writable, clock = new TestClock()) => writeLine(nativeServer(childOver(stdin, { count: 0 })), 'x\n', clock);
+  assert.equal(await write(new PassThrough()), 'ok');
   const broken = new Writable({ write: (_chunk, _encoding, done) => done(new Error('closed')) });
-  const torn = pipedServer({ stdin: broken, stdout: new PassThrough(), kill: async () => true, exitCode: async () => '0' });
-  assert.equal(await torn.stdin.write('x\n'), 'torn');
-  assert.equal(await torn.stdin.write('x\n'), 'failed', 'nothing of a later line goes out');
-  const stuck = new Writable({ write: () => {} });
-  const slow = pipedServer({ stdin: stuck, stdout: new PassThrough(), kill: async () => true, exitCode: async () => '0', writeLimitMs: 5 });
-  assert.equal(await slow.stdin.write('x\n'), 'torn');
+  assert.equal(await write(broken), 'torn');
+  assert.equal(await write(broken), 'failed', 'nothing of a later line goes out');
+  const clock = new TestClock();
+  const stuck = write(new Writable({ write: () => {} }), clock);
+  await clock.advance(30_000);
+  assert.equal(await stuck, 'torn');
 });
 
 // ---------------------------------------------------------------------------------------------------------- hidden tokens

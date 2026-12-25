@@ -1,5 +1,5 @@
 // One conversation's side of the shared server: its state, in small groups, and the questions the rest asks of it.
-import type { CompactOutcome, ConversationIdentity, EngineEvent, EventSink, NativePoint, UserTurn } from './contract.ts';
+import type { CompactOutcome, ConversationIdentity, EngineEvent, EventSink, NativePoint, UserTurn } from '../contract.ts';
 import type { CommandRunner, CommandTree } from './runner.ts';
 import type { CardReply } from './replies.ts';
 import type { CodexDelivery, CodexThread } from './rules.ts';
@@ -235,11 +235,11 @@ export const drained = (t: Thread, subagents: Subagents): boolean => {
 };
 
 /** A closed conversation whose folder can be handed back. */
-export const canLeave = (t: Thread, subagents: Subagents, server: { readonly real: boolean; readonly tree: boolean }): boolean =>
+export const canLeave = (t: Thread, subagents: Subagents, ownsServer: boolean): boolean =>
   t.end.closing &&
   !['unconfirmedOpen', 'lateOpen', 'onIdle', 'pending'].includes(t.end.release.kind) &&
   drained(t, subagents) &&
-  (!server.real || (server.tree && t.id !== undefined && !t.writers.tree));
+  (!ownsServer || (t.id !== undefined && !t.writers.tree));
 
 /** An open conversation whose native thread can unload until its next message. */
 export const readyToRest = (t: Thread, subagents: Subagents, id: string): boolean =>

@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { CodexServer } from '../../../src/drivers/codex/server.ts';
 import type { CodexServerOptions, ServerSpawner } from '../../../src/drivers/codex/server.ts';
-import type { EngineEvent, EventSink, Session } from '../../../src/drivers/codex/contract.ts';
-import type { OwnedTree, ServerProcess, Written } from '../../../src/drivers/codex/process.ts';
+import type { EngineEvent, EventSink, Session } from '../../../src/drivers/contract.ts';
+import type { OwnedTree, ServerProcess } from '../../../src/drivers/codex/process.ts';
+import { WriteError } from '../../../src/drivers/process.ts';
 import type { CodexThread } from '../../../src/drivers/codex/rules.ts';
 import type { CommandRunner } from '../../../src/drivers/codex/runner.ts';
 import { NO_DELIVERY } from '../../../src/drivers/codex/rules.ts';
@@ -49,7 +50,6 @@ export class TestClock implements Clock {
 
 /** The process handle the driver talks to, seen from the server's side. */
 export class FakeServer implements ServerProcess {
-  readonly real: boolean;
   readonly tree?: OwnedTree;
   /** Everything that went out, torn lines included. */
   bytes = '';
@@ -70,26 +70,24 @@ export class FakeServer implements ServerProcess {
   private exit: () => void = () => {};
 
   constructor(tree?: OwnedTree) {
-    this.real = tree !== undefined;
     if (tree) this.tree = tree;
   }
   readonly stdin = {
-    write: async (line: string): Promise<Written> => {
+    write: async (line: string): Promise<void> => {
       if (this.refused > 0) {
         this.refused -= 1;
-        return 'failed';
+        throw new WriteError(false);
       }
-      if (this.broken || this.over) return 'failed';
+      if (this.broken || this.over) throw new WriteError(false);
       if (this.torn > 0) {
         this.bytes += line.slice(0, this.torn);
         this.broken = true;
-        return 'torn';
+        throw new WriteError(true);
       }
       this.bytes += line;
       const message = JSON.parse(line) as Message;
       this.sent.push(message);
       this.onWrite(message);
-      return 'ok';
     },
   };
   onLine(listener: (line: string) => void): void {
@@ -105,11 +103,8 @@ export class FakeServer implements ServerProcess {
     this.close();
     return this.killConfirms;
   }
-  async exitCode(): Promise<string> {
-    return '0';
-  }
-  stderrTail(): string {
-    return this.error;
+  async ended(): Promise<{ readonly code: string; readonly stderr: string }> {
+    return { code: '0', stderr: this.error };
   }
 
   /** The next writes fail and leave nothing on the wire. */

@@ -1,7 +1,7 @@
 // What a thread and a turn are asked with: `thread/start`, `thread/resume`, `turn/start` and `turn/steer`.
-import { guarded } from './contract.ts';
-import type { Area, Permissions, Tuning, UserTurn } from './contract.ts';
-import type { Json } from './json.ts';
+import { guarded } from '../contract.ts';
+import type { Area, Permissions, Tuning, UserTurn } from '../contract.ts';
+import type { Json } from '../json.ts';
 import { draws } from './rules.ts';
 import type { AccessRules, CodexDelivery, CodexRules, CodexThread, Launch, WordRules } from './rules.ts';
 
@@ -65,8 +65,9 @@ export const codexThread = (area: Area, model: string | undefined, permissions: 
  */
 const tuned = (tuning: Tuning): Json => {
   const web = { off: 'disabled', cached: 'cached', live: 'live' }[tuning.web ?? 'off'];
-  const summary = tuning.summary ?? 'default';
-  const verbosity = { default: undefined, own: undefined, short: 'low', explained: 'high' }[tuning.replyStyle ?? 'default'];
+  // contract-request: `Tuning.summary` ('default' | 'auto' | 'concise' | 'detailed' | 'none') and `Tuning.replyStyle`.
+  const { summary = 'default', replyStyle } = tuning;
+  const verbosity = replyStyle === 'short' ? 'low' : replyStyle === 'explained' ? 'high' : undefined;
   return {
     web_search: web,
     ...(summary === 'default' ? {} : { model_reasoning_summary: summary }),

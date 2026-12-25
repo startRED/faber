@@ -1,7 +1,7 @@
 // What the engine asks of the server: open a conversation, and everything a session can be told.
 import { appRequest } from './args.ts';
 import { askServers, setSkills } from './answers.ts';
-import type { AppAnswer, AppRequest, Delivery, EventSink, NativePoint, Reply, SessionCommand, UserTurn } from './contract.ts';
+import type { AppAnswer, AppRequest, Delivery, EventSink, NativePoint, Reply, SessionCommand, UserTurn } from '../contract.ts';
 import { steerParams } from './params.ts';
 import { abandonOpen, cleanupLateOpen, failBeforeOpen, openThread, OPEN_TIMEOUT } from './opening.ts';
 import { restThread } from './release.ts';
@@ -13,6 +13,7 @@ import {
   endProcess,
   forget,
   now,
+  ownsProcess,
   publish,
   refreshWriters,
   removeThread,
@@ -238,7 +239,7 @@ const interrupt = async (svc: Service, key: number): Promise<void> => {
     (peer) => peer.key !== key && (!drained(peer, svc.subagents) || peer.writers.tree || peer.id === undefined || peer.turn.queued.length > 0),
   );
   const idle = t !== undefined && !busy(t.turn) && !nativePending(t, svc.subagents);
-  if (svc.process.real && idle && alone && beginIdleStop(svc)) {
+  if (ownsProcess(svc) && idle && alone && beginIdleStop(svc)) {
     // With no other writer, the server's own container is the smallest complete stop boundary.
     if (svc.openings.exposure.delete(key)) failBeforeOpen(svc, key, 'error.driverStopped');
     await endProcess(svc);

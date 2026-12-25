@@ -1,13 +1,16 @@
 // Short-lived servers that answer one question about the account and end: limits, models, and the terminal's own sessions.
 // None of them starts a conversation, and all run with every integration off.
 import { codexArgs } from './args.ts';
-import type { CliSession, EngineEvent } from './contract.ts';
-import { at, list, parse, str, text, uint } from './json.ts';
+import type { ModelInfo } from '../../shared/engine.ts';
+import type { CliSession } from '../../shared/model.ts';
+import type { EngineEvent } from '../contract.ts';
+import { at, list, parse, str, text, uint } from '../json.ts';
+import { splitWhitespace } from '../text.ts';
 import { parseCodexNotification } from './notifications.ts';
 import type { ReaderRules } from './notifications.ts';
 import type { ServerProcess } from './process.ts';
+import { systemTimers } from '../runner.ts';
 import type { ServerSpawner } from './server.ts';
-import { systemClock } from './server.ts';
 import type { Clock } from './service.ts';
 import { turnState } from './turn-state.ts';
 
@@ -21,12 +24,6 @@ export interface ControlOptions {
   readonly timeoutMs: number;
   readonly rules: ReaderRules;
   readonly clock?: Clock;
-}
-export interface ModelInfo {
-  readonly id: string;
-  readonly label: string;
-  readonly description?: string;
-  readonly isDefault: boolean;
 }
 
 const INITIALIZE = { id: 1, method: 'initialize', params: { clientInfo: { name: 'faber', title: 'Faber', version: '0.0.0' } } };
@@ -46,8 +43,8 @@ const converse = async (
   }
   let cancel = (): void => {};
   await new Promise<void>((resolve) => {
-    cancel = (options.clock ?? systemClock).after(options.timeoutMs, resolve);
-    const send = (message: object): void => void server.stdin.write(`${JSON.stringify(message)}\n`);
+    cancel = (options.clock ?? systemTimers).after(options.timeoutMs, resolve);
+    const send = (message: object): void => void server.stdin.write(`${JSON.stringify(message)}\n`).catch(resolve);
     let greeted = false;
     server.onExit(resolve);
     server.onLine((line) => {
@@ -156,7 +153,7 @@ export const listCodexThreads = async (options: ControlOptions): Promise<CliSess
     found = list(at(message, 'result', 'data')).flatMap((thread): CliSession[] => {
       const native = str(at(thread, 'id'));
       if (native === undefined || at(thread, 'ephemeral') === true) return [];
-      const titles = [at(thread, 'name'), at(thread, 'preview')].map((words) => text(words).trim().replace(/\s+/g, ' '));
+      const titles = [at(thread, 'name'), at(thread, 'preview')].map((words) => splitWhitespace(text(words)).join(' '));
       const model = str(at(thread, 'model'));
       const title = titles.find((words) => words !== '') ?? '';
       const updatedAt = (uint(at(thread, 'updatedAt')) ?? 0) * 1000;

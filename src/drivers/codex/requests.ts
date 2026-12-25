@@ -1,8 +1,9 @@
 // What Codex asks of Faber: a tool call, an approval, a question, a form. Every request gets an answer, and a refusal is
 // always safe: with no live conversation to ask, nothing is allowed.
 import { approvalAction, approvalDetails, withFolder } from './approvals.ts';
-import { guarded } from './contract.ts';
-import { at, idText, str, text } from './json.ts';
+import { guarded } from '../contract.ts';
+import { at, str, text } from '../json.ts';
+import { idText } from './fields.ts';
 import { questionAnswers, questionCard } from './questions.ts';
 import { ELICITATION, elicitationCard, PERMISSIONS, refusal } from './replies.ts';
 import type { CardReply } from './replies.ts';

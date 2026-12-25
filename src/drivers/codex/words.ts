@@ -1,6 +1,8 @@
 // Small readings of the app server's answers.
-import type { AdvertisedCommand } from './contract.ts';
-import { at, list, said, str, take } from './json.ts';
+import type { AdvertisedCommand } from '../contract.ts';
+import { at, list, str, text } from '../json.ts';
+import { splitWhitespace, take, trim } from '../text.ts';
+import { said } from './fields.ts';
 import { samePath } from './approvals.ts';
 import type { Helper } from './rules.ts';
 
@@ -9,7 +11,7 @@ export type Version = readonly [number, number, number];
 const PART = /^(0|[1-9]\d*)$/;
 /** What the greeting prints after `faber/`, initialize's client name: the CLI's version. */
 export const printedVersion = (greeting: unknown): string | undefined => {
-  const first = str(at(greeting, 'userAgent'))?.trim().split(/\s+/)[0];
+  const first = splitWhitespace(text(at(greeting, 'userAgent')))[0];
   return first?.startsWith('faber/') ? first.slice('faber/'.length) : undefined;
 };
 export const cliVersion = (greeting: unknown): Version | undefined => {
@@ -36,8 +38,8 @@ export const skillCommands = (result: unknown, cwd: string): AdvertisedCommand[]
     if (at(skill, 'enabled') !== true || name === '') return [];
     const description = str(at(skill, 'description'));
     const words = said(at(skill, 'shortDescription')) ?? (description === undefined ? '' : firstSentence(description));
-    const note = take(words.trim(), NOTE_CHARS);
-    return [{ name, skill: true, ...(note === '' ? {} : { note }) }];
+    const note = take(trim(words), NOTE_CHARS);
+    return [{ name, skill: true, note: note === '' ? null : note }];
   });
 };
 

@@ -1,6 +1,8 @@
 // One line from Codex: is it an answer, a request or news, and does it prove that the server is alive?
 import { answered } from './answers.ts';
-import { at, has, idText, isObject, parse, str, take, text } from './json.ts';
+import { at, has, isObject, parse, str, text } from '../json.ts';
+import { take, trim } from '../text.ts';
+import { idText } from './fields.ts';
 import { configAnswer } from './opening.ts';
 import { settleRelease } from './release.ts';
 import { serverRequest } from './requests.ts';
@@ -32,7 +34,7 @@ const heard = (svc: Service): void => {
 
 export const readLine = async (svc: Service, raw: string): Promise<void> => {
   const line = svc.tokens.redact(raw);
-  if (line.trim() === '') return;
+  if (trim(line) === '') return;
   const parsed = parse(line);
   if (!parsed) {
     const message = `Unexpected output from Codex: ${take(line, 200)}`;

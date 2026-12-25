@@ -1,6 +1,6 @@
 // What the server's loop reads: lines from Codex, commands from the engine and the ends of Faber's own commands, in the order
 // they came. While the process ends, commands wait for the drain.
-import type { SessionCommand } from './contract.ts';
+import { dropCommand as dropSession } from '../runner.ts';
 import { refuseOpen } from './commands.ts';
 import type { ServerCommand } from './commands.ts';
 import type { CommandOutput } from './runner.ts';
@@ -40,10 +40,6 @@ export type InboxEvent = WireEvent | { readonly kind: 'command'; readonly comman
 /** A command nobody will act on: whoever waits for its answer hears that none comes. */
 export const dropCommand = (command: ServerCommand): void => {
   if (command.kind === 'session') dropSession(command.command);
-};
-const dropSession = (command: SessionCommand): void => {
-  if ('ack' in command) command.ack?.drop();
-  if (command.kind === 'apps' || command.kind === 'mcpStatus') command.reply.drop();
 };
 
 export class Inbox {

@@ -1,13 +1,13 @@
 // Letting go of native threads, so Codex unloads their runtimes: when a conversation closes while a peer keeps the server,
 // and when an open one rests. Letting go proves nothing about processes, so the folder is handed back only once the server
 // says the runtime is gone and nothing of it still writes.
-import { at, has, str } from './json.ts';
-import { forget, HEALTH_GRACE, now, publish, refreshWriters, removeThread, write } from './service.ts';
+import { at, has, str } from '../json.ts';
+import { forget, HEALTH_GRACE, now, ownsProcess, publish, refreshWriters, removeThread, write } from './service.ts';
 import type { Service, Waiting } from './service.ts';
 import { forgetSubagents } from './subagents.ts';
 import { canLeave, drained, readyToRest } from './thread.ts';
 import type { Release, Thread } from './thread.ts';
-import type { IdleThreadRelease } from './contract.ts';
+import type { IdleThreadRelease } from '../contract.ts';
 
 const FIRST_RECHECK = 15_000;
 const RECHECK = 75_000;
@@ -101,9 +101,8 @@ export const nextRecheck = (svc: Service): number | undefined => {
 
 /** Closed conversations with nothing left running leave the server, and the engine hears that their writers ended. */
 export const leaveClosed = (svc: Service): void => {
-  const server = { real: svc.process.real, tree: svc.process.tree !== undefined };
   for (const t of [...svc.threads.values()]) {
-    if (!canLeave(t, svc.subagents, server)) continue;
+    if (!canLeave(t, svc.subagents, ownsProcess(svc))) continue;
     const opening = [...svc.waiting.values()].some(
       (w) => ((w.for === 'thread' && w.by !== undefined) || w.for === 'forkTail') && w.key === t.key,
     );
