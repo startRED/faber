@@ -47,7 +47,8 @@ const matches = (value, part) => (part !== null && typeof part === 'object'
   : value === part);
 
 export class Engine {
-  constructor(kind, world, clis, site, more) {
+  /** `env` is another whole environment, for a run by hand with the person's own CLIs (scripts/bench/faber.mjs). */
+  constructor(kind, world, clis, site, more, env = environment(world, clis, site, more)) {
     this.kind = kind;
     this.world = world;
     this.said = [];
@@ -61,7 +62,7 @@ export class Engine {
     const folder = path.join(world, 'fake', 'calls');
     this.before = new Set(existsSync(folder) ? readdirSync(folder) : []);
     const [command, args] = program();
-    this.child = spawn(command, args, { env: environment(world, clis, site, more), cwd: world, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.child = spawn(command, args, { env, cwd: world, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stderr.on('data', (text) => { this.stderr = (this.stderr + text).slice(-20_000); });
     this.child.stdin.on('error', () => {});
     this.exited = new Promise((done) => {
