@@ -1,0 +1,643 @@
+// Putting files and messages back, and back again. Every step is written to a journal before it happens, so a cut at any
+// point can be told from what is on the disk, and the version a step replaces is in the history before it is touched.
+import { chmod } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
+import { newId } from '../../lib/ids.ts';
+import { openRoot, swapPaths, type DesiredFile, type ExpectedFile, type HeldFile, type ProtectedRoot, type SwapStage } from '../../native/index.ts';
+import { WINDOWS, parent } from '../../store/permissions/path.ts';
+import { byteOrder, list } from '../../shared/codec/codec.ts';
+import { toWire } from '../../shared/codec/json.ts';
+import { message as messageCodec } from '../../shared/codec/model.ts';
+import { Fail } from '../../shared/failure.ts';
+import type { Message, RewindCoverage, RewindPoint } from '../../shared/model.ts';
+import type { RewindPreview, RewindRedoInfo, RewindRedoRequest, RewindRequest, RewindResult, RewindSavedConversation } from '../../shared/projects.ts';
+import { FILE_LIMIT, RETENTION } from './budget.ts';
+import { CapturePolicy, PathCheck, allowed } from './policy.ts';
+import { type Bytes, type FileOperation, type Image, type Journal, type Point, bytesOf, known, rawOf, sameBytes } from './records.ts';
+import { Store, notFound, using } from './store.ts';
+
+const storage = (): Fail => new Fail('error.rewind.storage');
+const OLD_HANDLE = 'note.rewind.oldHandle';
+const SAVED_MESSAGES = 'note.rewind.savedMessages';
+const summaryOf = (message: string): string =>
+  `Faber restored the files to their saved state before message ${message}. The conversation remains unchanged. Some files may have been kept because they changed or could not be restored; inspect the current files before continuing. Do not replay earlier commands.`;
+
+/** A conversation as a restore sees it. */
+export interface Conversing {
+  readonly id: string;
+  readonly saved: RewindSavedConversation;
+}
+/** What a restore did, and what the conversation becomes: null leaves it as it is, for the recovery to finish. */
+export interface Restored {
+  readonly result: RewindResult;
+  readonly conversation: RewindSavedConversation | null;
+}
+/** A file as it is now. */
+interface Current {
+  readonly identity: Bytes;
+  readonly bytes: Buffer;
+  readonly protection: Bytes;
+}
+interface Change {
+  /** What the file was before the message; null: nothing was there. */
+  readonly target: Image | null;
+  /** What the turns left; null: nothing. */
+  readonly post: Image | null;
+  /** Somebody else may have changed it too. */
+  readonly unknown: boolean;
+}
+
+const wholeCoverage = (more: Partial<RewindCoverage> = {}): RewindCoverage => ({ saved: 0, skipped: 0, unavailable: false, incomplete: false, ...more });
+const emptyPreview = (more: Partial<RewindPreview> = {}): RewindPreview => ({
+  files: [], replacements: 0, recreations: 0, removals: 0, conflicts: 0, messages: 0, coverage: wholeCoverage(), running: [], recovery: false, redoExpiresAt: null, notice: OLD_HANDLE, ...more,
+});
+const messagesCodec = list(messageCodec);
+/** The same messages by what a file would hold of them, however their numbers were spelled there. */
+export const sameMessages = (a: readonly Message[], b: readonly Message[]): boolean =>
+  a === b || (a.length === b.length && a.every((one, i) => one.id === b[i]?.id) && isDeepStrictEqual(toWire(messagesCodec, a as Message[]), toWire(messagesCodec, b as Message[])));
+const expectedOf = (now: Current | null): ExpectedFile | null => now && { fingerprint: rawOf(now.identity), bytes: now.bytes };
+/** What a conversation holds once `saved` was put into it: its sessions are gone, except a native one that goes back too. */
+export const taken = (saved: RewindSavedConversation): RewindSavedConversation => ({
+  ...saved, sessions: saved.native ? { codex: saved.native.thread } : {}, tentative: {}, queued: saved.queued.map(({ sending: _sending, ...queued }) => queued),
+});
+
+/** `Name` became `name`: to Windows that is one file, and removing the new name would remove the person's only one. It keeps
+ * the name it has now and gets the bytes it had. */
+function joinRenamed(changes: Map<string, Change>): Map<string, Change> {
+  const gone = new Map([...changes].filter(([, { target, post }]) => target && !post).map(([path]) => [path.toLowerCase(), path]));
+  for (const [path, change] of changes) {
+    const earlier = change.target ? undefined : gone.get(path.toLowerCase());
+    const from = earlier === undefined ? undefined : changes.get(earlier);
+    if (earlier === undefined || !from) continue;
+    changes.delete(earlier);
+    if (sameBytes(from.target, change.post)) changes.delete(path);
+    else changes.set(path, { target: from.target, post: change.post, unknown: change.unknown || from.unknown });
+  }
+  return changes;
+}
+
+/** To work on: what memory holds changes only together with the file. */
+const copyOf = (journal: Journal): Journal => ({
+  ...journal,
+  operations: journal.operations.map((one) => ({ ...one, temporary: one.temporary && { ...one.temporary }, displaced: one.displaced && { ...one.displaced } })),
+  retained: [...journal.retained],
+});
+
+export class Restorer extends Store {
+  // --------------------------------------------------------------------------------------------------------------- files
+
+  /** The file under its name now; null when nothing is there. Throws for one that may not be read. */
+  protected async current(root: ProtectedRoot, path: string): Promise<Current | null> {
+    let file: HeldFile;
+    try {
+      file = await root.openFile(path);
+    } catch (error) {
+      if (notFound(error)) return null;
+      throw error;
+    }
+    return using(Promise.resolve(file), () => this.#readCurrent(root, path, file));
+  }
+  async #readCurrent(root: ProtectedRoot, path: string, file: HeldFile): Promise<Current> {
+    if (!(await new CapturePolicy(root.path).allowsFile(path, file))) throw new Fail('error.rewind.path');
+    const [fingerprint, protection, { size }] = [await file.fingerprint(), await file.protection(), await file.metadata()];
+    if (size > FILE_LIMIT) throw new Fail('error.rewind.tooLarge');
+    const bytes = await file.readStable(fingerprint, FILE_LIMIT + 1);
+    if (bytes.length > FILE_LIMIT || !fingerprint.equals(await file.fingerprint())) throw new Fail('error.rewind.changed');
+    return { identity: bytesOf(fingerprint), bytes, protection: bytesOf(protection) };
+  }
+  /** Opens the folder a record was made in, only while it is still that very folder. */
+  async #inFolder<T>(record: { readonly root: string; readonly root_identity: Bytes }, work: (root: ProtectedRoot) => Promise<T>): Promise<T> {
+    const root = await openRoot(record.root);
+    try {
+      if (bytesOf(root.identity) !== record.root_identity) throw new Fail('error.rewind.folderChanged');
+      return await work(root);
+    } finally {
+      root.close();
+    }
+  }
+  async #readable(folder: string, image: Image | null): Promise<boolean> {
+    return image === null || this.blob(folder, image).then(() => true, () => false);
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ previews
+
+  /** The newest point of a message. */
+  protected pointOf(conversation: string, message: string): Point | undefined {
+    let newest: Point | undefined;
+    for (const point of this.points.values()) {
+      if (point.conversation === conversation && point.info.messageId === message && (!newest || point.sequence >= newest.sequence)) newest = point;
+    }
+    return newest;
+  }
+  protected coverageFrom(first: Point): RewindCoverage {
+    const coverage = { ...first.info.coverage };
+    for (const point of this.points.values()) {
+      if (point.conversation !== first.conversation || point.folder !== first.folder || point.sequence <= first.sequence) continue;
+      const { skipped, incomplete, unavailable } = point.info.coverage;
+      coverage.skipped += skipped;
+      coverage.incomplete ||= incomplete;
+      coverage.unavailable ||= unavailable;
+    }
+    return coverage;
+  }
+  missing(marker: RewindPoint): boolean {
+    return marker.coverage.unavailable || !this.points.has(marker.id);
+  }
+  recoveryFor(conversation: string): boolean {
+    return this.pending(conversation).length > 0;
+  }
+  /** The restores of a conversation whose record is not known to be saved. */
+  pending(conversation: string): Journal[] {
+    return [...this.journals.values()].filter((journal) => journal.conversation === conversation && !journal.conversation_done);
+  }
+
+  /** The files the turns since the message changed, as far as the history can tell. */
+  #changesFrom(first: Point): Map<string, Change> {
+    const own = [...this.points.values()].filter((point) => point.folder === first.folder && point.sequence >= first.sequence);
+    const later = own.filter((point) => point.conversation === first.conversation).sort((a, b) => a.sequence - b.sequence);
+    // A file another conversation may have written since has no certain author.
+    const unknown = own.length > later.length || later.some((point) => point.unknown_author || !point.after);
+    const paths = new Set<string>();
+    for (const { before, after } of later) for (const snapshot of [before, after]) if (snapshot) for (const path of [...snapshot.files.keys(), ...snapshot.absent]) paths.add(path);
+    const changes = new Map<string, Change>();
+    for (const path of [...paths].sort(byteOrder)) {
+      const target = known(first.before, path);
+      if (target === undefined) continue;
+      let post: Image | null | undefined;
+      for (const { after } of later) if (after) post = known(after, path);
+      if (post !== undefined && sameBytes(target, post)) continue;
+      changes.set(path, { target, post: post ?? null, unknown: unknown || post === undefined });
+    }
+    return WINDOWS ? joinRenamed(changes) : changes;
+  }
+  /** Is the file no longer what the turns left? */
+  #differs(now: Current | null, post: Image | null): boolean {
+    return now ? !post || !this.matches(post, now.bytes) : post !== null;
+  }
+
+  async previewRestore({ conversationId, messageId, mode }: RewindRequest): Promise<RewindPreview> {
+    const expires = [...this.journals.values()].filter((journal) => journal.conversation === conversationId && !journal.redo).map((journal) => journal.expires);
+    const preview = emptyPreview({ redoExpiresAt: expires.length ? Math.max(...expires) : null, recovery: this.recoveryFor(conversationId) });
+    if (mode === 'conversation') return preview;
+    const point = this.pointOf(conversationId, messageId);
+    if (!point) {
+      if (mode === 'files') throw new Fail('error.rewind.unavailable');
+      return { ...preview, coverage: wholeCoverage({ unavailable: true, incomplete: true }) };
+    }
+    preview.coverage = this.coverageFrom(point);
+    const check = new PathCheck();
+    await this.#inFolder(point, async (root) => {
+      for (const [path, { target, post, unknown }] of this.#changesFrom(point)) {
+        const now = check.allowed(point.root, path) ? await this.current(root, path).catch(() => undefined) : undefined;
+        const unavailable = now === undefined || !(await this.#readable(point.folder, target));
+        preview.coverage.incomplete ||= unavailable;
+        this.#row(preview, path, target, now, unknown || unavailable || this.#differs(now ?? null, post), unavailable);
+      }
+    });
+    return preview;
+  }
+  /** Adds one file: `desired` is what it would become, `now` what it is (`undefined`: it cannot be read). */
+  #row(preview: RewindPreview, path: string, desired: Image | null, now: Current | null | undefined, conflict: boolean, unavailable: boolean): void {
+    const action = desired === null ? 'remove' : now === null ? 'recreate' : 'replace';
+    if (action === 'remove') preview.removals++;
+    else if (action === 'recreate') preview.recreations++;
+    else preview.replacements++;
+    if (conflict) preview.conflicts++;
+    preview.files.push({ path, action, conflict, unavailable });
+  }
+
+  /** The restores of the conversation that can be undone now, those to finish first. */
+  redos({ id, saved }: Conversing, at: number): RewindRedoInfo[] {
+    return [...this.journals.values()]
+      .filter((journal) => journal.conversation === id && (!journal.conversation_done || (!journal.redo && journal.files_done && journal.expires > at && sameMessages(journal.after.messages, saved.messages))))
+      .sort((a, b) => Number(a.conversation_done) - Number(b.conversation_done) || b.at - a.at)
+      .map((journal) => {
+        const { before, after, operations } = journal;
+        const guessed = sameMessages(before.messages, after.messages) ? 'files' : operations.length === 0 ? 'conversation' : 'both';
+        return {
+          id: journal.id,
+          // Journals of earlier versions named neither.
+          messageId: journal.message_id ?? (journal.point === null ? undefined : this.points.get(journal.point)?.info.messageId) ?? before.messages[after.messages.length]?.id ?? '',
+          mode: journal.mode ?? guessed,
+          expiresAt: journal.expires,
+          recovery: !journal.conversation_done,
+        };
+      });
+  }
+  async previewRedo({ conversationId, id }: RewindRedoRequest, { saved }: Conversing, at: number): Promise<RewindPreview> {
+    const journal = this.journals.get(id);
+    if (!journal || journal.conversation !== conversationId) throw new Fail('error.rewind.unavailable');
+    if (!journal.conversation_done) return emptyPreview({ recovery: true, coverage: wholeCoverage({ incomplete: true }), redoExpiresAt: journal.expires });
+    if (journal.redo || journal.expires <= at || !journal.files_done) throw new Fail('error.rewind.unavailable');
+    if (!sameMessages(saved.messages, journal.after.messages)) throw new Fail('error.rewind.conversationChanged');
+    const preview = emptyPreview({
+      messages: Math.max(0, journal.before.messages.length - journal.after.messages.length),
+      coverage: wholeCoverage({ incomplete: journal.partial }), redoExpiresAt: journal.expires, recovery: this.recoveryFor(conversationId),
+    });
+    if (journal.operations.length === 0) return preview;
+    const check = new PathCheck();
+    await this.#inFolder(journal, async (root) => {
+      for (const operation of journal.operations) {
+        if (!operation.applied) continue;
+        const { path, before } = operation;
+        const now = check.allowed(journal.root, path) ? await this.current(root, path).catch(() => undefined) : undefined;
+        const unavailable = now === undefined || !(await this.#readable(journal.folder, before));
+        preview.coverage.incomplete ||= unavailable;
+        preview.coverage[unavailable ? 'skipped' : 'saved']++;
+        this.#row(preview, path, before, now, unavailable || this.#changedSince(operation, now ?? null), unavailable);
+      }
+    });
+    return preview;
+  }
+  /** The same bytes in a file put there by somebody else count as a change too. */
+  #changedSince(operation: FileOperation, now: Current | null): boolean {
+    return now ? operation.after_identity !== now.identity || this.#differs(now, operation.after) : operation.after !== null;
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ restores
+
+  /** Saves the journal, then believes it: what memory holds is what a restart would read. */
+  async #commit(journal: Journal): Promise<void> {
+    await this.saveJournal(journal);
+    this.#remember(journal);
+  }
+  #remember(journal: Journal): void {
+    this.journals.set(journal.id, copyOf(journal));
+  }
+
+  /** What the conversation becomes. */
+  #cut(request: RewindRequest, saved: RewindSavedConversation, point: Point | undefined): RewindSavedConversation {
+    if (request.mode === 'files') return { ...saved, summary: summaryOf(request.messageId) };
+    const cut = saved.messages.findIndex((message) => message.id === request.messageId && message.role === 'user');
+    if (cut < 0) throw new Fail('error.rewind.message');
+    const messages = saved.messages.slice(0, cut);
+    const kept = new Set(messages.map((message) => message.id));
+    const codex = saved.messages.findLast((message) => message.vendor !== undefined)?.vendor === 'codex';
+    return {
+      ...saved, messages, piece_values: saved.piece_values.filter((value) => kept.has(value.messageId)), queued: [],
+      ...(point ? { plan: point.saved.plan, context: point.saved.context, choice: point.saved.choice } : { plan: null, context: null }),
+      ...(point?.saved.native && codex ? { native: point.saved.native } : {}),
+    };
+  }
+  async restore(request: RewindRequest, conversation: Conversing, at: number): Promise<Restored> {
+    const files = request.mode !== 'conversation';
+    const point = files
+      ? this.pointOf(request.conversationId, request.messageId)
+      : [...this.points.values()].filter((one) => one.conversation === request.conversationId && one.info.messageId === request.messageId).sort((a, b) => (a.info.id < b.info.id ? -1 : 1))[0];
+    if (!point && request.mode === 'files') throw new Fail('error.rewind.unavailable');
+    // Undoing always hands the saved messages over again, also when it undoes a cut the AI's own session made.
+    const { native: _native, ...before } = conversation.saved;
+    const after = this.#cut(request, before, point);
+    const work = async (root: ProtectedRoot | null): Promise<Restored> => {
+      const identity = root ? bytesOf(root.identity) : '';
+      const folder = point?.folder ?? this.folderId('.', identity);
+      await this.prepareFolder(folder);
+      const from = before.messages.findIndex((message) => message.id === request.messageId);
+      const gap = from >= 0 && before.messages.slice(from).some((message) => message.rewind && this.missing(message.rewind));
+      const coverage = point && this.coverageFrom(point);
+      const journal: Journal = {
+        id: newId(), conversation: conversation.id, point: point?.info.id ?? null, message_id: request.messageId, mode: request.mode, folder,
+        root: point?.root ?? '.', root_identity: identity, at, expires: at + RETENTION, operations: [], before, after,
+        files_done: false, conversation_done: false, redo: false, retained: [],
+        partial: files && (gap || !coverage || coverage.incomplete || coverage.unavailable),
+      };
+      const result: RewindResult = { id: journal.id, restored: [], kept: [], failed: [], partial: false, recovery: false, notice: after.native ? null : SAVED_MESSAGES };
+      // The messages are in the journal even when every file is kept.
+      await this.#commit(journal);
+      if (root && point) {
+        for (const [path, change] of this.#changesFrom(point)) await this.#restoreFile(root, journal, result, path, { ...change, unknown: change.unknown || gap }, request.savedVersions);
+      }
+      return this.#finish(journal, result);
+    };
+    return files && point ? this.#inFolder(point, work) : work(null);
+  }
+  async #restoreFile(root: ProtectedRoot, journal: Journal, result: RewindResult, path: string, change: Change, chosen: readonly string[]): Promise<void> {
+    const { target } = change;
+    const index = journal.operations.length;
+    const name = `.faber-rewind-${journal.id}-${index}`;
+    try {
+      if (!allowed(journal.root, path)) throw new Fail('error.rewind.path');
+      const now = await this.current(root, path);
+      if ((change.unknown || this.#differs(now, change.post)) && !chosen.includes(path)) return void result.kept.push(path);
+      const saved = now && (await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity));
+      journal.operations.push({
+        path, before: saved, after: target, applied: false, after_identity: null,
+        temporary: target && { path: swapPaths(path, name).prepared, identity: null }, displaced: null, installing: false,
+      });
+      try {
+        await this.#commit(journal);
+      } catch (error) {
+        journal.operations.pop();
+        throw error;
+      }
+      const desired = await this.#desired(journal.folder, target);
+      await root.mutate(path, expectedOf(now), desired, name, (stage, file) => this.#recordSwap(journal, index, name, stage, file));
+    } catch {
+      return void result.failed.push(path);
+    }
+    const operation = journal.operations[index] as FileOperation;
+    operation.applied = true;
+    operation.after_identity = (await this.current(root, path).catch(() => null))?.identity ?? null;
+    await this.#acknowledged(journal, result);
+    result.restored.push(path);
+  }
+  async #desired(folder: string, image: Image | null): Promise<DesiredFile | null> {
+    return image && { bytes: await this.blob(folder, image), protection: rawOf(image.protection) };
+  }
+  /** The file is in place; a journal that could not say so is finished by the recovery. */
+  async #acknowledged(journal: Journal, result: RewindResult): Promise<void> {
+    await this.saveJournal(journal).catch(() => (result.recovery = true));
+    this.#remember(journal);
+  }
+  async #finish(journal: Journal, result: RewindResult): Promise<Restored> {
+    journal.partial ||= result.kept.length > 0 || result.failed.length > 0;
+    journal.files_done = await this.#recoverTemporaries(journal).then(() => true, () => false);
+    const saved = await this.saveJournal(journal).then(() => true, () => false);
+    const whole = saved && journal.files_done;
+    if (!whole) {
+      journal.files_done = false;
+      result.recovery = true;
+    }
+    result.partial = journal.partial || result.recovery;
+    this.#remember(journal);
+    return { result, conversation: whole ? (journal.redo ? journal.before : journal.after) : null };
+  }
+
+  /** The conversation is durably saved with what the restore made of it. */
+  async acknowledge(id: string): Promise<void> {
+    const journal = this.journals.get(id);
+    if (!journal) throw new Fail('error.rewind.unavailable');
+    if (!journal.files_done) throw new Fail('error.rewind.recovery');
+    await this.#commit({ ...journal, conversation_done: true });
+  }
+
+  /** Never sends a turn or runs a command again. */
+  async redo(request: RewindRedoRequest, conversation: Conversing, at: number): Promise<Restored> {
+    const found = this.journals.get(request.id);
+    if (!found || found.conversation !== request.conversationId || found.redo || found.expires <= at || !found.files_done) throw new Fail('error.rewind.unavailable');
+    const journal = copyOf(found);
+    const work = async (root: ProtectedRoot | null): Promise<Restored> => {
+      if (!sameMessages(conversation.saved.messages, journal.after.messages)) throw new Fail('error.rewind.conversationChanged');
+      const result: RewindResult = { id: journal.id, restored: [], kept: [], failed: [], partial: false, recovery: false, notice: SAVED_MESSAGES };
+      Object.assign(journal, { redo: true, files_done: false, conversation_done: false });
+      await this.#commit(journal);
+      if (root) for (let index = journal.operations.length - 1; index >= 0; index--) await this.#redoFile(root, journal, result, index, request.savedVersions);
+      return this.#finish(journal, result);
+    };
+    return journal.operations.length ? this.#inFolder(journal, work) : work(null);
+  }
+  async #redoFile(root: ProtectedRoot, journal: Journal, result: RewindResult, index: number, chosen: readonly string[]): Promise<void> {
+    const operation = journal.operations[index] as FileOperation;
+    const { path, before } = operation;
+    if (!operation.applied) return;
+    const name = `.faber-rewind-${journal.id}-redo-${index}`;
+    try {
+      if (!allowed(journal.root, path)) throw new Fail('error.rewind.path');
+      const now = await this.current(root, path);
+      if (this.#changedSince(operation, now) && !chosen.includes(path)) return void result.kept.push(path);
+      // Also a version nobody expected is saved before it is replaced or removed.
+      if (now) journal.retained.push([path, await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity)]);
+      await this.#commit(journal);
+      const desired = await this.#desired(journal.folder, before);
+      Object.assign(operation, { temporary: before && { path: swapPaths(path, name).prepared, identity: null }, displaced: null, installing: false });
+      await this.#commit(journal);
+      await root.mutate(path, expectedOf(now), desired, name, (stage, file) => this.#recordSwap(journal, index, name, stage, file));
+    } catch {
+      return void result.failed.push(path);
+    }
+    operation.applied = false;
+    await this.#acknowledged(journal, result);
+    result.restored.push(path);
+  }
+
+  /** Writes down what the next step of a swap is about to do, or what it moved. */
+  async #recordSwap(journal: Journal, index: number, name: string, stage: SwapStage, file: HeldFile): Promise<void> {
+    const operation = journal.operations[index] as FileOperation;
+    const identity = bytesOf(await file.identity());
+    if (stage === 'prepared') {
+      if (!operation.temporary) throw storage();
+      operation.temporary.identity = identity;
+    } else if (stage === 'beforeDisplace') {
+      operation.displaced = { path: swapPaths(operation.path, name).displaced, identity };
+    } else if (stage === 'beforeInstall') {
+      operation.installing = true;
+    } else {
+      // Elsewhere than on Windows a newer file can have been moved: that version is saved before it is refused.
+      if (!operation.displaced || !(await new CapturePolicy(journal.root).allowsFile(operation.path, file))) throw new Fail('error.rewind.path');
+      const fingerprint = await file.fingerprint();
+      const bytes = await file.readStable(fingerprint, FILE_LIMIT + 1);
+      if (bytes.length > FILE_LIMIT) throw new Fail('error.rewind.changed');
+      const image = await this.saveBytes(journal.folder, bytes, bytesOf(await file.protection()), bytesOf(fingerprint));
+      operation.displaced.identity = identity;
+      journal.retained.push([operation.displaced.path, image]);
+    }
+    await this.#commit(journal);
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ recovery
+
+  /** Finishes the restores of a conversation that were cut. Answers what the conversation becomes; null: nothing changes. */
+  async recoverConversation({ id, saved }: Conversing): Promise<RewindSavedConversation | null> {
+    let changed: RewindSavedConversation | null = null;
+    for (const pending of this.pending(id).sort((a, b) => a.at - b.at)) {
+      const journal = copyOf(pending);
+      await this.#recoverTemporaries(journal);
+      // The cut can be between a file's step and the journal's word of it, so the disk is asked. A version nobody expected
+      // is kept, never replaced here.
+      if (journal.operations.length) await this.#inFolder(journal, (root) => this.#classify(root, journal));
+      if (journal.files_done) changed = journal.redo ? journal.before : journal.after;
+      // Half of the files moved: the messages stay, and what was saved remains there to be undone.
+      else journal.after = changed ? taken(changed) : saved;
+      journal.files_done = true;
+      await this.#commit(journal);
+    }
+    return changed;
+  }
+  async #classify(root: ProtectedRoot, journal: Journal): Promise<void> {
+    for (const operation of journal.operations) {
+      if (!allowed(journal.root, operation.path)) throw new Fail('error.rewind.path');
+      const now = await this.current(root, operation.path).catch(() => undefined);
+      if (now === undefined) {
+        journal.partial = true;
+        operation.applied = false;
+        operation.after_identity = null;
+        continue;
+      }
+      operation.applied = !this.#differs(now, operation.after);
+      // Nobody noted which file it became, so undoing asks before it touches it.
+      if (!journal.files_done) operation.after_identity = null;
+    }
+  }
+  /** Clears what the swaps of a restore left beside the files: each version there is saved, or goes back to its name. */
+  async #recoverTemporaries(journal: Journal): Promise<void> {
+    if (journal.operations.length === 0) return;
+    await this.#inFolder(journal, async (root) => {
+      for (const { path } of await root.recoverCleanupTree()) {
+        const original = cleanupOriginal(journal, path);
+        if (original !== undefined) await this.#recoverCleanup(root, path, original, journal);
+        else if (![...this.journals.values()].some((other) => other.root === journal.root && cleanupOriginal(other, path) !== undefined)) throw new Fail('error.rewind.recovery');
+      }
+      for (let index = 0; index < journal.operations.length; index++) await this.#recoverOperation(root, journal, index);
+    });
+  }
+  async #recoverOperation(root: ProtectedRoot, journal: Journal, index: number): Promise<void> {
+    const operation = journal.operations[index] as FileOperation;
+    const { path } = operation;
+    const name = `.faber-rewind-${journal.id}-${journal.redo ? 'redo-' : ''}${index}`;
+    const places = swapPaths(path, name);
+    const desired = journal.redo ? operation.before : operation.after;
+    await root.validateSwap(path, name).catch((error: unknown) => {
+      if (!notFound(error)) throw error;
+    });
+    for (const retained of await root.recoverCleanup(path, name)) await this.#recoverCleanup(root, retained, path, journal);
+    if (operation.displaced) {
+      if (operation.displaced.path !== places.displaced || !allowed(journal.root, operation.displaced.path)) throw new Fail('error.rewind.path');
+      await this.#recoverDisplaced(root, journal, operation, places.displaced, desired);
+      operation.displaced = null;
+      await this.saveJournal(journal);
+    }
+    const now = await this.current(root, path).catch(() => undefined);
+    if (now === undefined) journal.partial = true;
+    operation.applied = now !== undefined && !this.#differs(now, operation.after);
+    if (!operation.temporary) return root.finishSwap(path, name);
+    const { temporary } = operation;
+    if (temporary.path !== places.prepared || !allowed(journal.root, temporary.path)) throw new Fail('error.rewind.path');
+    let file: HeldFile;
+    try {
+      file = await root.openRemovable(temporary.path);
+    } catch (error) {
+      if (!notFound(error)) throw error;
+      operation.temporary = null;
+      return root.finishSwap(path, name);
+    }
+    const ours = await using(Promise.resolve(file), async () => {
+      if (temporary.identity !== null && temporary.identity !== bytesOf(await file.identity())) return false;
+      const left = await this.#readCurrent(root, temporary.path, file);
+      // Part of what was being written is no new version; anything else is saved before it goes.
+      const whole = desired && (await this.blob(journal.folder, desired).catch(() => null));
+      if (!whole?.subarray(0, left.bytes.length).equals(left.bytes)) {
+        journal.retained.push([temporary.path, await this.saveBytes(journal.folder, left.bytes, left.protection, left.identity)]);
+        await this.#commit(journal);
+      }
+      await this.#removeSaved(root, temporary.path, file, journal);
+      return true;
+    });
+    if (!ours) return;
+    operation.temporary = null;
+    await root.finishSwap(path, name);
+  }
+  /** The version that was moved aside: saved and removed, or put back where the swap did not finish. */
+  async #recoverDisplaced(root: ProtectedRoot, journal: Journal, operation: FileOperation, aside: string, desired: Image | null): Promise<void> {
+    const nothingThere = (): Promise<boolean> => root.openFile(operation.path).then((file) => (file.close(), false), notFound);
+    let file: HeldFile | undefined;
+    try {
+      try {
+        file = await root.openRemovable(aside);
+      } catch (error) {
+        if (notFound(error)) return;
+      }
+      const image = file && (await this.#saveHeld(root, aside, file, journal.folder).catch(() => undefined));
+      if (!file || !image) {
+        // Its name needs no reading, and never replaces what is there.
+        await root.renameNew(aside, operation.path);
+        journal.partial = true;
+        return;
+      }
+      journal.retained.push([aside, image]);
+      await this.#commit(journal);
+      if ((desired !== null || !operation.installing) && (await nothingThere())) {
+        if (await root.renameNew(aside, operation.path).then(() => true, () => false)) return;
+        // Somebody made a new file meanwhile: it stays, and this version is saved.
+        if (await nothingThere()) throw new Fail('error.rewind.recovery');
+      }
+      await this.#removeSaved(root, aside, file, journal);
+    } finally {
+      file?.close();
+    }
+  }
+  async #saveHeld(root: ProtectedRoot, path: string, file: HeldFile, folder: string): Promise<Image> {
+    const { bytes, protection, identity } = await this.#readCurrent(root, path, file);
+    return this.saveBytes(folder, bytes, protection, identity);
+  }
+  /** A removal of a project file that was cut (not on Windows): its version is saved, or goes back to its name. */
+  async #recoverCleanup(root: ProtectedRoot, retained: string, original: string, journal: Journal): Promise<void> {
+    let file: HeldFile | undefined;
+    try {
+      file = await root.openRemovable(retained).catch(() => undefined);
+      const image = file && (await this.#saveHeld(root, original, file, journal.folder).catch(() => undefined));
+      if (file && image) {
+        journal.retained.push([retained, image]);
+        await this.#commit(journal);
+        await this.#removeSaved(root, retained, file, journal);
+      } else {
+        await root.renameNew(retained, original);
+        journal.partial = true;
+        await this.#commit(journal);
+      }
+    } finally {
+      file?.close();
+    }
+  }
+  async #removeSaved(root: ProtectedRoot, path: string, file: HeldFile, journal: Journal): Promise<void> {
+    // Windows removes no read-only file, and one left beside its restored version would keep the restore open for ever.
+    // By the real path of the file that is held, whose bytes are saved: no other name leads to it.
+    const place = (await file.metadata()).readOnly ? await file.resolvedPath() : null;
+    if (place !== null) await chmod(place, 0o600).catch(() => {});
+    const kept = await root.removePreserved(path, file);
+    if (kept === null) return;
+    // Another file took the name: it stays on the disk, even when the history has no room for it.
+    journal.partial = true;
+    const now = await this.current(root, kept).catch(() => null);
+    const image = now && (await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity).catch(() => null));
+    if (image) journal.retained.push([kept, image]);
+    await this.#commit(journal);
+  }
+
+  // ---------------------------------------------------------------------------------------------- folders of projects
+
+  /** The folders whose removals a cut may have left half done. */
+  cleanupRoots(): string[] {
+    return [...new Set([...this.points.values(), ...this.journals.values()].map(({ root }) => root))].sort();
+  }
+  /** Only once nobody writes in the folder. */
+  async cleanupProject(path: string): Promise<void> {
+    const root = await openRoot(path).catch(() => null);
+    if (!root) return;
+    try {
+      const identity = bytesOf(root.identity);
+      if ([...this.points.values(), ...this.journals.values()].some((one) => one.root === path && one.root_identity === identity)) await root.recoverCleanupTree();
+    } finally {
+      root.close();
+    }
+  }
+  /** A half removed file that no journal can put back or save closes the history; its bytes stay. */
+  protected async inspectProjects(): Promise<void> {
+    const roots = new Map<string, Set<Bytes>>();
+    for (const { root, root_identity } of [...this.points.values(), ...this.journals.values()]) roots.set(root, (roots.get(root) ?? new Set()).add(root_identity));
+    let incomplete = false;
+    for (const [path, identities] of roots) {
+      // A folder that is not there now may come back: its restore can be finished then.
+      const root = await openRoot(path).catch(() => null);
+      if (!root) continue;
+      try {
+        if (!identities.has(bytesOf(root.identity))) continue;
+        for (const { path: retained } of await root.inspectCleanupTree()) {
+          if (![...this.journals.values()].some((journal) => journal.root === path && cleanupOriginal(journal, retained) !== undefined)) incomplete = true;
+        }
+      } finally {
+        root.close();
+      }
+    }
+    if (incomplete) throw new Fail('error.rewind.recovery');
+  }
+}
+
+/** The file a half removed one was, by the name of the swap it is in. */
+function cleanupOriginal(journal: Journal, retained: string): string | undefined {
+  const above = parent(retained);
+  const swap = above === null ? null : parent(above);
+  if (swap === null) return undefined;
+  const found = journal.operations.find(({ path }, index) =>
+    ['', 'redo-'].some((kind) => parent(swapPaths(path, `.faber-rewind-${journal.id}-${kind}${index}`).prepared) === swap));
+  return found?.path;
+}
