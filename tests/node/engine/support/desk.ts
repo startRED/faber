@@ -9,6 +9,7 @@ import { buildModules } from '../../../../src/engine/build.ts';
 import { conversations } from '../../../../src/engine/conversations.ts';
 import { turns } from '../../../../src/engine/turns.ts';
 import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
+import { type BackgroundWork, backgroundWork } from '../../../../src/engine/waits/background.ts';
 import type { Work } from '../../../../src/engine/waits/others.ts';
 import { snap, type Snap } from '../../../../src/core/budget.ts';
 import type { LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
@@ -88,6 +89,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     groups: kept([]),
     conversations: {
       list: () => [],
+      startScan: async () => ({ keepGoing: [...disk.values()].filter((c) => c.keepGoing).map((c) => c.id), waitingOn: [...disk.values()].filter((c) => c.waitingOn).map((c) => c.id) }),
       keepList: async () => {},
       exists: (id: string) => disk.has(id),
       read: async (id: string) => (disk.has(id) ? { conversation: structuredClone(disk.get(id)), version: { length: 0, modifiedNs: 0n } } : null),
@@ -144,10 +146,12 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     capped: false,
     reports: [] as string[],
   };
+  let background: BackgroundWork | undefined;
   const world = {
     dataDir, chatDir, test: true, version: '0', clock, store,
     newId: (() => {
-      let n = 0;
+      // Never one an earlier run gave.
+      let n = disk.size * 1000;
       return () => `id-${(n += 1)}`;
     })(),
     launcher: { cli: () => ({ command: 'none', prefix: [] }), refresh: async () => {} },
@@ -167,7 +171,12 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     },
     approvals,
     waits,
-    siblings: () => ({ port: { report: (id) => void around.reports.push(id), start: async () => '', stop: async () => {}, working: () => [] } }),
+    // As the real one: it hears each end of a turn, and says nothing while the conversation has more to do.
+    siblings: (s) => {
+      const report = (id: string): void => void (s.conversations.get(id)?.keepGoing || s.turns.current(id) || around.reports.push(id));
+      s.news.on('turnEnded', ({ conversation }) => report(conversation));
+      return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
+    },
     goals: () => ({ port: { outOfMoney: () => around.capped, spent: () => {} } }),
     pulls: () => ({ port: { followed: () => null, look: () => {} } }),
     sessions: (s) => ({
@@ -181,7 +190,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         compact: async () => {},
         compactAtBoundary: () => false,
         ask: async () => null,
-        background: (id) => around.work.get(id) ?? null,
+        background: (id) => around.work.get(id) ?? background?.work(id) ?? null,
         openApart: async () => Promise.reject(new Error('none')),
         room: async () => {},
       },
@@ -211,6 +220,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     ...replaced,
   });
   const s = engine.services;
+  background = backgroundWork(s);
   await engine.start();
 
   const call = <N extends keyof CommandArgs>(name: N, args: CommandArgs[N]): Promise<unknown> => {
@@ -223,6 +233,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     s, engine, around, clock, told, logged, failing, disk, files, heard, commands, script, live, mode, retired, stopped, loose, project, dataDir, call, lastOf,
     approvals: s.approvals as ApprovalsPlus,
     waits: s.waits as WaitsPlus,
+    /** What the live sessions leave running, as `sessions` hears it. */
+    background,
     /** A conversation whose turn runs now. */
     async working(area: Area = 'chat', more: Partial<Conversation> = {}): Promise<{ id: string; turn: TurnRef }> {
       const { id } = s.conversations.create({ area, ...(area === 'project' ? { projectId: 'p' } : {}), choice: { vendor }, ...more });
