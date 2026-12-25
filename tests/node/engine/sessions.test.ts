@@ -269,8 +269,8 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
 test('a session left for its new start card says so once the turn needs it, and the reply tells of the saved messages', async () => {
   const card = (facts: string): string => `\`\`\`faber-start-card\n${facts}\n\`\`\``;
   const messages = ['q', 'a', 'q2', 'a2'].map((id, at) => ({ id, role: at % 2 ? 'assistant' : 'user', text: id, at, ...(at === 1 ? { vendor: 'claude', status: 'done' } : {}) }));
-  const left = async (now: string, first?: 'prepare') => {
-    const { opened, record, services } = await starting('claude', { delivery: { startCard: card(now) }, ...(first ? { first } : {}), record: { messages, sessions: { claude: 's1' }, sessionStartCards: { claude: ['s1', card('old')] } } });
+  const left = async (now: string, first?: 'prepare', cards = { claude: ['s1', card('old')] } as object) => {
+    const { opened, record, services } = await starting('claude', { delivery: { startCard: card(now) }, ...(first ? { first } : {}), record: { messages, sessions: { claude: 's1' }, sessionStartCards: cards } });
     const before = record.rewindNotice;
     const started = await (services.sessions as unknown as WithReset).start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');
     return [opened[0]?.resume, before, started?.fresh, started?.reset, record.rewindNotice];
@@ -278,6 +278,7 @@ test('a session left for its new start card says so once the turn needs it, and 
   const saved = 'note.rewind.savedMessages';
   assert.deepEqual(await left('new'), [undefined, saved, true, true, saved]);
   assert.deepEqual(await left('new', 'prepare'), [undefined, undefined, true, true, saved], 'typing alone says nothing');
+  assert.deepEqual(await left('old', undefined, {}), [undefined, saved, true, true, saved], 'nobody noted what that session began with: a saved wait of an older Faber');
   assert.deepEqual(await left('old'), ['s1', undefined, false, undefined, undefined]);
 });
 
