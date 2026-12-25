@@ -94,6 +94,6 @@ News (`contract/news.ts`) is for what may be heard in any order.
 ## To test
 
 `npm run test:node` runs `tests/node/**/*.test.ts`; one file alone is `node --test <file>`. Unit tests open no process, no real
-git and no CLI: pass fakes in `Services`, with `buildEngine(world, replaced)` for a module among stand-ins, and the hand-driven
+git and no CLI: pass fakes in `Services`, with `buildModules(world, { waits, turns: standIn })` for a module among stand-ins, and the hand-driven
 clock of `lib/clock.ts` instead of waiting. A test must fail without the code it proves. `npm run typecheck` covers both the
 screen and this folder. `scripts/compare/` plays one conversation against both engines and shows each difference.

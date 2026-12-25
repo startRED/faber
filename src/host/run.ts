@@ -1,0 +1,127 @@
+// One running engine: the world it works in, its modules, and the one way a command comes in and an event goes out. What
+// carries those (lines on the standard streams, the desktop's ports) is somebody else's: lines.ts and electron.ts.
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { automatic } from '../core/automations.ts';
+import type { AllHandlers } from '../contract/handlers.ts';
+import type { EngineNews } from '../contract/news.ts';
+import type { ModuleFactory, PortName, Shell } from '../contract/ports.ts';
+import type { Store } from '../contract/store.ts';
+import { drivers } from '../drivers/index.ts';
+import type { ClaudeParts } from '../drivers/claude/open.ts';
+import * as persona from '../drivers/persona.ts';
+import { buildEngine, type Engine, type World } from '../engine/build.ts';
+import { notPorted } from '../engine/not_ported.ts';
+import { eventBus } from '../lib/bus.ts';
+import { systemClock } from '../lib/clock.ts';
+import { workers } from '../lib/workers.ts';
+import * as native from '../native/index.ts';
+import { Fail } from '../shared/failure.ts';
+import type { AppEvent } from '../shared/screen.ts';
+import { askBook } from './asks.ts';
+import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
+import { feed } from './feed.ts';
+import { familyRoot } from './reach.ts';
+import { chatDirOf, launcher, programs } from './world.ts';
+
+/** What this run is asked to be. */
+export interface HostStart {
+  readonly dataDir: string;
+  /** A run with a data folder of its own, or without a window: it may name stand-ins for the CLIs. */
+  readonly test: boolean;
+  readonly version: string;
+}
+/** What the engine needs from outside, and what a test puts in the place of a module. */
+export interface HostParts {
+  readonly store: (dataDir: string) => Promise<Store>;
+  /** The parts of the Claude driver that other modules bring: the words of its tools and the short form of a test run. */
+  readonly claude: Pick<ClaudeParts, 'shorten' | 'originalSkills'> & { readonly definitions: ClaudeParts['server']['definitions'] };
+  readonly replaced?: { readonly [N in PortName]?: ModuleFactory<N> };
+  readonly handlers?: (engine: Engine) => AllHandlers;
+}
+export interface Outside {
+  readonly shell: Shell;
+  /** To the screen, already without what it has. */
+  readonly tell: (event: AppEvent) => void;
+}
+export interface Host {
+  readonly dispatch: Dispatch;
+  readonly engine: Engine;
+  stop(): Promise<void>;
+}
+
+/** Every answer here is the strict one, until the permissions module says otherwise. */
+const accessOf = (engine: Engine): Access => {
+  const { conversations } = engine.services;
+  const familyOf = (id: string): string | undefined => familyRoot(id, (at) => {
+    const known = conversations.get(at) ?? conversations.listed().find((row) => row.id === at);
+    return known ? (known.startedBy ?? null) : undefined;
+  });
+  return { familyOf, fullAccess: () => false, backgroundOwner: () => undefined, whyNoOthers: () => 'This version of Faber cannot start work for an agent yet.', looser: () => true, noteRanUnasked: () => {} };
+};
+const words: ClaudeParts['words'] = persona.WORDS;
+
+export const startHost = async ({ dataDir, test, version }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
+  const log = (line: string): void => console.error(`faber: ${line}`);
+  await mkdir(dataDir, { recursive: true });
+  const chatDir = chatDirOf(dataDir);
+  await mkdir(chatDir, { recursive: true });
+  const store = await parts.store(dataDir);
+  const news = eventBus<EngineNews>((name, e) => log(`somebody failed over the news ${name}: ${e instanceof Fail ? e.key : e instanceof Error ? e.stack : 'unknown'}`));
+  const screen = feed();
+  const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
+  const tell = (event: AppEvent): void => {
+    if (event.type === 'running') toShell('running', event);
+    outside.tell(screen.shrink(event));
+  };
+  const clis = launcher({ standIns: test, changed: (vendors) => news.say('clis', { vendors }) });
+  const newId = (): string => randomUUID();
+  const pool = workers();
+  const world: World = {
+    dataDir,
+    chatDir,
+    test,
+    version,
+    clock: systemClock,
+    newId,
+    native,
+    programs,
+    launcher: clis,
+    git: notPorted('git'),
+    net: notPorted('net'),
+    shell: outside.shell,
+    workers: pool,
+    tell,
+    news,
+    log,
+    store,
+    drivers: drivers({
+      launcher: clis,
+      programs,
+      words,
+      server: { definitions: parts.claude.definitions, version, freshId: newId },
+      shorten: parts.claude.shorten,
+      dataRoots: () => [dataDir],
+      dataDir,
+      originalSkills: parts.claude.originalSkills,
+    }),
+    switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
+  };
+  const engine = buildEngine(world, parts.replaced);
+  const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
+  const run = dispatcher({ handlers: { ...engine.handlers, ...parts.handlers?.(engine) }, access: accessOf(engine), asks: askBook(() => systemClock.steady(), () => newId().slice(0, 8)), announce: tell, testHooks: test, crashed });
+  await engine.start();
+  return {
+    engine,
+    // The screen takes a whole conversation or the whole state: every reply under way goes whole once more after it.
+    dispatch: async (caller, command, args, sending) => {
+      const answer = await run(caller, command, args, sending);
+      if (caller.kind === 'screen' && (command === 'open' || command === 'state')) screen.forget();
+      return answer;
+    },
+    async stop() {
+      await engine.stop();
+      await pool.close();
+    },
+  };
+};
