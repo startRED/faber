@@ -42,6 +42,8 @@ export interface Invocation {
 export const NULL_DEVICE: string = WINDOWS ? 'NUL' : '/dev/null';
 /** What only a call of Faber's own switches off: the person's commit keeps the repository's hooks and their signing choice. */
 const FABERS_ONLY = [`core.hooksPath=${NULL_DEVICE}`, 'commit.gpgSign=false'];
+/** What a commit leaves on: its hooks inherit these settings, and one may fetch as it does in the person's terminal. */
+const NETWORK = ['credential.helper=', 'protocol.allow=never', 'protocol.file.allow=never'];
 const FIXED: readonly string[] = [
   `core.hooksPath=${NULL_DEVICE}`,
   'core.fsmonitor=false',
@@ -58,10 +60,13 @@ const FIXED: readonly string[] = [
   'core.sparseCheckout=false',
   `core.attributesFile=${NULL_DEVICE}`,
   'diff.external=',
+  // Else a log starts the program the settings name for signatures.
+  'log.showSignature=false',
 ];
 const options = (list: readonly string[]): string[] => list.flatMap((config) => ['-c', config]);
 export const FIXED_ARGS: readonly string[] = options(FIXED);
 export const PERSON_ARGS: readonly string[] = options(FIXED.filter((config) => !FABERS_ONLY.includes(config)));
+const COMMIT_ARGS = options(FIXED.filter((config) => !FABERS_ONLY.includes(config) && !NETWORK.includes(config)));
 
 export const invocation = (cwd: string, args: readonly string[], deadline?: number): Invocation => ({
   cwd,
@@ -69,11 +74,15 @@ export const invocation = (cwd: string, args: readonly string[], deadline?: numb
   ...(deadline === undefined ? {} : { deadline }),
 });
 /** A command the person asked for on the screen (saving a commit): the repository's own hooks and the person's own git
- * settings stay on, as they do when the person runs git; everything else stays fixed. */
+ * settings stay on, as they do when the person runs git; everything else stays fixed. Name files with `exactly`: a hook must
+ * not inherit the switch that makes git read paths letter by letter, or its own patterns would match nothing. */
 export const personInvocation = (cwd: string, args: readonly string[], deadline?: number): Invocation => ({
   ...invocation(cwd, [], deadline),
-  args: [...PERSON_ARGS, ...args],
+  args: [...(args[0] === 'commit' ? COMMIT_ARGS : PERSON_ARGS), ...args],
 });
+
+/** One path, letter by letter, from the top of the work tree. */
+export const exactly = (path: string): string => `:(top,literal)${path}`;
 
 export interface Output {
   readonly success: boolean;
@@ -123,11 +132,14 @@ export function repositoryOptions(args: readonly string[]): string[] {
 export const CONFIG_QUERY: readonly string[] = [
   ...FIXED_ARGS, 'config', '--includes', '--name-only', '--get-regexp', '^(filter\\..*\\.(clean|smudge|process|required)|hook\\..*)$',
 ];
-/** The switches that turn those off. Anything it does not fully understand is refused, never ignored. */
+/** The switches that turn those off. Anything it does not fully understand is refused, never ignored. A name may have any
+ * character but the one that ends it in `-c name=value`. */
 export function configOverrides(keys: string): string[] {
   const found = new Set<string>();
   for (const key of lines(keys)) {
-    if (!/^[A-Za-z0-9.\-_/]*$/.test(key)) throw new GitError('command');
+    if (/[=\p{Cc}]/u.test(key)) throw new GitError('command');
+    // `hook.jobs` and the like: how many run at once, no program.
+    if (/^hook\.[^.]+$/.test(key)) continue;
     if (key.startsWith('filter.')) found.add(`${key}=${key.endsWith('.required') ? 'false' : ''}`);
     else {
       const hook = /^hook\.(.+)\.[^.]*$/.exec(key)?.[1];
