@@ -6,6 +6,8 @@ import type { Words } from '../store/jobs.ts';
 import type { StorageUsage } from '../shared/store.ts';
 
 export const BACKGROUND_JOBS = {
+  /** Pays the first use of the system's names (src/lib/names.ts). */
+  openNames: async (): Promise<void> => void (await import('node:dns')),
   /** The words of one saved conversation, for the search index. */
   wordsOf: async (directory: string, id: string): Promise<Words | undefined> => (await import('../store/jobs.ts')).STORE_JOBS.wordsOf(directory, id),
   /** `projects`: the project of each conversation in memory; the others say it in their file. */

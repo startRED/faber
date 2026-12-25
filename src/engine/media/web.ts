@@ -1,10 +1,10 @@
 // Direct media for the screen's own protocol. The screen never sees the network's answer: the address is resolved once, every
 // address it gave must be public, and the connection is made only to those.
-import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { getCACertificates } from 'node:tls';
 import { checkBlockedUrl } from '../../core/browser.ts';
+import { namesReady } from '../../lib/names.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { WebSearch } from '../../shared/model.ts';
 import { bounds, CHUNK, IMAGE_LIMIT, kind, type MediaChunk, MediaError, PATH_LIMIT } from './kind.ts';
@@ -77,7 +77,9 @@ export const realNet = (version: string): Net => ({
     if (resolving >= 2) throw unreachable();
     resolving += 1;
     try {
-      return (await dnsLookup(host, { all: true })).map((found) => found.address);
+      await namesReady();
+      const { lookup } = await import('node:dns/promises');
+      return (await lookup(host, { all: true })).map((found) => found.address);
     } catch {
       throw unreachable();
     } finally {
