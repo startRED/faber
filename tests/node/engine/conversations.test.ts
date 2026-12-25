@@ -35,7 +35,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
       log: () => {},
       shell: (async (name: string, args: unknown) => void shell.push([name, args])) as never,
     },
-    { conversations, turns: fixed({ busy: () => false, current: () => undefined, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {} }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
+    { conversations, turns: fixed({ busy: () => false, current: () => undefined, needsYou: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {} }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
   );
   t.after(async () => {
     await engine.stop();
@@ -362,4 +362,44 @@ test('a conversation somebody outside the window names is brought to the front b
   const { engine, shell } = await opened(t);
   await engine.handlers.show_conversation?.({ id: 'one' }, { outside: true, checkRevoked: () => {} });
   assert.deepEqual(shell, [['showConversation', { id: 'one' }]]);
+});
+
+// The first engine's `engine/tests/evict.rs`. Its last case, a file another program wrote meanwhile, is here in what matters:
+// letting go writes nothing over it.
+test('a conversation nothing uses leaves memory, and comes back whole', async (t) => {
+  const dataDir = join(root, `w${++worlds}`);
+  mkdirSync(join(dataDir, 'conversations'), { recursive: true });
+  // The clock starts at 1,000 seconds: a question at 1 ms was sixteen minutes ago.
+  const now = 1_000_000;
+  const row = (id: string, asked: number, more: object = {}): void =>
+    writeFileSync(join(dataDir, 'conversations', `${id}.json`), JSON.stringify({
+      id, title: id, area: 'chat', sessions: {}, createdAt: 1, updatedAt: 1,
+      messages: [{ id: 'q', role: 'user', text: 'Question', at: asked }, { id: 'a', role: 'assistant', text: 'Answer', at: asked, status: 'done' }], ...more,
+    }));
+  row('idle', 1);
+  row('other', 1);
+  row('waits', 1, { queued: [{ id: 'turn', text: 'next, please', choice: { vendor: 'claude' }, at: 1 }] });
+  row('recent', now - 60_000);
+  const { engine, port, clock } = await opened(t, dataDir);
+  await engine.start();
+  const show = (id: string) => engine.handlers.open!({ id }, { outside: false, checkRevoked: () => {} } as never) as Promise<Conversation>;
+  const inMemory = (): string[] => [...port.loaded()].map((c) => c.id).toSorted();
+  await show('idle');
+  assert.deepEqual(inMemory(), ['idle']);
+  const file = join(dataDir, 'conversations', 'idle.json');
+  const outside = readFileSync(file, 'utf8').replace('"title":"idle"', '"title":"Written meanwhile"');
+  writeFileSync(file, outside);
+  await show('other');
+  await until(() => !inMemory().includes('idle'));
+  assert.equal(readFileSync(file, 'utf8'), outside, 'nothing is written when it goes');
+  assert.equal((await show('idle')).messages.length, 2);
+  for (const id of ['waits', 'recent', 'other']) await show(id);
+  await until(() => !inMemory().includes('idle'));
+  assert.deepEqual(inMemory(), ['other', 'recent', 'waits'], 'a queue still has to be sent, and the person wrote in one a minute ago');
+  // Nothing on the screen changes: Faber's own look lets it go.
+  for (let i = 0; i < 4; i += 1) {
+    clock.tick(5 * 60_000);
+    await new Promise((done) => setTimeout(done, 20));
+  }
+  assert.deepEqual(inMemory(), ['other', 'waits']);
 });
