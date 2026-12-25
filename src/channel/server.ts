@@ -291,6 +291,8 @@ export const serveConnection = async (stream: Duplex, { backend, guard, room, se
     else {
       // It waits here and not in the stream: the system says that a client left only once all it sent was read.
       if (!(await mayWait())) return refuse(id, 'error.channel.busy').then(() => !stream.destroyed);
+      // Nothing starts for a client that left, and `starting` counts on waiting at least once.
+      if (stream.destroyed) return false;
       if (waiting.length === 0) since = clock.steady();
       waiting.push({ request, size });
       waitingSize += size;
