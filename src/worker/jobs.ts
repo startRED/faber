@@ -17,7 +17,8 @@ import { result } from '../projects/verify/outcome.ts';
 import { exportJob } from '../store/export.ts';
 import { hashWhole } from '../store/install/download.ts';
 import { STORE_JOBS } from '../store/jobs.ts';
-import { checkedFolder } from '../store/permissions/folders.ts';
+import { hostWriteAllowed } from '../store/permissions/links.ts';
+import { checkedFolder, workingRoot } from '../store/permissions/folders.ts';
 import { insideFolder } from '../store/workspace.ts';
 import { searchNotes } from '../projects/memory_search.ts';
 import { NOTE_JOBS } from '../store/project_memory/jobs.ts';
@@ -40,6 +41,8 @@ export const JOBS = {
   /** The drives the saved conversations name copies on, for a storage choice that cannot be read. */
   copyRoots,
   checkedFolder,
+  workingRoot,
+  hostWriteAllowed,
   insideFolder,
   copyFolder: (data: string, roots: readonly string[], id: string, copy: WorkCopy) => storageOf(data, () => roots).folder(id, copy),
   /** The words, matches and prompts of one saved conversation. */

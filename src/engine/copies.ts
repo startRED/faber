@@ -4,7 +4,7 @@ import { lstat } from 'node:fs/promises';
 import { guarded } from '../contract/driver.ts';
 import type { Copies, ModuleFactory, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
-import { workers } from '../lib/workers.ts';
+import { folderJob } from './library/folder.ts';
 import { copyFolder } from '../projects/project/copy/names.ts';
 import { hasAny, hasWork, branchFor, deletionsBegun, headOf, home, inUse, leaving, make, namesOf, notYet, recallRemovals, remove, unsaved } from '../projects/project/copy.ts';
 import { sameFolder } from '../projects/project/git.ts';
@@ -39,8 +39,6 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
   let asked: CopyNeeds | undefined;
   const needs = (): CopyNeeds => (asked ??= { ...NONE, ...more(s) });
   const storage = storageOf(s.dataDir, () => needs().storage().roots);
-  // A disconnected drive must not hold up the worker that saves conversations.
-  const folders = workers();
   /** One at a time for a conversation: whoever asks meanwhile waits for the same copy. */
   const making = new Map<string, Promise<WorkCopy | null>>();
   const sweeps = new Sweeps();
@@ -187,16 +185,10 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       return c.copy ? !made(c.copy) : (c.messages.length === 0 || c.projectStartPending === true) && (projectOf(c)?.separateCopies ?? false);
     },
     async folder(id, copy = s.conversations.get(id)?.copy) {
-      if (!copy) return null;
+      if (!copy || closing) return null;
       const roots = needs().storage().roots;
       if (sameFolder(join(home(s.dataDir), id), copy.path)) return copyFolder(copy);
-      const late = Promise.withResolvers<null>();
-      const cancel = s.clock.after(10_000, () => late.resolve(null));
-      try {
-        return await Promise.race([folders.run('copyFolder', s.dataDir, roots, id, copy), late.promise]);
-      } finally {
-        cancel();
-      }
+      return (await folderJob(s, (pool) => pool.run('copyFolder', s.dataDir, roots, id, copy))) ?? null;
     },
     async ready(id, reply) {
       const under = making.get(id);
@@ -302,7 +294,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
         const cancel = s.clock.after(ms, late.resolve);
         await Promise.race([work, late.promise]).finally(cancel);
       };
-      await Promise.all([within(CLOSING, folders.close()), within(CLOSING, sweeping), within(CLOSING_MADE, Promise.allSettled(making.values()))]);
+      await Promise.all([within(CLOSING, sweeping), within(CLOSING_MADE, Promise.allSettled(making.values()))]);
     },
   };
 };

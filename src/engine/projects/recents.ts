@@ -2,10 +2,10 @@
 import type { Services } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Recents } from '../../shared/store.ts';
-import { checkedFolder } from '../../store/permissions.ts';
+import { checked } from '../library/folder.ts';
 import { recentsRules } from '../../store/recents.ts';
 
-export const rules = recentsRules(checkedFolder);
+export const rules = (s: Services) => recentsRules(async (path) => (await checked(s, path)) ?? null);
 
 /** A write that failed is an error the screen can say, never a silent success. */
 export async function changeRecents(s: Pick<Services, 'store'>, change: (now: Recents) => Recents | Promise<Recents>): Promise<void> {

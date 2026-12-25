@@ -142,6 +142,10 @@ export const buildModules = (world: Partial<World>, ports: Partial<Ports>, leave
       const ends = await Promise.allSettled(built.toReversed().map((module) => within(STOPPING, module, () => module.stop?.())));
       // What the others still changed while they stopped is saved too.
       ends.push(...(await Promise.allSettled(built.map((module) => within(LAST, module, () => module.last?.())))));
+      const engine = services as unknown as Services;
+      const folders = engine.folderWorker;
+      engine.folderWorker = null;
+      if (folders) void folders.close().catch(() => {});
       const failed = ends.find((end) => end.status === 'rejected');
       if (failed) throw failed.reason;
     },
