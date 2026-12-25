@@ -46,6 +46,30 @@ describe('a conversation on the disk', () => {
     assert.deepEqual(await store.get('c1'), c);
   });
 
+  test('a reply at work is saved again and again without reading its finished steps again', async () => {
+    const dir = root();
+    const store = openArchive(dir);
+    let read = 0;
+    // Finished steps are frozen; this one also counts who asks for its output.
+    const watched = Object.freeze(Object.defineProperty({ ...step('s0') }, 'output', { enumerable: true, get: () => (read++, 'watched') }));
+    const tools = Array.from({ length: 300 }, (_, i) => (i === 5 ? watched : Object.freeze(step(`s${i + 1}`, { input: { 7: i, b: 1, 2: '\u00e9' }, output: 'line\n'.repeat(400) }))));
+    const c = recorded({ id: 'c1' });
+    c.messages.push(said('reply', '', 1, { role: 'assistant', status: 'streaming', tools }));
+    await store.saveChecked(c);
+    const once = read;
+    assert.ok(once > 0);
+    const reply = c.messages.at(-1)!;
+    for (let i = 0; i < 3; i++) {
+      reply.text += ' and more';
+      reply.tools = [...reply.tools!.slice(0, -1), { ...reply.tools!.at(-1)!, output: `changed ${i}` }, Object.freeze(step(`later${i}`))];
+      await store.saveChecked(c);
+      assert.equal(read, once);
+      const whole = encode(codec, c);
+      read = once;
+      assert.equal(readFileSync(mainOf(dir, 'c1'), 'utf8'), whole);
+    }
+  });
+
   test('keeps the earlier messages of a long one in parts and reads back whole', async () => {
     const dir = root();
     const c = long(12);

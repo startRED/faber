@@ -10,10 +10,11 @@ const one = (n, title) => ({ id: `5f2e0000-0000-4000-8000-${String(n).padStart(1
 export const STREAM = one(1, 'Streaming chat');
 export const USED = one(2, 'Chat in use');
 export const HUGE = one(3, 'Huge chat');
+export const TEXT = one(4, 'Long text chat');
 export const LONG = Array.from({ length: 4 }, (_, i) => one(10 + i, `Long chat ${i + 1}`));
-export const SHORT = Array.from({ length: 73 }, (_, i) => one(100 + i, `Short chat ${i + 1}`));
+export const SHORT = Array.from({ length: 72 }, (_, i) => one(100 + i, `Short chat ${i + 1}`));
 export const WORK = Array.from({ length: 20 }, (_, i) => one(300 + i, `Project chat ${i + 1}`));
-export const ALL = [STREAM, USED, HUGE, ...LONG, ...SHORT, ...WORK];
+export const ALL = [STREAM, TEXT, USED, HUGE, ...LONG, ...SHORT, ...WORK];
 export const PROJECT = { id: 'feel-project', name: 'Feel project' };
 
 const WORDS = 'the engine reads each file once and keeps what it learned so the next answer starts from there without asking again'.split(' ');
@@ -49,8 +50,11 @@ export function seed(data, site) {
   LONG.forEach((which, i) => write(which, { count: 1000, tools: 2, output: 600, at: now - (i + 2) * HOUR }));
   write(HUGE, { count: 1200, tools: 6, output: 7400, at: now - HOUR });
   write(USED, { count: 12, at: now - 0.7 * HOUR, extra: choice });
+  write(TEXT, { count: 40, tools: 2, output: 1500, at: now - 0.6 * HOUR, extra: choice });
   write(STREAM, { count: 40, tools: 2, output: 1500, at: now - 0.5 * HOUR, extra: choice });
   writeFileSync(path.join(data, 'projects.json'), JSON.stringify([{ ...PROJECT, path: site }]));
+  // Else what is new since the last version covers the first conversation.
+  writeFileSync(path.join(data, 'notes-seen'), '4294967295');
   writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ language: 'en', setup: 'done', tutorialDone: true }));
 
   rmSync(site, { recursive: true, force: true });
@@ -69,16 +73,16 @@ export function seed(data, site) {
 }
 
 /** What the stand-in AI says to any words: `steps` replies of an AI in a hurry, a few letters every timer tick, with a file
- * read between two steps. Replayed by scripts/compare/fake-cli.mjs. */
-export function recording(file, steps, end) {
+ * read between two steps, or all of it one long text (`whole`). Replayed by scripts/compare/fake-cli.mjs. */
+export function recording(file, steps, end, whole = false) {
   const session_id = '5f2e0000-0000-4000-8000-0000000000aa';
   const lines = [{ dir: 'in', msg: { type: 'user', message: { role: 'user', content: 'any' } } }];
   const out = (msg) => lines.push({ dir: 'out', msg: { session_id, parent_tool_use_id: null, ...msg } });
   const event = (inner) => out({ type: 'stream_event', event: inner });
   out({ type: 'system', subtype: 'init', model: 'claude-haiku-5-5', tools: [], mcp_servers: [] });
-  for (let step = 0; step < steps; step += 1) {
+  const texts = Array.from({ length: steps }, (_, step) => reply(step) + (step === steps - 1 ? `\n${end}\n` : ''));
+  for (const [step, text] of (whole ? [texts.join('\n\n')] : texts).entries()) {
     const id = `msg-${step}`;
-    const text = reply(step) + (step === steps - 1 ? `\n${end}\n` : '');
     event({ type: 'message_start', message: { model: 'claude-haiku-5-5', id, role: 'assistant', content: [] } });
     event({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
     for (let at = 0; at < text.length; at += 14) {
@@ -86,7 +90,7 @@ export function recording(file, steps, end) {
       lines.push({ dir: 'out', msg: { faber_pause: 5 } });
     }
     out({ type: 'assistant', message: { role: 'assistant', model: 'claude-haiku-5-5', id, content: [{ type: 'text', text }] } });
-    if (step < steps - 1) {
+    if (!whole && step < steps - 1) {
       out({ type: 'assistant', message: { role: 'assistant', model: 'claude-haiku-5-5', id, content: [{ type: 'tool_use', id: `call-${step}`, name: 'Read', input: { file_path: `src/part-${step}.ts` } }] } });
       out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `call-${step}`, content: `${prose(step, 12)}\n`.repeat(40) }] } });
     }

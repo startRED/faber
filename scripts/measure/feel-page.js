@@ -92,26 +92,37 @@
 
   // The engine answers a small question ten times a second: a wait here is what a click would wait too.
   let ask = null;
-  window.__feel.pings = async () => {
+  const engine = async () => {
     ask ??= await (window.__TAURI_INTERNALS__
-      ? () => window.__TAURI_INTERNALS__.invoke('asks')
+      ? (command) => window.__TAURI_INTERNALS__.invoke(command)
       : new Promise((ready) => {
         const waiting = new Map();
         let next = 0;
         addEventListener('message', ({ data, ports }) => {
           if (data !== 'faber:port' || !ports[0]) return;
           ports[0].addEventListener('message', ({ data: said }) => { waiting.get(said.id)?.(); waiting.delete(said.id); });
-          ready(() => new Promise((done) => { const id = `feel-${next++}`; waiting.set(id, done); ports[0].postMessage({ id, command: 'asks', args: {} }); }));
+          ready((command) => new Promise((done) => { const id = `feel-${next++}`; waiting.set(id, done); ports[0].postMessage({ id, command, args: {} }); }));
         });
         // The page and this script share the new port; the page answers only to its own numbers.
         window.faberShell.connect();
       }));
+    return ask;
+  };
+  /** How long one command takes, seen from the screen. */
+  window.__feel.ask = async (command) => {
+    const asked = await engine();
+    const from = performance.now();
+    await asked(command);
+    return round(performance.now() - from);
+  };
+  window.__feel.pings = async () => {
+    await engine();
     const times = [];
     let on = true;
     const loop = (async () => {
       while (on) {
         const from = performance.now();
-        await ask();
+        await ask('asks');
         times.push(round(performance.now() - from));
         await new Promise((done) => setTimeout(done, 100));
       }
