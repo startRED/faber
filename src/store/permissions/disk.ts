@@ -57,44 +57,56 @@ export function fullPath(path: string): string {
   return `${held}\\${names.join('\\')}${open && names.length ? '\\' : ''}`;
 }
 
-/** Characters no name may have, and the length none may pass. A stream's name may have them. */
+/** Characters no name may have. A stream's name may have them. */
 // oxlint-disable-next-line no-control-regex -- Windows refuses the control characters too.
-const impossible = (name: string): boolean => /[<>"|?*\x00-\x1f]/.test(name.split(':', 1)[0] ?? '') || name.length > 255;
+const odd = (name: string): boolean => /[<>"|?*\x00-\x1f]/.test(name.split(':', 1)[0] ?? '');
+/** The long names a folder also answers to on the way to what is inside it. */
+const FOLDER = /^([^:]+)(:\$I30|:(\$I30)?:\$(INDEX_ALLOCATION|BITMAP))$/i;
+/** A name as Windows reads it: a single dot is dropped inside a path, every dot and space at its end. */
+const asRead = (name: string, last: boolean): string => (last ? bare(name) : name.endsWith('.') && !name.endsWith('..') ? name.slice(0, -1) : name);
 /** The kinds of stream Windows knows, and those an ordinary file simply lacks. Any other name after two `:` is refused. */
 const LACKED: readonly string[] = ['$DATA', '$ATTRIBUTE_LIST', '$REPARSE_POINT', '$EA', '$LOGGED_UTILITY_STREAM'];
 const STREAMS: readonly string[] = [
   ...LACKED, '$INDEX_ALLOCATION', '$STANDARD_INFORMATION', '$FILE_NAME', '$OBJECT_ID', '$SECURITY_DESCRIPTOR', '$VOLUME_NAME', '$VOLUME_INFORMATION',
   '$INDEX_ROOT', '$BITMAP', '$EA_INFORMATION',
 ];
-/** `name:stream` and `name:stream:type`, at the end of a path only. */
+/** `name:stream` and `name:stream:type`, at the end of a path only, but for the long names of a folder. */
 const badStream = (name: string, last: boolean): boolean => {
   if (!name.includes(':')) return false;
+  if (!last) return !FOLDER.test(name);
   const [file, stream, type, ...more] = name.split(':');
-  return !last || ['', '.', '..'].includes(file ?? '') || more.length > 0 || (type === undefined ? !stream : !STREAMS.includes(type.toUpperCase()));
+  return ['', '.', '..'].includes(file ?? '') || more.length > 0 || (type === undefined ? !stream : !STREAMS.includes(type.toUpperCase()));
 };
+/** Whether Windows refuses these names without looking: one `:` anywhere makes it read them all first. */
+const refused = (names: readonly string[]): boolean =>
+  names.some((name) => name.includes(':')) && names.some((name, i) => odd(name) || badStream(name, i === names.length - 1));
 
 /** Whether Windows would call this path missing rather than impossible, once the disk has nothing there. */
 function reallyMissing(full: string): boolean {
   if (!WINDOWS) return true;
   const list = parts(full);
   const names = list.filter((part) => part.kind === 'name').map((part) => part.text);
-  if (names.some((name, i) => badStream(name, i === names.length - 1))) return false;
+  if (refused(names)) return false;
   const seen = (count: number, name: string[] = []): string => {
     const below = [...names.slice(0, count), ...name];
     const root = `${list[0]?.text ?? ''}\\`;
     return below.length ? literally(root + below.join('\\')) : (drive(root) ?? root);
   };
-  const at = names.findIndex(impossible);
+  // The length of a name only counts at the end of a path.
+  const at = names.findIndex((name, i) => odd(name) || (i === names.length - 1 && (name.split(':', 1)[0] ?? '').length > 255));
   // An impossible name is only noticed once the folder before it is found.
   if (at >= 0) return !statSync(seen(at), { throwIfNoEntry: false })?.isDirectory();
   const last = names.at(-1) ?? '';
-  const [file = '', stream, type = '$DATA'] = last.split(':');
+  const [file = '', stream = '', type = '$DATA'] = last.split(':');
   if (file === last) return true;
   // A link has no streams, and what is there has no other kind of stream.
   const place = seen(names.length - 1, [file]);
   const link = lstatSync(place, { throwIfNoEntry: false })?.isSymbolicLink();
-  if (!statSync(place, { throwIfNoEntry: false })) return true;
-  return !link && (LACKED.includes(type.toUpperCase()) || (stream === '' && type.toUpperCase() === '$BITMAP'));
+  const there = statSync(place, { throwIfNoEntry: false });
+  if (!there) return true;
+  // A stream is no folder, though Windows says so of a file's own text only.
+  if (full.endsWith('\\')) return there.isDirectory() && stream === '' && type.toUpperCase() === '$DATA';
+  return !link && (LACKED.includes(type.toUpperCase()) || (['', '$I30'].includes(stream.toUpperCase()) && type.toUpperCase() === '$BITMAP'));
 }
 
 /** `X:\`, which Node opens by no other name: of `\\?\X:\` it drops the last `\`, and what is left is the drive itself. */
@@ -134,6 +146,13 @@ const isDirectory = (full: string): boolean => {
     return false;
   }
 };
+const opens = (full: string): boolean => {
+  try {
+    return statSync(full, { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    return false;
+  }
+};
 /** The full path of the folder this one names something in. */
 function folderOf(path: string): string {
   const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'), /^[a-z]:/i.test(path) ? 1 : -1);
@@ -149,7 +168,7 @@ function opened(path: string): Asked<string> {
   if (odd) return no(odd);
   const full = drive(written) ?? written;
   // Windows opens the null device but has no path for it, and only looks for it in a folder that is there.
-  if (full === NULL_DEVICE) return no(!/^[\\/]{2}/.test(path) && gone(folderOf(path)) ? 'missing' : 'failed');
+  if (full === NULL_DEVICE) return no(!/^[\\/]{2}/.test(path) && !opens(folderOf(path)) ? 'missing' : 'failed');
   // A longer path than this exists nowhere.
   return full.length > MAX_PATH ? no('failed') : { ok: true, value: full };
 }
@@ -158,7 +177,7 @@ function trouble(full: string, error: unknown): { ok: false; why: Trouble } {
   // A share or a host that does not answer is "not found" in Rust, and has no name in Node.
   const share = WINDOWS && code === 'UNKNOWN' && /^\\\\(?![?.]\\(?!UNC\\))/i.test(full.replaceAll('/', '\\'));
   try {
-    return no((code === 'ENOENT' && reallyMissing(full)) || share ? 'missing' : 'failed');
+    return no(((code === 'ENOENT' || /::\$DATA\\$/i.test(full)) && reallyMissing(full)) || share ? 'missing' : 'failed');
   } catch {
     return no('failed');
   }
@@ -244,20 +263,15 @@ export function gone(full: string): boolean {
  * exists either, so only a name Windows refuses without looking says more, and then the answer is null: the whole path is
  * impossible. Asking about every folder of a path an AI made long would hold the main loop for seconds. */
 export function reached(base: string, names: readonly string[], nothingAt: (dir: string, name: string) => boolean = (dir, name) => gone(`${dir}\\${name}`)): number | null {
-  const literal = isVerbatim(base);
+  const read = isVerbatim(base) ? names : names.map((name, i) => asRead(name, i === names.length - 1));
+  if (WINDOWS && refused(read)) return null;
   let dir = base;
   let first = 0;
-  for (; first < names.length; first++) {
-    const name = names[first] ?? '';
-    // Inside a path, not at its end, Windows drops a single dot.
-    const read = !literal && name.endsWith('.') && !name.endsWith('..') ? name.slice(0, -1) : name;
-    if (nothingAt(dir, read)) break;
-    dir += `\\${read}`;
-  }
-  const colon = names.findIndex((name) => name.includes(':'));
-  for (let last = names.length - 1; last > first; last--) {
-    const name = names[last] ?? '';
-    if ((colon >= 0 && colon < last) || badStream(name, true)) return null;
+  for (; first < read.length; first++) {
+    const name = read[first] ?? '';
+    const folder = first < read.length - 1 ? (FOLDER.exec(name)?.[1] ?? name) : name;
+    if (nothingAt(dir, folder)) break;
+    dir += `\\${folder}`;
   }
   return Math.min(first + 1, names.length);
 }
