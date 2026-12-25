@@ -535,7 +535,9 @@ test('the PATH gains the folder once and keeps every other entry and its kind', 
 test('a folder already on the PATH asks for no lock, and one that is not waits for it a bounded time', async (t) => {
   const held = (lock: UserPath['lock']): UserPath => ({ read: async () => ({ text: 'C:\\x', kind: 'plain' }), change: () => assert.fail('nothing to change'), lock });
   await registerPath('C:\\X\\', held(() => assert.fail('the lock was asked for')));
-  await assert.rejects(registerPath('C:\\y', held(() => Promise.reject(new Error('no such folder')))), /no such folder/);
+  let kept: PathValue = { text: 'C:\\x', kind: 'plain' };
+  await registerPath('C:\\y', { read: async () => kept, change: async (_seen, value) => ((kept = value), true), lock: () => Promise.reject(new Error('the lock is read-only')) });
+  assert.equal(kept.text, 'C:\\x;C:\\y', 'the CLI is in place: no lock at all does not fail its install');
   let now = 0;
   t.mock.method(performance, 'now', () => now);
   // Each try takes a while on a busy PC.
