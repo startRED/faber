@@ -11,13 +11,14 @@ import { of as offerOf } from '../core/nudge.ts';
 import { candidates } from '../core/route.ts';
 import { resolved, sameModel } from '../core/router.ts';
 import { apiPriceForPrompt } from '../core/usage.ts';
+import { newEpoch } from '../lib/ids.ts';
 import { isBlank } from '../lib/text.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { DoneEvent, EngineEvent } from '../contract/driver.ts';
 import type { Dispatch, LiveSession, ModuleFactory, Turns } from '../contract/ports.ts';
 import type { Read, TurnRef } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Choice, Conversation, Image, Message, Pick as ModelPick, QueuedTurn, Wake } from '../shared/model.ts';
+import type { Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, Wake } from '../shared/model.ts';
 import { titleOf } from './conversations/title.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
@@ -224,10 +225,14 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       r.updatedAt = at;
     });
     s.conversations.edit(id, 'turns', (r) => delete r.waitingOn);
+    // In the first save already: the list leaves out a conversation without a title, so a crash right after would hide it.
+    const title = before.title === '' ? titleOf(asked.text, s.store.settings.now().language ?? 'en') : undefined;
+    if (title !== undefined) s.conversations.title(id, title, 'first');
     try {
       await s.conversations.appendSaved(id, [question, reply]);
     } catch (e) {
       if (open.get(id) === turn) open.delete(id);
+      if (title !== undefined) s.conversations.title(id, '', 'first');
       s.conversations.edit(id, 'turns', (r) => {
         if (before.choice) r.choice = before.choice;
         else delete r.choice;
@@ -237,11 +242,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       if (before.waitingOn) s.conversations.edit(id, 'turns', (r) => void (r.waitingOn = before.waitingOn as NonNullable<typeof before.waitingOn>));
       throw e;
     }
-    if (before.title === '') {
-      const title = titleOf(asked.text, s.store.settings.now().language ?? 'en');
-      s.conversations.title(id, title, 'first');
-      if (before.count === 0) names.watch(id, title);
-    }
+    if (title !== undefined && before.count === 0) names.watch(id, title);
     s.news.say('listed', { conversation: id });
     screen.show(id, question.id, true);
     if (!stands(turn)) return;
@@ -881,32 +882,34 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     if (!turn) soft('checks.stop', () => s.checks.stop(id), undefined);
   };
 
+  /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
+  const send = async (req: Parameters<Turns['send']>[0], level?: PermissionMode): Promise<string> => {
+    if (s.tools.busy()) throw new Fail('error.update.activeOperations');
+    const known = req.conversationId ? await s.conversations.open(req.conversationId) : undefined;
+    const area = known?.area ?? req.area;
+    const projectId = known ? known.projectId : (req.projectId ?? undefined);
+    if (area === 'project') {
+      if (projectId === undefined) throw new Fail('error.projectGone');
+      await s.projects.folder(projectId);
+    }
+    refuseResearch(req.text);
+    // The names of attached files are checked against the folder's rules, which are not here yet.
+    if (req.files.length > 0) throw new Fail('error.host.notPorted', 'send with files');
+    const pick = s.routing.fallback(req.choice, area);
+    const asked: Asked = { id: s.newId(), text: req.text, images: req.images, choice: req.choice };
+    if (known) {
+      if (s.changes.blocked(known.id)) throw new Fail('error.rewind.busy');
+      if (taken(known.id) || soft('checks.running', () => s.checks.running(known.id), false)) {
+        await enqueue(known.id, asked);
+        return known.id;
+      }
+    }
+    const id = known?.id ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(level && { access: { level, epoch: newEpoch(), revision: newEpoch() } }) }).id;
+    await begin(id, asked, pick);
+    return id;
+  };
   const port: Turns = {
-    async send(req) {
-      if (s.tools.busy()) throw new Fail('error.update.activeOperations');
-      const known = req.conversationId ? await s.conversations.open(req.conversationId) : undefined;
-      const area = known?.area ?? req.area;
-      const projectId = known ? known.projectId : (req.projectId ?? undefined);
-      if (area === 'project') {
-        if (projectId === undefined) throw new Fail('error.projectGone');
-        await s.projects.folder(projectId);
-      }
-      refuseResearch(req.text);
-      // The names of attached files are checked against the folder's rules, which are not here yet.
-      if (req.files.length > 0) throw new Fail('error.host.notPorted', 'send with files');
-      const pick = s.routing.fallback(req.choice, area);
-      const asked: Asked = { id: s.newId(), text: req.text, images: req.images, choice: req.choice };
-      if (known) {
-        if (s.changes.blocked(known.id)) throw new Fail('error.rewind.busy');
-        if (taken(known.id) || soft('checks.running', () => s.checks.running(known.id), false)) {
-          await enqueue(known.id, asked);
-          return known.id;
-        }
-      }
-      const id = known?.id ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }) }).id;
-      await begin(id, asked, pick);
-      return id;
-    },
+    send: (req) => send(req),
     async sendByItself(conversation, text, wake, id = s.newId()) {
       const c = await s.conversations.open(conversation);
       // The same report twice is one report: it is already said, or already waits.
@@ -973,11 +976,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     async interrupt({ id }) {
       if (await loaded(id).catch(() => undefined)) interrupt(id, true);
     },
-    async send({ req, access }) {
-      // The level of a new conversation belongs to `approvals`, which cannot keep one yet.
-      if (access !== null && access !== undefined) throw new Fail('error.host.notPorted', 'send with an access level');
-      return port.send(req);
-    },
+    send: ({ req, access }) => send(req, access ?? undefined),
     sent_text: ({ id, text }) => texts.read(id, text),
     async remove_queued({ id, turnId }) {
       const c = await loaded(id).catch(() => undefined);

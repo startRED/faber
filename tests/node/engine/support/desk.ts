@@ -145,6 +145,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   };
   const engine = buildModules(world as unknown as Partial<Services>, {
     ...standIns,
+    tools: () => ({ port: { busy: () => false } as never }),
     conversations,
     turns,
     approvals,
