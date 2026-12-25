@@ -44,6 +44,18 @@ test('it runs once for each window, after five quiet minutes, and the review cou
   assert.deepEqual([d.looks().length, d.folders], [1, ['p']], 'the same window, read a little different');
 });
 
+test('while an update is being put in nothing runs, and afterwards it does', async () => {
+  const d = await desk();
+  d.fresh(NOW + 2400);
+  d.watching.project = 'p';
+  d.s.news.say('held', { on: true });
+  await d.wait(690);
+  assert.equal(d.looks().length, 0);
+  d.s.news.say('held', { on: false });
+  await d.wait(330);
+  await until('it looks', () => d.looks().length > 0);
+});
+
 test('with no quiet watched project, with a turn at work, or where credits may be spent, nothing runs', async () => {
   const idle = await desk();
   idle.fresh(NOW + 2400);
