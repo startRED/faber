@@ -137,7 +137,8 @@ test('a turn that a message starts counts for the conversation it went to, whate
   const guard = turnGuard();
   guard.answered(guard.admit(START)!, 'message_conversation', { id: 'c1', conversationId: 'none' }, 'Sent. Its answer comes later.');
   guard.answered(guard.admit(START)!, 'resume_conversation', { id: 'c2' }, 'It goes on.');
-  assert.equal(guard.admit(START), undefined);
+  guard.running(['c1', 'c2']);
+  assert.equal(guard.admit(START), undefined, 'both still run');
   guard.running(['c2']);
   assert.ok(guard.admit(START));
 });
