@@ -1887,7 +1887,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       s.conversations.edit(c.id, 'turns', (r) => void (r.queued = holdReturns(r.queued ?? [], last.id)));
     }
     if (last.status !== 'streaming') return;
-    // contract-request: the leader hears of it at the next start, which `siblings` does.
+    // The leader hears of it at the next start (`siblings`).
     if (!c.stopped && c.startedBy !== undefined && !c.keepGoing) s.conversations.edit(c.id, 'siblings', (r) => void (r.pendingParentReport = true));
     s.conversations.message(c.id, last.id, (m) => {
       if (!c.stopped) m.closed = true;

@@ -42,7 +42,7 @@ export function pickUpPart(s: Services): { handlers: Pick<HandlersOf<'library'>,
   const codex = async (folder: string): Promise<CliSession[]> => {
     const cli = s.launcher.cli('codex');
     if (!cli) return [];
-    // contract-request: `Driver.threads(folder)`; `rules` read only the account's answers, which this does not ask.
+    // `rules` read only the account's answers, which this does not ask.
     return listCodexThreads({
       command: '',
       cwd: folder,

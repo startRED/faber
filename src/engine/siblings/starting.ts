@@ -189,8 +189,8 @@ export const starting = (s: Services) => {
     return { now, cancel };
   };
   /**
-   * Sends the brief as its first message. contract-request: `turns` (and routing/paid.ts `byHand`) must not take that message for
-   * the person's own when `startedBy` is set: billing stops it as it stops a helper.
+   * Sends the brief as its first message. With `startedBy` set, nobody takes that message for the person's own (routing/paid.ts
+   * `byHand`): billing stops it as it stops a helper.
    */
   const launch = async ({ id, project, choice }: ReturnType<typeof make>, { title, brief }: NewConversation): Promise<void> => {
     launching.add(id);

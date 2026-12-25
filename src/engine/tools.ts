@@ -65,7 +65,7 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
     words = await english();
     return directories.search(query);
   };
-  // contract-request: `settings_change.ts` writes in the same file under a lock of its own.
+  // `settings_change.ts` writes in the same file under a lock of its own.
   const log = decisionLog(s.dataDir);
   const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), log, reader, search, outside: servers.outside });
 

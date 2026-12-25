@@ -1,5 +1,5 @@
-// contract-request: these are engine-core/src/model.rs and batch.rs, as their JSON. Import them from src/shared once the
-// contract lane commits it, and delete this file. A field the file leaves out is an absent property here.
+// The plan and the conclusion of src/shared/model.ts as this folder works on them, with `tries_epoch`, which is never saved. A
+// field the file leaves out is an absent property here.
 
 export type PlanSize = 'small' | 'normal' | 'risky';
 export type StepState = 'pending' | 'active' | 'done';

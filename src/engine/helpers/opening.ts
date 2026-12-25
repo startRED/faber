@@ -95,8 +95,8 @@ export const opening = (crew: Crew) => {
     return live;
   };
   const tuned = (now: Tuning, live: LiveSession): Tuning => {
-    // contract-request: `LiveSession.tuning`: the lead can edit the decision list, and a rule it works under never lifts for its helper.
-    const held = (live as LiveSession & { readonly tuning?: Tuning }).tuning?.protected ?? [];
+    // The lead can edit the decision list, and a rule it works under never lifts for its helper.
+    const held = live.tuning?.protected ?? [];
     const { web, summary, language, publishApproval, projectSettings, protected: own = [] } = now;
     return {
       ...(web === undefined ? {} : { web }),

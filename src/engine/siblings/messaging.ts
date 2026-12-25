@@ -1,5 +1,5 @@
 // What an agent does with a conversation that is there already: asks it, stops it, goes on with it, puts it away, waits for it.
-import type { Services, Turns } from '../../contract/ports.ts';
+import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { stateOf } from '../../core/conversation_state.ts';
 import { message } from '../../core/project_guard.ts';
@@ -61,8 +61,7 @@ export const messaging = (s: Services, report: (id: string) => void) => {
     const queued = s.conversations.get(id)?.queued ?? [];
     if (!queued.some((q) => q.id === turn)) return;
     try {
-      // contract-request: `Turns.sendQueued`, which its port has already.
-      await (s.turns as Turns & { sendQueued(id: string, turn: string): Promise<void> }).sendQueued(id, queued[0]?.id ?? turn);
+      await s.turns.sendQueued(id, queued[0]?.id ?? turn);
     } catch (e) {
       s.conversations.edit(id, 'turns', (c) => {
         c.queued = (c.queued ?? []).filter((q) => q.id !== turn);

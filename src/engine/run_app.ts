@@ -101,7 +101,7 @@ export const runningApps = (s: Services, parts: RunAppParts = {}): RunningApps =
     if (c.area !== 'project') throw new Fail('error.conversationGone');
     const project = c.projectId === undefined ? undefined : s.projects.get(c.projectId);
     if (!project) throw new Fail('error.projectGone');
-    // contract-request: `Copies.making(conversation)`: a copy still being made is not in the record yet.
+    // A copy still being made is only named in the record.
     if (c.copy && !c.copy.root) return notice('reason.runApp.copyPending');
     const folder = await s.conversations.folder(id).catch(() => '');
     if (folder === '' || !(await stat(folder).then((own) => own.isDirectory(), () => false))) throw new Fail('error.workingFolder');

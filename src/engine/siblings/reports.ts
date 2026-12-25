@@ -79,7 +79,7 @@ export const reports = (s: Services) => {
     if (get(child)?.startedBy === lead) told.set(child, report);
     const wait = get(lead)?.waitingOn;
     if (wait?.ids?.includes(child)) {
-      // contract-request: `Waits` should end it. A turn that starts does; here the lead is stopped, or its queue waits.
+      // A turn that starts ends the wait by itself; here the lead is stopped, or its queue waits.
       s.conversations.edit(lead, 'waits', (c) => delete c.waitingOn);
       try {
         await s.conversations.saved(lead);
@@ -225,8 +225,7 @@ export const reports = (s: Services) => {
     const last = (await s.store.conversations.page(id, -1, 1))?.messages[0];
     return last?.role === 'assistant' && last.status === 'streaming';
   };
-  // contract-request: `childOnStart` and `startScan` on the store's conversations, which it already answers from its index: here
-  // the record of each conversation an agent started is read.
+  /** Reads the record of each conversation an agent started: its row does not say all of this. */
   const readTeams = async (): Promise<void> => {
     const teams = new Map<string, { woken: boolean; readonly members: string[] }>();
     const rows = s.store.conversations.list();

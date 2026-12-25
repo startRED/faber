@@ -182,7 +182,6 @@ export const reading = (s: Services) => {
       return read && { version: read.version, of: (head) => ({ id, startedBy: head.startedBy, count: read.total, messages: read.messages }) };
     });
 
-  // contract-request: `headers` of the store with a role, and with the version it read. With one, no whole conversation is read here.
   const headers = (reader: string, id: string, start: number, limit: number, role: Role | null): Promise<ConversationHeaders> =>
     from(reader, id, (c) => headersOf(c as Conversation, start, limit, role ?? undefined), async () => {
       const read = await files.read(id);

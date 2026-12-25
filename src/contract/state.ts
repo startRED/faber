@@ -48,7 +48,7 @@ export interface FieldsOf {
     | 'compacting'
     | 'commands'
     | 'commandGate';
-  approvals: 'access' | 'allowAlways' | 'allowAlwaysEpochs' | 'codexPlan' | 'biggerOffered';
+  approvals: 'access' | 'allowAlways' | 'allowAlwaysEpochs' | 'codexPlan';
   waits: 'keepGoing' | 'waitingOn';
   tools: 'biggerOffered';
   siblings: 'startedBy' | 'delegatedSkills' | 'pendingParentReport' | 'emptyEnds';

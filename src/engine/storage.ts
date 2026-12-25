@@ -50,7 +50,6 @@ export const storageWith = (moves: () => boolean): LeafFactory<'storage'> => (s)
           if (insideAProject(folder, s.store.projects.now().map((p) => p.path))) throw new Fail('error.storage.choice');
         }
         call.checkRevoked();
-        // contract-request: `copies` and `tools` read the new place from `choiceOf(services).configuration()`.
         const status = await choice.save(folder);
         // A move asked for the old choice is not one for the new.
         await cancelMove(s.dataDir).catch(() => {});

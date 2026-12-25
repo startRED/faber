@@ -29,11 +29,11 @@ export interface CodexParts {
   /** The settings let the window draw MCP Apps. */
   readonly apps: () => boolean;
   /**
-   * contract-request: the folders whose `.codex` a thread would load, `codexFolders` of src/projects/project_settings.ts.
+   * The folders whose `.codex` a thread would load, `codexFolders` of src/projects/project_settings.ts.
    * Without them Codex would start a project's own servers and hooks unasked, so there is no default.
    */
   readonly codexFolders: LaunchRules['codexFolders'];
-  /** contract-request: the tools whose modules are not on ts/base yet. */
+  /** The rules of the tools other modules define. */
   readonly tools: Pick<ToolRules, 'helper' | 'sibling' | 'verify' | 'faberTool' | 'toolbox' | 'showView'>;
   readonly runner?: CommandRunner;
   readonly clock?: Clock;
