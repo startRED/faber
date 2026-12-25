@@ -5,10 +5,10 @@
 // the unhappy paths: double send, closing midway, switching while loading, narrow windows, keyboard only, long names.
 // Output: <out>/report.json, <out>/report.md and one picture per finding in <out>/shots/.
 //
-//   node scripts/crawl.mjs [--seed boards|empty|copy] [--size 1920x1080] [--lang pt-BR] [--port 4341] [--out DIR]
+//   node scripts/crawl.mjs [--seed work|ready|empty] [--size 1920x1080] [--lang pt-BR] [--port 4341] [--out DIR]
 //                          [--only screen,screen] [--no-journeys] [--no-crawl] [--no-build] [--attach] [--strict]
 //
-// `--seed copy` is the mirror's sandboxed copy of the real data: it never writes the real folder. `--strict` exits 1 when a
+// `--strict` exits 1 when a
 // finding of severity "high" remains. Controls that would leave the sandbox (windows, folders, links, sign-in, installs) are
 // answered with "nothing" by the page probe (`scripts/crawl-page.mjs`), never run.
 import { spawn } from 'node:child_process';
@@ -26,7 +26,7 @@ const SEVERITY = { error: 'high', rejection: 'high', 'raw-key': 'high', 'stuck-b
 
 /** The command line, checked: every value is known before anything is started. */
 export function parseArgs(argv) {
-  const opts = { seed: 'boards', size: { w: 1920, h: 1080 }, lang: 'pt-BR', port: 4341, out: '', only: [], journeys: true, crawl: true, build: true, attach: false, strict: false, perFamily: 5 };
+  const opts = { seed: 'work', size: { w: 1920, h: 1080 }, lang: 'pt-BR', port: 4341, out: '', only: [], journeys: true, crawl: true, build: true, attach: false, strict: false, perFamily: 5 };
   const rest = [...argv];
   while (rest.length) {
     const arg = rest.shift();
@@ -51,7 +51,7 @@ export function parseArgs(argv) {
     else if (arg === '--per-family') opts.perFamily = Number(value());
     else throw new Error(`unknown option ${arg}`);
   }
-  if (!['boards', 'empty', 'copy'].includes(opts.seed)) throw new Error('--seed is one of boards, empty, copy');
+  if (!['work', 'ready', 'empty'].includes(opts.seed)) throw new Error('--seed is one of work, ready, empty');
   if (!Number.isInteger(opts.port) || opts.port < 1024 || opts.port > 65535) throw new Error('--port is a number from 1024 to 65535');
   if (!Number.isInteger(opts.perFamily) || opts.perFamily < 1) throw new Error('--per-family is a whole number from 1');
   if (opts.port === 4320) throw new Error('port 4320 is the lead\'s mirror: use another');
