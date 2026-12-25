@@ -85,13 +85,17 @@ async function prove(folder, version, two, trial) {
   run('ipconfig.exe', ['/flushdns']);
 
   try {
+    const noted = path.join(RUNNER_TEMP, 'swap.log');
+    writeFileSync(noted, '');
+    var watcher = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/watch-swap.ps1', '-Out', noted], { stdio: 'ignore' });
     spawn(here.exe, ['--autostart'], { detached: true, stdio: 'ignore' }).unref();
-    await eventually(`2.0.0 did not become ${version}`, () => here.ask('status').version === version, 300_000);
+    await eventually(`2.0.0 did not become ${version}`, () => here.ask('status').version === version, 60_000);
     assert.equal(installed(), version);
     assert.deepEqual(JSON.parse(readFileSync(chat, 'utf8')).messages.map(({ text }) => text), ['Keep me']);
     assert.equal(here.ask('call', 'conversation', JSON.stringify({ id: path.basename(chat, '.json') })).messages.length, 1);
     console.log(`ok  the public 2.0.0 updated itself to ${version} from the ${previews ? 'preview' : 'stable'} feed and kept its conversation`);
   } catch (error) {
+    console.log(readFileSync(path.join(RUNNER_TEMP, 'swap.log'), 'utf8'));
     const tail = (name) => { try { return readFileSync(path.join(data, name), 'utf8').split('\n').slice(-20); } catch { return null; } };
     const seen = (source) => { try { return powershell(source).split(/\r?\n/); } catch (why) { return String(why); } };
     console.log(JSON.stringify({
@@ -103,6 +107,7 @@ async function prove(folder, version, two, trial) {
     }, null, 2));
     throw error;
   } finally {
+    watcher?.kill();
     writeFileSync(hosts, before);
     server.closeAllConnections();
     server.close();
