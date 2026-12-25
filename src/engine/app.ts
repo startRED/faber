@@ -255,7 +255,7 @@ export const app: LeafFactory<'app'> = (s) => {
       async app_control_open({ id }) {
         try {
           const record = await s.conversations.open(id);
-          return shownConversation(record, WINDOW, s.conversations.state(id) === 'needsYou');
+          return shownConversation(record, WINDOW, s.turns.needsYou(id));
         } catch (e) {
           if (e instanceof Fail && e.key === 'error.conversationGone') return null;
           throw e;

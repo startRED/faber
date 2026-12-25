@@ -129,6 +129,8 @@ export interface Turns {
   stands(turn: TurnRef): boolean;
   /** Work under way of any kind: a turn, checks, helpers, a background command, a compaction. */
   busy(conversation: string): boolean;
+  /** Its last reply waits for the person: something of it asks them now, or it ended saying that it needs them. */
+  needsYou(conversation: string): boolean;
   interrupt(conversation: string, byPerson: boolean): void;
   /** Puts the reply's current form on the screen, at once or with the stream's next beat. */
   show(conversation: string, message: string, now?: boolean): void;

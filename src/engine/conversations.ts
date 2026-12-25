@@ -14,7 +14,7 @@ import { setArchived } from './archive.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
-import type { Changes, Conversations, ModuleFactory, Turns } from '../contract/ports.ts';
+import type { Changes, Conversations, ModuleFactory } from '../contract/ports.ts';
 import type { LiveConversation, Read } from '../contract/state.ts';
 import type { FromAgent } from '../host/dispatch.ts';
 import { Fail } from '../shared/failure.ts';
@@ -30,7 +30,6 @@ import { rowsOf } from './conversations/rows.ts';
 import { typedTitle } from './conversations/title.ts';
 import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
 import { unlessMissing } from './not_ported.ts';
-import type { WithNeedsYou } from './turns/screen.ts';
 
 const SAVE_AFTER = 100;
 /** What was read or written this recently is likely to be asked for again. */
@@ -389,7 +388,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     state: (id): RunState | null => s.turns.running().items.find((item) => item.conversationId === id)?.state ?? null,
   };
 
-  const needsYou = (id: string): boolean => (s.turns as Turns & WithNeedsYou).needsYou(id);
+  const needsYou = (id: string): boolean => s.turns.needsYou(id);
   const show = async (id: string): Promise<Conversation | null> => {
     const record = await port.open(id).catch((e: unknown) => {
       if (isGone(e)) return undefined;

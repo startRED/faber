@@ -9,12 +9,8 @@ import { conclusionLine, endKind, inOrder, runningItem } from './running.ts';
 /** A streaming reply reaches the screen this often at most. */
 const BEAT = 33;
 
-/** contract-request: `Turns.needsYou`. */
-export interface WithNeedsYou {
-  /** Its last reply waits for the person: something of it asks them now, or it ended saying that it needs them. */
+export interface TurnScreen {
   needsYou(conversation: string): boolean;
-}
-export interface TurnScreen extends WithNeedsYou {
   show(conversation: string, message: string, now?: boolean): void;
   showQueue(conversation: string): void;
   /** Reads the running list again, and tells it when it differs from the last one. */
