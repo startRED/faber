@@ -2,6 +2,7 @@
 // contract-request: these are the public types of engine-core/src/{events,model,content,background,signals,sentinels,points}.rs.
 // Replace each with an import from src/core or src/shared once those files are on the base; the names are already theirs.
 import type { Json } from './json.ts';
+import type { OwnedTree } from './process.ts';
 
 export type Vendor = 'claude' | 'codex' | 'gemini' | 'local';
 export type Area = 'chat' | 'project';
@@ -283,6 +284,8 @@ export interface ConversationIdentity {
 
 /** One live conversation with a CLI. Commands are queued, so the caller never waits on the process. */
 export interface Session {
+  /** The processes behind it, shared with every conversation of the same server. */
+  tree?(): OwnedTree | undefined;
   command(command: SessionCommand): void;
   send(turn: UserTurn): void;
   steer(turn: UserTurn, tag: string): void;
@@ -301,7 +304,12 @@ export interface Session {
   retire(): void;
 }
 
-export const sessionFrom = (command: (command: SessionCommand) => void, identity?: ConversationIdentity): Session => ({
+export const sessionFrom = (
+  command: (command: SessionCommand) => void,
+  identity?: ConversationIdentity,
+  tree?: () => OwnedTree | undefined,
+): Session => ({
+  ...(tree ? { tree } : {}),
   command,
   send: (turn) => command({ kind: 'send', turn }),
   steer: (turn, tag) => command({ kind: 'steer', turn, tag }),
@@ -354,6 +362,4 @@ export const sessionFrom = (command: (command: SessionCommand) => void, identity
   },
 });
 
-/** A payload cut to what is kept of an event Faber has no name for. */
-export type NativeEvent = Extract<EngineEvent, { type: 'native' }>;
 export type { Json };
