@@ -1,6 +1,6 @@
 // Faber's desktop shell: one window, a tray icon, Faber's browser, and the engine in a process of its own. Nothing here
 // decides what a person sees; the commands and their rules are the engine's (`src/host`). This file joins the parts.
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, net, powerSaveBlocker, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, powerSaveBlocker, session, shell } from 'electron';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
@@ -9,7 +9,7 @@ import type { PickFilter, ShellCalls } from '../contract/events.ts';
 import type { Settings } from '../shared/model.ts';
 import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
-import { windowsAutostart } from './autostart.ts';
+import { adoptAutostart, windowsAutostart } from './autostart.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
 import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
@@ -139,7 +139,8 @@ const updates = desktopUpdates({
   packaged: app.isPackaged,
   hidden: testmode.hidden,
   customData: !!process.env.FABER_DATA_DIR,
-  fetch: (url, init) => net.fetch(url, init),
+  // In a session of its own: the screen's lets nothing but a drawn page reach the network (screen.ts).
+  fetch: (url, init) => session.fromPartition('faber-updates').fetch(url, init),
   previews: () => settings.previews === true,
   engine: () => engine?.link ?? null,
   window: () => {
@@ -495,4 +496,5 @@ void app.whenReady().then(async () => {
   if (createsWindow(args) || asked) await window.show();
   else if (testmode.checksOut) (await import('node:fs')).writeFileSync(testmode.checksOut, JSON.stringify({ windowCount: 0 }));
   updates.keep();
+  if (process.platform === 'win32' && app.isPackaged && !testmode.sandboxed) await adoptAutostart(process.execPath).catch(() => {});
 });
