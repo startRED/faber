@@ -111,7 +111,6 @@ export const localDesk = async (options: DeskOptions = {}) => {
       live: (id: string) => sessions.get(id),
       retire: (id: string) => void (retired.push(id), sessions.delete(id)),
     },
-    helpers: { running: () => [] },
     native: {
       async spawn({ args = [], env = {} }: SpawnOptions) {
         const [stdin, stdout, stderr] = [new PassThrough(), new PassThrough(), new PassThrough()];
