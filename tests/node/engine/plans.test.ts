@@ -121,6 +121,8 @@ describe('the plan the agent sends', () => {
     const [ok, said] = await d.plan(id, input);
     assert.ok(ok, said);
     assert.match(said, /Steps that can start together now: a\. Batch execution: "serial"\. Shared blockers: \[\{"itemIds":\["b"\],"kind":"tool","prerequisite":"figma"\}\]\./);
+    Object.assign(d.s.tools, { installed: async () => ['figma'] });
+    assert.match((await d.plan(id, input))[1], /Shared blockers: \[\]\./, 'the tool it names is installed');
     const child = await d.working('project', { startedBy: id });
     assert.deepEqual(await d.plan(child.id, input), [false, "Only the project's lead can declare a batch."]);
   });

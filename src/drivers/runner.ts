@@ -1,5 +1,6 @@
 // Carries out the steps of a driver against a real process: the thin side of the pair described in `steps.ts`. Inputs wait in
 // one queue and are taken one at a time, so a driver never sees two things at once.
+import { named, timerName } from '../lib/slow.ts';
 import type { SessionCommand } from './contract.ts';
 import type { DriverProcess } from './process.ts';
 import { WriteError } from './process.ts';
@@ -35,7 +36,7 @@ export interface Timers extends Clock {
 export const systemTimers: Timers = {
   ...systemClock,
   after: (ms, run) => {
-    const timer = setTimeout(run, ms);
+    const timer = setTimeout(() => named(timerName(run), run), ms);
     return () => clearTimeout(timer);
   },
 };

@@ -36,7 +36,8 @@ export interface ClaudeParts {
   readonly localEnvironment: (run: LocalRun) => Readonly<Record<string, string | null>>;
 }
 
-const HELP_MS = 10_000;
+/** The first start of a CLI after an update can take this long: an antivirus reads the whole program. */
+const HELP_MS = 20_000;
 /** What it says of a flag it no longer has: it was changed under a running Faber. */
 const REFUSED_FLAG = /unknown option/i;
 const env = (name: string): string | undefined => process.env[name];
@@ -126,7 +127,8 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
     if (!cli) return;
     const help = await parts.programs
       .run({ file: cli.command, args: [...cli.prefix, '--help'], cwd: parts.dataDir, env: markedEnv(), withinMs: HELP_MS })
-      .then(({ stdout }) => new TextDecoder().decode(stdout), () => '');
+      // A help that failed, or came half, says nothing of what this CLI takes.
+      .then(({ code, cut, stdout }) => (code === 0 && !cut ? new TextDecoder().decode(stdout) : ''), () => '');
     flags = flagsFromHelp(help);
     forks = supportsFork(help);
   };
