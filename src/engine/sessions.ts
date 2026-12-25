@@ -854,9 +854,10 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       // Given up once is given up: the next start may be under way already.
       let over = false;
       const wanted = (): boolean => !(over ||= closing || !stands() || !free());
-      const deadline = s.clock.steady() + RULE_WAIT;
+      const admitted = starts.busy(conversation) ? undefined : s.clock.steady();
       return starts.run(conversation, async () => {
         if (!wanted()) return null;
+        const deadline = (admitted ?? s.clock.steady()) + RULE_WAIT;
         // A start given up while it waits for something that never answers holds back nobody: it opens nothing any more.
         const gone = Promise.withResolvers<null>();
         const off = s.news.on('work', (e) => {

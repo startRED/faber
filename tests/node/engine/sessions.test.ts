@@ -544,6 +544,24 @@ test('a new save at every look makes no start fail, and all of them together kee
   await Promise.all([late, ...more]);
 });
 
+test('a queued start gets its full wait for notes on admission', async () => {
+  const { at } = await guarded();
+  const hold = holds(at.services.tools, 'own', 1, undefined);
+  const first = at.start();
+  await hold.asked;
+  let ready = false;
+  const second = at.start().then(() => (ready = true));
+  at.pass(10_000);
+  const saved = Promise.withResolvers<void>();
+  const taking = takenBack(at).neverTouch('p', () => saved.promise);
+  hold.go();
+  await first;
+  await new Promise(setImmediate);
+  assert.equal(ready, false);
+  saved.resolve();
+  await Promise.all([second, taking]);
+});
+
 test('a start waits for the notes of its own project only, and gives way to a Stop', async () => {
   const { at } = await guarded();
   const saved = Promise.withResolvers<void>();
