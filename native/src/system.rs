@@ -64,8 +64,9 @@ impl RawHold {
 #[cfg(windows)]
 mod windows {
     use super::*;
-    use crate::fail;
+    use crate::{Notify, fail};
     use faber_winproc::front::{self, Front};
+    use napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking;
     use std::path::Path;
 
     #[napi(object)]
@@ -109,6 +110,17 @@ mod windows {
     #[napi]
     pub fn open_build_budget(name: String, tokens: i32) -> Result<RawHold> {
         Ok(RawHold { held: Slot::new(Box::new(faber_winproc::BuildBudget::open(&name, tokens).map_err(fail)?)) })
+    }
+
+    #[napi]
+    pub fn hold_instance(id: String, on_launch: Function<(), ()>) -> Result<Later<Option<RawHold>>> {
+        let on_launch: Notify<()> = on_launch.build_threadsafe_function::<()>().build()?;
+        Ok(later(move || {
+            let held = faber_winproc::Instance::hold(&id, move || {
+                on_launch.call((), NonBlocking);
+            })?;
+            Ok(held.map(|held| RawHold { held: Slot::new(Box::new(held)) }))
+        }))
     }
 
     #[napi]

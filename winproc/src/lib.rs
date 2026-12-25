@@ -64,6 +64,8 @@ mod desktop;
 #[cfg(windows)]
 mod dll_search;
 #[cfg(windows)]
+mod instance;
+#[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
 mod plain_pipe;
@@ -73,6 +75,8 @@ mod user_file;
 pub use desktop::Desktop;
 #[cfg(windows)]
 pub use dll_search::ignore_current_folder_libraries;
+#[cfg(windows)]
+pub use instance::Instance;
 pub use files::{create_cloned, open_catalog_file, open_plain_file, open_regular, rename_new, single_name, unlinked};
 #[cfg(windows)]
 pub use pipe::{PipeClient, pipe_peer_is_user, user_pipe};

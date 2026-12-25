@@ -167,6 +167,7 @@ interface Addon {
   endPrograms?(paths: string[]): Promise<number>;
   createDesktop?(name: string): RawClosable;
   openBuildBudget?(name: string, tokens: number): RawClosable;
+  holdInstance?(id: string, onLaunch: () => void): Promise<RawClosable | null>;
   backgroundThread?(): void;
   threadPriority?(): number;
   isRemoteDrive?(letter: string): boolean;
@@ -510,8 +511,7 @@ export function removeTree(folder: string, { keepRoot = false }: { keepRoot?: bo
 }
 /** Kept here until closed: a lock the garbage collector could let go would be no lock. */
 const locks = new Set<Closable>();
-export async function lockFile(file: string): Promise<Closable | null> {
-  const raw = await later(() => addon().lockFile(file));
+function kept(raw: RawClosable | null): Closable | null {
   if (!raw) return null;
   const close = (): void => {
     locks.delete(lock);
@@ -520,6 +520,10 @@ export async function lockFile(file: string): Promise<Closable | null> {
   const lock: Closable = { close, [Symbol.dispose]: close };
   locks.add(lock);
   return lock;
+}
+export async function lockFile(file: string): Promise<Closable | null> { return kept(await later(() => addon().lockFile(file))); }
+export async function holdInstance(id: string, onLaunch: () => void): Promise<Closable | null> {
+  return kept(await later(() => only('holdInstance')(id, onLaunch)));
 }
 export async function createCloned(input: HeldFile, dest: string): Promise<{ file: HeldFile; cloned: boolean }> {
   const made = await later(() => addon().createCloned(rawOf(rawFiles, input), dest));

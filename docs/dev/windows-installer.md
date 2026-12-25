@@ -47,6 +47,20 @@ place the README and the uninstaller already cover.
 
 After going back to 2.0, drafts written in the new Faber stay in the new one.
 
+## 2.0 and this Faber at once
+
+Both keep their data in the same folder. A 2.0 that finds `budget.lock` taken only closes Projects and goes on saving
+conversations over the other's, so two open at once lose messages. A released 2.0 cannot change, but it looks for an open
+Faber before it reads anything: a mutex (`<id>-sim`) and a hidden window (class `<id>-sic`, title `<id>-siw`). This Faber holds
+both (`src/desktop/older.ts`, `winproc/src/instance.rs`) before its engine opens the data and until its process ends. A 2.0
+opened then sends its arguments to that window and ends. This Faber takes them only as "come to the front".
+
+With 2.0 open first, this Faber waits three seconds for it to close, then says another Faber is open and ends without
+starting its engine.
+
+Not covered: a data folder set with `FABER_DATA_DIR`, for which 2.0 looks for nobody; the same Windows user signed in twice at
+once, because both names belong to one session; and macOS and Linux.
+
 ## Proof
 
 Never run a Faber installer on a PC with a real Faber: both share the keys above. `--product <Name>` builds one with keys of
