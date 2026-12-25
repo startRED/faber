@@ -537,6 +537,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const turn = open.get(conversation) ?? ending.get(conversation);
     const ref: TurnRef = { conversation, reply, sid: turn?.reply === reply ? turn.sid : 0 };
     if (turn?.reply === reply) {
+      flush(turn, false);
       turn.stopWaiting?.();
       doubt(turn);
       open.delete(conversation);
@@ -868,6 +869,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       delete m.openingSession;
       delete m.finishedAt;
     });
+    // Another agent goes on under these words, and what was held back for a closing block belongs to them.
+    flush(turn, false);
     const limit = !lost && !rejected && planLimit(words);
     if (!stopped && moveBroke(turn, limit)) return;
     if (!limit) return finish(turn);
