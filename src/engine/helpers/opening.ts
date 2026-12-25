@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { EventSink, Launch, Session, Tuning } from '../../contract/driver.ts';
 import type { LiveSession } from '../../contract/ports.ts';
 import { reasonKey, message as guardWords } from '../../core/project_guard.ts';
-import { fromOutside, MAX_PER_CONVERSATION, pieceOf, requestedSkills, withRequest, workerPrompt } from '../../drivers/helper.ts';
+import { fromOutside, MAX_PER_CONVERSATION, pieceOf, requestedSkills, withoutRequest, withRequest, workerPrompt } from '../../drivers/helper.ts';
 import { Refused } from '../../drivers/progress/common.ts';
 import { asText, field } from '../../lib/json.ts';
 import { trim } from '../../lib/text.ts';
@@ -92,11 +92,21 @@ export const opening = (crew: Crew) => {
       protected: [...new Set([...own, ...held])],
     };
   };
-  const wordsFor = (input: unknown, review: boolean, vendor: Vendor, folder: string, asked: string | undefined): string => {
+  /**
+   * Whether the person keeps their own words out of what this model hands over. Read at each piece: it counts in an open
+   * conversation too. Refused when their choice cannot be read: neither way is a safe guess.
+   */
+  const briefOnly = ({ vendor, model }: LiveSession): boolean => {
+    if (vendor !== 'local') return false;
+    const saved = s.store.localModels.now().models.find((one) => one.id === model);
+    if (!saved) throw new NoHelper('the settings of the model on this PC could not be read, so this piece stays with you');
+    return saved.briefOnly === true;
+  };
+  const wordsFor = (input: unknown, review: boolean, vendor: Vendor, folder: string, asked: string | undefined, alone = false): string => {
     // Antigravity gets no team tool, so its brief asks it to decide alone, and it reaches the project from outside.
     const prompt = workerPrompt(input, !review && vendor !== 'gemini');
     if (prompt === null) throw new NoHelper('the brief was empty');
-    const whole = asked === undefined ? prompt : withRequest(asked, prompt);
+    const whole = asked === undefined ? prompt : alone ? withoutRequest(prompt) : withRequest(asked, prompt);
     return vendor === 'gemini' ? fromOutside(folder, whole) : whole;
   };
 
@@ -133,7 +143,7 @@ export const opening = (crew: Crew) => {
       admit(asking, now);
       if (!isDeepStrictEqual(pick(before), chosen)) return false;
       const tuning = tuned(settings, now);
-      const prompt = wordsFor(input, review !== undefined, vendor, folder, asked);
+      const prompt = wordsFor(input, review !== undefined, vendor, folder, asked, briefOnly(now));
       const launch: Launch = {
         area: 'project', cwd: folder, permissions: before.permissions, tuning, tools, helper, effort,
         ...(model === null ? {} : { model }),

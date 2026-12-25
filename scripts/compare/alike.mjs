@@ -23,11 +23,12 @@ const timeless = (value) => {
 
 const FILES = [
   // Rust writes its ledger as it closes, also when nothing was ever spent.
-  [/^data\/budget\.json$/, (text) => (blank(parsed(text) ?? 'damaged') ? undefined : text)],
-  // A list made again by any program that finds it was not its own. A chat nobody wrote in has a row in Rust's.
+  [/^data\/budget\.json$/, (text) => { const held = parsed(text); return held === undefined ? text : blank(held) ? undefined : held; }],
+  // A list made again by any program that finds it was not its own, with the time each record was last written, whoever let
+  // it go. A chat nobody wrote in has a row in Rust's.
   [/^data\/conversation-list\.json$/, (text) => {
     const list = parsed(text);
-    return list ? { ...only(list, (name) => name !== 'build'), rows: list.rows.filter(({ index }) => index.message_count !== 0 || index.row?.title !== '') } : text;
+    return list ? { ...only(list, (name) => name !== 'build'), rows: list.rows.filter(({ index }) => index.message_count !== 0 || index.row?.title !== '').map((row) => only(row, (name) => name !== 'modified')) } : text;
   }],
   // A record is written whole when memory lets it go, which is a matter of time: then it is on one line, with every default.
   // The file of a chat nobody wrote in stays behind in Rust; here it is never written.
@@ -50,12 +51,25 @@ const step = (one) => {
   if (one.command === 'problem_report' && ok) return { ...one, ok: { ...ok, environment: system(ok.environment), url: system(ok.url) } };
   // The same records, some of them already let go by memory and so on one line.
   if (one.command === 'storage_usage' && ok?.byKind?.conversations > 0) return { ...one, ok: { ...ok, byKind: { ...ok.byKind, conversations: '<some>' } } };
+  // The newest file first, and a file is new when memory let its conversation go.
+  if (one.command === 'prompt_history' && Array.isArray(ok)) return { ...one, ok: [...ok].sort() };
   return one;
 };
-/** The settings are sent whole at every change, and two changes close together may be one event: the last one stands. */
+/**
+ * The settings are sent whole at every save. The reference program turns "start with the system" after it saves, so its event
+ * still says the switch as it was; the Rust app, and here, turn it first. So the switch is read from the answers alone, and an
+ * event that then says nothing new is no event.
+ */
 const settled = (list) => {
-  const last = list.findLast?.((entry) => entry.kind === 'settings');
-  return last ? [last, ...list.filter((entry) => entry.kind !== 'settings')] : list;
+  let before;
+  return list.flatMap((entry) => {
+    if (entry.kind !== 'settings') return [entry];
+    const settings = only(entry.settings, (name) => name !== 'autostart');
+    const now = JSON.stringify(Object.entries(settings).sort(([a], [b]) => (a < b ? -1 : 1)));
+    if (now === before) return [];
+    before = now;
+    return [{ ...entry, settings }];
+  });
 };
 
 /** A transcript with both engines' own ways put in one form. */

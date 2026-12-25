@@ -1,10 +1,11 @@
 // Putting files and messages back, undoing that, and what a person changed meanwhile.
 import assert from 'node:assert/strict';
-import { chmodSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { openRoot } from '../../../../src/native/index.ts';
 import { RETENTION } from '../../../../src/projects/rewind/budget.ts';
+import type { RewindPreview } from '../../../../src/shared/projects.ts';
 import { CONVERSATION, Desk, json, key, message, newFolder } from './support.ts';
 
 const counts = (preview: { replacements: number; recreations: number; removals: number; conflicts: number }): number[] => [preview.replacements, preview.recreations, preview.removals, preview.conflicts];
@@ -346,12 +347,17 @@ test('a link, a hard link, a locked file and a folder in the file\'s place are l
   assert.deepEqual(readdirSync(s.folder).filter((name) => name.startsWith('.faber-rewind-')), []);
 });
 
-test('a read-only file goes back and leaves nothing to finish', async () => {
+test('a read-only file goes back, stays read-only and leaves nothing to finish', async () => {
   const s = await changed();
   chmodSync(s.path('file'), 0o444);
-  const { restored, recovery } = await s.restore('m1', 'files', 3);
+  const { id, restored, recovery } = await s.restore('m1', 'files', 3);
   assert.deepEqual([restored, recovery, s.read('file')], [['file'], false, 'before']);
   assert.deepEqual(readdirSync(s.folder), ['file']);
+  // It stays read-only, and undoing does not take that for a change of the person's.
+  assert.equal(lstatSync(s.path('file')).mode & 0o222, 0);
+  await s.history.acknowledge(id);
+  assert.deepEqual((await s.redo(id, 4)).kept, []);
+  assert.deepEqual([s.read('file'), lstatSync(s.path('file')).mode & 0o222], ['after', 0]);
 });
 
 test('a file whose name changed only in its case is one file, which is never removed for its new name', { skip: process.platform !== 'win32' }, async () => {
@@ -450,6 +456,47 @@ test('a folder in the place of a tracked file has a history of its own', async (
   assert.deepEqual(await files(), [['config/a.json', 'replace', false], ['config/b.json', 'recreate', true]], 'whether the turn deleted it is not known');
   const { restored } = await s.restore('m1', 'files', 4, ['config/b.json']);
   assert.deepEqual([restored, s.read('config/a.json'), s.read('config/b.json')], [['config/a.json', 'config/b.json'], 'of the person', 'of the person']);
+});
+
+test('a file that became a folder comes back, and a folder that became a file, as the preview says', async () => {
+  const file = ['thing'];
+  const folder = ['thing/deep/two', 'thing/one'];
+  for (const [had, has] of [[file, folder], [folder, file]] as const) {
+    const s = await Desk.start();
+    for (const name of had) s.write(name, `before ${name}`);
+    s.git.names = [...had];
+    await s.capture('m1', 1);
+    rmSync(s.path('thing'), { recursive: true });
+    for (const name of has) s.write(name, `after ${name}`);
+    s.git.names = [...has];
+    await s.seal(2);
+    const there = () => [...had, ...has].filter((name) => s.has(name) && lstatSync(s.path(name)).isFile());
+    const rows = (preview: RewindPreview) => preview.files.map(({ path, action, conflict, unavailable }) => [path, action, conflict, unavailable]);
+    const expected = (back: readonly string[]) => ['thing', ...folder].map((name) => [name, back.includes(name) ? 'recreate' : 'remove', false, false]);
+    assert.deepEqual(rows(await s.history.previewRestore(s.request('m1', 'files'))), expected(had));
+    const result = await s.restore('m1', 'files', 3);
+    assert.deepEqual([result.restored, result.failed, result.partial, there()], [['thing', ...folder], [], false, [...had]]);
+    await s.history.acknowledge(result.id);
+    assert.deepEqual(rows(await s.history.previewRedo({ conversationId: CONVERSATION, id: result.id, savedVersions: [] }, s.conversation, 4)).sort(), expected(has).sort());
+    const redo = await s.redo(result.id, 4);
+    assert.deepEqual([redo.failed, redo.partial, there()], [[], false, [...has]]);
+  }
+});
+
+test('a folder in the place of a file stays while something in it is not from the turn', async () => {
+  const s = await Desk.start();
+  s.write('thing', 'before');
+  s.git.names = ['thing'];
+  await s.capture('m1', 1);
+  rmSync(s.path('thing'));
+  s.write('thing/one', 'after');
+  s.git.names = ['thing/one'];
+  await s.seal(2);
+  s.write('thing/mine', 'of the person');
+  const { files } = await s.history.previewRestore(s.request('m1', 'files'));
+  assert.deepEqual(files.map(({ path, conflict, unavailable }) => [path, conflict, unavailable]), [['thing', true, true], ['thing/one', false, false]]);
+  const { restored, failed } = await s.restore('m1', 'files', 3);
+  assert.deepEqual([restored, failed, s.read('thing/mine')], [['thing/one'], ['thing'], 'of the person']);
 });
 
 test('a folder whose case is not the one git recorded goes back whole, and nothing private stays beside its files', { skip: process.platform !== 'win32' }, async () => {
