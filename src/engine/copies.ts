@@ -75,6 +75,8 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     if (data === null || !storage.available(data) || s.git.missing()) return;
     const attempt = (left: number): void => {
       remove(s.git, data, id, copy, () => sealingIn(s, copy.path)).catch((e: unknown) => {
+        // What a removal that began has left, a sweep finishes.
+        if (closing) return;
         if (left > 1) s.clock.after(TRY_AFTER, () => attempt(left - 1));
         else s.log(`a conversation's copy stays (${e instanceof Fail ? e.key : 'error.copy.failed'})`);
       });
