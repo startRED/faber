@@ -32,6 +32,9 @@ export function answers(header: Header): boolean {
 export type ByteSource = (into: Uint8Array, position: number) => number;
 
 const CHUNK = 64 * 1024;
+/** The fields and list words that are looked at before the model's own words. Real files have some dozens; empty ones cost no bytes,
+ * so `LIMIT` alone let millions through. */
+const STEPS = 20_000;
 
 class Reader {
   #source: ByteSource;
@@ -40,6 +43,7 @@ class Reader {
   #from = 0;
   #filled = 0;
   #at = 0;
+  #steps = 0;
 
   constructor(source: ByteSource) {
     this.#source = source;
@@ -69,6 +73,10 @@ class Reader {
   skip(length: bigint): void {
     if (length > BigInt(LIMIT - this.#at)) throw new Error('unexpected end of a GGUF file');
     for (let left = Number(length); left > 0; ) left -= this.#some(left).length;
+  }
+  /** One more field or word. */
+  step(): void {
+    if (++this.#steps > STEPS) throw new Error('invalid data in a GGUF file');
   }
   u32(): number {
     return this.bytes(4n).readUInt32LE();
@@ -105,7 +113,12 @@ function value(reader: Reader, kind: number): Value {
   }
   const of = reader.u32();
   const count = reader.u64();
-  if (of === TEXT) for (let i = 0n; i < count; i += 1n) reader.skip(reader.u64());
+  if (of === TEXT) {
+    for (let i = 0n; i < count; i += 1n) {
+      reader.step();
+      reader.skip(reader.u64());
+    }
+  }
   else reader.skip(width(of) * count);
   return undefined;
 }
@@ -124,6 +137,7 @@ export function read(source: ByteSource | Uint8Array): Header {
   const fields = reader.u64();
   const header: Header = { architecture: '', experts: false, drafts: false, silent: false };
   for (let i = 0n; i < fields; i += 1n) {
+    reader.step();
     const key = reader.text();
     // The model's own words follow, megabytes of them.
     if (key.startsWith('tokenizer.')) return header;

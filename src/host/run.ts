@@ -24,6 +24,7 @@ import { eventBus } from '../lib/bus.ts';
 import { endRun, installHook, startRun } from '../projects/crash.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
+import { named, watchLoop } from '../lib/slow.ts';
 import { workers } from '../lib/workers.ts';
 import * as native from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
@@ -32,7 +33,7 @@ import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
-import { atStart, claimData, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
+import { AnotherFaber, atStart, claimData, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
 import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
@@ -108,12 +109,19 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
   const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;
   const moving = await atStart(dataDir, choice, outside.storage?.shell ?? desktop, outside.storage?.hold ?? storageHold, undefined, outside.quit)
-    .catch((e: unknown) => {
+    .catch(async (e: unknown) => {
+      if (e instanceof AnotherFaber) {
+        await claimed.close();
+        held.close();
+        throw e;
+      }
       log(`the storage move was left for the next start: ${e instanceof Fail ? e.key : e instanceof Error ? e.message : 'unknown'}`);
       return undefined;
     });
   const pool = workers();
+  const unwatch = watchLoop(dataDir);
   const store = await hostStore(dataDir, pool, { claimed }).catch(async (e: unknown) => {
+    unwatch();
     moving?.close();
     held.close();
     await pool.close();
@@ -183,7 +191,9 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
   const rules = (access = accessOf(engine.services, accessParts(engine.services, handlers)));
-  const run = loadedFirst(engine.services, dispatcher({ handlers, access: rules, asks, announce: tell, testHooks: test, crashed }));
+  const dispatch = loadedFirst(engine.services, dispatcher({ handlers, access: rules, asks, announce: tell, testHooks: test, crashed }));
+  // Whoever asks: the screen, the command line and the AIs' tools share one loop.
+  const run: Dispatch = (caller, command, args, sending) => named(`command ${command}`, () => dispatch(caller, command, args, sending));
   let serving: Promise<{ close(): void } | undefined> | undefined;
   const close = async (): Promise<void> => {
     // Before anything that takes time: the end of a Windows session gives a few seconds, and it is no crash.
@@ -194,6 +204,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       (await serving)?.close();
       await engine.stop();
     } finally {
+      unwatch();
       await store.close().finally(() => pool.close()).finally(() => held.close()).finally(() => moving?.close());
     }
   };

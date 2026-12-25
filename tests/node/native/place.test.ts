@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { type FileHandle, open } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { place } from '../../../src/store/install/place.ts';
+import { place, putBackCut } from '../../../src/store/install/place.ts';
 import { temporaryFolder } from '../temp.ts';
-import { windows } from './helpers.ts';
+import { pause, windows } from './helpers.ts';
 
 test('a running program is replaced with the files beside it, and comes back when one of them fails', { skip: !windows }, async () => {
   const folder = temporaryFolder('place');
@@ -23,18 +24,125 @@ test('a running program is replaced with the files beside it, and comes back whe
   try {
     await once(child.stdout, 'data');
     const files = [{ from: at('from.exe'), to: program }, { from: at('from.exe'), to: helper }];
-    await assert.rejects(place([...files, { from: at('missing'), to: at('other') }], { replace: true }));
-    await assert.rejects(place([...files, { from: at('from.exe'), to: folder }], { replace: true }), /is a folder/);
+    await assert.rejects(place([...files, { from: at('missing'), to: at('other') }], { root: folder, replace: true }));
+    await assert.rejects(place([...files, { from: at('from.exe'), to: folder }], { root: folder, replace: true }), /is a folder/);
     assert.ok(readFileSync(program).equals(old));
     assert.deepEqual([readFileSync(helper, 'utf8'), readdirSync(folder).sort()], ['old', ['from.exe', 'helper.txt', 'tool.exe']]);
-    await assert.rejects(place(files, { replace: false }), { code: 'AlreadyExists' });
-    await place(files, { replace: true });
+    await assert.rejects(place(files, { root: folder, replace: false }), { code: 'AlreadyExists' });
+    await place(files, { root: folder, replace: true });
     assert.deepEqual([readFileSync(program, 'utf8'), readFileSync(helper, 'utf8')], ['new', 'new']);
     assert.match(readdirSync(folder).join(' '), /tool\.exe\.[0-9a-f]{12}\.faber-old/, 'the one running keeps its file');
   } finally {
     child.stdin.end('exit\r\n');
     await ended;
   }
-  await place([{ from: at('from.exe'), to: program }], { replace: true });
+  await place([{ from: at('from.exe'), to: program }], { root: folder, replace: true });
   assert.deepEqual(readdirSync(folder).sort(), ['from.exe', 'helper.txt', 'tool.exe'], 'the next install takes it away');
+});
+
+/** libuv's `UV_FS_O_EXLOCK`: shares the file with nobody, as a scanner may. */
+const ALONE = 0x1000_0000;
+/** Holds the first file `named` gives that nobody else has open, for `ms`. */
+async function scan(named: () => string | undefined, ms: number): Promise<void> {
+  let held: FileHandle | undefined;
+  while (!held) {
+    const file = named();
+    held = file === undefined ? undefined : await open(file, ALONE).catch(() => undefined);
+    await pause(0);
+  }
+  await pause(ms);
+  await held.close();
+}
+
+test('a scanner that holds the old program or the new copy for a second does not fail the install', { skip: !windows }, async () => {
+  for (const held of ['tool.exe', /\.faber-new$/]) {
+    const folder = temporaryFolder('place');
+    const at = (name: string): string => path.join(folder, name);
+    writeFileSync(at('tool.exe'), 'old');
+    writeFileSync(at('from.exe'), Buffer.alloc(4 * 1024 * 1024, 7));
+    const scanning = scan(() => readdirSync(folder).filter((name) => (typeof held === 'string' ? name === held : held.test(name))).map(at)[0], 1200);
+    await place([{ from: at('from.exe'), to: at('tool.exe') }], { root: folder, replace: true });
+    await scanning;
+    assert.equal(readFileSync(at('tool.exe')).length, 4 * 1024 * 1024);
+    assert.deepEqual(readdirSync(folder).sort(), ['from.exe', 'tool.exe']);
+  }
+});
+
+const NEW = 'the new one';
+/** A folder with an old program and an old helper, and the three files of a new install beside it. */
+function installed() {
+  const base = temporaryFolder('place');
+  const [root, from] = [path.join(base, 'bin'), path.join(base, 'from')];
+  for (const dir of [root, from]) mkdirSync(dir);
+  const names = ['helper.exe', 'added.dll', 'tool.exe'];
+  for (const name of names) writeFileSync(path.join(from, name), NEW);
+  for (const name of ['helper.exe', 'tool.exe']) writeFileSync(path.join(root, name), 'old');
+  const files = names.map((name) => ({ from: path.join(from, name), to: path.join(root, name) }));
+  const now = (): Record<string, string> => Object.fromEntries(readdirSync(root).sort().map((name) => [name, readFileSync(path.join(root, name), 'utf8')]));
+  return { root, files, now };
+}
+const OLD = { 'helper.exe': 'old', 'tool.exe': 'old' };
+const WHOLE = { 'added.dll': NEW, 'helper.exe': NEW, 'tool.exe': NEW };
+/** An install ended by the system after so many renames, as when Faber is killed. */
+async function killed(after: number, { root, files }: ReturnType<typeof installed>): Promise<void> {
+  const script = `import { place } from ${JSON.stringify(new URL('../../../src/store/install/place.ts', import.meta.url).href)};
+    let moves = 0;
+    await place(${JSON.stringify(files)}, { root: ${JSON.stringify(root)}, replace: true, moved: () => ++moves === ${after} && process.kill(process.pid, 'SIGKILL') });`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'ignore', windowsHide: true });
+  const [code, signal] = await once(child, 'exit') as [number | null, string | null];
+  assert.ok(code !== 0 || signal !== null, 'it was cut');
+}
+
+test('an install killed after any of its renames is undone by the next look, or by the next install', { skip: !windows }, async () => {
+  for (let after = 1; after <= 5; after++) {
+    const looked = installed();
+    await killed(after, looked);
+    assert.notDeepEqual(looked.now(), OLD);
+    await putBackCut(looked.root);
+    assert.deepEqual(looked.now(), OLD, `cut after ${after}`);
+    const again = installed();
+    await killed(after, again);
+    await place(again.files, { root: again.root, replace: true });
+    assert.deepEqual(again.now(), WHOLE, `cut after ${after}`);
+  }
+});
+
+test('what another installer put there after the cut stays', { skip: !windows }, async () => {
+  const cut = installed();
+  // The program is aside and its new copy not yet in its place.
+  await killed(4, cut);
+  writeFileSync(path.join(cut.root, 'tool.exe'), 'theirs');
+  await putBackCut(cut.root);
+  const { 'tool.exe': tool, ...rest } = cut.now();
+  assert.equal(tool, 'theirs');
+  assert.deepEqual(Object.keys(rest).filter((name) => name.endsWith('.faber-new') || name.endsWith('.json') || name.endsWith('.lock')), []);
+});
+
+test('a look leaves an install that is running alone', { skip: !windows }, async () => {
+  const { root, files, now } = installed();
+  const looks: Promise<void>[] = [];
+  await place(files, { root, replace: true, moved: () => void looks.push(putBackCut(root)) });
+  await Promise.all(looks);
+  assert.deepEqual([now(), looks.length], [WHOLE, 5]);
+});
+
+test('two files held at once leave a mix only until the next look', { skip: !windows }, async () => {
+  const { root, files, now } = installed();
+  const [tool, helper] = [path.join(root, 'tool.exe'), path.join(root, 'helper.exe')];
+  // The old program cannot move aside, and then the new helper cannot leave its place.
+  const scanning = [scan(() => tool, 4500), scan(() => (statSync(helper, { throwIfNoEntry: false })?.size === NEW.length ? helper : undefined), 4500)];
+  await assert.rejects(place(files, { root, replace: true }));
+  await Promise.all(scanning);
+  assert.equal(now()['helper.exe'], NEW, 'it could not go back');
+  await putBackCut(root);
+  assert.deepEqual(now(), OLD);
+});
+
+test('two installs at once to one folder both end, with one of them whole', { skip: !windows }, async () => {
+  const [one, two] = [installed(), installed()];
+  for (const { from } of two.files) writeFileSync(from, 'second');
+  const there = two.files.map(({ from, to }) => ({ from, to: path.join(one.root, path.basename(to)) }));
+  await Promise.all([place(one.files, { root: one.root, replace: true }), place(there, { root: one.root, replace: true })]);
+  assert.deepEqual(Object.keys(one.now()), Object.keys(WHOLE));
+  assert.equal(new Set(Object.values(one.now())).size, 1);
 });
