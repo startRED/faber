@@ -4,6 +4,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, syml
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { FOLDER, MARGIN, type MoveDisk, type MoveStep, oldBytes, type OnStep, plan, recover, removeOld, run } from '../../../src/projects/tools/moving.ts';
+import type { Services } from '../../../src/contract/ports.ts';
+import { storageWith } from '../../../src/engine/storage.ts';
+import { allowRemovals, endRemovals } from '../../../src/store/removal.ts';
 import { locked } from '../../../src/projects/tools/depot.ts';
 import { sourceRoot } from '../../../src/projects/tools/location.ts';
 import { fresh, names, put, read } from './support/tool_depot.ts';
@@ -286,6 +289,28 @@ test('a removal cut halfway still counts, and the next one finishes it', async (
   assert.ok((await oldBytes(f.data))! >= BIG);
   await removeOld(f.data);
   assert.deepEqual([await oldBytes(f.data), existsSync(cut)], [0, false]);
+});
+
+test('a removal of old copies Faber closed in goes on at the next start, and only what had begun', async (t) => {
+  const f = fixture();
+  await move(f);
+  const [folder, other] = [join(f.data, FOLDER), join(f.base, 'Other')];
+  put(join(other, 'kept'), 'kept');
+  put(join(folder, '.removing-cut', 'piece'), 'half');
+  link(other, join(folder, '.removing-cut', 'link'));
+  const leaf = storageWith(() => true)({ dataDir: f.data, log: (line: string) => assert.fail(line) } as unknown as Services);
+  t.after(allowRemovals);
+  // Closing before it could end leaves it for the start after.
+  endRemovals();
+  await assert.rejects(removeOld(f.data, true));
+  assert.ok(existsSync(join(folder, '.removing-cut')));
+  allowRemovals();
+  await leaf.start?.();
+  await leaf.stop?.();
+  assert.deepEqual([existsSync(join(folder, '.removing-cut')), read(other, 'kept')], [false, 'kept']);
+  assert.ok(existsSync(join(folder, 'old')), 'the person did not ask for these');
+  await f.whole('voice', true);
+  await f.whole('notes', true);
 });
 
 test('removing the old copies waits for no lock and reaches no live tool', async () => {

@@ -74,7 +74,7 @@ test('a start opens the worker only for a model file that is not on the list, wh
   await until('it joins the list', () => desk.saved().models.length > 0);
   assert.deepEqual([desk.jobs, desk.saved().models.map((m) => m.file)], [['localModels'], [file]]);
   await desk.start();
-  assert.deepEqual(desk.jobs, ['localModels'], 'nothing new');
+  assert.deepEqual([desk.jobs, desk.saved().passed], [['localModels'], undefined], 'nothing new, and a file that is no model of its own is not remembered');
   await desk.call('remove_local_model', { id: desk.saved().models[0]!.id });
   await desk.start();
   assert.deepEqual([desk.jobs, desk.saved().models], [['localModels'], []], 'one taken off is no news');

@@ -204,7 +204,7 @@ test('open points and restores to finish are kept however old, and names of othe
 });
 
 test('a record that names a path of the repository itself is never used, and the others still serve', async () => {
-  for (const kind of ['points', 'journals'] as const) {
+  for (const [kind, named] of [['points', '.git/config'], ['journals', '.git/config'], ['points', 'sub/.git/hooks/pre-commit'], ['journals', '.git/hooks/pre-commit']] as const) {
     const s = await Desk.start();
     s.write('file', 'before');
     s.git.names = ['file'];
@@ -215,8 +215,8 @@ test('a record that names a path of the repository itself is never used, and the
     const [name] = readdirSync(join(s.store, kind)).filter((entry) => entry.endsWith('.json')) as [string];
     const saved = join(s.store, kind, name);
     const record = json(saved);
-    if (kind === 'points') record.before.absent.push('.git/config');
-    else record.operations[0].path = '.git/config';
+    if (kind === 'points') record.before.absent.push(named);
+    else record.operations[0].path = named;
     writeFileSync(saved, JSON.stringify(record));
     await s.reopen(4);
     assert.equal(s.history[kind].size, 0);
@@ -392,4 +392,50 @@ test('a link into a folder that nobody may read takes no point away at the next 
   await s.reopen(3);
   assert.deepEqual((await s.restore('m1', 'files', 4)).restored, ['file']);
   assert.equal(s.read('file'), 'before');
+});
+
+test('a saved folder that was moved into a protected one, with a link in its place, takes no point or restore away', async () => {
+  const s = await Desk.start();
+  s.write('skills/one', 'before');
+  s.write('file', 'before');
+  s.git.names = ['file', 'skills/one'];
+  await s.capture('m1', 1);
+  for (const name of s.git.names) s.write(name, 'after');
+  await s.seal(2);
+  const { id } = await s.restore('m1', 'files', 3);
+  await s.history.acknowledge(id);
+  const outside = newFolder('outside');
+  mkdirSync(join(outside, '.ssh'));
+  renameSync(s.path('skills'), join(outside, '.ssh', 'skills'));
+  symlinkSync(join(outside, '.ssh', 'skills'), s.path('skills'), 'junction');
+  await s.reopen(4);
+  assert.deepEqual([s.history.points.size, s.history.journals.size, s.history.brokenRoots()], [1, 1, []]);
+  // The file behind the link is still never touched.
+  const redone = await s.redo(id, 5, ['skills/one']);
+  assert.deepEqual([redone.restored, redone.failed, s.read('file'), readFileSync(join(outside, '.ssh', 'skills', 'one'), 'utf8')], [['file'], ['skills/one'], 'after', 'before']);
+});
+
+test('what only a damaged restore needed stays as long as its text, which a start finds again under its other name', async () => {
+  const now = Date.now();
+  const s = await Desk.start();
+  s.write('file', 'before');
+  s.git.names = ['file'];
+  await s.capture('m1', now);
+  s.write('file', 'after');
+  await s.seal(now);
+  const { id } = await s.restore('m1', 'files', now);
+  await s.history.acknowledge(id);
+  const [path, apart] = ['json', 'json.damaged'].map((end) => join(s.store, 'journals', `${id}.${end}`)) as [string, string];
+  writeFileSync(path, '{');
+  const kept = s.packs();
+  await s.reopen(now);
+  assert.deepEqual([s.history.brokenRoots(), s.history.damagedFor()], [[s.folder], [CONVERSATION]]);
+  assert.deepEqual(await s.history.putDamagedApart(), []);
+  for (let start = 0; start < 2; start++) {
+    assert.deepEqual([existsSync(path), readFileSync(apart, 'utf8'), s.packs(), s.history.brokenRoots(), s.history.damagedFor(), await s.history.readAgain()], [false, '{', kept, [], [], []]);
+    await s.reopen(now);
+  }
+  assert.deepEqual((await s.restore('m1', 'files', now, ['file'])).failed, [], 'the folder serves');
+  await s.reopen(now + 31 * 24 * 3600 * 1000);
+  assert.equal(existsSync(apart), false);
 });

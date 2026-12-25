@@ -8,7 +8,7 @@ import { isRecord } from '../lib/json.ts';
 import { home } from '../projects/project_settings.ts';
 import { nativeInventory, type patientReader } from '../projects/tool_inventory.ts';
 import * as box from '../projects/toolbox.ts';
-import { type Installer, InstallRefused, isComputer, type Kits, type Refused } from '../projects/tools/kits.ts';
+import { type Installer, InstallRefused, isComputer, type Kits, type Refused, serves } from '../projects/tools/kits.ts';
 import type { FindNode } from '../projects/tools/node.ts';
 import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
@@ -18,6 +18,8 @@ import type { decisionLog } from './approvals/decision_log.ts';
 import { type ComputerUse, serverLost } from './kits.ts';
 import { replacement } from './toolbox_replace.ts';
 
+/** What becomes of it in the conversations that are open (`serverLost`), otherwise than in 2.0, where they kept it. */
+const SERVER_OFF = 'Open conversations that have its tools lose them when their current turn ends, this one too; new ones start without them.';
 export type Answer = (ok: boolean, text: string) => void;
 /** How a change was allowed. */
 export type How = 'trust' | 'always' | 'full_access' | 'once';
@@ -174,18 +176,20 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
     return (await installer.held(item)) ?? said((await installer.lacksNode(item)) ? box.NO_NODE : undefined);
   };
   const act: Readonly<Record<Kind, (wanted: Wanted) => Promise<readonly [ok: boolean, text: string, result: string]>>> = {
-    async remove({ item: { id } }) {
+    async remove({ item }) {
+      const { id } = item;
       try {
         await installer.remove(id, 'agent');
-        return [true, `Removed ${id}. Undo is available in Catalog until Faber restarts. New conversations receive the change; this conversation keeps its existing tools.`, 'removed'];
+        return [true, `Removed ${id}. Undo is available in Catalog until Faber restarts. ${serves(item) ? SERVER_OFF : 'New conversations receive the change; this conversation keeps its existing tools.'}`, 'removed'];
       } catch {
         return [false, 'Could not remove the tool. Check its state in Catalog.', 'failed'];
       }
     },
-    async switch({ item: { id }, enabled = false }) {
+    async switch({ item, enabled = false }) {
+      const { id } = item;
       try {
         await installer.setEnabled(id, enabled, 'agent');
-        return [true, `${enabled ? 'Enabled' : 'Disabled'} ${id}. The change applies to new conversations; this conversation keeps its existing tools.`, enabled ? 'enabled' : 'disabled'];
+        return [true, `${enabled ? 'Enabled' : 'Disabled'} ${id}. ${!enabled && serves(item) ? SERVER_OFF : 'The change applies to new conversations; this conversation keeps its existing tools.'}`, enabled ? 'enabled' : 'disabled'];
       } catch {
         return [false, 'Could not change the catalog switch. Check its state in Catalog.', 'failed'];
       }

@@ -45,9 +45,3 @@ that outlines the control or text. Dead clicks are a lead, not a verdict: a copy
 A control whose shell command would leave the sandbox (a window button, a folder or sign-in dialog, a link, an install) is
 answered with "nothing" by the page probe and not run. A clipping that is meant (an ellipsis, a line clamp, a scroll area) is
 never reported; mark an element `data-crawl-ok` when its overflow is on purpose.
-
-## Screen checks in seconds
-
-`npm run ui:check -- "<part of a check's name>"` runs the checks of `tests/ui` in an installed Chrome or Edge
-(`FABER_BROWSER` names another), served from the sources with no build folder: for the loop of writing a change and its
-check. A stand-in answers for the shell, so a check that needs the real app fails there and says so.

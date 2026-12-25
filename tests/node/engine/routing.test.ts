@@ -254,6 +254,18 @@ test('what a turn cost counts from when it began, not from when its reply was as
   assert.deepEqual(of(newBooks(d.disk.ledger), 'claude').saved.spans.map((span) => span.start), [began / 1000]);
 });
 
+test('what another AI cost does not settle the answer that still runs', async () => {
+  const d = await routingDesk();
+  d.sent('c', 'Fix it.');
+  d.turn('c', 'claude');
+  d.port.spent({ part: 'main', conversation: 'c', vendor: 'codex', model: 'gpt-6-luna', startedAt: 3, costUsd: 0.01, incomplete: false });
+  await settle();
+  assert.equal(load(d.disk.ledger).unbounded.claude, 1);
+  d.port.spent({ part: 'main', conversation: 'c', vendor: 'claude', model: 'claude-sonnet-5-6', startedAt: 3, costUsd: 0.01, incomplete: false });
+  await settle();
+  assert.equal(load(d.disk.ledger).unbounded.claude, 0, 'its own cost still does');
+});
+
 test('a question on the side does not settle the answer that still runs', async () => {
   const d = await routingDesk();
   d.sent('c', 'Fix it.');
@@ -284,8 +296,11 @@ test('what is asked on the side is in flight until its cost is counted, whatever
 test('a price that comes after its call was cut adds the money, and no second call', async () => {
   const d = await routingDesk();
   d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 2, incomplete: true });
+  await settle();
+  const kept = d.saves.ledger;
   d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 2, costUsd: 0.5, incomplete: false, late: true });
   await settle();
+  assert.equal(d.saves.ledger, kept + 1);
   const { saved } = of(newBooks(d.disk.ledger), 'claude');
   assert.equal(d.port.usage().find((u) => u.vendor === 'claude')?.ownSpendUsd, 0.5);
   assert.deepEqual([saved.spans.length, saved.unmetered], [1, { [Math.floor(NOW / DAY)]: 1 }]);

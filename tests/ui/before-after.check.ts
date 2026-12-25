@@ -72,7 +72,11 @@ check('before-after: a stored pair shows before then after for each page and ope
     'reply-0': [{ page: 1, before: 'before-reply-0-1.jpg', after: 'after-reply-0-1.jpg' }],
   }], [answer('reply-0'), answer('reply-1')]);
   try {
-    await until(() => view.host.querySelectorAll('.before-after img').length === 6, 'the six pictures');
+    // A row loads its pictures only in view, so a failure says what was in view: the hosted window is not the local one.
+    await until(() => view.host.querySelectorAll('.before-after img').length === 6, 'the six pictures').catch((error: Error) => {
+      const rows = [...view.host.querySelectorAll('.before-after')].map((row) => `${Math.round(row.getBoundingClientRect().top)}: ${row.querySelectorAll('img').length}`);
+      throw new Error(`${error.message} (window ${innerWidth}x${innerHeight}, hidden ${document.hidden}, scrolled ${scrollY}, rows at y: pictures ${rows.join(', ')}, reads ${view.asked.length}, loaded ${view.shown.length})`);
+    });
     equal(view.asked.join(','), 'before-after', 'one read for the whole thread, not one per answer');
     const rows = view.host.querySelectorAll<HTMLElement>('.before-after');
     equal(rows.length, 2, 'each pictured answer has its row');

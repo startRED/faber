@@ -146,12 +146,25 @@ test('what was read before the PC slept is old, and the jump after it is nobody\
 });
 
 test('the first question to Codex names its models and its account, and one that told nothing counts for no failure', async () => {
-  for (const events of [[], [{ type: 'signals', signals: { billing: 'subscription', plan: 'plus' } }]] as EngineEvent[][]) {
+  for (const [plan, events] of [[null, []], [null, [{ type: 'signals', signals: { billing: 'subscription' } }]], ['plus', [{ type: 'signals', signals: { billing: 'subscription', plan: 'plus' } }]]] as [string | null, EngineEvent[]][]) {
     const d = await routingDesk({ installed: ['codex'], codexSays: events });
     await settle();
     const of = d.port.usage().find((u) => u.vendor === 'codex');
-    assert.deepEqual([of?.plan ?? null, d.port.codexModels().length > 0], [events.length > 0 ? 'plus' : null, true]);
+    assert.deepEqual([of?.plan ?? null, d.port.codexModels().length > 0], [plan, true]);
+    const shown = d.told.findLast((e) => e.type === 'usage');
+    if (events.length > 0) assert.deepEqual(shown?.type === 'usage' && shown.vendors.find((u) => u.vendor === 'codex'), of, 'the screen hears it too');
   }
+  const says: EngineEvent[] = [];
+  const d = await routingDesk({ installed: ['codex'], codexSays: says });
+  await settle();
+  d.clock.tick(601_000);
+  await settle();
+  says.push({ type: 'signals', signals: { billing: 'subscription' } });
+  d.told.length = 0;
+  d.port.renewModels();
+  await settle();
+  const shown = d.told.findLast((e) => e.type === 'usage');
+  assert.deepEqual(shown?.type === 'usage' && shown.vendors, [...d.port.usage()], 'and that it names no plan');
 });
 
 test('Codex is read by its server; three failures in a row ask for the plan, but not three in a minute', async () => {

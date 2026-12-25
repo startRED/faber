@@ -5,7 +5,7 @@ import test from 'node:test';
 import { regArgs, startsAnother } from '../../../src/desktop/autostart.ts';
 import { chimeWav } from '../../../src/desktop/chime.ts';
 import { language, message, oneAtATime, type Words, words } from '../../../src/desktop/refusal.ts';
-import { AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutostart } from '../../../src/host/autostart.ts';
+import { askedAhead, AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutostart } from '../../../src/host/autostart.ts';
 import { awakePolicy, keepInStep } from '../../../src/host/awake.ts';
 import { ENGLISH } from '../../../src/host/tray/decide.ts';
 import { loadTexts, saveTexts } from '../../../src/host/tray/texts.ts';
@@ -92,6 +92,19 @@ test('the registration and the settings change together or not at all', async (t
     assert.equal(await keeper.registered(), on);
   }
   assert.equal(await saveAutostart(refused, undefined, () => 'other setting'), 'other setting');
+});
+
+test('the screen of a new window is answered with what was asked of Windows ahead, once', async () => {
+  let [asked, now, on] = [0, 0, true];
+  const keeper = askedAhead({ registered: async () => (asked++, on), set: async (to) => void (on = to) }, () => now);
+  keeper.ahead();
+  assert.deepEqual([await keeper.registered(), await keeper.registered(), await keeper.registered(), asked], [true, true, true, 1]);
+  await keeper.set(false);
+  assert.deepEqual([await keeper.registered(), asked], [false, 2], 'a change is read back');
+  keeper.ahead();
+  on = true;
+  now = 60_000;
+  assert.deepEqual([await keeper.registered(), asked], [true, 4], 'later the system is asked again');
 });
 
 test('the Run list value is the one Faber 2.0 writes, of this user alone', () => {

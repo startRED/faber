@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { mouseOver } from '../../screen/driver/mouse.ts';
 import { end, memory, open, page, root } from './window.proof.mjs';
 
 const asked = [];
@@ -13,9 +14,11 @@ const server = createServer((request, response) => {
   if (request.url === '/away') return response.writeHead(302, { Location: 'http://blocked.test/secret' }).end();
   if (request.url === '/file') return response.writeHead(200, { 'Content-Disposition': 'attachment; filename="x.txt"' }).end('file');
   if (request.url === '/missing.js') return response.writeHead(404).end();
+  // Says something only once it was drawn, as many pages do.
+  if (request.url === '/drawn') return response.end('<title>Drawn</title><h1>Not yet</h1><script>requestAnimationFrame(() => requestAnimationFrame(() => { document.querySelector("h1").textContent = "Drawn now"; }))</script>');
   response.writeHead(200, { 'Content-Type': 'text/html' }).end(request.url === '/two'
     ? '<title>Second</title><h1>Second page</h1>'
-    : `<title>First</title><h1>First page</h1><a href="/two">Go on</a><button onclick="this.textContent='Pressed'">Press me</button>
+    : `<title>First</title><style>html { -webkit-app-region: drag; height: 100% }</style><h1>First page</h1><a href="/two">Go on</a><button onclick="this.textContent='Pressed'">Press me</button>
        <input aria-label="Name"><script>document.cookie = 'who=' + (document.cookie || 'nobody'); console.error('broken thing at http://127.0.0.1/x?token=abc');</script><script src="/missing.js"></script>`);
 });
 await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
@@ -66,6 +69,12 @@ try {
   assert.equal(await ask('site_place', { load: 7, boxId: 1, x: 600, y: 80, width: 600, height: 500 }), true);
   const site = await page(app, base);
   await until('the page took its box', () => site.run('innerWidth === 600 && innerHeight === 500'));
+  if (process.platform === 'win32') {
+    // The page says it is a title bar. Windows must take it for a page, or a click on it drags Faber's window.
+    const mouse = await mouseOver(app.child.pid);
+    await until('Windows to take the site for a page', async () => (await mouse.hit([[900, 400]]))[0] === 1, 5000);
+    mouse.close();
+  }
   assert.equal(await site.run('typeof faberShell + typeof process + typeof require'), 'undefinedundefinedundefined');
   assert.doesNotMatch(await site.run('navigator.userAgent'), /Electron|Faber/i);
   assert.match(await site.run('fetch("faber://app/index.html").then(() => "reached", String)'), /TypeError/);
@@ -116,6 +125,9 @@ try {
   const sizes = await agent({ kind: 'sizes', sizes: [{ width: 390, height: 844, scale: 3, screen: 'phone' }, { width: 1440, height: 900, scale: 1, screen: 'pc' }] });
   assert.equal(sizes.looks.length, 2);
 
+  at("A page nobody ever saw draws itself before it is read");
+  assert.match((await agent({ kind: 'open', url: `${base}/drawn` }, 'c4', 't1')).text, /Drawn now/);
+
   at("Another conversation gets a profile of its own");
   const other = await agent({ kind: 'open', url: `${base}/` }, 'c2', 't1');
   assert.equal(other.title, 'First');
@@ -134,7 +146,8 @@ try {
   assert.match((await agent({ kind: 'open', url: `${base}/two` }, 'c2', 't1')).text, /Second page/);
 
   at("Extension developer mode");
-  await ask('settings', { extensionDevMode: true, browserExtensions: [{ folder: path.join(root, 'tests', 'node', 'desktop', 'fixture-extension'), enabled: true }] });
+  const fixture = (enabled) => [{ folder: path.join(root, 'tests', 'node', 'desktop', 'fixture-extension'), enabled }];
+  await ask('settings', { extensionDevMode: true, browserExtensions: fixture(true) });
   await ask('site_open', { id: 'c3', url: `${base}/` });
   await until('the extension marked the page', async () => {
     const marked = await page(app, base).catch(() => null);
@@ -143,6 +156,15 @@ try {
     return said === 'on';
   });
   assert.equal((await ask('site_extensions'))[0].name, 'Fixture');
+  // Turned off with the pane closed: the profile is still there, and must not go on running it.
+  await ask('site_tab', { id: 'c3', step: 'close', tab: (await ask('tabs', { id: 'c3' })).tabs[0].id });
+  await ask('settings', { browserExtensions: fixture(false) });
+  await wait(500);
+  await ask('site_open', { id: 'c3', url: `${base}/` });
+  await wait(700);
+  const without = await page(app, base);
+  assert.equal(await without.run('document.documentElement.dataset.fixture ?? "none"'), 'none', 'an extension that is off never runs');
+  without.close();
   await ask('settings', { extensionDevMode: false });
   await wait(500);
   await ask('site_open', { id: 'c3', url: `${base}/` });

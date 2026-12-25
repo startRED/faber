@@ -34,7 +34,7 @@ test('a process that dies saying the plan is used up marks its account, and the 
   await dies(d, id, LIMIT);
   assert.equal(reachOf(d, first), 'error.quotaOut');
   const last = d.lastOf(id);
-  assert.deepEqual([last.status, last.vendor, last.movedFrom, last.error], ['streaming', other, first, undefined]);
+  assert.deepEqual([last.status, last.vendor, last.movedFrom, last.error, last.reason], ['streaming', other, first, undefined, 'reason.moved.full']);
   assert.match(d.texts()[1] ?? '', /Fix the page[\s\S]*Half of it/);
 });
 
@@ -92,6 +92,17 @@ for (const [how, end] of Object.entries({
   });
 }
 
+test('a reply that was stopped while Faber looks for an AI with room stays stopped', async () => {
+  const { d, id, first, other } = await working();
+  const reply = d.lastOf(id).id;
+  const stop = (): void => void d.s.conversations.message(id, reply, (m) => void (m.status = 'stopped'));
+  d.out(first, NOW + HOUR);
+  const looking = d.s.routing.recover(id, reply);
+  stop();
+  assert.equal(await looking, true);
+  assert.deepEqual([d.lastOf(id).status, d.lastOf(id).vendor, d.texts().length], ['stopped', first, 1]);
+});
+
 test('the person\'s Stop on a turn that moved is a stop, not a move that failed', async () => {
   const { d, id, other } = await working();
   await dies(d, id, LIMIT);
@@ -123,6 +134,33 @@ const older = async (): Promise<{ d: QuotaDesk; id: string; ends: unknown[]; but
   d.s.news.on('turnEnded', (e) => ends.push(e));
   return { d, id, ends, button: (name, more = {}) => d.call(name, { id, turnId: 'a', ...more } as never) };
 };
+test('a reply that cannot wait that long ends its turn again only with Keep going on, which goes on from there', async () => {
+  for (const on of [false, true]) {
+    const { d, id, ends, button } = await older();
+    if (on) d.s.conversations.edit(id, 'waits', (c) => void (c.keepGoing = { since: 1, turns: 0, switches: 0 } as never));
+    for (const vendor of ['claude', 'codex'] as const) d.out(vendor, NOW + 100 * HOUR);
+    await button('wait_turn');
+    await settled();
+    assert.deepEqual([d.lastOf(id).error, ends.length], ['error.quotaWait', on ? 1 : 0]);
+  }
+});
+
+test('one stopped while Faber looks which AIs have room does not begin to wait', async () => {
+  const { d, id, button } = await older();
+  d.s.conversations.edit(id, 'waits', (c) => void Object.assign(c, { area: 'project', projectId: 'p', keepGoing: { since: 1, turns: 0, switches: 0 } }));
+  d.out('claude', NOW + HOUR);
+  const conversations = d.s.conversations as { folder: typeof d.s.conversations.folder };
+  const { folder } = conversations;
+  let looks = 0;
+  conversations.folder = async (of) => {
+    looks += 1;
+    d.s.conversations.message(id, 'a', (m) => void (m.status = 'stopped'));
+    return folder(of);
+  };
+  await button('wait_turn');
+  assert.deepEqual([looks, d.lastOf(id).status, d.lastOf(id).waitUntil], [1, 'stopped', undefined]);
+});
+
 test('a reply of an earlier Faber waits for its own model alone, and one that can only be refused never begins again', async () => {
   const { d, id, ends, button } = await older();
   d.out('claude', NOW + 48 * HOUR);
@@ -158,13 +196,43 @@ test('with no other AI, one that cannot run at the level of the conversation ref
   await settled();
   const c = d.s.conversations.get(id);
   assert.deepEqual([c?.messages.length, c?.queued?.map((q) => q.text)], [2, ['And the footer']], 'one that waited goes on waiting');
+  assert.equal(await keyOf(d.call('send_queued', { id, turnId: c?.queued?.[0]?.id as string, cut: false })), 'error.access.noAi');
+  await settled();
+  const after = d.s.conversations.get(id);
+  assert.deepEqual([after?.messages.length, after?.queued?.map((q) => q.text)], [2, ['And the footer']], 'also when the person sends it');
+});
+
+test('a message the process says it never took goes once to a new one, and to none after a Stop', async () => {
+  const goes = async (d: QuotaDesk, id: string, again: boolean): Promise<void> => {
+    d.says(id, { type: 'unsent', ...(again ? { again } : {}) });
+    await dies(d, id, 'the pipe broke');
+  };
+  const { d, id } = await working();
+  await goes(d, id, true);
+  assert.deepEqual([d.texts().length, d.lastOf(id).status, d.lastOf(id).error], [2, 'streaming', undefined]);
+  assert.equal(d.texts()[1], d.texts()[0]);
+  await goes(d, id, true);
+  assert.deepEqual([d.texts().length, d.lastOf(id).status, d.lastOf(id).error], [2, 'error', 'the pipe broke']);
+
+  const other = await working();
+  await goes(other.d, other.id, false);
+  assert.deepEqual([other.d.texts().length, other.d.lastOf(other.id).status], [1, 'error'], 'whoever does not say that it may go again');
+
+  const stopped = await working();
+  stopped.d.s.conversations.edit(stopped.id, 'turns', (c) => void (c.stopped = true));
+  await goes(stopped.d, stopped.id, true);
+  assert.equal(stopped.d.texts().length, 1);
+  assert.notEqual(stopped.d.lastOf(stopped.id).status, 'streaming');
 });
 
 test('the second try of a reply is never made again by itself, though its session was lost before a word', async () => {
   const { d, id, first } = await working();
   // Only the model that ran is out: another of the same AI goes on.
+  const { reason } = d.lastOf(id);
+  d.s.conversations.message(id, d.lastOf(id).id, (m) => void (m.pace = { kind: 'learned' } as never));
   assert.equal(await d.s.routing.recover(id, d.lastOf(id).id), true);
   assert.deepEqual([d.texts().length, d.lastOf(id).vendor, d.lastOf(id).status], [2, first, 'streaming']);
+  assert.deepEqual([d.lastOf(id).reason, d.lastOf(id).pace?.kind === 'learned'], [reason, false], 'it was not learning that lifted this model');
   await dies(d, id, 'no rollout found for thread id x');
   assert.deepEqual([d.texts().length, d.lastOf(id).status, d.lastOf(id).error], [2, 'error', 'error.sessionLost']);
 });

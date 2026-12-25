@@ -67,7 +67,9 @@ Var New         ; the new files, whole, before they are in place
 Var Old         ; what they replaced, until the end
 Var Swapping    ; 1 from the first rename to the last
 Var Began
-Var DataBox
+!ifndef EDITION
+  Var DataBox
+!endif
 Var DeleteData
 
 !define MUI_ICON "icon.ico"
@@ -77,16 +79,22 @@ Var DeleteData
 !define MUI_HEADERIMAGE_BITMAP "installer-header.bmp"
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckFolder
-!insertmacro MUI_PAGE_DIRECTORY
+!ifndef EDITION
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckFolder
+  !insertmacro MUI_PAGE_DIRECTORY
+!endif
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\faber.exe"
 !define MUI_FINISHPAGE_SHOWREADME
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(desktopShortcut)"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION DesktopShortcut
 !insertmacro MUI_PAGE_FINISH
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ShowDataBox
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ReadDataBox
+!ifdef EDITION ; the test edition's data always goes with it
+  !define MUI_UNCONFIRMPAGE_TEXT_TOP "$(editionGoes)"
+!else
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ShowDataBox
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ReadDataBox
+!endif
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 
@@ -189,6 +197,9 @@ Function .onInit
   ${GetOptions} $R0 "/STATE=" $State
   ClearErrors
 
+  !ifdef EDITION ; one folder, never asked: any other could be the installed Faber's, and this would replace it
+    StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCT}"
+  !endif
   ${If} $INSTDIR == "placeholder\${PRODUCT}"
     StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCT}"
     ReadRegStr $0 HKCU "${PLACEKEY}" ""
@@ -230,6 +241,7 @@ Function FolderFits
   Exch $0
 FunctionEnd
 
+!ifndef EDITION
 Function CheckFolder
   Call FolderFits
   Pop $0
@@ -238,6 +250,7 @@ Function CheckFolder
     Abort
   ${EndIf}
 FunctionEnd
+!endif
 
 ; Adds `<seconds> <text>` to the data folder's update.log, in 2.0's format.
 Function Note
@@ -741,6 +754,7 @@ Function un.onInit
 FunctionEnd
 
 ; 2.0's box, with 2.0's meaning: the window's own folder, never the conversations (README, Uninstall).
+!ifndef EDITION
 Function un.ShowDataBox
   FindWindow $1 "#32770" "" $HWNDPARENT
   System::Call 'user32::GetDpiForWindow(p r1) i .r2'
@@ -759,6 +773,7 @@ FunctionEnd
 Function un.ReadDataBox
   SendMessage $DataBox ${BM_GETCHECK} 0 0 $DeleteData
 FunctionEnd
+!endif
 
 !macro DropShortcut link
   !insertmacro ShortcutIs "${link}" "$INSTDIR\faber.exe"
@@ -779,6 +794,17 @@ Section Uninstall
     Abort
   ${EndIf}
   SetOutPath $TEMP
+  !ifdef EDITION
+    StrCpy $DeleteData 1
+    ; The app removes its data by itself: it reaches the long names of a project's copy, which this program does not.
+    System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", w "1")'
+    ExecWait '"$INSTDIR\faber.exe" "$INSTDIR\resources\cli\src\edition_remove.js" "$APPDATA"'
+    System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", p 0)'
+    ClearErrors
+    ${If} ${FileExists} "$APPDATA\${PRODUCT}\*.*"
+      MessageBox MB_ICONEXCLAMATION "$(editionStayed)$\n$APPDATA\${PRODUCT}" /SD IDOK
+    ${EndIf}
+  !endif
   ; The files this installer put there, by name (scripts/dist.mjs writes the list), then the folders they leave empty.
   !include "${UNFILES}"
   FindFirst $0 $1 "$INSTDIR\.faber-*"
