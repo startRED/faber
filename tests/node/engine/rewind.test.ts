@@ -560,7 +560,7 @@ test('a restore has its folder to itself', async () => {
 const copied = (folder: () => string, look: (discard: boolean) => Promise<boolean>, judged: () => void = () => {}): ModuleFactory<'copies'> => () => ({
   port: {
     ...quietCopies,
-    folder,
+    folder: async () => folder(),
     async release(_id, discard) {
       const holds = await look(discard);
       return { stands: () => (judged(), holds), drop: () => {} };
