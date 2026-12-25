@@ -388,12 +388,17 @@ test('a question that cannot be shown is declined, and an unknown request is ans
   await next(played.process, 'session/prompt');
   played.process.say({ id: 77, method: 'elicitation/create', params: { requestedSchema: { properties: {} } } });
   assert.deepEqual(await played.process.read(), { jsonrpc: '2.0', id: 77, result: { action: 'decline' } });
+  // A request for a yes that names no call: no card could say what it is for.
+  const options = [{ optionId: 'allow', kind: 'allow_once' }];
+  played.process.say({ id: 'p1', method: 'session/request_permission', params: { toolCall: { name: 'run_command' }, options } });
+  assert.deepEqual(await played.process.read(), { jsonrpc: '2.0', id: 'p1', result: { outcome: { outcome: 'cancelled' } } });
+  assert.equal(played.heard.of('permission').length, 0);
   played.process.say({ id: 78, method: 'fs/read_text_file', params: {} });
   assert.equal((await played.process.read()).error.code, -32601);
 });
 
 test('a read-only session starts in its own empty folder and answers each request itself', async (t) => {
-  const played = play(t, { permissions: 'plan', builtin: { command: 'faber', tools: { ...NO_TOOLS, views: true } } });
+  const played = play(t, { permissions: 'plan', home: folder(t), builtin: { command: 'faber', tools: { ...NO_TOOLS, views: true } } });
   const { process, heard, project, data } = played;
   const main = join(project, 'main.rs');
   writeFileSync(main, 'fn main() {}');
@@ -647,4 +652,26 @@ test('the secret of the relay reaches neither the screen nor the log', async (t)
   await heard.until('writerExit');
   const said = JSON.stringify([log.mock.calls.map((call) => call.arguments), heard.all]);
   assert.ok(!said.includes(secret) && said.includes('started with [redacted]'));
+});
+
+test("the keys of the person's own servers do not reach the log, whole or cut", async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const own: ServerLaunch = { name: 'own', command: 'own.exe', args: ['--key', 'key-in-the-arguments'], env: { OWN_KEY: 'key\\with"marks', ON: '1' } };
+  const said = async (permissions: AgyOptions['permissions'], stderr: string): Promise<string> => {
+    const played = play(t, { permissions }, [own]);
+    await handshake(played);
+    played.process.say('not json: key-in-the-arguments');
+    played.process.ending = { code: '1', stderr };
+    played.process.exit();
+    await played.heard.until('writerExit');
+    const lines = log.mock.calls.map((call) => call.arguments.join(' ')).join('\n');
+    log.mock.resetCalls();
+    return lines;
+  };
+  const whole = await said('dontAsk', `line 1: OWN_KEY=${own.env['OWN_KEY']} ${JSON.stringify(own.env)} --key key-in-the-arguments`);
+  assert.ok(whole.includes('line 1: OWN_KEY=[redacted] {"OWN_KEY":"[redacted]","ON":"1"}'), whole);
+  assert.ok(!whole.includes('key-in-the-arguments'), whole);
+  // Only the last 2,000 characters are kept, so the first line may start inside a key.
+  const cut = await said('dontAsk', `-the-arguments was refused\n${'x'.repeat(2_000)}`.slice(0, 2_000));
+  assert.ok(!cut.includes('-the-arguments') && cut.includes('xxx'), cut);
 });

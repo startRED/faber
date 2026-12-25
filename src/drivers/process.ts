@@ -2,8 +2,12 @@
 // opens it (`src/native`, or a recording in a test) is injected, so no driver ever starts a program by itself.
 
 import type { ProcessIdentity, ProcessTree } from '../native/types.ts';
+import { Fail } from '../shared/failure.ts';
 
 export type { ProcessIdentity };
+
+/** How much of what a process wrote to stderr is kept: its last characters. */
+export const STDERR_KEPT = 2_000;
 
 /**
  * A line may not have reached the CLI. When `torn` some of it, or all, was written before the failure: sending it again could
@@ -16,6 +20,9 @@ export class WriteError extends Error {
     this.torn = torn;
   }
 }
+
+/** What a conversation hears of a CLI that did not start. A key goes alone, so that the screen finds its words. */
+export const notStarted = (cli: string, error: unknown): string => (error instanceof Fail ? error.key : `${cli} could not start: ${error instanceof Error ? error.message : String(error)}`);
 
 export interface DriverProcess {
   readonly stdin: {
