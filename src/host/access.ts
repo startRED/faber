@@ -5,7 +5,6 @@ import type { CommandName } from '../contract/commands.ts';
 import type { AllHandlers } from '../contract/handlers.ts';
 import { specOf } from '../contract/info.ts';
 import type { Services } from '../contract/ports.ts';
-import type { WithSavedBy } from '../engine/conversations.ts';
 import { noteRanUnasked } from '../engine/faber_tool.ts';
 import type { Conversation, PermissionMode } from '../shared/model.ts';
 import type { Access, Dispatch } from './dispatch.ts';
@@ -94,7 +93,6 @@ const AT_MOST: ReadonlyMap<string, number> = new Map<CommandName, number>([['int
  * failure, as in 2.0, and until the file can be written again only memory has the change.
  */
 export const savedFirst = ({ conversations }: Pick<Services, 'conversations'>, dispatch: Dispatch): Dispatch => (caller, command, args, sending) => {
-  const { savedBy } = conversations as Partial<WithSavedBy>;
   const work = (): Promise<unknown> => dispatch(caller, command, args, sending);
-  return savedBy ? savedBy(work, AT_MOST.get(command)) : work();
+  return conversations.savedBy(work, AT_MOST.get(command));
 };

@@ -238,6 +238,9 @@ test('a goal takes a confirmed check in words of the person, and what is not one
   assert.equal(await refusal(b.ask('project_goal_add', { projectId, words: '  ', check: CHECK })), 'error.wire.malformed');
   assert.equal(await refusal(b.ask('project_goal_add', { projectId, words: 'x'.repeat(8193), check: CHECK })), 'error.wire.tooBig');
   assert.equal(await refusal(b.ask('project_goals', { projectId: '../x' })), 'error.journal.badId');
+  for (const id of ['', 'C:/m1', 'a\\b', 'a b', 'a\0b', 'a;b', 'a'.repeat(65)])
+    assert.equal(await refusal(b.ask('project_goals', { projectId: id })), 'error.journal.badId');
+  assert.equal(await refusal(b.ask('project_goal_add', { projectId, words: 'a\0b', check: CHECK })), 'error.wire.malformed');
   assert.equal(await refusal(b.ask('project_goals', { projectId: 'nobody' })), 'error.project.notFound');
   writeFileSync(join(b.path, 'AGENTS.md'), '## Proof commands\n\n```\ncargo test\ncargo fmt --check\n```\n');
   assert.deepEqual((await b.view()).checks, [], 'a list that is no longer the confirmed one offers no check');

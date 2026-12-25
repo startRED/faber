@@ -5,7 +5,7 @@ import test from 'node:test';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import type { Message, Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
-import { openDesk } from './support/desk.ts';
+import { openDesk, settled } from './support/desk.ts';
 import { standIns } from './support/modules.ts';
 import { DAY, NOW, type RoutingDesk, routingDesk, settle } from './support/routing_desk.ts';
 
@@ -201,6 +201,7 @@ test('a message that joins a reply a plan limit moved leaves its new reply moved
   d.s.conversations.message(id, d.lastOf(id).id, (m) => void (m.reason = 'reason.moved.limit'));
   await d.s.turns.send({ area: 'chat', conversationId: id, text: 'and this too', images: [], files: [], choice: { vendor: 'claude' } } as never);
   d.says(id, { type: 'mainIdle' } as never);
+  await settled();
   d.says(id, { type: 'injected', tag: d.s.conversations.get(id)?.queued?.[0]?.id ?? '' } as never);
   assert.deepEqual([d.s.conversations.get(id)?.messages.length, d.lastOf(id).reason], [4, 'reason.moved.limit']);
 });

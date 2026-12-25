@@ -1,5 +1,4 @@
 // Whether a turn runs and whether it was told to stop. A CLI has five seconds to answer an interrupt.
-// contract-request: `TurnWatch` belongs to src/core/proc.ts (engine-core/src/proc.rs).
 
 /** The time as a driver reads it: `now` only ever goes forward, `unix` is the clock on the wall. Both in milliseconds. */
 export interface Clock {

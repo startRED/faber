@@ -106,6 +106,7 @@ export const redactSink = (sink: EventSink, token: string): EventSink => {
       case 'background':
         return background(event);
       case 'error':
+        if (event.fatal) flush();
         return sink({ ...event, message: clean(event.message) });
       case 'toolResult':
         return sink({ ...event, text: clean(event.text), parts: event.parts.map((part) => redactPart(part, token)) });

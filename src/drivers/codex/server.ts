@@ -109,8 +109,8 @@ export class CodexServer {
       return;
     }
     const process = this.process;
+    process.onLine((line) => inbox.hear({ kind: 'line', line, release: process.holdLine?.(line) }));
     process.onExit(() => inbox.hear({ kind: 'exit' }));
-    process.onLine((line) => inbox.hear({ kind: 'line', line }));
     // Faber closed while it started.
     if (life.stopping) void this.end().catch(() => {});
     const svc = newService({

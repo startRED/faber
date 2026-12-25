@@ -7,6 +7,7 @@ import type { Conversation, Message } from '../../../../src/shared/model.ts';
 import { scripted } from '../../projects/git_support.ts';
 import { temporaryFolder } from '../../temp.ts';
 import { libraryWorld } from './world.ts';
+import { quietWaits } from '../support/quiet.ts';
 
 const WEEK = 7 * 24 * 3600 * 1000;
 const merged = { repo: 'o/r', number: 1, url: 'u', since: 0, state: 'merged' } as never;
@@ -16,7 +17,7 @@ const world = async (on = true) => {
   const s = Object.assign(Object.create(w.services) as Services, {
     switches: { automatic: () => on, off: () => false },
     checks: { stop: () => {} },
-    waits: { off: () => {} },
+    waits: { ...quietWaits, off: () => {} },
     turns: { busy: () => false, current: () => undefined, showQueue: () => {} },
     pulls: { followed: () => null },
   });

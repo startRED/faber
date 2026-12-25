@@ -194,6 +194,20 @@ const answers = (w: World, at = w.agents.length - 1): void =>
     { type: 'result', subtype: 'success', is_error: false, result: 'Fine.', session_id: SESSION },
   );
 
+test('a stricter level stopping a first start leaves no folder scan ahead of the next reply', async (t) => {
+  await both(async (w) => {
+    const first = held(w, 'settings');
+    const sending = w.send('Write the report');
+    await until('the start waits', first.reached);
+    const folder = t.mock.method(w.d.s.conversations, 'folder');
+    stopTurn(w.d.s, w.id);
+    first.go();
+    await sending;
+    assert.ok(ended(w)());
+    assert.equal(folder.mock.callCount(), 0);
+  }, ['claude'])();
+});
+
 test('a start that never ends holds back nobody once it is stopped, and opens nothing later', both(async (w, desk) => {
   const first = held(w, 'settings');
   void w.send('WRITE THE REPORT');

@@ -6,8 +6,7 @@ import { autoArchive } from './auto_archive.ts';
 import { followedIn, spendBlocker, watched, watcher } from './pr_watch.ts';
 import { prTab } from './pr_view.ts';
 
-// contract-request: `following` belongs to `Pulls` when lane chats puts finished conversations away. `waits` has its own
-// `spendBlocker` (waits/room.ts): one of the two goes.
+/** `Pulls` with what only the tests of the watcher ask. */
 export interface PullPort extends Pulls {
   /** Why Faber may not start a turn of its own in this conversation, or null. */
   spendBlocker(conversation: string): string | null;

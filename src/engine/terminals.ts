@@ -2,7 +2,8 @@
 // sends the commands that reach it: the AI cannot start, type into or read one, and what it prints never enters a model's
 // context. The shell is started directly, never through a command line built from input.
 import { stat } from 'node:fs/promises';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { splitPath } from '../store/permissions/guarded.ts';
 import { shownSettings } from '../core/model.ts';
 import { CLAUDE_SESSION_VARS } from '../core/signals.ts';
 import { openTerminalWindow, terminateHidden, type TerminalCommand } from '../host/terminal.ts';
@@ -36,7 +37,7 @@ export interface Shell {
 export async function resolveShell(choice: string, windows: boolean, macos: boolean, env: (name: string) => string | undefined, isFile: (path: string) => Promise<boolean>, cwd: string): Promise<Shell | undefined> {
   const outside = (path: string): boolean => isAbsolute(path) && !pathWithin(path, cwd);
   const onPath = async (name: string): Promise<string | undefined> => {
-    for (const dir of (env('PATH') ?? '').split(delimiter)) {
+    for (const dir of splitPath(env('PATH') ?? '', windows)) {
       const path = join(dir, name);
       if (dir !== '' && outside(path) && (await isFile(path))) return path;
     }
@@ -243,15 +244,18 @@ export const nativeBackend = (s: Services): Backend => async (spec, sink) => {
     pty.output.pause();
     sink.drained = () => void pty.output.resume();
   });
-  void pty.exited.then((code) => {
+  let finishing: Promise<boolean> | undefined;
+  void pty.exited.then(async (code) => {
     sink.exit(code);
+    // The last tree query still needs the job handle after the shell exits.
+    if (finishing) await finishing;
     pty.close();
   }, () => sink.exit(null));
   return {
     write: (data) => void pty.input.write(data),
     resize: (cols, rows) => pty.resize(cols, rows),
     end: () => pty.tree.terminate(),
-    finish: (withinMs) => pty.tree.finish(withinMs),
+    finish: (withinMs) => (finishing = pty.tree.finish(withinMs)),
   };
 };
 
@@ -459,16 +463,6 @@ export async function resumeCommand(s: Services, id: string): Promise<TerminalCo
   return { command: cli.command, args: [...cli.prefix, vendor === 'claude' ? '--resume' : 'resume', session], cwd: folder };
 }
 
-// contract-request: a port `terminals`: a project's removal ends the ones of its conversations, and the sweep of copies respects
-// the folder one stands in. Until then they find them here.
-export interface OpenTerminals {
-  holds(conversation: string): boolean;
-  endOf(project: string): void;
-}
-const kept = new WeakMap<Services['conversations'], OpenTerminals>();
-/** The terminals of this engine; undefined in one built without them. */
-export const terminalsOf = (s: Pick<Services, 'conversations'>): OpenTerminals | undefined => kept.get(s.conversations);
-
 export const terminals: LeafFactory<'terminals'> = (s) => {
   const registry = terminalRegistry(s, nativeBackend(s));
   /** The project of each when it opened, for a conversation that left memory and is in no list (it has no title yet). */
@@ -477,13 +471,14 @@ export const terminals: LeafFactory<'terminals'> = (s) => {
     const known = s.conversations.get(conversation) ?? s.conversations.listed().find(({ id }) => id === conversation);
     return known ? known.projectId : places.get(conversation);
   };
-  kept.set(s.conversations, { holds: registry.holds, endOf: (project) => registry.endWhere((conversation) => projectOf(conversation) === project) });
   s.news.on('gone', ({ conversation, removed }) => {
     if (!removed) return;
     registry.end(conversation);
     places.delete(conversation);
   });
   return {
+    // A project's removal ends the ones of its conversations, and the sweep of copies respects the folder one stands in.
+    gives: { terminals: { holds: registry.holds, endOf: (project) => registry.endWhere((conversation) => projectOf(conversation) === project) } },
     handlers: {
       async open_terminal({ id }) {
         const command = await resumeCommand(s, id);

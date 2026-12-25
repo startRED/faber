@@ -42,7 +42,7 @@ export function pickUpPart(s: Services): { handlers: Pick<HandlersOf<'library'>,
   const codex = async (folder: string): Promise<CliSession[]> => {
     const cli = s.launcher.cli('codex');
     if (!cli) return [];
-    // contract-request: `Driver.threads(folder)`; `rules` read only the account's answers, which this does not ask.
+    // `rules` read only the account's answers, which this does not ask.
     return listCodexThreads({
       command: '',
       cwd: folder,
@@ -78,9 +78,7 @@ export function pickUpPart(s: Services): { handlers: Pick<HandlersOf<'library'>,
       async pick_up({ projectId, session }) {
         await usable(s, projectId);
         for (const c of s.conversations.loaded()) if (holds(c, projectId, session)) return c.id;
-        // contract-request: `conversations.mentioning`.
-        const mentioning = (s.store as unknown as { readonly archive: { mentioning(text: string): Promise<string[]> } }).archive;
-        for (const id of await mentioning.mentioning(session.id)) {
+        for (const id of await s.store.archive.mentioning(session.id)) {
           const c = (await s.store.conversations.read(id).catch(() => null))?.conversation;
           if (c && holds(c, projectId, session)) return id;
         }

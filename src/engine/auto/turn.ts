@@ -3,9 +3,10 @@
 import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { route as routeAct } from '../../core/act.ts';
+import { resumable } from '../../core/model.ts';
 import { type Asked, chooseEffort, clearsBar, lighterRead, oneReadFromAsked, type OneRead, pick as pickOf, PLANNING, PROFILES, type Profile, type Reading, readingOf, type Routed, scoped, type TurnRole, turnRole, usual, weakerThan } from '../../core/route.ts';
 import { pinned, resolved } from '../../core/router.ts';
-import type { Actor, Effort, Message, Pick, Vendor } from '../../shared/model.ts';
+import type { Actor, Conversation, Effort, Message, Pick, Vendor } from '../../shared/model.ts';
 import type { Auto } from '../auto.ts';
 import type { Answer, Guesses } from './guess.ts';
 import { type QueuedReads, queuedReads } from './queued.ts';
@@ -85,6 +86,9 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
     const held = heldBy(earlier, s.sessions.live(c.id));
     if (!held || !s.launcher.cli(held.vendor)) return null;
     if (held.vendor === 'gemini' && (auto.guarded(c.projectId) || !auto.antigravityReady(s.approvals.mode(c.id)))) return null;
+    // Its account stopped offering the model: the conversation goes on with the one it offers instead.
+    const listed = held.vendor === 'codex' ? auto.codexIds() : [];
+    if (held.model !== null && listed.length > 0 && !listed.includes(held.model)) return resolved({ ...held, model: null }, auto.recommended(), listed);
     return held;
   };
   const usualRow = (project: boolean, vendor: Vendor): Profile | undefined => auto.table(usual(project), { only: vendor, project })?.profile;
@@ -117,7 +121,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
     const claude = held.vendor === 'claude';
     const lowers = routed.profile.cost < current.cost;
     // A lower effort is only worth a restart that loses nothing.
-    const kept = lowers && ((claude && sessionBusy(s, t.c)) || t.c.sessions[held.vendor] === undefined || (t.c.temporary ?? false)) ? stay(routed) : routed;
+    const kept = lowers && ((claude && sessionBusy(s, t.c)) || resumable(t.c as Conversation, held.vendor) === null) ? stay(routed) : routed;
     const wanted = kept.profile.effort;
     const previous = t.earlier.findLast((m) => m.role === 'assistant' && m.effort !== undefined);
     const twice = previous?.acts?.some((a) => a.params?.wantedEffort === wanted) ?? false;

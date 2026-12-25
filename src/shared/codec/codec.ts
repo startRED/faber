@@ -172,7 +172,7 @@ export const shortestF32 = (v: number): number => {
   return single;
 };
 
-const rawJson = (text: string): unknown => (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON(text);
+export const rawJson = (text: string): unknown => (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON(text);
 /** Only a float whose text differs from JavaScript's own needs the raw form. */
 const floatOut = (v: number, to: Writing): unknown => {
   if (typeof v !== 'number') throw new TypeError(`expected a number to write, got ${kindOf(v)}`);

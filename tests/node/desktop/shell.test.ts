@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { regArgs, startsAnother } from '../../../src/desktop/autostart.ts';
+import { regArgs, startsAnother, windowsAutostart } from '../../../src/desktop/autostart.ts';
 import { chimeWav } from '../../../src/desktop/chime.ts';
 import { language, message, oneAtATime, type Words, words } from '../../../src/desktop/refusal.ts';
 import { askedAhead, AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutostart } from '../../../src/host/autostart.ts';
@@ -105,6 +105,38 @@ test('the screen of a new window is answered with what was asked of Windows ahea
   on = true;
   now = 60_000;
   assert.deepEqual([await keeper.registered(), asked], [true, 4], 'later the system is asked again');
+});
+
+test('settings ask Windows again as soon as the screen is ready', async () => {
+  const system = fakeAutostart(true);
+  const keeper = askedAhead(system, () => 0);
+  keeper.ahead();
+  assert.equal(await keeper.registered(), true);
+  keeper.ready();
+  await system.set(false);
+  assert.equal(await shownAutostart(keeper, true), false);
+});
+
+test('an existing Run value cannot mask a refused write', async () => {
+  const keeper = windowsAutostart('Faber', async (args) => args[0] === 'add' ? 1 : 0);
+  await assert.rejects(keeper.set(true));
+});
+
+test('an unreadable Run list cannot confirm removal at sign-in', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const absent = windowsAutostart('Faber', async (args) => args.includes('/v') ? 1 : 0);
+  assert.equal(await absent.registered(), false);
+  const missingKey = windowsAutostart('Faber', async (args) => args.includes('/k') ? 0 : 1);
+  assert.equal(await missingKey.registered(), false);
+  const locked = windowsAutostart('Faber', async (args, heard) => {
+    if (!args.includes('/k')) return 1;
+    heard?.('HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n');
+    return 0;
+  });
+  await assert.rejects(locked.registered());
+  const denied = windowsAutostart('Faber', async () => 1);
+  assert.equal(await shownAutostart(denied, true), true);
+  await assert.rejects(saveAutostart(denied, false, () => assert.fail('saved')), { message: 'error.settings.autostartFailed' });
 });
 
 test('the Run list value is the one Faber 2.0 writes, of this user alone', () => {

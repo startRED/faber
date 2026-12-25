@@ -70,7 +70,7 @@ export interface Launcher {
   /** Looks again after an install or an update; says `clis` when something differs. */
   refresh(): Promise<void>;
   /** `env` changes what is inherited; null removes a name. Rejects with `error.notConnected` when the program is gone. */
-  open(start: { readonly cli: Cli; readonly args: readonly string[]; readonly cwd: string; readonly env: Readonly<Record<string, string | null>> }): Promise<{ readonly process: DriverProcess; readonly tree: ProcessTree }>;
+  open(start: { readonly cli: Cli; readonly args: readonly string[]; readonly cwd: string; readonly env: Readonly<Record<string, string | null>>; readonly belowNormal?: boolean }): Promise<{ readonly process: DriverProcess; readonly tree: ProcessTree }>;
 }
 /** Git over a checked list of arguments (src/projects/project/git.ts builds them; the executor only runs them). */
 export interface Git extends Executor {
@@ -92,7 +92,10 @@ export interface Net {
 export interface Conversations {
   /** The record when it is in memory. */
   get(id: string): Read | undefined;
-  /** Brings it to memory first. Throws `error.conversationGone`. Every command handler starts here. */
+  /**
+   * Brings it to memory first. Throws `error.conversationGone`, and `error.conversationDamaged` for one whose file cannot be read
+   * (the command `open` answers null for both). Every command handler starts here.
+   */
   open(id: string): Promise<Read>;
   /** Everything in memory. */
   loaded(): Iterable<Read>;
@@ -115,8 +118,17 @@ export interface Conversations {
   restored(id: string, saved: RewindSavedConversation): boolean;
   /** What was changed so far is on the disk. Throws the save's own failure; the memory keeps the change either way. */
   saved(id: string): Promise<void>;
+  /**
+   * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
+   * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
+   * tried again by itself, and the screen hears of the first one. With `atMost` the answer waits no longer than that for the
+   * disk, and the save goes on.
+   */
+  savedBy<T>(work: () => Promise<T>, atMost?: number): Promise<T>;
   create(first: { readonly area: Area; readonly projectId?: string; readonly id?: string } & Partial<Conversation>): Read;
   remove(id: string): Promise<void>;
+  /** Its deletion is past the last look, so nothing may begin in it that changes files. */
+  leaving(id: string): boolean;
   /** Closes the temporary chats but this one. One that cannot be deleted stays, and the screen is told. */
   closeOtherTemporary(keep?: string): Promise<void>;
   archive(id: string, on: boolean): Promise<void>;
@@ -135,8 +147,8 @@ export interface Conversations {
 export interface Turns {
   /** The person sends: a new turn, or a place in the queue while one runs. Answers the conversation. */
   send(request: SendRequest): Promise<string>;
-  /** Faber sends by itself (a wake, a report, a scheduled task). `id` makes a repeat of it harmless. */
-  sendByItself(conversation: string, text: string, wake: Wake, id?: string): Promise<void>;
+  /** Faber sends by itself (a wake, a report, a scheduled task). `id` makes a repeat of it harmless. `later`: it waits in the queue until `drain`. */
+  sendByItself(conversation: string, text: string, wake: Wake, id?: string, later?: boolean): Promise<void>;
   /** Starts this queued message now, whatever the last reply ended as. Throws the key of why it cannot. */
   sendQueued(conversation: string, turn: string): Promise<void>;
   current(conversation: string): TurnRef | undefined;
@@ -165,6 +177,8 @@ export interface Turns {
   dispatch(work: Dispatch): Promise<void>;
   /** The reply under way holds nothing yet and starts again on a new session. False when it cannot. */
   startAgain(conversation: string): boolean;
+  /** A look at what the person may have taken back from its session is over. */
+  looked(conversation: string): void;
   /** Has the conversation until the answer is called: a message sent meanwhile waits. */
   moving(conversation: string): () => void;
   /** One thing the subagent of `call` said or did, kept as pages. `tool`: the step it is about. A call without pages keeps nothing. */
@@ -246,18 +260,13 @@ export interface SideQuestion {
   readonly images?: readonly Image[];
   readonly part: UsagePart;
   readonly withinMs: number;
+  readonly sent?: () => void;
   /** The account and money it is counted on. */
   readonly conversation?: string;
   readonly stop?: AbortSignal;
 }
 export interface Sessions {
   live(conversation: string): LiveSession | undefined;
-  /**
-   * A session that fits the pick, the mode and today's settings: the one that is open, or a new one in its place. Starts of
-   * one conversation run one after another. `fresh`: the CLI knows nothing of the conversation, so its history goes along.
-   * `stands`: whoever asked still wants it; once they do not, nothing more starts and the answer is null.
-   */
-  start(conversation: string, pick: ModelPick, mode: StartMode, stands?: () => boolean): Promise<{ readonly live: LiveSession; readonly fresh: boolean } | null>;
   /** What this session needs to answer is gone: it ends as when its own process dies. */
   died(conversation: string, sid: number, why: string): void;
   /** Takes the session away from the conversation; `now` ends its work too, instead of letting it finish. */
@@ -271,14 +280,8 @@ export interface Sessions {
   compactAtBoundary(conversation: string, reply: string): boolean;
   /** One short answer. Null when it failed, was late, or the quota does not allow it. Never throws. */
   ask(question: SideQuestion): Promise<string | null>;
-  /** The background commands its processes run. */
-  background(conversation: string): BackgroundWait | null;
-  /** A helper, a reviewer or a question on the side: a session apart from the conversation's own, ended with it. */
-  openApart(apart: { readonly conversation: string; readonly helper: Helper; readonly pick: ModelPick; readonly brief: string; readonly tools: ToolDelivery; readonly permissions: Permissions; readonly sink: EventSink }): Promise<LiveSession>;
   /** Waits for room when the PC is short of memory. Throws when `stop` fires first. */
   room(key: string, conversation: string, stop: AbortSignal): Promise<void>;
-}
-export interface WholeSessions extends Sessions {
   /**
    * A session that fits the pick, the mode and today's settings: the one that is open, or a new one in its place. Starts of
    * one conversation run one after another. `fresh`: the CLI knows nothing of the conversation, so its history goes along.
@@ -302,12 +305,50 @@ export interface WholeSessions extends Sessions {
   readonly advertised: ReadonlyMap<Vendor, readonly AdvertisedCommand[]>;
   /** The blank conversation started while the person typed, for the message that begins it. It is theirs from then on. */
   takeDraft(area: Area): string | undefined;
+  /** Its first message could not be saved: it waits for the next try, with its process. False when it cannot: it is the caller's to remove. */
+  returnDraft(id: string): boolean;
   /** The blank conversation goes, and the process started for it. */
   dropDraft(): void;
   /** Work waits for that room: an install nobody asked for would cut it. */
   workWaits(): boolean;
   /** A session someone else opened: its processes count until they end, also once the returned call let it go. */
   owns(session: Pick<Session, 'tree'>): () => void;
+  /** A turn it began by itself was wider than the person allows now, and was cut: it closes once that is over. */
+  wider(conversation: string): void;
+  /**
+   * This tool server is off, gone or another one. In every project, without `project`. `replaced`: Faber put another copy in its
+   * place and kept the files of this one. The person took nothing back, so a helper at work finishes with the copy it has.
+   */
+  serverGone(name: string, project?: string, replaced?: 'replaced'): void;
+  /** `change` may change what the person said nobody may touch in this project: until its end is known nothing begins by itself. */
+  neverTouch<T>(project: string, change: () => Promise<T>): Promise<T>;
+  /** How full a conversation is, and the compaction its agent or its person asked for. */
+  readonly context: ContextPlans;
+}
+export interface ContextPlans {
+  /** What fills it, in words for its agent. */
+  size(conversation: string): ToolAnswer;
+  /** Its agent asks for a compaction when the turn ends; `next` comes back to it word for word. */
+  plan(conversation: string, next?: string): ToolAnswer;
+  /** The same with a fresh context in the place of a summary. */
+  planClear(conversation: string, next: string): ToolAnswer;
+  /** One was asked for and did not begin yet. */
+  planned(conversation: string): boolean;
+  /** What was asked for begins now: true when it did, and the caller sends nothing. */
+  due(conversation: string): boolean;
+  /** The turn was stopped or failed: what it asked for goes with it. */
+  drop(conversation: string): void;
+  /** The message about to go out, after the person's earlier words when a compaction may have lost them. */
+  pinned(conversation: string, text: string): string;
+  /** The session took this message: only then are the words said. */
+  handed(conversation: string, text: string): void;
+  /** That message never left: the words go with the next one. */
+  returned(conversation: string): void;
+}
+/** What an agent hears of a tool call. */
+export interface ToolAnswer {
+  readonly ok: boolean;
+  readonly text: string;
 }
 /** Work the last reply left running. */
 export interface BackgroundWork extends BackgroundWait {
@@ -403,16 +444,12 @@ export interface Waits {
   waitingCommand(conversation: string): { readonly running: boolean; readonly ceiled: boolean; readonly until: number } | null;
   /** The turn stopped short with nothing for the person to answer: it goes on by itself, or it is asked for a conclusion. */
   carryOn(conversation: string): boolean;
-  /** Parks the conversation until the others end, the pull request it follows moves or a time comes. */
-  wait(conversation: string, on: { readonly conversations?: readonly string[]; readonly until?: number }, note?: string): void;
   /** What an agent waited for happened (a report, its pull request): it goes back to work once, with this cause. */
   goBack(conversation: string, cause: string): Promise<void>;
   /** Sends a saved return that waits at the head of the queue. Null when there is none. */
   resumeQueued(conversation: string): Promise<boolean | null>;
   /** Whether the vendor has room for work nobody asked for just now. */
   whyNoRoom(vendor: Vendor, model?: string): string | null;
-}
-export interface WholeWaits extends Waits {
   /** Why a turn Faber sends by itself can go to no AI, or null. A wait for quota is no refusal while "Keep going" is on. */
   roomRefusal(conversation: string): Promise<string | null>;
   /**
@@ -422,6 +459,8 @@ export interface WholeWaits extends Waits {
   wait(conversation: string, on: { readonly conversations?: readonly string[]; readonly until?: number }, note?: string): Promise<{ readonly until: number; readonly stopped: boolean }>;
   /** Its background commands or helper agents began or ended. `told`: its CLI tells the agent itself. */
   commandsMoved(conversation: string, told: boolean): void;
+  /** The process of session `sid` went with commands it ran. Say it before `commandsMoved`. */
+  commandsLost(conversation: string, sid: number): void;
   /** Its reply waited to the ceiling and said so: work that still runs no longer keeps the session from closing. */
   ceiled(conversation: string): boolean;
   /** Work that ends by itself, whose end the agent would never hear once another process takes its turns. */
@@ -484,8 +523,6 @@ export interface Routing {
   paying?(vendor: Vendor): () => void;
   /** Counts work in the ledger. `conversation`: whose turn it was, for the turns of its own session. */
   spent(work: { readonly conversation?: string; readonly part: UsagePart; readonly vendor: Vendor; readonly model: string; readonly startedAt: number; readonly costUsd?: number; readonly incomplete: boolean; /** The price of a call that was counted when it was stopped: only the money is added. */ readonly late?: boolean }): void;
-}
-export interface WholeRouting extends Routing {
   /** A limit a CLI told with no reset is only known to be over by trying: it counts as clear, so the next turn finds out. */
   retry(): void;
   /** The reply of a plan limit waits in its place until the quota is back. */
@@ -554,8 +591,6 @@ export interface Helpers {
   /** The web setting or the mode became stricter: what was opened under the old one ends. */
   stopLooser(web: WebSearch): void;
   start(call: { readonly conversation: string; readonly call: string; readonly input: unknown }): void;
-}
-export interface WholeHelpers extends Helpers {
   /** Every helper of the conversation ends at once, with this on its call. `stop` with a reason lets one report first. */
   close(conversation: string, why: string): void;
   /** The conversation is about to go: its helpers and its side question end at once, before its folder is judged. */
@@ -569,6 +604,10 @@ export interface WholeHelpers extends Helpers {
   asking(conversation: string): boolean;
   /** How many of its helpers count in the project's limit. A review never does. */
   workers(conversation: string): number;
+  /** The person took this tool server back: those that have it end. In every project, without `project`. */
+  serverGone(name: string, project?: string): void;
+  /** What nobody may touch in this project may have changed: those it reaches end. */
+  neverTouch(project: string, deadline?: number): Promise<void>;
 }
 export interface Siblings {
   /** Tells the conversation that started this one how it ended. */
@@ -577,8 +616,6 @@ export interface Siblings {
   stop(by: string, id: string): Promise<void>;
   /** Members of the family that still work. */
   working(conversation: string): readonly string[];
-}
-export interface WholeSiblings extends Siblings {
   /** Puts away one that `by` started. Answers what the agent hears; a refusal is thrown in words for it. */
   archive(by: string, id: string): Promise<string>;
   /** The leaders of teams where nobody works any more, with their members, as read at the start. */
@@ -601,8 +638,6 @@ export interface Plans {
   pictures(conversation: string, change: (pictures: readonly string[], part: string) => string[]): void;
   /** Whether the conclusion may stand, with the proof it names. Answers what is missing. */
   whyNotConcluded(conversation: string, box: WrapUp): string | null;
-}
-export interface WholePlans extends Plans {
   /**
    * The closing block of a reply, taken off its text: `turns` hands it over when the CLI says the turn is done, before anything
    * reads how the reply ended. The box is on the reply when this returns, or why it was refused.
@@ -665,6 +700,8 @@ export interface Changes {
   steered(queued: string): RewindPoint | undefined;
   /** The line was sent, refused or taken back. */
   forgetSteer(queued: string): void;
+  /** The person types in a project: the history of changes opens now, not after the message is sent. */
+  ready(): void;
   /** A point is being closed in this folder, which therefore stays. */
   sealingIn(folder: string): boolean;
   /**
@@ -692,9 +729,14 @@ export interface Projects {
   asksToPublish(project: string): boolean;
   /** The start card and the rules file, read again when they changed. */
   startCard(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
-  neverTouch(project: string, folder: string): Promise<readonly string[]>;
-}
-export interface WholeProjects extends Projects {
+  /** What the person said nobody may touch there. */
+  neverTouch(project: string, folder: string, deadline?: number): Promise<readonly string[]>;
+  /**
+   * Takes the project's rules until the save is over, which the caller says with the answer: reads and other saves wait.
+   */
+  changing(project: string, deadline?: number): Promise<() => void>;
+  /** `.faber/rules.md` made again for a turn that is about to begin. Never throws: the rules are an addition, never a condition. */
+  rulesFile(conversation: string): Promise<void>;
   /** The build folders of new copies. Cut when the engine stops. */
   readonly seeds: CopySeeds;
   /** The drive the person chose for copies and tools: null for the data folder, and every folder ever chosen. */
@@ -724,12 +766,15 @@ export interface Copies {
    * project's folder. It goes again when no conversation came of it. A message sent inside `create` would wait for itself. */
   branched<T>(source: string, branch: { readonly id: string; readonly title: string }, create: (copy: WorkCopy | null) => Promise<T>): Promise<T>;
   sweep(): void;
-}
-export interface WholeCopies extends Copies {
   /** A sweep of the copies is under way: a restart would cut it. */
   sweeping(): boolean;
   /** It will get a copy at its first message: nothing may start in the project's folder before. */
   due(conversation: string): boolean;
+  /**
+   * Names the copy its first turn will make, before that message is saved: the screen shows the branch from what `send` left,
+   * and a restart finds it. Answers how to take the name back, when it gave one.
+   */
+  name(conversation: string): (() => void) | undefined;
 }
 /** Whether a conversation may be deleted, from a look at what only its copy has. */
 export interface Release {
@@ -758,8 +803,6 @@ export interface Goals {
   watched(): string | null;
   /** One more review today by quota about to expire. */
   reviewed(project: string): void;
-}
-export interface WholeGoals extends Goals {
   /** A goal's check runs somewhere: it counts as work, so an update and the copies' sweep wait. */
   goalRunning(): boolean;
   /** The commit a crash fix's copy starts at. */
@@ -778,7 +821,7 @@ export interface Tools {
   /** `Standing.own` alone, for an open session: it reads no file of the project. */
   own(start: { readonly conversation: string; readonly vendor: Vendor; readonly permissions: Permissions }): Promise<Standing['own']>;
   /** The settings part of a start, with the project's own trust and "never touch" rules in it. */
-  tuning(conversation: string, vendor: Vendor, folder: string): Promise<Tuning>;
+  tuning(conversation: string, vendor: Vendor, folder: string, deadline?: number): Promise<Tuning>;
   /** The servers the CLI listed for a session. */
   servers(conversation: string, sid: number, servers: readonly Reported[]): void;
   /** Something is being installed or replaced: no new session starts. */
@@ -863,7 +906,7 @@ export type Automation = 'checks' | 'conclude' | 'carryOn' | 'askFirst' | 'readD
 // ---- Putting it together ----
 
 /** Everything a module may use. Built once by src/engine/build.ts; no module reaches for a global. */
-export interface Services {
+export interface Services extends LatePorts {
   readonly dataDir: string;
   readonly chatDir: string;
   readonly test: boolean;
@@ -909,18 +952,18 @@ export interface Services {
 
   readonly conversations: Conversations;
   readonly turns: Turns;
-  readonly sessions: WholeSessions;
+  readonly sessions: Sessions;
   readonly approvals: Approvals;
-  readonly waits: WholeWaits;
-  readonly routing: WholeRouting;
-  readonly helpers: WholeHelpers;
-  readonly siblings: WholeSiblings;
-  readonly plans: WholePlans;
+  readonly waits: Waits;
+  readonly routing: Routing;
+  readonly helpers: Helpers;
+  readonly siblings: Siblings;
+  readonly plans: Plans;
   readonly checks: Checks;
   readonly changes: Changes;
-  readonly projects: WholeProjects;
-  readonly copies: WholeCopies;
-  readonly goals: WholeGoals;
+  readonly projects: Projects;
+  readonly copies: Copies;
+  readonly goals: Goals;
   readonly pulls: Pulls;
   readonly tools: Tools;
   readonly browser: Browser;
@@ -950,19 +993,6 @@ export interface StoragePlace {
   /** Saves `folder` (null: the data folder). Answers the status, or throws. */
   save(folder: string | null): Promise<StorageChoice>;
 }
-/** The ports whose short form a factory may give, as the stand-ins of the tests do. */
-interface Short {
-  readonly sessions: Sessions;
-  readonly waits: Waits;
-  readonly routing: Routing;
-  readonly helpers: Helpers;
-  readonly siblings: Siblings;
-  readonly plans: Plans;
-  readonly projects: Projects;
-  readonly copies: Copies;
-  readonly goals: Goals;
-}
-type Port = Short & Omit<Services, keyof Short>;
 /** The ports, by module: the key is the folder's name in src/engine. */
 export type PortName = 'conversations' | 'turns' | 'sessions' | 'approvals' | 'waits' | 'routing' | 'helpers' | 'siblings' | 'plans' | 'checks' | 'changes' | 'projects' | 'copies' | 'goals' | 'pulls' | 'tools' | 'browser' | 'local';
 
@@ -973,9 +1003,28 @@ export type CallAnswerer = (turn: TurnRef, call: CallEvent, answer: (ok: boolean
  * What a module gives when it is built. While it builds it may keep `services` but use only what stands above the ports
  * there; the other modules are ready from `start` on.
  */
+/** The apps projects run. In an engine built without them none runs. */
+export interface Apps {
+  /** An app of this conversation, or one inside `copy`, may still run. */
+  active(conversation: string, copy?: string): boolean;
+  /** Ends the apps of a conversation, its copy or a project before its folder goes. Throws `reason.runApp.stopFailed`. */
+  end(of: { readonly conversation: string; readonly copy?: string } | { readonly project: string } | 'all'): Promise<void>;
+}
+/** The terminals the person opened. In an engine built without them none is open. */
+export interface Terminals {
+  /** One is open in the folder of this conversation. */
+  holds(conversation: string): boolean;
+  /** Ends the ones of a project's conversations. */
+  endOf(project: string): void;
+}
+/** Ports that a module built after the others gives. */
+export interface LatePorts {
+  readonly apps: Apps;
+  readonly terminals: Terminals;
+}
+
 export interface Built<N extends PortName | ModuleName> {
-  /** At least the short form of the port. The engine's own modules all give the whole one, which is what callers see. */
-  readonly port: N extends PortName ? Port[N] : never;
+  readonly port: N extends PortName ? Services[N] : never;
   /** The commands it answers, of the rows that name its module (src/contract/commands.ts). */
   readonly handlers?: N extends ModuleName ? HandlersOf<N> : never;
   /** The agent's tools it answers. For `toolboxCall` and `progressCall`, by the tool's own name in `tools`. */
@@ -989,5 +1038,5 @@ export interface Built<N extends PortName | ModuleName> {
   last?(): Promise<void>;
 }
 export type ModuleFactory<N extends PortName> = (services: Services) => Built<N>;
-/** The same for a module nobody calls: it only answers commands (app, apps, commits, dictation, library, memory, shell, storage, terminals, testing). */
-export type LeafFactory<M extends ModuleName> = (services: Services) => Omit<Built<M>, 'port'>;
+/** The same for a module that only answers commands, or `gives` a port that nobody asks while the engine is built (app, apps, commits, dictation, library, memory, shell, storage, terminals, testing). */
+export type LeafFactory<M extends ModuleName> = (services: Services) => Omit<Built<M>, 'port'> & (M extends keyof LatePorts ? { readonly gives: Pick<LatePorts, M> } : object);

@@ -11,11 +11,11 @@ import { buildModules } from '../../../src/engine/build.ts';
 import { SERVER } from '../../../src/engine/computer.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import { heldBy } from '../../../src/engine/auto/held.ts';
-import type { WithAdvertised, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset, WithTakenBack } from '../../../src/engine/sessions.ts';
 import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
+import { quietChanges, quietWaits } from './support/quiet.ts';
 
 test('forgetting a session drops its saved and its unproven id, and leaves the other vendors theirs', () => {
   const record = { sessions: { claude: 'a', codex: 'b' }, tentative: { claude: 'c', codex: 'd' } };
@@ -64,13 +64,13 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
       copies: port({ guarded: () => null }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
-      tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
-      turns: port({ busy: () => false, current: () => undefined, heard: () => {}, ...turns }),
+      tools: port({ working: () => false, tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
+      turns: port({ busy: () => false, current: () => undefined, heard: () => {}, looked: () => {}, ...turns }),
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),
-      projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [] }),
-      waits: port({ waitingCommand: () => null, ceiled: () => ceiled }),
-      changes: port({ writers: () => {}, blocked: () => false }),
+      projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [], get: () => undefined, changing: async () => () => {} }),
+      waits: port({ ...quietWaits, waitingCommand: () => null, ceiled: () => ceiled }),
+      changes: port({ ...quietChanges, writers: () => {}, blocked: () => false }),
     },
   );
   const start = () => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');
@@ -109,7 +109,7 @@ test('a CLI updated in its place ends what only got ready with the old one, and 
     const program = join(temporaryFolder('sessions-old-cli'), 'cli.exe');
     writeFileSync(program, 'one');
     const { start, done, sinks, services } = await withSession(false, {}, vendor, program);
-    if (talked) (services.sessions as unknown as WithFirst).first('x', 'Hello', []);
+    if (talked) services.sessions.first('x', 'Hello', []);
     await start();
     assert.deepEqual([done, sinks.length], [[], 1], 'the same program keeps it');
     writeFileSync(program, 'another');
@@ -124,7 +124,7 @@ test('the commands a CLI names are known to every new chat, whatever becomes of 
   const { say, services, pass } = await withSession();
   say({ type: 'commands', commands: [{ name: 'review', skill: false }] } as unknown as EngineEvent);
   pass(120_000);
-  assert.deepEqual([...(services.sessions as unknown as WithAdvertised).advertised], [['claude', [{ name: 'review', skill: false }]]]);
+  assert.deepEqual([...services.sessions.advertised], [['claude', [{ name: 'review', skill: false }]]]);
 });
 
 test('an idle process closes after two minutes', async () => {
@@ -333,8 +333,9 @@ test('a Codex session that is to go waits for all that runs in it, and not for K
     'a turn': [() => void (current = {}), () => void (current = undefined)],
     'a reply that begins': [(at) => void (at.record.messages[0]!.status = 'streaming'), (at) => void (at.record.messages[0]!.status = 'done')],
     'a compaction': [(at) => void Object.assign(at.record, { compacting: true }), (at) => void Object.assign(at.record, { compacting: false })],
-    'a command': [(at) => at.say(STARTED), (at) => (at.say(ENDED), (at.services.sessions as unknown as WithCommands).commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0))],
+    'a command': [(at) => at.say(STARTED), (at) => (at.say(ENDED), at.services.sessions.commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0))],
     'the checks': [(at) => void Object.assign(at.services.checks, { running: () => true }), (at) => void Object.assign(at.services.checks, { running: () => false })],
+    'what the person clicked in a drawn app': [(at) => void Object.assign(at.services.tools, { working: () => true }), (at) => void Object.assign(at.services.tools, { working: () => false })],
     'a command the reply waits for': [(at) => void Object.assign(at.services.waits, { waitingCommand: () => 'npm test' }), (at) => void Object.assign(at.services.waits, { waitingCommand: () => null })],
   };
   for (const [name, [begins, ends]] of Object.entries(ways)) {
@@ -350,7 +351,7 @@ test('a Codex session that is to go waits for all that runs in it, and not for K
   }
 });
 
-const takenBack = (at: { services: Services }) => at.services.sessions as unknown as WithTakenBack;
+const takenBack = (at: { services: Services }) => at.services.sessions;
 /** A conversation of a project whose session has these paths nobody may touch; `now` is what the person says. */
 const guarded = async () => {
   const at = await withSession(false, { current: () => undefined });
@@ -390,6 +391,68 @@ test('what is taken back in the last moment of a start is not in the session tha
   }
 });
 
+test('notes written while a session starts begin it again only when a rule of its own project is another one', async () => {
+  const { at, project, has } = await guarded();
+  at.services.sessions.retire('x', true);
+  const { tools } = at.services;
+  const { delivery } = tools;
+  const asked = { delivery: 0, standing: 0 };
+  Object.assign(tools, {
+    delivery: (...args: Parameters<typeof delivery>) => ((asked.delivery += 1), delivery(...args)),
+    // At the first look and at the last ones, more often than a start may begin again.
+    standing: async () => {
+      asked.standing += 1;
+      if (asked.standing > 8) return { all: '' };
+      takenBack(at).serverGone('files', 'other');
+      await Promise.all([takenBack(at).neverTouch('other', async () => {}), takenBack(at).neverTouch('p', async () => {})]);
+      if (asked.standing === 8) project.paths = ['F:/one', 'F:/two'];
+      return { all: '' };
+    },
+  });
+  await at.start();
+  assert.deepEqual([asked.delivery, has()], [2, ['F:/one', 'F:/two']], 'once for the rule, never for a note');
+});
+
+test('a server gone from every project begins the start of a project and of a chat again, one of a project only its own', async () => {
+  for (const [of, gone, times] of [['p', undefined, 2], ['p', 'p', 2], ['p', 'other', 1], [undefined, undefined, 2], [undefined, 'p', 1]] as const) {
+    const { at } = await guarded();
+    at.services.sessions.retire('x', true);
+    Object.assign(at.record, { projectId: of });
+    const { tools } = at.services;
+    const { delivery } = tools;
+    let asked = 0;
+    Object.assign(tools, { delivery: (...args: Parameters<typeof delivery>) => {
+      asked += 1;
+      if (asked === 1) takenBack(at).serverGone('files', gone);
+      return delivery(...args);
+    } });
+    await at.start();
+    assert.equal(asked, times, `${of} ${gone}`);
+  }
+});
+
+test('a save that spends the deadline narrows a session even with cached paths', async () => {
+  const { at } = await guarded();
+  await takenBack(at).neverTouch('p', async () => at.pass(10_000));
+  assert.equal(at.services.sessions.live('x'), undefined);
+});
+
+test('helpers hear of a changed rule while the open conversations are still being looked at, and nothing of a server that was only replaced', async () => {
+  const { at, project } = await guarded();
+  const told: unknown[][] = [];
+  Object.assign(at.services.helpers, { serverGone: (...what: unknown[]) => void told.push(what), neverTouch: async (...what: unknown[]) => void told.push(what) });
+  const look = holds(at.services.projects, 'neverTouch', 1, project.paths);
+  const taking = takenBack(at).neverTouch('p', async () => {});
+  await look.asked;
+  assert.deepEqual(told, [['p', 10_000]]);
+  look.go();
+  await taking;
+  Object.assign(at.services.sessions.live('x') as object, { given: [{ kind: 'server', name: 'files' }] });
+  takenBack(at).serverGone('files', undefined, 'replaced');
+  assert.equal(told.length, 1);
+  assert.equal(at.services.sessions.live('x'), undefined, 'the conversation gets the new copy with its next turn');
+});
+
 test('a path added while a message is on its way to the open session has it go to another one', async () => {
   const { at, project, has } = await guarded();
   const last = holds(at.services.tools, 'own', 1, undefined);
@@ -406,6 +469,89 @@ test('a path added while a message is on its way to the open session has it go t
   await taking;
 });
 
+test('a start while the notes are being saved waits for the end of it, and has the rules of then', async () => {
+  for (const [when, open] of [['from the start', true], ['from the start', false], ['at its first look', true], ['at its first look', false], ['at its last look', false]] as const) {
+    const { at, project, has } = await guarded();
+    if (!open) at.services.sessions.retire('x', true);
+    const saved = Promise.withResolvers<void>();
+    let taking: Promise<void> | undefined;
+    const save = () => void (taking ??= takenBack(at).neverTouch('p', () => saved.promise));
+    const { tools } = at.services;
+    let looks = 0;
+    if (when === 'from the start') save();
+    else if (open) Object.assign(tools, { own: async () => save() });
+    else Object.assign(tools, { standing: async () => ((looks += 1) === (when === 'at its first look' ? 1 : 2) && save(), { all: '' }) });
+    const opened = at.sinks.length;
+    let ready = false;
+    const starting = at.start().then(() => (ready = true));
+    for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+    assert.deepEqual([ready, at.sinks.length], [false, opened], `${when}, open: ${open}`);
+    project.paths = ['F:/one', 'F:/two'];
+    saved.resolve();
+    await Promise.all([starting, taking]);
+    assert.deepEqual([has(), at.sinks.length], [['F:/one', 'F:/two'], opened + 1], `${when}, open: ${open}`);
+  }
+});
+
+test('a new save at every look makes no start fail, and all of them together keep one waiting for the time of one', async () => {
+  const { at, project, has } = await guarded();
+  at.services.sessions.retire('x', true);
+  let [saves, saved] = [0, Promise.withResolvers<void>()];
+  const taking: Promise<void>[] = [];
+  Object.assign(at.services.tools, { own: async () => {}, standing: async () => {
+    if ((saves += 1) <= 8) taking.push(takenBack(at).neverTouch('p', () => saved.promise));
+    return { all: '' };
+  } });
+  const starting = at.start();
+  for (let n = 1; n <= 8; n++) {
+    for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+    assert.equal(taking.length, n);
+    project.paths = ['F:/one', `F:/${n}`];
+    const { resolve } = saved;
+    saved = Promise.withResolvers<void>();
+    resolve();
+  }
+  await starting;
+  assert.deepEqual(has(), ['F:/one', 'F:/8']);
+  await Promise.all(taking);
+
+  // Each begins just before the last one ends.
+  at.services.sessions.retire('x', true);
+  let next = Promise.withResolvers<void>();
+  const more = [takenBack(at).neverTouch('p', () => next.promise)];
+  let ready = false;
+  const late = at.start().then(() => (ready = true));
+  // The per-conversation queue starts the save timer on its next turn.
+  await settle();
+  for (const [ms, done] of [[6_000, false], [3_999, false], [1, true]] as const) {
+    at.pass(ms);
+    const { resolve } = next;
+    next = Promise.withResolvers<void>();
+    more.push(takenBack(at).neverTouch('p', () => next.promise));
+    resolve();
+    for (let i = 0; i < 40; i++) await new Promise(setImmediate);
+    assert.equal(ready, done, String(ms));
+  }
+  next.resolve();
+  await Promise.all([late, ...more]);
+});
+
+test('a start waits for the notes of its own project only, and gives way to a Stop', async () => {
+  const { at } = await guarded();
+  const saved = Promise.withResolvers<void>();
+  const other = takenBack(at).neverTouch('other', () => saved.promise);
+  await at.start();
+  const own = takenBack(at).neverTouch('p', () => saved.promise);
+  let stands = true;
+  let looked = 0;
+  Object.assign(at.services.conversations, { folder: async () => ((looked += 1), 'F:/x') });
+  const starting = at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn', () => stands);
+  stands = false;
+  saved.resolve();
+  assert.deepEqual([await starting, looked], [null, 0], 'a stopped one looks at nothing');
+  await Promise.all([other, own]);
+});
+
 test('nothing begins by itself while a path is being added, and a session that opened meanwhile is looked at too', async () => {
   const { at, project } = await guarded();
   const live = () => at.services.sessions.live('x') as unknown as { looks?: number; narrowed?: boolean };
@@ -413,7 +559,13 @@ test('nothing begins by itself while a path is being added, and a session that o
   const taking = takenBack(at).neverTouch('p', () => saved.promise);
   assert.equal(live().looks, 1);
   at.services.sessions.retire('x', true);
-  await at.start();
+  const starting = at.start();
+  // A save that hangs keeps nobody waiting for ever: the rules of before it hold until it is over.
+  at.pass(9_999);
+  await new Promise(setImmediate);
+  assert.equal(live(), undefined);
+  at.pass(1);
+  await starting;
   assert.equal(live().narrowed, undefined);
   project.paths = ['F:/one', 'F:/two'];
   saved.resolve('kept');
@@ -422,6 +574,24 @@ test('nothing begins by itself while a path is being added, and a session that o
 
   const failed = takenBack(at).neverTouch('p', () => Promise.reject(new Fail('error.memory.write')));
   await assert.rejects(failed, { key: 'error.memory.write' });
+});
+
+test('the project knows of a save from before it is written until it is over, and only then are the rules read again', async () => {
+  for (const [fails, open] of [[false, true], [true, true], [false, false]] as const) {
+    const { at } = await guarded();
+    if (!open) at.services.sessions.retire('x', true);
+    const order: string[] = [];
+    Object.assign(at.services.projects, {
+      changing: async (id: string) => (await new Promise(setImmediate), order.push(`changing ${id}`), () => void order.push('over')),
+      neverTouch: async () => (order.push('read'), ['F:/one']),
+    });
+    const taking = takenBack(at).neverTouch('p', async () => {
+      order.push('save');
+      if (fails) throw new Fail('error.memory.write');
+    });
+    await (fails ? assert.rejects(taking, { key: 'error.memory.write' }) : taking);
+    assert.deepEqual(order, ['changing p', 'save', 'over', ...(open ? ['read'] : [])]);
+  }
 });
 
 test('helpers at work are told of what is taken back once it is, and one that cannot be told stops nothing', async () => {
@@ -435,7 +605,7 @@ test('helpers at work are told of what is taken back once it is, and one that ca
     Object.assign(at.services.helpers, { serverGone: tell, neverTouch: async (...what: unknown[]) => tell(...what) });
     takenBack(at).serverGone('files', 'p');
     await takenBack(at).neverTouch('p', async () => void (project.paths = ['F:/one', 'F:/two']));
-    assert.deepEqual(told, [['files', 'p', 1], ['p', 2]]);
+    assert.deepEqual(told, [['files', 'p', 1], ['p', 10_000, 2]]);
     assert.equal(at.services.sessions.live('x'), undefined);
   }
 });
@@ -473,7 +643,7 @@ test('a command the CLI names is listed and keeps its process until it ends', as
   at.pass(600_000);
   assert.deepEqual(at.done, []);
   at.say(ENDED);
-  (at.services.sessions as unknown as WithCommands).commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0);
+  at.services.sessions.commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0);
   assert.deepEqual([listed(at), at.services.sessions.background('x')], [[], null]);
   at.pass(120_000);
   assert.deepEqual(at.done, ['close']);
@@ -490,7 +660,7 @@ test('a conversation that is removed leaves no result behind, one that only went
   const at = await withSession();
   at.say(STARTED);
   at.say(ENDED);
-  const { commands } = at.services.sessions as unknown as WithCommands;
+  const { commands } = at.services.sessions;
   assert.equal(commands.results('x', null, 9).length, 1);
   at.services.news.say('gone', { conversation: 'x', removed: false });
   assert.equal(commands.results('x', null, 9).length, 1);
@@ -526,9 +696,9 @@ test('Stop reaches every process another replaced, until each is known to be gon
   const at = await withSession();
   await another(at);
   await another(at);
-  const stop = (): void => (at.services.sessions as unknown as WithReplaced).stopReplaced('x');
+  const stop = (): void => at.services.sessions.stopReplaced('x');
   at.done.length = 0;
-  (at.services.sessions as unknown as WithReplaced).stopReplaced('other');
+  at.services.sessions.stopReplaced('other');
   stop();
   assert.deepEqual(at.done, ['interrupt', 'interrupt 2'], 'the open one is the turn\'s to stop');
   at.done.length = 0;
@@ -618,7 +788,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
       tools: port({ tuning: async () => ({ ...rules.tuning }), own: async () => rules.own, standing: async () => ({ own: rules.own, all: `${rules.own} ${rules.switches}` }), delivery, computer: { due: async () => rules.due ?? false } }),
       turns: port({ busy: () => rules.first !== 'prepare', current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),
-      changes: port({ writers: () => {}, blocked: () => rules.blocked ?? false }),
+      changes: port({ ...quietChanges, writers: () => {}, blocked: () => rules.blocked ?? false }),
     },
   );
   const start = (mode: 'turn' | 'prepare' = 'turn'): Promise<string | undefined> => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, mode).then(() => undefined, (e: { key?: string }) => e.key ?? String(e));
@@ -626,13 +796,26 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
   return { error: await start(rules.first), opened, starts, left, start, record, say, services, delivered: () => delivered, kept: () => delivered - released, held: () => held };
 };
 
+for (const vendor of ['claude', 'codex'] as const) {
+  test(`${vendor} saves the delivered start card with its native session`, async () => {
+    const startCard = '```faber-start-card\n- Keep the colours warm.\n```';
+    const { opened, say, record } = await starting(vendor, { delivery: { startCard } });
+    assert.equal(opened[0]?.tools.startCard, startCard);
+    say({ type: 'started', sessionId: 's1', model: 'm' });
+    say({ type: 'text', text: 'hi' });
+    assert.deepEqual(record.sessionStartCards?.[vendor], ['s1', startCard]);
+    const resumed = await starting(vendor, { delivery: { startCard }, record });
+    assert.equal(resumed.opened[0]?.resume, 's1');
+  });
+}
+
 test('a session left for its new start card says so once the turn needs it, and the reply tells of the saved messages', async () => {
   const card = (facts: string): string => `\`\`\`faber-start-card\n${facts}\n\`\`\``;
   const messages = ['q', 'a', 'q2', 'a2'].map((id, at) => ({ id, role: at % 2 ? 'assistant' : 'user', text: id, at, ...(at === 1 ? { vendor: 'claude', status: 'done' } : {}) }));
   const left = async (now: string, first?: 'prepare', cards = { claude: ['s1', card('old')] } as object) => {
     const { opened, record, services } = await starting('claude', { delivery: { startCard: card(now) }, ...(first ? { first } : {}), record: { messages, sessions: { claude: 's1' }, sessionStartCards: cards } });
     const before = record.rewindNotice;
-    const started = await (services.sessions as unknown as WithReset).start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');
+    const started = await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');
     return [opened[0]?.resume, before, started?.fresh, started?.reset, record.rewindNotice];
   };
   const saved = 'note.rewind.savedMessages';
@@ -702,7 +885,7 @@ test('a Codex thread that planned is told to leave Plan once its plan was approv
 test('a goal of a Codex thread that the person stopped does not go on by itself, until nothing of it is left or Keep going is on', async () => {
   const { starts, start, say, record, services } = await starting('codex', { record: { sessions: { codex: 'thread' } } });
   const goals = (): unknown[] => starts.map((s) => s.nativeGoal);
-  const { holdGoal, rearmGoal } = services.sessions as unknown as WithGoal;
+  const { holdGoal, rearmGoal } = services.sessions;
   holdGoal('x');
   assert.deepEqual(record.codexGoalIntent, { thread: 'thread', hold: true });
   await start();
@@ -833,8 +1016,8 @@ test('what the person takes back while a session starts is not handed over', asy
 });
 
 const told = { catalogReady: true, skillInstructions: 'skill words', guideNote: 'the guide', kit: { ids: ['a'], identity: 'one' } };
-const first = (services: { sessions: unknown }, text: string): string => {
-  const { ahead, body } = (services.sessions as WithFirst).first('x', text, []);
+const first = (services: Pick<Services, 'sessions'>, text: string): string => {
+  const { ahead, body } = services.sessions.first('x', text, []);
   return ahead + body;
 };
 
@@ -857,6 +1040,18 @@ test('a session is told of the guide and the catalog once, and saves that only a
   assert.match(first(other.services, 'hello'), /new words\n\nhello$/);
   assert.doesNotMatch(first(other.services, 'hello'), /the guide/);
 });
+
+for (const previous of ['a', 'b']) {
+  test(`Codex resumes with changed skill text once (${previous} to a)`, async () => {
+    const { opened, services } = await starting('codex', {
+      delivery: told,
+      record: { sessions: { codex: 't1' }, sessionKits: { codex: ['t1', [previous], 'one'] }, sessionResourceDigests: { codex: 'old' } },
+    });
+    assert.equal(opened[0]?.resume, 't1');
+    assert.match(first(services, 'hello'), /skill words\n\nhello$/);
+    assert.equal(first(services, 'again'), 'again');
+  });
+}
 
 test('after a compaction the next message carries them again', async () => {
   const { services, say, record } = await starting('claude', { delivery: told });

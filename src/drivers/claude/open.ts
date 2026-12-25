@@ -67,13 +67,7 @@ const inCopy = ({ dataDir, conversation, copy }: NonNullable<SessionOpen['copy']
   folder: async (cwd) => (await sandboxFolder(dataDir, conversation, copy, cwd)) ?? undefined,
 });
 
-/** contract-request: belongs in `Driver`. Only Claude Code has it. */
-export interface TakesPlugins {
-  /** Whether the installed CLI takes a plugin folder (`--plugin-dir`); undefined until its help was read. */
-  takesPlugins(): boolean | undefined;
-}
-
-export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts: ClaudeParts): Driver & TakesPlugins => {
+export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts: ClaudeParts): Driver & Required<Pick<Driver, 'takesPlugins'>> => {
   const { launcher } = parts;
   let flags = flagsFromHelp('');
   let forks = false;
@@ -125,11 +119,13 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
    */
   const counted = ({ launch, sink }: SessionOpen): SessionOpen['sink'] => {
     let model = launch.model;
+    let reported: number | undefined;
     return (event) => {
       if (event.type === 'started') model ??= event.model;
       if (event.type !== 'context') return sink(event);
       const point = (flags.autocompact && vendor === 'claude' && model !== undefined ? autocompactTokens(model) : undefined) ?? launch.tuning.local?.context;
-      sink(point === undefined ? event : { ...event, window: Math.min(point, event.window ?? point) });
+      reported = event.window ?? reported;
+      sink(point === undefined ? event : { ...event, window: Math.min(point, reported ?? point) });
     };
   };
   const probe = async (): Promise<void> => {

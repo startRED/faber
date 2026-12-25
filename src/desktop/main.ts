@@ -25,7 +25,7 @@ import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
 import { systemProxy } from './proxy.ts';
 import * as refusal from './refusal.ts';
-import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed } from './rules.ts';
+import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed, startupFailed } from './rules.ts';
 import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { hearSessionEnd } from './session-end.ts';
 import { keepSpellingHere } from './spelling.ts';
@@ -456,6 +456,7 @@ type Given = Record<string, unknown>;
 const windowCommands: testmode.WindowCommands = new Map<string, (given: Given) => unknown>([
   ...testmode.commands(() => window.current()),
   ['screen_ready', () => {
+    autostart.ready();
     window.reveal('paint');
     const id = pendingConversation;
     pendingConversation = null;
@@ -594,4 +595,7 @@ void app.whenReady().then(async () => {
   else if (testmode.checksOut) (await import('node:fs')).writeFileSync(testmode.checksOut, JSON.stringify({ windowCount: 0 }));
   updates.keep();
   if (process.platform === 'win32' && app.isPackaged && !testmode.sandboxed && !edition) await adoptAutostart(process.execPath).catch(() => {});
-});
+}).catch((error: unknown) => {
+  if (refused) return app.exit(1);
+  return startupFailed(error, windDown, (detail) => giveUp({ why: null, path: null, detail }, false));
+}).catch(() => app.exit(1));

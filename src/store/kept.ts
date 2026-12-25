@@ -135,12 +135,16 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
     lookLater();
     o.took?.(value);
   };
-  /** The first engine read the file at every use. A look at its stamp costs little, and finds what another program wrote. */
   const now = (): T => {
     // Who holds the lock is looking at the file or writing it.
     if (!stopped && !behind && !locks.busy(key) && performance.now() - seen >= SEEN_MS) {
       seen = performance.now();
-      if (stampNow(path) !== stamp) {
+      if (!o.meanwhile) {
+        void locks.run(key, async () => {
+          if ((await stampOf(path)) !== stamp) await look();
+        });
+      } else if (stampNow(path) !== stamp) {
+        // Settings must withhold grants immediately when their file changes.
         behind = true;
         void locks.run(key, () => look());
       }
@@ -184,8 +188,6 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
 
 /** A file with a record for each project, read when asked: only the project at work needs its own. */
 export interface ByProject<T> extends KeptByProject<T> {
-  /** As `read`, where a file that cannot be read is an error and not an empty record. */
-  checked(project: string): Promise<T>;
   /** Changes the whole file, whose object the change may alter; false writes nothing. */
   changeAll(change: (all: Record<string, T>) => boolean): Promise<void>;
 }

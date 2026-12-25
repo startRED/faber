@@ -11,6 +11,7 @@ import { attention } from '../host/tray/front.ts';
 import { loadTexts, saveTexts } from '../host/tray/texts.ts';
 import { chimeWav } from './chime.ts';
 import { frontReads } from './native.ts';
+import { savedSettings } from './rules.ts';
 
 export type TrayHost = {
   dataDir: string;
@@ -82,10 +83,11 @@ export function createTray(host: TrayHost): FaberTray {
 
   async function deliver(notices: readonly Spoken[]): Promise<void> {
     if (notices.length === 0) return;
+    const settings = await savedSettings(host.dataDir) ?? host.settings();
     const reads = frontReads();
     for (const { text, conversationId } of notices) {
       // Read again at delivery, in case the person came back meanwhile.
-      const send = delivery(host.window()?.isFocused() ?? false, attention(reads, process.pid), host.settings());
+      const send = delivery(host.window()?.isFocused() ?? false, attention(reads, process.pid), settings);
       if (send.sound) void playChime(host.window()).catch((error: unknown) => console.error('faber: the attention chime could not play:', error));
       if (!send.toast || !Notification.isSupported()) continue;
       const notice = new Notification({ title: text, silent: true });

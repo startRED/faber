@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { ApprovalsPlus } from '../../../src/engine/approvals.ts';
 import { app } from '../../../src/engine/app.ts';
 import type { Conversation } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -21,7 +20,7 @@ test('a stored Accept edits survives a restart, global or of one conversation, a
   const d = await openDesk({ folder: join(root, 'second'), disk: first.disk, settings: { permissions: 'acceptEdits' } });
   const mode = async (id: string) => {
     await d.s.conversations.open(id);
-    return (d.s.approvals as unknown as ApprovalsPlus).mode(id);
+    return d.s.approvals.mode(id);
   };
   assert.deepEqual([await mode(old), await mode(own)], ['acceptEdits', 'acceptEdits']);
   await d.s.store.settings.change((now) => ({ ...now, permissions: 'ask' }));

@@ -1,10 +1,10 @@
 // The agent's plan with its parts, its status line and its closing box, what the job has cost against its estimate, and the
 // size of what an action asks of the plan. Each call is written down where the screen reads it: the plan on the
 // conversation, the other two on the reply under way.
-import type { Built, CallAnswerer, ModuleFactory, Services } from '../contract/ports.ts';
+import type { Built, CallAnswerer, ModuleFactory, Plans, Services } from '../contract/ports.ts';
 import type { TurnRef } from '../contract/state.ts';
 import { planCovers, spentCents } from '../core/model.ts';
-import { passed, type Payload, PLAN_TOOL, Refused, status, STATUS_TOOL, WRAP_UP_TOOL } from '../drivers/progress.ts';
+import { passed, PLAN_TOOL, Refused, status, STATUS_TOOL, WRAP_UP_TOOL } from '../drivers/progress.ts';
 import { DAILY_CAP_USD } from '../projects/project/goals.ts';
 import type { Conversation, Message, PlanSize } from '../shared/model.ts';
 import { note } from '../store/method_log.ts';
@@ -14,21 +14,10 @@ import { conclusions, whyNotConcluded, wordsOf } from './plans/conclusion.ts';
 import { offers } from './plans/follow_ups.ts';
 import { doerOf, reopenBusySteps, shownPlan, tellPlan } from './plans/members.ts';
 import { epochs, writePlan } from './plans/write.ts';
-import { type PlansPlus, tried } from './verifying.ts';
+import { tried } from './verifying.ts';
 
-/** contract-request: these belong in the port, with those of `PlansPlus`. */
-export interface PlansMore extends PlansPlus {
-  /**
-   * The closing block of a reply, taken off its text by `Trailer`: `turns` hands it over when the CLI says the turn is done,
-   * before anything reads how the reply ended. The box is on the reply when this returns, or why it was refused.
-   */
-  closed(turn: TurnRef, payload: Payload): void | Promise<void>;
-  /** The person sends a task a conclusion left, or dismisses it. The command `follow_up` belongs to `turns`. */
-  followUp(conversation: string, file: string, dismiss: boolean): Promise<void>;
-}
-type Plans = Omit<Built<'plans'>, 'port'> & { readonly port: PlansMore };
 
-export const plans = ((s: Services): Plans => {
+export const plans = ((s: Services): Built<'plans'> => {
   const counts = epochs();
   const closing = conclusions(s);
   const tasks = offers(s);
@@ -67,7 +56,7 @@ export const plans = ((s: Services): Plans => {
    * The size this action asks of the plan goes on it, and the answer is whether the action waits. It is asked only for one
    * that is not small: a reading that says otherwise here is of another folder, or of none, and counts as unknown.
    */
-  const holds: PlansMore['holds'] = (id, { tool, input }) => {
+  const holds: Plans['holds'] = (id, { tool, input }) => {
     const c = s.conversations.get(id);
     if (!c) return true;
     if (c.area !== 'project' || s.sessions.live(id)?.vendor === 'local') return false;
@@ -120,7 +109,7 @@ export const plans = ((s: Services): Plans => {
     tasks.gone(conversation);
   });
 
-  const port: PlansMore = {
+  const port: Plans = {
     shown: (id) => shownPlan(s, id),
     economy(id) {
       const on = (one: string | undefined): boolean => one !== undefined && s.conversations.get(one)?.estimate?.economy === true;

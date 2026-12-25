@@ -224,7 +224,6 @@ test('at start each cut conversation goes on by one way only, and the list shows
 
 test('a list or a part that fails never keeps Faber from opening, nor the rest from going on', async () => {
   const { d, id } = await cut();
-  Object.assign(d.s.siblings, { quietTeams: undefined });
   await resumeAtStart(d.s, { resumeAfterUpdate: async () => Promise.reject(new Error('disk')) });
   assert.equal(d.s.conversations.get(id)?.ended?.kind, 'interrupted');
   d.waits.resumeCut = () => {

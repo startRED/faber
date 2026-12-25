@@ -13,7 +13,6 @@ import { pickModel } from '../core/router.ts';
 import { cloned } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Follow, FollowState, Message, ToolUse, Vendor, WaitPr, WaitingOn, Wake } from '../shared/model.ts';
-import type { GoalsPlus } from './goals.ts';
 
 /** Reads one pull request: `owner/name` and its number. Throws `reason.*` keys. */
 export type PrReader = (repo: string, number: number) => Promise<Look>;
@@ -275,7 +274,7 @@ export function watcher(s: Services, reader: PrReader, archiveFinished: (convers
   const wake = async (id: string, text: string, why: Wake, key: string): Promise<void> => {
     const refusal = await s.turns.sendByItself(id, text, why).then(() => null, keyOf);
     // The day's money for a fix is gone: the reply says so, never only the held line.
-    if (refusal === 'reason.goal.cap') (s.goals as GoalsPlus).capped(id);
+    if (refusal === 'reason.goal.cap') s.goals.capped(id);
     // Another pull request may have taken its place meanwhile, or the person stopped following.
     const at = followedIn(get(id));
     if (!at || at.follow.number !== why.pr || at.follow.woke !== key || !watched(at.follow.state)) return;

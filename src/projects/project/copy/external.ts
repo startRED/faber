@@ -1,5 +1,4 @@
-// contract-request: `engine-store/src/storage.rs`'s shape and marker of a chosen drive's folder belong in src/store; they
-// stand here until the storage lane has them.
+// The shape and the marker of a chosen drive's folder, as a copy checks them.
 import { closeSync, lstatSync, openSync, readSync } from 'node:fs';
 import { isRemoteDrive } from '../../../native/index.ts';
 import { WINDOWS, fileName, isAbsolute, join, parts } from '../../../store/permissions/path.ts';

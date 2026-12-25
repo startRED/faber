@@ -153,6 +153,15 @@ const end = (d: CrewDesk, id: string, h0: H | undefined, how: (typeof ENDS)[numb
   else d.done(id);
 };
 for (const how of ENDS) {
+  forBoth(`a pending wait:true fails once when ${how}`, 2, async (d, id, h0, h1) => {
+    h1?.team('ask', { do: 'ask', text: 'Which?' });
+    d.control(id, 'control', { to: 'Piece 0', wait: true });
+    const answers = () => d.replies().filter(([call]) => call === 'control').map(([, ok]) => ok);
+    assert.deepEqual(answers(), []);
+    end(d, id, h0, how);
+    if (how === 'stop') h0?.done(0.01, false, 'interrupted');
+    assert.deepEqual(answers(), [false]);
+  });
   forBoth(`whoever waits is answered when ${how}`, 2, async (d, id, h0) => {
     h0?.team('ask1', { do: 'ask', text: 'Which field?' });
     d.control(id, 'wait1', { to: 'Piece 1', wait: true });

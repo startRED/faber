@@ -37,7 +37,7 @@ export function look(names: readonly string[]): Look {
   if (top === 'reports') return count === 2 ? 'evidence' : 'skip';
   if (top === 'tools' && count > 2) {
     // Snapshots being built and folders being thrown away, and the old place of tools moved to another drive.
-    if (CATALOG_FILES.includes(folder) || ['.kit-staging-', '.staging-', '.trash-'].some((start) => folder.startsWith(start))) return 'skip';
+    if (CATALOG_FILES.includes(folder) || folder === 'forgotten' || ['.kit-staging-', '.staging-', '.trash-'].some((start) => folder.startsWith(start))) return 'skip';
     // A tool put aside keeps its record beside its files.
     if (['removed', 'replacements'].includes(folder) && count > 3 && below !== 'state.json') return 'skip';
   }

@@ -5,6 +5,7 @@ import type { Services } from '../contract/ports.ts';
 import type { TurnRef } from '../contract/state.ts';
 import { AFTER_TURN, removed, search, withPlaces } from '../core/look.ts';
 import { inputHash } from '../core/model.ts';
+import { parseJson } from '../shared/codec/codec.ts';
 import { join } from '../store/permissions/path.ts';
 import { TRANSCRIPTS_DIR } from '../store/archive.ts';
 import { isRequest, note } from '../store/look_log.ts';
@@ -32,7 +33,7 @@ export const lookingAround = (s: Services): LookAround => {
     const copy = structuredClone(message) as Message;
     for (const tool of copy.tools ?? []) {
       if (!tool.detail || !CHANGES.includes(tool.name)) continue;
-      const input: unknown = JSON.parse(await details.readDetail(id, tool.id, tool.detail.pages, tool.detail.bytes));
+      const input = parseJson(await details.readDetail(id, tool.id, tool.detail.pages, tool.detail.bytes));
       if (inputHash(input) !== tool.detail.hash) return null;
       tool.input = input;
     }

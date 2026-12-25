@@ -16,10 +16,6 @@ import { MAX_QUEUED, nextQueued } from '../turns/queue.ts';
 import { conclusionLine } from '../turns/running.ts';
 import { delivered, lastReply, reportIdOf, reportsAgain } from './rules.ts';
 
-// contract-request: `Goals.capped(conversation)`: its latest reply says that the day's money is why nothing goes on.
-type Capped = { capped?(conversation: string): void };
-// contract-request: `later` on `Turns.sendByItself`: it waits in the queue until `drain`.
-type Sends = { sendByItself(...said: [...Required<Parameters<Services['turns']['sendByItself']>>, later: boolean]): Promise<void> };
 type Written = Omit<Report, 'lead'>;
 /** What passes by itself or with the person: the report stays owed. */
 const DISK: readonly string[] = ['error.chat.saveFailed', 'error.chat.saveFull'];
@@ -83,7 +79,7 @@ export const reports = (s: Services) => {
     if (get(child)?.startedBy === lead) told.set(child, report);
     const wait = get(lead)?.waitingOn;
     if (wait?.ids?.includes(child)) {
-      // contract-request: `Waits` should end it. A turn that starts does; here the lead is stopped, or its queue waits.
+      // A turn that starts ends the wait by itself; here the lead is stopped, or its queue waits.
       s.conversations.edit(lead, 'waits', (c) => delete c.waitingOn);
       try {
         await s.conversations.saved(lead);
@@ -122,7 +118,7 @@ export const reports = (s: Services) => {
     for (const { id } of fresh) going.add(id + lead);
     try {
       const text = rest.length === 0 ? first.text : finishedMany(first.text, false, rest.map((r) => r.text));
-      await (s.turns as Sends).sendByItself(lead, text, { why: 'wake.childDone', ...(rest.length === 0 ? {} : { ids: rest.map((r) => r.id) }) }, first.id, opening);
+      await s.turns.sendByItself(lead, text, { why: 'wake.childDone', ...(rest.length === 0 ? {} : { ids: rest.map((r) => r.id) }) }, first.id, opening);
     } catch (e) {
       const key = e instanceof Fail ? e.key : '';
       if (LATER.includes(key)) {
@@ -130,7 +126,7 @@ export const reports = (s: Services) => {
         if (DISK.includes(key)) againLater(lead);
       } else if (!closing) {
         // Nobody sends it again. One the day's money refuses is not lost without a word.
-        if (key === 'reason.goal.cap') (s.goals as Capped).capped?.(lead);
+        if (key === 'reason.goal.cap') s.goals.capped(lead);
         else lost(e);
         const now = get(lead);
         for (const { child, id } of marked) if (!now || !delivered(now, id)) unmark(child);

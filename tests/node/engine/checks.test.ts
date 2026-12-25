@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { CallAnswerer, Services } from '../../../src/contract/ports.ts';
+import type { CallAnswerer, PartMark, Plans, RefusedDone, Services } from '../../../src/contract/ports.ts';
 import type { TurnRef } from '../../../src/contract/state.ts';
 import { MAX_ASKS, OWN_RUN, REFUSED, refusals } from '../../../src/core/proof.ts';
 import { buildChecks } from '../../../src/engine/checks.ts';
-import { countsAs, type PartMark, type PlansPlus, type RefusedDone, tried } from '../../../src/engine/verifying.ts';
+import { countsAs, tried } from '../../../src/engine/verifying.ts';
 import { type Runner, type Started, type Verifier, verifier } from '../../../src/projects/verify.ts';
 import { shaken } from '../../../src/projects/verify/outcome.ts';
 import type { Conversation, Message, PlanPart, ToolUse, WrapUp } from '../../../src/shared/model.ts';
@@ -44,7 +44,7 @@ const open = async (script: Record<string, Says>, { rules = RULES, automatic = [
       checks: (s) => buildChecks(() => made?.(s) ?? verifier({ runner, clock: s.clock }))(Object.create(s, { git: { value: { missing: () => true } }, switches: { value: { ...s.switches, off: () => off } }, workers: { value: { run: async (name: 'projectMap', ...args: Parameters<(typeof JOBS)['projectMap']>) => JOBS[name](...args) } } }) as Services),
       plans: (s) => {
         const { port } = (standIns.plans as NonNullable<typeof standIns.plans>)(s);
-        const more: Partial<PlansPlus> = {
+        const more: Partial<Plans> = {
           partUnderWay: () => plan.part,
           tried: (id, part, failed) => void plan.counted.push([id, part, failed]),
           refusedDone: () => {

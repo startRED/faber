@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { type SessionCommand, sessionFrom, type UserTurn } from '../../../src/contract/driver.ts';
 import { speedOf, stateOf } from '../../../src/engine/local/log.ts';
+import { unlisted } from '../../../src/engine/local/found.ts';
 import { LOCAL_JOBS } from '../../../src/engine/local/look.ts';
 import { listenersIn } from '../../../src/engine/local/port.ts';
 import { SERVER } from '../../../src/store/local_models/pc.ts';
@@ -13,6 +14,15 @@ import { gguf, keyOf, PID, until, withDesk } from './support/local_desk.ts';
 
 const plain = withDesk.bind(null, {});
 const turn = (text: string): UserTurn => ({ text }) as UserTurn;
+
+test('new model files are told by name four folders deep, and a folder that holds a whole disk is left to the worker', async () => {
+  const root = temporaryFolder('unlisted');
+  const [near, far] = [path.join(root, '1/2/3/4'), path.join(root, '1/2/3/4/5')];
+  mkdirSync(far, { recursive: true });
+  for (const at of [near, far]) writeFileSync(path.join(at, 'm.gguf'), 'x');
+  assert.deepEqual((await unlisted([root], []))?.map(({ file }) => file), [path.join(near, 'm.gguf')]);
+  assert.deepEqual([(await unlisted([root], [], 6))?.length, await unlisted([root], [], 5)], [1, undefined]);
+});
 
 // Lines `llama-server` 2.89.0 wrote on 2026-12-22, paths cut.
 test('the log of the engine says what it is doing', () => {

@@ -9,7 +9,7 @@ import { standIns } from './modules.ts';
 await serve({
   claude: { definitions: () => [], shorten: async () => undefined },
   replaced: {
-    // contract-request: the rewind point of a turn (lane rewind) still stands in.
+    // The rewind point of a turn is a stand-in.
     changes: standIns.changes!,
     tools: (s) => {
       const computer = computerUse(s, { on: async () => true, windowsPid: process.ppid });

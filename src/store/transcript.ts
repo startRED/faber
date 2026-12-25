@@ -141,6 +141,7 @@ let temporaries = 0;
 
 export const transcriptStore = (root: string, disk: Disk = realDisk): TranscriptStore => {
   const locks = keyedMutex();
+  const writing = new Map<Promise<unknown>, string>();
   const checked = (conversation: string, call?: string): void => {
     if (!validConversation(conversation) || (call !== undefined && !validCall(call))) throw fault('corrupt');
   };
@@ -292,7 +293,10 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
     async keepInput(conversation, call, name, input) {
       const text = valueText(input);
       if (byteLength(text) <= 4096) return undefined;
-      const detail = await keepWhole(conversation, call, text).catch(() => undefined);
+      const saving = keepWhole(conversation, call, text).catch(() => undefined);
+      writing.set(saving, conversation);
+      const detail = await saving;
+      writing.delete(saving);
       if (!detail) return undefined;
       const wholeRoot = name === 'commandExecution' && typeof input === 'string';
       return { input: shorten(parseJson(text), wholeRoot, ['Agent', 'Task', 'Helper'].includes(name)), detail };
@@ -400,6 +404,14 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
     },
     async removeConversation(conversation) {
       checked(conversation);
+      const pending = [...writing].filter(([, id]) => id === conversation).map(([work]) => work);
+      if (pending.length) {
+        let timer: NodeJS.Timeout | undefined;
+        const limit = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(fault('write')), 5_000);
+        });
+        await Promise.race([Promise.all(pending), limit]).finally(() => clearTimeout(timer));
+      }
       if (!(await folderThere(root))) return;
       const folder = join(root, conversation);
       if (!(await folderThere(folder))) return;

@@ -5,8 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Call } from '../../../src/contract/handlers.ts';
 import { catalogKit, type CatalogParts, EMPTY_RESOURCES, firstInput, guideCompacted, guideDigest, idsToSave, type LiveGuide, liveGuide, narrowDelegatedSkills, resourceDigest, resourcesChanged, resumeResources, type SavedKit, sessionCard, withResources } from '../../../src/engine/kits.ts';
-import type { Tools } from '../../../src/contract/ports.ts';
-import type { KitDelivery, WithStanding } from '../../../src/engine/mcp_servers.ts';
+import type { ToolDelivery } from '../../../src/contract/driver.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { item, rewrite, server, type Shop, shop } from '../projects/support/tool_store.ts';
 import { toolsBench, type ToolsBench } from './support/tools.ts';
@@ -23,10 +22,10 @@ const until = async (done: () => boolean): Promise<void> => {
   for (let n = 0; n < 200 && !done(); n++) await new Promise((next) => setTimeout(next, 5));
 };
 /** The tools module with this catalog; `c` is the project's conversation and answers with `r`. */
-async function bench(goods: Shop, parts: CatalogParts = {}, around: Parameters<typeof toolsBench>[2] = {}): Promise<ToolsBench & { ask(over?: Parameters<ToolsBench['start']>[0]): Promise<KitDelivery> }> {
+async function bench(goods: Shop, parts: CatalogParts = {}, around: Parameters<typeof toolsBench>[2] = {}): Promise<ToolsBench & { ask(over?: Parameters<ToolsBench['start']>[0]): Promise<ToolDelivery> }> {
   const made = await toolsBench({ catalog: (s) => catalogKit(s, goods.kits, parts) }, {}, around);
   for (const id of ['c', 'chat']) made.records.set(id, { ...made.records.get(id), messages: [user('go'), reply('r')] });
-  return { ...made, ask: (over) => made.start(over) as Promise<KitDelivery> };
+  return { ...made, ask: (over) => made.start(over) };
 }
 
 test('a start card binds to its native session, and a compaction never adopts new words', () => {
@@ -182,7 +181,7 @@ test('a helper on Codex starts a thread of its own: the one of its lead decides 
 test('what a start may have changes with every switch the person has, and not by itself', async () => {
   const goods = await shop([DEBUG, DOCS]);
   const { project, tools, engine, records } = await bench(goods);
-  const now = (vendor: 'claude' | 'codex' = 'claude') => (tools as Tools & WithStanding).standing({ conversation: 'c', vendor, permissions: 'dontAsk', folder: project });
+  const now = (vendor: 'claude' | 'codex' = 'claude') => tools.standing({ conversation: 'c', vendor, permissions: 'dontAsk', folder: project });
   const changes: [string, () => unknown, boolean][] = [
     ['an own server', () => engine.handlers.save_own_mcp_server!({ server: { name: 'docs', revision: '', url: 'https://example.com/mcp' }, edit: false }, call), true],
     ['its switch', () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'own-docs', enabled: false }, call), true],
@@ -252,6 +251,12 @@ test('a Codex thread keeps the servers it began with while they stand', async ()
   const later = await ask({ vendor: 'codex', request: 'go on' });
   assert.deepEqual([later.servers.map((one) => one.name), later.kit?.identity], [['faber-context7'], first.kit?.identity]);
   assert.deepEqual(idsToSave(goods.kits, 'codex', { ids: ['systematic-debugging'], identity: `${first.kit!.identity}+own` }, saved), ['context7', 'systematic-debugging']);
+  await goods.enable('systematic-debugging', false);
+  const refreshed = await ask({ vendor: 'codex', request: 'go on' });
+  assert.equal(refreshed.kit?.identity, first.kit?.identity);
+  const script = refreshed.servers[0]!.args[0]!;
+  assert.notEqual(script, first.servers[0]!.args[0]);
+  assert.ok(existsSync(script));
   await goods.enable('context7', false);
   assert.deepEqual((await ask({ vendor: 'codex', request: 'go on' })).servers, []);
   assert.deepEqual(idsToSave(goods.kits, 'codex', { ids: [], identity: first.kit!.identity }, saved), []);

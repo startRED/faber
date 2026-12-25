@@ -470,6 +470,16 @@ test('a later message stays on the model the conversation has', async () => {
   assert.equal(d.asked.length, 0);
 });
 
+test('a conversation whose model Codex no longer offers goes on with the one it recommends', async () => {
+  const d = await routingDesk();
+  d.subscribe('codex');
+  const old = { vendor: 'codex' as const, model: 'gpt-retired', effort: 'medium' as const, reason: 'reason.route.code.medium' };
+  d.sent('c', 'And now the same for the other page.', {}, [old]);
+  const pick = await d.route('c', 'And now the same for the other page.');
+  assert.deepEqual([pick?.vendor, pick?.model, pick?.effort], ['codex', CODEX[0]?.id, 'medium']);
+  assert.equal(d.port.whyNot('codex', pick?.model ?? undefined, false, 'turn'), null, 'its account takes the turn');
+});
+
 test('a model the person names in Auto takes the next turn, once the account may run it', async () => {
   const d = await routingDesk();
   d.subscribe('claude');

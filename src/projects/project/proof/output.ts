@@ -80,9 +80,7 @@ export function countTests(found: Found, tests: Tests): void {
 export type Parser = (text: string, found: Found) => boolean;
 
 export interface ReadDeps {
-  /**
-   * contract-request: `passing_tests` of src/projects/project/proof/output/node.ts (the names a Node test run passed).
-   */
+  /** The names a Node test run passed (`output/node.ts`). */
   passingTests?(text: string): string | undefined;
 }
 

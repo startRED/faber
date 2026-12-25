@@ -41,6 +41,9 @@ export const parseScore = (text: string): Score | null => {
     return null;
   }
   if (!isRecord(value) || Object.keys(value).length !== 3) return null;
+  // JSON.parse collapses repeated keys and loses the spelling of numbers.
+  const syntax = text.replace(/"(?:[^"\\]|\\.)*"/g, '');
+  if (syntax.split(':').length !== 4 || /[.eE]/.test(syntax)) return null;
   const { a, b, reason } = value;
   return mark(a) && mark(b) && typeof reason === 'string' && !isBlank(reason) && byteLength(reason) <= 2000 ? { a, b, reason } : null;
 };

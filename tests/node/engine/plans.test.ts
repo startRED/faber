@@ -5,19 +5,20 @@ import { join, sep } from 'node:path';
 import { describe, test } from 'node:test';
 import type { CallEvent } from '../../../src/contract/driver.ts';
 import { REFUSED } from '../../../src/core/proof.ts';
-import { plans, type PlansMore } from '../../../src/engine/plans.ts';
+import { plans } from '../../../src/engine/plans.ts';
 import type { AppEvent } from '../../../src/shared/screen.ts';
 import type { Conversation, FollowUpTask, Message, Plan, ToolUse, WrapUp } from '../../../src/shared/model.ts';
 import { writeFollowUp } from '../../../src/store/project_memory.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type Desk, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
+import { quietGoals } from './support/quiet.ts';
 
 const folder = temporaryFolder('plans');
 let made = 0;
 const desk = async (options: Partial<DeskOptions> = {}) => {
   const d = await openDesk({ folder: join(folder, String((made += 1))), ...options, replaced: { plans, ...options.replaced } });
   Object.assign(d.s.store, { readAdoptedTasks: async () => undefined });
-  const port = d.s.plans as PlansMore;
+  const port = d.s.plans;
   const ask = (tool: string) => (id: string, input: unknown): Promise<[boolean, string]> =>
     new Promise((answered) => {
       const turn = d.s.turns.current(id) ?? { conversation: id, reply: d.lastOf(id)?.id ?? '', sid: 0 };
@@ -129,6 +130,14 @@ describe('the plan the agent sends', () => {
 });
 
 describe('what an action asks of the plan', () => {
+  test('a local model gets the action card without a plan contract', async () => {
+    for (const vendor of ['local', 'claude'] as const) {
+      const d = await desk({ vendor, settings: { permissions: 'ask' } });
+      const { id } = await d.working('project');
+      await d.asks(id, 'look', 'Bash', { command: 'ls -R src test 2>/dev/null; cat package.json' });
+      assert.equal(d.card(id, 'look')?.tool, vendor === 'local' ? 'Bash' : 'AskUserQuestion');
+    }
+  });
   const outside = { file_path: 'F:/elsewhere/a.ts', content: 'x' };
   const publishes = { command: 'git push' };
   test('raises its size and holds the action until a contract covers it', async () => {
@@ -423,7 +432,7 @@ describe('what the job costs', () => {
 
   test("a goal's fix with no known price counts as the whole day", async () => {
     const spent: number[] = [];
-    const d = await desk({ replaced: { goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => false, spent: (_project, usd) => void spent.push(usd) } }) } });
+    const d = await desk({ replaced: { goals: () => ({ port: { ...quietGoals, spent: (_project, usd) => void spent.push(usd) } }) } });
     const { id } = await d.working('project', { goalFix: 'p' });
     d.port.spend(id, 0.5);
     d.port.spend(id, null);

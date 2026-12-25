@@ -41,7 +41,6 @@ export const faberCall = (s: Services, commands: Commands): CallAnswerer => asyn
   reply(ok, bounded(text));
 };
 
-// contract-request: `accessOf` of src/host/run.ts calls this from `noteRanUnasked`.
 /** The line that says Faber ran one of the agent's commands without asking, on the reply under way, else on the last one.
  * `label`: the group its card would have named. A conversation with no reply yet gets none. */
 export async function noteRanUnasked(s: Services, conversation: string, label: string, ok: boolean): Promise<void> {

@@ -1,6 +1,6 @@
 // The sidebar's rows, what a start recovers from the files and the pages of a saved conversation that agents read.
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { decode } from '../../../src/shared/codec/json.ts';
@@ -29,6 +29,21 @@ const titles = async (store: Archive): Promise<string[]> => (await store.list())
 const plain = (id: string, title: string): unknown => ({ ...recorded(), id, title });
 
 describe('the list', () => {
+  test('a failed scan retains rows and requests another look', async () => {
+    const root = temporaryFolder('missing-list');
+    const store = openArchive(root);
+    put(root, 'c1', plain('c1', 'First'));
+    assert.deepEqual(await titles(store), ['First']);
+    const dir = join(root, 'conversations');
+    renameSync(dir, dir + '-away');
+    assert.deepEqual(await titles(store), ['First']);
+    assert.ok(store.rows.unsure());
+    renameSync(dir + '-away', dir);
+    put(root, 'c1', plain('c1', 'Restored'));
+    assert.deepEqual(await titles(store), ['Restored']);
+    assert.ok(!store.rows.unsure());
+  });
+
   test('reads a file again only when it changed', async () => {
     const root = temporaryFolder('store');
     const store = openArchive(root);

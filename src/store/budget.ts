@@ -25,7 +25,7 @@ export interface LedgerFile extends KeptFile<Ledger> {
 
 /** Opens for this handle alone: Windows then refuses every other opening, and macOS every other lock. */
 const ALONE = process.platform === 'win32' ? 0x1000_0000 : process.platform === 'darwin' ? 0x20 | constants.O_NONBLOCK : 0;
-// contract-request: a lock on Linux (`flock`), which Node cannot take: two engines there are not told apart yet.
+// Node cannot take a lock on Linux (`flock`): two engines there are not told apart yet.
 
 const vendors = (ledger: Ledger): VendorLedger[] => [ledger.claude, ledger.codex, ledger.gemini];
 

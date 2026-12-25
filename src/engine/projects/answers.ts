@@ -11,7 +11,6 @@ import { field, isRecord } from '../../lib/json.ts';
 import { byCodePoint } from '../../lib/text.ts';
 import type { AnswerPage, Room } from '../../shared/engine.ts';
 import { Fail } from '../../shared/failure.ts';
-import type { AnswerReads } from '../commits.ts';
 import type { Changed } from '../rooms.ts';
 
 /** The pages one answer pictures, at most. */
@@ -97,10 +96,9 @@ export async function projectRooms(s: Services, id: string): Promise<Room[]> {
   const asked = askedIn(c);
   const folder = await s.conversations.folder(id).catch(unlessUnported(undefined));
   if (folder === undefined) return [];
-  const reads = s.changes as AnswerReads;
   const changed: Changed[] = [];
   for (const one of asked) {
-    const files = await Promise.resolve().then(() => reads.answerChanges(id, one.message, 0)).then((c) => c.files.map((f) => f.path), unlessUnported([]));
+    const files = await Promise.resolve().then(() => s.changes.answerChanges(id, one.message, 0)).then((c) => c.files.map((f) => f.path), unlessUnported([]));
     changed.push({ ...one, files });
   }
   return s.workers.run('rooms', folder, changed, await answerPictures(s, id));

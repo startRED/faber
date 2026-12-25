@@ -50,15 +50,10 @@ export const learning = (s: Services): Learning => {
       learn(what, stepUp ? 'stepUp' : 'redo');
     },
     async forget() {
-      await s.store.learned
-        .change((held) => {
-          const next = structuredClone(held);
-          forget(next);
-          return next;
-        })
-        .catch(() => {
-          throw new Fail('error.autoLearned.forget');
-        });
+      forget(s.store.learned.now());
+      await s.store.learned.change(() => ({ kinds: {} })).catch(() => {
+        throw new Fail('error.autoLearned.forget');
+      });
     },
   };
 };

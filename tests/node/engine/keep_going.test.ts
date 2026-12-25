@@ -180,6 +180,7 @@ test('a message on its way when the shared process went is not sent again by its
     d.live.delete(id);
     d.says(id, { type: 'error', message: 'reason.sharedServiceStopped', fatal: true }, sid);
     await settled();
+    if (stage === 'at work') assert.equal(d.lastOf(id).halt, 'reason.keepGoing.deliveryUnknown', 'at once, not after a rest that says it will go on');
     await passes(d, 3600);
     const last = d.lastOf(id);
     assert.deepEqual([last.status, last.error, last.halt], ['error', 'reason.sharedServiceDeliveryUnknown', 'reason.keepGoing.deliveryUnknown'], stage);
@@ -604,6 +605,20 @@ test('turning it on lets the goal that a Stop held go on again, before the next 
   await d.call('keep_going', { id, on: true });
   await d.call('keep_going', { id, on: false });
   assert.deepEqual(rearmed, [[id, false]]);
+});
+
+test('Keep going sends the full check repair and command names', async () => {
+  const d = await desk();
+  const id = await started(d);
+  const report = `Faber did not accept done: ${'x'.repeat(2100)} final failure`;
+  d.s.conversations.message(id, d.lastOf(id).id, (m) => {
+    m.conclusionError = report;
+    m.checks = { state: 'failed', passed: 0, failed: [{ command: 'npm test', lines: ['final failure'] }] };
+  });
+  await answers(d, id, 'Checking.');
+  const sent = messages(d, id).at(-2);
+  assert.equal(sent?.text, report);
+  assert.deepEqual(sent?.wake, { why: 'wake.checksFixing', checks: ['npm test'] });
 });
 
 test('a refused conclusion is sent back with the reason instead of the next task', async () => {

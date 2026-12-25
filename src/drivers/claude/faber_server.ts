@@ -1,7 +1,6 @@
 // Faber's own MCP server as Claude Code speaks to it over stdio: which tools a session holds, and how one of its messages
 // becomes an answer or an event of the engine.
-// contract-request: names, `Tools`, `mcpWith`, `mcpResult`, `toolEvent` and `toolLabel` belong to src/drivers/helper.ts
-// (engine-drivers/src/helper.rs). The definitions of the tools are other lanes' words, so they come in through `Definitions`.
+// The definitions of the tools are other modules' words, so they come in through `Definitions`.
 import type { CallType, EngineEvent, Tuning } from '../contract.ts';
 import { at, type Json, str } from '../json.ts';
 import { toolOf as progressTool } from '../progress.ts';

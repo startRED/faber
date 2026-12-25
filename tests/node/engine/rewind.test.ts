@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
-import type { ModuleFactory } from '../../../src/contract/ports.ts';
+import type { Changes, ModuleFactory } from '../../../src/contract/ports.ts';
 import { changesWith } from '../../../src/engine/changes.ts';
+import { cards } from '../../../src/engine/projects/card.ts';
 import { buildChecks } from '../../../src/engine/checks.ts';
-import type { RewindPort } from '../../../src/engine/rewind.ts';
 import type { HistoryCalls } from '../../../src/engine/rewind/calls.ts';
 import { type HistoryThread, type OpenHistory, openHistory } from '../../../src/engine/rewind/history.ts';
 import { newId } from '../../../src/lib/ids.ts';
@@ -19,6 +19,7 @@ import { later, laterKept } from '../later.ts';
 import { Listing, newFolder } from '../projects/rewind/support.ts';
 import { printed, silent } from '../projects/verify_support.ts';
 import { type Desk, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
+import { quietCopies } from './support/quiet.ts';
 
 /** The real thread, with a step of the test around each call. */
 const around = (step: (name: string, run: () => Promise<unknown>) => Promise<unknown>): OpenHistory => async (options) => {
@@ -35,7 +36,7 @@ afterEach(async () => {
 
 interface Bench extends Desk {
   readonly git: Listing;
-  readonly port: RewindPort;
+  readonly port: Changes;
   write(name: string, text: string): void;
   read(name: string): string | null;
   /** The point of the last message the person sent. */
@@ -56,7 +57,7 @@ const bench = async (options: Partial<DeskOptions> & { readonly open?: OpenHisto
   const asked = (id: string) => desk.s.conversations.get(id)?.messages.findLast((m) => m.role === 'user');
   const made: Bench = Object.assign(desk, {
     git,
-    port: desk.s.changes as RewindPort,
+    port: desk.s.changes,
     write: (name: string, text: string) => writeFileSync(path(name), text),
     read: (name: string) => (existsSync(path(name)) ? readFileSync(path(name), 'utf8') : null),
     point: (id: string) => asked(id)?.rewind,
@@ -493,7 +494,8 @@ test('a restore has its folder to itself', async () => {
 /** Copies in `folder`; `look` says whether what git found still holds when the deletion goes on, or throws why it may not. */
 const copied = (folder: () => string, look: (discard: boolean) => Promise<boolean>, judged: () => void = () => {}): ModuleFactory<'copies'> => () => ({
   port: {
-    ready: async () => null, guarded: () => null, folder, storage: () => null, branched: async (_source, _branch, create) => create(null), sweep: () => {}, sweeping: () => false,
+    ...quietCopies,
+    folder,
     async release(_id, discard) {
       const holds = await look(discard);
       return { stands: () => (judged(), holds), drop: () => {} };
@@ -1057,4 +1059,27 @@ test('a cut restore of the messages alone is finished also when the project\'s f
   await next.call('rewind_recover', { id });
   assert.deepEqual([next.port.blocked(id), next.s.conversations.get(id)?.messages], [false, []]);
   await next.port.mayRemove(id);
+});
+
+test("Faber's own rules file is whole before the AI has the words, so an undo of the turn takes it back for good", async () => {
+  const gate = Promise.withResolvers<void>();
+  const desk = await bench();
+  desk.git.names = ['a.txt', '.faber/rules.md'];
+  mkdirSync(join(desk.project, '.faber'));
+  desk.write('a.txt', 'before');
+  Object.assign(desk.s.store, { refreshRules: async (_: string, folder: string) => (await gate.promise, writeFileSync(join(folder, '.faber/rules.md'), 'rules'), { stacks: [] }) });
+  Object.assign(desk.s.projects, cards(desk.s));
+  const { id } = desk.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
+  void desk.s.turns.sendByItself(id, 'Do the work.', { why: 'wake.asked' });
+  await until(() => desk.live.has(id));
+  await settled();
+  const words = () => desk.commands.filter(({ command }) => command.kind === 'send').length;
+  assert.equal(words(), 0);
+  gate.resolve();
+  await until(() => words() === 1);
+  const message = await desk.turn(id, 'after');
+  const { restored, kept, partial } = await desk.restore(id, message, 'files');
+  assert.deepEqual([restored, kept, partial], [['.faber/rules.md', 'a.txt'], [], false]);
+  await settled();
+  assert.deepEqual([desk.read('.faber/rules.md'), desk.read('a.txt')], [null, 'before']);
 });
