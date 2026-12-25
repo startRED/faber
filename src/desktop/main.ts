@@ -420,8 +420,8 @@ const shellHandlers: HandlersOf<ShellCalls> = {
     return revealed(file, (path) => shell.showItemInFolder(path));
   },
   openLink: ({ url }) => openLink(url),
-  setTexts: ({ texts }) => {
-    tray?.setTexts(texts);
+  setTexts: async ({ texts }) => {
+    await tray?.setTexts(texts);
     lastTexts = tray?.texts() ?? null;
   },
   updateStatus: () => updates.status(),

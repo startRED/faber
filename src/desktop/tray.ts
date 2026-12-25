@@ -28,13 +28,14 @@ export interface FaberTray {
   halted(notice: Halted): void;
   /** The window closed: while something runs, one short note that Faber stays and the work goes on. */
   windowClosed(): void;
-  setTexts(value: unknown): void;
+  setTexts(value: unknown): Promise<void>;
   texts(): ShellTexts;
   destroy(): void;
 }
 
 export function createTray(host: TrayHost): FaberTray {
   let texts = loadTexts(host.dataDir);
+  let unsaved = false;
   let now: Counts = { running: 0, needsYou: 0 };
   let drawn = '';
   const watch = createWatch();
@@ -121,18 +122,20 @@ export function createTray(host: TrayHost): FaberTray {
     },
     halted: (notice) => void deliver([haltedNotice(texts, notice)]),
     windowClosed: () => void (now.running > 0 && deliver([{ text: texts.closedNote, conversationId: null }])),
-    setTexts(value) {
+    async setTexts(value) {
       const sent = shellTexts(value);
       if (sent === null) throw new Error('error.host.badArgs');
-      if (JSON.stringify(sent) !== JSON.stringify(texts)) {
-        try {
-          saveTexts(host.dataDir, sent);
-        } catch (error) {
-          console.error("faber: the tray's words could not be kept:", error);
-        }
-        texts = sent;
-      }
+      const changed = unsaved || JSON.stringify(sent) !== JSON.stringify(texts);
+      texts = sent;
       words();
+      if (!changed) return;
+      try {
+        await saveTexts(host.dataDir, sent);
+        unsaved = false;
+      } catch (error) {
+        unsaved = true;
+        console.error("faber: the tray's words could not be kept:", error);
+      }
     },
     texts: () => texts,
     destroy: () => icon.destroy(),

@@ -8,6 +8,7 @@ import { language, message, oneAtATime, type Words, words } from '../../../src/d
 import { askedAhead, AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutostart } from '../../../src/host/autostart.ts';
 import { awakePolicy, keepInStep } from '../../../src/host/awake.ts';
 import { ENGLISH } from '../../../src/host/tray/decide.ts';
+import { realDisk } from '../../../src/lib/files.ts';
 import { loadTexts, saveTexts } from '../../../src/host/tray/texts.ts';
 import { temporaryFolder } from '../temp.ts';
 
@@ -184,11 +185,21 @@ test('the chime is a short, quiet, standard sound that starts and ends silent', 
   assert.ok(peak > 3000 && peak < 14_000, `${peak}`);
 });
 
-test('the words the screen sent last are there after a restart', () => {
+test('tray words survive a busy replacement', { skip: process.platform !== 'win32' }, async (t) => {
+  const data = folder('busy-texts');
+  const rename = t.mock.method(realDisk, 'rename');
+  rename.mock.mockImplementationOnce(async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); });
+  const sent = { ...ENGLISH, open: 'Abrir' };
+  await saveTexts(data, sent);
+  assert.equal(rename.mock.callCount(), 2);
+  assert.deepEqual(loadTexts(data), sent);
+});
+
+test('the words the screen sent last are there after a restart', async () => {
   const data = folder('texts');
   assert.deepEqual(loadTexts(data), ENGLISH);
   const sent = { ...ENGLISH, open: 'Abrir o Faber' };
-  saveTexts(data, sent);
+  await saveTexts(data, sent);
   assert.deepEqual(loadTexts(data), sent);
   assert.deepEqual(readdirSync(data), ['shell-texts.json'], 'nothing half written stays');
   writeFileSync(path.join(data, 'shell-texts.json'), '{"open":1}');
