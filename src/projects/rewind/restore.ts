@@ -603,8 +603,10 @@ export class Restorer extends Store {
         journal.before = journal.after = conversation.saved;
       } else if (sameMessages(journal.before.messages, journal.after.messages)) {
         // Only files: the model chosen since and the messages that wait stay as they are now.
+        // The sessions are gone since the restore, and the record keeps those it had, as that of 2.0 does.
         const { native: _native, ...now } = conversation.saved;
-        journal.before = journal.after = { ...now, summary: journal.before.summary };
+        const since = ({ sessions, tentative, summary }: RewindSavedConversation): RewindSavedConversation => ({ ...now, sessions, tentative, summary });
+        [journal.before, journal.after] = [since(journal.before), since(journal.after)];
       }
       // The second time counts by itself: what the first one kept may all be back after it.
       Object.assign(journal, { partial: journal.partial && !journal.redo, redo: true, files_done: false, conversation_done: false });

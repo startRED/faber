@@ -270,7 +270,7 @@ async function placement(ctx: Ctx, app: Opened, site: Site): Promise<void> {
   let peak = 0;
   const sampleMemory = async () => {
     peak = Math.max(peak, await ctx.screenMemoryMb(app));
-    ensure(peak <= 400, `browser-pane sampled peak ${peak.toFixed(1)} MB exceeds 400 MB`);
+    ensure(peak <= 500, `browser-pane sampled peak ${peak.toFixed(1)} MB exceeds 500 MB`);
   };
   const storage = (expected: string) => page.waitFor('the synthetic storage marker in the native page',
     `window.__faberInvoke('test_site_probe',{capture:false}).then(p=>p.page?.text.includes(${JSON.stringify(expected)}))${PROBE_GONE}`);

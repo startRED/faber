@@ -57,7 +57,7 @@ try {
   for (let i = 0; i < 5; i += 1) await rename(ours, `T2.${i}`);
   assert.equal((await ours.call('save_settings', { patch: { userName: 'Bia' } })).error, undefined);
   assert.match(await refused('rust'), /32/);
-  assert.match(await refused('ts'), /error\.store\.otherFaber/);
+  assert.match(await refused('ts'), /another Faber/);
   await rename(ours, 'T3');
   said('after its saves both are still refused, and it goes on');
   assert.equal(await ours.stop(), 0);

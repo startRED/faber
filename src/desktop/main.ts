@@ -68,11 +68,9 @@ if (!testmode.sandboxed) recordCrashes(dataDir, app.getVersion(), COMMIT);
 
 app.enableSandbox();
 registerSchemes();
-// Features Faber does not use stay off: each one costs memory in every page.
-app.commandLine.appendSwitch('disable-features', ['SpareRendererForSitePerProcess', 'MediaRouter', 'Translate', ...testmode.disabledFeatures].join(','));
-// The screen drops a whole conversation each time another is opened: collected early, it does not pile up (src/host/heap.ts does
-// the same for the engine, which these do not reach).
-app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=2 --initial-old-space-size=32 --heap-growing-percent=50');
+// Features Faber does not use stay off: each one costs memory in every page. With the last one Chromium takes the pages that wait
+// out of sight (pane/lot.ts) for covered and draws nothing of them, so the agent would read a page before it drew itself.
+app.commandLine.appendSwitch('disable-features', ['SpareRendererForSitePerProcess', 'MediaRouter', 'Translate', 'CalculateNativeWinOcclusion'].join(','));
 app.commandLine.appendSwitch('disable-spell-checking');
 app.commandLine.appendSwitch('dns-prefetch-disable');
 app.commandLine.appendSwitch('disable-preconnect');
