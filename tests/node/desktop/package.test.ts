@@ -1,6 +1,6 @@
 // The package holds every file the app opens (scripts/package-files.mjs): a missing one would only show on a person's PC.
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -44,6 +44,16 @@ test('the uninstaller removes whole folders without going through a link in them
   const uninstall = script.slice(script.indexOf('Section Uninstall'));
   assert.doesNotMatch(uninstall, /RMDir \/r/);
   assert.equal(uninstall.match(/Call un\.RemoveTree/g)?.length, 3);
+});
+
+// Windows' Restart Manager ends everybody who has a file open: a backup that reads faber.exe would be closed with it.
+test('the installer hands Restart Manager the processes of Faber, never its file, to be ended', () => {
+  const windows = path.resolve(import.meta.dirname, '../../../installer/windows');
+  const text = readdirSync(windows).filter((name) => /\.ns[ih]$/.test(name)).map((name) => readFileSync(path.join(windows, name), 'utf8')).join('\n');
+  assert.equal(text.match(/RmShutdown/g)?.length, 1);
+  const before = text.slice(0, text.indexOf('RmShutdown'));
+  assert.match(before.slice(before.lastIndexOf('RmRegisterResources')), /^RmRegisterResources\(i r2, i 0, p 0, i r9, p r6,/);
+  assert.doesNotMatch(text, /taskkill|KillProcess/i);
 });
 
 test('a file that is not packed is named, whatever opens it', () => {

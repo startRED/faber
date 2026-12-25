@@ -26,6 +26,9 @@ The new files are written beside the old ones and renamed into place. `bin\faber
 last, right after `faber.exe`: the command line starts the `faber.exe` above it, and a new one beside the 2.0 program opened 2.0
 as an app in the middle of its own update. A call made during those seconds finds no command line. A failure puts every old file
 back.
+Only what runs this `faber.exe` is ended (`close-program.nsh`). Windows' Restart Manager also names whoever just reads it, a
+backup or an editor, and would end them too, as 2.0's installer does. A file one of them does not let go of for ten seconds stops
+the install or the uninstall whole: the version before still opens, and `update.log` or the window says who has it.
 Files the installer did not put there are never touched.
 
 ## This Faber's own updates
