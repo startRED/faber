@@ -51,6 +51,7 @@ export const standIns: Replaced = {
       moved: () => {},
       holds: () => false,
       followUps: () => [],
+      pictures: () => {},
       whyNotConcluded: () => null,
     },
   }),

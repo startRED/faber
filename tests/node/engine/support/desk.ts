@@ -145,6 +145,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     automatic: new Set<string>(),
     capped: false,
     reports: [] as string[],
+    /** The project each automatic pick was asked for. */
+    askedFor: [] as (string | undefined)[],
   };
   let background: BackgroundWork | undefined;
   const world = {
@@ -190,6 +192,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         compact: async () => {},
         compactAtBoundary: () => false,
         forget: () => {},
+        forgetAll: () => {},
         ask: async () => null,
         background: (id) => around.work.get(id) ?? background?.work(id) ?? null,
         openApart: async () => Promise.reject(new Error('none')),
@@ -204,7 +207,14 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         const why = vendor === 'local' ? null : gate(around.snaps[vendor] ?? free, null, { userTurn: { byHand: false } }, false, clock.now() / 1000);
         return why === null ? null : why === 'billing' ? 'error.billedPerUse' : 'error.quotaOut';
       };
-      return { port: { ...port, vendors: () => around.vendors, snap: (v) => around.snaps[v] ?? free, whyNot, fallback: () => ({ vendor, model: null, effort: 'medium', reason: 'reason.chosen', pace: null }) } };
+      return { port: { ...port, vendors: () => around.vendors, snap: (v) => around.snaps[v] ?? free, whyNot, fallback(choice, _area, project) {
+        around.askedFor.push(project);
+        // As the real one: a project that asks before it publishes leaves this AI out of Auto.
+        const guarded = project !== undefined && (s.store.projects.now().find((p) => p.id === project)?.limits?.requirePublishApproval ?? false);
+        const picked = choice.vendor === 'auto' ? around.vendors.find((v) => v !== 'gemini' || !guarded) : vendor;
+        if (!picked) throw new Fail('error.noSubscription');
+        return { vendor: picked, model: null, effort: 'medium', reason: 'reason.chosen', pace: null };
+      } } };
     },
     helpers: () => ({ port: { running: (id) => around.helpers.get(id) ?? [], stop: (id) => void stopped.push(id), settle: () => {}, stopLooser: (web) => void loose.push(web), start: () => {} } }),
     projects: (s) => ({
@@ -215,6 +225,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
           return s.store.projects.now().find((p) => p.id === id) as Project;
         },
         folder: async () => project,
+        openFolder: async () => s.store.projects.now()[0] as Project,
+        workIn: () => {},
         whyRefused: () => null,
         paused: (id) => s.store.projects.now().find((p) => p.id === id)?.paused ?? false,
         asksToPublish: (id) => s.store.projects.now().find((p) => p.id === id)?.limits?.requirePublishApproval ?? false,
@@ -255,10 +267,9 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       const before = heard.length;
       s.turns.heard(id, live.get(id)?.sid ?? 0, { type: 'permission', requestId, tool, input });
       await settled();
-      // The folder of the conversation is looked at on the real disk, which takes its time on a busy PC. One that gets neither a
-      // card nor an answer is waited for a little.
+      // The folder of the conversation is looked at on the real disk: it is over when the request has a new answer or a card.
       const decided = (): boolean => heard.length > before || (s.conversations.get(id)?.messages.some((m) => m.permissions?.some((p) => p.requestId === requestId)) ?? false);
-      for (let i = 0; i < 40 && !decided(); i += 1) await new Promise((done) => setTimeout(done, 5));
+      for (let i = 0; i < 400 && !decided(); i += 1) await new Promise((done) => setTimeout(done, 5));
       await settled();
     },
     done(id: string, ok = true, from = live.get(id)?.sid ?? 0): void {

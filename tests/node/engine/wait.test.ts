@@ -154,6 +154,17 @@ test('an account with no room leaves the reason, and only new evidence about it 
   assert.equal(returns(d, id), 1);
 });
 
+test('an AI that the project’s publishing rule leaves out is no room for the return', async () => {
+  const d = await desk();
+  const id = await waiting(d);
+  await d.s.projects.edit('p', (p) => ({ ...p, limits: { requirePublishApproval: true } }));
+  d.around.vendors = ['gemini'];
+  d.s.conversations.edit(id, 'turns', (c) => void (c.choice = { vendor: 'auto' }));
+  await passes(d, LOOK_AGAIN);
+  assert.equal(waitOf(d, id)?.problem, 'error.noSubscription');
+  assert.equal(returns(d, id), 0);
+});
+
 test('one whose delivery is not known never goes again, whatever is heard', async () => {
   const d = await desk();
   const id = await waiting(d);

@@ -134,3 +134,10 @@ test('a project paused while a session starts keeps it from opening', async () =
   const { error, opened, kept } = await starting('claude', rules);
   assert.deepEqual([error, opened.length, kept()], ['reason.project.paused', 0, 0]);
 });
+
+test('forgetting every session leaves nothing a new folder could go on from', () => {
+  const record: object = { sessions: { claude: 'a', codex: 'b' }, tentative: { gemini: 'c' }, costBase: { claude: { session: 'a', usd: 1 } }, title: 't' };
+  const conversations = (() => ({ port: { edit: (_id: string, _owner: string, change: (c: object) => void) => change(record) } })) as unknown as ModuleFactory<'conversations'>;
+  buildModules({ news: eventBus<EngineNews>(() => {}) }, { conversations, sessions }).services.sessions.forgetAll('x');
+  assert.deepEqual(record, { sessions: {}, tentative: {}, costBase: {}, title: 't' });
+});
