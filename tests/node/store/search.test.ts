@@ -12,7 +12,7 @@ import { STORE_JOBS, type StoreJobs } from '../../../src/store/jobs.ts';
 import { promptHistoryOf, recentFiles } from '../../../src/store/prompt_history.ts';
 import { type Results, matches, searchOf } from '../../../src/store/search.ts';
 import { type SearchMessage, WORD_LIMIT, hasPrefix, normalize, snippet, visible, vocabulary } from '../../../src/store/search_text.ts';
-import { openStore } from '../../../src/store/store.ts';
+import { openArchive } from '../../../src/store/archive.ts';
 import { temporaryFolder } from '../temp.ts';
 import { failingDisk, long, said, step } from './support.ts';
 
@@ -24,14 +24,14 @@ const chat = (id: string, texts: readonly (string | Message)[], more: Partial<Co
 const answer = (text: string, more: Partial<Message> = {}): Message => said('answer', text, 1, { role: 'assistant', status: 'done', ...more });
 const fresh = () => {
   const root = temporaryFolder('search');
-  return { root, directory: join(root, 'conversations'), store: openStore(root) };
+  return { root, directory: join(root, 'conversations'), store: openArchive(root) };
 };
 const ids = ({ hits }: Results): string[] => hits.map((h) => h.conversationId);
 const put = (directory: string, c: { id: string }): void => writeFileSync(join(directory, `${c.id}.json`), JSON.stringify(c));
 
 describe('words', () => {
   test('of the person and of the final answer alone, small and without accents', () => {
-    const m: SearchMessage = { role: 'assistant', text: '🦀 narration. CAFÉ com açúcar', status: 'done', activityEnd: '🦀 narration. '.length };
+    const m: SearchMessage = { id: 'm', at: 1, role: 'assistant', text: '🦀 narration. CAFÉ com açúcar', status: 'done', activityEnd: '🦀 narration. '.length };
     assert.equal(normalize(visible(m)), 'cafe com acucar');
     assert.deepEqual(snippet(visible(m), ['cafe', 'acucar']), { snippet: 'CAFÉ com açúcar', highlights: [{ start: 0, end: 4 }, { start: 9, end: 15 }] });
     assert.equal(visible({ ...m, status: 'streaming' }), '');
@@ -93,7 +93,7 @@ describe('a search', () => {
     for (const area of ['chat', 'project'] as const) {
       const { root, store: first } = fresh();
       await first.saveChecked(chat('physics', ['Why is the sky blue?', answer(`${'earlier words '.repeat(5000)}${rayleigh}${' later words'.repeat(5000)}`), ...Array.from({ length: 200 }, () => 'A newer message. '.repeat(100))], { area, title: 'Physics' }));
-      const { search } = openStore(root);
+      const { search } = openArchive(root);
       assert.equal((await search.query('Rayleigh', area)).ready, false);
       await search.start();
       const { ready, hits } = await search.query('RAYLEI,wavel', area);
@@ -110,7 +110,7 @@ describe('a search', () => {
     const c = long(9, { area: 'chat' });
     c.messages[1]!.text += ' needle here';
     await store.saveChecked(c);
-    const { search } = openStore(root);
+    const { search } = openArchive(root);
     await search.start();
     const { hits } = await search.query('needle', 'chat');
     assert.deepEqual(hits.map((h) => h.messageIndex), [1]);
@@ -237,7 +237,7 @@ describe('the index', () => {
     await search.settled();
     assert.ok(read <= 2, `${read} readings`);
     assert.deepEqual(ids(await search.query('latest', 'chat')), ['c']);
-    const failing = openStore(root, { disk: failingDisk(1, 'ENOSPC', true) });
+    const failing = openArchive(root, { disk: failingDisk(1, 'ENOSPC', true) });
     await failing.search.start();
     c.messages[0]!.text = 'never saved';
     await assert.rejects(failing.saveChecked(c));
@@ -321,7 +321,7 @@ describe('the prompts of the past', () => {
       await save('wrong-area', [at('wrong area', 100)], { area: area === 'chat' ? 'project' : 'chat' });
       if (area === 'project') await save('wrong-project', [at('wrong project', 100)], { projectId: 'two' });
       ['open', 'middle', 'recent'].forEach((id, i) => utimesSync(join(root, 'conversations', `${id}.json`), i + 1, i + 1));
-      const reopened = openStore(root);
+      const reopened = openArchive(root);
       for (const ready of [false, true]) {
         if (ready) await reopened.search.start();
         const read = (id?: string): Promise<string[]> => reopened.search.promptHistory(id, area, project.projectId);
