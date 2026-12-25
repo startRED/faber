@@ -43,6 +43,7 @@ test('a model found here joins the list by itself, and one taken off stays off',
   assert.deepEqual(view.models.map((m) => m.name), ['first', 'Big']);
   const model = view.models[1]!;
   assert.deepEqual([model.context, model.draft, model.file], [65_536, 3, file]);
+  assert.deepEqual([...new Set(desk.jobs)].sort(), ['localAbout', 'localModels'], 'folders and files are read off the main loop');
   assert.deepEqual([view.about[model.id], view.found], [{ size: large.length + 1000, context: 1_048_576, experts: true }, []]);
 
   await desk.call('remove_local_model', { id: model.id });

@@ -1,5 +1,6 @@
 // A restore cut at each of its steps, as the disk is then: what the next start makes of it.
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { closeSync, ftruncateSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,6 +34,8 @@ const kindOf = async (folder: string): Promise<ProtectedRoot> => {
   return Object.getPrototypeOf(root) as ProtectedRoot;
 };
 const kind = await kindOf(newFolder('kind'));
+/** A record of the history without the wait until the disk has it, which only a power cut could tell from the real one. */
+const quickly = async (root: ProtectedRoot, ...[name, , { bytes }]: Parameters<ProtectedRoot['replaceOwned']>): Promise<void> => writeFileSync(join(root.path, name), bytes);
 /** The process ends once this step of the first swap has its word in the journal. Answers what starts the next one. */
 const endsAt = (t: TestContext, at: SwapStage): (() => void) => {
   let ended = false;
@@ -383,48 +386,49 @@ test('a disk that fills up while a version is put back leaves the file as it was
 
 test('a file and a folder that change places lose nothing at any write the process ends at', { timeout: 240_000 }, async (t) => {
   const sides = { thing: ['thing'], folder: ['thing/deep/two', 'thing/one'] };
-  const names = ['replaceOwned', 'mutate', 'openRemovable', 'renameNew', 'removePreserved', 'privateCreate', 'removeOwned'] as const;
+  // Several cases at once, each with its own count: they mostly wait for the disk.
+  const cut = new AsyncLocalStorage<{ writes: number; readonly at: number }>();
+  for (const name of ['mutate', 'openRemovable', 'renameNew', 'removePreserved', 'privateCreate', 'removeOwned', 'replaceOwned'] as const) {
+    const real = kind[name] as (...args: unknown[]) => Promise<unknown>;
+    t.mock.method(kind, name, function (this: ProtectedRoot, ...args: unknown[]) {
+      const now = cut.getStore();
+      if (now && ++now.writes >= now.at) return Promise.reject(new Error('the process ended'));
+      return name === 'replaceOwned' ? quickly(this, ...(args as Parameters<ProtectedRoot['replaceOwned']>)) : real.apply(this, args);
+    } as never);
+  }
+  /** Answers whether the process got to the end. */
+  const one = async (had: readonly string[], has: readonly string[], step: 'restore' | 'redo', at: number): Promise<boolean> => {
+    const s = await Desk.start();
+    for (const name of had) s.write(name, `before ${name}`);
+    s.git.names = [...had];
+    await s.capture('m1', 1);
+    rmSync(s.path('thing'), { recursive: true });
+    for (const name of has) s.write(name, `after ${name}`);
+    s.git.names = [...has];
+    await s.seal(2);
+    if (step === 'redo') await s.history.acknowledge((await s.restore('m1', 'both', 3)).id);
+    const saved = structuredClone(s.saved);
+    const [offered] = s.history.redos(s.conversation, 3);
+    const count = { writes: 0, at };
+    const done = await cut.run(count, () => (step === 'restore' ? s.restore('m1', 'both', 3) : s.redo(offered?.id ?? '', 4))).catch(() => null);
+    const whole = count.writes < at;
+    if (!whole) s.saved = saved;
+    else assert.ok(at > 5 && done && !done.partial);
+    await s.reopen(5);
+    if (s.history.recoveryFor(CONVERSATION)) await s.recover();
+    for (const journal of s.history.pending(CONVERSATION)) await s.history.acknowledge(journal.id);
+    // Whatever was reached, undoing brings what the turn left, unless nothing had begun.
+    for (const { id } of s.history.redos(s.conversation, 6)) {
+      await s.redo(id, 6, [...had, ...has]);
+      await s.history.acknowledge(id);
+    }
+    const there = readdirSync(s.folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length;
+    assert.deepEqual([has.map((name) => s.has(name) && s.read(name)), there], [has.map((name) => `after ${name}`), has.length], `${had[0]}, ${step}, write ${at}`);
+    return whole;
+  };
   for (const [had, has] of [[sides.thing, sides.folder], [sides.folder, sides.thing]] as const) {
     for (const step of ['restore', 'redo'] as const) {
-      for (let at = 1, last = false; !last; at++) {
-        const s = await Desk.start();
-        for (const name of had) s.write(name, `before ${name}`);
-        s.git.names = [...had];
-        await s.capture('m1', 1);
-        rmSync(s.path('thing'), { recursive: true });
-        for (const name of has) s.write(name, `after ${name}`);
-        s.git.names = [...has];
-        await s.seal(2);
-        if (step === 'redo') await s.history.acknowledge((await s.restore('m1', 'both', 3)).id);
-        const root = await openRoot(s.folder);
-        const kind = Object.getPrototypeOf(root) as ProtectedRoot;
-        root.close();
-        let writes = 0;
-        const mocks = names.map((name) => {
-          const real = kind[name] as (...args: unknown[]) => Promise<unknown>;
-          return t.mock.method(kind, name, function (this: ProtectedRoot, ...args: unknown[]) {
-            return ++writes >= at ? Promise.reject(new Error('the process ended')) : real.apply(this, args);
-          } as never);
-        });
-        const saved = structuredClone(s.saved);
-        const [offered] = s.history.redos(s.conversation, 3);
-        const done = await (step === 'restore' ? s.restore('m1', 'both', 3) : s.redo(offered?.id ?? '', 4)).catch(() => null);
-        for (const mock of mocks) mock.mock.restore();
-        last = writes < at;
-        if (!last) s.saved = saved;
-        else assert.ok(at > 5 && done && !done.partial);
-        await s.reopen(5);
-        const pending = s.history.recoveryFor(CONVERSATION);
-        if (pending) await s.recover();
-        for (const journal of s.history.pending(CONVERSATION)) await s.history.acknowledge(journal.id);
-        // Whatever was reached, undoing brings what the turn left, unless nothing had begun.
-        for (const { id } of s.history.redos(s.conversation, 6)) {
-          await s.redo(id, 6, [...had, ...has]);
-          await s.history.acknowledge(id);
-        }
-        const there = readdirSync(s.folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length;
-        assert.deepEqual([has.map((name) => s.has(name) && s.read(name)), there], [has.map((name) => `after ${name}`), has.length], `${had[0]}, ${step}, write ${at}`);
-      }
+      for (let at = 1, over = false; !over; at += 4) over = (await Promise.all([0, 1, 2, 3].map((more) => one(had, has, step, at + more)))).includes(true);
     }
   }
 });
@@ -487,4 +491,24 @@ test('a file that a cut left under another name is put right however late its fo
     await s.reopen(late + 1);
     assert.equal([...s.history.journals.values()].length, 0);
   }
+});
+
+test('a cut redo that is finished whole says nothing of a file that the restore had kept', async (t) => {
+  const s = await Desk.start();
+  for (const name of ['mine', 'file']) s.write(name, 'before');
+  s.git.names = ['mine', 'file'];
+  await s.capture('m1', 1);
+  for (const name of ['mine', 'file']) s.write(name, 'after');
+  await s.seal(2);
+  s.write('mine', 'of the person');
+  const { id, kept } = await s.restore('m1', 'both', 3);
+  assert.deepEqual(kept, ['mine']);
+  await s.history.acknowledge(id);
+  const undo = endsAt(t, 'beforeInstall');
+  await s.redo(id, 4).catch(() => {});
+  undo();
+  await s.reopen(5);
+  assert.equal(s.history.recoveryFor(CONVERSATION), true);
+  assert.equal(await s.recover(), false);
+  assert.deepEqual([s.read('mine'), s.read('file')], ['of the person', 'after']);
 });

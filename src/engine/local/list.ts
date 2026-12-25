@@ -1,17 +1,16 @@
 // The list of models on this PC: the ones found here join it by themselves, the ones the person took off stay off. Only names
 // of folders, the first bytes of each model and small files are read.
 import { randomBytes } from 'node:crypto';
-import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Services } from '../../contract/ports.ts';
-import type { LocalAbout, LocalAdded, OwnEngine } from '../../shared/engine.ts';
+import type { LocalAdded, OwnEngine } from '../../shared/engine.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { LocalModel, LocalModels, LocalPc } from '../../shared/store.ts';
-import { answers, type Header, of as headerOf } from '../../store/local_models/gguf.ts';
 import { engineFiles, ownEngine, type Runner } from '../../store/local_models/pc.ts';
-import { argumentsOf, checked, filesOf, isEngine, isModel, MAX_MODELS, modelOf, suited } from '../../store/local_models.ts';
-import { found, imported, lmStudioModels, runnerFor } from './found.ts';
+import { argumentsOf, checked, isEngine, isModel, MAX_MODELS, suited } from '../../store/local_models.ts';
+import { lmStudioModels, runnerFor } from './found.ts';
+import { real, type Seen } from './look.ts';
 
 export interface PcParts {
   /** The person's own folder, where LM Studio keeps its own; null when it cannot be known, and in tests. */
@@ -19,22 +18,6 @@ export interface PcParts {
   readonly pc: () => Promise<LocalPc>;
 }
 
-/** A library entry may be a link to the file the person added from its own folder. */
-export const real = (file: string): string => {
-  try {
-    return realpathSync.native(file);
-  } catch {
-    return file;
-  }
-};
-const sizeOf = (file: string): number | null => statSync(file, { throwIfNoEntry: false })?.size ?? null;
-const headerOrNull = (file: string): Header | null => {
-  try {
-    return headerOf(file);
-  } catch {
-    return null;
-  }
-};
 /** The model, or the refusal of its first wrong value. */
 export const valid = (given: LocalModel): LocalModel => {
   const seen = checked(given);
@@ -69,11 +52,12 @@ export const localList = (s: Services, parts: PcParts) => {
     ...(parts.home === null ? [] : [lmStudioModels(parts.home)]),
   ];
   const runner = (saved = now()): Runner | null => runnerFor(saved.engine, s.dataDir, parts.home);
-  /** A model for `file`, with the settings LM Studio keeps for it or, without any, the ones that suit it and this PC. */
-  const made = async (file: string, header: Header): Promise<LocalAdded> => {
+  const look = (file: string): Promise<Seen> => s.workers.run('localModel', file, parts.home);
+  /** The model of a file, with the settings LM Studio keeps for it or, without any, the ones that suit it and this PC. */
+  const made = async ({ file, header, kept }: Seen): Promise<LocalAdded> => {
     const id = `local-${randomBytes(6).toString('hex')}`;
-    const kept = parts.home === null ? null : imported(modelOf(file, id), parts.home, header.context);
-    return kept ? { model: kept, imported: true } : { model: suited(file, id, header, await parts.pc()), imported: false };
+    if (kept) return { model: { ...kept, id }, imported: true };
+    return { model: suited(file, id, header ?? { architecture: '', experts: false, drafts: false, silent: false }, await parts.pc()), imported: false };
   };
   const named = (saved: LocalModels, id: string | undefined): LocalModel => {
     const model = saved.models.find((m) => m.id === id);
@@ -81,18 +65,17 @@ export const localList = (s: Services, parts: PcParts) => {
     return model;
   };
   return {
-    now, change, folder, roots, runner, made, named,
+    now, change, folder, roots, runner, look, made, named,
 
     /** Puts on the list every model found on this PC that is not on it, unless the person took it off. */
     async find(): Promise<void> {
       const saved = now();
       if (saved.models.length >= MAX_MODELS) return;
-      const known = new Set([...saved.models.map((m) => m.file), ...(saved.hidden ?? [])].map(real));
+      const known = [...saved.models.map((m) => m.file), ...(saved.hidden ?? [])];
       const fresh: LocalModel[] = [];
-      for (const file of found(roots(saved))) {
-        const header = known.has(real(file)) ? null : headerOrNull(file);
-        if (!header || !answers(header)) continue;
-        const seen = checked((await made(file, header)).model);
+      for (const found of await s.workers.run('localModels', roots(saved), [], known, parts.home)) {
+        if (saved.models.length + fresh.length >= MAX_MODELS) break;
+        const seen = checked((await made(found)).model);
         if ('model' in seen) fresh.push(seen.model);
       }
       // Two folders may hold the same file, and a full list takes no more: neither is the person's mistake.
@@ -101,7 +84,7 @@ export const localList = (s: Services, parts: PcParts) => {
     /** Adds a model file. The engine has the last word on one Faber cannot read: its start says what is wrong with it. */
     async add(file: string): Promise<LocalAdded> {
       if (!isModel(file)) throw new Fail('error.localModel.file');
-      const added = await made(file, headerOrNull(file) ?? { architecture: '', experts: false, drafts: false, silent: false });
+      const added = await made(await look(file));
       const model = valid(added.model);
       await change((saved) => {
         const why = refusal(saved, file);
@@ -137,24 +120,12 @@ export const localList = (s: Services, parts: PcParts) => {
     },
 
     /** What each model's own file says. A model whose file left has nothing. */
-    about: (saved = now()): Record<string, LocalAbout> =>
-      Object.fromEntries(
-        saved.models.flatMap(({ id, file }) => {
-          const [first, ...rest] = filesOf(file).map(sizeOf);
-          if (first == null) return [];
-          const header = headerOrNull(file);
-          return [[id, { size: rest.reduce<number>((sum, size) => sum + (size ?? 0), first), context: header?.context ?? null, experts: header?.experts ?? false }]];
-        }),
-      ),
+    about: (saved = now()) => s.workers.run('localAbout', saved.models.map(({ id, file }) => ({ id, file }))),
     /** Model files that are here and not on the list. One that cannot lead a conversation is only there when the person took it
      * off, never as something missing. */
-    off(saved = now()): string[] {
-      const known = new Set(saved.models.map((m) => real(m.file)));
-      const all = new Set([...found(roots(saved)), ...(saved.hidden ?? [])]);
-      return [...all].filter((file) => {
-        const header = known.has(real(file)) ? null : headerOrNull(file);
-        return header !== null && answers(header);
-      });
+    async off(saved = now()): Promise<string[]> {
+      const seen = await s.workers.run('localModels', roots(saved), saved.hidden ?? [], saved.models.map((m) => m.file), null);
+      return seen.map(({ file }) => file);
     },
     /** The engine Faber can bring here; null on systems it brings none to. */
     async ownEngine(program: string | undefined): Promise<OwnEngine | null> {

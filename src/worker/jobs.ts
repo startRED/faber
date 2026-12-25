@@ -3,6 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { answer, scan } from '../core/map.ts';
+import { LOCAL_JOBS } from '../engine/local/look.ts';
 import { roomsOf } from '../engine/rooms.ts';
 import { copyRoots } from '../host/storage_choice/saved.ts';
 import { changedFiles, folderFiles } from '../projects/verify/changes.ts';
@@ -11,6 +12,7 @@ import { seedCopy } from '../projects/project/seed.ts';
 import { serverNames, serverSetup } from '../projects/mcp_servers.ts';
 import { result } from '../projects/verify/outcome.ts';
 import { exportJob } from '../store/export.ts';
+import { hashWhole } from '../store/install/download.ts';
 import { STORE_JOBS } from '../store/jobs.ts';
 import { searchNotes } from '../projects/memory_search.ts';
 import { NOTE_JOBS } from '../store/project_memory/jobs.ts';
@@ -20,6 +22,10 @@ import { savedUsage } from '../store/usage_history.ts';
 export const JOBS = {
   /** SHA-256 of a file, in hexadecimal. */
   hashFile: async (path: string): Promise<string> => createHash('sha256').update(await readFile(path)).digest('hex'),
+  /** The digest of a file of any size, in hexadecimal. In a thread of its own: `digestOf`. */
+  hashWhole,
+  /** The model files on this PC and what they say about themselves. */
+  ...LOCAL_JOBS,
   /** The text of a large JSON value; for a small one the copy across costs more than it saves. Never one
    *  a codec wrote: its exact numbers do not survive the way across. */
   stringify: (value: unknown): string => JSON.stringify(value) ?? 'null',
