@@ -13,6 +13,7 @@ import type { Attachment } from '../shared/store.ts';
 import type { SendRequest } from '../shared/engine.ts';
 import type { Wake } from '../shared/model.ts';
 import { settle } from './conversations/load.ts';
+import { nativePath } from '../projects/project/git.ts';
 import { folderOf } from './library/folder.ts';
 import { copyProjectAttachments } from './move_chat.ts';
 import { researchPhase } from './research.ts';
@@ -116,7 +117,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   const from = folderOf(s, { ...source, workingFolder: source.workingFolder }) as string;
   const to = join(s.chatDir, id);
   // A moved project's earlier file cards still belong to its Chat workspace.
-  if (source.workingFolder === undefined && (await isFolder(join(s.chatDir, source.id)))) await copyFolder(join(s.chatDir, source.id), to);
+  if (source.workingFolder === undefined && (await isFolder(join(s.chatDir, source.id)))) await copyFolder(nativePath(join(s.chatDir, source.id)), nativePath(to));
   if (source.area === 'project') {
     const names = messages.flatMap((m) => m.attachments ?? []);
     if (names.length) {
