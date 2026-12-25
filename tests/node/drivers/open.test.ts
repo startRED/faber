@@ -139,7 +139,7 @@ test('Claude Code gets the same token, hidden and ended the same way', async () 
   assert.ok(identity.revoked > 0);
 });
 
-const RUN = { port: 41_234, context: 65_536, name: 'Big' };
+const RUN = { server: 1, port: 41_234, context: 65_536, name: 'Big' };
 test('an agent on a model of this PC is sent to its server, and to nothing of the sign-in of the person', async () => {
   const parts = { ...claudeParts(new FakeProcess()), localEnvironment: ({ port }: typeof RUN) => agentEnvironment(modelOf('C:/big.gguf', 'local-big'), port, 'key-of-the-server') };
   claudeDriver('local', parts).open({ launch: launchOf({ tuning: { local: RUN } }), sink: () => {}, identity: identityOf() });

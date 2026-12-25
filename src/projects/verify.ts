@@ -14,13 +14,14 @@ import type { Changed } from './verify/changes.ts';
 import { type Journal, journal as journalIn, type Known } from './verify/journal.ts';
 import { ledger as ledgerIn, proofKey, type Ledger } from './verify/ledger.ts';
 import { type Log, noLog, openLog } from './verify/log.ts';
-import { type RunJobs, SMALL } from './verify/clean.ts';
+import { limited, type RunJobs, SMALL } from './verify/clean.ts';
 import { DEADLINE, MOVED, nothing, result } from './verify/outcome.ts';
 import { inputKey, type Local, localVars, NO_LOCAL, onNode, plan, type Planned, resultVariable, rustChecks, toolchain, type Vars } from './verify/plan.ts';
 import { check as runCheck, type Guard, GUARD_EVERY, type Ran, type Runner, type Spec } from './verify/run.ts';
 import { type Manifest, reads, rustDependents, rustManifests } from './verify/select.ts';
 import { pause, Stopped, until } from './verify/waiting.ts';
 import type { Clock } from '../lib/clock.ts';
+import type { Workers } from '../lib/workers.ts';
 import { asText, field } from '../lib/json.ts';
 import { trim } from '../lib/text.ts';
 import type { VerifyCheck, VerifyLevel, VerifyOutcome } from '../shared/projects.ts';
@@ -119,8 +120,9 @@ export interface VerifierOptions {
   readonly ledger?: Ledger;
   /** The free memory a build is admitted against; none: one build at a time. */
   readonly free?: Free;
-  /** Where a large output is scanned and read; none: here. */
-  readonly jobs?: RunJobs;
+  /** A worker of a run's own, where its large outputs are scanned and read; none: here. It ends with the run, so a Stop ends
+   * what it was at, and no other work of the engine waits behind it. */
+  readonly worker?: () => Workers;
   /** Hears of an error that is Faber's own: the run then ends stopped, never passed. */
   failed?(error: unknown): void;
 }
@@ -160,11 +162,12 @@ interface Turn {
   readonly vars: Vars;
   readonly runner: Runner;
   readonly stop: AbortSignal;
+  readonly jobs: RunJobs | undefined;
 }
 
 /** One per engine. It holds no process and no timer while idle. */
 export function verifier(options: VerifierOptions): Verifier {
-  const { clock, deadline = DEADLINE, guard, ledger, journal = journalIn(), free = () => undefined, jobs } = options;
+  const { clock, deadline = DEADLINE, guard, ledger, journal = journalIn(), free = () => undefined } = options;
   const gate = admission(clock);
   /** The key of the last pass, by folder and command. */
   const passed = new Map<string, string>();
@@ -269,11 +272,11 @@ export function verifier(options: VerifierOptions): Verifier {
   const spec = ({ request, vars }: Turn, tokens: readonly string[], memory?: number): Spec => ({
     program: tokens[0] ?? '', args: tokens.slice(1), cwd: request.folder, env: vars, memory,
   });
-  const run = (turn: Turn, what: Spec, log: Log): Promise<Ran> => runCheck(turn.runner, what, log, { deadline, clock, stop: turn.stop, guard, jobs });
+  const run = (turn: Turn, what: Spec, log: Log): Promise<Ran> => runCheck(turn.runner, what, log, { deadline, clock, stop: turn.stop, guard, jobs: turn.jobs });
   /** Large outputs are read in the worker. One it could not read still ended as it did. */
-  const read = async (command: string, ran: Ran, folder: string): Promise<VerifyCheck> =>
+  const read = async ({ jobs, request: { folder }, stop }: Turn, command: string, ran: Ran): Promise<VerifyCheck> =>
     jobs && ran.output.length > SMALL
-      ? await jobs.run('checkResult', command, ran, folder).catch(() => result(command, { ...ran, output: 'Faber could not read the output of this check; the log has it.' }, folder))
+      ? until(jobs.run('checkResult', command, ran, folder).catch(() => result(command, { ...ran, output: 'Faber could not read the output of this check; the log has it.' }, folder)), stop)
       : result(command, ran, folder);
 
   /** The dependencies a fresh copy lacks come first; the check that installs them, when it did not pass. */
@@ -284,7 +287,7 @@ export function verifier(options: VerifierOptions): Verifier {
     await gameOver(turn.stop);
     await log.line('== npm ci (the dependencies were not installed in this folder) ==');
     const ran = await run(turn, spec(turn, ['npm', 'ci', '--no-audit', '--no-fund']), log);
-    return ran.exit === 0 ? undefined : await read('npm ci', ran, folder);
+    return ran.exit === 0 ? undefined : await read(turn, 'npm ci', ran);
   };
 
   /** The turn of a check: a Cargo build waits for its place, and nothing starts while a game is in front. */
@@ -310,7 +313,7 @@ export function verifier(options: VerifierOptions): Verifier {
     for (let retried = false; ; retried = true) {
       const ran = await run(turn, spec(turn, tokens, memory), log);
       await log.line(`== ${command}: exit ${ran.exit ?? 'none'} after ${ran.millis} ms ==`);
-      const out = await read(command, ran, turn.request.folder);
+      const out = await read(turn, command, ran);
       const add = (note: string): void => void (out.summary = `${out.summary ?? ''}; ${note}`);
       const good = out.verdict === 'passed';
       const capped = !good && atCap(ran.peak, memory);
@@ -338,10 +341,10 @@ export function verifier(options: VerifierOptions): Verifier {
     }
   };
 
-  const all = async (request: Request, runner: Runner, stop: AbortSignal): Promise<VerifyOutcome> => {
+  const all = async (request: Request, runner: Runner, stop: AbortSignal, jobs: RunJobs | undefined): Promise<VerifyOutcome> => {
     const { folder, level, changed, commands, local = NO_LOCAL } = request;
     const began = clock.steady();
-    const turn: Turn = { request, project: request.project ?? folder, local, vars: localVars(local), runner, stop };
+    const turn: Turn = { request, project: request.project ?? folder, local, vars: localVars(local), runner, stop, jobs };
     const { planned, refused } = await plan(commands, folder);
     if (planned.length === 0 && refused.length === 0) return nothing(level, 'reason.verify.noChecks');
     if (level === 'fast' && changed?.files.length === 0) return nothing(level, 'reason.verify.nothingChanged');
@@ -440,12 +443,15 @@ export function verifier(options: VerifierOptions): Verifier {
           return started;
         },
       };
+      const pool = options.worker?.();
       let outcome: VerifyOutcome;
       try {
-        outcome = await all(await until(request(), stop.signal), runner, stop.signal);
+        outcome = await all(await until(request(), stop.signal), runner, stop.signal, pool && limited(pool, clock));
       } catch (e) {
         if (!stop.signal.aborted && !(e instanceof Stopped)) options.failed?.(e);
         outcome = nothing(level, 'reason.verify.stopped');
+      } finally {
+        await pool?.close();
       }
       // A failed confirmation never opens a restore just because its watcher ended.
       for (const gone of ends) if (!(await gone)) rememberUnknown(folder);

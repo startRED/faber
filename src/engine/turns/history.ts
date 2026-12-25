@@ -21,14 +21,31 @@ export const withHistory = (history: readonly Message[], text: string, temporary
   const intro = temporary ? 'Earlier in this temporary conversation:' : 'Earlier in this conversation, with another assistant:';
   return `${intro}\n\n${history.map((m) => transcript([m]) + attached(m, place)).join('\n\n')}\n\nNow the user says:\n${text}`;
 };
+type Handed = ReadonlySet<string>;
+/**
+ * Stopped before its question reached the CLI. `handed`: the replies whose question did in this run of Faber; one of an earlier
+ * run lists what it was given.
+ */
+const neverSent = (m: Message, handed: Handed): boolean =>
+  m.role === 'assistant' && m.status === 'stopped' && isBlank(m.text) && !m.tools?.length && m.sent === undefined && !handed.has(m.id);
+/**
+ * The words with what the person asked just before and stopped while the CLI was still starting. A session that goes on has
+ * everything else, but never heard of these.
+ */
+export const withMissed = (said: readonly Message[], text: string, handed: Handed, place: (file: string) => string): string => {
+  const since = said.slice(said.findLastIndex((m) => m.role === 'assistant' && !neverSent(m, handed)) + 1);
+  const missed = since.some((m) => neverSent(m, handed)) ? since.filter((m) => m.role === 'user') : [];
+  if (missed.length === 0) return text;
+  return `Before this the user also wrote, and stopped it before it reached you:\n\n${missed.map((m) => transcript([m]) + attached(m, place)).join('\n\n')}\n\nNow the user says:\n${text}`;
+};
 /**
  * What was said since `vendor` last answered here, for the session it goes back to, when a model on this PC took part: Auto
  * leaves one by itself, so the account must not go on as if those answers were never given. A turn that failed before its
  * first word, and a command of the CLI's own, carried nothing to it.
  */
-export const unheard = (said: readonly Message[], vendor: Vendor): readonly Message[] => {
+export const unheard = (said: readonly Message[], vendor: Vendor, handed: Handed = new Set()): readonly Message[] => {
   const last = said.findLastIndex((m, at) => {
-    if (m.role !== 'assistant' || m.vendor !== vendor || (m.status === 'error' && isBlank(m.text) && !m.tools?.length)) return false;
+    if (m.role !== 'assistant' || m.vendor !== vendor || neverSent(m, handed) || (m.status === 'error' && isBlank(m.text) && !m.tools?.length)) return false;
     const asked = said.slice(0, at).findLast((before) => before.role === 'user');
     return asked === undefined || !isCliCommand(vendor, asked.text);
   });
