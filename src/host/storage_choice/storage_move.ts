@@ -2,9 +2,11 @@
 // the engine exists, so nothing that uses a tool runs while it moves. The result stays for Storage to show, and the originals
 // stay until the person removes them.
 import { lstat, mkdir, readFile, rm } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { realDisk, replaceFile } from '../../lib/files.ts';
 import { realPath } from '../../projects/project/lease.ts';
+import { claimFolder } from '../../store/budget.ts';
 import { type OnStep, oldBytes, plan, type PlannedMove, recover, removeOld as removeOriginals, run } from '../../projects/tools/moving.ts';
 import { storageMoveOutcome } from '../../shared/codec/projects.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
@@ -168,12 +170,28 @@ async function startMove(data: string, choice: Choice, shell: MoveShell | undefi
   await saveResult(data, root !== undefined && asked === root ? await runMove(data, root, shell, mover, quit) : stopped(TARGET));
 }
 
+const moveWaits = async (data: string): Promise<boolean> => (await Promise.all(PENDING.map((name) => exists(join(folder(data), name))))).some(Boolean);
+
+/** The folder's claim, taken before anything moves: a second engine finds it taken from the first step of a move to its last.
+ * With a move pending, an engine still closing (the restart that asked for it) is waited for. */
+export async function claimData(data: string, quit?: AbortSignal, claim: (data: string) => Promise<FileHandle> = claimFolder, within = WAIT_MS): Promise<FileHandle> {
+  const until = performance.now() + ((await moveWaits(data)) ? within : 0);
+  for (;;) {
+    try {
+      return await claim(data);
+    } catch (e) {
+      if (performance.now() >= until || quit?.aborted) throw e;
+      await new Promise((next) => setTimeout(next, 100));
+    }
+  }
+}
+
 /** Before the engine opens. Answers the lock the host keeps for its life. Without it at start nothing was recovered or moved,
  * and it is asked for again while the engine runs. */
 export async function atStart(data: string, choice: Choice, shell: MoveShell | undefined, hold: Hold, mover: Mover = realMover, quit?: AbortSignal): Promise<{ close(): void }> {
   await realPath(folder(data));
   await mkdir(folder(data), { recursive: true });
-  const pending = (await Promise.all(PENDING.map((name) => exists(join(folder(data), name))))).some(Boolean);
+  const pending = await moveWaits(data);
   // Nothing to recover or move: no reason to make the start wait for another Faber.
   const lock = join(folder(data), LOCK);
   let held = await hold(lock, 0).catch(() => undefined);
