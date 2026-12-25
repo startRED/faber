@@ -21,7 +21,7 @@ import { guardIdentity } from './pane/identity.ts';
 import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
 import * as refusal from './refusal.ts';
-import { answerTo, dataFolder, frameColor, isScreen, profileFolder } from './rules.ts';
+import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder } from './rules.ts';
 import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { hearSessionEnd } from './session-end.ts';
 import { log } from './startup.ts';
@@ -35,9 +35,9 @@ import { createFaberWindow } from './window.ts';
 const ENGINE_STOP_MS = 60_000;
 /** Windows ends a program that takes 5 seconds to answer the end of the session. */
 const SESSION_END_MS = 4_000;
-const COMMIT = process.env.FABER_COMMIT ?? 'unknown';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
+const COMMIT = commitOf(root, process.env.FABER_COMMIT);
 const args = process.argv.slice(app.isPackaged ? 1 : 2);
 // Asking the program what it is never starts the app: no window, no updater, no second Faber.
 const said = answerTo(args, app.getVersion());
@@ -47,6 +47,11 @@ if (said !== null) {
 }
 // A person's copy is never driven from outside; the test runner asks with a variable of its own.
 if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe', 'remote-debugging-address'].some((name) => app.commandLine.hasSwitch(name))) process.exit(1);
+const kept = keptArgs(args);
+if (app.isPackaged && kept.length < args.length) {
+  app.relaunch({ args: kept });
+  process.exit(0);
+}
 
 const dataDir = dataFolder(process.env, app.getPath('appData'));
 mkdirSync(dataDir, { recursive: true });
@@ -64,8 +69,6 @@ app.commandLine.appendSwitch('disable-features', ['SpareRendererForSitePerProces
 app.commandLine.appendSwitch('disable-spell-checking');
 app.commandLine.appendSwitch('dns-prefetch-disable');
 app.commandLine.appendSwitch('disable-preconnect');
-// The screen fetches nothing from the network, so the network service runs inside this process instead of one of its own.
-app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
 // The GPU process is ended on purpose whenever the window closes; that must not count as crashes.
 app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
 testmode.prepare();

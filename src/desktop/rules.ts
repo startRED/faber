@@ -1,6 +1,8 @@
 // What the window may be and where it may go, as plain functions a test runs with no Electron.
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { AUTOSTART_FLAG } from '../host/autostart.ts';
 import { BUNDLE } from './legacy_drafts.ts';
 import themes from '../../assets/themes.json' with { type: 'json' };
 
@@ -124,6 +126,21 @@ export function dataFolder(env: NodeJS.ProcessEnv, config: string): string {
 export function profileFolder(env: NodeJS.ProcessEnv, localAppData: string): string {
   if (env.FABER_DATA_DIR) return path.join(env.FABER_DATA_DIR, 'webview-electron');
   return path.join(localAppData, BUNDLE, env.FABER_HIDDEN === '1' ? 'window-hidden' : 'window');
+}
+
+/** What of a start's own words an installed Faber keeps: its one flag. Chromium would obey any other switch (another proxy,
+ * no certificate check, no page security), and takes `-` and `/` for one too; words that are none do nothing. */
+export const keptArgs = (args: readonly string[]): string[] => args.filter((arg) => arg === AUTOSTART_FLAG || !/^[-/]/.test(arg));
+
+/** The commit a package was built from (`commit` in its package.json, written by scripts/dist.mjs), or what a run from source says. */
+export function commitOf(root: string, given: string | undefined): string {
+  try {
+    const { commit } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { commit?: unknown };
+    if (typeof commit === 'string' && commit) return commit;
+  } catch {
+    // Said below.
+  }
+  return given || 'unknown';
 }
 
 /** What Faber answers when asked what it is, before anything starts; null for a normal start. */
