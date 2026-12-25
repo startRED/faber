@@ -4,7 +4,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { alike } from './alike.mjs';
-import { differences, judge, openAsRust, unexplained } from './differ.mjs';
+import { differences, judge, openAlike, openAsRust, unexplained } from './differ.mjs';
 import { ROOT } from './engine.mjs';
 import { eachLine } from './lines.mjs';
 import { folded, Normal } from './normal.mjs';
@@ -159,6 +159,24 @@ test('a saved point that Rust alone left open is accepted, and nothing else abou
   assert.deepEqual(found({ file: b }, { file: a }), ['/file']);
   const page = (info) => JSON.stringify({ messages: [{ id: 'q', rewind: info }, { id: 'a', rewind: { ...info, id: '<id 9>' } }] }, null, 2);
   assert.equal(openAsRust(page(open), page(closed)), page(open));
+});
+
+test('what a helper was told may come before or after its first page, and only there', () => {
+  const play = (name, told, title = 'One') => alike({ steps: [], says: {}, calls: [], files: { [name]: JSON.stringify({ message: '<id 5>', tool: { id: 'call', input: { title }, ...(told && { told: [{ id: '<id 7>', text: told }] }) } }) } });
+  const [page, chat] = ['data/child-transcripts/<id 1>/0123abcd/call.json', 'data/results/one.json'];
+  assert.equal(differences(play(page, 'Look again'), play(page)).length, 0);
+  assert.notEqual(differences(play(page, 'Look again', 'Two'), play(page)).length, 0);
+  assert.notEqual(differences(play(chat, 'Look again'), play(chat)).length, 0);
+});
+
+test('where the other engine goes on, the point that Rust left open may be on either side, and nowhere else', () => {
+  const point = (sealed, entry, saved = 6) => ({ rewind: { id: '<id 4>', coverage: { saved }, sealed, cursor: { entry, turn: null } } });
+  const [open, closed] = [point(false, null), point(true, '<cursor 1>')];
+  const found = (a, b, changes) => differences(...openAlike(a, b, changes)).map(({ where }) => where);
+  assert.deepEqual(found([open, closed], [closed, open], true), []);
+  assert.deepEqual(found([open, closed], [closed, open], false), ['/1/rewind/sealed', '/1/rewind/cursor/entry']);
+  assert.deepEqual(found([open, closed], [closed, point(false, null, 5)], true), ['/1/rewind/coverage/saved']);
+  assert.deepEqual(found([closed], [point(true, '<cursor 2>')], true), ['/0/rewind/cursor/entry']);
 });
 
 test('a point that Rust alone left open is accepted in the record of its chat too, once both records have one form', () => {

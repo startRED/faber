@@ -53,6 +53,18 @@ test('a new conversation starts at the level sent with it, in its first save, an
   assert.equal(desk.s.approvals.mode(id), 'plan');
 });
 
+test('a branch that goes on from the session of the AI itself never says that its history was sent again', async (t) => {
+  const uuid = '0f0f0f0f-1111-4222-8333-444444444444';
+  for (const [nativeFork, note] of [[{ vendor: 'claude', point: { session: uuid, cursor: { entry: uuid, turn: null } } }, undefined], [undefined, 'note.historyResent']] as const) {
+    const desk = await deskOf(t);
+    const { id } = desk.s.conversations.create({ area: 'chat', choice: { vendor: 'claude' } });
+    desk.s.conversations.append(id, [newMessage('q', 'user', 'Plan the garden', 1), { ...newMessage('a', 'assistant', 'Roses first.', 2), vendor: 'claude', status: 'done' }]);
+    if (nativeFork) desk.s.conversations.edit(id, 'sessions', (c) => void (c.nativeFork = nativeFork));
+    await desk.s.turns.send(asks('And the pond?', { conversationId: id }));
+    assert.equal(desk.lastOf(id).note, note);
+  }
+});
+
 test('an account that may not serve is not spent on: the reply says why', async (t) => {
   const asked: unknown[] = [];
   const routing: ModuleFactory<'routing'> = (s) => {
@@ -558,9 +570,22 @@ test('what Auto read of a waiting message decides when it joins and whether it i
   apart = false;
   desk.s.turns.showQueue(id);
   assert.equal(desk.s.conversations.get(id)?.queued?.[0]?.after, true, 'what the person chose stays');
+  const edit = () => desk.call('edit_queued', { id, turnId: item?.id as string, text: 'Harder' });
+  const waits = () => desk.s.conversations.get(id)?.queued?.[0]?.after ?? false;
+  await edit();
+  assert.equal(waits(), true, 'told to wait, it waits with other words too');
   await desk.call('time_queued', { id, turnId: item?.id as string, after: false });
+  apart = true;
+  desk.s.turns.showQueue(id);
+  assert.equal(waits(), false, 'the person let it join');
+  await edit();
+  assert.equal(waits(), true, 'its new words are read again');
+  apart = false;
+  desk.s.turns.showQueue(id);
   desk.says(id, { type: 'tool', id: 'step', name: 'Read', input: {} } as never);
   desk.says(id, { type: 'toolResult', id: 'step', ok: true, text: '', parts: [] } as never);
+  // Words changed in the queue go in only once they are on the disk.
+  await settled();
   desk.says(id, { type: 'injected', tag: item?.id } as never);
   const question = desk.s.conversations.get(id)?.messages.find((m) => m.id === item?.id);
   assert.deepEqual([question?.text, question?.joins], ['Harder', undefined], 'another subject is a request of its own');
@@ -803,6 +828,22 @@ test('a new session hears why it gets the history: another AI answered, or Faber
     await desk.s.turns.send(asks('And tomorrow?', { conversationId: id }));
     const words = sent(desk).at(-1) ?? '';
     assert.ok(words.startsWith(`${intro}\n\n`) && words.includes('It is open.') && words.endsWith('And tomorrow?'), words);
+  }
+});
+
+test('a turn that moved to another AI with the conversation in its text is told it once', async (t) => {
+  for (const whole of [false, true]) {
+    const desk = await deskOf(t);
+    const { id } = await desk.working('chat');
+    desk.says(id, { type: 'text', text: 'It is open.' });
+    ends(desk, id);
+    await settled();
+    await desk.s.turns.send(asks('And tomorrow?', { conversationId: id }));
+    const { start } = desk.s.sessions;
+    Object.assign(desk.s.sessions, { start: async (...asked: Parameters<typeof start>) => ({ ...(await start(...asked)), fresh: true }) });
+    await desk.s.turns.dispatch({ conversation: id, reply: desk.lastOf(id).id, pick: { vendor: 'claude', model: null, effort: 'medium', reason: 'reason.moved.full', pace: null }, text: 'Summary: It is open. Now: And tomorrow?', images: [], byHand: false, ...(whole ? { whole } : {}) });
+    const words = sent(desk).at(-1) ?? '';
+    assert.deepEqual([words.split('It is open.').length - 1, words.startsWith('Summary:')], whole ? [1, true] : [2, false], words);
   }
 });
 

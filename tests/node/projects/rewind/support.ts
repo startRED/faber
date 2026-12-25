@@ -121,8 +121,8 @@ export class Desk {
     return this.applied(await this.history.redo({ conversationId: CONVERSATION, id, savedVersions }, this.conversation, at));
   }
   /** Answers whether only some of the files went back. */
-  async recover(): Promise<boolean> {
-    const { conversation, mixed } = await this.history.recoverConversation(this.conversation);
+  async recover(at = 0): Promise<boolean> {
+    const { conversation, mixed } = await this.history.recoverConversation(this.conversation, at);
     if (conversation) this.saved = taken(conversation);
     return mixed;
   }
