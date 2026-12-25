@@ -150,3 +150,16 @@ test('closing Faber stops a move at its next step, and ends the wait for another
   assert.ok(performance.now() - started < 5_000);
   assert.deepEqual(asked.slice(0, 2), [0, 120_000]);
 });
+
+test('"Don\'t move" pressed while the request is still measuring is not lost', async () => {
+  const { data, chosen } = profile();
+  const choice = await openChoice(data, false);
+  await choice.save(chosen);
+  const measured = Promise.withResolvers<void>();
+  const slow = fakeMover([], { plan: async () => (await measured.promise, [{ id: 'notes', folder: 'plugin/skills/notes', bytes: 5 }]) });
+  const asked = requestMove(data, choice, true, slow);
+  const cancelled = cancelMove(data);
+  setTimeout(measured.resolve, 20);
+  await Promise.all([asked, cancelled]);
+  assert.equal(existsSync(join(data, FOLDER, 'request.json')), false);
+});

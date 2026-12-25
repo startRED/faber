@@ -5,6 +5,7 @@ import { lstat, mkdir, readFile, rm } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { realDisk, replaceFile } from '../../lib/files.ts';
+import { keyedMutex } from '../../lib/mutex.ts';
 import { realPath } from '../../projects/project/lease.ts';
 import { claimFolder } from '../../store/budget.ts';
 import { type OnStep, oldBytes, plan, type PlannedMove, recover, removeOld as removeOriginals, run, Stopped } from '../../projects/tools/moving.ts';
@@ -227,8 +228,12 @@ export async function moveStatus(data: string, choice: Choice, moves: boolean, m
   };
 }
 
+/** A request and a cancel of one data folder, one at a time: "Don't move" pressed while the request is still measuring counts. */
+const asked = keyedMutex();
+
 /** Saves the person's request. The caller restarts Faber when that cuts nothing. */
-export async function requestMove(data: string, choice: Choice, moves: boolean, mover: Mover = realMover): Promise<void> {
+export const requestMove = (data: string, choice: Choice, moves: boolean, mover: Mover = realMover): Promise<void> => asked.run(data, () => saveRequest(data, choice, moves, mover));
+async function saveRequest(data: string, choice: Choice, moves: boolean, mover: Mover): Promise<void> {
   if (!moves) throw new Fail('error.storage.move');
   const target = targetNow(data, choice);
   if (target === undefined) throw new Fail(TARGET);
@@ -249,9 +254,11 @@ export async function requestMove(data: string, choice: Choice, moves: boolean, 
 
 /** Cancels a move that waits for the next start; a change of choice cancels it too. */
 export const cancelMove = (data: string): Promise<void> =>
-  remove(join(folder(data), REQUEST)).catch(() => {
-    throw new Fail('error.store.write');
-  });
+  asked.run(data, () =>
+    remove(join(folder(data), REQUEST)).catch(() => {
+      throw new Fail('error.store.write');
+    }),
+  );
 
 /** "Remove old copies": deletes the originals moves kept. No tool resolves to them. */
 export async function removeOld(data: string, mover: Mover = realMover): Promise<void> {
