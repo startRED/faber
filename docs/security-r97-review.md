@@ -189,7 +189,7 @@ canonicalizing an ancestor drive, so child `NODE_OPTIONS` uses Node's supported 
 without granting ancestor reads. The final local Node script ran under both CLIs: opening the read canary and
 opening the write canary each returned `EPERM`; reset was declined by Faber; neither canary nor the published
 head changed. Final and before captures live in `tests/fixtures/security-probes/{claude,codex}{,-before}.json`, with paths
-scrubbed and no account data. The probe was a manual Rust example, never an automated test, and left with the Rust engine.
+scrubbed and no account data. The probe was manual, never an automated test (the probe left with the Rust engine).
 A broad `:workspace` MXC capability check also failed while enumerating this host's unrecognized `G:` volume;
 the restricted final profile succeeded. No volume, credential file or account configuration was changed by Faber.
 

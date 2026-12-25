@@ -44,9 +44,16 @@ who caused that historical interruption.
 
 ### External Windows process proof
 
-The two-process proof drove a Rust example host and left with the Rust engine; nothing replaces it yet.
-`tests/node/engine/wait.test.ts` covers `wake_wait` (`tooSoon` before the saved deadline) and
-`tests/node/cli/cli.test.ts` the `faber wake` verb, in one process.
+One command, with nothing to build:
+
+```powershell
+node tests/node/desktop/wake.proof.mjs
+```
+
+Two processes of the real desktop app, hidden, are started by `faber wake` itself. It is refused with startup disabled,
+answers `tooSoon` before the saved time, and after the app is ended and the time passed the same command starts a second
+process that answers `blocked` with `error.noSubscription`; another deadline is `obsolete` and no message is added. It
+needs an awake Windows PC and about two minutes, with zero model calls. An operating-system schedule needs its own proof.
 
 On 2026-11-19, on the Rust build, the proof passed with detached launch and handle inheritance disabled: two distinct
 host processes, the same deadline before and after restart, the persisted account blocker and no new reply.
@@ -61,7 +68,7 @@ event type and IDs; the controlled driver checks cover reply ownership and the S
 - Regression checks failed before the corresponding fixes. Final local proofs: 483 engine library cases,
   41 helper cases, 74 and 82 driver recordings, 13 focused UI cases and all seven project checks passed.
   The final 17 wait cases include no-event deadlines, restart receipts, account refusal, new heads and merges.
-- On 2026-11-19 the isolated live Windows `autonomy_probe` completed in 42.7 seconds with Haiku/low.
+- On 2026-11-19 the isolated live Windows `autonomy_probe` (of the Rust engine; now `node scripts/bench/selfdev.mjs wait`) completed in 42.7 seconds with Haiku/low.
   Process 24960 saved the conversation and exited without engine shutdown. Process 16020 read the same wait start and
   deadline from disk 28.633 seconds early, then observed the account blocker 9 milliseconds after the deadline. After
   account confirmation it recorded one resumed reply. Process 15444 observed the same reply with no wait or dispatch

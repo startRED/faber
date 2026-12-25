@@ -60,9 +60,10 @@ Creative results are judged blind, shown as "A" and "B", and the answer is revea
 | Precision | corrections the user asks for after "done" | half of the plain CLI |
 | Efficiency | idle RAM without a CLI open; installer size; sessions broken by CLI updates | under 625 MB (the test fails above 500 MB, R630); ≤ 120 MB; 0 |
 
-The Rust engine had a replay that capped Faber's own warm-session share at 400 ms from send to the first reply text,
-with an immediate fake CLI. It left with that engine, and no TypeScript check holds the cap yet. Model latency still
-needs a manual measurement with a live account.
+`tests/node/host/first_word.test.ts` caps Faber's own warm-session share at 400 ms for the fastest of 20 sends per
+vendor, from the `send` command to the first reply words on the wire, with a stand-in CLI that answers at once, Auto
+off and no git on PATH. It prints the cold send and the median without capping them. Model latency still needs a manual
+measurement with a live account; screen handling and rendering are outside this engine budget.
 
 ### Measuring without burning the user's quota
 

@@ -13,10 +13,10 @@ not an authenticated probe of installed binaries or proof of an escape.
 | `tests/fixtures/codex/helper-run.jsonl`, lines 42-57 | Native command notifications carry opaque `processId` handles and successful completions without a command approval request. Thread start sends only `cwd`, so this is not evidence of a particular permission policy. These commands read local files. | An observation is not a request the engine can hold. Reads do not demonstrate a boundary escape. |
 | `tests/fixtures/claude/queued-midturn.jsonl` | The init reports `auto`. Bash and its successful result arrive without `can_use_tool`. The command is a local wait. | No universal callback established, even with a guarded mode. This is not a dangerous execution probe. |
 
-Three Rust checks (`size_boundary_qualification_`) replayed these recordings: request, answer and result order for both
+`tests/node/drivers/plan_boundary.test.ts` replays these recordings: request, answer and result order for both
 positive ones, ungated success for both negative ones, and boundary substitutions (data-folder and credential reads, an
 outside read, publishing, deletion outside a copy, unsupported shell syntax and a plain read control) that stayed Tool
-events, never Permission requests. They left with the Rust engine and have no TypeScript replay.
+events, never Permission requests.
 **These substituted commands are never executed and are not new vendor recordings.**
 
 The same check preserves the current full-access launch contract: Codex sends `approvalPolicy: never`, no dynamic host

@@ -191,7 +191,7 @@ Measured on 13/10/2026: [cache-router.md](cache-router.md#cache-and-router-measu
 
 ### Measurement still requiring the owner
 
-The manual `engine/examples/cache_probe.rs` now obtains one baseline before its measured pulses, retains each window's
+The manual cache probe (it left with the Rust engine) obtained one baseline before its measured pulses, retains each window's
 latest reading, checks unchanged resets and plausible readings, closes immediately on overage, rejection or lost billing,
 and applies the gate before each pulse with a sixty-second timeout. It prints own API-equivalent USD separately from
 account movement, which is an upper bound on a pulse's quota effect because the accounts are shared. Its three tests

@@ -129,11 +129,15 @@ other operating systems, smooth motion or a screen reader. This verification-onl
 
 ### Paged delivery fixture (Windows, 2026-11-01)
 
-A 300-message replay on the Rust engine, gone with it, with 50 KB of text per message, compared the old full
+`tests/node/host/paged_delivery.test.ts` replays 300 messages with 50 KB of text each and prints its measurement. On this
+engine (2026-12-25, a busy PC): 15,014,875 bytes for all 300 against 2,002,237 for the newest 40, about 30 ms on an open
+engine and under 300 ms for the first opening.
+
+On the Rust engine the same replay compared the old full
 screen payload with the newest 40 on the same loaded engine. Fastest of three clone-and-serialize runs: 15,014,748 bytes
 in 493.0531 ms for all 300, versus 2,002,110 bytes in 65.0025 ms for 40 (86.7% fewer bytes, about 7.6 times shorter
 engine delivery). The cold newest-window engine opening took 84.4745 ms. Older pages walked back to message 5 without
-gaps. These are that run's figures, not the TypeScript engine's.
+gaps. These are the Rust engine's figures.
 
 These are synthetic engine delivery wall times, not a whole-app opening or isolated CPU measurement. Full-app memory,
 CPU, visible scrolling and the 300-message screen check remain CI proofs under R125; W10 runs no UI/screen suite locally.

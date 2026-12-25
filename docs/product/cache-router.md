@@ -4,7 +4,7 @@ What the real CLIs did with the prompt cache and how accurate the routers were; 
 
 ## Cache and router, measured on 13/10/2026
 
-`engine/examples/cache_probe.rs` ran against the real CLIs on a Claude Max subscription (Sonnet 5.5) and a ChatGPT
+A probe (it left with the Rust engine) ran against the real CLIs on a Claude Max subscription (Sonnet 5.5) and a ChatGPT
 subscription (GPT-6 Luna). Every question carries about 3,800 new tokens, so a second turn that reads the whole earlier
 prefix still shows about 72%: the new question is written, not read. The table now has a `1h written` column.
 
@@ -31,7 +31,7 @@ unknown or cold. The lifetime counts from the start of the last request (its ass
 not from the result; a turn whose start was not seen shows nothing. It is display only: Auto does not route by it, because a change of model starts a new cache anyway. Codex names no
 lifetime, so it shows nothing.
 
-`engine/examples/route_eval.rs` sends 30 hand-labelled requests (kind, difficulty and the new `check`) to each router,
+`node scripts/bench/route-eval.mjs` sends the labelled requests (kind, difficulty and the new `check`) to each router,
 one fresh session each, the way Auto asks:
 
 | Router | Valid JSON | Kind | Difficulty | Check | Median / slowest |

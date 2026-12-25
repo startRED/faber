@@ -172,7 +172,7 @@ Checked on `origin/dev` at `4a1a7e694` (2026-12-06).
 - Unified one-read, declarative `ActionPlan`, auto-plan, cold-cache fresh-session rotation, default carry-on, debug
   confidence + cross-maker second opinion, risk-sized review, auto-discovered checks, deterministic project map,
   verified lesson loop (R606–R607), global memory and expiring-quota off-hours watcher: shipped ([design](../design/meta-harness.md)).
-- Week-test suite, strict scoreboard and live runner (`scripts/bench/week-test.mjs`, `engine/examples/done_gate_turn.rs`):
+- Week-test suite, strict scoreboard and live runner (`scripts/bench/week-test.mjs`, `scripts/bench/faber-turn.mjs`):
   building in R619 Slice 1.
 - On-demand coordination, engine-enforced caps/pause, batch pre-flight/integrated proof and 3-day return deliverables:
   building in R619 Slices 2–5.

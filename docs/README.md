@@ -110,7 +110,6 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [dev/antigravity-folders.md](dev/antigravity-folders.md) | What the Antigravity CLI lets Faber refuse before it happens, and what stays unprotected |
 | [dev/antigravity-session.md](dev/antigravity-session.md) | How Faber runs an Antigravity conversation: start, modes, stop, resume, tools and what it cannot do |
 | [dev/antigravity-install.md](dev/antigravity-install.md) | How Antigravity installs its CLI, read from its own installer, and how Faber does the same |
-| [dev/fair-bench.md](dev/fair-bench.md) | The fair benchmark against TL-ADE: the meter, the suite and real-work tiers, the notes |
 | [dev/release-1.0.md](dev/release-1.0.md) | Before cutting 1.0: the release checklist |
 | [research/adaptive-workflow-pilots.md](research/adaptive-workflow-pilots.md) | Proposed adaptable workflows, evidence and low-cost comparisons |
 | [dev/benchmark.md](dev/benchmark.md) | Running the light benchmark: the one command, what a run measures, what it leaves out |

@@ -4,9 +4,10 @@ What the AI writes, measured with the real CLIs.
 
 
 Tests replay recorded CLIs, so they prove what Faber sends and draws, never what a model writes back. Two opt-in
-evaluation asks the real CLIs instead, with the person's own sign-in, and never runs in tests or CI: the words Faber
-gives both CLIs (`node scripts/persona-eval.mjs`, task 130, an idea from T3 Code's `evals/`). Auto's router had one too,
-a Rust example that left with the Rust engine. It runs synthetic cases the way the owner writes: one per weak spot the
+evaluations ask the real CLIs instead, with the person's own sign-in, and never run in tests or CI: Auto's router
+(`node scripts/bench/route-eval.mjs [--runs 1] [--effort low|medium] [--vendor claude|codex]`, over the labelled requests
+of `src/core/route/labelled.ts`) and the words Faber gives both CLIs (`node scripts/persona-eval.mjs`, task 130, an idea
+from T3 Code's `evals/`). The second runs synthetic cases the way the owner writes: one per weak spot the
 2026-10-29 diagnosis found (English helper titles on a Portuguese screen, technical words let in by a pasted log) or
 the owner's language rule (a Portuguese screen and a message of only a pasted
 English log gets Portuguese), one for the answer's shape and normal-use controls that both versions must pass (among
@@ -14,7 +15,8 @@ them an English screen with a person writing Portuguese, and the reverse: the pe
 screen language gets the words Faber builds for that screen. Silence about what still runs has no case: `claude -p` waits for a
 background command before it answers, and one `codex exec` turn cannot start one, so no single headless turn shows it. Each
 case runs `--samples` times per CLI with the old words (`scripts/persona-eval/persona-v24.json`, frozen before task 454;
-`persona-v8.json` is the side task 130 compared) and the new ones, on the same model,
+`persona-v8.json` is the side task 130 compared) and the new ones (`scripts/persona-eval/words.mjs`, which the script reads
+by itself), on the same model,
 each in a fresh folder; Codex runs the cases one `codex exec` turn can hold. A project lead's cases
 (`scripts/persona-eval/lead-cases.mjs`, task 454) run one per rule that left the lead's always-loaded words for a guide
 (a lasting choice recorded and an ordinary task left out, a bug reproduced with the caller's input and the same kind of
@@ -26,10 +28,8 @@ new side also prints whether it opened the guide. The grader is plain functions 
 and keeps every answer in `target/persona-eval/`. Claude Code adds the signed-in account's email to every run, and a name in it can pull an answer
 toward another language with either version, so compare the two sides, never one side's count alone. A change to the persona runs it before landing and names the result. The largest prompt Faber appends (a project lead's)
 has a length budget in `tests/node/drivers/persona.test.ts` (E2 of the 2026-11-13 harness study): raising it is a change
-with this evaluation's number, never a silent growth.
-
-The script still prints the new words by building a Rust example that is gone, so today it runs only with both sides
-from files (`--old <file> --new <file>`).
+with this evaluation's number, never a silent growth. A change to when a lead starts a team also runs
+`node scripts/bench/selfdev.mjs split` ([self-development](self-development.md)).
 
 ## Guides carry their tests
 

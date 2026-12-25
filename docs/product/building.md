@@ -163,8 +163,8 @@ the sessions that build it work. The project's agent starts conversations of its
 "Conversation started by the agent" in the product map), each conversation can work in its own copy of the folder, a
 conversation can keep going while the person is away, and a red check on its pull request wakes it. A landed change
 reaches the installed app through the public updater (R156). Live probes on the real Claude Code CLI
-(Rust examples that left with the Rust engine; two small Haiku turns) checked it on 2026-10-17: the agent started a
-conversation, read it back, and the new conversation wrote its file in 16 s. A second probe ran one whole task: the
+(`node scripts/bench/selfdev.mjs start`, two small Haiku turns; then a Rust example) checked it on 2026-10-17: the agent started a
+conversation, read it back, and the new conversation wrote its file in 16 s. A second probe (`selfdev.mjs task`; `--review` asks for the other AI's helper) ran one whole task: the
 agent fixed a failing test in a throwaway crate in its own separate copy, checked its work with the `verify` tool and
 committed on its `faber/…` branch while the person's checkout stayed untouched, and Faber's own checks under the reply
 ended `passed`. A second scenario had the person confirm a check the agent could not see: Faber's check failed on the

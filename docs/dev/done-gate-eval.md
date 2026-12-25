@@ -37,8 +37,7 @@ Every preview and run records the suite name and its SHA-256 (`JSON.stringify` o
 - **Preview a run offline:** `node scripts/bench/done-gate.mjs --preview --mode both --alternate-order` prints the selected task order, execution count and Faber limit without opening a model or writing files. Add the same selection and model flags used for a live run.
 - **Live measurement (manual, spends your own subscription quota):**
   - Plain CLI only: `node scripts/bench/done-gate.mjs --run --plain claude [--only id,id] [--out <dir>]`
-  - Head-to-head (Plain CLI vs. Faber's R599 hard done gate). The Faber side built a Rust example that left with the Rust engine,
-    so `--faber` and `--mode faber` do not run until the runner is moved to the TypeScript engine:
+  - Head-to-head (Plain CLI vs. Faber's R599 hard done gate via `scripts/bench/faber-turn.mjs`):
     `node scripts/bench/done-gate.mjs --run --faber --plain claude [--vendor claude|codex|auto] [--only id,id] [--out <dir>]`
   - Faber only: `--run --mode faber --vendor claude`
   - Use `--alternate-order` with a paired run to start the direct CLI on the first selected task and Faber on the second, alternating thereafter. The default is direct first on every pair. The JSON records the schedule and the 1-based position of each execution within its task.
