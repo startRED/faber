@@ -263,6 +263,51 @@ const guarded = async () => {
   await at.start();
   return { at, project, has: () => (at.services.sessions.live('x') as unknown as { tuning: { protected: string[] } }).tuning.protected };
 };
+/** The next answers of this question wait, from the `nth` on. */
+const holds = (port: object, name: string, nth: number, answer: unknown) => {
+  const [asked, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let times = 0;
+  Object.assign(port, { [name]: async () => {
+    times += 1;
+    if (times === nth) asked.resolve();
+    if (times >= nth) await go.promise;
+    return answer;
+  } });
+  return { asked: asked.promise, go: go.resolve };
+};
+
+test('what is taken back in the last moment of a start is not in the session that opens', async () => {
+  for (const way of ['path', 'server'] as const) {
+    const { at, project, has } = await guarded();
+    at.services.sessions.retire('x', true);
+    const last = holds(at.services.tools, 'standing', 2, { all: '' });
+    const starting = at.start();
+    await last.asked;
+    project.paths = ['F:/one', 'F:/two'];
+    if (way === 'path') await takenBack(at).neverTouch('p', async () => {});
+    else takenBack(at).serverGone('files');
+    last.go();
+    await starting;
+    assert.deepEqual(has(), ['F:/one', 'F:/two'], way);
+  }
+});
+
+test('a path added while a message is on its way to the open session has it go to another one', async () => {
+  const { at, project, has } = await guarded();
+  const last = holds(at.services.tools, 'own', 1, undefined);
+  const starting = at.start();
+  await last.asked;
+  project.paths = ['F:/one', 'F:/two'];
+  const look = holds(at.services.projects, 'neverTouch', 1, project.paths);
+  const taking = takenBack(at).neverTouch('p', async () => {});
+  await look.asked;
+  last.go();
+  await starting;
+  assert.deepEqual(has(), ['F:/one', 'F:/two']);
+  look.go();
+  await taking;
+});
+
 test('nothing begins by itself while a path is being added, and a session that opened meanwhile is looked at too', async () => {
   const { at, project } = await guarded();
   const live = () => at.services.sessions.live('x') as unknown as { looks?: number; narrowed?: boolean };

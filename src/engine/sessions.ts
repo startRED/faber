@@ -275,12 +275,15 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     held.retiring = true;
     rest(conversation);
   };
+  /** How often something was taken back: a start during which it moved read what is no longer true, and begins again. */
+  let takings = 0;
   const takenBack: WithTakenBack = {
     wider(conversation) {
       const held = open.get(conversation);
       if (held) narrow(conversation, held);
     },
     serverGone(name, project) {
+      takings += 1;
       for (const [id, held] of [...open]) {
         if (project !== undefined && s.conversations.get(id)?.projectId !== project) continue;
         if (held.given.some((part) => part.kind === 'server' && part.name === name)) narrow(id, held);
@@ -297,6 +300,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       try {
         return await change();
       } finally {
+        takings += 1;
         // Also those that opened meanwhile, and after a change that failed: a part of it may be on the disk.
         const now = mark();
         for (const [, held] of before) unmark(held);
@@ -668,6 +672,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw new Fail('error.driverStopped');
     }
     const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, rounds + 1);
+    const takingsThen = takings;
     const pick = available(s, asked);
     const { vendor } = pick;
     const cli = s.launcher.cli(vendor);
@@ -689,7 +694,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const due = mode === 'turn' && ((await computerOf(s)?.due(conversation, { vendor, permissions })) ?? false);
     const before = opens ? await seen.standing(permissions) : { own: await seen.own(permissions) };
     if (!stands()) return null;
-    if (seen.moved(level)) return afresh();
+    if (seen.moved(level) || takings !== takingsThen) return afresh();
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
     const native = record.rewindNative;
@@ -740,7 +745,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       stale = await seen.changed({ level, tuning: settings, standing: before.all });
       // The person went back meanwhile: the saved session knows what was undone.
       const now = s.conversations.get(conversation);
-      stale ||= now === undefined || now.rewindNative !== native || resumable(read(now), vendor) !== saved;
+      stale ||= takings !== takingsThen || now === undefined || now.rewindNative !== native || resumable(read(now), vendor) !== saved;
     } catch (e) {
       launch.tools.release();
       throw e;
