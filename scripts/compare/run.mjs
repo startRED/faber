@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { alike } from './alike.mjs';
-import { differences, explanations, judge, openAsRust, unexplained } from './differ.mjs';
+import { differences, explanations, judge, openAlike, unexplained } from './differ.mjs';
 import { program, ROOT } from './engine.mjs';
 import { play } from './play.mjs';
 import { table } from './table.mjs';
@@ -90,6 +90,8 @@ function unpack(value) {
   return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, unpack(item)]));
 }
 
+/** Whether the other engine goes on with the case at some point. */
+const changes = ({ steps }) => [steps].flat(2).some((step) => step.engine === 'other');
 const goldenFile = (name) => path.join(GOLDEN, `${name.replaceAll('/', '--')}.json`);
 /** One line per step, conversation, call and file, so a change in a golden file reads as one. */
 const lines = (transcript) => `{\n${Object.entries(transcript).map(([part, held]) => (Array.isArray(held)
@@ -154,8 +156,8 @@ async function main() {
       else if (opts.mode === 'record') {
         if (!problems.length) kept.push([test.name, plays[0].transcript]);
       } else {
-        const [a, own] = (opts.engine === 'golden' ? [unpack(JSON.parse(readFileSync(golden, 'utf8'))), plays[0].transcript] : plays.map((one) => one.transcript)).map(alike);
-        const b = openAsRust(a, own);
+        const [rust, own] = (opts.engine === 'golden' ? [unpack(JSON.parse(readFileSync(golden, 'utf8'))), plays[0].transcript] : plays.map((one) => one.transcript)).map(alike);
+        const [a, b] = openAlike(rust, own, changes(test));
         found = unexplained(test.name, differences(a, b), accepted);
         judge(tally, a, b, found, test.name);
       }

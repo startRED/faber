@@ -124,3 +124,13 @@ export const silentlyExcluded = (root: string, path: string): boolean => {
   const own = linkStat(join(root, path));
   return own.ok && !own.value.isFile();
 };
+/** The file that is where a folder of the path would be. */
+export const fileAbove = (root: string, path: string): string | undefined => {
+  for (let end = path.indexOf('/'); end > 0; end = path.indexOf('/', end + 1)) {
+    const above = path.slice(0, end);
+    const found = linkStat(join(root, above));
+    if (!found.ok) return undefined;
+    if (!found.value.isDirectory()) return found.value.isFile() ? above : undefined;
+  }
+  return undefined;
+};

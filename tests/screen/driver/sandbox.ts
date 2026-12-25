@@ -15,6 +15,7 @@ export type CliSlot = 'off' | 'fake' | 'absent';
 export type Launch = {
   claude?: CliSlot;
   codex?: CliSlot;
+  gemini?: CliSlot;
   recording?: string;
   claudeRecording?: string;
   codexRecording?: string;
@@ -28,6 +29,8 @@ export type Launch = {
 };
 
 export class Sandbox {
+  /** Every sandbox of this run, for the check that nothing of it is left on the PC. */
+  static readonly roots: string[] = [];
   readonly root: string;
   readonly scenario: string;
   readonly dir: string;
@@ -42,6 +45,7 @@ export class Sandbox {
     const base = process.env.FABER_UI_TMP ?? process.env.RUNNER_TEMP ?? (existsSync('F:/wt') ? 'F:/wt/ts-tmp/ui-tests' : tmpdir());
     mkdirSync(base, { recursive: true });
     this.root = mkdtempSync(path.join(base, 'faber-test-'));
+    Sandbox.roots.push(this.root);
     this.scenario = path.join(this.root, 's');
     this.dir = path.join(this.scenario, 'sandbox');
     [this.data, this.state, this.profile, this.tmp, this.webview, this.pathDir] =
@@ -68,7 +72,7 @@ export class Sandbox {
     if (launch.softwareRendering) env.FABER_SOFTWARE_RENDERING = '1';
     if (launch.gitBin) env.PATH = [this.pathDir, launch.gitBin].join(path.delimiter);
     if (launch.recording) env.FABER_FAKE_RECORDING = launch.recording;
-    for (const [name, slot, recording] of [['FABER_CLI_CLAUDE', launch.claude ?? 'off', launch.claudeRecording], ['FABER_CLI_CODEX', launch.codex ?? 'off', launch.codexRecording], ['FABER_CLI_GEMINI', 'off', undefined]] as const) {
+    for (const [name, slot, recording] of [['FABER_CLI_CLAUDE', launch.claude ?? 'off', launch.claudeRecording], ['FABER_CLI_CODEX', launch.codex ?? 'off', launch.codexRecording], ['FABER_CLI_GEMINI', launch.gemini ?? 'off', undefined]] as const) {
       if (slot === 'off') env[name] = '';
       if (slot === 'fake') env[name] = JSON.stringify({ command: process.execPath, prefix: [FAKE_CLI, ...(recording ? ['--faber-recording', recording] : [])] });
     }

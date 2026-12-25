@@ -9,6 +9,7 @@ import { localFolder } from '../host/folder.ts';
 import { failedView, view } from '../projects/fileview.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Project } from '../shared/model.ts';
+import { checked, folderOf } from './library/folder.ts';
 import { mediaOf } from './media.ts';
 import { remember, rules } from './projects/recents.ts';
 import type { WithDraft } from './sessions/warm.ts';
@@ -46,11 +47,12 @@ async function saveCopy(source: string, target: string): Promise<void> {
   }
 }
 
-/** The folder of a conversation's file cards: a chat's own, also after it moved to a project. Null for one that is gone. */
+/** The folder the files a chat made are in, also after it moved to a project: its cards still name them. Null for one that is gone. */
 async function chatFiles(s: Services, id: string): Promise<string | null> {
   try {
-    const { area, workingFolder } = await s.conversations.open(id);
-    return area === 'chat' ? await s.conversations.folder(id) : await checkedFolder(workingFolder ?? join(s.chatDir, id));
+    const c = await s.conversations.open(id);
+    if (c.area === 'chat') return await s.conversations.folder(id);
+    return (await checked(folderOf(s, { ...c, area: 'chat' }))) ?? null;
   } catch (error) {
     if (error instanceof Fail && error.key !== 'error.host.notPorted') return null;
     throw error;

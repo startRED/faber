@@ -13,14 +13,14 @@ test("an export renames the chat's folder, the project's or the separate copy's 
   const cases = [
     { id: 'chat', area: 'chat', workingFolder: chosen },
     { id: 'project', area: 'project', projectId: 'p' },
-    { id: 'copied', area: 'project', projectId: 'p', copy: { path: copy, branch: 'faber/x', root: project, sub: '', base: null } },
+    { id: 'copied', area: 'project', projectId: 'p', copy: { path: copy, branch: 'faber/x', root: project, sub: '' } },
   ] as const;
   for (const one of cases) {
     const root = 'copy' in one ? copy : 'workingFolder' in one ? chosen : project;
     const slashed = root.replaceAll('\\', '/');
     const said: Message = { id: 'a', role: 'assistant', vendor: 'claude', status: 'done', at: 1, text: `\`${slashed}/sub/report.md\`` };
-    w.services.conversations.create({ ...one, title: one.id, messages: [said] });
-    const { markdown } = await w.run('conversation_markdown', { id: one.id });
+    w.services.conversations.create({ ...one, title: one.id, messages: [said] } as never);
+    const { markdown } = (await w.run('conversation_markdown', { id: one.id })) as { markdown: string };
     const name = slashed.split('/').at(-1)!;
     assert.ok(markdown.includes(`\`${name}/sub/report.md\``), `${one.id}: ${markdown}`);
     assert.ok(!markdown.includes(slashed), markdown);

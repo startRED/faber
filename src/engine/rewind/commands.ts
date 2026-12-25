@@ -103,7 +103,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
     const release = s.conversations.hold(id);
     try {
       const before = [...c.messages] as Message[];
-      const { conversation, mixed } = await now.call('recover', id, await handOver(c));
+      const { conversation, mixed } = await now.call('recover', id, await handOver(c), s.clock.now());
       if (conversation) apply(id, await takeBack(conversation, before));
       if (mixed) s.conversations.edit(id, 'changes', (record) => void (record.rewindNotice = 'note.rewind.half'));
       await s.conversations.saved(id);
@@ -120,7 +120,8 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
     await s.conversations.open(conversation);
     const own = await writers.locate(conversation).catch(() => null);
     const folders = [...(own === null ? [] : [own]), ...rootsOf(journals)];
-    if (folders.length === 0) throw new Fail('error.rewind.recovery');
+    // The folder is gone and only messages went back: nobody can be writing.
+    if (folders.length === 0) return;
     await writers.located(() => {
       for (const folder of folders) {
         if (taken(folder)) throw new Fail('error.rewind.busy');

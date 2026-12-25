@@ -4,6 +4,7 @@ import { connect, type Socket } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { type AgyOptions, startAntigravity } from '../../../src/drivers/agy.ts';
 import type { ServerLaunch, Session } from '../../../src/drivers/contract.ts';
+import type { EnvChanges } from '../../../src/native/types.ts';
 import { folder, NO_TOOLS, type Recorded, recording, server, words } from './agy_support.ts';
 import { FakeProcess, Heard, heldClock, type HeldClock, type Loose, settle } from './replay.ts';
 

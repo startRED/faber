@@ -1,12 +1,17 @@
 // What the engine takes from this computer: the installed CLIs, the programs it runs and the folders it works in.
+import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { Launcher, Programs } from '../contract/ports.ts';
 import { driverProcess } from '../drivers/native_process.ts';
 import { processes, spawn, type NativeChild } from '../native/index.ts';
+import { onBudget } from '../projects/verify/budget.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Vendor } from '../shared/model.ts';
 import { findCliSoon } from '../store/cli.ts';
+import { putBackCut } from '../store/install/place.ts';
 import type { Cli } from '../shared/store.ts';
+
+const agentSpawn = onBudget(spawn);
 
 /** The Chat's folders stand beside the data folder, never in it: an agent works in one, and the data is closed to agents. */
 export const chatDirOf = (dataDir: string): string => join(dirname(dataDir), `${basename(dataDir)}-chat-work`);
@@ -19,19 +24,29 @@ const named = (vendor: Vendor): Cli | null | undefined => {
 };
 
 export interface LauncherOptions {
-  /** `FABER_CLI_*` is read only when Faber runs without its window: nothing the person's PC sets changes what the app starts. */
+  /** A test run, or an installed Faber opened with a data folder of its own. `FABER_CLI_*` never reaches the second one's engine
+   * (desktop/testmode.ts), but the `bin` of `FABER_DATA_DIR` comes before the PATH in both, as in 2.0. */
   readonly standIns: boolean;
   readonly changed: (vendors: readonly Vendor[]) => void;
 }
 export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<Launcher> => {
   const vendors = Object.keys(COMMANDS) as Vendor[];
-  // Where an install of a test run puts its program: no PATH names that folder.
+  // Where an install of a test run puts its program: no PATH names that folder. An installed Faber with FABER_DATA_DIR looks there too.
   const bin = standIns && process.env['FABER_DATA_DIR'] ? join(process.env['FABER_DATA_DIR'], 'bin') : undefined;
   const look = async (vendor: Vendor): Promise<Cli | undefined> => {
     const given = standIns ? named(vendor) : undefined;
     return given === undefined ? ((await findCliSoon(COMMANDS[vendor], bin)) ?? undefined) : (given ?? undefined);
   };
-  const lookAll = async (): Promise<Map<Vendor, Cli | undefined>> => new Map(await Promise.all(vendors.map(async (vendor) => [vendor, await look(vendor)] as const)));
+  // Where Faber puts Codex and Antigravity (engine/tools/setup.ts). A test run looks at the person's own folders in nothing but its
+  // search.
+  const person = process.env['USERPROFILE'] || homedir();
+  const own = [join(person, '.local', 'bin'), join(process.env['LOCALAPPDATA'] || join(person, 'AppData', 'Local'), 'agy', 'bin')];
+  const placed = bin !== undefined ? [bin] : standIns || process.platform !== 'win32' ? [] : own;
+  const lookAll = async (): Promise<Map<Vendor, Cli | undefined>> => {
+    // One an install was killed over is found again, and its half copies go.
+    await Promise.all(placed.map(putBackCut));
+    return new Map(await Promise.all(vendors.map(async (vendor) => [vendor, await look(vendor)] as const)));
+  };
   let found = await lookAll();
   let [asked, shown] = [0, 0];
   return {
@@ -49,7 +64,7 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
     async open({ cli, args, cwd, env }) {
       let child: NativeChild;
       try {
-        child = await spawn({ file: cli.command, args: [...cli.prefix, ...args], cwd, env });
+        child = await agentSpawn({ file: cli.command, args: [...cli.prefix, ...args], cwd, env });
       } catch (e) {
         if ((e as { code?: string }).code === 'NotFound') throw new Fail('error.notConnected');
         throw e;

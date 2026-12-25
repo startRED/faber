@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { gitService, installDirs, locate, onlyThese } from '../../../src/host/git.ts';
+import { testClock } from '../../../src/lib/clock.ts';
 import type { NativeChild, SpawnOptions } from '../../../src/native/index.ts';
 import {
   CONFIG_QUERY, FIXED_ARGS, GitError, PERSON_ARGS, configOverrides, executorOver, invocation, pathWithin, personInvocation, repositoryOptions, sameFolder,
@@ -235,6 +236,33 @@ test('housekeeping stopped at its limit takes its own lock back, and never one t
   writeFileSync(lock, 'theirs');
   await assert.rejects(git.maintain('r'), failsAs('command'));
   assert.equal(readFileSync(lock, 'utf8'), 'theirs');
+});
+
+test('a git that writes is over only once nothing it started is left, and one that cannot be asked about is asked again a second later', async () => {
+  for (const person of [false, true]) {
+    const pc = computer((args, program) => {
+      if (isQuery(args)) return program.exit(1);
+      if (args.includes('rev-parse')) return program.exit(0);
+    });
+    const clock = testClock();
+    let [asked, closed, over] = [0, false, false];
+    const spawn = async (options: SpawnOptions): Promise<NativeChild> => {
+      const child = await pc.spawn(options);
+      if (!options.args?.includes(person ? 'commit' : 'maintenance')) return child;
+      const finish = async (): Promise<boolean> => (child.tree.terminate(), ++asked > 1);
+      return { ...child, tree: { ...child.tree, finish }, close: () => (closed = true) } as unknown as NativeChild;
+    };
+    const git = gitService({ spawn, clock, find: () => EXE, env: {}, housekeeping: 30 });
+    const work = person ? git.executePerson(personInvocation('w', ['commit'], performance.now() + 30)) : git.maintain('r');
+    const failed = assert.rejects(work, failsAs(person ? 'timeout' : 'command')).then(() => (over = true));
+    while (asked === 0) await new Promise((done) => setTimeout(done, 5));
+    clock.tick(900);
+    await new Promise(setImmediate);
+    assert.deepEqual([asked, closed, over], [1, false, false], 'nobody lets go of what may still run');
+    clock.tick(100);
+    await failed;
+    assert.deepEqual([asked, closed], [2, true]);
+  }
 });
 
 test('a git that is missing is looked for again only when asked to', async () => {

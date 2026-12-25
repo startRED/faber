@@ -84,15 +84,15 @@ test('a first send waits for the read of its draft only as long as its budget', 
   d.answers.ask = () => new Promise(() => {});
   await typing(d, 'why is the sky blue today');
   d.sent('c', 'why is the sky blue today', { area: 'chat' });
-  let pick: Awaited<ReturnType<typeof d.route>>;
-  const routing = d.route('c', 'why is the sky blue today').then((p) => (pick = p));
+  const got: { pick?: Awaited<ReturnType<typeof d.route>> } = {};
+  const routing = d.route('c', 'why is the sky blue today').then((p) => (got.pick = p));
   await settle();
   d.clock.tick(999);
   await settle();
-  assert.equal(pick, undefined, 'it waits');
+  assert.equal(got.pick, undefined, 'it waits');
   d.clock.tick(1);
   await routing;
-  assert.deepEqual([pick!.reason, d.last('c').acts?.[0]?.why, d.asked.length], ['reason.autoImmediate', 'act.why.routerTimeout', 1]);
+  assert.deepEqual([got.pick!.reason, d.last('c').acts?.[0]?.why, d.asked.length], ['reason.autoImmediate', 'act.why.routerTimeout', 1]);
 });
 
 test('a read of the draft that answers inside the budget is the one the send uses, with no second question', async () => {

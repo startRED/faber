@@ -33,11 +33,11 @@ const running = async (_t: TestContext, vendor: Vendor = 'claude') => {
 };
 const text = (words: string): EngineEvent => ({ type: 'text', text: words });
 const step = (stepId: string, name = 'Read', parent?: string): EngineEvent => ({ type: 'tool', id: stepId, name, input: { file_path: 'a.txt' }, ...(parent ? { parent } : {}) });
-const result = (stepId: string, words = 'done'): EngineEvent => ({ type: 'toolResult', id: stepId, ok: true, text: words, parts: [] });
+const result = (stepId: string, words = 'done'): EngineEvent => ({ type: 'toolResult', id: stepId, ok: true, declined: false, text: words, parts: [] });
 
 test('words around a step are split by a blank line, and each step keeps its place among them', async (t) => {
   const w = await running(t);
-  w.says(text('🔎 Making a.txt.'), step('one', 'Write'), result('one'), { type: 'break' }, text('Now b.txt.'), step('two', 'Write'), result('two'));
+  w.says(text('🔎 Making a.txt.'), step('one', 'Write'), result('one'), { type: 'break', finalAnswer: false }, text('Now b.txt.'), step('two', 'Write'), result('two'));
   await w.done();
   const reply = w.messages().at(-1)!;
   assert.equal(reply.text, '🔎 Making a.txt.\n\nNow b.txt.');
@@ -47,7 +47,7 @@ test('words around a step are split by a blank line, and each step keeps its pla
 
 test('several blocks of an answer, with empty ones at the end, keep their words apart and add nothing', async (t) => {
   const w = await running(t);
-  w.says({ type: 'break' }, text('One.'), { type: 'break' }, { type: 'break' }, text('Two.'), { type: 'break' }, text(''), { type: 'break' });
+  w.says({ type: 'break', finalAnswer: false }, text('One.'), { type: 'break', finalAnswer: false }, { type: 'break', finalAnswer: false }, text('Two.'), { type: 'break', finalAnswer: false }, text(''), { type: 'break', finalAnswer: false });
   await w.done();
   const reply = w.messages().at(-1)!;
   assert.deepEqual([reply.text, reply.textBreaks], ['One.\n\nTwo.', [6]]);

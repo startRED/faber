@@ -4,7 +4,7 @@ import { checkBlockedUrl, emptyPage, label, localAppUrl, opens, type Page, type 
 import { getTab } from '../../core/browser/tabs.ts';
 import type { SiteTabs } from '../../shared/model.ts';
 import { field, textAt } from './fields.ts';
-import { call, close, load, stillBehind, touch } from './lifecycle.ts';
+import { call, close, load, stillAlive, stillBehind, touch } from './lifecycle.ts';
 import { liveReload } from './live_reload.ts';
 import { aim, emulate, evaluate, forgetRead, hasText, looks, persons, point, read, type Run, runAct, shoot, stillMine } from './look.ts';
 import { freshFor, own } from './person.ts';
@@ -244,6 +244,7 @@ function agentPane(main: Pane, conversation: string, tab: string, front: string 
 async function send(main: Pane, conversation: string, tab: string, request: Request, stop?: AbortSignal): Promise<Page> {
   const tabs: SiteTabs | null = await main.home.tabs(conversation);
   const pane = agentPane(main, conversation, tab, tabs?.front ?? null);
+  if (!opens(request)) stillAlive(pane, conversation, tab);
   // A page the agent left in a tab no pane holds now loads again from the tab's record first.
   if (!opens(request) && !holds(pane, conversation, tab)) {
     const url = tabs ? getTab(tabs, tab)?.url : undefined;
