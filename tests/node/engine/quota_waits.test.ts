@@ -219,3 +219,36 @@ test('an AI that runs out while the router is still asked is not used', async ()
   assert.notEqual(vendor, usual);
   assert.ok([...d.live.values()].every((live) => live.vendor !== usual), 'no session of it was started');
 });
+
+// Ported from `engine/tests/running.rs`.
+const choosing = async () => {
+  const d = await world(folder());
+  const id = chat(d, { choice: { vendor: 'auto' } });
+  await d.s.turns.send({ conversationId: id, area: 'chat', text: 'why is the sky blue?', images: [], files: [], choice: { vendor: 'auto' } } as never);
+  await until(() => d.asked.some((q) => q.part === 'router'));
+  d.clock.tick(100);
+  return { d, id };
+};
+
+test('an Auto reply is listed at once without an AI, and the same row gets one when the pick is made', async () => {
+  const { d, id } = await choosing();
+  const [waiting] = d.s.turns.running().items;
+  assert.deepEqual([waiting?.conversationId, waiting?.vendor, waiting?.model, waiting?.state], [id, undefined, undefined, 'working']);
+  d.answer(JSON.stringify({ kind: 'chat', difficulty: 'easy', check: 'glance', scope: 'tight', confidence: 0.95 }));
+  await until(() => texts(d).length > 0);
+  d.clock.tick(100);
+  await settled();
+  const picked = d.s.turns.running().items;
+  assert.deepEqual([picked.length, picked[0]?.turnId], [1, waiting?.turnId]);
+  assert.ok(picked[0]?.vendor && picked[0].model);
+});
+
+test('a Stop while Auto still chooses drops the row and marks the reply stopped', async () => {
+  const { d, id } = await choosing();
+  await d.call('interrupt', { id });
+  await settled();
+  assert.deepEqual([d.s.turns.running().items, d.lastOf(id).status], [[], 'stopped']);
+  d.answer(JSON.stringify({ kind: 'chat', difficulty: 'easy', check: 'glance', scope: 'tight', confidence: 0.95 }));
+  await settled();
+  assert.deepEqual(texts(d), []);
+});
