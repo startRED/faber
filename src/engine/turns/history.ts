@@ -16,9 +16,16 @@ const attached = (m: Message, place: (file: string) => string): string => {
   const files = (m.attachments ?? []).map((file) => `\n[attached file: ${place(file)}]`).join('');
   return m.images?.length ? `${files}\n[${m.images.length} image(s) sent here are not included]` : files;
 };
+/** Why the CLI has none of what was said: another one answered, or Faber left the session it had. */
+export type Before = 'temporary' | 'reset' | 'other';
+const INTRO: Readonly<Record<Before, string>> = {
+  temporary: 'Earlier in this temporary conversation:',
+  reset: "Earlier in this conversation, before this session's project context or catalog tool servers changed:",
+  other: 'Earlier in this conversation, with another assistant:',
+};
 /** The words behind everything said before, for a CLI that has none of it. */
-export const withHistory = (history: readonly Message[], text: string, temporary: boolean, place: (file: string) => string): string => {
-  const intro = temporary ? 'Earlier in this temporary conversation:' : 'Earlier in this conversation, with another assistant:';
+export const withHistory = (history: readonly Message[], text: string, why: Before, place: (file: string) => string): string => {
+  const intro = INTRO[why];
   return `${intro}\n\n${history.map((m) => transcript([m]) + attached(m, place)).join('\n\n')}\n\nNow the user says:\n${text}`;
 };
 /** Whether the question of a reply is known to have reached its CLI. One of an earlier run lists what it was given. */

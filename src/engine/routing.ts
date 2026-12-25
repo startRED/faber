@@ -42,6 +42,8 @@ export interface RoutingPlus extends Routing {
   account(vendor: Vendor): Promise<AccountStatus>;
   /** The models Antigravity listed at its last check. */
   antigravityModels(): readonly ModelInfo[] | undefined;
+  /** The latest reading of each quota window. */
+  quotas(): QuotaReading[];
   /** An answer was asked again (`again`: the first request, word for word) on this choice. */
   redone(answer: Readonly<Message>, again: boolean, choice: Choice): void;
   /** The turn ended for `why` (`reason.fail.*`). True: it rests and goes on by itself in the same session and reply. */
@@ -74,8 +76,14 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   const auto = autoOf(s, accounts);
   let models: readonly ModelInfo[] = [];
   let closing = false;
-  /** The latest reading of each window, as its CLI said it. */
+  /** The latest reading of each window, as its CLI said it: what an earlier run read counts until its window is over. */
   const readings = new Map<string, QuotaReading>();
+  for (const vendor of VENDOR_ORDER) {
+    for (const [window, { used, resets_at: resetsAt }] of Object.entries(accounts.account(vendor).saved.readings)) {
+      if (resetsAt > accounts.now()) readings.set(`${vendor} ${window}`, { vendor, window, used, resetsAt });
+    }
+  }
+  const quotas = (): QuotaReading[] => [...readings.values()].toSorted((a, b) => VENDOR_ORDER.indexOf(a.vendor) - VENDOR_ORDER.indexOf(b.vendor) || byteOrder(a.window, b.window));
 
   const usage: Routing['usage'] = () => {
     // A confirmed Antigravity plan shows before its CLI was looked for again.
@@ -222,6 +230,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       return cli ? accountStatus(vendor, { programs: s.programs, cli, cwd: s.dataDir, withinMs: SIGN_IN_LIMIT }) : 'unknown';
     },
     antigravityModels: antigravity.models,
+    quotas,
     redone: learned.redone,
     overloaded: overload.again,
     stopRest: overload.stop,
@@ -249,7 +258,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       await s.conversations.open(id).catch(() => undefined);
       recovery.move(id, turnId);
     },
-    quota: () => ({ quotas: [...readings.values()].toSorted((a, b) => VENDOR_ORDER.indexOf(a.vendor) - VENDOR_ORDER.indexOf(b.vendor) || byteOrder(a.window, b.window)), usage: [...usage()] }),
+    quota: () => ({ quotas: quotas(), usage: [...usage()] }),
     quota_attention({ visible, focused }) {
       if (focused) s.news.say('focused', {});
       return watch.attention(visible, focused);

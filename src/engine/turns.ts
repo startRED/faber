@@ -58,7 +58,7 @@ import { contextOf, type WithHooks } from './compact.ts';
 import { computerOf } from './computer.ts';
 import { hasOpenPermission } from './wait/rules.ts';
 import { unattended } from './worker_memory.ts';
-import type { WithAgain, WithCommands, WithFirst, WithGoal, WithReplaced } from './sessions.ts';
+import type { WithAgain, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, readsCommands, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
@@ -218,14 +218,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const withFiles = (c: Read, text: string, files: readonly string[] = []): string => withAttachments(text, c.area, files.map(placeOf(c)));
 
   /** What goes to the CLI: with all that was said before when its session knows none of it. */
-  const textFor = (turn: Turn, work: Dispatch, fresh: boolean): string => {
+  const textFor = (turn: Turn, work: Dispatch, fresh: boolean, reset: boolean): string => {
     const c = s.conversations.get(work.conversation);
     if (!c || isCliCommand(work.pick.vendor, work.text)) return work.text;
     const said = contextMessages(c as Conversation);
     const at = said.findIndex((m) => m.id === turn.reply);
     const all = said.slice(0, Math.max(0, at - 1));
     const before = fresh ? all : unheard(all, work.pick.vendor, reached);
-    const words = before.length === 0 ? withMissed(all, work.text, work.pick.vendor, reached, placeOf(c)) : withHistory(before, work.text, c.temporary ?? false, placeOf(c));
+    const words = before.length === 0 ? withMissed(all, work.text, work.pick.vendor, reached, placeOf(c)) : withHistory(before, work.text, c.temporary ? 'temporary' : reset ? 'reset' : 'other', placeOf(c));
     const news = [undone.get(c.id), s.changes.notice(c.id)].filter((one) => typeof one === 'string').join('\n\n');
     undone.delete(c.id);
     if (news !== '') turn.undone = news;
@@ -325,14 +325,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!stands(turn)) return;
     show(turn, true);
     const wanted = (): boolean => open.get(conversation) === turn;
-    const started = await s.sessions.start(conversation, pick, 'turn', wanted).catch((e: unknown) => {
+    const started = await (s.sessions as WithReset).start(conversation, pick, 'turn', wanted).catch((e: unknown) => {
       // The person stopped it: how its start ended is nobody's error.
       if (wanted()) throw e;
       return null;
     });
     // A session that opened for it all the same rests from now on.
     if (!started || !wanted()) return s.news.say('work', { conversation });
-    const { live, fresh } = started;
+    const { live, fresh, reset } = started;
     // A turn the CLI began by itself and Faber interrupted ends first: its end is not this reply's.
     while (cuts.has(conversation)) {
       await cuts.get(conversation)?.over;
@@ -361,7 +361,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         delete m.openingSession;
       });
     }
-    const text = textFor(turn, work, fresh);
+    const text = textFor(turn, work, fresh, reset ?? false);
     const { ahead, body, images } = (s.sessions as Partial<WithFirst>).first?.(conversation, text, work.images) ?? { ahead: '', body: text, images: work.images };
     computerOf(s)?.turn(conversation, reply, false);
     // Before it goes: the driver may say at once that it never left.
