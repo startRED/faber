@@ -19,7 +19,8 @@ const ACTIONS = ['nothing', 'remove another', 'install another'] as const;
 const anywhere = (folder: string, name: string): boolean =>
   readdirSync(folder, { withFileTypes: true }).some((entry) => (entry.isDirectory() ? anywhere(join(folder, entry.name), name) : entry.name === name));
 
-test('a cut move, any list, the drive here or away, and then anything: the person\'s file is never gone', async () => {
+/** Two folders and every state a killed move leaves them in. */
+async function cutMoves() {
   const made = await shelf();
   const target = join(fresh(), 'Faber-storage');
   put(join(target, '.faber-owner'), made.data);
@@ -47,39 +48,42 @@ test('a cut move, any list, the drive here or away, and then anything: the perso
   await run(data, target, shot, { free: async () => Infinity, flush: async () => shot() });
   shot();
   assert.ok(snaps.length > 8, `${snaps.length} states`);
+  return { data, drive, snaps, store, third, more };
+}
+let cut: ReturnType<typeof cutMoves> | undefined;
 
+for (const [list, spoil] of Object.entries(LISTS)) test(`a cut move, list ${list}, the drive here or away, and then anything: the person's file is never gone`, async () => {
+  const { data, drive, snaps, store, third, more } = await (cut ??= cutMoves());
   const disk = { free: async () => Infinity, flush: async () => {} };
   const lost: string[] = [];
   for (const [at, snap] of snaps.entries()) {
     console.error(`state ${at + 1} of ${snaps.length}, ${lost.length} lost so far${lost.length ? `: ${lost.at(-1)}` : ''}`);
-    for (const [list, spoil] of Object.entries(LISTS)) {
-      for (const away of [false, true]) {
-        for (const action of ACTIONS) {
-          const name = `state ${at}, list ${list}, drive ${away ? 'away' : 'here'}, then ${action}`;
-          for (const [from, to] of [[join(snap, 'data'), data], [join(snap, 'drive'), drive]] as const) {
-            rmSync(to, { recursive: true, force: true });
-            rmSync(`${to}.away`, { recursive: true, force: true });
-            cpSync(from, to, { recursive: true });
-          }
-          spoil(join(data, 'tools/installed.json'));
-          if (away) renameSync(drive, `${drive}.away`);
-          const start = async (): Promise<void> => {
-            await recover(data, disk).catch(() => {});
-            await store().prune();
-          };
-          await start();
-          if (action === 'remove another') await store().remove('other', 'person').catch(() => {});
-          if (action === 'install another') await store().installFrom(third, more).catch((e: unknown) => {
-            // With the chosen drive away nothing new can be put on it.
-            if (!away || (e as Error).message !== 'error.storage.unreachable') lost.push(`${name}: locked, ${(e as Error).message}`);
-          });
-          if (away) renameSync(`${drive}.away`, drive);
-          await start();
-          await store().remove('other', 'person').catch(() => {});
-          await removeOld(data).catch(() => {});
-          await start();
-          if (!anywhere(data, 'mine.txt') && !anywhere(drive, 'mine.txt')) lost.push(`${name}: the file is gone`);
+    for (const away of [false, true]) {
+      for (const action of ACTIONS) {
+        const name = `state ${at}, list ${list}, drive ${away ? 'away' : 'here'}, then ${action}`;
+        for (const [from, to] of [[join(snap, 'data'), data], [join(snap, 'drive'), drive]] as const) {
+          rmSync(to, { recursive: true, force: true });
+          rmSync(`${to}.away`, { recursive: true, force: true });
+          cpSync(from, to, { recursive: true });
         }
+        spoil(join(data, 'tools/installed.json'));
+        if (away) renameSync(drive, `${drive}.away`);
+        const start = async (): Promise<void> => {
+          await recover(data, disk).catch(() => {});
+          await store().prune();
+        };
+        await start();
+        if (action === 'remove another') await store().remove('other', 'person').catch(() => {});
+        if (action === 'install another') await store().installFrom(third, more).catch((e: unknown) => {
+          // With the chosen drive away nothing new can be put on it.
+          if (!away || (e as Error).message !== 'error.storage.unreachable') lost.push(`${name}: locked, ${(e as Error).message}`);
+        });
+        if (away) renameSync(`${drive}.away`, drive);
+        await start();
+        await store().remove('other', 'person').catch(() => {});
+        await removeOld(data).catch(() => {});
+        await start();
+        if (!anywhere(data, 'mine.txt') && !anywhere(drive, 'mine.txt')) lost.push(`${name}: the file is gone`);
       }
     }
   }
