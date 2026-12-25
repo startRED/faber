@@ -148,12 +148,18 @@ const BOX = `document.querySelector('.composer textarea')`;
 
 function hands(page) {
   const place = async (target) => {
-    const at = await page.run(`(() => { const it = ${target}; if (!it) return null; it.scrollIntoView({ block: 'nearest' }); const r = it.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    if (!at) throw new Error(`not on the screen: ${target}`);
-    await page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
-    // The hover is drawn before the press, as with a hand.
-    await sleep(60);
-    return at;
+    const where = () => page.run(`(() => { const it = ${target}; if (!it) return null; it.scrollIntoView({ block: 'nearest' }); const r = it.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    let at = await where();
+    // The hover is drawn before the press, as with a hand. A list that still moved in that time would take the press on another row.
+    for (let tries = 0; tries < 20; tries += 1) {
+      if (!at) throw new Error(`not on the screen: ${target}`);
+      await page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+      await sleep(60);
+      const now = await where();
+      if (now && Math.abs(now.x - at.x) < 2 && Math.abs(now.y - at.y) < 2) return at;
+      at = now;
+    }
+    throw new Error(`never stood still: ${target}`);
   };
   const press = async (at, button = 'left') => {
     for (const type of ['mousePressed', 'mouseReleased']) await page.call('Input.dispatchMouseEvent', { type, ...at, button, clickCount: 1 });
@@ -299,6 +305,9 @@ async function measure(which, note, { rounds, trace }) {
       }
       await sleep(500);
     });
+    // Both apps open a chat again where it was left: back at its end, the hour below finds the words it waits for.
+    await page.run(`new Promise((done, fail) => { const until = Date.now() + 20000; const look = () => { if (${SHOWS(one.marker)}) return done(true); if (Date.now() > until) return fail(new Error('the end was not reached')); const box = document.querySelector('.thread .col').parentElement; box.scrollTop = box.scrollHeight; setTimeout(look, 100); }; look(); })`);
+    await settle(1000);
   };
   await scroll(LONG[0], 'scroll 1,000 messages');
   await scroll(HUGE, 'scroll the 28 MB chat');
