@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { installGate, installHold, RESUME_WAIT } from '../../../src/engine/install_gate.ts';
-import type { QueuedTurn } from '../../../src/shared/model.ts';
+import type { Message, QueuedTurn } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type DeskOptions, openDesk, settled } from './support/desk.ts';
 
@@ -87,4 +87,35 @@ test('a list that cannot be read, or that has other things in it, resumes nothin
     await settled();
     assert.equal(d.commands.length, 0);
   }
+});
+
+test('tools at work and work that waits for memory hold an install back, and only tools the restart of the person', async () => {
+  const d = await desk();
+  const gate = installGate(d.s, none);
+  const [tools, memory] = [{ busy: false }, { waits: false }];
+  Object.assign(d.s.tools, { busy: () => tools.busy });
+  Object.assign(d.s.sessions, { workWaits: () => memory.waits });
+  gate.admit()();
+  memory.waits = true;
+  assert.throws(() => gate.admit(), /activeOperations/);
+  gate.admitStopping()();
+  memory.waits = false;
+  tools.busy = true;
+  assert.throws(() => gate.admit(), /activeOperations/);
+  assert.throws(() => gate.admitStopping(), /activeOperations/, 'one cut in the middle is half a program');
+});
+
+test('a message that comes while the saved wait is looked at keeps the update out of the conversation', async () => {
+  const d = await desk();
+  const { id } = await d.working();
+  await d.s.conversations.saved(id);
+  const next = await desk({ disk: d.disk, files: new Map([[FILE, [[id, d.lastOf(id).id]]]]) });
+  const wait = async (one: string): Promise<null> => {
+    next.s.conversations.append(one, [{ id: 'mine', role: 'user', text: 'Leave it.', at: 1 } as Message]);
+    return null;
+  };
+  await installGate(next.s, wait).resumeAfterUpdate();
+  next.clock.tick(RESUME_WAIT);
+  await settled();
+  assert.equal(next.s.conversations.get(id)?.messages.at(-1)?.id, 'mine');
 });

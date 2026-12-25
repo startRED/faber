@@ -263,4 +263,10 @@ test('the list hides private automation, and says when a folder went away while 
   await (b.projects as ProjectsPlus).refreshFolders();
   assert.equal((await b.ask('projects', {}))[0]?.state, 'missing');
   assert.equal(said, 1);
+  // The window comes to the front.
+  await b.engine.start();
+  b.folder('site');
+  b.s.news.say('focused', {});
+  for (let i = 0; i < 100 && b.projects.get('p')?.state !== 'present'; i += 1) await new Promise((again) => setTimeout(again, 10));
+  assert.equal(b.projects.get('p')?.state, 'present');
 });

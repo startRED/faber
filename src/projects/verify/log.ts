@@ -1,4 +1,4 @@
-// The log of one verify, on disk: every byte a check prints, up to 64 MiB. A log that cannot be written leaves the run without
+// The log of one verify, on disk: what a check prints without its secrets (clean.ts), up to 64 MiB. A log that cannot be written leaves the run without
 // one. It lives in `<folder>/.faber/verify/`, which ignores itself in git, and never in a place a link points to.
 import { lstat, mkdir, open, readdir, realpath, unlink, type FileHandle } from 'node:fs/promises';
 import { codeOf, missing } from '../../lib/files.ts';

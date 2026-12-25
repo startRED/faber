@@ -23,6 +23,8 @@ export interface ComputerParts {
   readonly windowsPid: number;
 }
 export interface Computer extends ComputerUse {
+  // contract-request: `vendor` in `ComputerUse.launch`, which src/engine/kits.ts knows as `asked.vendor`. Without it, only `withheld` keeps Codex out.
+  launch(conversation: string, server: ServerLaunch, vendor?: Vendor): ServerLaunch | undefined;
   holds(conversation: string): boolean;
   /** A turn is about to go out, or a message joined the running one (`joined`: what the person allowed in it still holds). */
   turn(conversation: string, reply: string, joined: boolean): void;
@@ -61,7 +63,7 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
   const fileOf = (id: string): string => join(folder, `${id}.json`);
   const seesWindows = (): boolean => s.store.settings.now().seeOtherWindows ?? false;
   /** Codex is not yet shown to end its servers when a reply is stopped. */
-  const withheld = (vendor: Vendor): boolean => vendor === 'codex' || !seesWindows();
+  const withheld = (vendor: Vendor | undefined): boolean => vendor === 'codex' || !seesWindows();
 
   const holder = (id: string): LiveSession | undefined => {
     const live = s.sessions.live(id);
@@ -69,11 +71,9 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
   };
   const holders = (): string[] => [...s.conversations.loaded()].map((c) => c.id).filter((id) => holder(id));
   /** All but the switch in Catalog, which is on the disk. */
-  const mayHold = (id: string, { vendor, permissions }: Pick<LiveSession, 'vendor' | 'permissions'>): boolean => permissions === 'dontAsk' && !withheld(vendor) && allowedIn(id);
-  /** A project whose own switch leaves it on. */
-  const allowedIn = (id: string): boolean => {
+  const mayHold = (id: string, { vendor, permissions }: { readonly vendor: Vendor | undefined; readonly permissions: LiveSession['permissions'] }): boolean => {
     const c = s.conversations.get(id);
-    if (c?.area !== 'project') return false;
+    if (c?.area !== 'project' || permissions !== 'dontAsk' || withheld(vendor)) return false;
     const project = c.projectId === undefined ? undefined : s.projects.get(c.projectId);
     return !(project?.disabledMcpServers ?? []).includes(SERVER);
   };
@@ -155,8 +155,9 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
       if (!seesWindows()) return 'error.computer.windows';
       return vendor === 'codex' ? 'error.computer.codex' : undefined;
     },
-    launch(conversation: string, server: ServerLaunch): ServerLaunch | undefined {
-      if (server.name !== SERVER || !allowedIn(conversation) || !seesWindows() || s.approvals.mode(conversation) !== 'dontAsk') return undefined;
+    launch(conversation: string, server: ServerLaunch, vendor?: Vendor): ServerLaunch | undefined {
+      if (server.name !== SERVER || !s.conversations.get(conversation)) return undefined;
+      if (!mayHold(conversation, { vendor, permissions: s.approvals.mode(conversation) })) return undefined;
       return { ...server, env: { ...server.env, FABER_PID: String(windowsPid), FABER_STATE: fileOf(conversation) } };
     },
     revoke,
