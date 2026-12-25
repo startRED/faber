@@ -6,6 +6,7 @@ import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import type { WithCommands, WithFirst, WithGoal, WithReplaced } from '../../../src/engine/sessions.ts';
+import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
 
@@ -20,7 +21,7 @@ test('forgetting a session drops its saved and its unproven id, and leaves the o
 });
 
 /** A conversation with one session open, a clock moved by hand and the session's own sink. */
-const withSession = async (ceiled = false) => {
+const withSession = async (ceiled = false, turns: object = {}) => {
   let now = 0;
   const timers = new Set<{ at: number; then: () => void }>();
   const clock = { now: () => now, steady: () => now, after: (ms: number, then: () => void) => (timers.add({ at: now + ms, then }), () => [...timers].forEach((one) => one.then === then && timers.delete(one))) };
@@ -52,15 +53,15 @@ const withSession = async (ceiled = false) => {
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
       tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
-      turns: port({ busy: () => false, current: () => undefined, heard: () => {} }),
+      turns: port({ busy: () => false, current: () => undefined, heard: () => {}, ...turns }),
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),
       waits: port({ waitingCommand: () => null, ceiled: () => ceiled }),
       changes: port({ writers: () => {}, blocked: () => false }),
     },
   );
-  await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
-  return { done, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
+  await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');
+  return { record, done, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
 };
 
 test('an idle process closes after two minutes', async () => {
@@ -159,6 +160,48 @@ test('Stop reaches every process another replaced, until each is known to be gon
   at.sinks[1]?.({ type: 'writerExit', confirmed: true });
   stop();
   assert.deepEqual(at.done, ['interrupt'], 'an exit nobody saw proves nothing');
+});
+
+for (const [what, event] of [
+  ['its process went without an error', { type: 'writerExit', confirmed: true }],
+  ['its process went and nobody saw it go', { type: 'writerExit', confirmed: false }],
+  ['the tools of Antigravity went', { type: 'reason', key: 'agy.bridgeClosed' }],
+] as const) {
+  test(`a session at rest is not used again once ${what}`, async () => {
+    const at = await withSession();
+    const { sid } = at.services.sessions.live('x') ?? {};
+    at.say(event);
+    await settle();
+    assert.equal(at.services.sessions.live('x'), undefined);
+    const next = await at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');
+    assert.notEqual(next?.live.sid, sid);
+  });
+}
+
+test('a process that went without a word, with a reply on it: it starts again once, and a stopped one, or one that cannot, ends', async () => {
+  const heard: unknown[] = [];
+  let again = 0;
+  let can = true;
+  const at = await withSession(false, {
+    current: () => ({ conversation: 'x', reply: 'r', sid: 1 }), busy: () => true,
+    startAgain: () => ((again += 1), can),
+    heard: (_id: string, _sid: number, event: EngineEvent) => void (event.type === 'error' && heard.push(event.message)),
+  });
+  const goes = async (): Promise<void> => {
+    at.say({ type: 'writerExit', confirmed: true });
+    await settle();
+  };
+  await goes();
+  assert.deepEqual([again, heard], [1, []]);
+  can = false;
+  await goes();
+  assert.deepEqual([again, heard, at.services.sessions.live('x')], [2, ['error.driverStopped'], undefined]);
+
+  const stopped = await withSession(false, { current: () => ({ conversation: 'x', reply: 'r', sid: 1 }), startAgain: () => assert.fail('it was stopped'), heard: (_id: string, _sid: number, event: EngineEvent) => void (event.type === 'error' && heard.push(event.message)) });
+  Object.assign(stopped.record, { stopped: true });
+  stopped.say({ type: 'writerExit', confirmed: true });
+  await settle();
+  assert.deepEqual(heard, ['error.driverStopped', 'error.cli.interruptTimeout']);
 });
 
 test('removing a conversation closes what its replaced processes still run; one that only went back to its file keeps them', async () => {

@@ -67,13 +67,21 @@ const partsOf = (opts: ClaudeOptions, args: readonly string[], process: DriverPr
 
 const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[], copy?: GuardedCopy): Session => {
   const { launch, world, timers = systemTimers } = opts;
-  const late = lateSession(opts.identity);
   const fail = (message: string, confirmed: boolean): void => {
     onEvent({ type: 'error', message, fatal: true });
     onEvent({ type: 'writerExit', confirmed });
   };
+  const late = lateSession(opts.identity, () => {
+    onEvent({ type: 'unsent' });
+    onEvent({ type: 'error', message: 'error.cli.interruptTimeout', fatal: true });
+  });
   const begin = async (): Promise<void> => {
     const config = await privateConfig(args, launch.tools.own);
+    if (late.closed()) {
+      await config.remove();
+      late.giveUp();
+      return onEvent({ type: 'writerExit', confirmed: true });
+    }
     let process: DriverProcess;
     try {
       process = await opts.spawn(opts.bin, config.args, opts.cwd, leanEnv(launch, (name) => world.env(name) !== undefined));

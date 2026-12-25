@@ -52,6 +52,8 @@ export interface QuotaWatch {
   /** Asks Claude Code which plan the account has, and its windows when nothing can be charged for them. */
   checkClaude(withWindows?: boolean): Promise<void>;
   checkCodex(): Promise<void>;
+  /** What another question to Codex told of its account. One that told nothing counts for nothing. */
+  codexSaid(events: readonly EngineEvent[]): void;
 }
 export interface WatchParts {
   readonly accounts: Accounts;
@@ -253,6 +255,11 @@ export const quotaWatch = (s: Services, { accounts, vendors, running, heard, cha
       event(() => cadence.attention(now(), vendors(), visible, focused));
     },
     checkClaude,
+    codexSaid(events) {
+      if (closed || events.length === 0) return;
+      codexPlan(events);
+      changed('codex');
+    },
     async checkCodex() {
       const events = await askCodex();
       if (!events) return;
