@@ -11,11 +11,12 @@ import type { Launch } from '../driver/sandbox.ts';
 const browser = (p: Proc) => /^(chrome|msedge|firefox|brave|opera|vivaldi)\.exe$/i.test(p.name);
 
 /** A new browser process Faber did not start: outside the app's tree, and started by the system's scheduler (an update
- * task) or by a browser that was already running before the links were opened. */
+ * task), by Firefox's own scheduled agent, or by a browser that was already running or that one of these started. */
 function notOurs(row: Proc, rows: Proc[], appTree: Proc[], before: Proc[]): boolean {
   const parent = rows.find((p) => p.pid === row.parent);
   return !appTree.some((p) => same(p, row)) && !!parent && parent.born <= row.born &&
-    (/^(svchost|taskhostw|taskeng|services)\.exe$/i.test(parent.name) || (browser(parent) && before.some((p) => same(p, parent))));
+    (/^(svchost|taskhostw|taskeng|services|default-browser-agent)\.exe$/i.test(parent.name) ||
+      (browser(parent) && (before.some((p) => same(p, parent)) || (!same(parent, row) && notOurs(parent, rows, appTree, before)))));
 }
 
 export const scenarios: Scenario[] = [
