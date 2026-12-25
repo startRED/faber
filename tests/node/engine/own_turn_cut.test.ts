@@ -93,6 +93,30 @@ test('one that begins while a message is on its way is interrupted, and the mess
   assert.deepEqual([w.last().status, w.last().text], ['done', 'They pass.']);
 }, ['claude']));
 
+test('a message sent after a Stop whose agent never comes back goes to another agent, once', both(async (w) => {
+  const echo = (content: string) => ({ type: 'user', isReplay: true, message: { content } });
+  await w.send('Build it');
+  await until('the agent is asked', () => w.asked().flat().length === 1);
+  w.agents[0]?.say(init(w), echo(JSON.parse(w.asked()[0]![0]!)), begins, says('It builds.'), result('It builds.', 0.01));
+  await until('the reply ends', () => at(w));
+  await w.send('And the tests?');
+  await until('it goes', () => w.asked().flat().length === 2);
+  w.agents[0]?.say(begins, says('The build passed.'));
+  await settled();
+  await w.d.call('interrupt', { id: w.id });
+  await until('it is interrupted', () => interrupts(w) === 1);
+  w.fasterAgents(100);
+  w.agents[0]?.say({ ...result('', 0.02, false), origin: { kind: 'task-notification' } });
+  await until('the reply is stopped', () => at(w));
+  await w.send('What is the weather?');
+  await until('another agent gets it', () => w.asked()[1]?.length === 1);
+  assert.match(w.asked()[1]![0]!, /What is the weather\?/);
+  assert.ok(!w.asked()[0]!.some((words) => words.includes('weather')) && w.agents[0]?.killed);
+  w.agents[1]?.say(init(w), begins, says('It rains.'), result('It rains.', 0.01));
+  await until('it ends', () => at(w));
+  assert.deepEqual([w.last().status, w.last().text, w.last().error, w.last().note], ['done', 'It rains.', undefined, undefined]);
+}, ['claude']));
+
 test('one that was interrupted and whose process goes holds back nobody', both(async (w) => {
   await answered(w);
   await w.d.call('interrupt', { id: w.id });
