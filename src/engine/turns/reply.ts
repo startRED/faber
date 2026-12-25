@@ -7,7 +7,9 @@ import { committed } from '../../core/follow.ts';
 import { addWords, runsInBackground } from '../../core/model.ts';
 import { command, isCheck } from '../../core/nudge.ts';
 import { made } from '../../core/proof.ts';
+import { isRecord } from '../../lib/json.ts';
 import { takeChars } from '../../lib/text.ts';
+import { TOOL as CONVERSATION } from '../../drivers/sibling.ts';
 import { TOOL_OUTPUT_CHARS, type EngineEvent, type ToolResultEvent } from '../../contract/driver.ts';
 import { type Payload, Trailer } from '../../drivers/progress.ts';
 import type { Message, Part, ToolUse } from '../../shared/model.ts';
@@ -106,6 +108,9 @@ export const endStep = (m: Message, event: ToolResultEvent, parts: readonly Part
   else delete m.commits;
   settleFacts(m, id);
 };
+/** The agent reads the saved output of a command, its own or of a conversation it started. */
+export const readsCommands = ({ name, input }: ToolUse): boolean =>
+  name === CONVERSATION && isRecord(input) && typeof input.action === 'string' && input.action.trim() === 'command_results';
 /** What a subagent changed and checked, once its call ended. */
 export const settleFacts = (m: Message, id: string): void => {
   const call = toolIn(m, id);

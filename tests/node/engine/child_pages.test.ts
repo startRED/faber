@@ -1,0 +1,106 @@
+// What a subagent said and did while it worked is on the disk, page by page, in the order it came.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { TOOL } from '../../../src/drivers/sibling.ts';
+import type { ToolUse } from '../../../src/shared/model.ts';
+import { transcriptStore, type TranscriptStore } from '../../../src/store/transcript.ts';
+import { temporaryFolder } from '../temp.ts';
+import { openDesk, settled, until } from './support/desk.ts';
+
+const opened = async (t: TestContext, change: (store: TranscriptStore) => TranscriptStore = (store) => store) => {
+  const folder = temporaryFolder('child-pages');
+  const desk = await openDesk({ folder });
+  t.after(() => desk.engine.stop());
+  const transcripts = transcriptStore(join(folder, 'transcripts'));
+  Object.assign(desk.s.store, { archive: { transcripts: change(transcripts) } });
+  const { id, turn } = await desk.working('project');
+  desk.says(id, { type: 'tool', id: 'agent', name: 'Agent', input: { prompt: 'Look' } });
+  const call = (): ToolUse | undefined => desk.s.conversations.get(id)?.messages.find((m) => m.id === turn.reply)?.tools?.find((tool) => tool.id === 'agent');
+  const read = async (pages: number) => (await Promise.all(Array.from({ length: pages }, (_, page) => transcripts.readPage(id, 'agent', page)))).flat();
+  return { desk, id, turn, call, read, transcripts };
+};
+
+test('the words, steps and answers of a subagent are kept in the order they came', async (t) => {
+  const { desk, id, turn, call, read, transcripts } = await opened(t);
+  assert.deepEqual(call()?.transcript, { pages: 0, failed: false });
+  desk.says(id, { type: 'childWords', parent: 'agent', text: 'Looking.' });
+  desk.says(id, { type: 'tool', id: 'read', name: 'Read', input: { file_path: 'a.txt' }, parent: 'agent' });
+  desk.says(id, { type: 'toolResult', id: 'read', ok: true, declined: false, text: 'its lines', parts: [] });
+  desk.says(id, { type: 'childWords', parent: 'agent', text: 'Found it.' });
+  // Words of the main agent are its reply's, not the subagent's.
+  desk.says(id, { type: 'text', text: 'Mine.' });
+  desk.says(id, { type: 'helperDone', id: 'agent', ok: true, text: 'The report.' });
+  await until(() => call()?.transcript?.pages === 5);
+  assert.deepEqual(await read(5), [
+    { at: 0, kind: 'text', text: 'Looking.' },
+    { at: 1, kind: 'tool', tool: 'read', text: '' },
+    { at: 1, kind: 'result', tool: 'read', text: 'its lines' },
+    { at: 1, kind: 'text', text: 'Found it.' },
+    { at: 1, kind: 'result', tool: 'agent', text: 'The report.' },
+  ]);
+  assert.equal(call()?.transcript?.failed, false);
+
+  // A record from before the first page: the call and its step come back from beside it.
+  const before = desk.s.conversations.get(id)?.messages.map((m) => (m.id === turn.reply ? { ...m, tools: [] } : m)) ?? [];
+  const found = (await transcripts.recover(id, structuredClone(before) as never)).find((m) => m.id === turn.reply);
+  assert.deepEqual(found?.tools?.map((tool) => tool.id).sort(), ['agent', 'read']);
+});
+
+test('a long answer goes over several pages, and one that cannot be written says the history is not whole', async (t) => {
+  const { desk, id, call, read } = await opened(t);
+  const long = 'é'.repeat(10_000);
+  desk.says(id, { type: 'childWords', parent: 'agent', text: long });
+  await until(() => call()?.transcript?.pages === 3);
+  assert.equal((await read(3)).map((entry) => entry?.text).join(''), long);
+
+  const broken = await opened(t, (store) => ({ ...store, appendPage: () => Promise.reject(new Error('disk full')) }));
+  broken.desk.says(broken.id, { type: 'childWords', parent: 'agent', text: 'Lost.' });
+  await until(() => broken.call()?.transcript?.failed);
+  assert.equal(broken.call()?.transcript?.pages, 0);
+  assert.equal(broken.desk.s.turns.current(broken.id)?.reply, broken.turn.reply, 'the turn goes on');
+});
+
+test('a step of the main agent has no pages, and a conversation deleted during a write leaves none on the disk', async (t) => {
+  let release = (): void => {};
+  let written = 0;
+  let cleaned = 0;
+  const { desk, id, transcripts } = await opened(t, (store) => ({
+    ...store,
+    async appendPage(...args) {
+      await new Promise<void>((done) => (release = done));
+      await store.appendPage(...args);
+      written += 1;
+    },
+    async removeConversation(conversation) {
+      await store.removeConversation(conversation);
+      cleaned += 1;
+    },
+  }));
+  desk.says(id, { type: 'tool', id: 'own', name: 'Bash', input: { command: 'run' } });
+  desk.says(id, { type: 'toolResult', id: 'own', ok: true, declined: false, text: 'out', parts: [] });
+  await settled();
+  release();
+  assert.equal(written, 0);
+
+  desk.says(id, { type: 'childWords', parent: 'agent', text: 'One.' });
+  desk.says(id, { type: 'childWords', parent: 'agent', text: 'Two.' });
+  const nothing = release;
+  await until(() => release !== nothing);
+  desk.done(id);
+  await settled();
+  await desk.s.conversations.remove(id);
+  release();
+  await until(() => cleaned === 1);
+  assert.deepEqual([written, await transcripts.readPage(id, 'agent', 0)], [1, undefined]);
+});
+
+test('what the agent read of a command stays with the agent, not in the work log', async (t) => {
+  const { desk, id } = await opened(t);
+  const output = (call: string) => desk.lastOf(id).tools?.find((tool) => tool.id === call)?.output;
+  for (const [call, action] of [['results', ' command_results '], ['read', 'read']] as const) {
+    desk.says(id, { type: 'tool', id: call, name: TOOL, input: { action } });
+    desk.says(id, { type: 'toolResult', id: call, ok: true, declined: false, text: 'its output', parts: [] });
+  }
+  assert.deepEqual([output('results'), output('read')], ['', 'its output']);
+});

@@ -49,9 +49,12 @@ import { computerOf } from './computer.ts';
 import { unattended } from './worker_memory.ts';
 import type { WithAgain, WithCommands, WithFirst } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
-import { changeTool, endStep, newStream, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
+import { changeTool, endStep, newStream, readsCommands, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
 import { turnScreen } from './turns/screen.ts';
+import { TOOL_OUTPUT_CHARS } from '../contract/driver.ts';
+import { takeChars } from '../lib/text.ts';
+import { childPages, type WithChildPages } from './turns/child_pages.ts';
 
 interface Turn extends Stream {
   readonly conversation: string;
@@ -678,6 +681,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
 
   // ---- What the session says while the turn runs ----
 
+  const pages = childPages(s);
   const refuse = (live: LiveSession | undefined, event: { readonly id: string }): void => live?.session.helperReply(event.id, false, 'The turn has ended.');
   const permission = (turn: Turn | undefined, live: LiveSession | undefined, event: Extract<EngineEvent, { type: 'permission' }>): void => {
     const deny = (): void => void live?.session.answer(event.requestId, false);
@@ -693,10 +697,15 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
   };
   /** The result goes to the reply that holds the call, which may be an earlier one. */
-  const stepEnded = (conversation: string, turn: Turn | undefined, event: Extract<EngineEvent, { type: 'toolResult' }>, folder: string): void => {
-    turn?.openTools.delete(event.id);
-    const owner = s.conversations.get(conversation)?.messages.findLast((m) => toolIn(m, event.id));
-    const tool = toolIn(owner, event.id);
+  const stepEnded = (conversation: string, turn: Turn | undefined, said: Extract<EngineEvent, { type: 'toolResult' }>, folder: string): void => {
+    turn?.openTools.delete(said.id);
+    const owner = s.conversations.get(conversation)?.messages.findLast((m) => toolIn(m, said.id));
+    const tool = toolIn(owner, said.id);
+    // What the agent read of a command was for it alone: its echo stays out of the work log.
+    const event = said.ok && tool && readsCommands(tool) ? { ...said, text: '', parts: [] } : said;
+    const child = tool?.transcript ? tool.id : tool?.parent;
+    // A long failure of a connector comes whole for its last lines, and its page keeps the beginning.
+    if (tool && child !== undefined) pages.keep(conversation, child, 'result', !event.ok && tool.name === 'mcpToolCall' ? takeChars(event.text, TOOL_OUTPUT_CHARS) : event.text, event.id);
     // A helper in the background answers its call as soon as it starts; its end comes as `helperDone`.
     if (owner && tool && (event.declined || !runsInBackground(tool))) {
       const parts = event.parts.length ? partsOf(s).keep(conversation, event.id, event.parts) : [];
@@ -713,8 +722,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const helperDone = (conversation: string, event: Extract<EngineEvent, { type: 'helperDone' }>): void => {
     const owner = s.conversations.get(conversation)?.messages.findLast((m) => toolIn(m, event.id));
     if (!owner) return;
+    pages.keep(conversation, event.id, 'result', event.text, event.id);
     s.conversations.message(conversation, owner.id, (m) => {
-      if (toolIn(m, event.id)?.ok === undefined) changeTool(m, event.id, (tool) => ({ ...tool, ok: event.ok, ended: s.clock.now(), output: event.text.slice(0, 4000) }));
+      if (toolIn(m, event.id)?.ok === undefined) changeTool(m, event.id, (tool) => ({ ...tool, ok: event.ok, ended: s.clock.now(), output: takeChars(event.text, TOOL_OUTPUT_CHARS) }));
       settleFacts(m, event.id);
     });
     watch.ended(conversation, event.id);
@@ -820,10 +830,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return show(turn, true);
       case 'text':
         return content(turn, inProject(turn) ? withoutClosing(turn, event) : event);
+      case 'childWords':
+        pages.keep(conversation, event.parent, 'text', event.text);
+        return content(turn, event);
+      case 'tool':
+        content(turn, event);
+        return event.parent === undefined ? undefined : pages.keep(conversation, event.parent, 'tool', '', event.id);
       case 'thinking':
       case 'break':
-      case 'tool':
-      case 'childWords':
       case 'settled':
         return content(turn, event);
       case 'mainIdle':
@@ -1193,7 +1207,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     return id;
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
-  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain = {
+  // contract-request: `keepChild` belongs in the port: a helper of Faber's own says its words through it.
+  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain & WithChildPages = {
+    keepChild: pages.keep,
     startAgain(id) {
       const turn = open.get(id);
       if (!turn?.work || turn.retried || !nothingSaid(replyOf(turn))) return false;
@@ -1372,7 +1388,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     handlers,
     async stop() {
       for (const turn of open.values()) turn.steering.length = 0;
-      await Promise.all(recording);
+      await Promise.all([...recording, pages.settled()]);
     },
   };
 };
