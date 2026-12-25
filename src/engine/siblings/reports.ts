@@ -265,6 +265,7 @@ export const reports = (s: Services) => {
     if (owed.has(conversation)) refill(conversation).catch(lost);
   };
   s.news.on('turnStarted', freed);
+  s.news.on('queueChanged', freed);
   s.news.on('turnEnded', freed);
   s.news.on('clis', retry);
   s.news.on('held', ({ on }) => void (on || retry()));

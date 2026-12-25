@@ -149,3 +149,19 @@ test('a queued send that the disk refuses keeps the count of routers read for it
   await d.s.turns.send(asks('accepted', id));
   assert.equal(counted.length, before + 1);
 });
+
+test('Send now reserves the words during the save', async () => {
+  const d = await deskOf();
+  const { id, turnId } = await waiting(d);
+  const save = Promise.withResolvers<void>();
+  d.s.conversations.saved = () => save.promise;
+  const sending = d.call('send_queued', { id, turnId, cut: false });
+  await settled();
+  try {
+    assert.equal(await keyOf(d.call('edit_queued', { id, turnId, text: 'changed' })), 'error.queueChanged');
+  } finally {
+    save.resolve();
+    await sending;
+  }
+  assert.match(given(d).at(-1) ?? '', /saved words/);
+});

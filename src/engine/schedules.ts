@@ -8,6 +8,7 @@ import { active, busy, dueOf, readBook, record, update, withBook } from '../proj
 import { Fail } from '../shared/failure.ts';
 import type { Choice, Conversation, Project } from '../shared/model.ts';
 import type { ScheduleBook, ScheduleEntry, ScheduleRun, ScheduleState } from '../shared/projects.ts';
+import type { CopyPort } from './copies.ts';
 import { changeProject, readable } from './projects/records.ts';
 
 /** What a scheduled task is taken for: everyday work with a quick look at the end. */
@@ -113,6 +114,7 @@ export const schedulesOf = (s: Services, { quiet, held, admit }: ScheduleParts) 
   };
   const start = async ({ project, schedule, conversation, receipt, text }: Launch): Promise<void> => {
     try {
+      if (!(s.copies as CopyPort).name(conversation)) throw new Fail('error.copy.failed');
       await s.turns.sendByItself(conversation, text, { why: 'wake.schedule' }, receipt);
     } catch (e) {
       if (s.conversations.get(conversation)?.messages.length === 0) await drop(conversation);

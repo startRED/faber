@@ -85,3 +85,12 @@ test('a Stop during the rest says that nobody else will end the reply, and sends
   d.clock.tick(60_000);
   assert.equal(d.wrote.length, 0);
 });
+
+test('a queued reply gets its own retries', async () => {
+  const d = await desk();
+  assert.ok(d.port.overloaded(d.turn, BUSY));
+  d.clock.tick(2000);
+  const reply = d.sent('c', 'Next');
+  assert.ok(d.port.overloaded({ ...d.turn, reply }, BUSY));
+  assert.equal(d.last('c').overloadRetry, 1);
+});
