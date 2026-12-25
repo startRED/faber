@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { AllHandlers } from '../contract/handlers.ts';
 import type { MediaRead } from '../contract/events.ts';
 import type { Services } from '../contract/ports.ts';
+import { withoutLast } from '../lib/text.ts';
 import type { HeldFile, ProtectedRoot } from '../native/types.ts';
 import { newId } from '../lib/ids.ts';
 import { literal } from '../projects/fileview.ts';
@@ -58,7 +59,7 @@ export function relativeName(root: string, path: string): string | undefined {
   const normal = (p: string): string => nativePath(p).replaceAll('\\', '/').replace(/[A-Z]/g, (c) => c.toLowerCase());
   const absolute = normal(join(root, file.path));
   const moved = relocatedCredentials((name) => process.env[name] ?? null).some(([place]) => {
-    const closed = normal(place).replace(/\/+$/, '');
+    const closed = withoutLast(normal(place), '/');
     return absolute === closed || absolute.startsWith(`${closed}/`);
   });
   return moved ? undefined : file.path;

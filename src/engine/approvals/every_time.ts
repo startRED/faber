@@ -1,13 +1,14 @@
 // Requests no "Always allow" ever answers, because the tool's name does not say what it asks for.
 import { asText, field, isRecord } from '../../lib/json.ts';
 import { FORM_TOOL } from '../../contract/driver.ts';
+import { withoutLast } from '../../lib/text.ts';
 
 /** A command Codex wants to repeat without its sandbox. The tool is checked too: another tool may have an argument of that name. */
 export const outsideSandbox = (tool: string, input: unknown): boolean => tool === 'command' && field(input, 'outsideSandbox') === true;
 
 const LOADED = new Set(['.claude', '.mcp.json', '.codex', '.agents']);
 /** Windows opens `.Claude` and `.claude.` as the same folder. */
-const isLoaded = (path: string): boolean => path.split(/[/\\]/).some((part) => LOADED.has(part.replace(/[. ]+$/, '').toLowerCase()));
+const isLoaded = (path: string): boolean => path.split(/[/\\]/).some((part) => LOADED.has(withoutLast(part, '. ').toLowerCase()));
 
 const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const pathsOf = (tool: string, input: unknown): unknown[] => {

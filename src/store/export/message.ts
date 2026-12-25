@@ -1,7 +1,7 @@
 // One message's Markdown made safe to give away: each is read and written on its own, so that no scope or reference of it
 // reaches the next one. Folders of this computer become names, pictures become their names, and only web links stay links.
 import { Marked, type Token, type Tokens } from 'marked';
-import { trimEnd } from '../../lib/text.ts';
+import { trimEnd, withoutLast } from '../../lib/text.ts';
 import { entities, KEPT, literalHtml } from './html.ts';
 import { linkTarget, pictureName } from './links.ts';
 import type { Paths } from './paths.ts';
@@ -19,14 +19,19 @@ const pasted = (): ((paragraph: string) => boolean) => {
   };
 };
 const isPasted = pasted();
+/** All the signs here as one piece of text: the reader would look at the rest of the text again after each. */
+const asText = (source: string): Tokens.Text | undefined => {
+  const [raw] = /^(?:[*_]+|~+)/.exec(source) ?? [];
+  return raw === undefined ? undefined : { type: 'text', raw, text: raw, escaped: false };
+};
 const reader = new Marked({
   gfm: true,
   tokenizer: {
     // Bare addresses stay text: only what the writer marked as a link is one.
     url: () => undefined,
     // `false` leaves the sign to the reader's own rule.
-    emStrong: (_, paragraph) => (isPasted(paragraph) ? undefined : false),
-    del: (_, paragraph) => (isPasted(paragraph) ? undefined : false),
+    emStrong: (source, paragraph) => (isPasted(paragraph) ? (asText(source) as Tokens.Em | undefined) : false),
+    del: (source, paragraph) => (isPasted(paragraph) ? (asText(source) as Tokens.Del | undefined) : false),
   },
 });
 
@@ -42,6 +47,12 @@ function say(out: Inline[], text: string): void {
   else out.push({ kind: 'text', text });
 }
 
+/** The lines of a text, without the spaces around each break. */
+const trimmedLines = (text: string): string[] =>
+  text.split('\n').map((line, i, all) => {
+    const end = i < all.length - 1 ? withoutLast(line, ' \t') : line;
+    return i > 0 ? end.replace(/^[ \t]+/, '') : end;
+  });
 function inlines(tokens: readonly Token[], reading: Reading): Inline[] {
   const { paths } = reading;
   const out: Inline[] = [];
@@ -54,7 +65,7 @@ function inlines(tokens: readonly Token[], reading: Reading): Inline[] {
   for (const token of tokens) {
     if (token.type === 'text') {
       const afterBreak = pending === '' && out.at(-1)?.kind === 'break';
-      const [first = '', ...rest] = (token as Tokens.Text).text.split(/[ \t]*\n[ \t]*/);
+      const [first = '', ...rest] = trimmedLines((token as Tokens.Text).text);
       pending += entities(afterBreak ? first.trimStart() : first);
       for (const line of rest) {
         flush();
