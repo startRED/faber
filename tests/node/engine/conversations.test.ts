@@ -50,8 +50,8 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
 const says = (id: string): Message => ({ id, role: 'user', text: id, at: 1 });
 const savedBy = (port: object): WithSavedBy['savedBy'] => (port as WithSavedBy).savedBy;
 const busy = (): Promise<never> => Promise.reject(new Fail('error.store.write'));
-/** The notes of the deletions whose folders still go. */
-const noted = (dataDir: string): string[] => (existsSync(join(dataDir, 'attachments')) ? readdirSync(join(dataDir, 'attachments')).filter((name) => name.startsWith('.removing-')) : []);
+/** The folders of deleted chats that still go. */
+const going = (dataDir: string): string[] => [`${dataDir}-chat`, join(dataDir, 'attachments')].flatMap((top) => (existsSync(top) ? readdirSync(top).filter((name) => name.startsWith('.faber-gone-')) : []));
 const until = async (what: () => unknown): Promise<void> => {
   // On the real clock: a test here puts its own in place of `setTimeout`, and a busy machine needs the time.
   const end = performance.now() + 10_000;
@@ -72,30 +72,30 @@ test('a deletion that is refused still saves what was not saved yet', async (t) 
   assert.deepEqual(saved(id).messages.map((m) => m.id), ['one', 'two']);
 });
 
-test('Faber closes in the middle of removing a deleted chat, which stays off the list and is finished by the next start', { skip: process.platform !== 'win32' }, async (t) => {
-  // The files have the time of the disk, and the deletion the clock's.
-  const soon = Date.now() + 60_000;
-  const { engine, store, port, dataDir } = await opened(t, undefined, {}, soon);
+test('a chat whose folder is in use is deleted all the same, closing does not wait for it, and what is there after the answer stays', { skip: process.platform !== 'win32' }, async (t) => {
+  const { engine, store, port, dataDir } = await opened(t);
   await engine.start();
-  const { id } = port.create({ area: 'chat', title: 'Large' });
+  const { id } = port.create({ area: 'chat', title: 'Busy' });
   await port.appendSaved(id, [says('one')]);
   const folder = await port.folder(id);
   mkdirSync(join(folder, 'busy'));
+  writeFileSync(join(folder, 'work.txt'), 'words');
   const free = workIn(join(folder, 'busy'));
   try {
     await port.remove(id);
+    assert.deepEqual(readdirSync(folder), ['busy']);
+    writeFileSync(join(folder, 'page.txt'), 'mine');
     const from = performance.now();
     await engine.stop();
     assert.ok(performance.now() - from < 5_000, `closing waited ${performance.now() - from} ms`);
-    assert.ok(existsSync(folder));
   } finally {
     free();
   }
   await store.close();
-  const next = await opened(t, dataDir, {}, soon);
+  const next = await opened(t, dataDir);
   await next.engine.start();
-  assert.deepEqual(next.port.listed(), []);
-  await until(() => !existsSync(folder));
+  await next.engine.stop();
+  assert.deepEqual([next.port.listed(), readdirSync(folder)], [[], ['busy', 'page.txt']]);
 });
 
 test('deleting a chat leaves its folder to another chat that works there, also one that is only saved', async (t) => {
@@ -112,10 +112,10 @@ test('deleting a chat leaves its folder to another chat that works there, also o
   await store.close();
   const next = await opened(t, dataDir);
   await next.port.remove(one);
-  await until(() => noted(dataDir).length === 0);
+  await until(() => going(dataDir).length === 0);
   assert.ok(existsSync(page));
   await next.port.remove(two);
-  await until(() => noted(dataDir).length === 0);
+  await until(() => going(dataDir).length === 0);
   assert.ok(existsSync(page), 'a chosen folder stays with its files');
 });
 
@@ -131,46 +131,30 @@ test('a page written right after a deletion was answered stays, however long it 
     if (later) await new Promise((done) => setTimeout(done, later));
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'page.txt'), 'mine');
-    await until(() => noted(dataDir).length === 0);
+    await until(() => going(dataDir).length === 0);
     assert.equal(readFileSync(join(folder, 'page.txt'), 'utf8'), 'mine', `${later} ms later`);
   }
 });
 
-test('Faber ends in the middle of a deletion: before the record goes nothing is lost, after it the next start removes the folder', async (t) => {
-  const soon = Date.now() + 60_000;
-  const { files, port, dataDir } = await opened(t, undefined, {}, soon);
-  const made = (title: string): string => port.create({ area: 'chat', title }).id;
-  const [one, two] = [made('One'), made('Two')];
-  for (const id of [one, two]) await port.appendSaved(id, [says(id)]);
-  const pages = [];
-  for (const id of [one, two]) {
-    const page = join(await port.folder(id), 'page.txt');
-    writeFileSync(page, 'words');
-    pages.push(page);
-  }
-  const never = new Promise<never>(() => {});
-  // Stopped with the record still there, and the other one with it gone and the branches not looked at.
-  const { remove, branches } = files;
+test('Faber ends in the middle of a deletion, before the record goes: nothing is lost', async (t) => {
+  const { files, port, dataDir } = await opened(t);
+  const { id } = port.create({ area: 'chat', title: 'One' });
+  await port.appendSaved(id, [says('one')]);
+  writeFileSync(join(await port.folder(id), 'page.txt'), 'words');
   let reached = false;
   files.remove = () => {
     reached = true;
-    return never;
+    return new Promise<never>(() => {});
   };
-  void port.remove(one);
-  await until(() => reached && noted(dataDir).includes(`.removing-${one}`));
-  files.remove = remove;
-  files.branches = () => { throw new Error('ended here'); };
-  await port.remove(two).catch(() => {});
-  files.branches = branches;
-  assert.deepEqual([noted(dataDir).sort(), pages.map((page) => existsSync(page))], [[one, two].map((id) => `.removing-${id}`).sort(), [true, true]]);
+  void port.remove(id);
+  await until(() => reached);
   const second = join(root, `killed${worlds}`);
   cpSync(dataDir, second, { recursive: true, preserveTimestamps: true });
   renameSync(`${dataDir}-chat`, `${second}-chat`);
-  const next = await opened(t, second, {}, soon);
+  const next = await opened(t, second);
   await next.engine.start();
-  await until(() => !existsSync(join(`${second}-chat`, two)));
-  await until(() => noted(second).length === 0);
-  assert.deepEqual([next.port.listed().map(({ id }) => id), existsSync(join(`${second}-chat`, one, 'page.txt'))], [[one], true]);
+  await next.engine.stop();
+  assert.deepEqual([next.port.listed().map((row) => row.id), existsSync(join(`${second}-chat`, id, 'page.txt'))], [[id], true]);
 });
 
 test('a streaming reply is written a tenth of a second after it changed, and once more for all that came during a write', async (t) => {

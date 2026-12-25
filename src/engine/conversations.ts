@@ -31,7 +31,7 @@ import { summary } from '../store/row.ts';
 import { appsOf } from './apps.ts';
 import { removeOwned } from './conversations/attachments.ts';
 import { LATER, type WithLater } from './conversations/later.ts';
-import { type Leaving, leftoversOf } from './conversations/leftovers.ts';
+import { leftoversOf } from './conversations/leftovers.ts';
 import { afterReading, atRest, freezeTools } from './conversations/load.ts';
 import { conversationReads, readRunState } from './conversations/reads.ts';
 import { rowsOf } from './conversations/rows.ts';
@@ -304,7 +304,6 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     // Work found nowhere else but in its copy is never deleted without the person's word.
     const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};
-    let folders: Leaving | undefined;
     try {
       putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
@@ -317,13 +316,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       s.sessions.retire(id, true);
       await saves.drop(id);
       if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
-      // Written down before the record goes: from then on nothing else names its folders, and Faber may end at any moment.
-      // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
-      if (!head?.temporary) folders = await leftovers.leaving(id, head?.workingFolder);
       await s.store.conversations.remove(id);
     } catch (e) {
       leaving.delete(id);
-      await folders?.stay();
       await putBack().catch(() => {});
       // What was not saved yet when its mark was dropped still has to be.
       const entry = memory.get(id);
@@ -337,7 +332,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     leaving.delete(id);
     copy?.drop();
     await keepFamily(s, id, head?.branchOf);
-    folders?.go();
+    // Before the answer, so that what the person puts there after it is never taken for the chat's. Another chat may work in a
+    // temporary chat's folder: only the files it listed as its own went, above. A record nobody can read may have chosen one.
+    if (head && !head.temporary) await leftovers.remove(id, head.workingFolder);
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
