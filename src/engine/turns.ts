@@ -46,7 +46,7 @@ import { cleanTmp } from '../store/permissions.ts';
 import { newFiles } from '../store/workspace.ts';
 import { naming } from './turns/naming.ts';
 import { available } from './turns/pick.ts';
-import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, timed } from './turns/queue.ts';
+import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, reportsJoined, timed } from './turns/queue.ts';
 import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
@@ -1224,7 +1224,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!item || c.stopped || soft('checks.running', () => s.checks.running(id), false)) return;
     if (c.projectId !== undefined && soft('projects.paused', () => s.projects.paused(c.projectId as string), true)) return;
     if (saving.has(item.id)) return;
-    startQueued(id, item)
+    // Five reports cost the lead one turn, not five.
+    const joined = reportsJoined(c.queued ?? [], c.queued?.indexOf(item) ?? 0, saving);
+    if (joined !== c.queued) inQueue(id, () => [...joined]);
+    startQueued(id, joined.find((q) => q.id === item.id) ?? item)
       .catch((e: unknown) => s.log(`a queued message did not start: ${keyOf(e)}`))
       .finally(() => showQueue(id));
   };

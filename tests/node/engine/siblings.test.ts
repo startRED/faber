@@ -291,6 +291,25 @@ test('reports that end close together reach an idle lead as one turn', async (t)
   assert.ok(desk.s.turns.current(last));
 });
 
+test('reports that waited while the lead worked go out as one turn, and a message of the person keeps two apart', async (t) => {
+  const desk = await open(t);
+  const { id: lead } = await desk.working('project');
+  const report = (n: number, ids?: string[]) => ({ id: `report-${n}`, text: `Report ${n}.`, at: n, choice: { vendor: 'claude' as const }, after: true, wake: { why: 'wake.childDone', ...(ids ? { ids } : {}) } });
+  const own = { id: 'mine', text: 'And the docs.', at: 4, choice: { vendor: 'claude' as const }, after: true };
+  desk.s.conversations.edit(lead, 'turns', (c) => void (c.queued = [report(1), report(2, ['report-2b']), report(3), own, report(5)]));
+  const last = () => desk.s.conversations.get(lead)?.messages.findLast((m) => m.role === 'user');
+  desk.done(lead);
+  await settled();
+  assert.equal(last()?.text, 'Several conversations you started stopped working. Read every report below before you act.\n\n---\n\nReport 1.\n\n---\n\nReport 2.\n\n---\n\nReport 3.');
+  assert.deepEqual([last()?.id, last()?.wake?.ids], ['report-1', ['report-2', 'report-2b', 'report-3']]);
+  assert.deepEqual(desk.s.conversations.get(lead)?.queued?.map((q) => q.id), ['mine', 'report-5']);
+  for (const text of ['And the docs.', 'Report 5.']) {
+    desk.done(lead);
+    await settled();
+    assert.equal(last()?.text, text);
+  }
+});
+
 test('a full queue keeps a report owed, and it goes in once there is room', async (t) => {
   const desk = await open(t);
   const { id: lead } = await desk.working('project');
