@@ -8,6 +8,7 @@ import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
 import type { Workers } from '../../../src/lib/workers.ts';
+import { openPlainFile } from '../../../src/native/index.ts';
 import type { Fail } from '../../../src/shared/failure.ts';
 import { resolveCli } from '../../../src/store/cli.ts';
 import {
@@ -247,6 +248,23 @@ test('what an earlier install left is not published, and a link in the staging f
   symlinkSync(outside, r.temporary, 'junction');
   assert.equal(readFileSync(await r.run(), 'utf8'), 'abc');
   assert.deepEqual([tree(r.destination), tree(outside), existsSync(r.temporary)], [['codex.exe'], ['codex-staging/planted.txt'], false]);
+});
+
+test('while a file an earlier install left cannot go, nothing is published', windows, async (t) => {
+  const r = rig(t, 'codex');
+  const left = path.join(r.temporary, 'codex-staging');
+  mkdirSync(left, { recursive: true });
+  writeFileSync(path.join(left, 'old.dll'), 'x');
+  // Held as a program holds a file it uses: nobody may delete it.
+  const held = await openPlainFile(left, 'old.dll');
+  try {
+    await assert.rejects(r.run(), { key: 'error.setup.install' });
+    assert.deepEqual(tree(r.destination), []);
+  } finally {
+    held.close();
+  }
+  await r.run();
+  assert.deepEqual(tree(r.destination), ['codex.exe']);
 });
 
 test('an installer that fails says why, and one that put its program elsewhere is a failure', async (t) => {

@@ -1,0 +1,5 @@
+// One of four files that run at the same time, each with one way and one step of a file and a folder that change places.
+import { test } from 'node:test';
+import { placesEndAnywhere } from './cuts.ts';
+
+test('a file that became a folder loses nothing at any write a redo ends at', (t) => placesEndAnywhere(t, 'file', 'redo'));

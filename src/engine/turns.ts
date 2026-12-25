@@ -57,7 +57,7 @@ import { cleanTmp } from '../store/permissions.ts';
 import { newFiles } from '../store/workspace.ts';
 import { naming } from './turns/naming.ts';
 import { available } from './turns/pick.ts';
-import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, reportsJoined, timed } from './turns/queue.ts';
+import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, refusedAlone, reportsJoined, timed } from './turns/queue.ts';
 import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
@@ -295,6 +295,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   // contract-request: the calls of `RewindPort` belong in the port.
   const history = (): Partial<RewindPort> => s.changes as Partial<RewindPort>;
+  /** Whoever waits only to hear that the message of a conversation was taken. */
+  const accepted = new Map<string, () => void>();
   const dispatch = async (work: Dispatch): Promise<void> => {
     const { conversation, reply, pick } = work;
     const before = open.get(conversation);
@@ -336,6 +338,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // The last turn's temporary files go before this one makes its own.
     if (cleaning) await cleaning;
     s.conversations.edit(conversation, 'turns', (c) => delete c.projectStartPending);
+    // The message is kept and may run: the screen is answered now, as looking through a big project's files takes seconds.
+    if (!now.temporary) accepted.get(conversation)?.();
     // The files as they are before the turn writes: the person counts on taking the changes back.
     await s.changes.capture(refOf(turn));
     if (!stands(turn)) return;
@@ -533,6 +537,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const turn = open.get(conversation) ?? ending.get(conversation);
     const ref: TurnRef = { conversation, reply, sid: turn?.reply === reply ? turn.sid : 0 };
     if (turn?.reply === reply) {
+      flush(turn, false);
       turn.stopWaiting?.();
       doubt(turn);
       open.delete(conversation);
@@ -864,6 +869,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       delete m.openingSession;
       delete m.finishedAt;
     });
+    // Another agent goes on under these words, and what was held back for a closing block belongs to them.
+    flush(turn, false);
     const limit = !lost && !rejected && planLimit(words);
     if (!stopped && moveBroke(turn, limit)) return;
     if (!limit) return finish(turn);
@@ -1465,7 +1472,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const c = s.conversations.get(id);
     if (!c) return;
     // A turn that failed holds what the person queued behind it; "Keep going" tries again by itself.
-    if (!c.keepGoing && c.messages.at(-1)?.status === 'error' && c.queued?.some((q) => !q.wake && !q.held)) {
+    if (!c.keepGoing && c.messages.at(-1)?.status === 'error' && !refusedAlone(c) && c.queued?.some((q) => !q.wake && !q.held)) {
       s.conversations.edit(id, 'turns', (r) => void holdQueue(r.queued));
       showQueue(id);
     }
@@ -1675,7 +1682,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const fileBytes = req.files.reduce((all, { base64 }) => all + Math.floor(base64.length / 4) * 3, 0);
     const asked: Asked = { id: s.newId(), text: req.text, images: req.images, attachments, fileBytes, choice: req.choice, ...(wake ? { wake } : {}) };
     if (outside) computerOf(s)?.unattended(id, asked.id);
-    await (waits() ? enqueue(id, asked) : begin(id, asked, pick));
+    if (waits()) await enqueue(id, asked);
+    else {
+      const taking = Promise.withResolvers<void>();
+      if (person) accepted.set(id, taking.resolve);
+      const begun = begin(id, asked, pick).finally(() => accepted.get(id) === taking.resolve && accepted.delete(id));
+      // What fails after that stands in the reply.
+      await Promise.race([begun, taking.promise]);
+    }
     return id;
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.

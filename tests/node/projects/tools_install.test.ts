@@ -204,16 +204,16 @@ test('a link in the place of a folder is never followed', async () => {
   assert.deepEqual(names(shelves), []);
 });
 
-test('a ledger too large or damaged lists nothing, and no install writes over it', async () => {
+test('a ledger too large is never written over, and a damaged one is kept aside and written again', async () => {
   const { root, store, item, sources } = await shelf();
   const ledger = join(root, 'installed.json');
   put(ledger, ' '.repeat(2 * 1024 * 1024));
   assert.equal((await store.installed()).size, 0);
   rmSync(join(root, 'plugin/skills/careful'), { recursive: true });
   put(ledger, 'not a ledger');
-  await assert.rejects(store.installFrom(item, sources), /Could not read the catalog ledger/);
-  assert.equal(read(ledger), 'not a ledger');
-  assert.deepEqual(names(root, 'plugin/skills'), []);
+  await store.installFrom(item, sources);
+  const kept = names(root).filter((name) => name.startsWith('installed.json.damaged-'));
+  assert.deepEqual([kept.length, read(root, kept[0]!), [...(await store.installed()).keys()]], [1, 'not a ledger', ['careful']]);
 });
 
 test('an install that cannot write the ledger takes its files out again', async () => {

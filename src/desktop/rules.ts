@@ -1,7 +1,9 @@
 // What the window may be and where it may go, as plain functions a test runs with no Electron.
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
+import { AUTOSTART_FLAG } from '../host/autostart.ts';
 import { BUNDLE } from './legacy_drafts.ts';
 import themes from '../../assets/themes.json' with { type: 'json' };
 
@@ -49,6 +51,16 @@ export function openingSize(work: { width: number; height: number }): { width: n
   return { width: Math.floor(Math.min(work.width - 16, 1280)), height: Math.floor(Math.min(work.height - 16, 800)) };
 }
 
+/** Whether a screen that broke `at` this moment is made again: not at its third end within a minute, since the next would break
+ * as well. `ends` keeps the recent ones. */
+export function remakes(ends: number[], at: number): boolean {
+  ends.push(at);
+  while (ends[0] !== undefined && at - ends[0] > 60_000) ends.shift();
+  if (ends.length < 3) return true;
+  ends.length = 0;
+  return false;
+}
+
 /** The window `build` makes, tried once more after `wait`: a profile still held passes by itself. `told` hears the second
  * failure, so a click never ends in silence. */
 export async function builtOrTold<W>(build: () => W, wait: () => Promise<void>, told: (error: unknown) => void): Promise<W | null> {
@@ -82,10 +94,11 @@ export function frameColor(appearance: unknown): string {
 }
 
 /** The hashes of the inline scripts the screen's page ships: only the fixed loader that starts its modules (vite.config.ts).
- * The page may run that loader and what it loads, never another inline script. */
+ * The page may run that loader and what it loads, never another inline script. A browser reads every line end as a line feed
+ * before it takes the hash, and a file made on Windows may hold the other kind. */
 export function loaderHashes(page: string): string[] {
   return [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
-    ([, body]) => `'sha256-${createHash('sha256').update(body ?? '').digest('base64')}'`,
+    ([, body]) => `'sha256-${createHash('sha256').update((body ?? '').replace(/\r\n?/g, '\n')).digest('base64')}'`,
   );
 }
 
@@ -133,6 +146,21 @@ export function dataFolder(env: NodeJS.ProcessEnv, config: string): string {
 export function profileFolder(env: NodeJS.ProcessEnv, localAppData: string): string {
   if (env.FABER_DATA_DIR) return path.join(env.FABER_DATA_DIR, 'webview-electron');
   return path.join(localAppData, BUNDLE, env.FABER_HIDDEN === '1' ? 'window-hidden' : 'window');
+}
+
+/** What of a start's own words an installed Faber keeps: its one flag. Chromium would obey any other switch (another proxy,
+ * no certificate check, no page security), and takes `-` and `/` for one too; words that are none do nothing. */
+export const keptArgs = (args: readonly string[]): string[] => args.filter((arg) => arg === AUTOSTART_FLAG || !/^[-/]/.test(arg));
+
+/** The commit a package was built from (`commit` in its package.json, written by scripts/dist.mjs), or what a run from source says. */
+export function commitOf(root: string, given: string | undefined): string {
+  try {
+    const { commit } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { commit?: unknown };
+    if (typeof commit === 'string' && commit) return commit;
+  } catch {
+    // Said below.
+  }
+  return given || 'unknown';
 }
 
 /** What Faber answers when asked what it is, before anything starts; null for a normal start. */

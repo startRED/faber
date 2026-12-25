@@ -1,22 +1,22 @@
 // Builds the Windows installer of the Electron Faber into dist-installer/ (docs/dev/windows-installer.md).
 //
 //   node scripts/dist.mjs                       the app: `npm run build` first, then src/ and dist/ are packed
-//   node scripts/dist.mjs --smoke               the small app of the install proof (installer/smoke) in its place
 //   --set-version X.Y.Z   the version, when package.json's is not the one to build
 //   --product Name        another product name, folder and registry keys: the only way to try an installer on a PC that
 //                         has a real Faber
-//   --extra <folder>      files to add inside `resources`; --define NAME  a switch of installer/windows/faber.nsi
+//   --define NAME         a switch of installer/windows/faber.nsi; --out and --electron <folder> name other places
 //
 // electron-builder is not used: it registers an app under a key and a folder of its own and would leave Faber 2.0's
 // beside it, so the old Electron Faber needed three NSIS includes that fought its templates. One plain NSIS script keeps
 // 2.0's places exactly, and swaps the files in whole or not at all.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire, stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { needsOf, walk } from './package-files.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const LIST = 'resources/installed-files.txt';
@@ -55,14 +55,16 @@ export function plainScript(source) {
   return stripTypeScriptTypes(source).replace(/(['"`])(\.{1,2}\/[^'"`\n]+)\.ts\1/g, '$1$2.js$1');
 }
 
-/** The installer's list of files, by their Windows paths. `faber.exe` comes last: the installer puts it in place once all
- * the rest is there. */
+/** The installer's list of files, by their Windows paths. `faber.exe` comes once all the rest is there,
+ * and after it the command line that starts it: beside an older `faber.exe` it would open that one as an app. */
 export function fileList(files) {
   const all = [...new Set([...files, 'uninstall.exe', LIST])].map((file) => file.replaceAll('/', '\\'));
   const bad = all.find((file) => !/^[\x20-\x7e]+$/.test(file) || /[:"$]|\.\./.test(file));
   if (bad) throw new Error(`The installer cannot name this file: ${bad}`);
-  if (!all.includes('faber.exe')) throw new Error('There is no faber.exe to install');
-  return [...all.filter((file) => file !== 'faber.exe').sort(), 'faber.exe'];
+  const last = ['faber.exe', 'bin\\faber.exe'];
+  const missing = last.find((file) => !all.includes(file));
+  if (missing) throw new Error(`There is no ${missing} to install`);
+  return [...all.filter((file) => !last.includes(file)).sort(), ...last];
 }
 
 /** The uninstaller's lines: each file by name, then the folders that can be empty now, the deepest first. */
@@ -74,9 +76,6 @@ export function removals(files) {
   const deepest = [...folders].sort((a, b) => b.split('\\').length - a.split('\\').length || (a < b ? -1 : 1));
   return [...files.map((file) => `Delete "$INSTDIR\\${file}"`), ...deepest.map((folder) => `RMDir "$INSTDIR\\${folder}"`)].join('\r\n') + '\r\n';
 }
-
-const walk = (folder, at = '') => readdirSync(path.join(folder, at), { withFileTypes: true })
-  .flatMap((entry) => (entry.isDirectory() ? walk(folder, `${at}${entry.name}/`) : [`${at}${entry.name}`]));
 
 function run(file, args, options = {}) {
   const result = spawnSync(file, args, { cwd: root, stdio: 'inherit', windowsHide: true, shell: false, ...options });
@@ -94,21 +93,40 @@ function scripts(from, to, take = () => true) {
   }
 }
 
-/** What goes into `app.asar`: the real app, or the small one of the proof, which uses the real updater and draft move. */
-function stageApp(to, version, smoke) {
-  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-  if (smoke) {
-    scripts(path.join(root, 'src/desktop'), path.join(to, 'src/desktop'), (file) => /^(update|legacy_drafts)\b/.test(file));
-    scripts(path.join(root, 'installer/smoke'), path.join(to, 'installer/smoke'));
-    renameSync(path.join(to, 'installer/smoke/cli'), path.join(to, 'src/cli'));
-  } else {
-    if (!existsSync(path.join(root, 'dist/index.html'))) throw new Error('Run `npm run build` first: there is no screen in dist/');
-    scripts(path.join(root, 'src'), path.join(to, 'src'), (file) => !file.endsWith('.d.ts'));
-    cpSync(path.join(root, 'dist'), path.join(to, 'dist'), { recursive: true });
+/** The addon, in `resources` once: the app and the command line both look there first (src/native/index.ts). */
+const ADDON = 'native/prebuilt';
+/** What runs by itself: the window's process, the engine's, its worker threads and the command line. */
+export const APP = ['src/desktop/main.js', 'src/host/main.js', 'src/worker/entry.js'];
+export const CLI = 'src/cli/main.js';
+/** The packages the engine uses, and what of them runs. */
+const PACKAGES = { marked: ['package.json', 'LICENSE', 'lib/marked.esm.js'] };
+
+/** The files `entries` need, or an error that names what the package lacks. */
+export function packedFor(entries, staged) {
+  const { needed, missing } = needsOf(entries, { staged, source: root, elsewhere: [ADDON], bundled: ['dist/'] });
+  if (missing.length) throw new Error(`The package lacks what the app opens:\n  ${missing.join('\n  ')}`);
+  return needed;
+}
+
+/** The commit the package is made of, which Faber says in reports. */
+function commit() {
+  const said = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true, shell: false });
+  return said.status === 0 ? said.stdout.trim() : undefined;
+}
+
+/** What goes into `app.asar`. */
+export function stageApp(to, version, screen = path.join(root, 'dist')) {
+  if (!existsSync(path.join(screen, 'index.html'))) throw new Error('Run `npm run build` first: there is no screen in dist/');
+  scripts(path.join(root, 'src'), path.join(to, 'src'), (file) => !/\.d\.ts$|(^|\/)README\.md$/.test(file));
+  // The words the engine and the shell say by themselves.
+  scripts(path.join(root, 'ui/locales'), path.join(to, 'ui/locales'));
+  cpSync(path.join(root, 'assets'), path.join(to, 'assets'), { recursive: true });
+  cpSync(screen, path.join(to, 'dist'), { recursive: true });
+  for (const [name, files] of Object.entries(PACKAGES)) {
+    for (const file of files) cpSync(path.join(root, 'node_modules', name, file), path.join(to, 'node_modules', name, file));
   }
-  const { description, author, license } = pkg;
-  const main = smoke ? 'installer/smoke/main.js' : 'src/desktop/main.js';
-  writeFileSync(path.join(to, 'package.json'), JSON.stringify({ name: 'faber', productName: 'Faber', version, type: 'module', main, description, author, license }, null, 2));
+  const { description, author, license } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+  writeFileSync(path.join(to, 'package.json'), JSON.stringify({ name: 'faber', productName: 'Faber', version, type: 'module', main: 'src/desktop/main.js', commit: commit(), description, author, license }, null, 2));
 }
 
 /** Gives a program Faber's icon and names instead of Electron's: Windows shows them in the taskbar and Task Manager. */
@@ -153,7 +171,16 @@ async function nsis(tools) {
   return file;
 }
 
-export async function dist({ smoke = false, version, product = 'Faber', extra, define = [], out = path.join(root, 'dist-installer'), electron } = {}) {
+/** Makes a package trust another update key, so the proof can offer it updates without the owner's. */
+function trust(staged, key) {
+  const file = path.join(staged, 'src/desktop/update/release.js');
+  const parts = readFileSync(file, 'utf8').split(/'dW50cnVzdGVkIGNvbW1lbnQ6[A-Za-z0-9+/=]+'/);
+  if (parts.length !== 2 || !/^[A-Za-z0-9+/=]+$/.test(key)) throw new Error('The update key is not in its place once');
+  writeFileSync(file, parts.join(`'${key}'`));
+}
+
+/** `key` stands in for the update key in a package of the proof; `installer: false` stops at the unpacked app. */
+export async function dist({ version, product = 'Faber', key, installer: packed = true, define = [], out = path.join(root, 'dist-installer'), electron } = {}) {
   if (process.platform !== 'win32') throw new Error('The Windows installer is built on Windows');
   if (!/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(product) || define.some((name) => !/^[A-Z_]+$/.test(name))) throw new Error('Not a name');
   const need = createRequire(path.join(root, 'installer/package.json'));
@@ -175,15 +202,20 @@ export async function dist({ smoke = false, version, product = 'Faber', extra, d
     copyFileSync(path.join(from, file), target);
   }
   mkdirSync(staged, { recursive: true });
-  stageApp(staged, version, smoke);
+  stageApp(staged, version);
+  if (key) trust(staged, key);
   mkdirSync(path.join(app, 'resources'), { recursive: true });
+  packedFor([...APP, CLI], staged);
+  await asar.createPackage(staged, path.join(app, 'resources/app.asar'));
   // Windows cannot load a native module from inside the archive.
-  await asar.createPackageWithOptions(staged, path.join(app, 'resources/app.asar'), { unpack: '*.{node,exe,dll}' });
-  // The command line runs from plain files (installer/cli/faber.c says why): the same scripts, without the screen.
+  copyFileSync(path.join(root, ADDON, 'win32-x64/faber-native.node'), path.join(app, 'resources/faber-native.node'));
+  // The command line runs from plain files (installer/cli/faber.c says why): only the scripts it needs.
   const cli = path.join(app, 'resources/cli');
-  cpSync(path.join(staged, 'src'), path.join(cli, 'src'), { recursive: true });
-  copyFileSync(path.join(staged, 'package.json'), path.join(cli, 'package.json'));
-  if (extra) cpSync(extra, path.join(app, 'resources'), { recursive: true });
+  const own = packedFor([CLI], staged);
+  for (const file of ['package.json', ...own]) {
+    mkdirSync(path.dirname(path.join(cli, file)), { recursive: true });
+    copyFileSync(path.join(staged, file), path.join(cli, file));
+  }
   mkdirSync(path.join(app, 'bin'));
   copyFileSync(path.join(root, 'installer/cli/faber.exe'), path.join(app, 'bin/faber.exe'));
   await brand(ResEdit, path.join(app, 'faber.exe'), version, 'Faber');
@@ -204,6 +236,8 @@ export async function dist({ smoke = false, version, product = 'Faber', extra, d
   const unfiles = path.join(work, 'removals.nsh');
   writeFileSync(unfiles, removals(files));
   const kilobytes = Math.ceil(walk(app).reduce((sum, file) => sum + statSync(path.join(app, file)).size, 0) / 1024);
+  const installedMegabytes = (kilobytes * 1024) / 1e6;
+  if (!packed) return { app, installedMegabytes };
   const installer = path.join(out, `${product}_${version}_x64-setup.exe`);
   rmSync(installer, { force: true });
   const real = product === 'Faber';
@@ -215,14 +249,13 @@ export async function dist({ smoke = false, version, product = 'Faber', extra, d
   const compiler = await nsis(path.join(out, 'tools'));
   run(compiler, ['-V2', '-WX', '-INPUTCHARSET', 'UTF8', ...Object.entries(defines).map(([name, value]) => `-D${name}=${value}`),
     ...define.map((name) => `-D${name}`), 'faber.nsi'], { cwd: path.join(root, 'installer/windows') });
-  return { installer, megabytes: statSync(installer).size / 1e6, installedMegabytes: (kilobytes * 1024) / 1e6 };
+  return { app, installer, megabytes: statSync(installer).size / 1e6, installedMegabytes };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   const { values } = parseArgs({
     options: {
-      smoke: { type: 'boolean' }, 'set-version': { type: 'string' }, product: { type: 'string' }, extra: { type: 'string' }, define: { type: 'string', multiple: true },
-      out: { type: 'string' }, electron: { type: 'string' },
+      'set-version': { type: 'string' }, product: { type: 'string' }, define: { type: 'string', multiple: true }, out: { type: 'string' }, electron: { type: 'string' },
     },
   });
   const version = values['set-version'] ?? JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
