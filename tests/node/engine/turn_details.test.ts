@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { EngineEvent } from '../../../src/contract/driver.ts';
 import type { SendRequest } from '../../../src/shared/engine.ts';
+import { buildModules } from '../../../src/engine/build.ts';
 import { type DeskOptions, keyOf, openDesk, settled } from './support/desk.ts';
 
 const deskOf = async (t: TestContext, options: Partial<DeskOptions> = {}) => {
@@ -106,4 +107,29 @@ test('a cache is said to be warm only from a start the CLI told', async (t) => {
   assert.equal(desk.lastOf(id).cacheWarmUntil, undefined);
   desk.says(id, { type: 'cacheWarm', secs: 300, startedMs: 1000 });
   assert.equal(desk.lastOf(id).cacheWarmUntil, 296_000);
+});
+
+test('what a module still changes in a conversation while Faber closes is saved', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working();
+  // The texts given to the CLI are still being written: the reply lists them once they are on the disk.
+  assert.equal(desk.lastOf(id).sent, undefined);
+  desk.says(id, { type: 'text', text: 'Half' });
+  await desk.engine.stop();
+  const reply = desk.disk.get(id)?.messages.at(-1);
+  assert.deepEqual([reply?.text, reply?.closed, (reply?.sent?.length ?? 0) > 0], ['Half', true, true]);
+});
+
+test('what is saved last waits for every module that stops, also when one of them fails', async () => {
+  const told: string[] = [];
+  const slow = Promise.withResolvers<void>();
+  const module = (name: string, stop: () => Promise<void>) => (() => ({ port: {}, stop: async () => (told.push(`${name} stops`), await stop(), void told.push(`${name} stopped`)), last: async () => void told.push(`${name} last`) })) as never;
+  const engine = buildModules({}, { conversations: module('conversations', async () => {}), turns: module('turns', () => slow.promise), goals: module('goals', () => Promise.reject(new Error('goals broke'))) });
+  const stopping = engine.stop();
+  stopping.catch(() => {});
+  await settled();
+  assert.deepEqual(told.toSorted(), ['conversations stopped', 'conversations stops', 'goals stops', 'turns stops']);
+  slow.resolve();
+  await assert.rejects(stopping, /goals broke/);
+  assert.deepEqual(told.slice(-4), ['turns stopped', 'conversations last', 'turns last', 'goals last']);
 });

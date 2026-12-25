@@ -245,6 +245,9 @@ async function shortMenus(ctx: Ctx, page: Page, mode: string, found: sx.Finding[
     if (selector === '.st-menu') {
       await page.press('Escape');
       await page.waitGone(css('.settings'));
+      // The closed Settings leaves as an 80 ms copy. It must be gone before the playback rate changes below: Chromium can
+      // leave an animation that is running at that moment unfinished, and the next watch then never rests.
+      await page.waitFor("the closed Settings' copy to leave", "![...document.querySelectorAll('.motion-exit')].some((layer) => layer.shadowRoot?.querySelector('.settings'))", 2000);
     }
   }
   await rate(page, 0.25);
