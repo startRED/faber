@@ -213,7 +213,7 @@ export const asides = (s: Services) => {
     async ask_aside({ id, question, model }) {
       const words = trim(question);
       if (words === '') throw new Fail('error.aside.empty');
-      if (opening.has(id) || [...asking.values()].some((one) => one.conversation === id)) throw new Fail('error.aside.busy');
+      if (busy(id)) throw new Fail('error.aside.busy');
       opening.add(id);
       try {
         return await open(id, words, model ?? undefined);
@@ -230,5 +230,7 @@ export const asides = (s: Services) => {
     },
     asides: async ({ id }) => (await thread(id)).map((a) => ({ ...a })),
   };
-  return { handlers, close };
+  /** Its process may write in the folder of the conversation, also while it opens. */
+  const busy = (id: string): boolean => opening.has(id) || [...asking.values()].some((one) => one.conversation === id);
+  return { handlers, close, busy };
 };

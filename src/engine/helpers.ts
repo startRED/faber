@@ -35,8 +35,12 @@ const LOOK_AGAIN = 300_000;
 export interface WithReleased {
   released(conversation: string, call: string): boolean;
 }
+/** contract-request: `Helpers.asking`: a question on the side of this conversation has a process at work in its folder. */
+export interface WithAsking {
+  asking(conversation: string): boolean;
+}
 
-export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased } => {
+export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking } => {
   const record = records(s);
   const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), closing: false };
   const { runs, starting, ending } = crew;
@@ -292,6 +296,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
         }
       },
       start,
+      asking: side.busy,
     },
     handlers,
     calls: { helperCall, reviewCall: review.call },

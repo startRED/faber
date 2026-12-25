@@ -8,6 +8,7 @@ import { newMessage } from '../../../src/core/model.ts';
 import { PROFILES } from '../../../src/core/route.ts';
 import { carried, recordOf } from '../../../src/engine/aside.ts';
 import { judgesOf } from '../../../src/engine/creative_judges.ts';
+import type { WithAsking } from '../../../src/engine/helpers.ts';
 import { excerpt, instruction, notesText, reviewersFor } from '../../../src/engine/review.ts';
 import type { Aside } from '../../../src/shared/engine.ts';
 import type { Message, Vendor, WrapUp } from '../../../src/shared/model.ts';
@@ -161,7 +162,13 @@ const sideDesk = async (t: Parameters<typeof crewDesk>[0], options: CrewOptions 
 test('a question on the side reads the record, changes nothing and stays out of the conversation', async (t) => {
   const { d, talk, ask, thread } = await sideDesk(t);
   const id = talk('codex');
-  await ask(id, ' What was wrong? ');
+  const { asking } = d.s.helpers as unknown as WithAsking;
+  assert.equal(asking(id), false);
+  const asked = ask(id, ' What was wrong? ');
+  await Promise.resolve();
+  assert.equal(asking(id), true, 'its folder is taken while it opens');
+  await asked;
+  assert.deepEqual([asking(id), asking('other')], [true, false]);
   const [side] = d.opened;
   assert.deepEqual([side?.vendor, side?.start.launch.permissions, side?.start.launch.helper, side?.start.launch.effort], ['codex', 'isolated', 'aside', 'low']);
   assert.match(side?.sent[0] ?? '', /Faber's record of the conversation so far:[^]*It is fixed\.[^]*Question: What was wrong\?/);
@@ -170,6 +177,7 @@ test('a question on the side reads the record, changes nothing and stays out of 
   side?.says({ type: 'break', finalAnswer: true });
   side?.says({ type: 'text', text: 'The limit.' });
   side?.done(0.02);
+  assert.equal(asking(id), false);
   const [turn] = await thread(id);
   assert.deepEqual([turn?.question, turn?.answer, turn?.state], ['What was wrong?', 'The limit.', 'done']);
   assert.equal(side?.closed, true);
