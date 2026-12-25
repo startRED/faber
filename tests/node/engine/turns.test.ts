@@ -98,7 +98,7 @@ test('the brief an agent began a conversation with never counts as the person’
       ends(desk, id);
     }
   }
-  assert.deepEqual(asked, [false, false, true, true, true], 'the brief is asked of again after its wait for memory');
+  assert.deepEqual(asked, [false, false, false, true, true, true, true, true, true], 'before each start and right before each send, and for the brief after its wait for memory too');
 });
 
 test('a goal with no money left goes on only with a plan the person approved', async (t) => {

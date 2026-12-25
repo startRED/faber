@@ -15,7 +15,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Conversation, Image, Pick, Vendor } from '../shared/model.ts';
 import type { ChatGroup } from '../shared/store.ts';
 import { groupFiles } from './groups.ts';
-import { withAttachments } from './turns/history.ts';
+import { isCliCommand, withAttachments } from './turns/history.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
@@ -437,7 +437,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const { permissions, userHooks } = level;
     // The folder is checked at every turn: a link in its path may lead elsewhere since the last one.
     const folder = await s.conversations.folder(conversation).catch((e: unknown) => {
-      retire(conversation, true);
+      // One given up meanwhile may have left its place to another start.
+      if (stands()) retire(conversation, true);
       throw e;
     });
     await known(vendor);
@@ -560,13 +561,26 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         delete held.giveBack;
       };
       delete held.unsent;
+      // A command of the CLI's own goes alone: what this session was not told waits for the next message.
+      if (isCliCommand(held.vendor, text)) return { ahead: '', body: text, images };
       held.untold = false;
       held.prepared = false;
       delete held.files;
       const ahead = firstOf(held.kit, text);
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
-    start: (conversation, pick, mode, stands = () => true) => starts.run(conversation, async () => (stands() ? begin(conversation, pick, mode, stands) : null)),
+    start(conversation, pick, mode, stands = () => true) {
+      const wanted = (): boolean => !closing && stands();
+      return starts.run(conversation, async () => {
+        if (!wanted()) return null;
+        // A start given up while it waits for something that never answers holds back nobody: it opens nothing any more.
+        const gone = Promise.withResolvers<null>();
+        const off = s.news.on('work', (e) => {
+          if (e.conversation === conversation && !wanted()) gone.resolve(null);
+        });
+        return Promise.race([begin(conversation, pick, mode, wanted), gone.promise]).finally(off);
+      });
+    },
     died(conversation, sid, why) {
       const held = open.get(conversation);
       if (held?.sid === sid) held.sink({ type: 'error', message: why, fatal: true });
