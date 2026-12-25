@@ -32,7 +32,7 @@ export interface ProjectNeeds {
 export interface ProjectsPlus extends Projects {
   /** For the command `open_folders` of the module shell. */
   openFolders(paths: readonly string[]): Promise<Project[]>;
-  /** The window came to the front: every project's folder is looked at again (`quota_attention`, lane routing). */
+  /** Every project's folder is looked at again: at the start and whenever the window comes to the front. */
   refreshFolders(): Promise<void>;
 }
 const NONE: ProjectNeeds = { stopApps: async () => {}, endTerminals: () => {} };
@@ -185,6 +185,8 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     startCard: card,
     neverTouch,
   };
+  const look = (): void => void states.refresh().catch(() => s.log('the folders of the projects were not read'));
+  let quiet = (): void => {};
   return {
     port,
     handlers: {
@@ -224,9 +226,13 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     },
     start: async () => {
       // The disk may take long to answer for a folder on a network: nobody waits for it.
-      void states.refresh().catch(() => s.log('the folders of the projects were not read'));
+      look();
+      quiet = s.news.on('focused', look);
     },
-    stop: async () => void (await settled()),
+    stop: async () => {
+      quiet();
+      await settled();
+    },
   };
 };
 export const projects: ModuleFactory<'projects'> = projectsWith(() => ({}));
