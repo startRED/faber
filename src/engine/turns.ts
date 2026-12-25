@@ -103,6 +103,8 @@ interface Turn extends Stream {
   asked?: boolean;
   /** Why it did not end well, as the CLI said before its `done`. */
   why?: string;
+  /** The message never left the driver, whose process ended of something older: another one may take it. */
+  unsent?: boolean;
   /** Messages handed to it and not taken in yet, oldest first. */
   readonly steering: string[];
   /** Its end waits for those: what "Keep going" read when it ended. */
@@ -793,7 +795,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (contextMessages(c as Conversation).findIndex((one) => one.id === turn.reply) > 1) m.note = 'note.historyResent';
       else delete m.note;
     });
+    onNew(turn, work);
+  };
+  const onNew = (turn: Turn, work: Dispatch): void => {
     turn.retried = true;
+    delete turn.unsent;
     dispatch(work).catch((e: unknown) => void (open.get(turn.conversation)?.reply === turn.reply && fail(turn, keyOf(e))));
   };
   const broke = (turn: Turn, event: Extract<EngineEvent, { type: 'error' }>): void => {
@@ -826,6 +832,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       });
       return finish(turn);
     }
+    if (turn.unsent && work && !stopped && !turn.retried && nothingSaid(reply)) return onNew(turn, work);
     // The driver could not take the old thread up again and sent it nothing: what Faber saved may open a new one.
     const unopened = vendor === 'codex' && event.message === IDLE_RESUME_UNCONFIRMED;
     const lost = !rejected && turn.resumed && vendor !== undefined && sessionLost(event.message);
@@ -1088,6 +1095,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return void change(turn, (m) => void (m.cacheWarmUntil = (event.startedMs as number) + event.secs * 1000 - 5000));
       case 'unsent':
         notRead(turn);
+        turn.unsent = event.again === true;
         contextOf(s)?.returned(conversation);
         return void change(turn, (m) => delete m.sent);
       case 'reason':
@@ -1096,7 +1104,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       case 'parked':
         return soft('approvals.parked', () => s.approvals.parked(refOf(turn), event), undefined);
       case 'injected':
-        return takenIn(turn, event.tag);
+        // A team's own note is no message of the person's: an unknown tag would take the first one on its way.
+        return event.tag?.startsWith('team:') ? undefined : takenIn(turn, event.tag);
       case 'done':
         return done(turn, event);
       case 'error':

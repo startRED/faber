@@ -9,7 +9,7 @@ import { Fail } from '../../shared/failure.ts';
 import type { LocalModel, LocalModels, LocalPc } from '../../shared/store.ts';
 import { engineFiles, ownEngine, type Runner } from '../../store/local_models/pc.ts';
 import { argumentsOf, checked, isEngine, isModel, MAX_MODELS, suited } from '../../store/local_models.ts';
-import { lmStudioModels, runnerFor } from './found.ts';
+import { lmStudioModels, runnerFor, unlisted } from './found.ts';
 import { real, type Seen } from './look.ts';
 
 export interface PcParts {
@@ -67,11 +67,15 @@ export const localList = (s: Services, parts: PcParts) => {
   return {
     now, change, folder, roots, runner, look, made, named,
 
-    /** Puts on the list every model found on this PC that is not on it, unless the person took it off. */
-    async find(): Promise<void> {
+    /** Puts on the list every model found on this PC that is not on it, unless the person took it off. `quick`: a start leaves
+     * the files that led no conversation the last time. */
+    async find(quick = false): Promise<void> {
       const saved = now();
       if (saved.models.length >= MAX_MODELS) return;
       const known = [...saved.models.map((m) => m.file), ...(saved.hidden ?? [])];
+      const others = await unlisted(roots(saved), known);
+      const passed = quick ? (saved.passed ?? []) : [];
+      if (others?.every((one) => passed.some((old) => isDeepStrictEqual(old, one)))) return;
       const fresh: LocalModel[] = [];
       for (const found of await s.workers.run('localModels', roots(saved), [], known, parts.home)) {
         const seen = checked((await made(found)).model);
@@ -79,6 +83,8 @@ export const localList = (s: Services, parts: PcParts) => {
       }
       // Two folders may hold the same file, and a full list takes no more: neither is the person's mistake.
       if (fresh.length > 0) await change((list) => fresh.reduce(joined, list));
+      const left = (others ?? []).filter(({ file }) => !fresh.some((model) => model.file === file)).slice(0, MAX_MODELS);
+      if (!isDeepStrictEqual(left, now().passed ?? [])) await s.store.localModels.change((list) => ({ ...list, passed: left }));
     },
     /** Adds a model file. The engine has the last word on one Faber cannot read: its start says what is wrong with it. */
     async add(file: string): Promise<LocalAdded> {

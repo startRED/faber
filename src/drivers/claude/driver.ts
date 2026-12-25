@@ -31,6 +31,8 @@ import { contextParts } from './usage.ts';
 import { Writers } from './writers.ts';
 
 const TREE_CHECK = 1_000;
+/** How long the CLI has to begin with a line it was given before the stop that is owed to it goes out all the same. */
+const BEGIN_WAIT = 15_000;
 const UNDELIVERED = 'error.permission.undelivered';
 
 export interface DriverParts {
@@ -88,8 +90,10 @@ export class ClaudeDriver implements Machine<Later> {
   #unread: Unread[] = [];
   #echoes = false;
   /** The person stopped the reply to a line the CLI had not begun with. It begins with it all the same, and is stopped again:
-   * nothing of it is anybody's. */
-  #unwanted = false;
+   * nothing of it is anybody's. What is sent meanwhile waits for the end of that. */
+  #unwanted: 'waits' | 'begun' | undefined;
+  /** By then it is told to stop although it said nothing of having begun. */
+  #beginBy: number | undefined;
   readonly #replays: boolean;
   #asked: DriverParts['asked'] | undefined;
   #usageRequest: string | undefined;
@@ -123,7 +127,7 @@ export class ClaudeDriver implements Machine<Later> {
   }
   get deadline(): number | undefined {
     if (this.#ended) return undefined;
-    const all = [this.#output.deadline, this.#treeCheck, this.#closeDeadline ?? this.#watch.deadline].filter((d) => d !== undefined);
+    const all = [this.#output.deadline, this.#treeCheck, this.#closeDeadline ?? this.#watch.deadline ?? this.#beginBy].filter((d) => d !== undefined);
     return all.length > 0 ? Math.min(...all) : undefined;
   }
 
@@ -166,7 +170,11 @@ export class ClaudeDriver implements Machine<Later> {
     this.#emit(this.#writers.snapshot());
   }
   get #takesAnswers(): boolean {
-    return this.#watch.active && !this.#watch.stopping && !this.#retiring && !this.#closed;
+    return this.#watch.active && !this.#stopping && !this.#retiring && !this.#closed;
+  }
+  /** What runs was told to stop, or will be as soon as it begins. */
+  get #stopping(): boolean {
+    return this.#watch.stopping || this.#unwanted !== undefined;
   }
 
   // -------------------------------------------------------------------------------------------------------------- the end
@@ -197,7 +205,7 @@ export class ClaudeDriver implements Machine<Later> {
   }
   /** The session cannot go on. A message that waited here for the end of a stop never reached the CLI. */
   #broken(message: string): void {
-    if (this.#queued.length > 0) this.#emit({ type: 'unsent' });
+    if (this.#queued.length > 0) this.#emit({ type: 'unsent', again: true });
     this.#emit({ type: 'error', message, fatal: true });
   }
   /** The session cannot go on: it is told why, and its process ends. */
@@ -237,6 +245,7 @@ export class ClaudeDriver implements Machine<Later> {
       this.#tellWriters();
     }
     const deadline = this.#closeDeadline ?? this.#watch.deadline;
+    if (deadline === undefined && this.#beginBy !== undefined && this.#beginBy <= now) return yield* this.#cutUnwanted();
     if (deadline === undefined || deadline > now) return;
     // It was told to stop and did not.
     const confirmed = yield* this.#wire.stop();
@@ -275,10 +284,10 @@ export class ClaudeDriver implements Machine<Later> {
     yield* this.#output.observe(msg);
     this.#noteWriters(msg, type);
     this.#noteTurn(msg, type);
-    if (this.#unwanted && messageStarts(msg)) yield* this.#control({ subtype: 'interrupt' });
+    if (this.#unwanted && messageStarts(msg)) yield* this.#unwantedBegins();
     // The turn's own answer ended, so its line was taken in, echoed or not: what subagents left running say after it is no crossing.
     if (type === 'result' && !ofCommand(msg)) this.#ownRead();
-    const finished = this.#background.endsReply(msg, this.#watch.stopping) && (this.#watch.stopping || !this.#crossed(msg));
+    const finished = this.#background.endsReply(msg, this.#stopping) && (this.#stopping || !this.#crossed(msg));
     if (finished) this.#endTurn(msg);
     if (this.#replays && type === 'user' && at(msg, 'isReplay') === true) return this.#echoed(wordsOf(at(msg, 'message', 'content')));
     if (type === 'control_request' && (yield* this.#request(msg))) return;
@@ -469,13 +478,13 @@ export class ClaudeDriver implements Machine<Later> {
     if (this.#closed && !this.#watch.active && !this.#writers.busy) return yield* this.#leave();
     if (!finished) return;
     if (this.#crossed(msg)) {
-      // What was stopped is over, and the CLI begins with the line now. What is sent meanwhile waits for the end of that.
-      this.#unwanted = true;
-      this.#ownRead();
-      this.#watch.begin();
-      return this.#watch.interrupt(this.#clock.now());
+      // What was stopped is over, and the CLI begins with the line now.
+      this.#unwanted = 'waits';
+      this.#beginBy = this.#clock.now() + BEGIN_WAIT;
+      return this.#watch.begin();
     }
-    this.#unwanted = false;
+    this.#unwanted = undefined;
+    this.#beginBy = undefined;
     // A turn's own line is echoed before its result. A line the person wrote that is still unread is a turn of its own, and
     // it starts now, after a stop too (fixtures `steer*`, `helper-told-later`).
     this.#ownRead();
@@ -491,13 +500,14 @@ export class ClaudeDriver implements Machine<Later> {
     switch (command.kind) {
       case 'send':
         this.#search.callOff();
-        if (this.#watch.stopping) this.#queued.push(command.turn);
+        if (this.#stopping) this.#queued.push(command.turn);
         else yield* this.#newTurn(command.turn);
         return;
       case 'compact':
         // The CLI's own command, as a line of its own: it compacts and answers with a result like any turn.
         this.#search.callOff();
-        if (!this.#watch.stopping) yield* this.#newTurn({ text: `/compact ${COMPACT_FOCUS}` });
+        if (this.#unwanted) this.#queued.push({ text: `/compact ${COMPACT_FOCUS}` });
+        else if (!this.#watch.stopping) yield* this.#newTurn({ text: `/compact ${COMPACT_FOCUS}` });
         return;
       case 'steer':
         this.#search.callOff();
@@ -508,7 +518,8 @@ export class ClaudeDriver implements Machine<Later> {
         return yield* this.#helperReply(command);
       case 'interrupt':
         this.#search.callOff();
-        if (!this.#watch.stopping && (this.#watch.active || this.#writers.busy)) yield* this.#interrupt(true);
+        if (this.#unwanted && this.#queued.length > 0) return this.#dropQueued();
+        if (!this.#stopping && (this.#watch.active || this.#writers.busy)) yield* this.#interrupt(true);
         return;
       case 'interruptQuietSearch':
         return yield* this.#interruptSearch(command.search);
@@ -558,7 +569,7 @@ export class ClaudeDriver implements Machine<Later> {
    * plain reply or a stop (fixtures `steer*`, `queued*`, `helper-told*`). Its echo says which turn took it in.
    */
   *#steer(turn: UserTurn, tag: string): Steps {
-    const takes = this.#replays && this.#watch.active && !this.#watch.stopping;
+    const takes = this.#replays && this.#watch.active && !this.#stopping;
     if (takes && (yield* this.#wire.write(userMessage(turn)))) this.#unread.push({ tag, words: turn.text });
     else this.#emit({ type: 'steerFailed', tag });
   }
@@ -579,11 +590,31 @@ export class ClaudeDriver implements Machine<Later> {
     this.#tellWriters();
     yield* this.#control({ subtype: 'interrupt' });
   }
+  /** The stopped line is being answered after all. It has the time of any stop from now, also when one went out too early. */
+  *#unwantedBegins(): Steps {
+    if (this.#unwanted === 'waits') {
+      this.#watch.finish();
+      this.#watch.begin();
+    }
+    this.#unwanted = 'begun';
+    yield* this.#cutUnwanted();
+  }
+  *#cutUnwanted(): Steps {
+    this.#beginBy = undefined;
+    this.#watch.interrupt(this.#clock.now());
+    yield* this.#control({ subtype: 'interrupt' });
+  }
+  /** Stopped before it went out: it never does. */
+  #dropQueued(): void {
+    this.#queued = [];
+    this.#emit({ type: 'unsent' });
+    this.#emit({ type: 'done', ok: false, reason: 'interrupted', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false });
+  }
   *#interruptSearch(search: Extract<SessionCommand, { kind: 'interruptQuietSearch' }>['search']): Steps {
     const other = this.#unread.length > 0 || this.#queued.length > 0 || this.#calls.size > 0 || this.#approvals.waiting;
     const working = this.#background.owes || this.#writers.busy || this.#search.out || this.#retiring;
     // Only a search with nothing else beside it, in a session whose processes are known to be none.
-    const alone = !other && !working && this.#watch.active && !this.#watch.stopping && this.#descendants()?.length === 0;
+    const alone = !other && !working && this.#watch.active && !this.#stopping && this.#descendants()?.length === 0;
     if (!alone || !search.check('current')) {
       search.check('deferred');
       return;

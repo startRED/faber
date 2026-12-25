@@ -373,6 +373,14 @@ export interface LocalModels {
   folder?: string;
   /** What is still coming, in the order it was asked for. */
   downloads?: SavedDownload[];
+  /** Files found here that lead no conversation, as they were then: a start does not read them again. 2.0 ignores it. */
+  passed?: LocalPassed[];
+}
+export interface LocalPassed {
+  file: string;
+  size: number;
+  /** When the file was last written. */
+  at: number;
 }
 
 /** One download: a model, or the engine itself. */

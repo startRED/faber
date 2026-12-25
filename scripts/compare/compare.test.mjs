@@ -6,6 +6,7 @@ import test from 'node:test';
 import { alike } from './alike.mjs';
 import { differences, judge, openAlike, openAsRust, unexplained } from './differ.mjs';
 import { ROOT } from './engine.mjs';
+import { load, Replay, Threads } from './fake-cli.mjs';
 import { eachLine } from './lines.mjs';
 import { folded, Normal } from './normal.mjs';
 import { table } from './table.mjs';
@@ -159,6 +160,27 @@ test('a saved point that Rust alone left open is accepted, and nothing else abou
   assert.deepEqual(found({ file: b }, { file: a }), ['/file']);
   const page = (info) => JSON.stringify({ messages: [{ id: 'q', rewind: info }, { id: 'a', rewind: { ...info, id: '<id 9>' } }] }, null, 2);
   assert.equal(openAsRust(page(open), page(closed)), page(open));
+});
+
+test('a recording that opens by taking a thread up again answers any conversation that takes up its own', () => {
+  const entries = load('codex/resume.jsonl');
+  const threads = new Threads(entries, new Replay(entries, true));
+  const say = (msg) => {
+    const its = threads.of(msg);
+    const out = its.feed(msg);
+    assert.deepEqual(its.mismatches, []);
+    return out;
+  };
+  say({ id: 1, method: 'initialize', params: {} });
+  say({ method: 'initialized' });
+  // Two conversations of one engine, whose requests have numbers of their own.
+  for (const [id, threadId] of [[7, 'mine'], [9, 'another']]) {
+    say({ id: `u${id}`, method: 'thread/unsubscribe', params: { threadId } });
+    const opened = say({ id, method: 'thread/resume', params: { threadId } });
+    assert.equal(opened.find((out) => out.id === id)?.result.thread.id, threadId);
+    const told = say({ id: id + 1, method: 'turn/start', params: { threadId, input: [{ type: 'text', text: 'Go on.' }] } });
+    assert.ok(told.some((out) => out.method === 'turn/completed' && out.params.threadId === threadId));
+  }
 });
 
 test('what a helper was told may come before or after its first page, and only there', () => {

@@ -351,8 +351,8 @@ export type EngineEvent =
   /** The turn did not take the message: it was not delivered, and the engine keeps it for the next. */
   | { readonly type: 'steerFailed'; readonly tag: string }
   /** The message of the turn under way never left the driver, so the CLI knows nothing of it. Before the `done` or the `error`
-   * that ends the turn. */
-  | { readonly type: 'unsent' }
+   * that ends the turn. `again`: its process ended of something older, so another one may take it. */
+  | { readonly type: 'unsent'; readonly again?: true }
   | { readonly type: 'capabilities'; readonly names: readonly string[] }
   /** Why a turn did not end well, as a `reason.*` key. Before its `done`. */
   | { readonly type: 'reason'; readonly key: string }

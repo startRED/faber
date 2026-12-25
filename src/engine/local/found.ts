@@ -2,9 +2,10 @@
 // one, which are read once, when the model joins the list, and never written back. Only names and small files are read.
 
 import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { byCodePoint } from '../../lib/text.ts';
-import type { LocalModel } from '../../shared/store.ts';
+import type { LocalModel, LocalPassed } from '../../shared/store.ts';
 import { MIN_CONTEXT } from '../../store/local_models/gguf.ts';
 import { ownEngine, type Runner, SERVER } from '../../store/local_models/pc.ts';
 import { checked, foldersAbove, isEngine, isModel, MAX_CONTEXT, MAX_MODELS } from '../../store/local_models.ts';
@@ -49,6 +50,34 @@ export function modelFiles(roots: readonly string[]): string[] {
 }
 /** The models under these folders, one path per model. */
 export const found = (roots: readonly string[]): string[] => modelFiles(roots).filter(isModel).slice(0, MAX_MODELS * 2);
+
+/** The model files under these folders that are not among `known`, by name alone and without a wait of the main loop: the worker
+ * opens only where there is something new to read. Undefined for a folder that holds a whole disk, which is the worker's. */
+export async function unlisted(roots: readonly string[], known: readonly string[]): Promise<LocalPassed[] | undefined> {
+  const listed = new Set(known);
+  const real = (file: string): Promise<string> => realpath(file).catch(() => file);
+  // A library entry may be a link to the file the person added from its own folder.
+  let behind: Promise<Set<string>> | undefined;
+  let left = 5_000;
+  const out: LocalPassed[] = [];
+  const look = async (folder: string, deep: number): Promise<void> => {
+    const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+    left -= entries.length;
+    for (const entry of entries) {
+      if (left < 0) return;
+      const at = path.join(folder, entry.name);
+      if (path.extname(entry.name).toLowerCase() === '.gguf') {
+        if (listed.has(at) || !isModel(at)) continue;
+        behind ??= Promise.all(known.map(real)).then((files) => new Set(files));
+        if ((await behind).has(await real(at))) continue;
+        const now = await stat(at).catch(() => undefined);
+        if (now) out.push({ file: at, size: now.size, at: Math.trunc(now.mtimeMs) });
+      } else if (deep > 0 && !entry.isFile()) await look(at, deep - 1);
+    }
+  };
+  for (const root of roots) await look(root, 4);
+  return left < 0 ? undefined : out;
+}
 
 // ---- The engine ----
 

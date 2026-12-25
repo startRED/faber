@@ -81,7 +81,7 @@ export class Replay {
     }
     if (this.any && isTurn(msg)) return this.anyTurn(msg);
     // The recording opens a thread; one more, or a conversation that takes its own up again, is answered the same.
-    if (this.any && opensThread(msg) && recorded?.method === 'thread/start') {
+    if (this.any && opensThread(msg) && (recorded?.method === 'thread/start' || recorded?.method === msg.method)) {
       this.at += 1;
       return this.outputs().map((out) => (out?.id === recorded.id && !out.method ? { ...out, id: msg.id } : out));
     }
@@ -128,7 +128,7 @@ export class Replay {
 export class Threads {
   constructor(entries, first) {
     this.entries = entries;
-    this.opening = entries.findIndex((entry) => entry.dir === 'in' && entry.msg.method === 'thread/start');
+    this.opening = entries.findIndex((entry) => entry.dir === 'in' && opensThread(entry.msg));
     this.recorded = entries.find((entry) => entry.dir === 'out' && entry.msg?.result?.thread?.id)?.msg.result.thread.id;
     this.first = first;
     this.open = new Map();

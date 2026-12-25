@@ -160,7 +160,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
     free: async () => null,
     ...options.parts,
   };
-  const { port, handlers, stop } = localWith(() => parts)(services as unknown as Services);
+  const { port, handlers, start, stop } = localWith(() => parts)(services as unknown as Services);
   const call = { outside: false, checkRevoked: () => {} };
   const run = handlers as Required<NonNullable<typeof handlers>>;
   const program = write(SERVER);
@@ -181,6 +181,11 @@ export const localDesk = async (options: DeskOptions = {}) => {
       records.set(id, { id });
       sessions.set(id, { sid: 1, vendor: 'local' });
       if (atWork) working.add(id);
+    },
+    /** The module starts as the engine starts it, and what that began is over. */
+    async start(): Promise<void> {
+      await start?.();
+      await sleep(100);
     },
     states: () => told.flatMap((e) => (e.type === 'localModel' ? [e.status.state] : [])),
     async over(): Promise<void> {

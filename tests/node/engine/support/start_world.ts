@@ -38,6 +38,7 @@ export const world = async (desk: LocalDesk, vendor: Vendor) => {
   const wires: FakeServer[] = [];
   /** Every real server has a tree, and ends when a Stop finds nobody else at work on it. Without one it stays. */
   const time = paced();
+  const agentTime = paced();
   const servers = { trees: true, /** The time of the servers runs this many times faster from now on. */ faster: time.faster };
   const launcher = launcherOf(() => {
     if (vendor === 'codex') {
@@ -51,7 +52,7 @@ export const world = async (desk: LocalDesk, vendor: Vendor) => {
   });
   const driver = (own: 'claude' | 'local') => claudeDriver(own, {
     launcher, server, words: WORDS, programs: { run: nothing }, shorten: async () => undefined, dataRoots: () => [], dataDir: desk.dir, originalSkills: [],
-    localEnvironment: (asked) => desk.port.environment(asked),
+    localEnvironment: (asked) => desk.port.environment(asked), timers: { ...agentTime.clock, unix: () => Date.now() },
   });
   const codex = codexDriver({ launcher, clock: time.clock, spawn: () => assert.fail('nothing runs here'), dataDir: desk.dir, apps: () => false, codexFolders: (folder) => [folder], tools: rules.tools, runner: noRunner });
   const { id: model } = desk.model('first');
@@ -77,7 +78,7 @@ export const world = async (desk: LocalDesk, vendor: Vendor) => {
   const send = async (text: string): Promise<string> => keyOf(d.s.turns.send({ conversationId: id, area: 'chat', text, images: [], files: [], choice: { vendor, model } } as never));
   /** The questions each agent was asked, in order. */
   const asked = (): string[][] => agents.map((agent) => agent.written.filter((line) => line.type === 'user').map((line) => JSON.stringify(line.message.content)));
-  return { d, id, model, agents, wires, servers, launcher, during, settings, send, asked, last: () => d.lastOf(id) };
+  return { d, id, model, agents, /** The same for the agents. */ fasterAgents: agentTime.faster, wires, servers, launcher, during, settings, send, asked, last: () => d.lastOf(id) };
 };
 export type World = Awaited<ReturnType<typeof world>>;
 export const both = (run: (w: World, desk: LocalDesk, vendor: Vendor) => Promise<void>, vendors: readonly Vendor[] = BOTH) => async (): Promise<void> => {
