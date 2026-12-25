@@ -1,0 +1,89 @@
+// The folders every launched app lives in, the environment it gets and the check that nothing outside was written
+// (testkit/src/sandbox.rs).
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const REMOVED = ['FABER_', 'CLAUDE', 'CODEX', 'OPENAI', 'ANTHROPIC', 'GEMINI', 'GOOGLE_API', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'WEBVIEW2_', 'ELECTRON_'];
+const DEAD_ORIGIN = 'http://127.0.0.1:1';
+const FAKE_CLI = path.join(import.meta.dirname, 'fake-cli.ts');
+
+export type CliSlot = 'off' | 'fake' | 'absent';
+export type Launch = {
+  claude?: CliSlot;
+  codex?: CliSlot;
+  recording?: string;
+  claudeRecording?: string;
+  codexRecording?: string;
+  args?: string[];
+};
+
+export class Sandbox {
+  readonly root: string;
+  readonly scenario: string;
+  readonly dir: string;
+  readonly data: string;
+  readonly state: string;
+  readonly profile: string;
+  readonly tmp: string;
+  readonly webview: string;
+  readonly pathDir: string;
+
+  constructor() {
+    const base = process.env.FABER_UI_TMP ?? process.env.RUNNER_TEMP ?? (existsSync('F:/wt') ? 'F:/wt/ts-tmp/ui-tests' : tmpdir());
+    mkdirSync(base, { recursive: true });
+    this.root = mkdtempSync(path.join(base, 'faber-test-'));
+    this.scenario = path.join(this.root, 's');
+    this.dir = path.join(this.scenario, 'sandbox');
+    [this.data, this.state, this.profile, this.tmp, this.webview, this.pathDir] =
+      ['data', 'fake-state', 'profile', 'tmp', 'webview', 'path'].map((name) => path.join(this.dir, name)) as [string, string, string, string, string, string];
+    for (const folder of [this.data, this.state, this.tmp, this.pathDir, path.join(this.profile, 'AppData/Local'), path.join(this.profile, 'AppData/Roaming'), path.join(this.scenario, 'outside-sandbox')]) {
+      mkdirSync(folder, { recursive: true });
+    }
+    writeFileSync(path.join(this.scenario, 'outside-sandbox', 'untouched.txt'), 'No installation or login may write here.');
+  }
+
+  env(launch: Launch, port: number): Record<string, string> {
+    const env: Record<string, string> = {};
+    for (const [name, value] of Object.entries(process.env)) {
+      const upper = name.toUpperCase();
+      if (value !== undefined && upper !== 'PATH' && upper !== 'TEMP' && upper !== 'TMP' && !REMOVED.some((prefix) => upper.startsWith(prefix))) env[name] = value;
+    }
+    Object.assign(env, {
+      HOME: this.profile, USERPROFILE: this.profile, APPDATA: path.join(this.profile, 'AppData/Roaming'), LOCALAPPDATA: path.join(this.profile, 'AppData/Local'),
+      TEMP: this.tmp, TMP: this.tmp, PATH: this.pathDir, CODEX_HOME: path.join(this.profile, 'fake-home'),
+      WEBVIEW2_USER_DATA_FOLDER: this.webview, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--disable-component-update',
+      FABER_HIDDEN: '1', FABER_DATA_DIR: this.data, FABER_FAKE_STATE_DIR: this.state, FABER_SETUP_SOURCE: DEAD_ORIGIN, FABER_CDP_PORT: String(port),
+      HTTP_PROXY: DEAD_ORIGIN, HTTPS_PROXY: DEAD_ORIGIN, ALL_PROXY: DEAD_ORIGIN, NO_PROXY: '127.0.0.1,localhost',
+    });
+    if (launch.recording) env.FABER_FAKE_RECORDING = launch.recording;
+    for (const [name, slot, recording] of [['FABER_CLI_CLAUDE', launch.claude ?? 'off', launch.claudeRecording], ['FABER_CLI_CODEX', launch.codex ?? 'off', launch.codexRecording]] as const) {
+      if (slot === 'off') env[name] = '';
+      if (slot === 'fake') env[name] = JSON.stringify({ command: process.execPath, prefix: [FAKE_CLI, ...(recording ? ['--faber-recording', recording] : [])] });
+    }
+    return env;
+  }
+
+  /** What a scenario wrote beside its sandbox, and every folder a CLI ran in or wrote to outside it. */
+  audit(): string[] {
+    const problems: string[] = [];
+    const canary = path.join(this.scenario, 'outside-sandbox');
+    if (readdirSync(canary).join() !== 'untouched.txt' || readFileSync(path.join(canary, 'untouched.txt'), 'utf8') !== 'No installation or login may write here.') {
+      problems.push(`write outside sandbox detected: the canary folder ${canary} changed`);
+    }
+    const stray = [...readdirSync(this.scenario).filter((name) => name !== 'sandbox' && name !== 'outside-sandbox'), ...readdirSync(this.root).filter((name) => name !== 's')];
+    if (stray.length) problems.push(`write outside sandbox detected: ${stray.join(', ')}`);
+    const records = path.join(this.state, 'commands.jsonl');
+    const inside = (file: string) => !path.relative(this.dir, file).startsWith('..') && !path.isAbsolute(path.relative(this.dir, file));
+    for (const line of existsSync(records) ? readFileSync(records, 'utf8').split('\n').filter(Boolean) : []) {
+      const record = JSON.parse(line) as { cwd?: string; targets?: string[] };
+      if (record.cwd && !inside(record.cwd)) problems.push(`a CLI ran from outside the sandbox: ${record.cwd}`);
+      for (const target of record.targets ?? []) if (!inside(target)) problems.push(`a CLI wrote outside the sandbox: ${target}`);
+    }
+    return problems;
+  }
+
+  dispose(): void {
+    rmSync(this.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+}

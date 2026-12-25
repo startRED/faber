@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as l from '../../../src/core/learn.ts';
 import { at as nth } from '../../../src/core/at.ts';
 import { uniform } from '../../../src/core/budget.ts';
-import { apiPrice } from '../../../src/core/pending_a.ts';
+import { apiPrice } from '../../../src/core/usage.ts';
 
 const MONDAY = 345_600;
 const HOUR = 3600;

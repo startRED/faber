@@ -23,11 +23,15 @@ export interface Writing {
   readonly text: boolean;
   /** Set when a map has keys JavaScript would reorder: the text then goes through the slower ordered writer. */
   ordered: boolean;
+  /** Rust went through `serde_json::Value` (`encodeSorted`), which holds an f32 as the double nearest to it. */
+  readonly value?: boolean;
 }
 
 export interface Codec<T> {
   read(value: unknown, at: string): T;
   write(value: T, to: Writing): unknown;
+  /** The words of an enum in the order Rust declares them, which is how a map or a set of them is written. */
+  readonly order?: readonly string[];
 }
 
 type Json = Record<string, unknown>;
@@ -35,6 +39,73 @@ const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null 
 const kindOf = (v: unknown): string => (v === null ? 'null' : v === undefined ? 'nothing' : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : `a ${typeof v}`);
 const bad = (at: string, want: string, got: unknown): never => {
   throw new DecodeError(at, `expected ${want}, got ${kindOf(got)}`);
+};
+
+// ---- Numbers as the file spelled them ----
+//
+// `JSON.parse` turns `5.0` into 5 and rounds an integer past 2^53; serde_json keeps both. `decode` remembers, for the
+// object or list that holds such a number, the text it is written back as while the number has not changed. The values
+// themselves stay plain numbers. A copy made with `{ ...value }` forgets it.
+
+type Spelled = Map<string, string>;
+const spelled = new WeakMap<object, Spelled>();
+/** The spelling of the number being read now, when JavaScript's own would differ: `5.0` is no whole number to serde. */
+let heard: string | undefined;
+
+const remember = (holder: object, key: string, text: string): void => {
+  let own = spelled.get(holder);
+  if (!own) spelled.set(holder, (own = new Map()));
+  own.set(key, text);
+};
+/** What serde_json writes for a number it read as `source`; undefined when that is what JavaScript writes too. */
+const spelling = (source: string, value: number): string | undefined => {
+  if (!Number.isFinite(value)) throw new DecodeError('', 'number out of range');
+  const integer = /^-?\d+$/.test(source) && source !== '-0';
+  const exact = integer && (Number.isSafeInteger(value) || (BigInt(source) >= -(2n ** 63n) && BigInt(source) < 2n ** 64n));
+  const text = exact ? source : floatText(value);
+  return text === String(value) ? undefined : text;
+};
+/** A number JavaScript might write another way. A match inside a text only costs the slower parse. */
+const SUSPECT = /[:,[]\s*(?:-0|-?\d+\.\d*0|-?\d+(?:\.\d+)?[eE][+-]?\d+|-?\d{16,})\s*[,}\]]/;
+/** `JSON.parse` that remembers how its numbers were spelled. */
+export const parseJson = (source: string): unknown => {
+  if (!SUSPECT.test(source)) return JSON.parse(source);
+  return (JSON.parse as (text: string, reviver: (this: object, key: string, value: unknown, context: { source?: string }) => unknown) => unknown)(source, function (key, value, context) {
+    if (typeof value === 'number' && context.source !== undefined) {
+      const text = spelling(context.source, value);
+      if (text !== undefined) remember(this, key, text);
+    }
+    return value;
+  });
+};
+/** The raw form of a number kept as it was spelled, while it is still that number. */
+const asSpelled = (own: Spelled | undefined, key: string, inner: unknown): unknown => {
+  const text = typeof inner === 'number' ? own?.get(key) : undefined;
+  return text !== undefined && Number(text) === inner ? rawJson(text) : inner;
+};
+/** Reads one part of a container, with its spelling known to the codec and carried to the object read. */
+const part = (own: Spelled | undefined, key: string, out: object, read: (value: unknown, at: string) => unknown, value: unknown, at: string): unknown => {
+  const text = own?.get(key);
+  let inner: unknown;
+  try {
+    heard = text;
+    inner = read(value, at);
+  } finally {
+    heard = undefined;
+  }
+  if (text !== undefined && typeof inner === 'number') remember(out, key, text);
+  return inner;
+};
+/** `to` was made from `from` by code that knows nothing of spellings. */
+const carry = <T>(from: unknown, to: T): T => {
+  const own = isObject(from) && isObject(to) && (from as unknown) !== to ? spelled.get(from) : undefined;
+  if (own) spelled.set(to as object, own);
+  return to;
+};
+/** Sets a property whatever its name: `out['__proto__'] = …` would change the prototype instead. */
+const put = (out: Json, name: string, value: unknown): void => {
+  if (name === '__proto__') Object.defineProperty(out, name, { value, enumerable: true, configurable: true, writable: true });
+  else out[name] = value;
 };
 
 // ---- Leaves ----
@@ -58,25 +129,24 @@ export const bool: Codec<boolean> = {
   write: (v) => v,
 };
 
-const wholeNumber = (v: number): number => {
-  if (!Number.isInteger(v)) throw new TypeError(`expected a whole number to write, got ${v}`);
-  return Object.is(v, -0) ? 0 : v;
+/** A whole number of one Rust type. What does not fit refuses the value, as serde did: a file is then not half believed. */
+const integer = (from: number, to: number): Codec<number> => {
+  const fits = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= from && v <= to;
+  return {
+    read: (v, at) => (fits(v) && !(heard !== undefined && /[.e]/.test(heard)) ? v : bad(at, `a whole number from ${from} to ${to}`, v)),
+    write: (v) => {
+      if (!fits(v)) throw new TypeError(`expected a whole number from ${from} to ${to}, got ${v}`);
+      return Object.is(v, -0) ? 0 : v;
+    },
+  };
 };
-
-/** u8 to u64 and usize. */
-export const uint: Codec<number> = {
-  read: (v, at) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : bad(at, 'a whole number', v)),
-  write: (v) => {
-    if (v < 0) throw new TypeError(`expected a number from zero up, got ${v}`);
-    return wholeNumber(v);
-  },
-};
-
-/** i8 to i64. */
-export const int: Codec<number> = {
-  read: (v, at) => (typeof v === 'number' && Number.isInteger(v) ? v : bad(at, 'a whole number', v)),
-  write: wholeNumber,
-};
+export const u8 = integer(0, 0xff);
+export const u16 = integer(0, 0xffff);
+export const u32 = integer(0, 0xffff_ffff);
+/** Also `usize`. Past 2^53 a JavaScript number is another number, so it is refused rather than changed. */
+export const u64 = integer(0, Number.MAX_SAFE_INTEGER);
+export const i32 = integer(-0x8000_0000, 0x7fff_ffff);
+export const i64 = integer(Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
 
 /** The text serde_json (zmij) gives a double: `1.0`, `0.1`, `1e+16`, `1.5e-6`. */
 export const floatText = (v: number): string => {
@@ -115,7 +185,7 @@ export const f64: Codec<number> = {
 };
 export const f32: Codec<number> = {
   read: (v, at) => (typeof v === 'number' ? shortestF32(v) : bad(at, 'a number', v)),
-  write: (v, to) => floatOut(shortestF32(v), to),
+  write: (v, to) => floatOut(to.value ? Math.fround(v) : shortestF32(v), to),
 };
 
 /** The order of Rust's `BTreeMap<String, _>`: by UTF-8 bytes, which is by code point. */
@@ -146,20 +216,20 @@ const orderedMap = (entries: [string, unknown][], to: Writing): unknown => {
 
 const sortedValue = (v: unknown, to: Writing): unknown => {
   if (typeof v === 'string') return whole(v);
+  // An integer of unknown spelling is taken for one; anything else is a float to serde.
+  if (typeof v === 'number' && (!Number.isInteger(v) || Object.is(v, -0) || Math.abs(v) >= 1e21)) return floatOut(v, to);
   if (typeof v !== 'object' || v === null) return v === undefined ? null : v;
-  if (Array.isArray(v)) return v.map((item) => sortedValue(item, to));
+  const own = spelled.get(v);
+  if (Array.isArray(v)) return v.map((item, i) => asSpelled(own, String(i), sortedValue(item, to)));
   const entries: [string, unknown][] = [];
   for (const key of Object.keys(v).sort(byteOrder)) {
     const inner = (v as Json)[key];
-    if (inner !== undefined) entries.push([whole(key), sortedValue(inner, to)]);
+    if (inner !== undefined) entries.push([whole(key), asSpelled(own, key, sortedValue(inner, to))]);
   }
   return orderedMap(entries, to);
 };
 
-/**
- * Any JSON (`serde_json::Value`): its keys are written sorted. One thing is not kept, because `JSON.parse` does not keep it:
- * a whole float inside such a value (`1.0`) is written `1`, and an integer past 2^53 is rounded.
- */
+/** Any JSON (`serde_json::Value`): its keys are written sorted. */
 export const json: Codec<unknown> = {
   read: (v) => v ?? null,
   write: (v, to) => (to.text ? sortedValue(v, to) : (v ?? null)),
@@ -173,6 +243,7 @@ export const jsonMap: Codec<Record<string, unknown>> = {
 export const oneOf = <T extends string>(...words: readonly T[]): Codec<T> => {
   const known = new Set<string>(words);
   return {
+    order: words,
     read: (v, at) => (typeof v === 'string' && known.has(v) ? (v as T) : bad(at, `one of ${words.join(', ')}`, v)),
     write: (v) => {
       if (!known.has(v)) throw new TypeError(`"${v}" is not one of ${words.join(', ')}`);
@@ -184,38 +255,80 @@ export const oneOf = <T extends string>(...words: readonly T[]): Codec<T> => {
 // ---- Containers ----
 
 export const list = <T>(item: Codec<T>): Codec<T[]> => ({
-  read: (v, at) => (Array.isArray(v) ? v.map((x, i) => item.read(x, `${at}[${i}]`)) : bad(at, 'a list', v)),
-  write: (v, to) => v.map((x) => item.write(x, to)),
+  read: (v, at) => {
+    if (!Array.isArray(v)) return bad(at, 'a list', v);
+    const own = spelled.get(v);
+    const out: T[] = [];
+    for (let i = 0; i < v.length; i++) out.push(part(own, String(i), out, item.read, v[i], `${at}[${i}]`) as T);
+    return out;
+  },
+  write: (v, to) => {
+    const own = to.text ? spelled.get(v) : undefined;
+    return v.map((x, i) => asSpelled(own, String(i), item.write(x, to)));
+  },
 });
 
-/** A `BTreeSet<String>`: a list without repeats, written sorted. */
+/** How Rust orders the keys of a map or a set: by the enum's own order, or by the text's bytes. */
+const orderOf = (keys: Codec<never> | Codec<string>): ((a: string, b: string) => number) => {
+  const { order } = keys;
+  return order ? (a, b) => order.indexOf(a) - order.indexOf(b) : byteOrder;
+};
+/** A `BTreeSet` of text or of an enum: a list without repeats, written in order. */
 export const set = <T extends string>(item: Codec<T>): Codec<T[]> => ({
-  read: (v, at) => [...new Set(list(item).read(v, at))].sort(byteOrder),
-  write: (v, to) => [...new Set(v)].sort(byteOrder).map((x) => item.write(x, to)),
+  read: (v, at) => [...new Set(list(item).read(v, at))].sort(orderOf(item)),
+  write: (v, to) => [...new Set(v)].sort(orderOf(item)).map((x) => item.write(x, to)),
 });
+
+/** The parts Rust compares a path by on Windows: either slash, no empty part or `.`, and the drive's letter in one case. */
+const pathParts = (path: string): string[] => {
+  const drive = /^[A-Za-z]:/.test(path) ? path.slice(0, 2).toUpperCase() : '';
+  const rest = path.slice(drive.length);
+  const root = /^[\\/]/.test(rest) ? ['\0'] : [];
+  return [...(drive ? [`\0${drive}`] : []), ...root, ...rest.split(/[\\/]/).filter((name, i) => name !== '' && (name !== '.' || (i === 0 && !drive)))];
+};
+const pathOrder = (a: string, b: string): number => {
+  const [x, y] = [pathParts(a), pathParts(b)];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const order = byteOrder(x[i] as string, y[i] as string);
+    if (order) return order;
+  }
+  return x.length - y.length;
+};
+/** A `BTreeSet<PathBuf>` of folders on this PC: two spellings of one path are one, and the first stays. */
+export const pathSet: Codec<string[]> = {
+  read: (v, at) => pathSetOf(list(str).read(v, at)),
+  write: (v, to) => pathSetOf(v).map((x) => str.write(x, to)),
+};
+const pathSetOf = (paths: readonly string[]): string[] => paths.toSorted(pathOrder).filter((path, i, all) => i === 0 || pathOrder(all[i - 1] as string, path) !== 0);
 
 type Items<T extends readonly unknown[]> = { [K in keyof T]: Codec<T[K]> };
 /** A Rust tuple or fixed array: exactly these items. */
 export const tuple = <T extends readonly unknown[]>(...items: Items<T>): Codec<T> => ({
   read: (v, at) => {
     if (!Array.isArray(v) || v.length !== items.length) return bad(at, `a list of ${items.length}`, v);
-    return items.map((c: Codec<unknown>, i: number) => c.read(v[i], `${at}[${i}]`)) as unknown as T;
+    const own = spelled.get(v);
+    const out: unknown[] = [];
+    items.forEach((c: Codec<unknown>, i: number) => out.push(part(own, String(i), out, c.read, v[i], `${at}[${i}]`)));
+    return out as unknown as T;
   },
-  write: (v, to) => items.map((c: Codec<unknown>, i: number) => c.write(v[i], to)),
+  write: (v, to) => items.map((c: Codec<unknown>, i: number) => asSpelled(to.text ? spelled.get(v) : undefined, String(i), c.write(v[i], to))),
 });
 
-/** A `BTreeMap` keyed by text, by an enum (whose order in Rust is alphabetical for every one here) or by a whole number. */
+/** A `BTreeMap` keyed by text or by an enum. */
 export const map = <V, K extends string = string>(item: Codec<V>, keys: Codec<K> = str as Codec<K>): Codec<Partial<Record<K, V>>> => ({
   read: (v, at) => {
     if (!isObject(v)) return bad(at, 'an object', v);
-    // `fromEntries` defines each key, so one named `__proto__` stays a key.
-    return Object.fromEntries(Object.entries(v).map(([key, inner]) => [keys.read(key, at), item.read(inner, `${at}.${key}`)])) as Partial<Record<K, V>>;
+    const own = spelled.get(v);
+    const out: Json = {};
+    for (const key of Object.keys(v)) put(out, keys.read(key, at), part(own, key, out, item.read, v[key], `${at}.${key}`));
+    return out as Partial<Record<K, V>>;
   },
   write: (v, to) => {
+    const own = to.text ? spelled.get(v) : undefined;
     const entries: [string, unknown][] = [];
-    for (const key of Object.keys(v).sort(byteOrder)) {
+    for (const key of Object.keys(v).sort(orderOf(keys as Codec<string>))) {
       const inner = (v as Json)[key];
-      if (inner !== undefined) entries.push([key, item.write(inner as V, to)]);
+      if (inner !== undefined) entries.push([key, asSpelled(own, key, item.write(inner as V, to))]);
     }
     return orderedMap(entries, to);
   },
@@ -294,35 +407,43 @@ export const struct = <T extends object>(fields: Fields<T>, shape: Shape = {}): 
   return {
     read: (v, at) => {
       if (!isObject(v)) return bad(at, 'an object', v);
+      const own = spelled.get(v);
       const out: Json = {};
       for (const [name, field] of known) {
-        const inner = field.read(v[name], at ? `${at}.${name}` : name);
+        const inner = part(own, name, out, field.read, v[name], at ? `${at}.${name}` : name);
         if (inner !== undefined) out[name] = inner;
       }
       if (shape.strict || shape.extra) {
         for (const name of Object.keys(v)) {
           if (names.has(name)) continue;
           if (shape.strict) throw new DecodeError(at, `unknown field "${name}"`);
-          out[name] = v[name];
+          put(out, name, part(own, name, out, json.read, v[name], at));
         }
       }
       return out as T;
     },
     write: (v, to) => {
       const from = v as Json;
+      const own = to.text ? spelled.get(from) : undefined;
       const out: Json = {};
       for (const [name, field] of known) {
         let inner: unknown;
         try {
-          inner = field.write(from[name], to);
+          inner = asSpelled(own, name, field.write(from[name], to));
         } catch (e) {
           throw e instanceof TypeError ? new TypeError(`${name}: ${e.message}`) : e;
         }
         if (inner !== undefined) out[name] = inner;
       }
       if (shape.extra) {
-        const rest = Object.keys(from).filter((name) => !names.has(name) && from[name] !== undefined);
-        for (const name of rest.sort(byteOrder)) out[name] = json.write(from[name], to);
+        const rest = Object.keys(from).filter((name) => !names.has(name) && from[name] !== undefined).sort(byteOrder);
+        const more = rest.map((name): [string, unknown] => [name, asSpelled(own, name, json.write(from[name], to))]);
+        // JavaScript would put a field named like an index before the known ones.
+        if (to.text && rest.some((name) => INDEX_KEY.test(name))) {
+          to.ordered = true;
+          return new Map([...Object.entries(out), ...more]);
+        }
+        for (const [name, inner] of more) put(out, name, inner);
       }
       return out;
     },
@@ -343,13 +464,15 @@ export const tagged = <T extends object, K extends keyof T & string>(
       const inner = typeof name === 'string' ? known.get(name) : undefined;
       if (!inner) return bad(`${at}.${tag}`, `one of ${[...known.keys()].join(', ')}`, name);
       const { [tag]: _, ...rest } = v;
-      return { [tag]: name, ...inner.read(rest, at) } as T;
+      const out = inner.read(carry(v, rest), at);
+      return carry(out, { [tag]: name, ...out }) as T;
     },
     write: (v, to) => {
       const name = (v as Json)[tag] as string;
       const inner = known.get(name);
       if (!inner) throw new TypeError(`"${name}" is not a known ${tag}`);
-      return { [tag]: name, ...(inner.write(v as Json, to) as Json) };
+      const out = inner.write(v as Json, to);
+      return out instanceof Map ? new Map([[tag, name], ...out]) : { [tag]: name, ...(out as Json) };
     },
   };
 };
@@ -361,7 +484,11 @@ export const external = <T>(units: readonly string[], cases: Record<string, Code
     if (isObject(v)) {
       const [name, ...more] = Object.keys(v);
       const inner = name === undefined || more.length ? undefined : cases[name];
-      if (name !== undefined && inner) return { [name]: inner.read(v[name], `${at}.${name}`) } as T;
+      if (name !== undefined && inner) {
+        const out: Json = {};
+        out[name] = part(spelled.get(v), name, out, inner.read, v[name], `${at}.${name}`);
+        return out as T;
+      }
     }
     return bad(at, `one of ${[...units, ...Object.keys(cases)].join(', ')}`, v);
   },
@@ -370,9 +497,11 @@ export const external = <T>(units: readonly string[], cases: Record<string, Code
     const [name, inner] = Object.entries(v as Json)[0] ?? ['', undefined];
     const codec = cases[name];
     if (!codec) throw new TypeError(`"${name}" is not a known word`);
-    return { [name]: codec.write(inner, to) };
+    return { [name]: asSpelled(to.text ? spelled.get(v as object) : undefined, name, codec.write(inner, to)) };
   },
 });
 
-/** A codec whose reading goes through `fix` first: an old spelling, a value that no longer counts. */
-export const reading = <T>(c: Codec<T>, fix: (value: unknown) => unknown): Codec<T> => ({ read: (v, at) => c.read(fix(v), at), write: c.write });
+/** A codec whose reading goes through `fix` first: an old spelling. `fix` answers a value, never "none": see `fixed`. */
+export const reading = <T>(c: Codec<T>, fix: (value: unknown) => unknown): Codec<T> => ({ ...c, read: (v, at) => c.read(carry(v, fix(v)), at) });
+/** A field whose value goes through `fix` before the field looks at it, so `fix` may answer null for none. */
+export const fixed = <T>(field: Field<T>, fix: (value: unknown) => unknown): Field<T> => ({ read: (v, at) => field.read(carry(v, fix(v)), at), write: field.write });

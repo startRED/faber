@@ -55,7 +55,11 @@ fn read_checked(file: &File, at: u64, limit: usize, check: impl Fn() -> io::Resu
 }
 
 fn size(value: f64) -> io::Result<u64> {
-    if value >= 0.0 && value.fract() == 0.0 && value <= 9_007_199_254_740_991.0 { Ok(value as u64) } else { Err(io::ErrorKind::InvalidInput.into()) }
+    if value >= 0.0 && value.fract() == 0.0 && value <= 9_007_199_254_740_991.0 {
+        Ok(value as u64)
+    } else {
+        Err(io::ErrorKind::InvalidInput.into())
+    }
 }
 
 fn length(value: f64) -> io::Result<usize> {
@@ -97,7 +101,10 @@ fn capture(file: &File) -> io::Result<RawCapture> {
 }
 
 impl RawFile {
-    fn on<T: ToNapiValue + TypeName + Send + 'static>(&self, work: impl FnOnce(&File) -> io::Result<T> + Send + 'static) -> Result<Later<T>> {
+    fn on<T: ToNapiValue + TypeName + Send + 'static>(
+        &self,
+        work: impl FnOnce(&File) -> io::Result<T> + Send + 'static,
+    ) -> Result<Later<T>> {
         let file = self.file.get()?;
         Ok(later(move || work(&file)))
     }
@@ -310,7 +317,10 @@ pub struct RawRoot {
 }
 
 impl RawRoot {
-    fn on<T: ToNapiValue + TypeName + Send + 'static>(&self, work: impl FnOnce(&Root) -> io::Result<T> + Send + 'static) -> Result<Later<T>> {
+    fn on<T: ToNapiValue + TypeName + Send + 'static>(
+        &self,
+        work: impl FnOnce(&Root) -> io::Result<T> + Send + 'static,
+    ) -> Result<Later<T>> {
         let root = self.root.get()?;
         Ok(later(move || work(&root)))
     }
@@ -349,7 +359,11 @@ impl RawRoot {
             let file = root.open_file(&path)?;
             let capture = capture(&file)?;
             let protection = rewind::protection(&file)?;
-            Ok(RawCaptured { file: Mutex::new(Some(file)), capture: Mutex::new(Some(capture)), protection: Mutex::new(Some(protection.into())) })
+            Ok(RawCaptured {
+                file: Mutex::new(Some(file)),
+                capture: Mutex::new(Some(capture)),
+                protection: Mutex::new(Some(protection.into())),
+            })
         })
     }
     #[napi]

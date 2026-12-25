@@ -4,7 +4,12 @@ import path from 'node:path';
 import { app, utilityProcess } from 'electron';
 
 app.disableHardwareAcceleration();
-await app.whenReady();
-const probe = utilityProcess.fork(path.join(import.meta.dirname, 'probe.ts'), [], { stdio: 'inherit' });
-const slow = setTimeout(() => { console.error('the probe never answered'); app.exit(2); }, 30_000);
-probe.on('exit', (code) => { clearTimeout(slow); app.exit(code); });
+// Not awaited: Electron is only ready once this module has finished loading.
+app.whenReady().then(() => {
+  const probe = utilityProcess.fork(path.join(import.meta.dirname, 'probe.ts'), [], { stdio: 'pipe' });
+  // Forwarded by hand: a window program on Windows has no console to inherit.
+  probe.stdout.pipe(process.stdout);
+  probe.stderr.pipe(process.stderr);
+  const slow = setTimeout(() => { console.error('the probe never answered'); app.exit(2); }, 30_000);
+  probe.on('exit', (code) => { clearTimeout(slow); app.exit(code); });
+});

@@ -4,6 +4,7 @@
 import { useLanguage } from '../../ui/i18n.ts';
 import { forgetCatalogView } from '../../ui/Catalog.tsx';
 import { forgetSection } from '../../ui/Settings.tsx';
+import { readFilter, shardOf } from './shard.ts';
 
 export type Result = { name: string; ok: boolean; message: string; ms: number };
 
@@ -38,7 +39,9 @@ export async function runAll(
   skip: readonly string[] = [],
 ): Promise<Result[]> {
   const results: Result[] = [];
-  const selected = checks.filter(({ name }) => (filter === undefined || name.includes(filter)) && !skip.some((start) => name.startsWith(start)));
+  const { words, part } = readFilter(filter);
+  const matching = checks.filter(({ name }) => (words === undefined || name.includes(words)) && !skip.some((start) => name.startsWith(start)));
+  const selected = part ? shardOf(matching, ...part) : matching;
   let timedOut: string | undefined;
   for (const [index, { name, run }] of selected.entries()) {
     if (timedOut !== undefined) {
