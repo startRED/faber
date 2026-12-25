@@ -167,6 +167,8 @@ export interface Dispatch {
   readonly byHand: boolean;
   /** The text already carries what was said before, as a turn that moved to another AI does: nothing goes in front of it. */
   readonly whole?: true;
+  /** A try after the quota cut the first one. Its session lost, it is shown as lost: a third would repeat what the first did. */
+  readonly again?: true;
 }
 
 // ---- Sessions: the CLI processes behind conversations ----

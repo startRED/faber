@@ -426,7 +426,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     queueMicrotask(() => {
       if (closing || open.get(conversation) !== held) return;
       const record = s.conversations.get(conversation);
-      if (s.turns.current(conversation)?.sid !== held.sid && !record?.compacting) return rest(conversation);
+      // Nobody waits for its answer. One whose end nobody confirms holds back no message either: the next takes a new process.
+      if (s.turns.current(conversation)?.sid !== held.sid && !record?.compacting) return retire(conversation, true);
       // A Stop may end a server while the next message is on its way to it: that message was never read.
       const stopped = record?.stopped ?? false;
       if (!stopped && !record?.compacting && (s.turns as Partial<WithAgain>).startAgain?.(conversation)) return;

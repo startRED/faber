@@ -146,6 +146,24 @@ test('a view that is gone closes the pane, its late reports change nothing, and 
   assert.deepEqual(page.seen, ["the page's view closed or crashed"]);
 });
 
+test('a page that crashed is said to its agent at once, on every call but one that opens a page', async () => {
+  const world = makeWorld();
+  world.tabs.set('c', { tabs: [{ id: 't1', url: A }, { id: 't2', url: B }], front: 't1' } as never);
+  await world.open('c', 't1', A);
+  const watching = world.agent('c', 't1', { kind: 'watch', seconds: 60 });
+  void watching.catch(() => {});
+  await world.pass(1000);
+  world.news({ kind: 'gone', crashed: true });
+  const crashed = /^Error: the page crashed; open it again with its address$/;
+  await assert.rejects(world.wait(watching), crashed);
+  await assert.rejects(world.wait(world.agent('c', 't1', { kind: 'read' })), crashed);
+  await assert.rejects(world.wait(world.agent('c', 't1', click('Buy'))), crashed);
+  assert.equal(world.logged('load main'), 1, 'it is not opened again behind the back of its agent');
+  assert.deepEqual((await world.open('c', 't1', A)).seen, []);
+  world.news({ kind: 'gone', crashed: true });
+  assert.equal((await world.wait(world.agent('c', 't2', { kind: 'read' }))).title, 'Fake page', 'another tab goes on');
+});
+
 test('news of an opening that is over is dropped even while a newer view is open', async () => {
   const world = makeWorld();
   await world.open('c', 't1', A);

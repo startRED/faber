@@ -172,7 +172,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     if (byHand) alone.delete(id);
     else alone.set(id, t.reply);
     const c = s.conversations.get(id);
-    const work: Dispatch = { conversation: id, reply: t.reply, pick, text, images: (c && questionOf(c, t.reply)?.images) ?? [], byHand, ...(whole ? { whole } : {}) };
+    const work: Dispatch = { conversation: id, reply: t.reply, pick, text, images: (c && questionOf(c, t.reply)?.images) ?? [], byHand, ...(whole ? { whole } : {}), ...(t.retried || t.moving ? { again: true } : {}) };
     const consent = consents.get(id);
     allowing = consent?.reply === t.reply && !consent.sent ? consent.vendor : undefined;
     let started: Promise<void>;

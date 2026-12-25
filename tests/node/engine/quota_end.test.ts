@@ -76,6 +76,7 @@ for (const [how, end] of Object.entries({
   'its process dies': (d: QuotaDesk, id: string) => dies(d, id, 'the pipe broke'),
   'the turn fails': async (d: QuotaDesk, id: string) => (d.done(id, false), settled()),
   'its plan is used up too': (d: QuotaDesk, id: string) => dies(d, id, LIMIT),
+  'its session is lost': (d: QuotaDesk, id: string) => dies(d, id, 'no rollout found for thread id x'),
 })) {
   test(`a turn that moved is put back as it was when ${how} on the new AI`, async () => {
     const { d, id, first, other } = await working();
@@ -134,6 +135,15 @@ test('a reply of an earlier Faber waits for its own model alone, and one that ca
   assert.deepEqual(ends, [], 'it ended long ago');
   const said = d.told.slice(from).flatMap((e) => (e.type === 'message' ? [e.message] : []));
   assert.deepEqual([said.map((m) => m.status), said.some((m) => m.recovery)], [['error'], false], 'the screen never saw it at work, nor what it would send again');
+});
+
+test('the second try of a reply is never made again by itself, though its session was lost before a word', async () => {
+  const { d, id, first } = await working();
+  // Only the model that ran is out: another of the same AI goes on.
+  assert.equal(await d.s.routing.recover(id, d.lastOf(id).id), true);
+  assert.deepEqual([d.texts().length, d.lastOf(id).vendor, d.lastOf(id).status], [2, first, 'streaming']);
+  await dies(d, id, 'no rollout found for thread id x');
+  assert.deepEqual([d.texts().length, d.lastOf(id).status, d.lastOf(id).error], [2, 'error', 'error.sessionLost']);
 });
 
 test('a reply that goes on with its own AI keeps why that one was chosen', async () => {
