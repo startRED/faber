@@ -177,4 +177,16 @@ export const scenarios: Scenario[] = [
       for (const found of [inChat, inProjects]) ensure(found.bad.length === 0 && found.still, `the sidebar: ${JSON.stringify(found)}`);
     },
   },
+  {
+    name: 'the window takes the size a check asks for, and refuses one no person could give it',
+    async run(ctx) {
+      startSettings(ctx, 'en');
+      const { page } = await ctx.launch(noCli());
+      const size = (width: number, height: number): Promise<string> => page.eval<string>(`window.__faberInvoke('test_host_size', { width: ${width}, height: ${height} }).then(() => 'taken', () => 'refused')`);
+      equal(await size(1000, 700), 'taken', '1000 by 700');
+      await page.waitFor('the page to follow its window', 'innerWidth === 1000 && innerHeight === 700');
+      equal(await size(400, 700), 'refused', '400 by 700');
+      equal(await page.eval<number>('innerWidth'), 1000, 'the width after a refusal');
+    },
+  },
 ];

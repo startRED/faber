@@ -69,12 +69,12 @@ export class Cdp {
     };
   }
 
-  /** The screen's page, not a frame it draws nor the browser pane. */
-  static async connect(port: number, withinMs = 500): Promise<Cdp> {
+  /** The screen's page, not a frame it draws nor the browser pane; `which`: the page of another address. */
+  static async connect(port: number, withinMs = 500, which = /^(faber:\/\/app|https?:\/\/tauri\.localhost|tauri:)/): Promise<Cdp> {
     const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(withinMs) })).json()) as
       Array<{ type: string; url: string; webSocketDebuggerUrl?: string }>;
-    const page = list.find((target) => target.type === 'page' && /^(faber:\/\/app|https?:\/\/tauri\.localhost|tauri:)/.test(target.url));
-    if (!page?.webSocketDebuggerUrl) throw new Error(`no screen among ${list.map((target) => target.url).join(', ')}`);
+    const page = list.find((target) => target.type === 'page' && which.test(target.url));
+    if (!page?.webSocketDebuggerUrl) throw new Error(`no page among ${list.map((target) => target.url).join(', ')}`);
     const socket = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise<void>((resolve, reject) => {
       socket.onopen = () => resolve();

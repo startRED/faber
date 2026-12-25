@@ -35,9 +35,9 @@ export async function startSite(): Promise<Site> {
   return { url: (path) => `http://127.0.0.1:${port}${path}`, count, requests: () => [...seen], close: () => server.close() };
 }
 
-/** A project conversation with the browser pane open on its empty page. */
-export async function openBrowser(ctx: Ctx, language: string, launch: Launch): Promise<Opened> {
-  startSettings(ctx, language);
+/** A project conversation with the browser pane open on its empty page; `settings`: more than the usual ones. */
+export async function openBrowser(ctx: Ctx, language: string, launch: Launch, settings: object = {}): Promise<Opened> {
+  startSettings(ctx, language, settings);
   seedProject(ctx, 'Browser proof');
   seedConversation(ctx, '6f2c0000-0000-4000-8000-0000000000b1', 'Browser proof', 'demo', 1_790_000_000_000);
   seedConversation(ctx, '6f2c0000-0000-4000-8000-0000000000b2', 'Other fixture', 'demo', 1_790_000_000_100);
