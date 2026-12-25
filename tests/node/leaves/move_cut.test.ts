@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { recover, run } from '../../../src/projects/tools/moving.ts';
@@ -61,4 +61,17 @@ test('a folder in the way of the rename survives, also when the note taking it b
   await recover(data, disk);
   assert.equal(readFileSync(join(copy, 'SKILL.md'), 'utf8'), 'somebody else');
   assert.equal(readFileSync(join(original, 'SKILL.md'), 'utf8'), 'notes');
+});
+
+test('a cut at the rename with the drive away is looked at once the drive is back, and only the move\'s own copy goes', async () => {
+  for (const [atCopy, stays] of [['notes', false], ['somebody else', true]] as const) {
+    const { data, copy, original } = cut(false);
+    put(join(copy, 'SKILL.md'), atCopy);
+    const drive = dirname(dirname(dirname(dirname(dirname(copy)))));
+    renameSync(drive, `${drive}.away`);
+    await recover(data, disk);
+    renameSync(`${drive}.away`, drive);
+    await recover(data, disk);
+    assert.deepEqual([existsSync(copy), existsSync(original), existsSync(join(data, 'storage-move', 'unnoted.json'))], [stays, true, false]);
+  }
 });
