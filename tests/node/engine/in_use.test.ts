@@ -1,10 +1,11 @@
-// The app and the terminal of a conversation: they end with its project and with it.
+// The app and the terminal of a conversation: they end with its project and with it, and its copy stays whole while they run.
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import type { ModuleFactory, Services } from '../../../src/contract/ports.ts';
-import { buildApps } from '../../../src/engine/apps.ts';
-import { terminals } from '../../../src/engine/terminals.ts';
+import { appsOf, buildApps } from '../../../src/engine/apps.ts';
+import { given } from '../../../src/engine/copies/needs.ts';
+import { terminals, terminalsOf } from '../../../src/engine/terminals.ts';
 import * as native from '../../../src/native/index.ts';
 import type { NativeChild, NativePty } from '../../../src/native/types.ts';
 import { projectsBench, refusal } from './support/projects.ts';
@@ -82,4 +83,24 @@ test('a conversation whose app will not end is not deleted, and one whose app en
   await settled();
   await b.ask('remove', { id: conversation });
   assert.deepEqual([app.ended, shell.ended, b.s.conversations.get(conversation)], [true, true, undefined]);
+});
+
+test('a folder is in use while an app, a terminal or a check is there, and only then', async () => {
+  const b = await bench();
+  const { conversation, app } = await b.project('one');
+  const { inUse, quiet, playing } = given(b.s);
+  assert.ok(inUse && quiet && playing);
+  const used = (): boolean => inUse(conversation, 'F:\\a copy');
+  assert.equal(used(), true);
+  await b.ask('terminal_close', { id: conversation });
+  assert.equal(used(), true, 'its app still runs');
+  await b.ask('run_app_stop', { id: conversation });
+  await settled();
+  assert.deepEqual([app.ended, appsOf(b.s)?.active(conversation), terminalsOf(b.s)?.holds(conversation)], [true, false, false]);
+  assert.equal(used(), false);
+  b.checked.folder = 'F:\\a copy';
+  assert.equal(used(), true);
+  assert.deepEqual([quiet(), await playing()], [true, false]);
+  Object.assign(b.checked, { idle: false, game: true });
+  assert.deepEqual([quiet(), await playing()], [false, true]);
 });

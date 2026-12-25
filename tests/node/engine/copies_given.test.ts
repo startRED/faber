@@ -8,7 +8,7 @@ import type { ModuleFactory, Services } from '../../../src/contract/ports.ts';
 import { copies } from '../../../src/engine/copies.ts';
 import { given } from '../../../src/engine/copies/needs.ts';
 import type { ProjectsPlus } from '../../../src/engine/projects.ts';
-import type { Message } from '../../../src/shared/model.ts';
+import type { Message, Plan } from '../../../src/shared/model.ts';
 import { type Repo, repository } from '../projects/repo.ts';
 import { type ProjectsBench, projectsBench, refusal } from './support/projects.ts';
 
@@ -34,7 +34,7 @@ async function bench(options: Parameters<typeof projectsBench>[0] = {}): Promise
           asked.args.at(-1) === `${CRASHED}^{commit}` ? { success: true, stdout: Buffer.from(`${CRASHED}\n`) } : (git.execute as (...all: unknown[]) => unknown)(asked, ...more),
       } as unknown as Services['git'],
     },
-    more: { copies, goals: (() => ({ port: { startAt: () => goal.at, goalRunning: () => goal.runs } })) as unknown as ModuleFactory<'goals'> },
+    more: { copies, goals: (() => ({ port: { startAt: () => goal.at, goalRunning: () => goal.runs } })) as unknown as ModuleFactory<'goals'>, ...options?.more },
   });
   git.root = realpathSync.native(b.folder('repo', { 'package.json': '{}\n', 'package-lock.json': LOCK, 'node_modules/left-pad/index.js': 'module.exports = 1;\n' }));
   await b.engine.start();
@@ -72,6 +72,27 @@ test('the sweep of the copies hears of a goal at work, whichever was built first
   assert.equal(goalRunning?.(), false);
   b.goal.runs = true;
   assert.equal(goalRunning?.(), true);
+});
+
+test('a copy nobody uses gives up its build folders, and the step it does knows its branch', async () => {
+  const b = await bench({ more: { tools: (() => ({ port: { busy: () => false } })) as unknown as ModuleFactory<'tools'>, checks: (() => ({ port: { verifier: null } })) as unknown as ModuleFactory<'checks'> } });
+  // A conversation of the year 1970 has no time.
+  b.clock.tick(1);
+  const lead = b.s.conversations.create({ area: 'project', projectId: b.project, title: 'Lead' }).id;
+  const id = b.s.conversations.create({ area: 'project', projectId: b.project, title: 'Step', startedBy: lead, messages: [{ id: 'asked', role: 'user', text: 'Fix it', at: 1 }, { id: 'reply', role: 'assistant', text: '', at: 1, status: 'streaming' }] }).id;
+  b.s.conversations.edit(lead, 'plans', (c) => void (c.plan = { steps: [{ id: 's1', text: 'Step', state: 'active', worker: { conversation: id } }] } as unknown as Plan));
+  const copy = await b.s.copies.ready(id, 'reply');
+  assert.ok(copy);
+  assert.equal(b.s.conversations.get(lead)?.plan?.steps[0]?.worker?.branch, copy.branch);
+  await (b.projects as ProjectsPlus).seeds.idle();
+  mkdirSync(join(copy.path, 'target'), { recursive: true });
+  b.s.conversations.message(id, 'reply', (m) => void (m.status = 'done'));
+  Object.assign(b.git, { held: false, ignored: true });
+  // Eight days without a word: longer than any stopped copy keeps them.
+  b.clock.tick(8 * 24 * 3_600_000);
+  b.s.copies.sweep();
+  for (const end = Date.now() + 5_000; existsSync(join(copy.path, 'target')) && Date.now() < end; ) await new Promise((done) => setTimeout(done, 5));
+  assert.deepEqual([existsSync(join(copy.path, 'target')), existsSync(copy.path)], [false, true], b.logged.join('\n'));
 });
 
 /** A drive of the test's own with the folder the person chose. It may stand in no repository, so not under the checkout. */
