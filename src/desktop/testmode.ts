@@ -10,12 +10,15 @@
 import { app, type BrowserWindow, type WebContents } from 'electron';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { editionAt } from '../edition.ts';
 
 const env = (name: string): string | undefined => (app.isPackaged ? undefined : process.env[name] || undefined);
 
 export const hidden = process.env.FABER_HIDDEN === '1';
+/** The test edition, which has a data folder of its own and is no test run: a person uses it. */
+export const edition = editionAt(path.resolve(import.meta.dirname, '..', '..'));
 /** A hidden run, or one with its own data folder: nothing asked of the system, no crash record, no other instance. */
-export const sandboxed = hidden || !!process.env.FABER_DATA_DIR;
+export const sandboxed = hidden || (!!process.env.FABER_DATA_DIR && !edition);
 /** The commands and pages only a test may use are there. */
 export const testing = !app.isPackaged && hidden;
 export const checksOut = env('FABER_CHECKS_OUT');
