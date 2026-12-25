@@ -214,8 +214,10 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     async asks(id: string, requestId: string, tool: string, input: unknown = {}): Promise<void> {
       s.turns.heard(id, live.get(id)?.sid ?? 0, { type: 'permission', requestId, tool, input });
       await settled();
-      // The folder of the conversation is looked at on the real disk.
-      await new Promise((done) => setTimeout(done, 15));
+      // The folder of the conversation is looked at on the real disk: it is over when the request has an answer or a card.
+      const decided = (): boolean => heard.some((one) => one.id === requestId) || (s.conversations.get(id)?.messages.some((m) => m.permissions?.some((p) => p.requestId === requestId)) ?? false);
+      for (let i = 0; i < 400 && !decided(); i += 1) await new Promise((done) => setTimeout(done, 5));
+      await settled();
     },
     done(id: string, ok = true, from = live.get(id)?.sid ?? 0): void {
       s.turns.heard(id, from, { type: 'done', ok, reason: ok ? '' : 'interrupted', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false });
