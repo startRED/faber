@@ -54,3 +54,10 @@ test('a shell that does not exist is an error', async (t) => {
   await assert.rejects(openPty({ file: 'cmd.exe', cwd: folder(t), cols: 80, rows: 24 }), { code: 'InvalidInput' });
   await assert.rejects(openPty({ file: `${process.execPath}.missing`, cwd: folder(t), cols: 80, rows: 24 }));
 });
+
+test('a zero byte or an odd name cannot slip another variable or argument into a terminal', async (t) => {
+  const base = { file: process.execPath, cwd: folder(t), cols: 80, rows: 24 };
+  for (const more of [{ env: { A: 'x\0PATH=evil' } }, { env: { 'A=B': 'x' } }, { env: { '': 'x' } }, { args: ['-e\0', '1'] }]) {
+    await assert.rejects(openPty({ ...base, ...more }), { code: 'InvalidInput' }, JSON.stringify(more));
+  }
+});
