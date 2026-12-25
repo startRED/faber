@@ -19,7 +19,7 @@ Main process (Electron, src/desktop/): window, tray, updates, the browser pane
      ├─ Curated catalog and store
      └─ Planned, not built yet: a live manifest (compatibility matrix, provider policy switch, driver descriptors)
 Command line (src/cli/) ── local channel (src/channel/) ──► the running engine
-Native addon (native/ over winproc/): process jobs, user-only pipes, protected files, terminals
+Native addon (native/ over winproc/): process jobs, process identity and program lookup, user-only pipes, protected files, terminals
 ```
 
 - **One language for the screen and the engine.** Node runs the sources as they are (types are erased), so a change is

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { driverProcess } from '../../../src/drivers/native_process.ts';
-import { processes, spawn } from '../../../src/native/index.ts';
+import { processProgram, spawn } from '../../../src/native/index.ts';
 import type { NativeChild } from '../../../src/native/types.ts';
 import { alive, all, atEnd, eventually, folder, node, pause, until, windows } from './helpers.ts';
 
@@ -89,7 +89,7 @@ const gone = (pids: number[], what: string): Promise<void> => eventually(() => !
 test('a tree ends whole on stop, drop, retirement and its owner dying, and an old tree cannot end a peer', { skip: !windows }, async (t) => {
   // Stop, as the drivers stop a CLI.
   const stopped = await family(t);
-  const driver = driverProcess(stopped.cli, processes);
+  const driver = driverProcess(stopped.cli, processProgram);
   assert.equal(await driver.kill(), true);
   await gone(stopped.pids, 'stop ends the tree');
 

@@ -7,7 +7,7 @@ import path from 'node:path';
 import type {
   Capture, CapturedFile, CleanupEntry, Closable, DesiredFile, DetachedOptions, EnvChanges, ExpectedFile, FileMetadata, FrontWindow, GraphicsCard,
   HeldFile, JobAccounting, MemoryDirectory, NativeChild, NativeErrorCode, NativeFailure, NativePty, PipeConnection, ProcessIdentity, ProcessInfo,
-  ProcessTree, ProtectedRoot, PtyOptions, RefusalWhy, Removal, SpawnOptions, SwapStage, UserPathValue,
+  ProcessProgram, ProcessTree, ProtectedRoot, PtyOptions, RefusalWhy, Removal, SpawnOptions, SwapStage, UserPathValue,
 } from './types.ts';
 
 export type * from './types.ts';
@@ -166,6 +166,7 @@ interface Addon {
   connectUserPipe?(name: string): Promise<RawEnd>;
   openMemoryDirectory?(root: string, relative: string, create: boolean): Promise<RawMemoryDirectory>;
   processes?(): Promise<ProcessInfo[]>;
+  processProgram?(identity: ProcessIdentity, compare?: string): Promise<ProcessProgram | null>;
   endPrograms?(paths: string[]): Promise<number>;
   folderHeld?(folder: string): Promise<boolean>;
   programsNamed?(name: string): Promise<string[]>;
@@ -344,6 +345,9 @@ export function spawnDetached({ file, args = [], cwd, env, verbatim }: DetachedO
 }
 
 export function processes(): Promise<ProcessInfo[]> { return later(() => only('processes')()); }
+export function processProgram(identity: ProcessIdentity, compare?: string): Promise<ProcessProgram | null> {
+  return later(() => only('processProgram')(identity, compare));
+}
 export function residentBytes(identities: readonly ProcessIdentity[]): Promise<number[]> {
   return later(() => addon().residentBytes(identities.map(({ pid, created }) => ({ pid, created }))));
 }

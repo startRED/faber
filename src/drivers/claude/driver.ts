@@ -60,7 +60,7 @@ interface HookAnswered {
   readonly id: unknown;
   readonly answer: Record<string, unknown>;
 }
-type Later = Prepared | HookAnswered | { readonly kind: 'tree' };
+type Later = Prepared | HookAnswered | { readonly kind: 'tree'; readonly done: () => void };
 /** A line not echoed back yet: the tag of one the person wrote while a turn ran, none for a turn's own. */
 interface Unread {
   readonly tag?: string;
@@ -139,8 +139,9 @@ export class ClaudeDriver implements Machine<Later> {
   *start(put: (input: Input<Later>) => void): Steps {
     const named = this.#parts.named;
     if (named) this.#recheck = async () => {
+      if (this.#ended) return;
       await named();
-      put({ kind: 'later', result: { kind: 'tree' } });
+      await new Promise<void>((done) => put({ kind: 'later', result: { kind: 'tree', done } }));
     };
     if (this.#parts.shorten) yield* this.#wire.write(initialize());
     this.#tellWriters();
@@ -165,6 +166,7 @@ export class ClaudeDriver implements Machine<Later> {
         if (input.result.kind === 'tree') {
           this.#checkTree();
           this.#tellWriters();
+          input.result.done();
         } else if (input.result.kind === 'hook') yield* this.#answerHook(input.result.id, input.result.answer);
         else yield* this.#approvals.prepared(input.result, this.#takesAnswers);
         break;
@@ -177,10 +179,11 @@ export class ClaudeDriver implements Machine<Later> {
   }
   dropLater(result: Later): void {
     if (result.kind === 'prepared') result.ack.drop();
+    else if (result.kind === 'tree') result.done();
   }
 
   #tellWriters(): void {
-    const recheck = this.#writers.treePending ? this.#recheck : undefined;
+    const recheck = !this.#ended && this.#writers.treePending ? this.#recheck : undefined;
     this.#emit(this.#writers.snapshot(recheck));
   }
   #recheck: (() => Promise<void>) | undefined;
@@ -194,16 +197,18 @@ export class ClaudeDriver implements Machine<Later> {
 
   // -------------------------------------------------------------------------------------------------------------- the end
 
+  #shutdown(confirmed: boolean): void {
+    this.#writers.shutdown(confirmed, this.#watch.active);
+    this.#emit(this.#writers.snapshot());
+  }
   /** Nothing runs: the process is ended quietly. */
   *#leave(): Steps {
-    this.#writers.shutdown(yield* this.#wire.stop(), false);
-    this.#tellWriters();
+    this.#shutdown(yield* this.#wire.stop());
     this.#finish();
   }
   *#exited(): Steps {
     const confirmed = yield* this.#wire.stop();
-    this.#writers.shutdown(confirmed, this.#watch.active);
-    this.#tellWriters();
+    this.#shutdown(confirmed);
     if (!this.#closed) {
       const { code, stderr } = (yield { do: 'ended' }) as { code: string; stderr: string };
       const message = `${this.#exitDetail(confirmed)}Claude Code stopped (exit ${code}). ${stderr}`.trim();
@@ -224,10 +229,12 @@ export class ClaudeDriver implements Machine<Later> {
   *#abandon(message: string): Steps {
     this.#broken(message);
     yield* this.#wire.stop();
+    if (this.#writers.treePending) this.#emit(this.#writers.snapshot());
     this.#finish();
   }
   #finish(): void {
     this.#ended = true;
+    this.#recheck = undefined;
     if (!this.#parts.descendants && !this.#watch.active && !this.#writers.busy) this.#wire.gone = true;
     this.#apps.drop();
     this.#output.drop();
@@ -241,8 +248,7 @@ export class ClaudeDriver implements Machine<Later> {
         continue;
       }
       const confirmed = yield* this.#wire.stop();
-      this.#writers.shutdown(confirmed, this.#watch.active);
-      this.#tellWriters();
+      this.#shutdown(confirmed);
       this.#emit({ type: 'writerExit', confirmed });
     }
   }
@@ -261,8 +267,7 @@ export class ClaudeDriver implements Machine<Later> {
     if (deadline === undefined || deadline > now) return;
     // It was told to stop and did not.
     const confirmed = yield* this.#wire.stop();
-    this.#writers.shutdown(confirmed, this.#watch.active);
-    this.#tellWriters();
+    this.#shutdown(confirmed);
     this.#broken(confirmed ? 'error.cli.interruptTimeout' : 'error.cli.stopUnconfirmed');
     this.#finish();
   }

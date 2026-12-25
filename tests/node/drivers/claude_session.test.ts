@@ -836,6 +836,59 @@ test('checking the writers after a turn waits for the name and counts only the r
   }
 });
 
+test('a recheck waits for the busy runner to publish writers', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard } = played;
+  let known = false;
+  process.descendants = () => known ? [] : [{ pid: 7, created: 1n }];
+  process.named = async () => { known = true; };
+  await registered(played);
+  process.say(system('init'));
+  const { recheck } = await heard.until('writers', (e) => !!e.recheck);
+  assert.ok(recheck);
+  const write = Promise.withResolvers<void>();
+  process.stdin.write = () => write.promise;
+  session.contextUsage();
+  await settle();
+  let ready = false;
+  const checked = recheck().then(() => { ready = true; });
+  await settle();
+  assert.equal(known, true);
+  assert.equal(ready, false);
+  write.resolve();
+  await checked;
+  assert.deepEqual(heard.of('writers').at(-1), { type: 'writers', active: [], unknown: false });
+});
+
+test('an unconfirmed exit drops queued rechecks and offers no more', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard } = played;
+  let calls = 0;
+  process.descendants = () => [{ pid: 7, created: 1n }];
+  process.named = async () => { calls++; };
+  process.confirms = () => false;
+  await registered(played);
+  process.say(system('init'));
+  const { recheck } = await heard.until('writers', (e) => !!e.recheck);
+  assert.ok(recheck);
+  const ending = Promise.withResolvers<typeof process.ending>();
+  process.ended = () => ending.promise;
+  process.exit();
+  await settle();
+  const checked = recheck();
+  await settle();
+  ending.resolve(process.ending);
+  assert.equal((await heard.until('writerExit')).confirmed, false);
+  await checked;
+  const last = () => heard.of('writers').at(-1);
+  assert.deepEqual(last(), { type: 'writers', active: ['process-tree:7'], unknown: true });
+  await recheck();
+  assert.equal(calls, 1);
+  session.interrupt();
+  assert.equal((await heard.until('writerExit')).confirmed, false);
+  assert.equal(last()?.recheck, undefined);
+});
+
 test('a late recheck restarts the tree timer', async () => {
   const played = play(launch('project'));
   const { process, session, heard, clock } = played;

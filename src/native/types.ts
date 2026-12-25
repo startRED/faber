@@ -69,6 +69,14 @@ export interface ProcessInfo extends ProcessIdentity {
   readonly privateBytes: number;
 }
 
+export interface ProcessProgram {
+  readonly parent: number;
+  readonly path: string;
+  readonly searchServer: boolean;
+  /** Windows ordinal comparison with the given path, or this Windows installation's console host by default. */
+  readonly matches: boolean;
+}
+
 /**
  * Changes to the inherited environment: a string sets the variable, null removes it. Names ignore case on Windows, where of two
  * spellings of one name (`{ ...process.env, PATH }` has `Path` too) the last one counts.
@@ -165,6 +173,8 @@ export interface ProcessApi {
   /** Starts a program that outlives Faber, with no console, standard streams or inherited handles. */
   spawnDetached(options: DetachedOptions): Promise<void>;
   processes(): Promise<ProcessInfo[]>;
+  /** Windows only. Returns null on a missing or reused process. Its command line never leaves the native call. */
+  processProgram(identity: ProcessIdentity, compare?: string): Promise<ProcessProgram | null>;
   /**
    * Private resident bytes of each exact process, in order. Fails as a whole when one ended or the counter is missing
    * (older Windows), as the worker sampler expects; fall back to `processes()` then.

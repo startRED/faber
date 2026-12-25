@@ -30,6 +30,26 @@ impl From<ProcessIdentity> for Identity {
     }
 }
 
+#[cfg(windows)]
+#[napi(object)]
+pub struct RawProgram {
+    pub parent: u32,
+    pub path: String,
+    pub search_server: bool,
+    pub matches: bool,
+}
+
+#[cfg(windows)]
+#[napi]
+pub fn process_program(identity: Identity, compare: Option<String>) -> Later<Option<RawProgram>> {
+    later(move || {
+        let (false, created, true) = identity.created.get_u64() else { return Ok(None) };
+        let expected = ProcessIdentity { pid: identity.pid, created };
+        Ok(process_tree::process_program(expected, compare.as_deref())
+            .map(|(parent, path, search_server, matches)| RawProgram { parent, path, search_server, matches }))
+    })
+}
+
 /// A job object (Windows) or a process group of its own (elsewhere), with everything a process started.
 pub struct TreeState {
     #[cfg(windows)]

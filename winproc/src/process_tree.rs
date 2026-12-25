@@ -104,12 +104,18 @@ impl ExternalDescendants {
 mod platform {
     use super::*;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, FILETIME};
+    use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation, ProcessCommandLineInformation};
+    use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, FILETIME, LocalFree, UNICODE_STRING};
+    use windows_sys::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
     use windows_sys::Win32::System::JobObjects::{
         IsProcessInJob, JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList, QueryInformationJobObject,
     };
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
-    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_BASIC_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
+    use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
 
     fn open(pid: u32, access: u32) -> io::Result<OwnedHandle> {
         let handle = unsafe { OpenProcess(access, 0, pid) };
@@ -123,6 +129,102 @@ mod platform {
             return Err(io::Error::last_os_error());
         }
         Ok(ProcessIdentity { pid, created: (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime) })
+    }
+
+    fn console_path() -> Option<Vec<u16>> {
+        let mut path = vec![0u16; 260];
+        // SAFETY: the buffer has the stated capacity. A larger return value means nothing was copied.
+        let length = unsafe { GetSystemDirectoryW(path.as_mut_ptr(), path.len() as u32) } as usize;
+        if length == 0 || length >= path.len() {
+            return None;
+        }
+        path.truncate(length);
+        path.extend(r"\conhost.exe".encode_utf16());
+        Some(path)
+    }
+
+    pub fn process_program(expected: ProcessIdentity, compare: Option<&str>) -> Option<(u32, String, bool, bool)> {
+        let handle = open(expected.pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()?;
+        if identity(&handle, expected.pid).ok()? != expected {
+            return None;
+        }
+        let mut basic = PROCESS_BASIC_INFORMATION::default();
+        let size = size_of::<PROCESS_BASIC_INFORMATION>() as u32;
+        let mut filled = 0;
+        let mut path = vec![0u16; 32768];
+        let mut length = path.len() as u32;
+        // SAFETY: both output buffers have the stated capacity and the verified handle stays open across all queries.
+        unsafe {
+            if NtQueryInformationProcess(handle.as_raw_handle(), ProcessBasicInformation, (&raw mut basic).cast(), size, &mut filled) != 0
+                || filled != size
+                || QueryFullProcessImageNameW(handle.as_raw_handle(), 0, path.as_mut_ptr(), &mut length) == 0
+                || length == 0 || length as usize > path.len()
+            {
+                return None;
+            }
+        }
+        let parent = u32::try_from(basic.InheritedFromUniqueProcessId).ok()?;
+        path.truncate(length as usize);
+        let other = match compare {
+            Some(name) => name.encode_utf16().collect(),
+            None => console_path()?,
+        };
+        let other_length = i32::try_from(other.len()).ok()?;
+        // SAFETY: both lengths count UTF-16 units in live buffers.
+        let order = unsafe { CompareStringOrdinal(path.as_ptr(), length as i32, other.as_ptr(), other_length, 1) };
+        if order == 0 {
+            return None;
+        }
+        Some((parent, String::from_utf16(&path).ok()?, search_argument(&handle)?, order == CSTR_EQUAL))
+    }
+
+    fn search_argument(handle: &OwnedHandle) -> Option<bool> {
+        // A UNICODE_STRING counts bytes in a u16. Leave room for its header and a trailing zero.
+        let mut buffer = vec![0u64; 8192 + 3];
+        let capacity = (buffer.len() * 8) as u32;
+        let mut filled = 0;
+        let base = buffer.as_mut_ptr();
+        // SAFETY: the aligned allocation holds capacity bytes and remains in scope through argument parsing.
+        let status = unsafe {
+            NtQueryInformationProcess(handle.as_raw_handle(), ProcessCommandLineInformation, base.cast(), capacity, &mut filled)
+        };
+        if status != 0 || filled > capacity || (filled as usize) < size_of::<UNICODE_STRING>() {
+            return None;
+        }
+        // SAFETY: the returned header fits and has pointer alignment.
+        let line = unsafe { &*base.cast::<UNICODE_STRING>() };
+        let offset = line.Buffer.addr().checked_sub(base.addr())?;
+        let bytes = usize::from(line.Length);
+        if offset < size_of::<UNICODE_STRING>()
+            || offset % 2 != 0
+            || bytes == 0
+            || bytes % 2 != 0
+            || line.Length > line.MaximumLength
+            || offset.checked_add(bytes)? > filled as usize
+            || offset + bytes + 2 > capacity as usize
+        {
+            return None;
+        }
+        // SAFETY: the checked range includes one writable unit after the counted text.
+        let units = unsafe { std::slice::from_raw_parts_mut(base.cast::<u16>().add(offset / 2), bytes / 2 + 1) };
+        units[bytes / 2] = 0;
+        if units[..bytes / 2].contains(&0) {
+            return None;
+        }
+        let mut count = 0;
+        // SAFETY: Windows returns count terminated strings in a single allocation, freed once after the comparison.
+        unsafe {
+            let argv = CommandLineToArgvW(units.as_ptr(), &mut count);
+            if argv.is_null() {
+                return None;
+            }
+            let found = (1..count).any(|i| {
+                let arg = *argv.add(i as usize);
+                "--ant-search-server".encode_utf16().chain([0]).enumerate().all(|(j, unit)| *arg.add(j) == unit)
+            });
+            LocalFree(argv.cast());
+            Some(found)
+        }
     }
 
     /// Private resident pages, using the same handle that verified the process creation time.
@@ -449,7 +551,7 @@ pub use platform::resident_bytes;
 #[cfg(unix)]
 pub use platform::{group_members, group_process_identity};
 #[cfg(windows)]
-pub use platform::{job_members, job_process_identity};
+pub use platform::{job_members, job_process_identity, process_program};
 
 #[cfg(test)]
 mod tests {
