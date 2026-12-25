@@ -80,6 +80,15 @@ const settled = (list) => {
   });
 };
 
+const idsIn = (value) => new Set(Array.from(JSON.stringify(value).matchAll(/<id (\d+)>/g), ([, number]) => Number(number)));
+/** An id is numbered as it is first met: one met only in what chance shows would move the number of every later one. */
+const withoutGaps = (transcript, left) => {
+  const kept = idsIn(transcript);
+  const gone = [...idsIn(left)].filter((number) => !kept.has(number));
+  if (gone.length === 0) return transcript;
+  return JSON.parse(JSON.stringify(transcript).replace(/<id (\d+)>/g, (_, number) => `<id ${number - gone.filter((one) => one < number).length}>`));
+};
+
 /** A transcript with both engines' own ways put in one form. */
 export function alike(transcript) {
   const files = {};
@@ -88,10 +97,11 @@ export function alike(transcript) {
     const held = rule ? rule[1](text) : text;
     if (held !== undefined) files[name] = held;
   }
-  return {
+  const form = {
     ...transcript,
     ...(transcript.steps && { steps: transcript.steps.map(step) }),
     ...(transcript.says && { says: Object.fromEntries(Object.entries(transcript.says).map(([name, list]) => [name, settled(list)])) }),
     files,
   };
+  return withoutGaps(form, Object.values(transcript.says ?? {}).flat().filter(byChance));
 }

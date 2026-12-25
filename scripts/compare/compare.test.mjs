@@ -223,6 +223,14 @@ test('the place of the AI in a saved point moves no other id', () => {
   assert.match(said(true, three)[1], /"entry":"<cursor 1>"/);
 });
 
+test('a row that only chance shows moves the number of no later id, and any other row does', () => {
+  const played = (row, last) => alike({ steps: [], says: { '<id 1>': [{ kind: 'running', item: null }, ...(row ? [row] : [])] }, calls: [{ name: `faber-<id ${last}>` }], files: {} });
+  const row = (vendor) => ({ kind: 'background <id 2>', item: { id: '<id 2>', vendor } });
+  assert.equal(differences(played(row('codex'), 3), played(undefined, 2)).length, 0);
+  assert.notEqual(differences(played(row('codex'), 2), played(undefined, 3)).length, 0, 'an id that stands elsewhere too keeps its number');
+  assert.notEqual(differences(played(row('claude'), 3), played(undefined, 2)).length, 0);
+});
+
 test('a saved point tells whether a CLI had started programs, not how many', () => {
   const writers = (...names) => new Normal('F:/w/world', Date.now()).text(JSON.stringify({ writers: names }));
   assert.equal(writers('process-tree:12', 'process-tree:345', 'turn:x'), writers('process-tree:6', 'turn:x'));
