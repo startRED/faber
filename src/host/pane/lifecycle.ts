@@ -211,6 +211,9 @@ export function heard(main: Pane, { view, opening, what }: PaneNews): void {
   const { home } = pane;
   const front = pane.view === 'main';
   switch (what.kind) {
+    case 'checkingLeave':
+      pane.checkingLeave = true;
+      return;
     case 'started':
       pane.loads.value = { ...pane.loads.value, started: pane.loads.value.started + 1 };
       pane.url = what.url;
