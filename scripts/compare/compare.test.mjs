@@ -1,9 +1,11 @@
 // The comparator must not hide a difference: each rule forgives its own case and nothing beside it.
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { differences, judge, unexplained } from './differ.mjs';
 import { ROOT } from './engine.mjs';
+import { eachLine } from './lines.mjs';
 import { folded, Normal } from './normal.mjs';
 
 const world = (run) => path.join(ROOT, `../compare/00000${run}/chats`);
@@ -27,6 +29,19 @@ test('the folder of a run is forgiven however it is written, another folder is n
 
 test('plain values, missing keys and order all count', () => {
   for (const [a, b] of [[{ a: 1 }, { a: 2 }], [{ a: null }, {}], [{ a: [1, 2] }, { a: [2, 1] }], [{ a: '1' }, { a: 1 }], [{ a: 'x' }, { a: 'x ' }], [[], {}]]) assert.ok(!same(a, b), JSON.stringify([a, b]));
+});
+
+test('a line ends at a line feed and nowhere else, whatever the pieces it comes in', async () => {
+  const sent = ['{"ok":"one\u2028two\u2029three\u0085four"}', '{"ok":"pão"}', '{"ok":"last"}'];
+  for (const size of [1, 7, 4096]) {
+    const [stream, heard] = [new PassThrough(), []];
+    const over = new Promise((done) => eachLine(stream, (line) => heard.push(line), done));
+    const bytes = Buffer.from(sent.join('\n'));
+    for (let at = 0; at < bytes.length; at += size) stream.write(bytes.subarray(at, at + size));
+    stream.end();
+    await over;
+    assert.deepEqual(heard, sent);
+  }
 });
 
 const say = (...events) => folded(events.map((event) => ({ event })));

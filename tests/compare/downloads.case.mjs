@@ -6,17 +6,21 @@ const sum = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const either = { either: true };
 const bad = { bad: true };
 const SHA = 'a'.repeat(40);
-const MODEL = Buffer.from('GGUF tiny model');
+const long = (n) => { const bytes = Buffer.alloc(8); bytes.writeBigUInt64LE(BigInt(n)); return bytes; };
+const whole = (n) => { const bytes = Buffer.alloc(4); bytes.writeUInt32LE(n); return bytes; };
+const words = (text) => Buffer.concat([long(text.length), Buffer.from(text)]);
+/** The head of a model file: its kind and a context short enough to be the same on any graphics card. */
+const MODEL = Buffer.concat([Buffer.from('GGUF'), whole(3), long(0), long(2), words('general.architecture'), whole(8), words('tiny'), words('tiny.context_length'), whole(4), whole(32768)]);
 const gguf = (name, bytes = MODEL, size = bytes.length) => ({ rfilename: name, size, lfs: { sha256: sum(bytes) } });
 const at = (repo, file) => `/${repo}/resolve/${SHA}/${file}`;
 /** A zip with codex-x86_64-pc-windows-msvc.exe, whose bytes are `abc` (engine/tests/install.rs has the same). */
 const ZIP = Buffer.from('504b030414000000000000000000c2412435030000000300000020000000636f6465782d7838365f36342d70632d77696e646f77732d6d7376632e657865616263504b0102140014000000000000000000c24124350300000003000000200000000000000000000000000000000000636f6465782d7838365f36342d70632d77696e646f77732d6d7376632e657865504b050600000000010001004e000000410000000000', 'hex');
 const hub = () => ({
   '/api/models': [{ id: 'maker/Tiny-1B-GGUF', gated: false, downloads: 5, likes: 2 }, { id: 'maker/Closed-GGUF', gated: 'auto', downloads: 9, likes: 9 }],
-  '/api/models/maker/Tiny-1B-GGUF': { sha: SHA, gated: false, siblings: [gguf('Tiny-1B-Q4_K_M.gguf'), gguf('Tiny-1B-Q8_0.gguf', Buffer.from('GGUF other'), 40), { rfilename: 'README.md', size: 5 }] },
+  '/api/models/maker/Tiny-1B-GGUF': { sha: SHA, gated: false, siblings: [gguf('Tiny-1B-Q4_K_M.gguf'), gguf('Tiny-1B-Q8_0.gguf', Buffer.from('GGUF other'), 140), { rfilename: 'README.md', size: 5 }] },
   '/api/models/maker/Closed-GGUF': { sha: SHA, gated: 'auto', siblings: [] },
   [at('maker/Tiny-1B-GGUF', 'Tiny-1B-Q4_K_M.gguf')]: MODEL,
-  [at('maker/Tiny-1B-GGUF', 'Tiny-1B-Q8_0.gguf')]: 'not what was announced, by its digest!!!',
+  [at('maker/Tiny-1B-GGUF', 'Tiny-1B-Q8_0.gguf')]: 'not what was announced '.repeat(7).slice(0, 140),
 });
 /** An engine the person chose, so none is fetched before a model: which build that would be depends on the graphics card. */
 const chosen = { files: { 'engine/llama-server.exe': 'not run', 'data/local-models.json': { engine: '$world\\engine\\llama-server.exe' } } };
