@@ -3,7 +3,7 @@ import { guarded } from '../contract.ts';
 import type { Area, Permissions, ServerLaunch, Tuning, UserTurn } from '../contract.ts';
 import type { Json } from '../json.ts';
 import { draws } from './rules.ts';
-import type { AccessRules, CodexDelivery, CodexRules, CodexThread, WordRules } from './rules.ts';
+import type { CodexDelivery, CodexThread, ReadRules, WordRules } from './rules.ts';
 
 const CHAT_INSTRUCTIONS =
   "You are a helpful, precise assistant in a chat app. Answer in the language of the user's latest message, even when files or tools use another. Use Markdown when it helps. Your working folder belongs to this conversation: run code and create files there when it helps, and mention the files you create.";
@@ -48,7 +48,7 @@ const boundary = (config: Json): Json => ({ ...config, 'features.shell_tool': fa
  * profile, and on Windows a profile that grants the whole disk and denies a few folders is refused when any drive letter is
  * unreachable, or needs the elevated sandbox. The same limit is written in docs/security-r97-review.md.
  */
-export const codexThread = (area: Area, model: string | undefined, permissions: Permissions, access: Pick<AccessRules, 'sandboxConfig'>): Json => {
+export const codexThread = (area: Area, model: string | undefined, permissions: Permissions, access: Pick<ReadRules['access'], 'sandboxConfig'>): Json => {
   const thread: Json = { ...(model === undefined ? {} : { model }), ...ACCESS[permissions] };
   if (permissions === 'isolated') {
     delete thread['sandbox'];
@@ -96,7 +96,7 @@ const developerWords = (area: Area, t: CodexThread, words: WordRules): string =>
 };
 
 /** Faber's tools, each where the conversation offers it. */
-const offeredTools = (t: CodexThread, { tools }: CodexRules): readonly unknown[] => {
+const offeredTools = (t: CodexThread, { tools }: ReadRules): readonly unknown[] => {
   const { tuning } = t;
   const creative = (tool: Json): boolean => tuning.benchCreativeOff !== true || tool['name'] !== tools.toolbox.CREATIVE;
   return [
@@ -119,7 +119,7 @@ const offeredTools = (t: CodexThread, { tools }: CodexRules): readonly unknown[]
  * launcher: failed to create the process security environment", Codex 0.162), so it answers from Faber's record alone.
  * There is nothing to resume later, so it stays out of the person's Codex history.
  */
-const asQuestion = (params: Json, t: CodexThread, instructions: string, access: AccessRules): void => {
+const asQuestion = (params: Json, t: CodexThread, instructions: string, access: ReadRules['access']): void => {
   params['baseInstructions'] = instructions;
   delete params['sandbox'];
   params['config'] = boundary(access.sandboxConfig(t.cwd, false));
@@ -128,7 +128,7 @@ const asQuestion = (params: Json, t: CodexThread, instructions: string, access: 
   params['ephemeral'] = true;
 };
 
-const asConversation = (params: Json, area: Area, t: CodexThread, rules: CodexRules): void => {
+const asConversation = (params: Json, area: Area, t: CodexThread, rules: ReadRules): void => {
   const { access } = rules;
   if (!t.tuning.benchPersonaOff) params['developerInstructions'] = developerWords(area, t, rules.words);
   // A helper itself leaves no history to resume (R161).
@@ -149,7 +149,7 @@ export interface Asked {
   readonly params: Json;
 }
 /** Rule 2 of docs/product/models.md: a thread always names its model, whoever forgot to choose one. */
-export const threadParams = (area: Area, t: CodexThread, rules: CodexRules): Asked => {
+export const threadParams = (area: Area, t: CodexThread, rules: ReadRules): Asked => {
   const model = t.model !== undefined && t.model !== '' ? t.model : rules.launch.defaultModel();
   const params = codexThread(area, model, t.permissions, rules.access);
   if (t.temporary) params['ephemeral'] = true;

@@ -9,7 +9,7 @@ import { int, keys } from './fields.ts';
 import type { Json } from '../json.ts';
 import { addServers, addWords, configOf, holdProjectConfig, skipProjectSkills, threadParams } from './params.ts';
 import type { Asked } from './params.ts';
-import type { CodexDelivery } from './rules.ts';
+import type { CodexDelivery, ReadRules } from './rules.ts';
 import {
   dropThread,
   HEALTH_GRACE,
@@ -44,8 +44,15 @@ const tokenEnv = ({ id, token }: ConversationIdentity): Json => ({
   FABER_AGENT_DEPTH: '1',
 });
 
-export const openParams = (t: Pick<Thread, 'params' | 'opening' | 'identity'>, svc: Pick<Service, 'options' | 'greeting'>): Asked => {
-  const { area, rules } = svc.options;
+/** Faber's own sandbox names what is inside the folder, so an isolated thread or a side question has it read once, now. */
+const readRules = async ({ params: { cwd, permissions, instructions } }: Pick<Thread, 'params'>, { options: { rules } }: Pick<Service, 'options'>): Promise<ReadRules> => {
+  const sandboxed = permissions === 'isolated' || instructions !== undefined;
+  const sandbox = sandboxed ? await rules.access.sandboxConfig(cwd, instructions === undefined) : {};
+  return { ...rules, access: { ...rules.access, sandboxConfig: () => sandbox } };
+};
+export const openParams = async (t: Pick<Thread, 'params' | 'opening' | 'identity'>, svc: Pick<Service, 'options' | 'greeting'>): Promise<Asked> => {
+  const { area } = svc.options;
+  const rules = await readRules(t, svc);
   const asked = threadParams(area, t.params, rules);
   const { params } = asked;
   let { method } = asked;
@@ -86,9 +93,21 @@ const sendOpen = (svc: Service, t: Thread, { method, params }: Asked): Promise<v
   return request(svc, method, params, { for: 'thread', key: t.key, by });
 };
 
-const openPlainly = (svc: Service, t: Thread): Promise<void> => {
-  const { rules } = svc.options;
-  const asked = openParams(t, svc);
+/** What depends on the folder itself. One that cannot be read opens nothing: this conversation alone hears it. */
+const readFolder = async (svc: Service, t: Thread): Promise<{ readonly asked: Asked; readonly folders: readonly string[] } | undefined> => {
+  try {
+    return { asked: await openParams(t, svc), folders: await svc.options.rules.launch.codexFolders(t.params.cwd) };
+  } catch (error) {
+    console.error('faber: the rules of a Codex thread could not be prepared:', error);
+    failBeforeOpen(svc, t.key, 'error.projectSandbox');
+    return undefined;
+  }
+};
+
+const openPlainly = async (svc: Service, t: Thread): Promise<void> => {
+  const read = await readFolder(svc, t);
+  if (!read) return;
+  const { asked, folders } = read;
   const { method, params } = asked;
   if (svc.greeting.guardedMxc && guarded(t.params.permissions)) configOf(params)['windows.sandbox'] = 'mxc';
   const delivery = t.delivery ?? svc.greeting.tools;
@@ -105,18 +124,20 @@ const openPlainly = (svc: Service, t: Thread): Promise<void> => {
     if (isObject(server)) server['enabled'] = false;
   }
   skipProjectSkills(params, delivery);
-  holdProjectConfig(params, rules.launch.codexFolders(t.params.cwd), delivery, false);
+  holdProjectConfig(params, folders, delivery, false);
   return sendOpen(svc, t, asked);
 };
 
 /** The account's tool servers are named, so each one is turned off for this thread. Their settings are never kept. */
-const openWithoutServers = (svc: Service, t: Thread, servers: readonly string[]): Promise<void> => {
-  const asked = openParams(t, svc);
+const openWithoutServers = async (svc: Service, t: Thread, servers: readonly string[]): Promise<void> => {
+  const read = await readFolder(svc, t);
+  if (!read) return;
+  const { asked, folders } = read;
   const { params } = asked;
   withStartCard(svc, t, params, t.delivery);
   configOf(params)['mcp_servers'] = Object.fromEntries(servers.map((name) => [name, { enabled: false }]));
   if (t.delivery) skipProjectSkills(params, t.delivery);
-  holdProjectConfig(params, svc.options.rules.launch.codexFolders(t.params.cwd), t.delivery, t.params.instructions !== undefined);
+  holdProjectConfig(params, folders, t.delivery, t.params.instructions !== undefined);
   return sendOpen(svc, t, asked);
 };
 
