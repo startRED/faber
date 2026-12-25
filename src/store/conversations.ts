@@ -7,13 +7,15 @@ import { type Disk, missing, replaceFile, retryBusy, writeFault } from '../lib/f
 import type { KeyedMutex } from '../lib/mutex.ts';
 import { fromWire } from '../shared/codec/json.ts';
 import { type Codec, bool, def, req, str, struct } from '../shared/codec/codec.ts';
-import type { Conversation, Message, RunStateName, Summary } from '../shared/model.ts';
-import type { ChildOnStart } from '../shared/store.ts';
+import type { Conversation, Message, Role, RunStateName, Summary } from '../shared/model.ts';
+import type { ChildOnStart, ConversationHeaders } from '../shared/store.ts';
 import { savedState } from './core_pending.ts';
 import { fault, plainId, utf8 } from './fault.ts';
-import { type Row, type Rows, type Stamp, stampOf } from './list.ts';
-import { paced } from './pace.ts';
-import { type Frozen, type Known, type Loaded, freezeRecord, load, loadMain, nothingKnown, prepare, recordBytes, sweep, tidy } from './records.ts';
+import { type Row, type Rows, stampOf } from './list.ts';
+import { type Page, type ProjectHistory, type Selection, inProject, readHeaders, readLatest, readPage } from './history.ts';
+import { type Rest, paced } from './pace.ts';
+import type { Stamp } from './plain.ts';
+import { type Frozen, type Known, type Loaded, type Opened, freezeRecord, load, loadMain, nothingKnown, prepare, recordBytes, sweep, tidy, withRecord } from './records.ts';
 import { type Indexed, childOnStartOf, indexOf } from './row.ts';
 import type { TranscriptStore } from './transcript.ts';
 
@@ -58,6 +60,17 @@ export interface Conversations {
   still(id: string, version: Version): Promise<boolean>;
   /** Whether the file is still the one this store last listed or wrote. */
   unchanged(id: string): Promise<boolean>;
+
+  /**
+   * A saved project conversation's newest reply, or the whole conversation when that is not enough to say where it stands.
+   * Undefined when the record is not that project's.
+   */
+  projectHistoryRecord(id: string, project: string): Promise<{ history: ProjectHistory; version: Version } | undefined>;
+  /** Messages of a saved conversation, as it is on the disk. With `project`, only of that project's own. */
+  historyPage(id: string, start: number, limit: number, project?: string): Promise<Page | undefined>;
+  /** Its newest `last` messages. */
+  historyTail(id: string, last: number): Promise<Page | undefined>;
+  historyHeaders(id: string, start: number, limit: number, role?: Role, project?: string): Promise<{ headers: ConversationHeaders; version: Version } | undefined>;
 
   /** Deletes the record, or says why it stayed. One that is not there is already removed. */
   removeChecked(id: string): Promise<void>;
@@ -288,6 +301,35 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     return { state, copyPath: c.copy?.path ?? null };
   };
 
+  const readRecord = async <T>(id: string, use: (record: Opened, rest: Rest) => Promise<T>): Promise<T | undefined> => {
+    if (!plainId(id)) return undefined;
+    const rest = paced();
+    // A reader of what is saved is told nothing of a record that cannot be read, as of one that is not there.
+    return withRecord(directory, id, rest, (record) => use(record, rest)).catch(() => undefined);
+  };
+  /** The page, if it is of `id` and in scope: scope is settled before anything of its transcripts is brought in. */
+  const pageFrom = async (id: string, select: Selection, project?: string): Promise<Page | undefined> => {
+    const page = await readRecord(id, (record, rest) => readPage(record, select, rest));
+    if (!page || page.id !== id || (project !== undefined && !inProject(page, project))) return undefined;
+    return page.messages.length ? { ...page, messages: await transcripts.recover(id, page.messages) } : page;
+  };
+  const projectHistoryRecord: Conversations['projectHistoryRecord'] = (id, project) =>
+    readRecord(id, async (record) => {
+      const { fields, stamp } = record;
+      if (fields.id !== id || (fields.temporary ?? false) !== false || fields.projectId !== project) return undefined;
+      const row = rows.known(id);
+      const agent = row?.stamp === stamp && row.index.row.id === id && !row.temporary && row.index.row.projectId === project ? row.index.agent : undefined;
+      if (agent?.latest_reply && !(await transcripts.hasMore(id, agent.pages))) {
+        const latest = await readLatest(record, agent.latest_reply, agent.state);
+        if (latest) return { history: { latest }, version: stamp };
+      }
+      const loaded = await load(directory, id, paced());
+      const c = loaded?.conversation;
+      if (!c || c.id !== id || c.temporary || c.projectId !== project) return undefined;
+      c.messages = await transcripts.recover(id, c.messages);
+      return { history: { complete: c }, version: stamp };
+    });
+
   return {
     saves,
     write,
@@ -306,6 +348,14 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     head: async (id) => (plainId(id) ? loadMain(directory, id, paced()).catch(() => undefined) : undefined),
     still: async (id, version) => (await stampOf(path(id))) === version,
     unchanged: async (id) => (await rows.current(id)) !== undefined,
+    projectHistoryRecord,
+    historyPage: (id, start, limit, project) => pageFrom(id, () => ({ start, limit }), project),
+    historyTail: (id, last) => pageFrom(id, (count) => ({ start: Math.max(0, count - last), limit: last })),
+    historyHeaders: (id, start, limit, role, project) =>
+      readRecord(id, async (record, rest) => {
+        const { headers, page } = await readHeaders(record, start, limit, rest, role);
+        return headers.id === id && (project === undefined || inProject(page, project)) ? { headers, version: record.stamp } : undefined;
+      }),
     removeChecked: (id) => remove(id, false),
     removeTemporaryChecked: (id) => remove(id, true),
     async temporaryIds() {

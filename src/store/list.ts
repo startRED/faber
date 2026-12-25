@@ -14,18 +14,16 @@ import { listFile } from '../shared/codec/store.ts';
 import type { Conversation, Summary } from '../shared/model.ts';
 import type { ListRow } from '../shared/store.ts';
 import { fault, plainId } from './fault.ts';
+import { type Stamp, stampFrom } from './plain.ts';
 import { type Indexed, indexOf } from './row.ts';
 
 /** How often a busy list writes `conversation-list.json` again at most; closing writes it too. */
 const KEEP_EVERY_MS = 30_000;
 const DAY_MS = 86_400_000;
 
-/** A file's length and last change in nanoseconds: the same pair means the file was not written since. */
-export type Stamp = `${number}:${bigint}`;
 export const stampOf = async (path: string): Promise<Stamp | undefined> => {
   try {
-    const { size, mtimeNs } = await stat(path, { bigint: true });
-    return `${Number(size)}:${mtimeNs}`;
+    return stampFrom(await stat(path, { bigint: true }));
   } catch {
     return undefined;
   }

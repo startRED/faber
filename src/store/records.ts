@@ -22,6 +22,7 @@ import type { RecordPart } from '../shared/store.ts';
 import { fault, readFault, utf8 } from './fault.ts';
 import { KEPT, settle, settled } from './messages.ts';
 import type { Rest } from './pace.ts';
+import { type Stamp, folderThere, readPlain } from './plain.ts';
 import { cutList } from './scan.ts';
 
 /** Above this a conversation's earlier messages go to parts. */
@@ -301,12 +302,15 @@ const PART_NAME = /^[0-9a-fA-F]{32}\.json$/;
 const split = (main: Buffer): Split | undefined => {
   if (!main.subarray(0, MARK.length).equals(Buffer.from(MARK))) return undefined;
   const { earlierMessages, newestMessages, ...fields } = JSON.parse(utf8(main)) as Json;
+  return { fields: { ...fields, messages: newestMessages }, parts: namedParts(main, earlierMessages) };
+};
+const namedParts = (main: Buffer, earlierMessages: unknown): RecordPart[] => {
   const { newest, parts } = fromWire(recordEarlier, earlierMessages);
   const at = main.length - newest - 2;
   // The names come from a file: only the names Faber makes are opened. The size says the file is whole.
   const whole = at > NEWEST.length && main.subarray(at - NEWEST.length, at).equals(Buffer.from(NEWEST));
   if (!whole || !parts.every((p) => PART_NAME.test(p.file))) throw fault('corrupt');
-  return { fields: { ...fields, messages: newestMessages }, parts };
+  return parts;
 };
 
 /** The messages of a list's text, one by one. */
@@ -423,6 +427,77 @@ export const loadMain = async (directory: string, id: string, rest: Rest): Promi
   } catch (e) {
     if (missing(e)) return undefined;
     throw readFault(e);
+  }
+};
+
+/** Some messages of a record that follow each other, still to be read. */
+export interface Run {
+  readonly count: number;
+  /** Their length in the files. */
+  readonly bytes: number;
+  /** The messages as the file says them, checked by nobody yet. */
+  read(): Promise<unknown[]>;
+}
+/** A conversation for a reader that wants some of it: every field but the messages, and those a run at a time. */
+export interface Opened {
+  readonly stamp: Stamp;
+  readonly fields: Readonly<Record<string, unknown>>;
+  /** Oldest first. */
+  readonly runs: readonly Run[];
+}
+/** How many messages of the main file are read together. */
+const RUN = 64;
+
+/**
+ * Hands a record to `use`, which reads the runs it wants; undefined when there is no such conversation. No link is
+ * followed. When a save removes a part while it is read, `use` starts again on the newer record.
+ */
+export const withRecord = async <T>(directory: string, id: string, rest: Rest, use: (record: Opened) => Promise<T>): Promise<T | undefined> => {
+  const folder = partsFolder(directory, id);
+  const open = async (path: string): Promise<{ bytes: Buffer; stamp: Stamp }> => {
+    const file = await readPlain(path);
+    if (!file) throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+    return file;
+  };
+  const part = ({ file, count, bytes }: RecordPart): Run => ({
+    count,
+    bytes,
+    async read() {
+      if (!(await folderThere(folder))) throw fault('corrupt');
+      const found = JSON.parse(utf8((await open(join(folder, file))).bytes)) as unknown;
+      if (!Array.isArray(found) || found.length !== count) throw fault('corrupt');
+      return found;
+    },
+  });
+  const once = async (): Promise<T> => {
+    if (!(await folderThere(directory))) throw fault('corrupt');
+    const { bytes, stamp } = await open(mainFile(directory, id));
+    const inParts = bytes.subarray(0, MARK.length).equals(Buffer.from(MARK));
+    const cut = await cutList(bytes, inParts ? 'newestMessages' : 'messages', rest);
+    if (!cut) throw fault('corrupt');
+    const { earlierMessages, messages: _, newestMessages: __, ...fields } = JSON.parse(cut.rest) as Json;
+    const runs = inParts ? namedParts(bytes, earlierMessages).map(part) : [];
+    for (let from = 0; from < cut.items.length; from += RUN) {
+      const items = cut.items.slice(from, from + RUN);
+      const read = async (): Promise<unknown[]> => {
+        const messages: unknown[] = [];
+        for (const item of items) {
+          messages.push(JSON.parse(utf8(item)));
+          const wait = rest();
+          if (wait) await wait;
+        }
+        return messages;
+      };
+      runs.push({ count: items.length, bytes: items.reduce((sum, item) => sum + item.length + 1, 0), read });
+    }
+    return use({ stamp, fields, runs });
+  };
+  try {
+    return await again(once);
+  } catch (e) {
+    if (!missing(e)) throw readFault(e);
+    if (await exists(mainFile(directory, id))) throw fault('corrupt');
+    return undefined;
   }
 };
 

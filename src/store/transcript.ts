@@ -1,10 +1,9 @@
 // The visible part of a helper's session, kept a page at a time. Pages are immutable and written whole, so a crash can lose
 // what was still in memory and never damages an earlier page.
 import { createHash } from 'node:crypto';
-import { type BigIntStats, constants } from 'node:fs';
-import { type FileHandle, lstat, mkdir, open, readdir, rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { type Disk, missing, realDisk, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
+import { type Disk, realDisk, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import { revision } from '../lib/ids.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { byteLength, cutBytes } from '../lib/text.ts';
@@ -14,7 +13,8 @@ import { toolUse } from '../shared/codec/model.ts';
 import { transcriptCallRecord, transcriptPage } from '../shared/codec/store.ts';
 import type { Message, ToolDetail, ToolUse, TranscriptPages } from '../shared/model.ts';
 import type { TranscriptEntry } from '../shared/store.ts';
-import { fault, isFault, unlessMissing, utf8 } from './fault.ts';
+import { fault, utf8 } from './fault.ts';
+import { ensureFolder, folderThere, look, readPlain, refuseLink } from './plain.ts';
 
 export const MAX_PAGE_BYTES = 64 * 1024;
 export const MAX_TEXT_CHUNK_BYTES = 8 * 1024;
@@ -82,61 +82,6 @@ export const splitText = (text: string): string[] => {
 
 /** What a call's input is known by, however its keys are ordered. */
 export const inputHash = (input: unknown): string => revision(valueText(input));
-
-// ---- Files, with no link followed ----
-
-/** What stands at `path` itself; undefined when nothing does. */
-const look = async (path: string): Promise<BigIntStats | undefined> => {
-  try {
-    return await unlessMissing(lstat(path, { bigint: true }));
-  } catch {
-    throw fault('read');
-  }
-};
-const folderThere = async (path: string): Promise<boolean> => {
-  const found = await look(path);
-  if (!found) return false;
-  if (!found.isDirectory()) throw fault('corrupt');
-  return true;
-};
-const ensureFolder = async (path: string): Promise<void> => {
-  if (await folderThere(path)) return;
-  await mkdir(path, { recursive: true }).catch((e: unknown) => {
-    throw writeFault(e);
-  });
-  if (!(await folderThere(path))) throw fault('corrupt');
-};
-const refuseLink = async (path: string): Promise<void> => {
-  if ((await look(path))?.isSymbolicLink()) throw fault('corrupt');
-};
-
-/**
- * Reads a file only when it is plain and has one name: a second name outside the data folder would let a project's command
- * write what is read here. The open file itself is asked, so nothing can take its place in between.
- */
-const readPlain = async (path: string, max?: number): Promise<Buffer | undefined> => {
-  const found = await look(path);
-  if (!found) return undefined;
-  if (!found.isFile() || (max !== undefined && found.size > max)) throw fault('corrupt');
-  let file: FileHandle;
-  try {
-    file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  } catch (e) {
-    if (missing(e)) return undefined;
-    throw fault('read');
-  }
-  try {
-    const held = await file.stat({ bigint: true });
-    if (!held.isFile() || held.nlink !== 1n || held.ino !== found.ino || held.dev !== found.dev) throw fault('corrupt');
-    const bytes = await file.readFile();
-    if (max !== undefined && bytes.length > max) throw fault('corrupt');
-    return bytes;
-  } catch (e) {
-    throw isFault(e, 'corrupt') ? e : fault('read');
-  } finally {
-    await file.close();
-  }
-};
 
 // ---- Input kept apart ----
 
@@ -211,8 +156,8 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
 
   const read = async (conversation: string, call: string, page: number, detail: boolean): Promise<TranscriptEntry[] | undefined> => {
     const folder = await foundFolder(conversation, call);
-    const bytes = folder && (await readPlain(join(folder, pageFile(page, detail)), MAX_PAGE_BYTES));
-    return bytes ? decodePage(bytes) : undefined;
+    const file = folder ? await readPlain(join(folder, pageFile(page, detail)), MAX_PAGE_BYTES) : undefined;
+    return file && decodePage(file.bytes);
   };
   const append = async (conversation: string, call: string, page: number, entries: readonly TranscriptEntry[], detail: boolean): Promise<void> => {
     const text = encodePage(entries);
@@ -293,8 +238,8 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
   };
   const readTool = async (conversation: string, call: string, page: number): Promise<ToolUse | undefined> => {
     const folder = await foundFolder(conversation, call);
-    const bytes = folder && (await readPlain(join(folder, `${numbered(page)}.tool.json`)));
-    return bytes ? decodeAs(toolUse, bytes) : undefined;
+    const file = folder ? await readPlain(join(folder, `${numbered(page)}.tool.json`)) : undefined;
+    return file && decodeAs(toolUse, file.bytes);
   };
 
   /** The helper calls with files on disk that the record does not hold, oldest first. Nothing can place one that cannot be read. */
@@ -303,10 +248,10 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
     const found: { message: string; tool: ToolUse }[] = [];
     for (const name of await readdir(folder).catch(() => [])) {
       if (recorded.has(name)) continue;
-      const bytes = await readPlain(join(folder, name, CALL_FILE)).catch(() => undefined);
-      if (!bytes) continue;
+      const file = await readPlain(join(folder, name, CALL_FILE)).catch(() => undefined);
+      if (!file) continue;
       try {
-        const record = decodeAs(transcriptCallRecord, bytes);
+        const record = decodeAs(transcriptCallRecord, file.bytes);
         if (callFolder(record.tool.id) === name && messages.some((m) => m.id === record.message)) found.push(record);
       } catch {
         // Left out, as said.
