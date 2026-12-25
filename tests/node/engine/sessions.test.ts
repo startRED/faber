@@ -8,6 +8,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory, Services } from '../../../src/contract/ports.ts';
 import { BRIDGE_CLOSED } from '../../../src/drivers/agy/driver.ts';
 import { buildModules } from '../../../src/engine/build.ts';
+import { SERVER } from '../../../src/engine/computer.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import { heldBy } from '../../../src/engine/auto/held.ts';
 import type { WithAdvertised, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset, WithTakenBack } from '../../../src/engine/sessions.ts';
@@ -268,6 +269,84 @@ test('a Codex session that is to go closes beside the work of its peers, and not
     assert.equal(at.open(), true);
     at.say({ type: 'writers', active: ['process-tree'], unknown: true });
     assert.deepEqual([at.open(), at.done.at(-1)], [false, 'close']);
+  }
+});
+
+test('a Codex thread that only got ready, or whose conversation has work, is not asked to rest', async () => {
+  type At = Awaited<ReturnType<typeof withSession>>;
+  const ways: readonly [string, object, (at: At) => void][] = [
+    ['only ready', {}, () => {}],
+    ['a command', { current: () => undefined }, (at) => at.say(STARTED)],
+    ['Keep going', { current: () => undefined }, (at) => void Object.assign(at.record, { keepGoing: { turns: 1 } })],
+  ];
+  for (const [why, turns, has] of ways) {
+    const at = await withSession(false, turns, 'codex');
+    Object.assign(at.record, { sessions: { codex: 'thread' } });
+    has(at);
+    at.services.news.say('work', { conversation: 'x' });
+    at.pass(600_000);
+    assert.deepEqual([at.releases.length, at.services.sessions.live('x') !== undefined], [0, true], why);
+  }
+  const late = await idleCodex();
+  Object.assign(late.record, { keepGoing: { turns: 1 } });
+  assert.deepEqual([late.releases[0]?.accept(), late.open()], [false, true], 'it came while Codex was asked');
+});
+
+test('a session that changed settings left behind has two minutes from the first change, whatever else changes', async () => {
+  for (const vendor of ['claude', 'codex'] as const) {
+    const at = await withSession(false, { current: () => undefined }, vendor);
+    Object.assign(at.record, { sessions: { codex: 'thread' } });
+    at.services.news.say('work', { conversation: 'x' });
+    const change = () => at.services.news.say('settings', { before: {}, after: { webSearch: 'off' } } as never);
+    const open = () => at.services.sessions.live('x') !== undefined;
+    at.pass(119_000);
+    change();
+    at.pass(60_000);
+    assert.ok(open(), `${vendor}: the while it was idle before does not count`);
+    change();
+    at.pass(60_000);
+    assert.equal(open(), false, vendor);
+  }
+});
+
+test('a session leaves for a change of its own area, and Codex threads only for the research of one that shares their process', async () => {
+  const at = await withSession(false, { current: () => undefined }, 'codex');
+  const records: Record<string, object> = { x: at.record };
+  for (const [id, area] of [['same', 'chat'], ['level', 'chat'], ['area', 'project']] as const) records[id] = { ...at.record, id, area };
+  Object.assign(at.services.conversations, { get: (id: string) => records[id] });
+  Object.assign(at.services.approvals, { mode: (id: string) => (id === 'level' ? 'acceptEdits' : 'ask') });
+  const start = (id: string) => at.services.sessions.start(id, { vendor: 'codex', model: null, effort: null, reason: '' } as never, 'turn');
+  for (const id of ['same', 'level', 'area']) await start(id);
+  const left = () => Object.keys(records).filter((id) => (at.services.sessions.live(id) as unknown as { retiring: boolean }).retiring);
+  assert.deepEqual(left(), []);
+  records['x'] = { ...at.record, messages: [{ id: 'q', role: 'user', text: '/research x', at: 0 }, { id: 'p', role: 'user', text: '', at: 0, wake: { why: 'wake.approvedPlan' } }] };
+  await start('x');
+  assert.deepEqual(left(), ['same']);
+  at.services.news.say('settings', { before: {}, after: { userHooks: true } } as never);
+  assert.deepEqual(left(), ['same', 'area'], 'the hooks of the person run only in Projects');
+});
+
+test('a Codex session that is to go waits for all that runs in it, and not for Keep going', async () => {
+  type At = Awaited<ReturnType<typeof withSession>>;
+  let current: object | undefined;
+  const ways: Readonly<Record<string, readonly [(at: At) => void, (at: At) => void]>> = {
+    'a turn': [() => void (current = {}), () => void (current = undefined)],
+    'a reply that begins': [(at) => void (at.record.messages[0]!.status = 'streaming'), (at) => void (at.record.messages[0]!.status = 'done')],
+    'a compaction': [(at) => void Object.assign(at.record, { compacting: true }), (at) => void Object.assign(at.record, { compacting: false })],
+    'a command': [(at) => at.say(STARTED), (at) => (at.say(ENDED), (at.services.sessions as unknown as WithCommands).commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0))],
+    'the checks': [(at) => void Object.assign(at.services.checks, { running: () => true }), (at) => void Object.assign(at.services.checks, { running: () => false })],
+    'a command the reply waits for': [(at) => void Object.assign(at.services.waits, { waitingCommand: () => 'npm test' }), (at) => void Object.assign(at.services.waits, { waitingCommand: () => null })],
+  };
+  for (const [name, [begins, ends]] of Object.entries(ways)) {
+    const at = await withSession(false, { current: () => current }, 'codex');
+    Object.assign(at.record, { sessions: { codex: 'thread' }, keepGoing: { turns: 1 } });
+    begins(at);
+    takenBack(at).wider('x');
+    at.services.news.say('work', { conversation: 'x' });
+    assert.notEqual(at.services.sessions.live('x'), undefined, name);
+    ends(at);
+    at.services.news.say('work', { conversation: 'x' });
+    assert.equal(at.services.sessions.live('x'), undefined, name);
   }
 });
 
@@ -695,6 +774,22 @@ test('a Codex thread that enters or leaves research leaves the process that has 
   claude.record.messages = [{ id: 'q', role: 'user', text: '/research What is new?', at: 0 }];
   await claude.start();
   assert.deepEqual([claude.opened.length, claude.left], [2, []]);
+});
+
+test('a Codex session that changes for another reason than research leaves the process to its peers', async () => {
+  let mode = 'ask';
+  const { left, opened, start } = await starting('codex', { mode: () => mode });
+  mode = 'acceptEdits';
+  await start();
+  assert.deepEqual([opened.length, left], [2, []]);
+});
+
+test('a prepared session that has the control of the computer already goes on with it', async () => {
+  const rules = { mode: () => 'dontAsk', first: 'prepare' as const, due: false, delivery: { servers: [{ name: SERVER, command: 'c', args: [], env: {} }] } };
+  const { opened, start } = await starting('claude', rules);
+  rules.due = true;
+  await start();
+  assert.equal(opened.length, 1);
 });
 
 test('a stricter level chosen while a session starts is the one it opens at', async () => {

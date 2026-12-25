@@ -1578,6 +1578,7 @@ export const fr: Messages = {
   'error.rewind.storage': 'L’historique des fichiers n’a pas pu être lu ou enregistré. Réessayez.',
   'error.rewind.tooLarge': 'Ce fichier est trop volumineux pour en garder une copie.',
   'error.rewind.unavailable': 'La copie des fichiers de ce message est indisponible.',
+  'note.rewind.damaged': 'Le registre d’une restauration précédente dans ce dossier est endommagé : Faber ne peut ni la terminer ni l’annuler. Vérifiez que vos fichiers sont comme vous le voulez. Une ancienne version peut se trouver à côté de l’un d’eux, sous un nom qui commence par .faber-rewind.',
   'note.rewind.half': 'La restauration a été interrompue : certains fichiers sont revenus en arrière, d’autres non. Choisissez Rétablir pour retrouver les fichiers tels qu’ils étaient avant.',
   'note.rewind.oldHandle': 'Une autre application ayant déjà ouvert un fichier peut le modifier après la restauration.',
   'note.rewind.recovery': 'La restauration a été interrompue',

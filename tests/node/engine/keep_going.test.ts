@@ -187,6 +187,20 @@ test('a message on its way when the shared process went is not sent again by its
   }
 });
 
+test('a process of its own that breaks says why, and gives back the message that was on its way', async () => {
+  const d = await desk();
+  const id = await started(d);
+  await d.s.turns.send({ conversationId: id, area: 'project', projectId: null, text: 'Then update the docs', images: [], files: [], choice: { vendor: 'claude' } } as never);
+  const queued = () => d.s.conversations.get(id)?.queued ?? [];
+  await d.call('send_queued', { id, turnId: queued()[0]?.id as string, cut: false });
+  assert.deepEqual(queued().map((q) => q.sending), [true]);
+  const { sid } = d.live.get(id) as { sid: number };
+  d.live.delete(id);
+  d.says(id, { type: 'error', message: 'the pipe broke', fatal: true }, sid);
+  await settled();
+  assert.deepEqual([d.lastOf(id).error, queued().map((q) => q.sending)], ['the pipe broke', [undefined]]);
+});
+
 test('the shared process went with nothing on its way: it says so, and Keep going tries again', async () => {
   const d = await desk({ vendor: 'codex' });
   const id = await started(d);
