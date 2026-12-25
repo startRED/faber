@@ -28,11 +28,14 @@ import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
 import type { WaitsPlus } from './waits.ts';
+import { type MemoryParts, type WithWorkWaits, workerMemory } from './worker_memory.ts';
 import { type BackgroundWork, backgroundWork } from './waits/background.ts';
 
 /** How many idle processes stay warm, and how long one waits for the next message. */
 const MAX_WARM = 3;
 const IDLE = 120_000;
+/** Starts begun again because what they were made from changed on the way, before the reply says so. */
+const MAX_AGAIN = 5;
 
 type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
 interface Held extends LiveSession {
@@ -64,6 +67,8 @@ interface Held extends LiveSession {
   /** Something it started may still write: a background command, or a worker of its own. */
   writing: boolean;
   used: number;
+  /** Where its driver says what happens. */
+  readonly sink: (event: EngineEvent) => void;
   cancelIdle?: () => void;
   readonly letGo: () => void;
 }
@@ -105,7 +110,9 @@ export interface WithAgain {
   startAgain(conversation: string): boolean;
 }
 
-export const sessions: ModuleFactory<'sessions'> = (s) => {
+/** `parts`: a test brings its own reading of the memory. Without one it measures nothing: how full this PC is must not decide it. */
+export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'sessions'> => (s) => {
+  const memory = workerMemory(s, { measured: !s.test, ...parts });
   const open = new Map<string, Held>();
   /** The two halves of how full a context is, as each was last reported. */
   const reported = new Map<string, { readonly used?: number; readonly window?: number }>();
@@ -404,16 +411,16 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const servers = [...tools.servers, ...tools.own.servers].filter(({ name }) => vendor === 'gemini' || ((vendor === 'codex' || offersServers(area, permissions)) && !tools.disabledServers.includes(name)));
     return [...((await s.drivers[vendor].given?.(launch)) ?? []), ...(names.length > 0 ? [{ kind: 'faberTools' as const, name: names.join(',') }] : []), ...servers.map(serverPart), { kind: 'mode', name: runs }];
   };
-  /** Whether the history goes with this turn. A session that was only prepared keeps owing it. */
-  const heardFirst = (held: Held, record: Read, mode: StartMode): boolean => {
-    const fresh = held.untold && contextMessages(read(record)).length > 0;
-    if (mode === 'turn') {
-      held.untold = false;
-      held.prepared = false;
+  /** Whether the history goes with this turn. The session owes it until a message is handed to it (`first`). */
+  const heardFirst = (held: Held, record: Read): boolean => held.untold && contextMessages(read(record)).length > 0;
+  type Started = Awaited<ReturnType<Sessions['start']>>;
+  /** `stands`: whoever asked still wants it. It is asked again after every wait: a stopped reply loads no model and opens nothing. */
+  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0): Promise<Started> => {
+    if (rounds > MAX_AGAIN) {
+      s.log('a session did not start: its settings changed at every look');
+      throw new Fail('error.driverStopped');
     }
-    return fresh;
-  };
-  const begin = async (conversation: string, asked: Pick, mode: StartMode): Promise<{ live: LiveSession; fresh: boolean }> => {
+    const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, rounds + 1);
     const pick = available(s, asked);
     const { vendor } = pick;
     const cli = s.launcher.cli(vendor);
@@ -427,10 +434,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     await known(vendor);
     const seen = looking(s, { conversation, vendor, folder, level: () => allowed(conversation, vendor) });
     const settings = await seen.tuning();
+    if (!stands()) return null;
+    if (seen.moved(level)) return afresh();
     // Its server first: another address or another size of context is another session, as any other setting is.
     const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
     const before = await seen.standing(permissions);
-    if (seen.moved(level)) return begin(conversation, asked, mode);
+    if (!stands()) return null;
+    if (seen.moved(level)) return afresh();
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
     const runs = s.drivers[vendor].runs(permissions);
@@ -438,10 +448,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group?.instructions ?? '', research: researchPhase(record.messages, permissions), own: before.own };
     const held = open.get(conversation);
     const same = held !== undefined && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning);
-    const reused = (live: Held): { live: LiveSession; fresh: boolean } => {
+    const reused = (live: Held): Started => {
       live.used = s.clock.steady();
       live.cancelIdle?.();
-      return { live, fresh: heardFirst(live, record, mode) };
+      return { live, fresh: heardFirst(live, record) };
     };
     // One that was only prepared did not know the words yet: its tools are chosen again. Codex keeps those a thread began with.
     const again = same && held.prepared && mode === 'turn';
@@ -471,9 +481,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       throw e;
     }
     // Nothing waits between this look and the start.
-    if (stale) {
+    if (!stands() || stale) {
       launch.tools.release();
-      return begin(conversation, asked, mode);
+      return stands() ? afresh() : null;
     }
     if (again && open.get(conversation) === held && held.kit.identity === kit.identity) {
       launch.tools.release();
@@ -484,26 +494,30 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const fork = forks && resume === forked.point.session ? forked.point : undefined;
     const sid = ++lastSid;
     const hold = s.conversations.hold(conversation);
+    let disown = (): void => {};
     const letGo = (): void => {
       hold();
       launch.tools.release();
+      disown();
     };
     const process: Process = { sid, vendor, gone: false };
+    const sink = sinkOf(conversation, process);
     let session;
     try {
-      session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, process), identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
-      if (vendor === 'local') session = s.local.untilLoaded(session);
+      session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
+      disown = memory.owns(session);
+      if (vendor === 'local') session = s.local.untilLoaded(session, tuning.local!);
     } catch (e) {
       letGo();
       throw e;
     }
     process.session = session;
-    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), letGo };
+    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), sink, letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
     if (mode === 'prepare') rest(conversation);
-    return { live, fresh: heardFirst(live, record, mode) };
+    return { live, fresh: heardFirst(live, record) };
   };
 
   s.news.on('work', ({ conversation }) => rest(conversation));
@@ -522,18 +536,24 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   });
 
   const waiting = notPorted<Sessions>('sessions');
-  const asides = asker(s, known);
-  const port: Sessions & WithContext & WithFirst & WithCommands = {
+  const asides = asker(s, known, memory.owns);
+  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits = {
     live: (conversation) => open.get(conversation),
     first(conversation, text, images) {
       const held = open.get(conversation);
       if (!held) return { ahead: '', body: text, images };
+      held.untold = false;
+      held.prepared = false;
       const { files } = held;
       delete held.files;
       const ahead = firstOf(held.kit, text);
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
-    start: (conversation, pick, mode) => starts.run(conversation, () => begin(conversation, pick, mode)),
+    start: (conversation, pick, mode, stands = () => true) => starts.run(conversation, async () => (stands() ? begin(conversation, pick, mode, stands) : null)),
+    died(conversation, sid, why) {
+      const held = open.get(conversation);
+      if (held?.sid === sid) held.sink({ type: 'error', message: why, fatal: true });
+    },
     retire,
     forget(conversation, vendor) {
       s.conversations.edit(conversation, 'sessions', (c) => {
@@ -558,7 +578,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     background: background.work,
     commands: background,
     openApart: (apart) => waiting.openApart(apart),
-    room: (key, conversation, stop) => waiting.room(key, conversation, stop),
+    room: memory.room,
+    workWaits: memory.waiting,
+    owns: memory.owns,
   };
   const handlers: HandlersOf<'sessions'> = {
     ...background.handlers,
@@ -590,6 +612,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     },
     async stop() {
       closing = true;
+      memory.close();
       context.stop();
       asides.close();
       for (const id of [...open.keys()]) retire(id, true);
@@ -597,3 +620,4 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     },
   };
 };
+export const sessions: ModuleFactory<'sessions'> = sessionsWith();

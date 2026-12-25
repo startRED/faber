@@ -197,8 +197,11 @@ export interface Sessions {
   /**
    * A session that fits the pick, the mode and today's settings: the one that is open, or a new one in its place. Starts of
    * one conversation run one after another. `fresh`: the CLI knows nothing of the conversation, so its history goes along.
+   * `stands`: whoever asked still wants it; once they do not, nothing more starts and the answer is null.
    */
-  start(conversation: string, pick: ModelPick, mode: StartMode): Promise<{ readonly live: LiveSession; readonly fresh: boolean }>;
+  start(conversation: string, pick: ModelPick, mode: StartMode, stands?: () => boolean): Promise<{ readonly live: LiveSession; readonly fresh: boolean } | null>;
+  /** What this session needs to answer is gone: it ends as when its own process dies. */
+  died(conversation: string, sid: number, why: string): void;
   /** Takes the session away from the conversation; `now` ends its work too, instead of letting it finish. */
   retire(conversation: string, now: boolean): void;
   /** The saved session of this vendor is gone or may not be used again: the next start opens a new one, with the history. */
@@ -478,8 +481,8 @@ export interface Local {
   /** The server of a model on this PC, started when needed. */
   serve(conversation: string, model: string | undefined): Promise<LocalRun>;
   whyMissing(model: string | undefined): string | null;
-  /** Its own session waits here until the model has loaded. */
-  untilLoaded(session: Session): Session;
+  /** The session of an agent on that run, which waits here until the model has loaded. Refused as `environment` is, and closed. */
+  untilLoaded(session: Session, run: LocalRun): Session;
   /**
    * What sends an agent to the server of that run: its address and key, and nothing of the person's sign-in. Refused when that
    * server is not the one that runs now: without it the agent would talk to the maker.
