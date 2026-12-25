@@ -4,7 +4,7 @@ import { serve } from '../../../../src/host/serve.ts';
 import { standInHandlers, standIns } from './modules.ts';
 
 await serve({
-  claude: { definitions: () => [], shorten: async () => undefined, originalSkills: [] },
+  claude: { definitions: () => [], shorten: async () => undefined },
   replaced: standIns,
   handlers: standInHandlers,
 });

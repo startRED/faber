@@ -11,17 +11,22 @@ import { of as offerOf } from '../core/nudge.ts';
 import { candidates } from '../core/route.ts';
 import { resolved, sameModel } from '../core/router.ts';
 import { apiPriceForPrompt } from '../core/usage.ts';
+import { newEpoch } from '../lib/ids.ts';
 import { isBlank } from '../lib/text.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { DoneEvent, EngineEvent } from '../contract/driver.ts';
 import type { Dispatch, LiveSession, ModuleFactory, Turns } from '../contract/ports.ts';
 import type { Read, TurnRef } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Choice, Conversation, Image, Message, Pick as ModelPick, QueuedTurn, Wake } from '../shared/model.ts';
+import type { Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, Wake } from '../shared/model.ts';
 import { titleOf } from './conversations/title.ts';
-import { isCliCommand, sessionWasLost, withHistory } from './turns/history.ts';
+import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
+import { withLanguageNote } from './reply_language.ts';
+import { around, sentTexts } from './sent.ts';
+import { isCliCommand, sessionWasLost, unheard, withHistory } from './turns/history.ts';
 import { naming } from './turns/naming.ts';
-import { edited, first, firstToJoin, joins, MAX_QUEUED, moved, nextQueued, timed } from './turns/queue.ts';
+import { coordinates, edited, first, firstToJoin, joins, MAX_QUEUED, moved, needsSend, nextQueued, timed } from './turns/queue.ts';
+import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
 import { turnScreen } from './turns/screen.ts';
@@ -62,6 +67,9 @@ export const turns: ModuleFactory<'turns'> = (s) => {
   /** Turns whose checks hold their end. */
   const ending = new Map<string, Turn>();
   const names = naming(s);
+  const texts = sentTexts(s.dataDir);
+  /** Records of what was sent that are still being written. */
+  const recording = new Set<Promise<void>>();
 
   /** A step of another module that must not keep this conversation from going on. */
   const soft = <T>(what: string, ask: () => T, otherwise: T): T => {
@@ -99,17 +107,44 @@ export const turns: ModuleFactory<'turns'> = (s) => {
   /** What goes to the CLI: with all that was said before when its session knows none of it. */
   const textFor = (turn: Turn, work: Dispatch, fresh: boolean): string => {
     const c = s.conversations.get(work.conversation);
-    if (!c || !fresh || isCliCommand(work.pick.vendor, work.text)) return work.text;
+    if (!c || isCliCommand(work.pick.vendor, work.text)) return work.text;
     const said = contextMessages(c as Conversation);
     const at = said.findIndex((m) => m.id === turn.reply);
-    const before = said.slice(0, Math.max(0, at - 1));
-    return before.length === 0 ? work.text : withHistory(before, work.text, c.temporary ?? false, placeOf(c));
+    const all = said.slice(0, Math.max(0, at - 1));
+    const before = fresh ? all : unheard(all, work.pick.vendor);
+    const text = before.length === 0 ? work.text : withHistory(before, work.text, c.temporary ?? false, placeOf(c));
+    return inTheirLanguage(text, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
+  };
+  const inTheirLanguage = (text: string, words: string): string => withLanguageNote(text, words, resolveLanguage(s.store.settings.now().language, systemLanguages()));
+  /** Why no turn of this conversation may start now, whoever asks for it. */
+  const mayStart = (id: string): void => {
+    if (s.tools.busy()) throw new Fail('error.update.activeOperations');
+    if (s.changes.blocked(id)) throw new Fail('error.rewind.busy');
+  };
+  /** Keeps what Faber added around the person's words, without holding the turn: the reply shows it once it is on the disk. */
+  const record = ({ conversation, reply }: Pick<TurnRef, 'conversation' | 'reply'>, given: LiveSession['given'], body: string): void => {
+    const c = s.conversations.get(conversation);
+    if (!c || c.temporary) return;
+    const at = c.messages.findLastIndex((m) => m.id === reply);
+    const asked = c.messages.slice(0, Math.max(0, at)).findLast((m) => m.role === 'user');
+    const kept = texts
+      .keep(conversation, [...given, ...around(asked?.wake ? undefined : asked?.text, body)])
+      .then((sent) => {
+        if (sent.length > 0 && s.conversations.message(conversation, reply, (m) => void (m.sent = sent))) screen.show(conversation, reply);
+      })
+      .catch((e: unknown) => s.log(`what was sent for a reply was not kept: ${wordsOf(e)}`))
+      .finally(() => recording.delete(kept));
+    recording.add(kept);
   };
   const dispatch = async (work: Dispatch): Promise<void> => {
     const { conversation, reply, pick } = work;
     const before = open.get(conversation);
     const message = s.conversations.get(conversation)?.messages.findLast((m) => m.id === reply);
     if (!message) throw new Fail('error.messageGone');
+    mayStart(conversation);
+    // Money first: an account that is billed by use, or has no quota left, is not spent on without the person.
+    const why = s.routing.whyNot(pick.vendor, pick.model ?? undefined, work.byHand, 'turn');
+    if (why !== null) throw new Fail(why);
     const turn: Turn = { ...newStream(message), conversation, reply, sid: 0, work, retried: before?.reply === reply && before.retried, resumed: false, steering: [] };
     open.set(conversation, turn);
     change(turn, (m) => {
@@ -133,7 +168,9 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     turn.sid = live.sid;
     turn.resumed = !fresh;
     if (live.model !== undefined) change(turn, (m) => named(m, pick, live.model as string));
-    live.session.send({ text: textFor(turn, work, fresh), images: work.images });
+    const text = textFor(turn, work, fresh);
+    live.session.send({ text, images: work.images });
+    record(turn, live.given, text);
     s.news.say('turnStarted', { ...refOf(turn), vendor: pick.vendor });
     s.news.say('work', { conversation });
     show(turn, true);
@@ -152,10 +189,15 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     const pick = await s.routing.route({ conversation, text: asked.text, attached: (asked.images?.length ?? 0) + (asked.attachments?.length ?? 0), fileBytes: 0 }).catch(() => null);
     return pick ?? fallback;
   };
+  /** Research runs in Plan mode, which lane waits brings: without it, it would run with more access than the person gave. */
+  const refuseResearch = (text: string): void => {
+    if (researchQuestion(text) !== undefined) throw new Fail('error.host.notPorted', 'send with /research');
+  };
   /** Puts the message and its reply in the record, on the disk, and starts it. A save that fails leaves nothing behind. */
   const begin = async (id: string, asked: Asked, fallback: ModelPick, keepChoice = false): Promise<void> => {
     const c = s.conversations.get(id);
     if (!c) throw new Fail('error.conversationGone');
+    refuseResearch(asked.text);
     const at = s.clock.now();
     const auto = asked.choice.vendor === 'auto';
     const before = { choice: c.choice, updatedAt: c.updatedAt, stopped: c.stopped, waitingOn: c.waitingOn, title: c.title, count: c.messages.length };
@@ -183,10 +225,14 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       r.updatedAt = at;
     });
     s.conversations.edit(id, 'turns', (r) => delete r.waitingOn);
+    // In the first save already: the list leaves out a conversation without a title, so a crash right after would hide it.
+    const title = before.title === '' ? titleOf(asked.text, s.store.settings.now().language ?? 'en') : undefined;
+    if (title !== undefined) s.conversations.title(id, title, 'first');
     try {
       await s.conversations.appendSaved(id, [question, reply]);
     } catch (e) {
       if (open.get(id) === turn) open.delete(id);
+      if (title !== undefined) s.conversations.title(id, '', 'first');
       s.conversations.edit(id, 'turns', (r) => {
         if (before.choice) r.choice = before.choice;
         else delete r.choice;
@@ -196,11 +242,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       if (before.waitingOn) s.conversations.edit(id, 'turns', (r) => void (r.waitingOn = before.waitingOn as NonNullable<typeof before.waitingOn>));
       throw e;
     }
-    if (before.title === '') {
-      const title = titleOf(asked.text, s.store.settings.now().language ?? 'en');
-      s.conversations.title(id, title, 'first');
-      if (before.count === 0) names.watch(id, title);
-    }
+    if (title !== undefined && before.count === 0) names.watch(id, title);
     s.news.say('listed', { conversation: id });
     screen.show(id, question.id, true);
     if (!stands(turn)) return;
@@ -402,6 +444,8 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     );
   };
 
+  /** Its CLI no longer has the session this start went on from, in the words each says it. */
+  const sessionLost = (message: string): boolean => /no rollout found|no conversation found|already has an active writer/i.test(message);
   const nothingSaid = (m: Readonly<Message> | undefined): boolean => m !== undefined && isBlank(m.text) && !m.thinking && !m.tools?.length;
   const broke = (turn: Turn, event: Extract<EngineEvent, { type: 'error' }>): void => {
     const { conversation, work } = turn;
@@ -424,19 +468,26 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       });
       return finish(turn);
     }
-    // The saved session is gone: a turn that said nothing yet starts once more, on a new one with the history.
-    const c = s.conversations.get(conversation);
-    if (event.message === 'error.sessionLost' && work && !turn.retried && !stopped && nothingSaid(reply) && c && !c.temporary) {
-      const vendor = work.pick.vendor;
+    const vendor = work?.pick.vendor;
+    const lost = turn.resumed && vendor !== undefined && sessionLost(event.message);
+    if (lost) {
+      const c = s.conversations.get(conversation);
+      // Only a session that never took a turn is replaced in silence, and only for a reply that holds no work.
+      const silent = c?.tentative?.[vendor] === undefined && !turn.retried && !stopped && nothingSaid(reply) && !c?.messages.some((m) => m.role === 'assistant' && m.vendor === vendor && m.status !== 'error' && m.id !== turn.reply);
       s.sessions.forget(conversation, vendor);
-      change(turn, (m) => void (m.note = 'note.historyResent'));
-      turn.retried = true;
-      dispatch(work).catch((e: unknown) => void (open.get(conversation)?.reply === turn.reply && fail(turn, keyOf(e))));
-      return;
+      if (silent) {
+        change(turn, (m) => {
+          if (contextMessages(c as Conversation).findIndex((one) => one.id === turn.reply) > 1) m.note = 'note.historyResent';
+          else delete m.note;
+        });
+        turn.retried = true;
+        dispatch(work as Dispatch).catch((e: unknown) => void (open.get(conversation)?.reply === turn.reply && fail(turn, keyOf(e))));
+        return;
+      }
     }
     change(turn, (m) => {
       m.status = 'error';
-      m.error = event.message;
+      m.error = lost ? 'error.sessionLost' : event.message;
       delete m.permissions;
       delete m.openingSession;
       delete m.finishedAt;
@@ -617,15 +668,22 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       throw e;
     }
   };
+  /** The goal behind the conversation has no money left today. Only the person's own yes to a plan goes on then. */
+  const outOfMoney = (c: Read, wake: Wake | undefined): boolean => wake !== undefined && !['wake.approvedPlan', 'wake.goalBroke'].includes(wake.why) && c.goalFix !== undefined && s.goals.outOfMoney(c.id);
   const enqueue = async (id: string, asked: Asked): Promise<void> => {
     const c = s.conversations.get(id);
     if ((c?.queued?.length ?? 0) >= MAX_QUEUED) throw new Fail('error.queueFull');
     const { id: turnId, text, choice, images, attachments, wake } = asked;
     const item: QueuedTurn = { id: turnId, text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), choice, at: s.clock.now(), ...(wake ? { wake } : {}) };
-    const { stopped, sendAfterStop, updatedAt } = c ?? {};
+    const { stopped, sendAfterStop, updatedAt, waitingOn } = c ?? {};
+    // The approved plan goes first: a message still waiting must not run before it, in the new mode.
+    const ahead = wake?.why === 'wake.approvedPlan';
+    // The return and the end of its wait are kept together, or neither is.
+    const returns = wake?.why === 'wake.wait' && waitingOn !== undefined;
+    if (returns) s.conversations.edit(id, 'turns', (r) => delete r.waitingOn);
     s.conversations.edit(id, 'turns', (r) => {
-      r.queued = [...(r.queued ?? []), item];
-      r.updatedAt = item.at;
+      r.queued = ahead ? [item, ...(r.queued ?? [])] : [...(r.queued ?? []), item];
+      if (!wake) r.updatedAt = item.at;
       if (stopped && !wake) r.sendAfterStop ??= item.id;
     });
     try {
@@ -636,23 +694,25 @@ export const turns: ModuleFactory<'turns'> = (s) => {
         if (updatedAt !== undefined) r.updatedAt = updatedAt;
         if (sendAfterStop === undefined && r.sendAfterStop === item.id) delete r.sendAfterStop;
       });
+      if (returns) s.conversations.edit(id, 'turns', (r) => void (r.waitingOn ??= waitingOn));
       throw e;
     }
     screen.showQueue(id);
     const turn = open.get(id);
     // With only helpers left at work no step will end: it goes in now. And the turn may have ended while it was saved.
     if (turn?.settled) handOver(turn);
+    else if (turn && coordinates(item)) handOver(turn, true);
     else if (!taken(id)) drain(id);
   };
-  /** The agent's step ended: what waits at the head of the queue goes into its turn now. */
-  const handOver = (turn: Turn): void => {
+  /** The agent's step ended: what waits at the head of the queue goes into its turn now. `onlyAgents`: just what they tell each other. */
+  const handOver = (turn: Turn, onlyAgents = false): void => {
     const { conversation } = turn;
     let handed = false;
     for (;;) {
       const c = s.conversations.get(conversation);
       const live = s.sessions.live(conversation);
       const next = c && firstToJoin(c);
-      if (!c || !live || !next || turn.openTools.size > 0 || live.sid !== turn.sid || c.stopped || replyOf(turn)?.finishedAt !== undefined || !joins(c, next, live)) break;
+      if (!c || !live || !next || turn.openTools.size > 0 || live.sid !== turn.sid || c.stopped || replyOf(turn)?.finishedAt !== undefined || !joins(c, next, live) || (onlyAgents && !next.wake)) break;
       steer(turn, live, c, next);
       handed = true;
     }
@@ -661,7 +721,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
   const steer = (turn: Turn, live: LiveSession, c: Read, item: QueuedTurn): void => {
     inQueue(turn.conversation, (queued) => queued.map((q) => (q.id === item.id ? { ...q, sending: true } : q)));
     turn.steering.push(item.id);
-    live.session.steer({ text: withFiles(c, item.text, item.attachments), images: item.images ?? [] }, item.id);
+    live.session.steer({ text: inTheirLanguage(withFiles(c, item.text, item.attachments), item.text), images: item.images ?? [] }, item.id);
   };
   /** The CLI took a message in: it joins the conversation, and what answers it is a new reply under it. */
   const takenIn = (turn: Turn, tag: string | undefined): void => {
@@ -701,6 +761,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     s.conversations.append(conversation, [question, reply]);
     Object.assign(turn, { reply: reply.id, answerStarted: false, breakPending: false, settled: false });
     if (turn.work) turn.work = { ...turn.work, reply: reply.id, text: withFiles(c, item.text, item.attachments), images: item.images ?? [], ...(item.wake ? { byHand: false } : {}) };
+    record(turn, s.sessions.live(conversation)?.given ?? [], inTheirLanguage(withFiles(c, item.text, item.attachments), item.text));
     s.news.say('listed', { conversation });
     screen.showQueue(conversation);
     screen.show(conversation, question.id, true);
@@ -727,12 +788,15 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     const choice = item.wake && c?.choice && !keepChoice ? c.choice : item.choice;
     try {
       if (!c) throw new Fail('error.conversationGone');
-      if (s.changes.blocked(id)) throw new Fail('error.rewind.busy');
+      if (c.projectId !== undefined) await s.projects.folder(c.projectId);
+      if (outOfMoney(c, item.wake)) throw new Fail('reason.goal.cap');
+      mayStart(id);
       const pick = s.routing.fallback(choice, c.area);
       await begin(id, { ...item, choice }, pick, keepChoice);
     } catch (e) {
       // With no turn made of it, it goes back to the front; one that has its reply shows the failure there.
-      if (!s.conversations.get(id)?.messages.some((m) => m.id === item.id)) requeue();
+      // What Faber wrote for a goal with no money left is dropped: kept, it would come back at every end of a turn.
+      if (keyOf(e) !== 'reason.goal.cap' && !s.conversations.get(id)?.messages.some((m) => m.id === item.id)) requeue();
       throw e;
     }
   };
@@ -774,7 +838,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     const turn = open.get(id);
     const live = s.sessions.live(id);
     const now = s.conversations.get(id);
-    if (!stopped && turn && live?.sid === turn.sid && now && item.wake?.why !== 'wake.wait' && [live.vendor, 'auto'].includes(item.choice.vendor)) steer(turn, live, now, item);
+    if (!stopped && turn && live?.sid === turn.sid && now && item.wake?.why !== 'wake.wait' && researchQuestion(item.text) === undefined && [live.vendor, 'auto'].includes(item.choice.vendor)) steer(turn, live, now, item);
     screen.showQueue(id);
   };
 
@@ -818,39 +882,59 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     if (!turn) soft('checks.stop', () => s.checks.stop(id), undefined);
   };
 
+  /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
+  const send = async (req: Parameters<Turns['send']>[0], level?: PermissionMode): Promise<string> => {
+    if (s.tools.busy()) throw new Fail('error.update.activeOperations');
+    const known = req.conversationId ? await s.conversations.open(req.conversationId) : undefined;
+    const area = known?.area ?? req.area;
+    const projectId = known ? known.projectId : (req.projectId ?? undefined);
+    if (area === 'project') {
+      if (projectId === undefined) throw new Fail('error.projectGone');
+      await s.projects.folder(projectId);
+    }
+    refuseResearch(req.text);
+    // The names of attached files are checked against the folder's rules, which are not here yet.
+    if (req.files.length > 0) throw new Fail('error.host.notPorted', 'send with files');
+    const pick = s.routing.fallback(req.choice, area);
+    const asked: Asked = { id: s.newId(), text: req.text, images: req.images, choice: req.choice };
+    if (known) {
+      if (s.changes.blocked(known.id)) throw new Fail('error.rewind.busy');
+      if (taken(known.id) || soft('checks.running', () => s.checks.running(known.id), false)) {
+        await enqueue(known.id, asked);
+        return known.id;
+      }
+    }
+    const id = known?.id ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(level && { access: { level, epoch: newEpoch(), revision: newEpoch() } }) }).id;
+    await begin(id, asked, pick);
+    return id;
+  };
   const port: Turns = {
-    async send(req) {
-      if (soft('tools.busy', () => s.tools.busy(), false)) throw new Fail('error.update.activeOperations');
-      const known = req.conversationId ? await s.conversations.open(req.conversationId) : undefined;
-      const area = known?.area ?? req.area;
-      const projectId = known ? known.projectId : (req.projectId ?? undefined);
-      if (area === 'project') {
-        if (projectId === undefined) throw new Fail('error.projectGone');
-        await s.projects.folder(projectId);
-      }
-      // The names of attached files are checked against the folder's rules, which are not here yet.
-      if (req.files.length > 0) throw new Fail('error.host.notPorted', 'send with files');
-      const pick = s.routing.fallback(req.choice, area);
-      const asked: Asked = { id: s.newId(), text: req.text, images: req.images, choice: req.choice };
-      if (known) {
-        if (s.changes.blocked(known.id)) throw new Fail('error.rewind.busy');
-        if (taken(known.id) || soft('checks.running', () => s.checks.running(known.id), false)) {
-          await enqueue(known.id, asked);
-          return known.id;
-        }
-      }
-      const id = known?.id ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }) }).id;
-      await begin(id, asked, pick);
-      return id;
-    },
+    send: (req) => send(req),
     async sendByItself(conversation, text, wake, id = s.newId()) {
       const c = await s.conversations.open(conversation);
       // The same report twice is one report: it is already said, or already waits.
       if (c.messages.some((m) => m.id === id) || c.queued?.some((q) => q.id === id)) return;
+      const approved = wake.why === 'wake.approvedPlan';
+      if (!approved && c.projectId !== undefined && s.projects.paused(c.projectId)) throw new Fail('reason.project.paused');
+      if (outOfMoney(c, wake)) throw new Fail('reason.goal.cap');
       const choice: Choice = c.choice ?? { vendor: 'auto' };
-      const asked: Asked = { id, text, wake, choice };
-      if (taken(conversation) || c.queued?.length || c.stopped) return enqueue(conversation, asked);
-      await begin(conversation, asked, s.routing.fallback(choice, c.area));
+      // What goes on with a reply that was cut goes before the messages that wait.
+      const goesOn = wake.why === 'wake.updated' || wake.why === 'wake.resumed';
+      const behind = !goesOn && c.queued?.some((q) => !q.held && !needsSend(q));
+      const stopped = c.stopped ?? false;
+      if (taken(conversation) || soft('checks.running', () => s.checks.running(conversation), false) || stopped || behind) {
+        await enqueue(conversation, { id, text, wake, choice });
+        // The approval is the person's own send: it goes out after a Stop too.
+        if (approved && stopped) await sendQueued(conversation, id);
+        return;
+      }
+      try {
+        await startQueued(conversation, { id, text, wake, choice, at: s.clock.now() });
+      } catch (e) {
+        // Whoever sent it tries again, so it must not wait here too. A report has nobody to send it twice.
+        if (wake.why !== 'wake.childDone' && s.conversations.get(conversation)?.queued?.some((q) => q.id === id)) inQueue(conversation, (queued) => queued.filter((q) => q.id !== id));
+        throw e;
+      }
     },
     current: (id) => {
       const turn = open.get(id);
@@ -875,10 +959,11 @@ export const turns: ModuleFactory<'turns'> = (s) => {
 
   s.news.on('listed', screen.refresh);
   s.news.on('work', screen.refresh);
-  s.news.on('gone', ({ conversation }) => {
+  s.news.on('gone', ({ conversation, removed }) => {
     open.delete(conversation);
     ending.delete(conversation);
     names.forget(conversation);
+    if (removed) void texts.forget(conversation);
     screen.refresh();
   });
 
@@ -891,11 +976,8 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     async interrupt({ id }) {
       if (await loaded(id).catch(() => undefined)) interrupt(id, true);
     },
-    async send({ req, access }) {
-      // The level of a new conversation belongs to `approvals`, which cannot keep one yet.
-      if (access !== null && access !== undefined) throw new Fail('error.host.notPorted', 'send with an access level');
-      return port.send(req);
-    },
+    send: ({ req, access }) => send(req, access ?? undefined),
+    sent_text: ({ id, text }) => texts.read(id, text),
     async remove_queued({ id, turnId }) {
       const c = await loaded(id).catch(() => undefined);
       const queued = c?.queued ?? [];
@@ -940,6 +1022,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     handlers,
     async stop() {
       for (const turn of open.values()) turn.steering.length = 0;
+      await Promise.all(recording);
     },
   };
 };

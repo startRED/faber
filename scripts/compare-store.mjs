@@ -1,7 +1,8 @@
 // Whether the TypeScript store and the Rust engine can take turns on one data folder and lose nothing: Rust writes it, the
 // store opens, edits and saves it, and Rust opens it again. Then a very long conversation, for time and memory.
 //
-//   node scripts/compare-store.mjs [--big <megabytes, 100>] [--only interchange|big]
+//   node scripts/compare-store.mjs [--big <megabytes, 100>] [--only interchange|export|big]
+//        [--show: the lines the two exports write another way]
 //
 // `FABER_REFERENCE` names the Rust program; without it, `../ts-refbin/reference.exe`. Everything is written under
 // `FABER_COMPARE_DIR` (default `../ts-tmp/store`) and removed at the end. Skipped, with a word, when the program is absent.
@@ -11,6 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { Marked } from 'marked';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REFERENCE = process.env.FABER_REFERENCE ?? path.resolve(ROOT, '../ts-refbin/reference.exe');
@@ -20,6 +22,8 @@ const option = (name) => (process.argv.includes(name) ? process.argv[process.arg
 const { openArchive } = await import('../src/store/archive.ts');
 const { openStore } = await import('../src/store/store.ts');
 const { editable } = await import('../src/store/messages.ts');
+const { sanitizeLedger } = await import('../src/store/ledger.ts');
+const { markdown, Paths } = await import('../src/store/export.ts');
 
 // ---- The Rust engine, one command per line ----
 
@@ -214,8 +218,7 @@ const interchange = async (world) => {
 
 // ---- The small files ----
 
-/** The rules of the ledger change nothing here. */
-const PARTS = { sanitizeLedger: (l) => l };
+const PARTS = { sanitizeLedger };
 const smallFiles = async (world) => {
   const data = path.join(world, 'data');
   const folders = ['one', 'two'].map((name) => path.join(world, name));
@@ -260,6 +263,66 @@ const smallFiles = async (world) => {
   assert.equal((await store.conversations.read(moving.id)).conversation.area, 'project');
   await store.close();
   console.log(`small files: ${checked.join(', ')} are written byte for byte alike; a chat moved to a project by the store is there for Rust`);
+};
+
+// ---- The export ----
+
+/** What replies are made of, with the places where a second writer of Markdown could go another way. */
+const written = (home) => [
+  'Hi &amp; \\& a  \nb \n c `x  y` https://a.b/c_d <https://q.w/e> [r][1] ~~s~~ <b>k</b>\n\n[1]: https://r.s "ti"',
+  '- [x] a\n- b\n  1. z\n  2. y\n- c\n\n  more\n\n1. one\n2. two\n\n   three\n\n* other\n+ third',
+  '> quote *one*\n> two\n\n> > deep\n\n---\n\n- a\n  > in a list\n- b\n\n  ```js\n  let x = 1;\n\n  y();\n  ```\n- c',
+  '| a\\|b | `c\\|d` | n |\n|:-:|--|--:|\n| 1 | **2** | _x_ |\n| | e | f\n\nAfter.',
+  '    indented\n      more\n\n~~~js a&amp;b\nnever ended',
+  '# One\n\nTwo\nlines\n===\n\n## #3 `c` a_b _c_\n\n***both*** **a *b* c** *a **b** c* *a **b*** a**b**c snake_case_name __init__ 2 * 3 * 4 <- x -> y',
+  '- not\n\n+ x\n\n1986\\. A year\n\n\\- dash\n\n\\# no\n\n=\n\n5) five\n\na | b ^c 2^3 ~x~ $5 {y} "q" [z] (w) !',
+  `See ${home}\\notes.txt, \`${home.replaceAll('\\', '/').toLowerCase()}/x\` and [file](<${home}/my file.md>) or [web](https://x.y/${home.replaceAll('\\', '/')}/z).`,
+  '![alt](data:image/jpeg;base64,AAAA) ![b](https://x.y/p_(1).png "t") [bad](javascript:alert(1)) [mail](mailto:a@b.c) [rel](docs/a(b.md) [title](https://a.b "it\'s \\"q\\"")',
+  '<details><summary>More</summary>\n\ninside\n\n</details>\n\ntext <img src="data:image/png;base64,AAAA"> <a href="x.html" title=\'a&amp;b\'>l</a> <!-- note --> <br/>',
+  '- a\n- \n- c\n\n10. ten\n11. eleven\n    - deep\n      - deeper\n\n        para\n\n- - x\n  - y\n- # h\n- ***',
+  'emoji 🧩 _a_🧩 *“q”* **note:**text “*a*”b\n\n**bold**\ntext\\\nhard',
+  '```faber-piece\n{"type":"calculation","title":"Cost","label":"Hours","min":0,"max":10,"step":1,"value":5,"expression":"x*2+100"}\n```\n\n```faber-piece\n{"type":"checklist","title":"L","items":["a","b"]}\n```',
+];
+/** The same words, marks and links, whatever the spacing. */
+const meaning = (text) => new Marked({ gfm: true, tokenizer: { url: () => undefined } }).parse(text).replace(/\s+/g, ' ');
+const documents = (folder) => readdirSync(folder, { withFileTypes: true, recursive: true })
+  .filter((f) => f.isFile() && f.name.endsWith('.md')).map((f) => readFileSync(path.join(f.parentPath, f.name), 'utf8')).filter((t) => t.length < 60_000);
+
+const exported = async (world) => {
+  const data = path.join(world, 'data');
+  const home = path.join(world, 'home');
+  mkdirSync(path.join(data, 'conversations'), { recursive: true });
+  const texts = [...written(home), ...documents(path.join(ROOT, 'docs'))];
+  const c = { ...fixture('conversation-export.json'), id: 'exported', title: 'Trip <notes> & more' };
+  delete c.workingFolder;
+  c.messages = [...c.messages, ...texts.map((text, i) => ({ id: `t${i}`, role: 'assistant', text, at: 1_700_000_000_000 + i * 8.64e7, status: 'done', vendor: 'claude', model: 'claude-sonnet-5-5' }))];
+  writeFileSync(path.join(data, 'conversations/exported.json'), JSON.stringify(c));
+  const theirs = await withRust(world, async (call) => {
+    await call('save_settings', { patch: { language: 'en' } });
+    return (await call('conversation_markdown', { id: 'exported' })).markdown;
+  });
+  const words = { you: 'You', auto: 'Auto', attachments: 'Attachments', files: 'Files changed', view: 'View: {name}' };
+  const saved = await openArchive(data).get('exported');
+  const { answer: ours, line } = await timed(() => markdown(saved, words, new Paths('', home, process.platform === 'win32')));
+  // The default of a calculation is `5.0` in one and `5` in the other: one number in JSON.
+  const sections = (text) => text.split(/\n(?=## [^\n]* · \d{4}-\d\d-\d\dT)/);
+  const [a, b] = [sections(theirs.replace(/^( {2}"value": -?\d+)\.0$/gm, '$1')), sections(ours)];
+  assert.equal(b.length, a.length);
+  const spaced = [];
+  const different = [];
+  a.forEach((text, i) => {
+    if (text === b[i]) return;
+    (meaning(text) === meaning(b[i]) ? spaced : different).push(i);
+  });
+  if (process.argv.includes('--show')) {
+    for (const i of [...different, ...spaced]) {
+      const [x, y] = [a[i].split('\n'), b[i].split('\n')];
+      const at = x.findIndex((l, n) => l !== y[n]);
+      console.log(`--- ${i} ${different.includes(i) ? 'DIFFERENT' : 'spaced'} line ${at}\n  rust ${JSON.stringify(x.slice(at, at + 3).join('\n').slice(0, 300))}\n  ours ${JSON.stringify(y.slice(at, at + 3).join('\n').slice(0, 300))}`);
+    }
+  }
+  console.log(`export: of ${a.length} parts ${a.length - spaced.length - different.length} are byte for byte alike, ${spaced.length} say the same with other signs, ${different.length} differ; ${line}`);
+  assert.deepEqual(different, [], 'an export that says something else (see --show)');
 };
 
 // ---- A very long conversation ----
@@ -339,9 +402,11 @@ if (process.argv[2] === '--child') {
   const world = mkdtempSync(path.join(BASE, 'compare-'));
   const only = option('--only');
   try {
-    if (only !== 'big') await interchange(path.join(world, 'interchange'));
-    if (only !== 'big') await smallFiles(path.join(world, 'files'));
-    if (only !== 'interchange') await big(path.join(world, 'big'), Number(option('--big') ?? 100));
+    const wanted = (part) => only === undefined || only === part;
+    if (wanted('interchange')) await interchange(path.join(world, 'interchange'));
+    if (wanted('interchange')) await smallFiles(path.join(world, 'files'));
+    if (wanted('export')) await exported(path.join(world, 'export'));
+    if (wanted('big')) await big(path.join(world, 'big'), Number(option('--big') ?? 100));
   } finally {
     rmSync(world, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }

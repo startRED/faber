@@ -5,8 +5,8 @@ import type { Json } from '../json.ts';
 
 /** engine-store/src/permissions.rs */
 export interface AccessRules {
-  /** The thread's `config` for Faber's own sandbox: no network, only `root` writable (or nothing). */
-  sandboxConfig(root: string, writable: boolean): Json;
+  /** The thread's `config` for Faber's own sandbox: no network, only `root` writable (or nothing). It reads the folder first. */
+  sandboxConfig(root: string, writable: boolean): Json | Promise<Json>;
   /** The `config` that keeps a guarded thread out of Faber's data and the CLIs' sign-ins. */
   dataSandboxConfig(root: string, writable: boolean): Json;
   /** Adds the person's "never touch" paths to a config made above, in place. */
@@ -57,7 +57,7 @@ export interface LaunchRules {
   defaultModel(): string;
   readonly EFFORT: string;
   /** The folders whose `.codex` a thread in `folder` would load, as Codex names them (engine-projects/src/project_settings.rs). */
-  codexFolders(folder: string): readonly string[];
+  codexFolders(folder: string): readonly string[] | Promise<readonly string[]>;
 }
 
 export interface CodexRules {
@@ -65,6 +65,10 @@ export interface CodexRules {
   readonly words: WordRules;
   readonly tools: ToolRules;
   readonly launch: LaunchRules;
+}
+/** The rules with the folder of the thread already read, so the rest of a request is built at once. */
+export interface ReadRules extends CodexRules {
+  readonly access: Omit<AccessRules, 'sandboxConfig'> & { sandboxConfig(root: string, writable: boolean): Json };
 }
 
 /**

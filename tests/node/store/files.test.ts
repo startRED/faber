@@ -14,6 +14,7 @@ import { file as methodFile, note } from '../../../src/store/method_log.ts';
 import { storeRoots } from '../../../src/store/permissions/ports.ts';
 import { bounded, recentsRules } from '../../../src/store/recents.ts';
 import { protectExternalStorage } from '../../../src/store/roots.ts';
+import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { type Store, type StoreParts, openStore } from '../../../src/store/store.ts';
 import { SKILL_HASHES } from '../../../src/store/trust.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -28,7 +29,7 @@ const root = (): string => {
 };
 const rejects = (work: Promise<unknown>, key: string): Promise<void> => assert.rejects(work, (e) => e instanceof Fail && e.key === key);
 
-const parts: StoreParts = { sanitizeLedger: (l) => l };
+const parts: StoreParts = { sanitizeLedger };
 type Opened = Store;
 const opened = (dir: string, disk?: Disk): Promise<Opened> => openStore(dir, { parts, ...(disk ? { disk } : {}) });
 const text = (dir: string, name: string): string => readFileSync(join(dir, name), 'utf8');

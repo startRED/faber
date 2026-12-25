@@ -2,7 +2,7 @@
 import { basename, dirname, join } from 'node:path';
 import type { Launcher, Programs } from '../contract/ports.ts';
 import { driverProcess } from '../drivers/native_process.ts';
-import { spawn, type NativeChild } from '../native/index.ts';
+import { processes, spawn, type NativeChild } from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Vendor } from '../shared/model.ts';
 import { findCli } from '../store/cli.ts';
@@ -43,7 +43,7 @@ export const launcher = ({ standIns, changed }: LauncherOptions): Launcher => {
         if ((e as { code?: string }).code === 'NotFound') throw new Fail('error.notConnected');
         throw e;
       }
-      return { process: driverProcess(child), tree: child.tree };
+      return { process: driverProcess(child, processes), tree: child.tree };
     },
   };
 };

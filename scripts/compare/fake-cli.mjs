@@ -290,6 +290,8 @@ async function main([world, vendor, ...args]) {
     for (const answer of out) {
       if ('faber_hold' in answer) await held();
       else if ('faber_pause' in answer) await sleep(Number(answer.faber_pause) || 0);
+      // It says why on its error output and ends, as a CLI does with a session it no longer has.
+      else if ('faber_die' in answer) return process.stderr.write(`${answer.faber_die}\n`, () => process.exit(1));
       else say(answer);
     }
     // Everything asked so far is answered: the comparator waits for this before it looks.

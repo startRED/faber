@@ -129,7 +129,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       if (delivery) command.ack.send(delivery);
     });
     const permissions = mode.now ?? s.approvals.mode(id);
-    const opened: LiveSession = { sid: mine, vendor, permissions, runs: permissions, folder: s.conversations.get(id)?.area === 'project' ? project : join(chatDir, id), session, retiring: false };
+    const opened: LiveSession = { sid: mine, vendor, permissions, runs: permissions, folder: s.conversations.get(id)?.area === 'project' ? project : join(chatDir, id), session, given: [], retiring: false };
     live.set(id, opened);
     return opened;
   };
@@ -162,6 +162,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   };
   const engine = buildModules(world as unknown as Partial<Services>, {
     ...standIns,
+    tools: () => ({ port: { busy: () => false } as never }),
     conversations,
     // `sendQueued` is inside `turns` already; its port does not have it yet.
     turns: (s) => {
@@ -186,9 +187,9 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         retire(id) {
           if (live.delete(id)) retired.push(id);
         },
-        forget: () => {},
         compact: async () => {},
         compactAtBoundary: () => false,
+        forget: () => {},
         ask: async () => null,
         background: (id) => around.work.get(id) ?? background?.work(id) ?? null,
         openApart: async () => Promise.reject(new Error('none')),
