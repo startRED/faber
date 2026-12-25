@@ -7,6 +7,7 @@
 import type { Area, Effort, Message, Nudge, ToolUse, Vendor } from '../shared/model.ts';
 import { PROFILES, type Profile } from './route/profiles.ts';
 import type { Pick } from './router.ts';
+import { asciiLower, byCodePoint, isSpace, trim } from './text.ts';
 
 /** What a finished answer offers. */
 export type Offer =
@@ -99,11 +100,6 @@ const SOURCE: ReadonlySet<string> = new Set(
 type Sep = 'and' | 'or' | 'then' | 'pipe' | 'background' | 'end';
 
 type Seen = (words: readonly string[], redirects: readonly number[]) => void;
-
-/** Rust's `char::is_whitespace` (JavaScript's `\s` differs on U+0085 and U+FEFF). */
-const SPACE = /^\p{White_Space}$/u;
-const isSpace = (c: string): boolean => SPACE.test(c);
-const trimSpaces = (s: string): string => s.replace(/^\p{White_Space}+|(?<!\p{White_Space})\p{White_Space}+$/gu, '');
 
 /** Where the words of each command start and end, read with shell quoting. */
 function readParts(line: string, requireSuccess: boolean, seen: Seen = () => {}): { all: string[][]; seps: Sep[] } | null {
@@ -234,7 +230,7 @@ export function segments(line: string): string[][] | null {
  * Alternatives, pipelines, background calls and unconditional separators cannot prove an individual commit succeeded.
  */
 export function successfulSegments(line: string): string[][] | null {
-  return readParts(trimSpaces(line), true)?.all ?? null;
+  return readParts(trim(line), true)?.all ?? null;
 }
 
 /** Characters (not UTF-16 units) kept of a tool's output. */
@@ -242,7 +238,7 @@ export function successfulSegments(line: string): string[][] | null {
 const TOOL_OUTPUT_CHARS = 4000;
 
 /** Rust's `str::lines`, then the last one that is not blank. */
-const lastLine = (output: string): string | undefined => output.split('\n').findLast((l) => trimSpaces(l) !== '');
+const lastLine = (output: string): string | undefined => output.split('\n').findLast((l) => trim(l) !== '');
 
 /**
  * The commands a clean exit of the whole line proves: the last chain joined by `&&`, since `;`, `|`, `&` and newlines
@@ -277,7 +273,7 @@ export function provenSegments(line: string, output: string | null = null): stri
     const printed = words.slice(1).join(' ');
     if (words[0] === 'echo' && printed.includes('$?') && output !== null && Array.from(output).length < TOOL_OUTPUT_CHARS) {
       const found = lastLine(output);
-      if (found !== undefined && trimSpaces(found) === printed.replaceAll('$?', '0')) from = chain(last - 1);
+      if (found !== undefined && trim(found) === printed.replaceAll('$?', '0')) from = chain(last - 1);
     }
   }
   return all.slice(Math.min(from, last + 1)).filter((w) => w.length > 0);
@@ -406,17 +402,6 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const field = (value: unknown, key: string): unknown => (isRecord(value) && Object.hasOwn(value, key) ? value[key] : undefined);
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-/** Rust's `str` order: by code point, which differs from JavaScript's order above the basic plane. */
-function byCodePoint(a: string, b: string): number {
-  const x = Array.from(a);
-  const y = Array.from(b);
-  for (let i = 0; i < x.length && i < y.length; i++) {
-    const d = (x[i]?.codePointAt(0) ?? 0) - (y[i]?.codePointAt(0) ?? 0);
-    if (d !== 0) return d;
-  }
-  return x.length - y.length;
-}
-
 /**
  * The command line a shell tool ran: Claude's `Bash` and `PowerShell` carry `{command}`, Codex's `commandExecution` the
  * bare string.
@@ -432,7 +417,7 @@ export function nativePowershell(tool: Called): string | null {
   if (tool.name !== 'commandExecution') return null;
   const found = command(tool);
   if (found === null) return null;
-  const line = trimSpaces(found);
+  const line = trim(found);
   // The app-server displays the entire native argument inside single quotes, even when its script has quotes.
   const split = line.endsWith("'") ? line.slice(0, -1).indexOf(" '") : -1;
   const outer = successfulSegments(split >= 0 ? line.slice(0, split) : line);
@@ -450,8 +435,6 @@ export function nativePowershell(tool: Called): string | null {
   }
   return script;
 }
-
-const asciiLower = (s: string): string => s.replace(/[A-Z]+/g, (upper) => upper.toLowerCase());
 
 export function isCheck(tool: Called): boolean {
   const line = command(tool);
