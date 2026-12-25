@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { cleanAutomations } from '../core/automations.ts';
 import { blockedHosts } from '../core/browser.ts';
 import { keepFamily } from './app/family.ts';
-import { cleanDictation, cleanName, cleanPrograms, cleanReplyStyleText, shownSettings, strictness, TERMINAL_SHELLS, webStrictness } from '../core/model.ts';
+import { cleanDictation, cleanName, cleanPrograms, cleanReplyStyleText, shownSettings, strictness, TERMINAL_SHELLS } from '../core/model.ts';
 import { PROFILES } from '../core/route.ts';
 import { withFolderStates } from '../projects/project.ts';
 import { listHooks } from '../drivers/claude.ts';
@@ -17,9 +17,10 @@ import { shellTexts } from '../host/tray/decide.ts';
 import type { AskBook } from '../host/asks.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
+import { byteOrder } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AppState } from '../shared/host.ts';
-import type { PermissionMode, Project, Settings, Vendor } from '../shared/model.ts';
+import type { PermissionMode, Project, QuotaReading, Settings, Vendor } from '../shared/model.ts';
 import { configDir } from '../store/claude_sessions.ts';
 import { shownConversation } from './conversations/view.ts';
 
@@ -74,7 +75,22 @@ const projectsNow = async (s: Services): Promise<Project[]> => {
   return known.map((p) => read.get(p.id) ?? p);
 };
 
-const appState = async (s: Services): Promise<AppState> => {
+/** The windows the CLIs reported since `since` (seconds): an earlier run's readings are not shown as this one's. */
+const quotaReadings = (s: Services, since: number): QuotaReading[] => {
+  const ledger = s.store.ledger.now();
+  return (['claude', 'codex', 'gemini'] as const).flatMap((vendor) =>
+    Object.entries(ledger[vendor].readings)
+      .filter(([, r]) => r.read_at >= since)
+      .sort(([a], [b]) => byteOrder(a, b))
+      .map(([window, r]) => ({ vendor, window, used: r.used, resetsAt: r.resets_at })),
+  );
+};
+
+/**
+ * Still empty here, until the module that owns each has it on its port: `background` (the list of `waits`), `localStatus`
+ * (`local`), `uncleanExit` (src/projects/crash.ts) and `antigravityModels` (the account check).
+ */
+const appState = async (s: Services, since: number): Promise<AppState> => {
   const settings = await shown(s, s.store.settings.now());
   const gitMissing = orWhenMissing(() => s.git.missing(), false);
   const localModels = s.launcher.cli('local') === undefined ? [] : s.store.localModels.now().models.map(({ id, name }) => ({ id, name }));
@@ -91,8 +107,7 @@ const appState = async (s: Services): Promise<AppState> => {
     ...(localModels.length > 0 && { localModels }),
     settings,
     running: s.turns.running(),
-    // contract-request: the latest quota readings and, until `routing` exists, the usage of each vendor.
-    quotas: [],
+    quotas: quotaReadings(s, since),
     usage: orWhenMissing(() => [...s.routing.usage()], []),
     // contract-request: `uncleanExit`, from src/projects/crash.ts.
     look: storedLook(settings.appearance as unknown as Record<string, unknown> | undefined),
@@ -146,6 +161,8 @@ export const merged = (before: Settings, patch: Settings): Settings => {
 };
 
 const save = async (s: Services, patch: Settings): Promise<Settings> => {
+  // Every name the person picked, whether or not its value moved.
+  const picked = (Object.keys(patch) as (keyof Settings)[]).filter((name) => patch[name] !== undefined && patch[name] !== null);
   let before: Settings | undefined;
   let after: Settings;
   try {
@@ -166,8 +183,9 @@ const save = async (s: Services, patch: Settings): Promise<Settings> => {
   // The screen hears them as Settings shows them.
   s.tell({ type: 'settings', settings: await shown(s, after) });
   // Turns under way stop, grants in memory go and the pane follows from this news (approvals, browser, sessions).
-  s.news.say('settings', { before: old, after });
-  if (webStrictness(after.webSearch ?? 'live') !== webStrictness(old.webSearch ?? 'live')) s.news.say('work', { conversation: '' });
+  // contract-request: `picked` on the news `settings`.
+  const news = { before: old, after, picked };
+  s.news.say('settings', news);
   return after;
 };
 
@@ -181,9 +199,10 @@ const picked = async (dialog: Promise<{ readonly path: string | null }>, otherwi
 const fileStem = (name: string): string => name.replace(/[^\p{Alphabetic}\p{N} _-]/gu, '');
 
 export const app: LeafFactory<'app'> = (s) => {
-  // contract-request: `src/host/run.ts` makes the book of requests; it should put it in the world as `asks`.
+  // contract-request: `asks` on `Services`; `src/host/run.ts` puts the dispatcher's book in the world.
   const book = (s as Services & { asks?: AskBook }).asks;
   const notesFile = join(s.dataDir, 'notes-seen');
+  const since = s.clock.now() / 1000;
   return {
     async start() {
       // Places once chosen for storage are closed to agents before any of them runs.
@@ -211,10 +230,10 @@ export const app: LeafFactory<'app'> = (s) => {
         }
       },
       async state() {
-        return { ...(await appState(s)), storageChoice: (await choiceOf(s)).status() };
+        return { ...(await appState(s, since)), storageChoice: (await choiceOf(s)).status() };
       },
       async app_control_state({ by }) {
-        const state = await appState(s);
+        const state = await appState(s, since);
         const starters = new Map(state.conversations.map((c) => [c.id, c.startedBy ?? null]));
         const family = (id: string): string | undefined => familyRoot(id, (at) => starters.get(at));
         return keepFamily(state, by ?? undefined, family);

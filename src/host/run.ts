@@ -22,7 +22,7 @@ import { Fail } from '../shared/failure.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
-import { askBook } from './asks.ts';
+import { type AskBook, askBook } from './asks.ts';
 import { codexParts } from './codex.ts';
 import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
@@ -93,7 +93,10 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   };
   const clis = launcher({ standIns: test, changed: (vendors) => news.say('clis', { vendors }) });
   const newId = (): string => randomUUID();
-  const world: World = {
+  // The `app` module shows and answers the same requests the dispatcher records.
+  const asks = askBook(() => systemClock.steady(), () => newId().slice(0, 8));
+  const world: World & { readonly asks: AskBook } = {
+    asks,
     dataDir,
     chatDir,
     test,
@@ -128,7 +131,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   };
   const engine = buildEngine(world, parts.replaced);
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
-  const run = dispatcher({ handlers: { ...engine.handlers, ...parts.handlers?.(engine) }, access: accessOf(engine), asks: askBook(() => systemClock.steady(), () => newId().slice(0, 8)), announce: tell, testHooks: test, crashed });
+  const run = dispatcher({ handlers: { ...engine.handlers, ...parts.handlers?.(engine) }, access: accessOf(engine), asks, announce: tell, testHooks: test, crashed });
   const close = async (): Promise<void> => {
     try {
       await engine.stop();
