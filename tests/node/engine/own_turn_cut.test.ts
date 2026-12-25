@@ -109,13 +109,13 @@ test('nobody is there for one when its checks run, its goal has no money left or
     'nothing against it': [() => {}, 0],
     'checks run': [() => void (state.checks = true), 1],
     'no money left': [(d, id) => {
-      state.checks = false;
       d.around.capped = true;
       d.s.conversations.edit(id, 'goals', (c) => void (c.goalFix = 'p'));
     }, 1],
     'a compaction is due': [(d) => Object.assign(d.s.sessions, { context: { planned: () => true, due: () => false, drop: () => {} } }), 1],
   } as Record<string, [(d: Awaited<ReturnType<typeof openDesk>>, id: string) => void, number]>;
   for (const [name, [make, stops]] of Object.entries(cases)) {
+    state.checks = false;
     const d = await openDesk({ folder: temporaryFolder('own-turn'), replaced: { checks } });
     const { id } = await d.working();
     d.done(id);
