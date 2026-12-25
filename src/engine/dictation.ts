@@ -6,6 +6,7 @@ import { queue } from './dictation/lines.ts';
 import { Fail } from '../shared/failure.ts';
 import type { WithRuntime } from './tools/shop.ts';
 import { whileInstalling } from './tools/install_hold.ts';
+import { testSource } from './tools/test_source.ts';
 import { decodePiece, Dictation, machine, type Spawn, workerArgs, workerEnv } from './dictation/index.ts';
 import { find, install, remove, type Download } from './dictation/models.ts';
 import { sweep } from './dictation/wav.ts';
@@ -70,7 +71,7 @@ export const dictationWith = (sources: Sources): LeafFactory<'dictation'> => (s)
         await whileInstalling(s, async () => {
           call.checkRevoked();
           // A test names its own source; a download never reaches the network from one without it.
-          const source = process.env['FABER_SETUP_SOURCE']?.replace(/(?<!\/)\/+$/, '');
+          const source = testSource(s);
           await install(s.dataDir, model, s.version, source, sources.download);
         });
       },
