@@ -89,7 +89,8 @@ async function placePin(tools: string, to: string, digest: string, disk: MoveDis
   };
   if (await exists(pin)) return right(await hashFile(pin));
   await makeDirs(dirname(pin), disk);
-  const made = `${pin}.${randomUUID()}.tmp`;
+  // Short: a pin's own name is already 64 characters.
+  const made = join(dirname(pin), `.${randomUUID().slice(0, 8)}.tmp`);
   try {
     const output = await open(made, 'wx');
     try {
