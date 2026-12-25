@@ -34,7 +34,7 @@ import { partsOf } from './parts.ts';
 import { ownCli } from './pick_up.ts';
 import type { PlansMore } from './plans.ts';
 import { installHold } from './install_gate.ts';
-import { isCliCommand, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
+import { isCliCommand, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
 import { cleanTmp, hasTmp } from '../store/permissions.ts';
 import { naming } from './turns/naming.ts';
 import { available } from './turns/pick.ts';
@@ -108,6 +108,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }, undefined);
     screen.showQueue(id);
   };
+  /** The replies whose question reached the CLI, while nothing else in them shows it. */
+  const handed = new Set<string>();
   /** Records of what was sent that are still being written. */
   const recording = new Set<Promise<void>>();
 
@@ -166,8 +168,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const said = contextMessages(c as Conversation);
     const at = said.findIndex((m) => m.id === turn.reply);
     const all = said.slice(0, Math.max(0, at - 1));
-    const before = fresh ? all : unheard(all, work.pick.vendor);
-    const text = before.length === 0 ? work.text : withHistory(before, work.text, c.temporary ?? false, placeOf(c));
+    const before = fresh ? all : unheard(all, work.pick.vendor, handed);
+    const text = before.length === 0 ? withMissed(all, work.text, handed, placeOf(c)) : withHistory(before, work.text, c.temporary ?? false, placeOf(c));
     // A session given the whole history has the person's words already.
     const whole = fresh && before.length > 0 ? text : (contextOf(s)?.pinned(c.id, text) ?? text);
     return inTheirLanguage(whole, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
@@ -254,14 +256,22 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     await capture(turn);
     if (!stands(turn)) return;
     show(turn, true);
-    const { live, fresh } = await s.sessions.start(conversation, pick, 'turn');
-    if (open.get(conversation) !== turn) return;
+    const wanted = (): boolean => open.get(conversation) === turn;
+    const started = await s.sessions.start(conversation, pick, 'turn', wanted).catch((e: unknown) => {
+      // The person stopped it: how its start ended is nobody's error.
+      if (wanted()) throw e;
+      return null;
+    });
+    // A session that opened for it all the same rests from now on.
+    if (!started || !wanted()) return s.news.say('work', { conversation });
+    const { live, fresh } = started;
     turn.sid = live.sid;
     turn.resumed = !fresh;
     if (live.model !== undefined) change(turn, (m) => named(m, pick, live.model as string));
     const text = textFor(turn, work, fresh);
     const { ahead, body, images } = (s.sessions as Partial<WithFirst>).first?.(conversation, text, work.images) ?? { ahead: '', body: text, images: work.images };
     live.session.send({ text: ahead + body, images });
+    handed.add(reply);
     contextOf(s)?.handed(conversation, work.text);
     watch.listen(refOf(turn));
     record(turn, isBlank(ahead) ? live.given : [...live.given, { kind: 'guide', text: trim(ahead) }], body);
@@ -425,6 +435,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const { conversation } = turn;
     turn.steering.length = 0;
     open.delete(conversation);
+    if (!nothingSaid(replyOf(turn))) handed.delete(turn.reply);
     const unsent = unsend(conversation);
     cleanScratch(conversation);
     const ok = replyOf(turn)?.status === 'done';

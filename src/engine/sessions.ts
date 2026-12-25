@@ -30,6 +30,8 @@ import { available } from './turns/pick.ts';
 /** How many idle processes stay warm, and how long one waits for the next message. */
 const MAX_WARM = 3;
 const IDLE = 120_000;
+/** Starts begun again because what they were made from changed on the way, before the reply says so. */
+const MAX_AGAIN = 5;
 
 type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
 interface Held extends LiveSession {
@@ -380,16 +382,16 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const servers = [...tools.servers, ...tools.own.servers].filter(({ name }) => vendor === 'gemini' || ((vendor === 'codex' || offersServers(area, permissions)) && !tools.disabledServers.includes(name)));
     return [...((await s.drivers[vendor].given?.(launch)) ?? []), ...(names.length > 0 ? [{ kind: 'faberTools' as const, name: names.join(',') }] : []), ...servers.map(serverPart), { kind: 'mode', name: runs }];
   };
-  /** Whether the history goes with this turn. A session that was only prepared keeps owing it. */
-  const heardFirst = (held: Held, record: Read, mode: StartMode): boolean => {
-    const fresh = held.untold && contextMessages(read(record)).length > 0;
-    if (mode === 'turn') {
-      held.untold = false;
-      held.prepared = false;
+  /** Whether the history goes with this turn. The session owes it until a message is handed to it (`first`). */
+  const heardFirst = (held: Held, record: Read): boolean => held.untold && contextMessages(read(record)).length > 0;
+  type Started = Awaited<ReturnType<Sessions['start']>>;
+  /** `stands`: whoever asked still wants it. It is asked again after every wait: a stopped reply loads no model and opens nothing. */
+  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0): Promise<Started> => {
+    if (rounds > MAX_AGAIN) {
+      s.log('a session did not start: its settings changed at every look');
+      throw new Fail('error.driverStopped');
     }
-    return fresh;
-  };
-  const begin = async (conversation: string, asked: Pick, mode: StartMode): Promise<{ live: LiveSession; fresh: boolean }> => {
+    const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, rounds + 1);
     const pick = available(s, asked);
     const { vendor } = pick;
     const cli = s.launcher.cli(vendor);
@@ -403,11 +405,14 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     });
     await known(vendor);
     const settings = await s.tools.tuning(conversation, vendor, folder);
+    if (!stands()) return null;
+    if (moved()) return afresh();
     // Its server first: another address or another size of context is another session, as any other setting is.
     const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
     const standing = () => (s.tools as Tools & WithStanding).standing({ conversation, vendor, permissions, folder });
     const before = await standing();
-    if (moved()) return begin(conversation, asked, mode);
+    if (!stands()) return null;
+    if (moved()) return afresh();
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
     const runs = s.drivers[vendor].runs(permissions);
@@ -415,10 +420,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group?.instructions ?? '', research: researchPhase(record.messages, permissions), own: before.own };
     const held = open.get(conversation);
     const same = held !== undefined && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning);
-    const reused = (live: Held): { live: LiveSession; fresh: boolean } => {
+    const reused = (live: Held): Started => {
       live.used = s.clock.steady();
       live.cancelIdle?.();
-      return { live, fresh: heardFirst(live, record, mode) };
+      return { live, fresh: heardFirst(live, record) };
     };
     // One that was only prepared did not know the words yet: its tools are chosen again. Codex keeps those a thread began with.
     const again = same && held.prepared && mode === 'turn';
@@ -449,9 +454,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       throw e;
     }
     // Nothing waits between this look and the start.
-    if (stale) {
+    if (!stands() || stale) {
       launch.tools.release();
-      return begin(conversation, asked, mode);
+      return stands() ? afresh() : null;
     }
     if (again && open.get(conversation) === held && held.kit.identity === kit.identity) {
       launch.tools.release();
@@ -469,7 +474,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     let session;
     try {
       session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, sid), identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
-      if (vendor === 'local') session = s.local.untilLoaded(session);
+      if (vendor === 'local') session = s.local.untilLoaded(session, tuning.local!);
     } catch (e) {
       letGo();
       throw e;
@@ -479,7 +484,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
     if (mode === 'prepare') rest(conversation);
-    return { live, fresh: heardFirst(live, record, mode) };
+    return { live, fresh: heardFirst(live, record) };
   };
 
   s.news.on('work', ({ conversation }) => rest(conversation));
@@ -503,12 +508,15 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     first(conversation, text, images) {
       const held = open.get(conversation);
       if (!held) return { ahead: '', body: text, images };
+      held.untold = false;
+      held.prepared = false;
       const { files } = held;
       delete held.files;
       const ahead = firstOf(held.kit, text);
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
-    start: (conversation, pick, mode) => starts.run(conversation, () => begin(conversation, pick, mode)),
+    start: (conversation, pick, mode, stands = () => true) => starts.run(conversation, async () => (stands() ? begin(conversation, pick, mode, stands) : null)),
+    died: (conversation, sid, why) => sinkOf(conversation, sid)({ type: 'error', message: why, fatal: true }),
     retire,
     forget(conversation, vendor) {
       s.conversations.edit(conversation, 'sessions', (c) => {
