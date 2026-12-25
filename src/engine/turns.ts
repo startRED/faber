@@ -28,7 +28,7 @@ import { titleOf } from './conversations/title.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
 import { around, sentTexts } from './sent.ts';
-import { TURN_START_FAILURE } from '../drivers/codex.ts';
+import { IDLE_RESUME_UNCONFIRMED, TURN_START_FAILURE } from '../drivers/codex.ts';
 import { interrupted, reasonHeard } from './agy.ts';
 import { DELIVERY_UNKNOWN, SHARED_STOPPED, SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
@@ -779,7 +779,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       });
       return finish(turn);
     }
+    // The driver could not take the old thread up again and sent it nothing: what Faber saved may open a new one.
+    const unopened = vendor === 'codex' && event.message === IDLE_RESUME_UNCONFIRMED;
     const lost = turn.resumed && vendor !== undefined && sessionLost(event.message);
+    if (unopened && turn.resumed && work && !turn.retried && !stopped && nothingSaid(reply) && s.conversations.get(conversation)?.tentative?.codex === undefined) {
+      s.sessions.forget(conversation, 'codex');
+      return startAgain(turn, work);
+    }
     if (lost) {
       const c = s.conversations.get(conversation);
       // Only a session that never took a turn is replaced in silence, and only for a reply that holds no work.
@@ -792,7 +798,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     change(turn, (m) => {
       m.status = 'error';
-      m.error = lost ? 'error.sessionLost' : words;
+      m.error = lost ? 'error.sessionLost' : unopened ? 'reason.codexThreadOpenTimeout' : words;
       delete m.permissions;
       delete m.openingSession;
       delete m.finishedAt;
