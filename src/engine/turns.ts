@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { route as routeAct, wake as wakeAct } from '../core/act.ts';
 import { planLimit } from '../core/failure.ts';
 import { of as lookOf } from '../core/look.ts';
-import { contextMessages, fallbackNote, holdQueue, newMessage, runsInBackground, strictness, vendorDriver, vendorNamed } from '../core/model.ts';
+import { contextMessages, fallbackNote, holdQueue, newMessage, runsInBackground, vendorDriver, vendorNamed } from '../core/model.ts';
 import { of as offerOf } from '../core/nudge.ts';
 import { candidates } from '../core/route.ts';
 import { EFFORT, sameModel } from '../core/router.ts';
@@ -34,6 +34,7 @@ import { DELIVERY_UNKNOWN, SHARED_STOPPED, SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
 import type { WithDraft } from './sessions/warm.ts';
+import { widerThanNow } from './sessions/level.ts';
 import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
 import { partsOf } from './parts.ts';
@@ -759,6 +760,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
 
   /** Its CLI no longer has the session this start went on from, in the words each says it. */
   const sessionLost = (message: string): boolean => /no rollout found|no conversation found|already has an active writer/i.test(message);
+  /** Nothing of the reply ran yet, in this try or in one before it: it may begin again unasked. */
+  const untried = (turn: Turn): boolean => !turn.retried && !turn.work?.again && nothingSaid(replyOf(turn));
   const nothingSaid = (m: Readonly<Message> | undefined): boolean => m !== undefined && isBlank(m.text) && !m.thinking && !m.tools?.length;
   /** On a new session, with what was said before in the message. */
   const startAgain = (turn: Turn, work: Dispatch): void => {
@@ -788,8 +791,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     const stopped = s.conversations.get(conversation)?.stopped ?? false;
     const vendor = work?.pick.vendor ?? reply?.vendor;
+    // A start that was refused speaks of this request alone: not of the account, nor of the session.
+    const rejected = vendor === 'codex' && event.message.startsWith(TURN_START_FAILURE);
     // Killed for not answering the person's own Stop, or because that is how its CLI stops: it stopped, as asked.
-    if (stopped && (event.message === 'error.cli.interruptTimeout' || (vendor !== undefined && interrupted(vendor, event.message)))) {
+    if (stopped && (rejected || event.message === 'error.cli.interruptTimeout' || (vendor !== undefined && interrupted(vendor, event.message)))) {
       change(turn, (m) => {
         m.status = 'stopped';
         delete m.error;
@@ -800,15 +805,15 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     // The driver could not take the old thread up again and sent it nothing: what Faber saved may open a new one.
     const unopened = vendor === 'codex' && event.message === IDLE_RESUME_UNCONFIRMED;
-    const lost = turn.resumed && vendor !== undefined && sessionLost(event.message);
-    if (unopened && turn.resumed && work && !turn.retried && !stopped && nothingSaid(reply) && s.conversations.get(conversation)?.tentative?.codex === undefined) {
+    const lost = !rejected && turn.resumed && vendor !== undefined && sessionLost(event.message);
+    if (unopened && turn.resumed && work && !stopped && untried(turn) && s.conversations.get(conversation)?.tentative?.codex === undefined) {
       s.sessions.forget(conversation, 'codex');
       return startAgain(turn, work);
     }
     if (lost) {
       const c = s.conversations.get(conversation);
       // Only a session that never took a turn is replaced in silence, and only for a reply that holds no work.
-      const silent = c?.tentative?.[vendor] === undefined && !turn.retried && !stopped && nothingSaid(reply) && !c?.messages.some((m) => m.role === 'assistant' && m.vendor === vendor && m.status !== 'error' && m.id !== turn.reply);
+      const silent = c?.tentative?.[vendor] === undefined && !stopped && untried(turn) && !c?.messages.some((m) => m.role === 'assistant' && m.vendor === vendor && m.status !== 'error' && m.id !== turn.reply);
       s.sessions.forget(conversation, vendor);
       if (silent) {
         startAgain(turn, work as Dispatch);
@@ -822,8 +827,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       delete m.openingSession;
       delete m.finishedAt;
     });
-    // A start that was refused says nothing about the account, whatever its words are.
-    const limit = !lost && !event.message.startsWith(TURN_START_FAILURE) && planLimit(words);
+    const limit = !lost && !rejected && planLimit(words);
     if (!stopped && moveBroke(turn, limit)) return;
     if (!limit) return finish(turn);
     // What it was handed and never took in died with its process: it waits in the queue again.
@@ -1272,9 +1276,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // A reply whose words are still on their way to this session streams too, and is not this one's.
     // While the chat moves or its files go back its session is about to be left, and with it the end of this turn.
     const leaving = moves.has(conversation) || s.changes.blocked(conversation);
-    // It would work at the wider level the session was opened with, while the screen shows the one the person chose since.
-    const wider = strictness(live.permissions) < strictness(s.approvals.mode(conversation));
-    const may = !leaving && !wider && !ending.has(conversation) && !compacting && !c.stopped && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
+    const may = !leaving && !widerThanNow(s, conversation, live) && !ending.has(conversation) && !compacting && !c.stopped && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
     if (closing || !may || outOfMoney(c, wake) || soft('checks.running', () => s.checks.running(conversation), false)) return cut(conversation, live, c.compacting === true);
     const text = vendor === 'codex' ? NATIVE_CONTINUATION : commandWakeText(c);
     const held = heldBy(c.messages, live);
@@ -1594,7 +1596,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     keepChild: pages.keep,
     startAgain(id) {
       const turn = open.get(id);
-      if (!turn?.work || turn.retried || !nothingSaid(replyOf(turn))) return false;
+      if (!turn?.work || !untried(turn)) return false;
       s.sessions.retire(id, true);
       startAgain(turn, turn.work);
       return true;
@@ -1764,7 +1766,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       await loaded(id);
       if (outside) computerOf(s)?.unattended(id, turnId);
       inQueue(id, (queued) => edited(queued, turnId, text));
+      soft('routing.queued', () => router().queued?.drop(turnId), undefined);
       s.conversations.edit(id, 'turns', (c) => void (c.updatedAt = s.clock.now()));
+      // Its new words are read again, unless the person told it to wait.
+      if (!s.conversations.get(id)?.queued?.find((q) => q.id === turnId)?.after) timedByFaber.set(turnId, id);
       showQueue(id);
     },
     async send_queued({ id, turnId, cut }, { outside }) {

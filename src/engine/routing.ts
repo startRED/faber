@@ -61,7 +61,7 @@ export interface RoutingPlus extends Routing {
   /** The text that goes to the CLI, with what the read of a first request adds after the person's words. */
   noted(conversation: string, reply: string, text: string): string;
   /** What was read of the messages that wait. `sent`: right after one was added. */
-  readonly queued: Pick<QueuedReads, 'sent' | 'newSubject' | 'apart' | 'tidy'>;
+  readonly queued: Pick<QueuedReads, 'sent' | 'newSubject' | 'apart' | 'drop' | 'tidy'>;
   /** Counts the end of a handed-out conversation's turn; answers the line its report adds, or null. */
   emptyEnd: Stronger['emptyEnd'];
   /** What a row of the table costs the quota of this moment: a helper's model is priced as Auto prices it. */
