@@ -19,6 +19,8 @@ export type Launch = {
   claudeRecording?: string;
   codexRecording?: string;
   args?: string[];
+  /** A folder added to the app's PATH, for the scenarios that need a real git. */
+  gitBin?: string;
 };
 
 export class Sandbox {
@@ -59,6 +61,7 @@ export class Sandbox {
       FABER_HIDDEN: '1', FABER_DATA_DIR: this.data, FABER_FAKE_STATE_DIR: this.state, FABER_SETUP_SOURCE: DEAD_ORIGIN, ...(port === undefined ? {} : { FABER_CDP_PORT: String(port) }),
       HTTP_PROXY: DEAD_ORIGIN, HTTPS_PROXY: DEAD_ORIGIN, ALL_PROXY: DEAD_ORIGIN, NO_PROXY: '127.0.0.1,localhost',
     });
+    if (launch.gitBin) env.PATH = [this.pathDir, launch.gitBin].join(path.delimiter);
     if (launch.recording) env.FABER_FAKE_RECORDING = launch.recording;
     for (const [name, slot, recording] of [['FABER_CLI_CLAUDE', launch.claude ?? 'off', launch.claudeRecording], ['FABER_CLI_CODEX', launch.codex ?? 'off', launch.codexRecording], ['FABER_CLI_GEMINI', 'off', undefined]] as const) {
       if (slot === 'off') env[name] = '';
