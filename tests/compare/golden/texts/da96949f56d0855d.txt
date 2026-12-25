@@ -1,0 +1,71 @@
+{
+  "defaultModel": {
+    "vendor": "claude",
+    "model": "opus",
+    "effort": "high"
+  },
+  "blockedHosts": [
+    "example.com"
+  ],
+  "appearance": {
+    "accent": "#5e6ad2",
+    "base": "sala"
+  },
+  "userHooks": true,
+  "permissions": "ask",
+  "webSearch": "cached",
+  "reasoningSummary": "auto",
+  "replyStyle": "short",
+  "replyStyleText": "replyStyleText 1",
+  "notifications": true,
+  "notificationSound": true,
+  "language": "en",
+  "setup": "done",
+  "experience": "experienced",
+  "tutorialDone": true,
+  "userName": "Bia 3",
+  "keepAwake": true,
+  "resumeInterrupted": false,
+  "autostart": false,
+  "strongerWhenStuck": true,
+  "automationsOff": [
+    "automationsOff 1",
+    "automationsOff 2",
+    "automationsOff 3"
+  ],
+  "grantsEpoch": "<digest 1>",
+  "permissionsRevision": "<digest 2>",
+  "beforePlan": "acceptEdits",
+  "previews": true,
+  "faberTrust": true,
+  "seeOtherWindows": true,
+  "programsOutOfReach": [
+    "programsoutofreach 1",
+    "programsoutofreach 2",
+    "programsoutofreach 3"
+  ],
+  "showAssumptions": true,
+  "mcpApps": true,
+  "dictation": {
+    "language": "language 1",
+    "model": "model 1",
+    "device": "device 1",
+    "words": [
+      "words 1",
+      "words 2",
+      "words 3"
+    ]
+  },
+  "terminalShell": "terminalShell 1",
+  "terminalFontSize": 4,
+  "terminalScrollback": 4,
+  "extensionDevMode": true,
+  "extensionReload": true,
+  "browserExtensions": [
+    {
+      "folder": "<world>\\site",
+      "enabled": true
+    }
+  ],
+  "profile": "browser"
+}
