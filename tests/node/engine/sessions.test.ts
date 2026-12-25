@@ -5,7 +5,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
-import type { WithCommands, WithFirst } from '../../../src/engine/sessions.ts';
+import type { WithCommands, WithFirst, WithGoal } from '../../../src/engine/sessions.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
 
@@ -203,6 +203,32 @@ test('hooks turned off or on take a new process: the one that runs keeps what it
 test('a Codex thread that planned is told to leave Plan once its plan was approved', async () => {
   const leaves = async (rules: object): Promise<boolean | undefined> => (await starting('codex', rules)).opened[0]?.leavePlan;
   assert.deepEqual([await leaves({ codexPlan: true }), await leaves({ codexPlan: true, mode: () => 'plan' }), await leaves({})], [true, false, false]);
+});
+
+test('a goal of a Codex thread that the person stopped does not go on by itself, until nothing of it is left or Keep going is on', async () => {
+  const { starts, start, say, record, services } = await starting('codex', { record: { sessions: { codex: 'thread' } } });
+  const goals = (): unknown[] => starts.map((s) => s.nativeGoal);
+  const { holdGoal, rearmGoal } = services.sessions as unknown as WithGoal;
+  holdGoal('x');
+  assert.deepEqual(record.codexGoalIntent, { thread: 'thread', hold: true });
+  await start();
+  assert.deepEqual(goals(), [undefined, 'checkStopped'], 'the open session could go on with it');
+  say({ type: 'nativeGoalHoldCleared', sessionId: 'another', afterRearm: false });
+  say({ type: 'nativeGoalHoldCleared', sessionId: 'thread', afterRearm: true });
+  assert.ok(record.codexGoalIntent, 'the CLI let another goal go, or an older one');
+  say({ type: 'nativeGoalHoldCleared', sessionId: 'thread', afterRearm: false });
+  assert.equal(record.codexGoalIntent, undefined);
+  await start();
+  assert.equal(starts.length, 2, 'and the session goes on');
+  holdGoal('x');
+  rearmGoal('x');
+  await start();
+  assert.equal(starts.length, 2, 'it was never held there');
+  holdGoal('x');
+  await start();
+  rearmGoal('x');
+  await start();
+  assert.deepEqual(goals().slice(2), ['checkStopped', 'rearm']);
 });
 
 test('a stricter level chosen while a session starts is the one it opens at', async () => {

@@ -72,6 +72,8 @@ interface Held extends LiveSession {
   unsent?: boolean;
   /** Something it started may still write: a background command, or a worker of its own. */
   writing: boolean;
+  /** Its thread was opened so that the goal a Stop held does not go on by itself. */
+  goalHeld: boolean;
   used: number;
   /** Where its driver says what happens. */
   readonly sink: (event: EngineEvent) => void;
@@ -108,6 +110,14 @@ export interface WithFirst {
 export interface WithCommands {
   /** The commands and tasks the CLIs left running: for the screen, the end of a turn, and the agent that may read a result. */
   readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver']: BackgroundWork[N] };
+}
+
+// contract-request: `Sessions.holdGoal` and `rearmGoal`.
+export interface WithGoal {
+  /** The person pressed Stop: the goal the CLI keeps for its thread may not go on by itself when that is opened again. */
+  holdGoal(conversation: string): void;
+  /** "Keep going" is on again: the held goal may. */
+  rearmGoal(conversation: string): void;
 }
 
 // contract-request: `Turns.startAgain`.
@@ -280,6 +290,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       case 'mcpServers':
         s.tools.servers(conversation, sid, event.servers);
         return true;
+      case 'nativeGoalHoldCleared': {
+        const intent = s.conversations.get(conversation)?.codexGoalIntent;
+        if (intent?.thread !== event.sessionId || (event.afterRearm && intent.hold)) return true;
+        s.conversations.edit(conversation, 'sessions', (c) => void delete c.codexGoalIntent);
+        held.goalHeld = false;
+        return true;
+      }
       case 'quota':
         s.routing.quota(vendor, event);
         return true;
@@ -422,6 +439,12 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const servers = [...tools.servers, ...tools.own.servers].filter(({ name }) => vendor === 'gemini' || ((vendor === 'codex' || offersServers(area, permissions)) && !tools.disabledServers.includes(name)));
     return [...((await s.drivers[vendor].given?.(launch)) ?? []), ...(names.length > 0 ? [{ kind: 'faberTools' as const, name: names.join(',') }] : []), ...servers.map(serverPart), { kind: 'mode', name: runs }];
   };
+  /** What becomes of the goal the CLI may still have for the thread that goes on. */
+  const nativeGoalOf = (record: Read, vendor: Vendor): 'checkStopped' | 'rearm' | undefined => {
+    const intent = vendor === 'codex' ? record.codexGoalIntent : undefined;
+    if (!intent || resumable(read(record), vendor) !== intent.thread) return undefined;
+    return intent.hold ? 'checkStopped' : 'rearm';
+  };
   /** Whether the history goes with this turn. The session owes it until a message is handed to it (`first`). */
   const heardFirst = (held: Held, record: Read): boolean => held.untold && contextMessages(read(record)).length > 0;
   type Started = Awaited<ReturnType<Sessions['start']>>;
@@ -458,7 +481,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (!record) throw new Fail('error.conversationGone');
     const runs = s.drivers[vendor].runs(permissions);
     const group = groupOf(conversation, record);
-    const wanted = { vendor, effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group?.instructions ?? '', research: researchPhase(record.messages, permissions), own: before.own };
+    const goal = nativeGoalOf(record, vendor);
+    const wanted = { vendor, goalHeld: goal === 'checkStopped', effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group?.instructions ?? '', research: researchPhase(record.messages, permissions), own: before.own };
     const held = open.get(conversation);
     const same = held !== undefined && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning);
     const reused = (live: Held): Started => {
@@ -518,7 +542,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const sink = sinkOf(conversation, process);
     let session;
     try {
-      session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
+      session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(goal ? { nativeGoal: goal } : {}), ...(fork ? { fork } : {}) });
       disown = memory.owns(session);
       if (vendor === 'local') session = s.local.untilLoaded(session, tuning.local!);
     } catch (e) {
@@ -552,7 +576,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known, memory.owns, IDLE);
   const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
-  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits & WithDraft = {
+  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits & WithDraft & WithGoal = {
     takeDraft: warmth.takeDraft,
     dropDraft: warmth.dropDraft,
     live: (conversation) => open.get(conversation),
@@ -593,6 +617,19 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       if (held?.sid === sid) held.sink({ type: 'error', message: why, fatal: true });
     },
     retire,
+    holdGoal(conversation) {
+      const record = s.conversations.get(conversation);
+      if (!record) return;
+      const held = open.get(conversation);
+      const thread = (held?.vendor === 'codex' ? held.unsaved : undefined) ?? resumable(read(record), 'codex');
+      s.conversations.edit(conversation, 'sessions', (c) => {
+        if (thread === null) delete c.codexGoalIntent;
+        else c.codexGoalIntent = { thread, hold: true };
+      });
+    },
+    rearmGoal(conversation) {
+      if (s.conversations.get(conversation)?.codexGoalIntent) s.conversations.edit(conversation, 'sessions', (c) => void (c.codexGoalIntent = { ...c.codexGoalIntent!, hold: false }));
+    },
     forget(conversation, vendor) {
       s.conversations.edit(conversation, 'sessions', (c) => {
         const { [vendor]: _session, ...sessions } = c.sessions;
