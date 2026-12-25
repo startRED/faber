@@ -17,6 +17,7 @@ import { lines, trim } from '../../lib/text.ts';
 import { canonicalizeLater, exists } from '../../store/permissions/disk.ts';
 import { WINDOWS, join, parent, relative, samePath } from '../../store/permissions/path.ts';
 import { externalRootName } from './copy/external.ts';
+import { inUse, leaving } from './copy/leaving.ts';
 import { copyFolder, home, ownBranch, validConversation } from './copy/names.ts';
 import { removeTree } from './copy/tree.ts';
 import { isFolder } from './copy/unsaved.ts';
@@ -24,6 +25,7 @@ import { ask, nativePath, sameFolder, validOid, type Executor } from './git.ts';
 import { realPath, realPathNow } from './lease.ts';
 
 export type { WorkCopy };
+export { deletionsBegun, leaving } from './copy/leaving.ts';
 export { branchFor, copyFolder, home } from './copy/names.ts';
 export { hasAny, hasWork, merged, namesOf, unsaved, type Unsaved } from './copy/unsaved.ts';
 export { BUILD_KEEP, cleanup, type Cleaning, type Freed } from './copy/cleanup.ts';
@@ -146,6 +148,7 @@ export async function make(git: Executor, { folder, data, id, branch, from, at }
     made = await ask(git, root, [...add, '-b', branch, '--', path, start]);
   }
   if (made === null) throw failed();
+  inUse(branch);
   return copy;
 }
 
@@ -170,6 +173,7 @@ const forget = async (git: Executor, root: string, branch: string): Promise<void
 export async function remove(git: Executor, data: string, id: string, copy: WorkCopy): Promise<void> {
   const path = join(home(data), id);
   if (!validConversation(id) || !sameFolder(copy.path, path) || !ownBranch(copy.branch)) throw failed();
+  leaving(copy.branch);
   await plain(path);
   const note = removing(data, id);
   await writeFile(note, encode(workCopy, copy)).catch(() => {});
@@ -181,6 +185,14 @@ export async function remove(git: Executor, data: string, id: string, copy: Work
   if (exists(path)) await removeTree(path).catch(() => { throw busy(); });
   if (readable) await forget(git, root, copy.branch);
   await unlink(note).catch(() => {});
+}
+
+/** The removals written down under `data` that never ended, also those of an earlier run: their branches keep nothing. */
+export async function recallRemovals(data: string): Promise<void> {
+  for (const name of await readdir(home(data)).catch(() => [])) {
+    const copy = name.startsWith(REMOVING) ? await accepted(data, name.slice(REMOVING.length)) : null;
+    if (copy) leaving(copy.branch);
+  }
 }
 
 /** The copy of a removal that was accepted and did not end, for the next sweep to finish. */
@@ -215,6 +227,7 @@ export function setAside(data: string, id: string, copy: WorkCopy): Retirement |
   }
   const { promise, resolve } = Promise.withResolvers<void>();
   retiring.set(from, promise);
+  leaving(copy.branch);
   const locked = externalRootName(data);
   const work = async (git: Executor): Promise<void> => {
     await plain(to);

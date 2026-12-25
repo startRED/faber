@@ -4,6 +4,7 @@ import type { WorkCopy } from '../../../shared/model.ts';
 import { lines } from '../../../lib/text.ts';
 import { join } from '../../../store/permissions/path.ts';
 import { ask, type Executor } from '../git.ts';
+import { isLeaving } from './leaving.ts';
 
 /** The build folder names a cleanup reclaims, at a copy's top or beside a manifest one or two folders down. */
 export const BUILD_FOLDERS: readonly string[] = ['target', 'node_modules', '.next', 'dist', '__pycache__'];
@@ -88,10 +89,11 @@ export async function onlyHere(git: Executor, copy: WorkCopy): Promise<Pick<Unsa
 
 const commitOf = (git: Executor, cwd: string, ref: string): Promise<string | null> => ask(git, cwd, ['rev-parse', '--verify', '--quiet', ref]);
 
-/** Whether everything `tip` holds is also on a ref other than `own`: another local branch or a remote one. */
+/** Whether everything `tip` holds is also on a ref other than `own`: another local branch that stays, or a remote one. The
+ * branch of a copy being deleted holds nothing for anybody: with two related copies deleted in a row, both would go. */
 async function held(git: Executor, root: string, tip: string, own: string): Promise<boolean> {
   const holders = await ask(git, root, ['for-each-ref', '--contains', tip, '--format=%(refname)', 'refs/heads/', 'refs/remotes/']);
-  return holders !== null && lines(holders).some((ref) => ref !== '' && ref !== own);
+  return holders !== null && lines(holders).some((ref) => ref !== '' && ref !== own && !isLeaving(ref));
 }
 
 /** What only the copy holds: its files, and commits that no other branch, local or remote, holds, on its branch or wherever
