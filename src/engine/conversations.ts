@@ -23,6 +23,7 @@ import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
 import { removeOwned } from './conversations/attachments.ts';
 import { afterReading, freezeTools } from './conversations/load.ts';
+import { conversationReads, readRunState } from './conversations/reads.ts';
 import { rowsOf } from './conversations/rows.ts';
 import { typedTitle } from './conversations/title.ts';
 import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
@@ -395,6 +396,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     // Nothing waits between this copy and its answer, so no update of the reply can come in between.
     return memory.get(id)?.record === record ? shownConversation(record, PAGE, port.state(id) === 'needsYou') : null;
   };
+  const reads = conversationReads(s);
+  /** What each one in the running list is doing, without those that only wait. */
+  const running = (): Map<string, RunState> =>
+    new Map(s.turns.running().items.flatMap((item) => {
+      const state = readRunState(s, item);
+      return state === undefined ? [] : [[item.conversationId, state] as const];
+    }));
   const handlers: HandlersOf<'conversations'> = {
     open: ({ id }) => show(id),
     async messages_before({ id, messageId }) {
@@ -402,7 +410,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       const at = record?.messages.findIndex((m) => m.id === messageId) ?? -1;
       return at < 0 ? null : (record?.messages.slice(Math.max(0, at - PAGE), at).map(shownMessage) ?? null);
     },
-    conversations: (filter) => rowsOf(list(), new Map(s.turns.running().items.map((item) => [item.conversationId, item.state])), filter),
+    conversations: (filter) => rowsOf(list(), running(), filter),
+    conversation: reads.conversation,
+    conversation_headers: reads.headers,
+    conversation_steps: reads.steps,
+    conversation_command_results: reads.commandResults,
+    tool_detail: reads.toolDetail,
+    start_card: reads.startCard,
     async start_temporary_chat() {
       const { id } = port.create({ area: 'chat', temporary: true });
       try {

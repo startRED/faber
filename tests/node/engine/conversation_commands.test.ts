@@ -93,10 +93,17 @@ test('a chat moved to a project works there from its next message, with its file
   const engine = await started(world, t.after.bind(t));
   const id = await ok(engine, 'send', { req: { ...request(ASKED).req, files: [{ name: 'notes.txt', base64: base64('Look up') }] } });
   await engine.idle();
-  // What the turn may still write keeps a chat where it is.
-  await closedPoint(engine, id);
-  assert.equal((await engine.call('move_to_project', { id, projectId: 'other' })).error, 'error.projectGone');
-  const moved = await ok(engine, 'move_to_project', { id, projectId: 'site' });
+  // What the turn may still write keeps a chat where it is for a moment.
+  const move = async (projectId: string) => {
+    for (let left = 600; ; left -= 1) {
+      const answer = await engine.call('move_to_project', { id, projectId });
+      if (left === 0 || !['error.rewind.busy', 'error.moveChat.busy'].includes(answer.error ?? '')) return answer;
+      await new Promise((over) => setTimeout(over, 50));
+    }
+  };
+  assert.equal((await move('other')).error, 'error.projectGone');
+  const { ok: moved, error } = await move('site');
+  assert.equal(error, undefined, engine.stderr);
   assert.deepEqual([moved.area, moved.projectId, moved.messages.length], ['project', 'site', 2]);
   assert.equal(read(join(world, 'data/attachments', id), 'notes.txt'), 'Look up');
   assert.equal(read(join(world, 'data-chat-work', id, 'attachments'), 'notes.txt'), 'Look up', 'the original stays');
