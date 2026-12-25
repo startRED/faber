@@ -32,4 +32,13 @@ export default [
   },
   // The Rust engine answers no conflict for the person's own page, and would take it back without a word.
   { name: 'edited-between-turns', clis: ['claude', 'codex'], seed, steps: [...turn, { write: { 'site/index.html': 'the change of the person' } }, ...another, first, asked('rewind_preview', { messageId: '$u', mode: 'files' })] },
+  // The person edits a file after the undo and gives it back all the same: only here can their version be had again.
+  {
+    name: 'redo-over-an-edit', clis: ['claude', 'codex'], seed,
+    steps: [
+      ...turn, first, asked('rewind_restore', { messageId: '$u', mode: 'files' }), { ...mine('rewind_redos'), save: { r: '0.id' } },
+      { write: { 'site/src/price.js': 'the change of the person' } }, asked('rewind_redo', { id: '$r', savedVersions: ['src/price.js'] }),
+      { read: 'site/src/price.js' }, mine('rewind_redos'),
+    ],
+  },
 ];
