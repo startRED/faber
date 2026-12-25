@@ -181,8 +181,10 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
       const { vendor, area, folder, conversation } = asked;
       const record = s.conversations.get(conversation);
       const project = area === 'project';
-      const skills = record && onlySkills(record, vendor);
-      const previous = vendor === 'codex' && record ? previousIds(record, vendor).filter((id) => skills?.includes(id) ?? true) : [];
+      const helps = asked.job !== undefined;
+      const skills = helps ? asked.skills : record && onlySkills(record, vendor);
+      // A helper's session is always new: the thread of its lead says nothing of it.
+      const previous = !helps && vendor === 'codex' && record ? previousIds(record, vendor).filter((id) => skills?.includes(id) ?? true) : [];
       // A Chat takes bounded instructions as text; it never discovers files through a plugin.
       const reader = isClaude(vendor) && !project ? 'codex' : vendor;
       const got = await kits.kit({ ...asked, vendor: reader, folder: project ? folder : undefined, ...(skills ? { skills } : {}), wait: project, previous });
@@ -201,7 +203,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
           servers: launches,
           ...(words === undefined ? {} : { skillInstructions: words }),
           agentOverrides: agentOverrides(choice),
-          kit: { servers: got.servers, identity: got.identity, plugin: plugin !== undefined, launches, ids: got.report.ids, ...(vendor === 'codex' && record ? { saved: savedServers(record, asked, previous) } : {}) },
+          kit: { servers: got.servers, identity: got.identity, plugin: plugin !== undefined, launches, ids: got.report.ids, ...(!helps && vendor === 'codex' && record ? { saved: savedServers(record, asked, previous) } : {}) },
           report: () => report(conversation, { ...got.report, ...(error == null ? {} : { error }) }),
           release: got.release,
         };

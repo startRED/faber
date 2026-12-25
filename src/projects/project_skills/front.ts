@@ -2,6 +2,13 @@
 // same block with readers of their own, so whatever another reader could take differently is refused here.
 import { byteLength, equalsIgnoringAsciiCase, lines, trim, trimEnd, trimStart, words } from '../../lib/text.ts';
 
+/** Without the characters of `drop` it ends with. A loop: a pattern such as `/ +$/` tries every run in the middle of the text
+ * again, which takes quadratic time, and this text comes from outside. */
+export function withoutLast(text: string, drop: string): string {
+  let end = text.length;
+  while (end > 0 && drop.includes(text[end - 1]!)) end--;
+  return text.slice(0, end);
+}
 const START_SPACE = (line: string): boolean => line !== '' && trimStart(line) !== line;
 const BLOCK = new Set(['>', '>-', '>+', '|', '|-', '|+']);
 const VALUE_BYTES = 4096;
@@ -31,7 +38,7 @@ export function frontValue(body: string, key: string): string | undefined {
       value += ` ${trim(line)}`;
     } else {
       const at = line.indexOf(':');
-      if (at < 0 || START_SPACE(line) || !equalsIgnoringAsciiCase(trim(line.slice(0, at)).replace(/^['"]+|['"]+$/g, ''), key)) continue;
+      if (at < 0 || START_SPACE(line) || !equalsIgnoringAsciiCase(withoutLast(trim(line.slice(0, at)).replace(/^['"]+/, ''), `'"`), key)) continue;
       const text = trim(line.slice(at + 1));
       value = BLOCK.has(text) ? '' : text;
     }
@@ -81,7 +88,7 @@ function indented(line: string, below: Below, floor: number | undefined): number
 function keyLine(line: string, keys: Set<string>): Below {
   const at = line.indexOf(':');
   if (at < 0) refuse('has a front matter line that is not `key: value`');
-  const raw = line.slice(0, at).replace(/[ \t]+$/, '');
+  const raw = withoutLast(line.slice(0, at), ' \t');
   const rest = line.slice(at + 1);
   const key = /^(["'])(.*)\1$/s.exec(raw)?.[2] ?? raw;
   if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(key) || (rest !== '' && !/^[ \t]/.test(rest))) refuse('has a front matter key that is not the simple form');

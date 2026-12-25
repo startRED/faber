@@ -8,6 +8,7 @@ import { moveToProject } from '../../../../src/engine/move_chat.ts';
 import { available, inherit, selected } from '../../../../src/engine/native_fork.ts';
 import { keepFamily } from '../../../../src/engine/versions.ts';
 import type { Services } from '../../../../src/contract/ports.ts';
+import { Fail } from '../../../../src/shared/failure.ts';
 import type { SendRequest } from '../../../../src/shared/engine.ts';
 import type { Conversation, Message } from '../../../../src/shared/model.ts';
 import { temporaryFolder } from '../../temp.ts';
@@ -72,6 +73,29 @@ test('an edit keeps what is before it and sends the new words with the files of 
   assert.equal(sent.at(-1)?.text, 'edited');
   assert.deepEqual(sent.at(-1)?.files, [{ name: 'plan.txt', base64: Buffer.from('day one').toString('base64') }]);
   assert.ok(!existsSync(join(w.dataDir, 'chats', id, 'attachments', 'plan.txt')), 'the send saves it again');
+});
+
+test('a branch in a project works in a copy of its own, from the branch of its source', async () => {
+  const { s } = await world(temporaryFolder('branched'));
+  const own = (id: string) => ({ path: `/copies/${id}`, branch: `faber/${id}`, root: '/repo' });
+  const asked: string[] = [];
+  const copies = (outcome: () => void) => ({ branched: async (source: string, { id, title }: { id: string; title: string }, create: (copy: unknown) => Promise<void>) => {
+    asked.push(`${source}: ${title}`);
+    outcome();
+    await create(own(id));
+  } });
+  s.conversations.create({ id: 'c', area: 'project', projectId: 'site', title: 'Bread', copy: own('c'), messages: [said('q', 'user'), answered('a'), said('q2', 'user')] });
+  Object.assign(s, { copies: copies(() => {}) });
+  const id = await branch(s, { conversationId: 'c', messageId: 'q2', text: 'dearer', choice: { vendor: 'claude' } }, false);
+  assert.deepEqual(s.conversations.get(id)!.copy, own(id));
+  assert.equal(sent.at(-1)?.conversationId, id, 'sent once the conversation has its copy');
+  const here = await branchHere(s, 'c', 'a');
+  assert.deepEqual(asked, ['c: dearer', 'c: Bread']);
+  assert.deepEqual(s.conversations.get(here)!.copy, own(here));
+  const before = [...s.conversations.loaded()].length;
+  Object.assign(s, { copies: copies(() => { throw new Fail('error.copy.failed'); }) });
+  await assert.rejects(branch(s, { conversationId: 'c', messageId: 'q2', text: 'x', choice: { vendor: 'claude' } }, false), { key: 'error.copy.failed' });
+  assert.equal([...s.conversations.loaded()].length, before, 'no copy, no conversation');
 });
 
 test('a chat moves into a project with its attachments, leaves its group and forgets its sessions', async () => {

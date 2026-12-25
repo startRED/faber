@@ -25,6 +25,8 @@ export interface SiblingsPlus extends Siblings, Required<WithQuietTeams> {
   stalled(turn: TurnRef): void;
   /** A reply under way was looked at. */
   looked(turn: TurnRef): void;
+  /** An agent archives a finished conversation of its project. Throws `error.session.refused` with why not. */
+  archive(by: string, id: string): Promise<string>;
 }
 interface Answer {
   readonly ok: boolean;
@@ -172,6 +174,7 @@ export const siblings = ((s: Services): Omit<Built<'siblings'>, 'port'> & { read
     quietTeams: back.quietTeams,
     stalled: quiet.stalled,
     looked: quiet.looked,
+    archive: (by, id) => refusedAs(() => talk.archive(asking(by), id)),
   };
   return { port, handlers, calls: { conversationCall }, start: back.start, stop: back.stop };
 }) satisfies ModuleFactory<'siblings'>;

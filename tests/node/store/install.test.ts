@@ -545,6 +545,12 @@ test('a tar.gz is unpacked with its long names, and a link in it is only a file'
   await extractTarGz(file, dest);
   assert.deepEqual(tree(dest), ['deep/' + 'n'.repeat(120), 'dir/big', 'link', 'pax/é', 'pre/c'].sort());
   assert.deepEqual([statSync(path.join(dest, 'dir/big')).size, readFileSync(path.join(dest, 'pax/é'), 'utf8')], [200_000, 'p']);
+  const sized = (size: string): Buffer => tarOf(tarred('x', record(`size=${size}`), 'x'), tarred('a', 'text'));
+  writeFileSync(file, sized('4'));
+  await extractTarGz(file, path.join(root, 'sized'));
+  assert.equal(readFileSync(path.join(root, 'sized/a'), 'utf8'), 'text');
+  writeFileSync(file, sized('5'));
+  await assert.rejects(extractTarGz(file, path.join(root, 'bad')), /two sizes/);
   const spoiled = Buffer.from(tarred('a', 'x'));
   spoiled[0] = 98;
   for (const bytes of [tarOf(spoiled), gzipSync(tarred('a', 'x').subarray(0, 700)).subarray(0, 40), Buffer.from('no gzip'), gzipSync(tarred('a', 'x'.repeat(2000)).subarray(0, 1000))]) {
