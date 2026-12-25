@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
-import { settled } from './support/desk.ts';
+import { keyOf, settled } from './support/desk.ts';
 import { quotaDesk, type QuotaDesk } from './support/quota_desk.ts';
 import { NOW } from './support/routing_desk.ts';
 
@@ -135,6 +135,29 @@ test('a reply of an earlier Faber waits for its own model alone, and one that ca
   assert.deepEqual(ends, [], 'it ended long ago');
   const said = d.told.slice(from).flatMap((e) => (e.type === 'message' ? [e.message] : []));
   assert.deepEqual([said.map((m) => m.status), said.some((m) => m.recovery)], [['error'], false], 'the screen never saw it at work, nor what it would send again');
+});
+
+test('with no other AI, one that cannot run at the level of the conversation refuses the message before it is saved', async () => {
+  const d = await quotaDesk(temporaryFolder('quota-end'), ['gemini'], { settings: { permissions: 'dontAsk' } });
+  const send = (id: string | null, text: string, access?: string) => keyOf(d.call('send', { req: { conversationId: id, area: 'chat', text, images: [], files: [], choice: { vendor: 'auto' } }, ...(access ? { access } : {}) } as never));
+  const id = d.chat({ choice: { vendor: 'auto' } });
+  await d.call('set_access', { id, level: 'plan' });
+  const chats = () => [...d.s.conversations.loaded()].length;
+  const before = chats();
+  assert.equal(await send(id, 'Fix the page'), 'error.access.noAi');
+  assert.equal(await send(null, 'Fix the page', 'plan'), 'error.access.noAi');
+  assert.equal(await send(null, '/research The history of bread'), 'error.access.noAi', 'research runs in Plan');
+  assert.deepEqual([d.s.conversations.get(id)?.messages, chats()], [[], before]);
+
+  await d.call('set_access', { id, level: 'dontAsk' });
+  assert.equal(await send(id, 'Fix the page'), 'ok');
+  await settled();
+  assert.equal(d.texts().length, 1);
+  await send(id, 'And the footer');
+  await d.call('set_access', { id, level: 'plan' });
+  await settled();
+  const c = d.s.conversations.get(id);
+  assert.deepEqual([c?.messages.length, c?.queued?.map((q) => q.text)], [2, ['And the footer']], 'one that waited goes on waiting');
 });
 
 test('the second try of a reply is never made again by itself, though its session was lost before a word', async () => {

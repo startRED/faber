@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { BackgroundUpdate, EngineEvent } from '../../../src/contract/driver.ts';
+import type { LiveSession } from '../../../src/contract/ports.ts';
+import { PROFILES } from '../../../src/core/route.ts';
 import type { WithReleased } from '../../../src/engine/helpers.ts';
 import type { WithCommands } from '../../../src/engine/sessions.ts';
 import { toldNote } from '../../../src/drivers/helper.ts';
@@ -532,6 +534,23 @@ test('the weights an account learned decide between models that can do the piece
   const usual = await picks('');
   assert.ok(usual);
   assert.notEqual(await picks(usual), usual);
+});
+
+test('the strength of the lead caps its helper also where its CLI spells the model in another way', async (t) => {
+  const picks = async (lead: object): Promise<string | undefined> => {
+    const d = await crewDesk(t);
+    d.around.vendors = ['claude'];
+    // The stronger models cost nothing here: only the strength of the lead keeps the helper off them.
+    Object.assign(d.s.routing, { factor: ({ model }: { model: string }) => ({ m: model.includes('opus') ? 0.001 : 1000, w: 1, stepOk: true, read: 0 }) });
+    const { id } = await d.crew(0);
+    d.live.set(id, { ...(d.live.get(id) as LiveSession), ...lead });
+    return (await d.hire(id, 'h0', { ...(d.piece(0) as object), job: 'build', kind: 'code', difficulty: 'easy', scope: 'tight' })).start.launch.model;
+  };
+  const model = PROFILES.find((p) => p.vendor === 'claude' && p.model.includes('haiku'))?.model;
+  assert.ok(model);
+  const capped = await picks({ model });
+  assert.notEqual(await picks({ model: 'unknown' }), capped, 'the control: a model that is not known caps nothing');
+  assert.equal(await picks({ model: `${model}[1m]`, asked: model }), capped);
 });
 
 test('three helpers at a time', async (t) => {

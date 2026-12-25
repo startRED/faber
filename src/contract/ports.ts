@@ -177,7 +177,10 @@ export interface Dispatch {
 export interface LiveSession {
   readonly sid: number;
   readonly vendor: Vendor;
+  /** What the CLI said it runs, which may be spelled differently from what it was asked for. */
   readonly model?: string;
+  /** The model it was started with; null for the CLI's own. */
+  readonly asked?: string | null;
   readonly effort?: Effort;
   readonly permissions: Permissions;
   /** The mode the CLI really runs. */

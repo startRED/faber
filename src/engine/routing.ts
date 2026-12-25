@@ -8,7 +8,7 @@ import { pick as pickOf, type Asked, type Factor, type OneRead, type Profile } f
 import type { EngineEvent } from '../contract/driver.ts';
 import { VENDOR_ORDER } from '../core/model.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
-import { autoOf } from './auto.ts';
+import { type Auto, autoOf } from './auto.ts';
 import { clarifyOf } from './clarify.ts';
 import { expiringQuota } from './expiring_quota.ts';
 import { overloadOf } from './overload.ts';
@@ -22,7 +22,7 @@ import { learning } from './auto/learned.ts';
 import { routerOf } from './auto/turn.ts';
 import { quotaWatch } from './quota_watch.ts';
 import { recoveryOf } from './recovery.ts';
-import { type AccountParts, accountsOf } from './routing/books.ts';
+import { type AccountParts, type WithAlone, accountsOf } from './routing/books.ts';
 import { antigravityOf } from './routing/antigravity.ts';
 import { mayRunOf } from './routing/may_run.ts';
 import { paidStop, type QuotaNews } from './routing/paid.ts';
@@ -35,7 +35,7 @@ const SIGN_IN_LIMIT = 20_000;
 const MODELS_FOR = 600;
 
 /** contract-request: these belong in the port. Until then a caller narrows `services.routing` to this. */
-export interface RoutingPlus extends Routing {
+export interface RoutingPlus extends Routing, WithAlone {
   /** Reads the accounts again (after a sign-in). */
   checkPlans(): Promise<void>;
   /** Asks Codex for its models in the background, while there are none or they were read long ago. */
@@ -62,6 +62,8 @@ export interface RoutingPlus extends Routing {
   noted(conversation: string, reply: string, text: string): string;
   /** What was read of the messages that wait. `sent`: right after one was added. */
   readonly queued: Pick<QueuedReads, 'sent' | 'newSubject' | 'apart' | 'drop' | 'tidy'>;
+  /** The pick, or another AI's when it is Antigravity and that level is not one it may run at. Throws when there is no other. */
+  offAntigravity: Auto['offAntigravity'];
   /** Counts the end of a handed-out conversation's turn; answers the line its report adds, or null. */
   emptyEnd: Stronger['emptyEnd'];
   /** What a row of the table costs the quota of this moment: a helper's model is priced as Auto prices it. */
@@ -261,7 +263,9 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     queued: router.queued,
     emptyEnd: strongerOf(s).emptyEnd,
     factor: auto.factor,
+    offAntigravity: auto.offAntigravity,
     lastRead: router.lastRead,
+    mayWorkAlone: accounts.mayWorkAlone,
   };
 
   s.news.on('gone', ({ conversation }) => {
