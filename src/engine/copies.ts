@@ -27,8 +27,8 @@ export interface Release {
   /** The conversation is gone: its copy goes too, in the background. */
   drop(): void;
 }
-// contract-request: these four belong to `Copies` in src/contract/ports.ts. `conversations.remove` calls `release`,
-// `conversations.folder` calls `folder`, `branch` calls `branched`, and a warm-up in `sessions` asks `due`.
+// contract-request: these five belong to `Copies` in src/contract/ports.ts. `conversations.remove` calls `release`,
+// `conversations.folder` calls `folder`, `branch` calls `branched`, a warm-up in `sessions` asks `due`, and the agent's look at its own work asks `storage`.
 export interface CopyPort extends Copies {
   // `GuardedCopy` needs the whole record too: `sandboxFolder` checks its repository and the project's place in it.
   guarded(conversation: string, permissions: Permissions): (GuardedCopy & { readonly copy: WorkCopy }) | null;
@@ -36,6 +36,8 @@ export interface CopyPort extends Copies {
   due(conversation: string): boolean;
   /** Where its agent works, when it has a copy; null when that folder is not what Faber made. */
   folder(conversation: string): string | null;
+  /** The data folder its copy is in, or the chosen one; null when it has none or that drive is away. */
+  storage(conversation: string): string | null;
   /** Throws `error.copy.unsaved` when the copy holds what is found nowhere else, with a few of the files, unless `discard`. */
   release(conversation: string, discard: boolean): Promise<Release>;
   /** A copy for the new conversation `id` from the source's branch, given to `create`. It goes again when that refuses. */
@@ -171,7 +173,13 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
   };
 
   const allowed = (): boolean => !closing && making.size === 0 && !s.tools.busy() && needs().quiet();
+  const storageNow = (id: string): string | null => {
+    const copy = s.conversations.get(id)?.copy;
+    const root = copy ? storage.of(id, copy) : null;
+    return root !== null && storage.available(root) ? root : null;
+  };
   const port: CopyPort = {
+    storage: storageNow,
     due: (id) => {
       const c = s.conversations.get(id);
       if (making.has(id) || !c) return making.has(id);
@@ -200,9 +208,8 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     guarded(id, permissions) {
       const c = s.conversations.get(id);
       if (!WINDOWS || c?.area !== 'project' || c.temporary || !guarded(permissions) || !c.copy) return null;
-      const dataDir = storage.of(id, c.copy);
-      if (dataDir === null || !storage.available(dataDir)) return null;
-      return { dataDir, conversation: id, path: c.copy.path, branch: c.copy.branch, copy: c.copy };
+      const dataDir = storageNow(id);
+      return dataDir === null ? null : { dataDir, conversation: id, path: c.copy.path, branch: c.copy.branch, copy: c.copy };
     },
     async release(id, discard) {
       await s.conversations.open(id);

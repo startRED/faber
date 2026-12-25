@@ -33,7 +33,7 @@ export interface World {
   readonly wakes: { conversation: string; text: string; wake: Wake }[];
   /** Windows of the subscription and why it may not serve. */
   readonly quota: { windows: Snap['windows']; why: string | null; vendors: Vendor[] };
-  readonly state: { refuses: string | null; installing: boolean; gitMissing: boolean; settings: Settings; answer: string | null; checking: boolean; helpers: string[] };
+  readonly state: { refuses: string | null; installing: boolean; gitMissing: boolean; settings: Settings; answer: string | null; checking: boolean; helpers: string[]; folder: string };
 }
 const gone = (): Fail => new Fail('error.conversationGone');
 
@@ -46,7 +46,7 @@ export const world = (dataDir: string, git: Executor): World => {
   const w: Omit<World, 'services'> = {
     clock, records, asleep, projects, working, live, rewinding, saved: [], logged: [], told: [], shown: [], drained: [], questions: [], wakes: [],
     quota: { windows: [], why: null, vendors: ['claude'] },
-    state: { refuses: null, installing: false, gitMissing: false, settings: {}, answer: null, checking: false, helpers: [] },
+    state: { refuses: null, installing: false, gitMissing: false, settings: {}, answer: null, checking: false, helpers: [], folder: '' },
   };
   const change = (id: string, make: (c: LiveConversation) => void): boolean => {
     const record = records.get(id);
@@ -92,6 +92,7 @@ export const world = (dataDir: string, git: Executor): World => {
     } },
     turns: {
       current: (id: string) => (working.has(id) ? { conversation: id, reply: records.get(id)?.messages.findLast((m) => m.role === 'assistant')?.id ?? '', sid: 1 } : undefined),
+      stands: ({ conversation }: { conversation: string }) => working.has(conversation),
       busy: (id: string) => working.has(id), show: (id: string) => void w.shown.push(id), drain: (id: string) => void w.drained.push(id),
       // A turn starts: the message and its reply are in the record, also when the reply failed at once.
       async sendByItself(id: string, text: string, wake: Wake) {
@@ -106,7 +107,8 @@ export const world = (dataDir: string, git: Executor): World => {
       vendors: () => w.quota.vendors, codexModels: () => [], whyNot: () => w.quota.why, snap: () => ({ windows: w.quota.windows }),
     },
     sessions: {
-      live: (id: string) => (live.has(id) ? {} : undefined),
+      live: (id: string) => (live.has(id) ? { folder: w.state.folder } : undefined),
+      background: () => null,
       ask: async (question: SideQuestion) => { w.questions.push(question); return w.state.answer; },
     },
     changes: { blocked: (id: string) => rewinding.has(id) },
