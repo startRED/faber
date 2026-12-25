@@ -10,6 +10,7 @@
 // `<world>/fake/use.json` names the recording of the next process of each vendor: `{"claude":"claude/chat.jsonl"}`, or
 // `{"claude":{"file":"claude/chat.jsonl","any":true}}` to answer any words with that recording, again and again.
 // With `"hold":true` it answers no turn before the case releases it; with `"credits":true` the account pays past its plan.
+// While `<world>/fake/hold-now` is there, a process that already runs holds its next turn too, and says so in `held`.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -284,7 +285,7 @@ async function main([world, vendor, ...args]) {
       return leave(1);
     }
     for (const mismatch of replay.mismatches.splice(0)) note({ mismatch, at: Date.now() });
-    if (hold && !job && isTurn(msg)) await held();
+    if ((hold || existsSync(path.join(folder, 'hold-now'))) && !job && isTurn(msg)) await held();
     for (const answer of out) {
       if ('faber_hold' in answer) await held();
       else if ('faber_pause' in answer) await sleep(Number(answer.faber_pause) || 0);

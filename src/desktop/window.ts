@@ -3,7 +3,7 @@
 import { app, BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import { log, setBuilt, shownOnce } from './startup.ts';
-import { builtOrTold, openingSize, SCREEN_ORIGIN } from './rules.ts';
+import { builtOrTold, openingSize, remakes, SCREEN_ORIGIN } from './rules.ts';
 import { BLANK, guardNavigation } from './screen.ts';
 import * as testmode from './testmode.ts';
 
@@ -37,6 +37,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
   let current: BrowserWindow | null = null;
   let revealed = false;
   let opening: Promise<void> | null = null;
+  const broke: number[] = [];
 
   function build(): BrowserWindow {
     const { width, height } = testmode.hidden ? { width: 1280, height: 800 } : openingSize(screen.getPrimaryDisplay().workAreaSize);
@@ -83,7 +84,9 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       log(host.dataDir, 'screen', reason);
       // The engine goes on; a screen that broke is made again, as a closed one is.
       if (!window.isDestroyed()) window.destroy();
-      if (!testmode.hidden) void api.show();
+      if (testmode.hidden) return;
+      if (remakes(broke, performance.now())) void api.show();
+      else host.failed();
     });
     // Chromium writes the page's storage on a timer: words typed just before closing go to the disk now.
     window.on('close', () => webContents.session.flushStorageData());

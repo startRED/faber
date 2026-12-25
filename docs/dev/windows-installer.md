@@ -38,6 +38,9 @@ when another install runs.
 `resources\cli\src\cli\main.js`. That script must remove `ELECTRON_RUN_AS_NODE` from its environment first. It lives outside
 `app.asar` because Electron holds the archive open, and a tool server left open would then stop every update.
 
+An installer that is ended half way, by a power cut or an antivirus, would leave files of two versions. While it swaps them it
+names itself in the user's `RunOnce` key, so Windows runs it again at the next sign-in.
+
 ## The window's profile
 
 2.0 keeps unsent text, its attachments and the layout only in its WebView2 profile. The first start copies them once, before
@@ -47,9 +50,40 @@ place the README and the uninstaller already cover.
 
 After going back to 2.0, drafts written in the new Faber stay in the new one.
 
+## 2.0 and this Faber at once
+
+Both keep their data in the same folder. A 2.0 that finds `budget.lock` taken only closes Projects and goes on saving
+conversations over the other's, so two open at once lose messages. A released 2.0 cannot change, but it looks for an open
+Faber before it reads anything: a mutex (`<id>-sim`) and a hidden window (class `<id>-sic`, title `<id>-siw`). This Faber holds
+both (`src/desktop/older.ts`, `winproc/src/instance.rs`) before its engine opens the data and until its process ends. A 2.0
+opened then sends its arguments to that window and ends. This Faber takes them only as "come to the front".
+
+With 2.0 open first, this Faber waits three seconds for its place, then says another Faber is open and ends without starting
+its engine. A 2.0 that quits gives its place back before it saves. Its process holds the data folder against deletion until it
+ends, so this Faber goes on only once no `faber.exe` of another folder runs while the folder is held. After a second and a half
+it says that the older one is still saving, and it opens by itself.
+
+The engine is another process than the one that holds the place. Windows ends both together when the main process dies, busy
+engine or not, with what the last save left. The engine also keeps `chat-workspace.json` open for writing until its last save
+(`src/store/workspace/alone.ts`). Every 2.0 opens that file first and lets nobody write there meanwhile, so its engine does not
+start and it ends without a word, even when the place is lost or renamed, `FABER_DATA_DIR` names the folder in both, or the same
+Windows user is signed in twice. `node tests/node/host/one_engine.proof.mjs` shows it with the first engine. The drafts move only after the engine has the data and 2.0's browser is closed.
+
+A start with Windows that names a 2.0 in another folder is pointed at this Faber.
+
+Not covered: a 2.0 and this Faber started in the same few milliseconds without the place between them (two sign-ins, or
+`FABER_DATA_DIR`); a 2.0 opened first in those cases is still noticed by `budget.lock`. A Faber run as administrator with a 2.0
+that is not: the data is safe, but the click may bring nothing forward. macOS and Linux.
+
 ## Proof
+
+`dist.mjs` reads the packed scripts and fails when a file they import or open is not in the package
+(`scripts/package-files.mjs`). `node scripts/prove-package.mjs --work <empty folder>` opens the unpacked app in folders of its
+own and holds a conversation in it.
 
 Never run a Faber installer on a PC with a real Faber: both share the keys above. `--product <Name>` builds one with keys of
 its own for a sandbox folder. The real proof runs on a hosted Windows when a branch `check/ts-installer-<n>` is pushed
-(`.github/workflows/installer-proof.yml`, `scripts/prove-install.mjs`). It signs with a key made in the run and changes the
-public key inside its installed copy of the public 2.0.0, so it does not prove the owner's signature on a real release.
+(`.github/workflows/installer-proof.yml`, `scripts/prove-install.mjs`), with the real app and stand-ins for two AI CLIs. It
+signs with a key made in the run and changes the public key inside its installed copy of the public 2.0.0 and inside the new
+packages, so it does not prove the owner's signature on a real release. The report and the machine's health are uploaded every
+four minutes (`installer-proof-<nn>`), because a machine that is lost keeps nothing.

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { COMMANDS } from '../../../src/contract/commands.ts';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { temporaryFolder } from '../temp.ts';
 import { publicHttps } from '../../../src/desktop/address.ts';
 import { createLink } from '../../../src/desktop/link.ts';
 import { clean, withLine } from '../../../src/desktop/update/notes.ts';
 import { granted } from '../../../src/desktop/microphone.ts';
-import { answerTo, builtOrTold, dataFolder, frameColor, loaderHashes, navigationAllowed, openingSize, profileFolder, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
+import { answerTo, builtOrTold, commitOf, dataFolder, frameColor, keptArgs, loaderHashes, navigationAllowed, openingSize, profileFolder, remakes, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
 
 const PAGE = 'faber-visual://localhost/0123456789abcdef0123456789abcdef.html';
 
@@ -46,6 +48,14 @@ test('a window that fails twice is told once and one that fails once just opens'
   }
 });
 
+test('a screen that breaks at every load is not made for ever', () => {
+  const ends: number[] = [];
+  assert.deepEqual([0, 1000, 2000].map((at) => remakes(ends, at)), [true, true, false]);
+  assert.equal(remakes(ends, 3000), true, 'the person opened it again: it counts from the start');
+  const rare: number[] = [];
+  assert.deepEqual([0, 50_000, 70_000, 125_000].map((at) => remakes(rare, at)), [true, true, true, true]);
+});
+
 test('the first colour is the saved look, and the default one when the look is not usable', () => {
   assert.equal(frameColor(undefined), '#08080a');
   assert.equal(frameColor({ base: 'unknown' }), '#08080a');
@@ -79,6 +89,21 @@ test('Faber says what it is without starting, and its data is never beside the p
   assert.equal(answerTo([], '3.0.0'), null);
   assert.equal(dataFolder({}, 'C:/config'), path.join('C:/config', 'Faber'));
   assert.equal(dataFolder({ FABER_DATA_DIR: 'F:/x' }, 'C:/config'), 'F:/x');
+});
+
+test('an installed Faber is started with its own flag and no switch of Chromium', () => {
+  assert.deepEqual(keptArgs(['--autostart']), ['--autostart']);
+  const foreign = ['--proxy-server=evil:1', '-ignore-certificate-errors', '/disable-web-security', '--no-sandbox', '--autostart=1', '--'];
+  assert.deepEqual(keptArgs([...foreign, '--autostart']), ['--autostart']);
+});
+
+test('the commit is the one the package was built from', () => {
+  const folder = temporaryFolder('commit');
+  assert.equal(commitOf(folder, undefined), 'unknown');
+  writeFileSync(path.join(folder, 'package.json'), '{"name":"faber"}');
+  assert.equal(commitOf(folder, 'abc'), 'abc', 'a run from source');
+  writeFileSync(path.join(folder, 'package.json'), '{"commit":"0123abc"}');
+  assert.equal(commitOf(folder, 'other'), '0123abc');
 });
 
 test("the window's profile is what the uninstaller's box clears, and only that", () => {
