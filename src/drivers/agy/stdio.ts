@@ -1,9 +1,12 @@
 // Faber's own program as the tool server agy starts: it joins its standard streams to the relay of the running Faber.
+// The command line answers to it (src/cli/main.ts), so this file imports nothing more: its start is all agy waits for.
 import { connect, type Socket } from 'node:net';
 import type { Readable, Writable } from 'node:stream';
-import { LOCALHOST, SECRET_VARIABLE } from './bridge.ts';
 
 export const FLAG = '--faber-conversation-mcp';
+/** How the tool server gets the secret. */
+export const SECRET_VARIABLE = 'FABER_AGY_MCP_SECRET';
+export const LOCALHOST = '127.0.0.1';
 
 export const validSecret = (secret: string): boolean => /^[0-9a-f]{64}$/.test(secret);
 

@@ -24,6 +24,8 @@ export const JOURNAL = 'journal.json';
 export const LEFTOVERS = 'leftovers.json';
 /** The `tools` folders beside which a cut move left half a copy while their drive was away. The first engine never reads it. */
 const HALVES = 'halves.json';
+/** Copies renamed into place with no note saying so, while their drive was away. The first engine never reads it. */
+const UNNOTED = 'unnoted.json';
 /** On the destination, beside its `tools`. */
 export const STAGING = 'move-staging';
 /** The folders of a store that hold tools. */
@@ -92,6 +94,24 @@ async function settle(place: Place, { id, target, folder }: StorageLeftover, dis
   await removeTree(join(dirname(target), STAGING));
   return true;
 }
+/** Deletes, where the drive is back, a copy nobody noted: only once it proves to be the move's own, byte for byte. */
+async function sweepUnnoted(place: Place, disk: MoveDisk): Promise<void> {
+  const path = join(place.data, FOLDER, UNNOTED);
+  const found = await readList(path, leftoverList);
+  const kept: StorageLeftover[] = [];
+  for (const left of found) {
+    const { id, target, folder } = left;
+    if (!itemFolder(id, folder) || !isTools(target)) continue;
+    if (!(await usable(place, target))) {
+      kept.push(left);
+      continue;
+    }
+    const own = unswitched(await recorded(place, id)) && (await unnoted(place, target, left));
+    if (own && !(await deleteCopy(join(target, folder), disk).then(() => true, () => false))) kept.push(left);
+  }
+  if (kept.length === found.length) return;
+  await (kept.length === 0 ? removeDurable(path, disk) : writeDurable(path, encode(leftoverList, kept), disk));
+}
 /** Deletes the half copies whose drive is back. Only with no move cut: a journal reads its own staging copy first. */
 async function sweepHalves(place: Place, disk: MoveDisk): Promise<void> {
   const path = join(place.data, FOLDER, HALVES);
@@ -139,8 +159,8 @@ export async function recover(data: string, disk: MoveDisk = moveDisk): Promise<
   const read = await readJournal(join(own, JOURNAL));
   if (read === undefined) {
     await saveLeftovers();
-    // Only room is at stake: it never stops the start.
-    await sweepHalves(place, disk).catch(() => {});
+    // Only room is at stake: it never stops the start. The staging copies go after what reads them.
+    await sweepUnnoted(place, disk).then(() => sweepHalves(place, disk)).catch(() => {});
     return undefined;
   }
   // Without its journal nothing says which copy was the move's own, but the originals of every attempt still go back.
@@ -196,6 +216,15 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
     }
   }
   if (reachable) return removeTree(join(dirname(target), STAGING));
+  // Nobody can look there now: a later start does, before it takes the staging copies away.
+  const unsure: StorageLeftover[] = [];
+  for (const { id, folder, published, publishing } of items) {
+    if (publishing && !published && itemFolder(id, folder) && unswitched(await recorded(place, id))) unsure.push({ id, target, folder });
+  }
+  if (unsure.length > 0) {
+    const list = join(place.data, FOLDER, UNNOTED);
+    await writeDurable(list, encode(leftoverList, [...(await readList(list, leftoverList)), ...unsure]), disk).catch(() => {});
+  }
   const path = join(place.data, FOLDER, HALVES);
   const halves = await readList(path, halvesList);
   // Only room is at stake: a note that cannot be written never stops the start.
@@ -203,7 +232,7 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
 }
 /** Whether a copy nobody noted is the move's own: the first engine renames it into its place and only then says so. Its
  * staging copy is gone, and it is byte for byte the original, which stays. */
-async function unnoted({ root }: Place, target: string, { id, folder }: StorageMoving): Promise<boolean> {
+async function unnoted({ root }: Place, target: string, { id, folder }: Pick<StorageMoving, 'id' | 'folder'>): Promise<boolean> {
   if (!(await exists(join(target, folder))) || !(await exists(join(root, folder))) || (await exists(join(dirname(target), STAGING, id)))) return false;
   return Promise.all([readTree(root, join(root, folder), () => {}), readTree(target, join(target, folder), () => {})]).then(([a, b]) => sameTree(a, b), () => false);
 }

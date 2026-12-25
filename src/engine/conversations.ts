@@ -9,7 +9,7 @@ import { cleanName, endedCurrent } from '../core/model.ts';
 import { VERSION } from '../drivers/persona.ts';
 import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
-import type { HandlersOf } from '../contract/handlers.ts';
+import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import type { WithInputs } from './turns.ts';
@@ -17,8 +17,8 @@ import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
 import type { Changes, Conversations, ModuleFactory } from '../contract/ports.ts';
 import type { LiveConversation, Read } from '../contract/state.ts';
-import type { FromAgent } from '../host/dispatch.ts';
 import { Fail } from '../shared/failure.ts';
+import type { ConversationRow } from '../shared/host.ts';
 import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
 import { editable } from '../store/messages.ts';
 import { checkedFolder } from '../store/permissions.ts';
@@ -39,6 +39,8 @@ const LET_GO_EVERY = 5 * 60_000;
 const CLOSING = 3_000;
 /** A save that failed is tried again by itself: until it goes through, only memory has the change. */
 const RETRY_AFTER = 5_000;
+/** The longest the list is kept with no news of a change: a done card leaves it by the clock alone. */
+const LIST_KEPT = 1_000;
 
 interface Entry {
   readonly record: LiveConversation;
@@ -69,6 +71,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const removed = new Set<string>();
   const cleaning = new Set<Promise<void>>();
   let onScreen: string | undefined;
+  /** The list as last built, with the last rows made of it, until something may have changed one. */
+  let built: { readonly at: number; readonly list: readonly Summary[]; last?: { readonly asked: string; readonly rows: ConversationRow[] } } | undefined;
+  const changed = (): void => void (built = undefined);
   let cancelLetGo = (): void => {};
 
   const write = async (id: string): Promise<void> => {
@@ -96,6 +101,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
   const saves = coalesced(s.clock, SAVE_AFTER, write, saveFailed);
   const touch = (entry: Entry): void => {
+    changed();
     if (entry.record.messages.length > 0) entry.kept = true;
     if (entry.kept) saves.mark(entry.record.id);
   };
@@ -103,6 +109,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const entry = memory.get(id);
     if (!entry) return;
     entry.kept = true;
+    changed();
     saves.mark(id);
     try {
       await saves.flush(id);
@@ -112,6 +119,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
   };
 
+  for (const name of ['listed', 'turnStarted', 'turnEnded', 'running'] as const) s.news.on(name, changed);
   let telling = false;
   const listed = (id?: string): void => s.news.say('listed', id === undefined ? {} : { conversation: id });
   s.news.on('listed', () => {
@@ -132,6 +140,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     if (!found) throw gone();
     const record: LiveConversation = afterReading(found.conversation, s.clock.now(), s.newId);
     memory.set(id, { record, holds: 0, kept: true });
+    changed();
     return record;
   };
 
@@ -154,7 +163,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const working = record.messages.length > 0 ? { state: runState(record, s.turns.busy(record.id)) } : {};
     return { ...row, ...working, ...(ended && endedCurrent(ended, s.clock.now()) ? { ended } : {}) };
   };
-  const list = (): Summary[] => {
+  const build = (): Summary[] => {
     const rows = new Map(s.store.conversations.list().map((row) => [row.id, row]));
     for (const { record, kept } of memory.values()) {
       if (!kept || record.temporary) rows.delete(record.id);
@@ -170,6 +179,11 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       .map((row) => (row.state === 'working' && !memory.has(row.id) ? { ...row, state: 'interrupted' as const } : row))
       .sort((a, b) => b.updatedAt - a.updatedAt);
   };
+  const current = (): NonNullable<typeof built> => {
+    const at = s.clock.steady();
+    return built && at - built.at < LIST_KEPT ? built : (built = { at, list: build() });
+  };
+  const list = (): readonly Summary[] => current().list;
 
   /** Where a session may start: what was checked is what is used, and a link put there since may lead somewhere else. */
   const checked = async (folder: string): Promise<string> => {
@@ -192,6 +206,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
 
   const forget = (id: string, deleted: boolean): void => {
     memory.delete(id);
+    changed();
     failing.delete(id);
     stopRetry(id);
     if (deleted) removed.add(id);
@@ -327,6 +342,23 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         });
       });
     },
+    restored: (id, saved) =>
+      change(id, ({ record: c }) => {
+        c.messages = saved.messages.map(freezeTools);
+        if (saved.piece_values.length > 0) c.pieceValues = saved.piece_values;
+        else delete c.pieceValues;
+        for (const name of ['tentative', 'nativeFork', 'rewindNative', 'rewindNotice', 'reported', 'keepGoing', 'compacting', 'choice', 'plan', 'context', 'rewindSummary', 'queued'] as const) delete c[name];
+        c.sessions = saved.native ? { codex: saved.native.thread } : {};
+        if (saved.native) c.rewindNative = saved.native;
+        else c.rewindNotice = 'note.rewind.savedMessages';
+        if (saved.choice) c.choice = saved.choice;
+        if (saved.plan) c.plan = saved.plan;
+        if (saved.context) c.context = saved.context;
+        if (saved.summary !== null) c.rewindSummary = saved.summary;
+        if (saved.queued.length > 0) c.queued = saved.queued.map(({ sending: _sending, ...queued }) => queued);
+        c.updatedAt = s.clock.now();
+        return true;
+      }),
     append: (id, messages) =>
       void change(id, ({ record }) => {
         record.messages.push(...messages.map(freezeTools));
@@ -347,6 +379,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         record.messages = record.messages.filter((m) => !mine.has(m));
         if (archivedAt !== undefined) record.archivedAt = archivedAt;
         entry.kept = kept;
+        changed();
         throw e;
       }
     },
@@ -426,7 +459,12 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       const at = record?.messages.findIndex((m) => m.id === messageId) ?? -1;
       return at < 0 ? null : (record?.messages.slice(Math.max(0, at - PAGE), at).map(shownMessage) ?? null);
     },
-    conversations: (filter) => rowsOf(list(), running(), filter),
+    conversations(filter) {
+      const [now, states] = [current(), running()];
+      const asked = JSON.stringify([filter, [...states]]);
+      if (now.last?.asked !== asked) now.last = { asked, rows: rowsOf(now.list, states, filter) };
+      return now.last.rows;
+    },
     conversation: reads.conversation,
     conversation_headers: reads.headers,
     conversation_steps: reads.steps,
@@ -458,7 +496,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       });
       listed(id);
     },
-    async pin({ id, on, by }, { agent = by != null }: FromAgent) {
+    async pin({ id, on, by }, { agent = by != null }: Call) {
       if (agent && !on) throw new Fail('error.session.refused', 'only the person unpins a conversation');
       const { pinnedAt, archivedAt } = await port.open(id);
       if (on === (pinnedAt !== undefined) || (on && archivedAt !== undefined)) return;
@@ -469,7 +507,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       });
       listed(id);
     },
-    async archive({ id, on, by }, { agent = by != null }: FromAgent) {
+    async archive({ id, on, by }, { agent = by != null }: Call) {
       if (!agent) return setArchived(s, id, on);
       if (!on) throw new Fail('error.session.refused', 'only the person can bring an archived conversation back');
       // Without a token nobody knows whose conversation it is, so leaving the token out gives nothing.

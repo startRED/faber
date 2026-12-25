@@ -101,6 +101,62 @@ test('a streaming reply is written a tenth of a second after it changed, and onc
   }
 });
 
+test('the list and its rows are built once until something changes, and every change shows at once', async (t) => {
+  const items: { conversationId: string; state: string }[] = [];
+  const { engine, port, files, clock } = await opened(t, undefined, { turns: fixed({ busy: (id: string) => items.some((item) => item.conversationId === id), running: () => ({ items, revision: 0 }), needsYou: () => false }) });
+  const rows = (filter = {}) => engine.handlers.conversations!(filter, { outside: true, checkRevoked: () => {} }) as readonly { id: string; title: string; state: string; pinned: boolean }[];
+  const { id } = port.create({ area: 'chat', title: 'One' });
+  await port.appendSaved(id, [says('q')]);
+  const { list, write } = files;
+  let builds = 0;
+  files.list = () => (builds++, list());
+  const before = [port.listed(), rows()] as const;
+  assert.ok(port.listed() === before[0] && rows() === before[1]);
+  assert.equal(builds, 1);
+  assert.deepEqual(rows({ query: 'other' }), [], 'another question has its own rows');
+
+  port.edit(id, 'conversations', (c) => void (c.pinnedAt = 1));
+  assert.equal(rows()[0]?.pinned, true);
+  port.title(id, 'Two', 'first');
+  assert.deepEqual([rows()[0]?.title, port.listed()[0]?.title], ['Two', 'Two']);
+  items.push({ conversationId: id, state: 'working' });
+  assert.equal(rows()[0]?.state, 'working', 'what runs is read at each call');
+  engine.services.news.say('running', { items: [], moved: [id] });
+  assert.equal(port.listed()[0]?.state, 'working');
+  items.pop();
+  const other = port.create({ area: 'chat', title: 'Other' });
+  port.append(other.id, [says('o')]);
+  assert.equal(rows().length, 2);
+  let left: number | undefined;
+  engine.services.news.on('gone', () => void (left ??= port.listed().length));
+  await port.remove(other.id);
+  assert.equal(left, 1, 'whoever hears that it is gone no longer finds it');
+  assert.deepEqual(rows().map((row) => row.id), [id]);
+  const empty = port.create({ area: 'chat', title: 'Empty' });
+  assert.equal(port.listed().length, 1);
+  const saving = port.saved(empty.id);
+  assert.equal(port.listed().length, 2);
+  await saving;
+  await port.remove(empty.id);
+  port.edit(id, 'conversations', (c) => void (c.archivedAt = 5));
+  assert.deepEqual([rows(), port.listed()[0]?.archived], [[], true]);
+  files.write = busy;
+  const refused = port.appendSaved(id, [says('late')]);
+  assert.deepEqual([rows().length, port.listed()[0]?.archived ?? false], [1, false]);
+  await assert.rejects(refused);
+  files.write = write;
+  assert.deepEqual([rows(), port.listed()[0]?.archived], [[], true], 'a message that was not saved leaves the row as it was');
+
+  port.listed();
+  const last = builds;
+  clock.tick(999);
+  port.listed();
+  assert.equal(builds, last);
+  clock.tick(1);
+  port.listed();
+  assert.equal(builds, last + 1, 'the clock alone also changes a row');
+});
+
 test('a conversation deleted while it opens does not come back', async (t) => {
   const dataDir = join(root, `w${++worlds}`);
   const first = await opened(t, dataDir);

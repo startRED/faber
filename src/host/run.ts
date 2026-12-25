@@ -15,9 +15,9 @@ import type { ClaudeParts } from '../drivers/claude/open.ts';
 import * as persona from '../drivers/persona.ts';
 import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { installGate } from '../engine/install_gate.ts';
-import { notPorted } from '../engine/not_ported.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
 import { appTools } from '../engine/tools.ts';
+import { pluginsOff } from '../engine/tools/start_reports.ts';
 import { STARTUP_LOG } from '../desktop/startup.ts';
 import { logTo } from '../desktop/update/notes.ts';
 import { eventBus } from '../lib/bus.ts';
@@ -32,15 +32,17 @@ import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
-import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
+import { atStart, claimData, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
+import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
 import { accessOf, accessParts, loadedFirst } from './access.ts';
 import { agentCommands } from './agent_commands.ts';
-import { type Dispatch, dispatcher } from './dispatch.ts';
+import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
 import { type InstallCalls, installCalls } from './install.ts';
 import { gitService } from './git.ts';
+import { publicNet } from './net.ts';
 import { hostStore } from './store.ts';
 import { shortRun } from './tools.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
@@ -97,6 +99,11 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   const unhook = test ? undefined : installHook(dataDir, version, commit);
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
   const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
+  // The folder is claimed before anything moves in it, so no second engine opens in the middle of a move.
+  const claimed = await claimData(dataDir, outside.quit).catch((e: unknown) => {
+    held.close();
+    throw e;
+  });
   // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
   const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;
@@ -106,7 +113,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       return undefined;
     });
   const pool = workers();
-  const store = await hostStore(dataDir, pool, { claim: true }).catch(async (e: unknown) => {
+  const store = await hostStore(dataDir, pool, { claimed }).catch(async (e: unknown) => {
     moving?.close();
     held.close();
     await pool.close();
@@ -117,7 +124,8 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   // Before the engine: a conversation that goes on by itself already gives its AI a token.
   const secret = freshSecret();
   let privateChat = (_id: string): boolean => false;
-  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), feed: feed() });
+  let access: Access | undefined;
+  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), familyOf: (id) => access?.familyOf(id), feed: feed() });
   const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
   const tell = (event: AppEvent): void => {
     if (event.type === 'running') toShell('running', event);
@@ -144,7 +152,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
     programs,
     launcher: clis,
     git: gitService(),
-    net: notPorted('net'),
+    net: publicNet(),
     shell: outside.shell,
     workers: pool,
     tell,
@@ -161,8 +169,10 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       // Every open data folder and what was moved to another drive, not only this one.
       dataRoots: () => storeRoots().dataRoots(),
       dataDir,
+      gemini: antigravityParts(),
       codex: codexParts(() => tuningOf(store.settings.now()).apps ?? false),
       originalSkills: ORIGINAL_SKILLS,
+      pluginsOff: () => pluginsOff(store.toolChecks),
       localEnvironment: (run) => engine.services.local.environment(run),
     }), secret),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
@@ -172,7 +182,8 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   privateChat = (id) => engine.services.conversations.get(id)?.temporary === true;
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
-  const run = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));
+  const rules = (access = accessOf(engine.services, accessParts(engine.services, handlers)));
+  const run = loadedFirst(engine.services, dispatcher({ handlers, access: rules, asks, announce: tell, testHooks: test, crashed }));
   let serving: Promise<{ close(): void } | undefined> | undefined;
   const close = async (): Promise<void> => {
     // Before anything that takes time: the end of a Windows session gives a few seconds, and it is no crash.

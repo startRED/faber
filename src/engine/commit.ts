@@ -51,9 +51,9 @@ export function commitsOf(s: Services): Commits {
   const mine = marks.get(s.conversations) ?? new Set<string>();
   marks.set(s.conversations, mine);
 
-  const planned = async (id: string): Promise<WorkCopy> => {
+  const planned = async (id: string, detail?: string): Promise<WorkCopy> => {
     const copy = await copyOf(s, id);
-    if (!copy) throw new Fail('error.commit.unavailable');
+    if (!copy) throw new Fail('error.commit.unavailable', detail);
     return copy;
   };
   /** Files an answer, its checks or a helper is still writing are not a stable choice (a server the AI left running is not). */
@@ -81,8 +81,9 @@ export function commitsOf(s: Services): Commits {
         throw new Fail(e instanceof Fail ? e.key : 'error.changes.read');
       });
     },
+    // Every refusal of a commit carries a detail, empty when git said nothing.
     async save(id, paths, message) {
-      const copy = await planned(id);
+      const copy = await planned(id, '');
       // Marked in the same step as the check, so a message sent while git and the repository's hooks work is queued.
       if (writes(id)) throw new Fail('error.commit.busy', '');
       mine.add(id);
