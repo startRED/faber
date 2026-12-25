@@ -103,7 +103,9 @@ test("Faber's own list opens nothing else of a big project, and leaves out a not
   assert.deepEqual(paths(await listFaber(project(Object.fromEntries(older.map((path) => [path, '- Older note\n']))))), older.toSorted());
 });
 
-test('the list stops at its number of files, and says so', async () => {
+test('the list stops at its number of files, and says so', async (t) => {
+  // It also stops after 5 seconds, which a busy PC can reach before the 256 files.
+  t.mock.method(performance, 'now', () => 0);
   const root = project();
   for (let i = 0; i < 300; i++) put(root, `.faber/tasks/${i}.md`, '- Task\n');
   const found = await listFaber(root);
