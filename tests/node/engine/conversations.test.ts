@@ -9,6 +9,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { conversations } from '../../../src/engine/conversations.ts';
+import { copiesWith } from '../../../src/engine/copies.ts';
 import { saveAttachments } from '../../../src/engine/conversations/attachments.ts';
 import { savedFirst } from '../../../src/host/access.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
@@ -58,6 +59,22 @@ const until = async (what: () => unknown): Promise<void> => {
   while (!what() && performance.now() < end) await pause(5);
   assert.ok(what(), 'it never came');
 };
+
+test('a surviving copy works without the original checkout', async (t) => {
+  const { port, store, dataDir } = await opened(t, undefined, {
+    copies: copiesWith(() => ({})),
+    projects: fixed({ folder: async () => { throw new Fail('error.project.missing'); } }),
+  });
+  const original = join(dataDir, 'offline');
+  await store.projects.change(() => [{ id: 'p', name: 'Project', path: original }]);
+  const path = join(dataDir, 'copies', 'work');
+  const folder = join(path, 'apps', 'web');
+  mkdirSync(folder, { recursive: true });
+  port.create({ id: 'work', area: 'project', projectId: 'p', copy: { path, root: original, branch: 'b', sub: 'apps/web' } });
+  assert.equal(await port.folder('work'), folder);
+  await store.projects.change(() => []);
+  await assert.rejects(port.folder('work'), { key: 'error.projectGone' });
+});
 
 test('a deletion that is refused still saves what was not saved yet', async (t) => {
   const { engine, files, port, saved } = await opened(t);
@@ -436,6 +453,13 @@ test('a refused deletion puts the chat back in its group and keeps what changed 
 });
 
 const NOTE = { name: 'private.txt', base64: Buffer.from('private').toString('base64') };
+
+test('attachments report a chat folder creation failure', async (t) => {
+  const { engine, port } = await opened(t);
+  const { id } = port.create({ area: 'chat' });
+  writeFileSync(engine.services.chatDir, 'blocked');
+  await assert.rejects(saveAttachments(engine.services, id, [NOTE]), { key: 'error.projectSandbox' });
+});
 const temporaryChat = async ({ port }: Awaited<ReturnType<typeof opened>>, more: Partial<Conversation> = {}) => {
   const { id } = port.create({ area: 'chat', temporary: true, ...more });
   await port.saved(id);

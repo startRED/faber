@@ -181,10 +181,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       if (c.area !== 'project') return false;
       return c.copy ? !made(c.copy) : (c.messages.length === 0 || c.projectStartPending === true) && (projectOf(c)?.separateCopies ?? false);
     },
-    folder: (id) => {
-      const copy = s.conversations.get(id)?.copy;
-      return copy ? storage.folder(id, copy) : null;
-    },
+    folder: (id, copy = s.conversations.get(id)?.copy) => copy ? storage.folder(id, copy) : null,
     async ready(id, reply) {
       const under = making.get(id);
       if (under) return under;

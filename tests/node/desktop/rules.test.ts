@@ -33,6 +33,13 @@ test('a file that is gone is said, instead of a file manager that shows nothing'
   assert.deepEqual(shown, [import.meta.filename]);
 });
 
+test('a file manager refusal is reported for an existing item', async () => {
+  const folder = temporaryFolder('reveal');
+  await revealed(folder, async () => 1);
+  await assert.rejects(revealed(folder, async () => 5), { message: 'error.file.show' });
+  await assert.rejects(revealed(folder, async () => { throw new Error('refused'); }), { message: 'error.file.show' });
+});
+
 test('the first window fits the work area of common laptops', () => {
   // Screen, taskbar taken off, and scale. The invisible resize borders of a centred window need 8 logical px a side.
   for (const [width, height, scale] of [[1920, 1008, 1.5], [1366, 720, 1], [2560, 1504, 2], [1920, 1128, 1.5]] as const) {

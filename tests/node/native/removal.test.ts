@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { after, test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
@@ -83,21 +83,29 @@ test('a large folder nothing refuses goes whole, in parts that leave the disk to
   assert.ok(!existsSync(tree));
 });
 
-const large = (tree: string, folders: number): void => {
+const large = async (tree: string, folders: number): Promise<void> => {
   for (let i = 0; i < folders; i++) {
-    mkdirSync(join(tree, `${i}`), { recursive: true });
-    for (let j = 0; j < 200; j++) writeFileSync(join(tree, `${i}`, `${j}`), '');
+    const dir = join(tree, String(i));
+    await mkdir(dir, { recursive: true });
+    for (let j = 0; j < 200; j += 20) {
+      await Promise.all(Array.from({ length: 20 }, (_, n) => writeFile(join(dir, String(j + n)), '')));
+    }
   }
 };
 
 test('a quiet removal runs behind everything else, any other does not', { skip: !windows, timeout: 120_000 }, async (t) => {
   // The lowest priority any thread of this process has, looked at from outside until it is the one of background mode.
-  const look = (seconds: number): string => `[Console]::Out.WriteLine('looks'); $low = 99; $end = (Get-Date).AddSeconds(${seconds})
-    while ($low -gt 4 -and (Get-Date) -lt $end) { foreach ($one in (Get-Process -Id ${process.pid}).Threads) { if ($one.BasePriority -lt $low) { $low = $one.BasePriority } } }
+  const look = (seconds: number): string => `$target = [Diagnostics.Process]::GetProcessById(${process.pid})
+    [Console]::Out.WriteLine('looks'); $low = 99; $watch = [Diagnostics.Stopwatch]::StartNew()
+    while ($low -gt 4 -and $watch.Elapsed.TotalSeconds -lt ${seconds}) {
+      $target.Refresh()
+      foreach ($one in $target.Threads) { if ($one.BasePriority -lt $low) { $low = $one.BasePriority } }
+      [void][Threading.Thread]::Yield()
+    }
     [Console]::Out.WriteLine("lowest $low")`;
   const lowest = async (quiet: boolean): Promise<number> => {
     const tree = join(folder(t), 'tree');
-    large(tree, 30);
+    await large(tree, 30);
     const eye = await spawn({ file: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), args: ['-NoProfile', '-NonInteractive', '-Command', look(quiet ? 20 : 3)] });
     atEnd(t, () => { eye.close(); });
     let said = '';
@@ -115,7 +123,7 @@ test('a quiet removal runs behind everything else, any other does not', { skip: 
 test('closing cuts a quiet removal, and what it left goes later, with nothing outside touched', { skip: !windows, timeout: 120_000 }, async (t) => {
   const [outer, elsewhere] = [folder(t), folder(t)];
   const [tree, kept] = [join(outer, 'tree'), file(elsewhere, 'kept.txt')];
-  large(tree, 60);
+  await large(tree, 60);
   symlinkSync(elsewhere, join(tree, '0', 'link'), 'junction');
   symlinkSync(elsewhere, join(tree, 'zz'), 'junction');
   const beside = file(outer, 'tree-2', 'near.txt');
