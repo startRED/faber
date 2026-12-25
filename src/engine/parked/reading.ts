@@ -16,7 +16,7 @@ const UNREAD = 32;
 
 /** Words that only lead to the program that runs: wrappers that run the program after them, and the shell's own keywords. */
 const LEADS = new Set(['$', '!', 'sudo', 'env', 'exec', 'nohup', 'time', 'timeout', 'nice', 'command', 'xargs', 'then', 'do', 'else', 'if', 'while', 'until']);
-const NUMBER = /^[+-]?((\d+\.?\d*|\.\d+)(e[+-]?\d+)?|inf|infinity|nan)$/i;
+const NUMBER = /^[+-]?((\d+(?:\.\d*)?|\.\d+)(e[+-]?\d+)?|inf|infinity|nan)$/i;
 const RUNS_ON_EACH = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 
 const DELETES = new Set(['rm', 'rmdir', 'del', 'erase', 'rd', 'unlink', 'shred', 'remove-item', 'ri']);

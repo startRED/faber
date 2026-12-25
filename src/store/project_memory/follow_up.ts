@@ -2,7 +2,7 @@
 import type { FollowUpTask } from '../../shared/model.ts';
 import { missing, retryBusy } from '../../lib/files.ts';
 import { revision } from '../../lib/ids.ts';
-import { byteLength, isBlank, lines, takeChars, trim } from '../../lib/text.ts';
+import { byteLength, isBlank, lines, takeChars, trim, withoutEnds } from '../../lib/text.ts';
 import type { MemoryDirectory } from '../../native/index.ts';
 import { Fail } from '../../shared/failure.ts';
 import { MAX_ENTRIES } from './entries.ts';
@@ -41,7 +41,7 @@ export const followUpReady = (text: string, files: readonly string[]): boolean =
   const there = (name: string): boolean =>
     stems.some((stem) => {
       const [, order, task] = /^([0-9]+)-([^]*)$/.exec(stem) ?? [];
-      return stem === name.replace(/(?:\.md)+$/, '') || (order !== undefined && (task === name || order === name));
+      return stem === name.replace(/(?<!\.md)(?:\.md)+$/, '') || (order !== undefined && (task === name || order === name));
     });
   return !depends.split(',').map(trim).some((name) => name !== '' && name !== 'none' && there(name));
 };
@@ -65,7 +65,7 @@ export const writeFollowUp = async (path: string, task: FollowUp): Promise<Follo
     using project = await Project.open(path);
     using dir = await tasksFolder(project, childFolder);
     const orders = (await namesOf(dir)).map((name) => BigInt(/^\+?([0-9]+)-/.exec(name)?.[1] ?? 0)).filter((order) => order <= LAST);
-    const slug = takeChars(task.title, 64).replace(/[^A-Za-z0-9]/gu, '-').replace(/^-+|-+$/g, '').toLowerCase();
+    const slug = withoutEnds(takeChars(task.title, 64).replace(/[^A-Za-z0-9]/gu, '-'), '-').toLowerCase();
     let order = orders.reduce((a, b) => (a > b ? a : b), 0n);
     for (let tries = 0; tries < 32; tries++) {
       if (++order > LAST) throw refused();

@@ -1,6 +1,7 @@
 // Replaces only the roots the caller names; never guesses whether ordinary text is a path.
+import { withoutLast } from '../../lib/text.ts';
 
-export const fileName = (path: string): string => path.replace(/[/\\]+$/, '').split(/[/\\]/).at(-1) ?? '';
+export const fileName = (path: string): string => withoutLast(path, '/\\').split(/[/\\]/).at(-1) ?? '';
 
 const literal = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 const rooted = (root: string): string => root.split(/[/\\]/).map(literal).join('[/\\\\]');
@@ -13,7 +14,7 @@ export class Paths {
 
   constructor(workingFolder: string, home: string, windows: boolean) {
     this.#roots = [{ root: workingFolder, label: fileName(workingFolder) }, { root: home, label: '~' }]
-      .map(({ root, label }) => ({ root: root.replace(/[/\\]+$/, ''), label }))
+      .map(({ root, label }) => ({ root: withoutLast(root, '/\\'), label }))
       .filter(({ root }) => root !== '')
       // A working folder inside the home folder keeps its own name instead of becoming ~/… .
       .sort((a, b) => b.root.length - a.root.length);

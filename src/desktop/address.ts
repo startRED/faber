@@ -1,6 +1,7 @@
 // Which web addresses a drawn page may reach: public HTTPS hosts, never this computer or its network. URL-level filtering,
 // not a DNS firewall.
 import { isIPv4 } from 'node:net';
+import { withoutLast } from '../lib/text.ts';
 
 const LOCAL_NAMES = ['localhost', 'local', 'internal', 'lan', 'home', 'tauri.localhost', 'ipc.localhost'];
 
@@ -41,7 +42,7 @@ export function publicHttps(source: string): boolean {
     return false;
   }
   if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') return false;
-  const host = url.hostname.toLowerCase().replace(/\.+$/, '');
+  const host = withoutLast(url.hostname.toLowerCase(), '.');
   if (host.startsWith('[')) return publicIpv6(host.slice(1, -1));
   if (isIPv4(host)) return publicIpv4(host);
   return host.includes('.') && !LOCAL_NAMES.some((name) => host === name || host.endsWith(`.${name}`));

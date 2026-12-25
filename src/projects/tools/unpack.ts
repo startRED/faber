@@ -3,9 +3,9 @@
 import { mkdir, open, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setImmediate as breathe } from 'node:timers/promises';
+import { withoutLast } from '../../lib/text.ts';
 import { Fail } from '../../shared/failure.ts';
 import { sanitizeArchivePath } from '../../store/install.ts';
-import { withoutLast } from '../project_skills/front.ts';
 import { portableName, portablePath } from './names.ts';
 import { checkFile } from './npm/file.ts';
 import { tarEntries } from './unpack/tar.ts';

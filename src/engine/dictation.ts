@@ -69,7 +69,7 @@ export const dictationWith = (sources: Sources): LeafFactory<'dictation'> => (s)
         await whileInstalling(windowless, async () => {
           call.checkRevoked();
           // A test names its own source; a download never reaches the network from one without it.
-          const source = process.env['FABER_SETUP_SOURCE']?.replace(/\/+$/, '');
+          const source = process.env['FABER_SETUP_SOURCE']?.replace(/(?<!\/)\/+$/, '');
           await install(s.dataDir, model, s.version, source, sources.download);
         });
       },

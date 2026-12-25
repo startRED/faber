@@ -1,6 +1,7 @@
 // Where the channel of one Faber lives. Each data folder has its own, so a test build with `FABER_DATA_DIR` never answers for
 // the installed Faber, and the client finds it from the same folder the app uses.
 import { join } from 'node:path';
+import { withoutLast } from '../lib/text.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -24,7 +25,7 @@ export const fnv1a = (text: string): bigint => {
 };
 /** The pipe of the Faber that keeps its data in `data`. Windows paths ignore case and either slash. */
 export const pipeOf = (data: string): string => {
-  const folder = data.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase();
+  const folder = withoutLast(data.replaceAll('/', '\\'), '\\').toLowerCase();
   return `\\\\.\\pipe\\faber-${fnv1a(folder).toString(16).padStart(16, '0')}`;
 };
 
