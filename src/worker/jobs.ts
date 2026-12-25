@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { roomsOf } from '../engine/rooms.ts';
 import { exportJob } from '../store/export.ts';
 import { STORE_JOBS } from '../store/jobs.ts';
+import { judgeRequest } from '../store/permissions/request.ts';
 import { savedUsage } from '../store/usage_history.ts';
 
 export const JOBS = {
@@ -19,6 +20,8 @@ export const JOBS = {
   ...STORE_JOBS,
   /** One saved conversation as Markdown. In a thread of its own: `exportConversation`. */
   exportJob,
+  /** Whether a long request of an AI must be refused. In a thread of its own: `store/permissions/request.ts`. */
+  judgeRequest,
   /** The rooms of a project's folder, whose every source file is read and taken apart. */
   rooms: roomsOf,
 };

@@ -6,15 +6,15 @@ import { throughParents } from './links.ts';
 import { leadsInto } from './lookup.ts';
 import { besideIt } from './path.ts';
 import {
-  absolute, claudeRulePath, credentialPiece, folded, inside, insideAny, normal, pieceName, recordPiece, relocatedCredentials, relocatedSignIns, resolve,
+  ENGINE_NOTES, FABER_RECORDS, absolute, claudeRulePath, credentialPiece, folded, inside, insideAny, normal, pieceName, recordPiece, relocatedCredentials, relocatedSignIns, resolve,
   unified, type Var,
 } from './places.ts';
 import { CHOICE_FILE, storeRoots, type Permissions } from './ports.ts';
-import { CUT, CUT_NAMES, CUT_PIECES, QUOTES, bare, commandLine, field, isCut, isObject, textField, trimEndOf } from './text.ts';
+import { CUT, CUT_NAMES, CUT_PIECES, QUOTES, bare, commandLine, field, isCut, isObject, pieceIn, textField, trimEndOf } from './text.ts';
 import { READS, SHELLS, programOf, words } from './words.ts';
 
 /** The fields that hold what a request writes (a file's text, an edit's old and new strings, a patch), not what it acts on. */
-const CONTENTS: readonly string[] = ['content', 'old_string', 'new_string', 'diff', 'new_source'];
+export const CONTENTS: readonly string[] = ['content', 'old_string', 'new_string', 'diff', 'new_source'];
 
 /** Where an AI works, as its links lead, or null when it is not said. */
 const workedIn = (cwd: string | null): string | null => (cwd === null ? null : unified(realOr(cwd)));
@@ -134,10 +134,12 @@ export function deniesDataWrite(mode: Permissions, tool: string, input: unknown,
   return names(input, here, roots);
 }
 
+/** `recordPiece` of any piece of a text in the normal form, without cutting it: a request may be a megabyte long. */
+const RECORD = pieceIn(CUT_NAMES, [...FABER_RECORDS, ...ENGINE_NOTES].map((name) => name.toLowerCase()));
 /** Does a path or command name one of `FABER_RECORDS` or `ENGINE_NOTES`? What is written (a file's text, an edit's old and
  * new strings, a patch) is skipped: a source file or a note that mentions a record's name is ordinary work. */
 export function namesRecord(input: unknown): boolean {
-  if (typeof input === 'string') return normal(input).split(CUT_NAMES).some(recordPiece);
+  if (typeof input === 'string') return RECORD.test(normal(input));
   if (Array.isArray(input)) return input.some(namesRecord);
   return isObject(input) && Object.entries(input).some(([key, value]) => !CONTENTS.includes(key) && namesRecord(value));
 }
