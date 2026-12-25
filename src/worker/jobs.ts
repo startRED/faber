@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { answer, scan } from '../core/map.ts';
 import { roomsOf } from '../engine/rooms.ts';
+import { changedFiles, folderFiles } from '../projects/verify/changes.ts';
 import { cleanPart } from '../projects/verify/clean.ts';
 import { seedCopy } from '../projects/project/seed.ts';
 import { result } from '../projects/verify/outcome.ts';
@@ -37,6 +38,9 @@ export const JOBS = {
   seedCopy,
   /** A part of what a check printed, without its secrets. */
   cleanPart,
+  /** What changed in a folder, or its sources when git knows nothing of it, with what tells each content. */
+  changedFiles,
+  folderFiles,
   /** What a check printed, read into its short form. */
   checkResult: result,
   /** The project's map for the agent, from every file of its folder. */

@@ -37,7 +37,8 @@ const NOTICE = '[line withheld: it looks like a secret]';
 /**
  * One part of an output: whole lines, or a piece of a line that is too long. Its last `ahead` bytes come again with the next
  * part and are only looked at, so a secret cut by the end of a part is still seen. Every pattern is plain ASCII, so the bytes
- * are read one for one and what is kept is exactly what was printed.
+ * are read one for one and what is kept is exactly what was printed. Each line is judged alone: a token a program breaks over two
+ * lines is not seen, except a private key.
  */
 export function cleanPart(part: Uint8Array, before: Before, ahead = 0): Cleaned {
   const state = { inKey: before.inKey };

@@ -24,14 +24,16 @@ const slowly = (world: string, ms: number): void => {
 const CODEX = readFileSync(resolve(import.meta.dirname, '../../fixtures/codex/chat.jsonl'), 'utf8').trim().split('\n');
 const useOf = (world: string, vendor: string, how: unknown): void => writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ [vendor]: how }));
 /** The recorded chat, which stops after its first words until `release`. */
-const holding = (world: string, vendor = 'claude'): void => {
-  const file = join(world, 'fake/holding.jsonl');
+const holdingFile = (world: string, vendor = 'claude') => {
+  const file = join(world, `fake/holding-${vendor}.jsonl`);
   const [lines, words] = vendor === 'claude' ? [CHAT, 'text_delta'] : [CODEX, 'agentMessage/delta'];
   const at = lines.findIndex((line) => line.includes(words)) + 1;
   rmSync(join(world, 'fake/release'), { force: true });
   writeFileSync(file, [...lines.slice(0, at), JSON.stringify({ dir: 'out', msg: { faber_hold: true } }), ...lines.slice(at)].join('\n'));
-  useOf(world, vendor, { file, any: true });
+  return { file, any: true };
 };
+const holding = (world: string, vendor = 'claude'): void => useOf(world, vendor, holdingFile(world, vendor));
+const textOf = (file: string): string | null => (existsSync(file) ? readFileSync(file, 'utf8') : null);
 const release = (world: string): void => writeFileSync(join(world, 'fake/release'), '');
 const use = (world: string, claude: unknown): void => writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ claude }));
 
@@ -78,6 +80,8 @@ test('a message is answered as it streams, saved, and there again after a restar
   await engine.idle();
   const title = 'A short title';
   await named(engine, id, title);
+  // A point is written whole when it closes, a moment after the reply.
+  await closedPoint(engine, id);
   const { ok: before } = await engine.call('open', { id });
   assert.equal(before.title, title);
   const [question, reply] = before.messages;
@@ -225,13 +229,17 @@ test('a session the CLI no longer has is said to be lost, and the next message s
   assert.ok(JSON.stringify(last?.sent).includes(ASKED), 'the history went along');
 });
 
+/** What the disk has of a conversation's last message: a streaming reply is saved again a moment after each change. */
+const savedText = (world: string, id: string): string => JSON.parse(textOf(join(world, 'data/conversations', `${id}.json`)) ?? '{"messages":[{"text":""}]}').messages.at(-1).text;
+
 test('Faber ended by force in the middle of a reply keeps its words, and the next start says it was cut', async (t) => {
-  const world = worldOf('cut');
-  slowly(world, 60);
+  const world = worldOf('forced');
+  holding(world);
   const engine = await started(world, t.after.bind(t));
   const id = await send(engine, ASKED);
   await streaming(engine, id);
-  await new Promise((over) => setTimeout(over, 400));
+  // The reply says no more, so what the screen has is what the next save has to hold.
+  await engine.when(() => savedText(world, id) !== '' && savedText(world, id) === followed(engine.said, id), 'the words on the disk');
   const over = new Promise((done) => engine.child.once('exit', done));
   engine.child.kill();
   await over;
@@ -239,8 +247,37 @@ test('Faber ended by force in the middle of a reply keeps its words, and the nex
   const { ended, messages } = (await again.call('open', { id })).ok;
   assert.equal(ended?.kind, 'interrupted');
   const cut = messages.at(-1);
-  assert.deepEqual([cut.status, cut.closed], ['stopped', true]);
-  assert.match(cut.text, /^Sunlight/);
+  assert.deepEqual([cut.status, cut.closed, cut.text], ['stopped', true, followed(engine.said, id)]);
+});
+
+test('work that an end by force cut goes on by itself in the same session, with either AI', async (t) => {
+  const world = worldOf('goes-on');
+  const use = { claude: { file: 'claude/chat.jsonl', any: true }, codex: { file: 'codex/chat.jsonl', any: true } };
+  writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ claude: holdingFile(world), codex: holdingFile(world, 'codex') }));
+  const engine = await started(world, t.after.bind(t), ['claude', 'codex']);
+  const cut = new Map<string, string>();
+  for (const vendor of ['claude', 'codex']) {
+    const { ok } = await engine.call('send', { req: { ...request(ASKED).req, choice: { vendor } } });
+    await streaming(engine, ok);
+    cut.set(vendor, ok);
+  }
+  await engine.when(() => [...cut.values()].every((id) => savedText(world, id) !== ''), 'the words on the disk');
+  const over = new Promise((done) => engine.child.once('exit', done));
+  engine.child.kill();
+  await over;
+  // The recording of Codex that begins with a thread it goes back to.
+  writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ ...use, codex: { file: 'codex/resume.jsonl', any: true } }));
+  const before = calls(world).length;
+  const again = await started(world, t.after.bind(t), ['claude', 'codex']);
+  for (const [vendor, id] of cut) {
+    // Twenty seconds after the start, once.
+    await again.when(() => messagesOf(again.said, id, 'assistant').some((m) => m.status !== 'streaming'), `${vendor} going on`);
+    const { messages, sessions } = (await again.call('open', { id })).ok;
+    assert.deepEqual(messages.map((m: { status?: string; wake?: { why: string } }) => m.status ?? m.wake?.why), [undefined, 'stopped', 'wake.resumed', 'done'], vendor);
+    assert.notEqual(messages[3].text, '');
+    const lines = calls(world).slice(before).filter((call) => call.vendor === vendor).map((call) => JSON.stringify(call));
+    assert.ok(lines.some((line) => line.includes(sessions[vendor]) && line.includes(vendor === 'claude' ? '--resume' : 'thread/resume')), `${vendor} went back to its session`);
+  }
 });
 
 test('a second engine on the same data is refused and the first goes on', async (t) => {
@@ -320,7 +357,6 @@ const repository = (world: string, name: string, separateCopies: boolean) => {
   git(path, 'commit', '-qm', 'first');
   return { id: name, name, path, separateCopies };
 };
-const textOf = (file: string): string | null => (existsSync(file) ? readFileSync(file, 'utf8') : null);
 const read = (folder: string, name = 'a.txt'): string | null => textOf(join(folder, name));
 /** The point of the last message, once nothing that began before it may still write. */
 const closedPoint = async (engine: Engine, id: string): Promise<{ messageId: string }> => {
@@ -432,9 +468,7 @@ for (const vendor of ['claude', 'codex']) {
     holding(world, vendor);
     const cut = await says('shared');
     const folder = writes();
-    // The words are saved a moment after they are shown.
-    const file = join(world, 'data/conversations', `${cut}.json`);
-    await engine.when(() => JSON.parse(textOf(file) ?? '{"messages":[{"text":""}]}').messages.at(-1).text !== '', 'the saved words');
+    await engine.when(() => savedText(world, cut) !== '', 'the words on the disk');
     const over = new Promise((done) => engine.child.once('exit', done));
     engine.child.kill();
     await over;

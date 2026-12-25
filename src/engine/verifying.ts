@@ -8,7 +8,7 @@ import type { CallAnswerer, Plans, Services } from '../contract/ports.ts';
 import type { Permissions } from '../contract/driver.ts';
 import type { TurnRef } from '../contract/state.ts';
 import { proving } from '../projects/project/checks.ts';
-import { BAD_LEVEL, changed, levelOf, ok, readLocal, type Request, text, type Verifier } from '../projects/verify.ts';
+import { BAD_LEVEL, levelOf, look, ok, readLocal, type Request, type Seen, text, type Verifier } from '../projects/verify.ts';
 import { nothing } from '../projects/verify/outcome.ts';
 import type { Area, Message, PlanPart, VerifyChecks } from '../shared/model.ts';
 import type { VerifyLevel, VerifyOutcome, VerifyVerdict } from '../shared/projects.ts';
@@ -75,7 +75,7 @@ export const needsYou = (m: Message, more: { failed?: boolean }): void => {
 export interface Prepared {
   readonly folder: string;
   readonly level: VerifyLevel;
-  readonly request: Omit<Request, 'changed'>;
+  readonly request: Omit<Request, keyof Seen>;
   readonly base: string | undefined;
 }
 /** A run from the moment it is asked for: a stop that comes while the project is still being read counts too. */
@@ -151,12 +151,12 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
   };
   const run: Verifying['run'] = async (conversation, { folder, level, request, base }, { stop }) => {
     if (!verifier || stop.aborted) return nothing(level, STOPPED);
-    const ask = async (): Promise<Request['changed']> => (s.git.missing() ? undefined : changed(s.git, folder, base));
+    const ask = (): Promise<Seen> => look(s.git.missing() ? null : s.git, folder, base, s.workers);
     const end = (): void => void verifier.stop(folder, conversation);
     stop.addEventListener('abort', end, { once: true });
     try {
       // The run counts from here: a stop while git is still asked what changed ends it before any check starts.
-      return await verifier.start({ folder, owner: conversation, level, request: async () => ({ ...request, changed: await ask(), again: ask }) });
+      return await verifier.start({ folder, owner: conversation, level, request: async () => ({ ...request, ...(await ask()), again: ask }) });
     } finally {
       stop.removeEventListener('abort', end);
     }

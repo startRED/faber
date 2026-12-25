@@ -109,9 +109,14 @@ export async function remove(depot: Depot, id: string, agent: boolean): Promise<
     await mkdir(removed, { recursive: true });
     await writeReceipt(removed, { commit, enabled: on, agent, restoring: false, restored: false });
     const files = join(removed, 'files');
-    await move(source, files);
+    // With the files where they were, the receipt goes too: it would refuse every update of a tool that is still installed.
+    const forget = (): Promise<void> => discard(root, removed).catch(() => {});
+    await move(source, files).catch(async (e: unknown) => {
+      await forget();
+      throw e;
+    });
     await writeLedger(depot, rest).catch(async (e: unknown) => {
-      await move(files, source).catch(() => {});
+      if (await move(files, source).then(() => true, () => false)) await forget();
       throw e;
     });
     await forgetOthers(depot, removed);

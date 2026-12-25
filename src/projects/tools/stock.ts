@@ -27,10 +27,10 @@ export interface Stock {
   readonly plugins: readonly PluginDefinition[];
 }
 export const itemOf = ({ items }: Stock, id: string): ToolItem | undefined => items.find((item) => item.id === id);
-export const pluginOf = ({ plugins }: Stock, id: string): PluginDefinition | undefined => plugins.find((plugin) => plugin.id === id);
+export const pluginOf = ({ plugins }: Pick<Stock, 'plugins'>, id: string): PluginDefinition | undefined => plugins.find((plugin) => plugin.id === id);
 
 /** The kind's folder under a store. */
-export const shelfOf = (stock: Stock, item: ToolItem): string => (item.runtime ? 'runtimes' : pluginOf(stock, item.id) ? 'plugins' : item.server ? 'servers' : 'plugin/skills');
+export const shelfOf = (stock: Pick<Stock, 'plugins'>, item: ToolItem): string => (item.runtime ? 'runtimes' : pluginOf(stock, item.id) ? 'plugins' : item.server ? 'servers' : 'plugin/skills');
 export const folderAt = (stock: Stock, root: string, item: ToolItem): string => join(root, shelfOf(stock, item), item.id);
 export const folderOf = async (stock: Stock, item: ToolItem): Promise<string> => folderAt(stock, await sourceRoot(stock, item.id), item);
 export const disabledCopy = async (stock: Stock, id: string): Promise<string> => join(await sourceRoot(stock, id), 'disabled', id);
@@ -62,6 +62,10 @@ export async function installed(stock: Stock): Promise<Map<string, string>> {
   } catch {
     // A damaged ledger lists nothing.
   }
+  return standing(stock, said);
+}
+/** Those of a ledger whose files are there. */
+export async function standing(stock: Stock, said: Ledger): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   for (const id of Object.keys(said).sort(byteOrder)) {
     const item = itemOf(stock, id);

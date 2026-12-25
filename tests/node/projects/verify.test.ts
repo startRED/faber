@@ -4,17 +4,17 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { testClock } from '../../../src/lib/clock.ts';
 import type { Workers } from '../../../src/lib/workers.ts';
-import { type Local, codexTool, failed, levelOf, mcpTool, NAME, ok, readLocal, text, type VerifierOptions, verifier } from '../../../src/projects/verify.ts';
+import { type Local, codexTool, failed, levelOf, mcpTool, NAME, ok, readLocal, type Request, type Seen, text, type VerifierOptions, verifier } from '../../../src/projects/verify.ts';
 import { journal } from '../../../src/projects/verify/journal.ts';
 import { ledger } from '../../../src/projects/verify/ledger.ts';
-import { MOVED, result } from '../../../src/projects/verify/outcome.ts';
+import { notOfTheWork, result } from '../../../src/projects/verify/outcome.ts';
 import { LOCAL_FILE, localVars, resultVariable, toolchain } from '../../../src/projects/verify/plan.ts';
 import { GUARD_EVERY, type Runner, type Started } from '../../../src/projects/verify/run.ts';
 import { UNKNOWN_FOLDER_LIMIT } from '../../../src/projects/verify.ts';
 import type { VerifyLevel, VerifyVerdict } from '../../../src/shared/projects.ts';
 import { JOBS } from '../../../src/worker/jobs.ts';
 import { temporaryFolder } from '../temp.ts';
-import { checkOf, ended, fake, type Fake, pass, passing, printed, request, silent, until, verdicts, verify } from './verify_support.ts';
+import { checkOf, ended, fake, type Fake, pass, passing, printed, request, seenOf, silent, until, verdicts, verify } from './verify_support.ts';
 
 const base = temporaryFolder('verify');
 let made = 0;
@@ -209,13 +209,13 @@ test('a failing check is never recorded and takes back what passed on the same c
   assert.deepEqual(runner.started, [DOCS]);
 });
 
-const docsAt = (hash: string) => async () => ({ base: '2'.repeat(40), files: [['docs/a.md', hash]] as [string, string][] });
+const docsAt = (hash: string) => async (): Promise<Pick<Request, 'changed' | 'marks'>> => seenOf({ 'docs/a.md': hash });
 test('a pass counts only for content that stayed as it was while the checks ran', async () => {
   const dir = folder();
   const runner = passing();
   const { v } = made_(runner);
   const asked = request(dir, 'fast', { 'docs/a.md': 'h1' }, only);
-  await verify(v, { ...asked, again: async () => undefined });
+  await verify(v, { ...asked, again: async () => ({}) });
   await verify(v, { ...asked, again: docsAt('h1') });
   assert.equal(runner.started.length, 2, 'the first is not remembered');
   await verify(v, asked);
@@ -235,13 +235,13 @@ test('a check whose files changed while it ran runs once more on what is there n
   // Good again on the new content: that is what is remembered.
   runner.script[DOCS] = ['docs ok', 0];
   const good = await verify(v, { ...asked, again: docsAt('h2') });
-  assert.ok(ok(good) && !text(good).includes(MOVED));
+  assert.ok(ok(good) && !text(good).includes('changed while'));
   runner.started.length = 0;
-  await verify(v, { ...asked, changed: await docsAt('h2')() });
+  await verify(v, { ...asked, ...(await docsAt('h2')()) });
   assert.deepEqual(runner.started, []);
 });
 
-test('a check that writes the files it reads runs twice at most, says so and is not remembered', async () => {
+test('a check that writes the files it reads runs twice at most, and its pass proves nothing', async () => {
   const dir = folder();
   const runner = passing();
   const { v } = made_(runner);
@@ -249,10 +249,40 @@ test('a check that writes the files it reads runs twice at most, says so and is 
   const asked = request(dir, 'fast', { 'docs/a.md': 'h1' }, { ...only, again: () => docsAt(`h${++hash}`)() });
   const out = await verify(v, asked);
   assert.equal(runner.started.length, 2);
-  assert.ok(ok(out));
-  assert.ok(text(out).includes(`; ${MOVED}`), text(out));
-  await verify(v, { ...asked, changed: await docsAt(`h${hash}`)(), again: docsAt(`h${hash}`) });
-  assert.equal(runner.started.length, 3);
+  assert.ok(!ok(out) && notOfTheWork(checkOf(out, DOCS)));
+  assert.match(text(out), /files it reads changed while it ran, both times/);
+  await verify(v, { ...asked, ...(await docsAt(`h${hash}`)()), again: docsAt(`h${hash}`) });
+  assert.equal(runner.started.length, 3, 'nor is it remembered');
+});
+
+test('a file that changes while the checks run counts too when what changed is not known, was deleted or has no hash', async () => {
+  for (const [before, after] of [
+    [{ marks: [['docs/a.md', '1:1']] }, { marks: [['docs/a.md', '1:2']] }],
+    [{ marks: [] }, { marks: [['docs/a.md', '1:1']] }],
+    [seenOf({ 'docs/a.md': 'h1', 'gone.rs': null }), seenOf({ 'docs/a.md': 'h2', 'gone.rs': null })],
+    [seenOf({ 'docs/a.md': 'h1' }), seenOf({ 'docs/a.md': 'h1', 'big.bin': null })],
+  ] as const satisfies [Seen, Seen][]) {
+    const dir = folder();
+    const runner = passing({ [DOCS]: ['broken', 1] });
+    runner.once[DOCS] = ['docs ok', 0];
+    const { changed: _, marks: __, ...asked } = request(dir, 'fast', {}, only);
+    const out = await verify(made_(runner).v, { ...asked, ...before, again: async () => after });
+    assert.equal(checkOf(out, DOCS).verdict, 'failed', JSON.stringify(after));
+  }
+});
+
+test('a check left out or passed before runs after all when a file it reads changes meanwhile', async () => {
+  const dir = folder();
+  const runner = passing();
+  const { v } = made_(runner);
+  const asked = request(dir, 'fast', { 'docs/a.md': 'h1' }, { again: docsAt('h1') });
+  await verify(v, asked);
+  runner.started.length = 0;
+  // `lint` reads no `.md`; a full list of one more check that runs gives the time for the change.
+  const out = await verify(v, { ...asked, commands: ['npm run lint', DOCS, 'node more.js'], again: async () => seenOf({ 'docs/a.md': 'h1', 'a.ts': 'x' }) });
+  assert.equal(checkOf(out, 'npm run lint').verdict, 'passed');
+  assert.deepEqual(runner.started.slice(0, 1), ['node more.js']);
+  assert.ok(runner.started.includes(DOCS));
 });
 
 test('a question about a game that is never answered holds no check for long, and never a stop', async () => {
@@ -278,6 +308,22 @@ test("a tool's upgrade changes what names it", async () => {
   assert.match(await toolchain('missing-tool', vars), /not found$/);
   for (const name of ['RUSTFLAGS', 'CARGO_BUILD_TARGET', 'Path']) assert.ok(resultVariable(name), name);
   for (const name of ['CARGO_HOME', 'CARGO_MAKEFLAGS', 'CARGO_INCREMENTAL', 'HOME']) assert.ok(!resultVariable(name), name);
+});
+
+test('a pass on tools that were upgraded since does not count, though Faber never closed', async () => {
+  const dir = folder();
+  const bin = folder();
+  const tool = join(bin, process.platform === 'win32' ? 'tool.exe' : 'tool');
+  writeFileSync(tool, 'v1');
+  const runner = fake({ 'tool check': ['ok', 0] });
+  const { v } = made_(runner);
+  const asked = request(dir, 'fast', { 'docs/a.md': 'h1' }, { commands: ['tool check'], local: { env: [], path: [bin] } });
+  await verify(v, asked);
+  await verify(v, asked);
+  assert.equal(runner.started.length, 1);
+  writeFileSync(tool, 'v2 longer');
+  await verify(v, asked);
+  assert.equal(runner.started.length, 2);
 });
 
 test('a check that passed on the same content is not run again and a changed file runs it', async () => {
