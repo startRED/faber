@@ -1,0 +1,37 @@
+# Throwaway: which tree makes the undo test of slice.test.ts fail.
+name: undo
+on:
+  push:
+    branches: ['check/undo-*']
+permissions:
+  contents: read
+jobs:
+  undo:
+    name: ${{ matrix.tree.name }} ${{ matrix.load }}
+    runs-on: windows-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        load: [idle, busy]
+        tree:
+          - { name: base, sha: b92f2ae83ae04304e9b9ec4f422858bf5c745138 }
+          - { name: words, sha: b0a2391b070133a01aaf66b42db2d29aebfda92e }
+          - { name: save, sha: 697f7888b4780adbea8b261f70a4e7f08dfa1780 }
+          - { name: pool, sha: 4713593103499b59854d1f48a518c67205b20893 }
+          - { name: contract, sha: 66d9cded83eb26ccc15430088638081d48c2f415 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - shell: bash
+        run: cp -r scripts/undo "$RUNNER_TEMP/undo" && git checkout --quiet ${{ matrix.tree.sha }} && npm ci
+      - shell: bash
+        env:
+          TREE: ${{ matrix.tree.name }}
+        run: node "$RUNNER_TEMP/undo/instrument.mjs" && node "$RUNNER_TEMP/undo/runs.mjs" 10 ${{ matrix.load }}
