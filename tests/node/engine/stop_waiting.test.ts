@@ -73,7 +73,7 @@ const left = ({ status, waitUntil, error, recovery, permissions, openingSession 
 const STOPPED = { status: 'stopped', waitUntil: undefined, error: undefined, recovery: undefined, permissions: undefined, openingSession: undefined };
 
 test('Stop ends a reply that waits for its quota: nothing goes at the reset, and what is typed next goes at once', async (t) => {
-  const d = await world(temporaryFolder(t));
+  const d = await world(temporaryFolder('stop-waiting'));
   const id = await waiting(d);
   const ended: string[] = [];
   d.s.news.on('turnEnded', (e) => void ended.push(`${e.reply}:${e.stopped}`));
@@ -90,7 +90,7 @@ test('Stop ends a reply that waits for its quota: nothing goes at the reset, and
 });
 
 test('a second Stop, and one on a reply that ended for its quota, leave no way for it to go on', async (t) => {
-  const d = await world(temporaryFolder(t));
+  const d = await world(temporaryFolder('stop-waiting'));
   const id = chat(d);
   out(d, 'claude', NOW + HOUR);
   await send(d, id, 'expensive');
@@ -105,7 +105,7 @@ test('a second Stop, and one on a reply that ended for its quota, leave no way f
 });
 
 test('Stop while the summary for another AI is written: the writer is let go and the other AI gets nothing', async (t) => {
-  const d = await world(temporaryFolder(t));
+  const d = await world(temporaryFolder('stop-waiting'));
   const long = 'word '.repeat(60_000);
   const id = chat(d, { messages: [
     { id: 'u0', role: 'user', text: long, at: 1 },
@@ -127,7 +127,7 @@ test('Stop while the summary for another AI is written: the writer is let go and
 });
 
 test('Faber closed after that Stop: the reply is stopped on the disk too, and nothing brings it back', async (t) => {
-  const folder = temporaryFolder(t);
+  const folder = temporaryFolder('stop-waiting');
   const d = await world(folder);
   const id = await waiting(d);
   await d.call('interrupt', { id });
