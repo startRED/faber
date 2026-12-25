@@ -88,7 +88,10 @@ check('right-click: a late correction belongs only to its word', () => {
     corrections('wrogn', ['wrong']);
     equal(menu(), undefined);
     corrections('sentense', ['sentence']);
-    menu()!.items[0]!.run();
+    const item = menu()!.items[0]!;
+    // The open menu has the focus; it gives it back before what was picked runs (ui/ContextMenu.tsx).
+    field.focus();
+    item.run();
     equal(field.value, 'wrogn sentence');
   } finally {
     clickOutside();
