@@ -5,7 +5,7 @@ import type { RunsOn, Vendor } from '../shared/model.ts';
 import type { Permissions, Subagents } from '../contract/driver.ts';
 import { bar, choosePacedScoped, chooseScoped, type FactorOf, KINDS, LEVELS, type Profile, SCOPES, scoped } from '../core/route.ts';
 import { asText, field, isRecord } from '../lib/json.ts';
-import { charCount, equalsIgnoringAsciiCase, isBlank, takeChars, trim, words } from '../lib/text.ts';
+import { charCount, equalsIgnoringAsciiCase, isBlank, takeChars, trim, withoutLast, words } from '../lib/text.ts';
 import { Refused } from './progress/common.ts';
 
 /** The name both drivers show for the call. */
@@ -129,7 +129,7 @@ export const localTool = () => ({
   name: NAME,
 });
 
-const isName = (word: string, name: string): boolean => equalsIgnoringAsciiCase(word.replace(/[0-9]+$/, ''), name);
+const isName = (word: string, name: string): boolean => equalsIgnoringAsciiCase(withoutLast(word, '0123456789'), name);
 const pieces = (text: string): string[] => text.split(/[^\p{Alphabetic}\p{N}_]/u);
 /** A file, a folder, an address or a name in code (`CLAUDE.md`, `src/openai/`) names no AI; `haiku/sonnet` names two. */
 const isFile = (word: string): boolean =>
@@ -357,10 +357,7 @@ const BARE_FILES = ['Makefile', 'Dockerfile', 'Justfile', 'README', 'LICENSE'];
 export const briefFiles = (brief: string): string[] => {
   const files = new Set<string>();
   for (const word of words(brief)) {
-    const path = word
-      .replace(/^[`'"()[\],;]+/, '')
-      .replace(/[`'"()[\],;.]+$/, '')
-      .replace(/:[0-9]+$/, '');
+    const path = withoutLast(word.replace(/^[`'"()[\],;]+/, ''), '`\'"()[],;.').replace(/:[0-9]+$/, '');
     const named = QUOTES.includes(word[0] ?? ' ') || /[/\\]/.test(path) || path.startsWith('.') || BARE_FILES.includes(path);
     const extension = /\.[\p{Alphabetic}\p{N}]{1,8}$/u.test(path);
     if ((named || extension) && path.replace(/[./\\]/g, '') !== '' && !path.includes('://')) files.add(path);

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { testClock } from '../../../src/lib/clock.ts';
+import type { Workers } from '../../../src/lib/workers.ts';
 import { type Local, codexTool, failed, levelOf, mcpTool, NAME, ok, readLocal, text, type VerifierOptions, verifier } from '../../../src/projects/verify.ts';
 import { journal } from '../../../src/projects/verify/journal.ts';
 import { ledger } from '../../../src/projects/verify/ledger.ts';
@@ -11,6 +12,7 @@ import { LOCAL_FILE, localVars, resultVariable, toolchain } from '../../../src/p
 import { GUARD_EVERY, type Runner, type Started } from '../../../src/projects/verify/run.ts';
 import { UNKNOWN_FOLDER_LIMIT } from '../../../src/projects/verify.ts';
 import type { VerifyLevel, VerifyVerdict } from '../../../src/shared/projects.ts';
+import { JOBS } from '../../../src/worker/jobs.ts';
 import { temporaryFolder } from '../temp.ts';
 import { checkOf, ended, fake, type Fake, pass, passing, printed, request, silent, until, verdicts, verify } from './verify_support.ts';
 
@@ -401,6 +403,40 @@ test('a check past its deadline is ended and said not to finish', async () => {
   assert.equal(checkOf(out, 'cargo t --claims').verdict, 'notFinished');
   assert.match(checkOf(out, 'cargo t --claims').summary ?? '', /did not finish in 15 minutes/);
   assert.deepEqual([failed(out), ok(out), runner.ended], [1, false, 3]);
+});
+
+/** A worker whose reading never ends by itself. */
+const stuck = () => {
+  const me = { asked: 0, closed: 0 };
+  const run = async (name: string, ...args: Parameters<typeof JOBS.cleanPart>): Promise<unknown> => {
+    if (name === 'cleanPart') return JOBS.cleanPart(...args);
+    me.asked++;
+    return new Promise(() => {});
+  };
+  return { me, worker: () => ({ run, close: async () => void me.closed++ }) as unknown as Workers };
+};
+const LONG = `${'a word\n'.repeat(2000)}`;
+
+test('Stop ends a run whose output is still being read, and the worker with it', async () => {
+  const dir = folder();
+  const { me, worker } = stuck();
+  const { v } = made_(passing({ [DOCS]: [LONG, 1] }), { worker });
+  const run = verify(v, request(dir, 'fast', { 'docs/a.md': 'h' }, only), 'me');
+  await until(() => me.asked === 1);
+  v.stop(dir, 'me');
+  assert.equal((await run).reason, 'reason.verify.stopped');
+  assert.equal(me.closed, 1);
+});
+
+test('an output that takes too long to read ends its worker, and the check keeps how it ended', async () => {
+  const dir = folder();
+  const { me, worker } = stuck();
+  const { v, clock } = made_(passing({ [DOCS]: [LONG, 1] }), { worker });
+  const run = verify(v, request(dir, 'fast', { 'docs/a.md': 'h' }, only));
+  const check = checkOf(await ended(clock, run), DOCS);
+  assert.equal(check.verdict, 'failed');
+  assert.match(check.failures?.join('') ?? '', /could not read the output/);
+  assert.ok(me.closed >= 1);
 });
 
 test('no checks, nothing changed and a command that needs a shell', async () => {

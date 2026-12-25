@@ -108,7 +108,7 @@ export const supportsFork = (help: string): boolean => help.split(/\r?\n/).some(
 export const flagsFromHelp = (help: string): Required<ClaudeFlags> => {
   const lines = help.split(/\r?\n/);
   const named = (line: string, flag: string): boolean =>
-    declares(/^\s+-[^-]/.test(line) ? line.replace(/^(\s+).*?, \s*/, '$1') : line, flag, /^($| {2}|\t|\s*[<[])/);
+    declares(/^\s+-[^-]/.test(line) ? line.replace(/^(\s+)-.*?, \s*/, '$1') : line, flag, /^($| {2}|\t|\s*[<[])/);
   const has = (flag: string): boolean => lines.some((line) => named(line, flag));
   // The choices of `--permission-mode` are quoted words on the option's own lines, up to the next option.
   const from = lines.findIndex((line) => named(line, '--permission-mode'));

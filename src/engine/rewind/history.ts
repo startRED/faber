@@ -58,7 +58,7 @@ export const openHistory: OpenHistory = async ({ data, at, names, lost }) => {
       case 'answer': {
         const call = waiting.get(message.id);
         waiting.delete(message.id);
-        if (waiting.size === 0) worker.unref();
+        if (waiting.size === 0 && serving) worker.unref();
         if (message.key === undefined) call?.resolve(message.ok as never);
         else call?.reject(new Fail(message.key, message.detail));
         return;

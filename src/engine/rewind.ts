@@ -19,6 +19,7 @@ import { type Writers, writersOf } from './rewind/writers.ts';
 const IDLE = 5 * 60_000;
 /** The most a message waits for the closing of the turn before it, which reads for as long at most. */
 const SEAL_WAIT = 10_000;
+const CHECKS_AGAIN = 5_000;
 /** How long a closing Faber waits for a restore under way. What a cut leaves is finished at the next start. */
 const CLOSING = 5_000;
 
@@ -62,6 +63,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   /** Folders with a point to close, or a failed one to tidy up after. */
   const unsealed = new Set<string>();
   const deferred = new Set<string>();
+  /** Folders to look at again, once the checks that run there may be over. */
+  const looking = new Map<string, () => void>();
   const cursors = new Map<string, ScanAsked['cursors'][number]>();
   const steers = steering(s, (id, message, turn) => baseline(id, message, turn, true), (id) => writers.observe(id));
   const writers = writersOf(s, (id) => capturing.has(id) || steers.preparing(id));
@@ -227,6 +230,14 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     writers.forget(id);
     for (const c of s.conversations.loaded()) seal(c.id);
   };
+  const again = (id: string, root: string): void => {
+    const checks = writers.checking(root);
+    if (!checks || checks.unknown || looking.has(root)) return;
+    looking.set(root, s.clock.after(CHECKS_AGAIN, () => {
+      looking.delete(root);
+      seal(id);
+    }));
+  };
   const close = async (id: string): Promise<void> => {
     const c = s.conversations.get(id);
     if (closing || unsealed.size === 0 || !c || c.temporary) return;
@@ -245,7 +256,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       sealed = over.promise;
       return writers.revision(root);
     });
-    if (before === null) return;
+    // Nobody says when checks of another conversation or of a goal are over.
+    if (before === null) return again(id, root);
     try {
       const now = await history();
       if (!now) return void unsealed.delete(root);
@@ -372,6 +384,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     async stop(): Promise<void> {
       closing = true;
       letGo?.();
+      for (const cancel of looking.values()) cancel();
+      looking.clear();
       const late = Promise.withResolvers<void>();
       const cancel = s.clock.after(CLOSING, late.resolve);
       await Promise.race([Promise.allSettled([leaving, thread?.then((now) => now?.close())]), late.promise]);

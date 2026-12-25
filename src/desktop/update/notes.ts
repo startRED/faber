@@ -6,6 +6,7 @@
 //   or a later one runs. The installer writes the last one too (installer/windows/faber.nsi).
 import { closeSync, fsyncSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
+import { withoutEnds } from '../../lib/text.ts';
 import { compareVersions, parseVersion } from './version.ts';
 
 /** A version whose install was tried is not installed unattended again for this long. */
@@ -24,7 +25,7 @@ export interface Failed { version: string; reason: Reason }
  * user name) becomes a marker, word by word. */
 export function clean(detail: string): string {
   const word = (text: string): string => {
-    const bare = text.replace(/^["'()<>[\],;]+|["'()<>[\],;]+$/g, '');
+    const bare = withoutEnds(text, `"'()<>[],;`);
     if (bare.includes('://')) return '<url>';
     return /[\\/]/.test(bare) || bare.startsWith('~') ? '<path>' : text;
   };
