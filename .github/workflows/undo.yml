@@ -9,16 +9,16 @@ jobs:
   undo:
     name: ${{ matrix.tree.name }} ${{ matrix.load }} ${{ matrix.part }}
     runs-on: windows-latest
-    timeout-minutes: 55
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         load: [idle, busy]
         part: [1]
         include:
-          - { load: busy, part: 2, tree: { name: joined, sha: fe6f124b614aabdebc359f62ee55493c6dd8d4e9 } }
+          - { load: busy, part: 2, tree: { name: joined, sha: 7bff7e986668c05311f37491d483dd88624b0471 } }
         tree:
-          - { name: joined, sha: fe6f124b614aabdebc359f62ee55493c6dd8d4e9 }
+          - { name: joined, sha: 7bff7e986668c05311f37491d483dd88624b0471 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

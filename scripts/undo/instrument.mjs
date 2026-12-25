@@ -7,6 +7,8 @@ if (start < 0) throw new Error('the test is not there');
 let b = s.slice(start);
 b = once(b, "    let engine = await started(world, t.after.bind(t), [vendor]);\n", `    let engine = await started(world, t.after.bind(t), [vendor]);
     const seen: object[] = [];
+    const begun = Date.now();
+    t.after(() => console.log('  TOOK', vendor, Date.now() - begun));
     const note = (what: string, more: object = {}): void => void seen.push({ at: Date.now(), what, ...more });
     const alive = (): number[] => calls(world).filter((c) => { try { process.kill(c.pid, 0); return true; } catch { return false; } }).map((c) => c.pid);
     const hear = (engine as any).hear.bind(engine);
@@ -20,6 +22,7 @@ b = once(b, "      return folder;\n    };\n", "      note('wrote', { folder });\
 const end = b.lastIndexOf('  });\n}');
 b = `${b.slice(0, end)}    } catch (error) {
       console.log('WRONG', vendor, String((error as Error).stack).split('\\n').filter((l) => /zz_undo/.test(l)).join(' '), JSON.stringify([(error as any).actual, (error as any).expected]));
+      console.log('  WHY', String((error as Error).message).slice(0, 300));
       for (const one of seen.slice(-60)) console.log('  ', JSON.stringify(one));
       for (const c of calls(world)) if (c.sent.length) console.log('  CLI', c.pid, c.cwd, JSON.stringify(c.sent.map((l: any) => [l.at, l.in.method ?? l.in.type ?? 'answer', l.in.params?.cwd]).slice(-12)));
       console.log('  ERR', engine.stderr.slice(-1500));

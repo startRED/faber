@@ -5,7 +5,7 @@ const [times, load] = [Number(process.argv[2]), process.argv[3]];
 const burners = load === 'busy' ? Array.from({ length: os.cpus().length * 2 }, () => spawn(process.execPath, ['-e', 'for(;;);'], { stdio: 'ignore' })) : [];
 const tally = {};
 for (let i = 1; i <= times; i += 1) {
-  const { stdout } = spawnSync(process.execPath, ['--test', '--test-timeout=240000', 'tests/node/engine/zz_undo.test.ts'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const { stdout } = spawnSync(process.execPath, ['--test', '--test-timeout=480000', 'tests/node/engine/zz_undo.test.ts'], { encoding: 'utf8', maxBuffer: 1 << 28 });
   for (const vendor of ['claude', 'codex']) {
     const failed = new RegExp(`✖ what a turn changed.*\\(${vendor}\\)`).test(stdout);
     const passed = new RegExp(`✔ what a turn changed.*\\(${vendor}\\)`).test(stdout);
