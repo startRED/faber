@@ -622,6 +622,27 @@ test('no restore begins in a conversation that is on its way out, and one that s
   }
 });
 
+test('of two deletions at once, the one that fails lets no restore into the other', async () => {
+  const answer = Promise.withResolvers<void>();
+  let [asked, looks] = [0, 0];
+  const desk: Bench = await bench({
+    open: around(async (name, run) => {
+      const found = await run();
+      if (name === 'pending' && ++asked === 2) await answer.promise;
+      return found;
+    }),
+    replaced: { copies: copied(() => desk.project, async () => ++looks === 1) },
+  });
+  const { id, message } = await worked(desk);
+  desk.s.conversations.edit(id, 'projects', (c) => void (c.copy = { path: desk.project, root: desk.project, branch: 'faber/held', sub: '' }));
+  const goes = keyOf(desk.s.conversations.remove(id));
+  await until(() => asked === 2);
+  assert.equal(await keyOf(desk.s.conversations.remove(id)), 'error.copy.unsaved');
+  assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.busy');
+  answer.resolve();
+  assert.deepEqual([await goes, desk.read('a.txt')], ['ok', 'after']);
+});
+
 test('a restore whose end was not saved holds its folder until it is finished', async () => {
   let fails = true;
   const desk = await bench({
@@ -861,6 +882,21 @@ test('a damaged record of a restore is put apart: its folder goes on, the conver
   const again = await bench({ folder, disk });
   await again.call('rewind_points', { id });
   assert.deepEqual([again.port.blocked(id), disk.get(id)?.rewindNotice], [false, 'note.rewind.savedMessages'], 'it is not said a second time');
+});
+
+test('a record of a later Faber is left where it is, and its conversation is told why the folder goes on', async () => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  const first = await bench({ folder, disk });
+  const { id, message } = await worked(first);
+  const { id: journal } = await first.restore(id, message, 'files');
+  await first.engine.stop();
+  const [name = ''] = readdirSync(join(first.dataDir, 'rewind')).filter((entry) => entry.length === 64);
+  const path = join(first.dataDir, 'rewind', name, 'journals', `${journal}.json`);
+  writeFileSync(path, '{"format":3}');
+  const next = await bench({ folder, disk });
+  await until(() => !next.port.blocked(id));
+  assert.deepEqual([disk.get(id)?.rewindNotice, readFileSync(path, 'utf8')], ['note.rewind.later', '{"format":3}']);
 });
 
 test('a damaged record holds its folder while the conversation could not be told', async () => {

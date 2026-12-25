@@ -10,6 +10,7 @@ import { newId } from '../../lib/ids.ts';
 import { openRoot, privateDir, type HeldFile, type ProtectedRoot } from '../../native/index.ts';
 import { unlessMissing, utf8 } from '../../store/fault.ts';
 import { join } from '../../store/permissions/path.ts';
+import type { Codec } from '../../shared/codec/codec.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
 import { Fail } from '../../shared/failure.ts';
 import { BASELINE_LIMIT, Budget, FILE_LIMIT, FOLDER_LIMIT, POINT_LIMIT, RECOVERY_RESERVE, RETENTION, TOTAL_LIMIT, asFail, isKey } from './budget.ts';
@@ -91,10 +92,24 @@ interface Listed {
 interface SetAside extends Listed {
   /** It was read, and it says nothing this program understands. Otherwise another program may only be holding it. */
   readonly damaged: boolean;
+  /** Whole all the same, so a later Faber may have written it: it keeps its name, and that one finds it there. */
+  readonly later: boolean;
+  /** Its conversations were told, and it holds no folder any more. */
+  readonly apart: boolean;
   readonly written: number;
 }
-/** A damaged journal under this name holds no folder any more. The 2.0 app reads only names that end in `.json`. */
+/** A damaged journal under this name is apart. The 2.0 app reads only names that end in `.json`. */
 const APART = '.json.damaged';
+/** An empty file of this name beside a journal of a later Faber says the same of it. */
+const TOLD = '.json.told';
+const wholeRecord = (text: string): boolean => {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+};
 const RECORDS = recordsWith();
 
 export class Store {
@@ -104,6 +119,8 @@ export class Store {
   readonly active = new Set<string>();
   /** Records that could not be read, by the name of their file. They stay where they are, and so does all their folder keeps. */
   readonly #setAside = new Map<string, SetAside>();
+  /** The `TOLD` files, by name. */
+  readonly #told = new Set<string>();
   work: Work = noWork();
   protected readonly data: string;
   protected readonly root: ProtectedRoot;
@@ -147,7 +164,7 @@ export class Store {
   }
   /** Tries the records again that were set aside. Answers `brokenRoots`. */
   async readAgain(): Promise<string[]> {
-    const again = [...this.#setAside].filter(([name]) => !name.endsWith(APART));
+    const again = [...this.#setAside].filter(([, { apart }]) => !apart);
     for (const [name] of again) this.#setAside.delete(name);
     await this.#read(again.map(([, one]) => one));
     return this.brokenRoots();
@@ -157,32 +174,46 @@ export class Store {
    * beside it. An unfinished journal keeps its point, so one with no readable record beside it was finished, or both are damaged.
    */
   brokenRoots(): string[] {
-    return this.#rootsWith((name) => !name.endsWith(APART));
+    return this.#rootsWith(false);
   }
-  /** The folders with a damaged journal that was put apart: what a cut left there may have no record. */
+  /** The folders with a journal that is apart: what a cut left there may have no record. */
   protected apartRoots(): string[] {
-    return this.#rootsWith((name) => name.endsWith(APART));
+    return this.#rootsWith(true);
   }
-  #rootsWith(which: (name: string) => boolean): string[] {
-    const folders = new Set([...this.#setAside].filter(([name, { kind }]) => kind === 'journals' && which(name)).map(([, { folder }]) => folder));
+  #rootsWith(put: boolean): string[] {
+    const folders = new Set([...this.#setAside.values()].filter(({ kind, apart }) => kind === 'journals' && apart === put).map(({ folder }) => folder));
     return [...new Set([...this.points.values(), ...this.journals.values()].filter(({ folder }) => folders.has(folder)).map(({ root }) => root))];
   }
   #damagedJournals(): (readonly [string, SetAside])[] {
-    return [...this.#setAside].filter(([name, { kind, damaged }]) => kind === 'journals' && damaged && !name.endsWith(APART));
+    return [...this.#setAside].filter(([, { kind, damaged, apart }]) => kind === 'journals' && damaged && !apart);
   }
-  /** The conversations with a record beside a damaged journal: one of them had that restore. */
-  damagedFor(): string[] {
-    const folders = new Set(this.#damagedJournals().map(([, { folder }]) => folder));
-    return [...new Set([...this.points.values(), ...this.journals.values()].filter(({ folder }) => folders.has(folder)).map(({ conversation }) => conversation))].sort();
+  /** The conversations with a record beside a journal that says nothing here: one of them had that restore. With each, whether all
+   * those journals are whole, as a later Faber writes them. */
+  damagedFor(): [conversation: string, later: boolean][] {
+    const folders = new Map<string, boolean>();
+    for (const [, { folder, later }] of this.#damagedJournals()) folders.set(folder, later && folders.get(folder) !== false);
+    const found = new Map<string, boolean>();
+    for (const { folder, conversation } of [...this.points.values(), ...this.journals.values()]) {
+      const later = folders.get(folder);
+      if (later !== undefined) found.set(conversation, later && found.get(conversation) !== false);
+    }
+    return [...found].sort(([a], [b]) => (a < b ? -1 : 1));
   }
-  /** Reading a damaged journal again never helps, so its folder goes on without it. The text stays as it is, under another name, and
-   * so does all its folder keeps, for as long as any other record. Answers `brokenRoots`. */
+  /** Reading such a journal again never helps, so its folder goes on without it. The text stays as it is, a damaged one under another
+   * name, and so does all its folder keeps, for as long as any other record. Answers `brokenRoots`. */
   async putDamagedApart(): Promise<string[]> {
     for (const [name, one] of this.#damagedJournals()) {
+      if (one.later) {
+        const told = `${one.folder}/journals/${one.id}${TOLD}`;
+        if (!this.#told.has(told)) await this.#writeNew(told, Buffer.alloc(0), true);
+        this.#told.add(told);
+        this.#setAside.set(name, { ...one, apart: true });
+        continue;
+      }
       const kept = `${one.folder}/journals/${one.id}${APART}`;
       await this.root.renameNew(name, kept);
       this.#setAside.delete(name);
-      this.#setAside.set(kept, one);
+      this.#setAside.set(kept, { ...one, apart: true });
       const charge = this.#charges.get(name);
       this.#charges.delete(name);
       if (charge !== undefined) this.#charges.set(kept, charge);
@@ -197,7 +228,15 @@ export class Store {
     const records = recordsWith(newPool());
     const check = new PathCheck();
     const reads = this.#readAhead(listed.map(({ folder, kind, id }) => `${folder}/${kind}/${id}.json`));
-    let damaged = false;
+    let [damaged, later] = [false, false];
+    const understood = <T>(codec: Codec<T>, text: string): T => {
+      try {
+        return decode(codec, text);
+      } catch (error) {
+        later = wholeRecord(text);
+        throw error;
+      }
+    };
     const checked = (record: Point | Journal, { folder, id }: Listed, own: string, paths: Iterable<string>): void => {
       if (own !== id || record.folder !== folder || !uuidName(record.conversation)) throw outside();
       // By its name alone: what it leads to now may be a link into a folder nobody may read. Nothing opens or writes a file
@@ -206,19 +245,19 @@ export class Store {
       for (const path of paths) if (!check.named(record.root, path)) throw outside();
     };
     for (const one of listed) {
-      damaged = false;
+      damaged = later = false;
       try {
         const bytes = await reads.next();
         damaged = true;
         const text = utf8(bytes);
         if (one.kind === 'points') {
-          const point = decode(records.point, text);
+          const point = understood(records.point, text);
           const { before } = point;
           // Nothing opens what was skipped: a link into a folder nobody may read is no reason to lose the point.
           checked(point, one, point.info.id, [...before.files.keys(), ...before.absent]);
           this.points.set(one.id, point);
         } else {
-          const journal = decode(records.journal, text);
+          const journal = understood(records.journal, text);
           checked(journal, one, journal.id, journal.operations.map((operation) => operation.path));
           this.journals.set(one.id, journal);
         }
@@ -226,7 +265,7 @@ export class Store {
         const { folder, kind, id } = one;
         const name = `${folder}/${kind}/${id}.json`;
         const found = await unlessMissing(lstat(join(this.data, name)));
-        if (found) this.#setAside.set(name, { folder, kind, id, damaged, written: found.mtimeMs });
+        if (found) this.#setAside.set(name, { folder, kind, id, damaged, later, apart: later && this.#told.has(`${folder}/${kind}/${id}${TOLD}`), written: found.mtimeMs });
       }
     }
     this.work.pathChecks += check.resolved;
@@ -244,7 +283,8 @@ export class Store {
           if (name.endsWith('.json') && uuidName(id)) found.push({ folder, kind, id });
           const apart = kind === 'journals' && name.endsWith(APART) ? name.slice(0, -APART.length) : '';
           const saved = uuidName(apart) && (await unlessMissing(lstat(join(place, name))));
-          if (saved) this.#setAside.set(`${folder}/${kind}/${name}`, { folder, kind, id: apart, damaged: true, written: saved.mtimeMs });
+          if (saved) this.#setAside.set(`${folder}/${kind}/${name}`, { folder, kind, id: apart, damaged: true, later: false, apart: true, written: saved.mtimeMs });
+          if (kind === 'journals' && name.endsWith(TOLD) && uuidName(name.slice(0, -TOLD.length))) this.#told.add(`${folder}/${kind}/${name}`);
         }
       }
     }
@@ -775,6 +815,11 @@ export class Store {
       if (!damaged || at - written < RETENTION) continue;
       await this.#delete(name);
       this.#setAside.delete(name);
+    }
+    for (const told of this.#told) {
+      if (this.#setAside.has(`${told.slice(0, -TOLD.length)}.json`)) continue;
+      await this.#delete(told);
+      this.#told.delete(told);
     }
     const budget = await this.usage();
     for (const point of this.#oldestFirst()) {

@@ -148,12 +148,12 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     if (brokenRoots.length > 0) s.log(`a restore's record cannot be read, so its folder waits: ${brokenRoots.length}`);
     return now;
   };
-  /** A damaged record of a restore holds its folder only until the conversations there have a note of it on the disk. */
+  /** A damaged record of a restore, or one of a later Faber, holds its folder only until the conversations there have a note of it on the disk. */
   const withoutDamaged = async (now: HistoryThread): Promise<void> => {
     if (brokenRoots.length === 0) return;
     try {
       const told = await now.call('damagedFor');
-      for (const id of told) {
+      for (const [id, later] of told) {
         const c = await s.conversations.open(id).catch((error: unknown) => {
           if (error instanceof Fail && error.key === 'error.conversationGone') return null;
           throw error;
@@ -161,7 +161,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
         if (!c) continue;
         const letGoOf = s.conversations.hold(id);
         try {
-          s.conversations.edit(id, 'changes', (record) => void (record.rewindNotice = 'note.rewind.damaged'));
+          s.conversations.edit(id, 'changes', (record) => void (record.rewindNotice = later ? 'note.rewind.later' : 'note.rewind.damaged'));
           await s.conversations.saved(id);
         } finally {
           letGoOf();
@@ -169,9 +169,9 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       }
       if (told.length === 0) return;
       brokenRoots = await now.call('putDamagedApart');
-      s.log('the damaged record of a restore was put apart, and its folder goes on');
+      s.log('the record of a restore says nothing here, so its folder goes on without it');
     } catch (error) {
-      s.log(`the damaged record of a restore still holds its folder: ${wordsOf(error)}`);
+      s.log(`the record of a restore that says nothing here still holds its folder: ${wordsOf(error)}`);
     }
   };
   /** Null: it cannot be read. It is not tried again by itself. */
