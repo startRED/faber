@@ -672,8 +672,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
     start(conversation, pick, mode, stands = () => true) {
-      // What is only got ready never replaces a process at work. A turn with no session yet (0) waits for this very start.
-      const free = (): boolean => mode !== 'prepare' || !s.turns.busy(conversation) || s.turns.current(conversation)?.sid === 0;
+      // What is only got ready never replaces a process at work, and never holds back a message: that one starts its own.
+      const free = (): boolean => mode !== 'prepare' || !s.turns.busy(conversation);
       // Given up once is given up: the next start may be under way already.
       let over = false;
       const wanted = (): boolean => !(over ||= closing || !stands() || !free());

@@ -217,6 +217,20 @@ test('Auto gets the reader of the first message ready and nobody to answer it; l
   assert.deepEqual([w.agents.length, w.launcher.starts.at(-1)?.args.includes('claude-opus-5-6')], [4, true]);
 }, CLAUDE));
 
+test('a start that hangs while the person types holds back no message', both(async (w) => {
+  let hung = false;
+  w.during.settings = async () => {
+    if (hung) return;
+    hung = true;
+    await new Promise(() => {});
+  };
+  void type(w, { vendor: 'claude' }, { conversationId: w.id });
+  await until('the start hangs', () => hung);
+  await w.send('Hello there');
+  await until('the agent is asked', () => w.asked().flat().length === 1);
+  assert.equal(w.agents.length, 1);
+}, CLAUDE));
+
 test('a file taken out of the chat’s group never goes with the message, and one put in does', both(async (w) => {
   const folder = join(w.d.dataDir, 'chat-groups', 'g');
   await mkdir(folder, { recursive: true });

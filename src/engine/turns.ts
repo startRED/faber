@@ -445,6 +445,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (title !== undefined && before.count === 0) names.watch(id, title);
     history().forgetSteer?.(asked.id);
     s.news.say('listed', { conversation: id });
+    // A start that was only getting ready lets go of the place.
+    s.news.say('work', { conversation: id });
     screen.show(id, question.id, true);
     research?.applied();
     if (!stands(turn)) return;
