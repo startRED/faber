@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { atOnce, closure, DURABILITY, importsOf, leftOut, LOCALE_RULES, ordered, PARTIAL, planScreen, pool, READERS, screenChecks, select, start } from './test-changed.mjs';
+import { atOnce, closure, DURABILITY, importsOf, leftOut, LOCALE_RULES, ordered, PARTIAL, planScreen, pool, READERS, screenChecks, select, speaksOf, start } from './test-changed.mjs';
 
 const files = {
   'tests/node/a.test.ts': "import { a } from '../../src/a.ts';",
@@ -67,6 +67,13 @@ test('the tests never left out come first, then the nearest, the slowest first a
   const distance = new Map([['far', 3], ['slow', 1], ['quick', 1]]);
   assert.deepEqual(ordered(['read-by-path', 'far', 'quick', 'slow'], distance, { slow: 9, quick: 1 }), ['slow', 'quick', 'far', 'read-by-path']);
   assert.deepEqual(ordered(['far', 'slow', 'kept'], distance, { slow: 9 }, new Set(['kept'])), ['kept', 'slow', 'far']);
+  assert.deepEqual(ordered(['far', 'slow', 'kept'], distance, { slow: 9 }, new Set(['kept']), new Map([['far', 1]])), ['kept', 'far', 'slow'], 'the one that speaks of the change comes before the nearest');
+});
+
+test('a test speaks of a change by the rarer names and quoted words of its lines', () => {
+  const texts = { a: "says('wake.updated')", b: 'settings', c: 'keepAwake', ...Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`all${i}`, 'commonName'])) };
+  const said = speaksOf(Object.keys(texts), "+  const x = why === 'wake.updated' && commonName;\n-  keepAwake", (file) => texts[file]);
+  assert.deepEqual([...said], [['a', 1], ['c', 1]]);
 });
 
 test('past the budget nothing starts, and a run that left files out never reads as passed', async () => {

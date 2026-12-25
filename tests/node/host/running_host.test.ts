@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { COMMANDS } from '../../../src/contract/commands.ts';
 import { specOf } from '../../../src/contract/info.ts';
 import { startHost, toShell } from '../../../src/host/run.ts';
 import { folder } from '../leaves/support/chosen.ts';
@@ -78,4 +79,12 @@ test('every command the screen calls is in the table', () => {
   const called = [...new Set([...source.matchAll(/invoke(?:<[^()]*>)?\('([a-z_0-9]+)'/g)].map(([, name]) => name!))];
   assert.ok(called.length > 100, `the scan found only ${called.length}`);
   assert.deepEqual(called.filter((name) => !specOf(name)), []);
+});
+
+test('every declared command has somebody who answers it', async () => {
+  const { host } = await start();
+  // The test hooks are there only in a run of the tests.
+  const missing = Object.keys(COMMANDS).filter((name) => !specOf(name)?.testOnly && !(name in host.engine.handlers));
+  await host.stop();
+  assert.deepEqual(missing, []);
 });

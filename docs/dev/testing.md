@@ -19,7 +19,8 @@ It answers in about a minute, whatever changed: the screen checks run beside the
 the free memory holds, and it ends naming the five slowest. Unlike `test:node` and CI,
 it skips the flush to disk (`scripts/test-no-fsync.mjs`), except in the tests about what survives a cut.
 
-- Node and script tests: the ones nearest to the change in imports run first, the slowest of those first, for about 45 s.
+- Node and script tests: the ones that hold the names and quoted words of the changed lines run first, then the nearest to the
+  change in imports, the slowest of those first, for about 45 s.
   The durability tests and the tests that read sources by path are never left out.
 - Screen checks: the `tests/ui/*.check.ts` files that import or draw what changed, the nearest first, for about 30 s. A
   change of words asks for the checks that name the changed keys and the rules of the languages. A file nothing reaches by

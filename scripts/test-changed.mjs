@@ -9,8 +9,8 @@
 // A test is picked when it imports a changed file, directly or through other files. A changed file that tests may read
 // by path (data beside the code, fixtures, manifests) picks every test, since no import says who reads it.
 //
-// A proof answers in about a minute, whatever was changed. The tests nearest to the change in imports run first, the
-// slowest of those first, beside the screen checks near it; what does not fit is named with the command that runs it,
+// A proof answers in about a minute, whatever was changed. The tests that hold the words of the changed lines run first, then
+// the nearest to the change in imports, the slowest of those first, beside the screen checks near it; what does not fit is named with the command that runs it,
 // and the run is called partial: never "passed". The durability tests and the ones that read sources by path are never
 // left out. CI runs everything on every landed commit, so a test left out here is run later, not lost.
 
@@ -127,10 +127,28 @@ export function select(changed, graph) {
   return { node: [...node].sort(), scripts: [...scripts].sort(), screen, distance };
 }
 
-/** The ones that are never left out first, then the nearest to the change; the slowest first among equals. */
-export function ordered(files, distance, times, must = new Set()) {
-  const rank = (file) => [must.has(file) ? 0 : 1, must.has(file) ? 0 : distance.get(file) ?? Number.MAX_SAFE_INTEGER, -(times[file] ?? UNKNOWN_S)];
-  return [...files].sort((a, b) => rank(a)[0] - rank(b)[0] || rank(a)[1] - rank(b)[1] || rank(a)[2] - rank(b)[2] || a.localeCompare(b));
+/** A word many tests hold says nothing about which one checks the changed line. */
+const COMMON = 12;
+/** How much each of `tests` speaks of the changed lines: the names and quoted words in `lines`, the rarer among the tests the more. */
+export function speaksOf(tests, lines, read) {
+  const words = new Set([...lines.matchAll(/'([\w][\w.\-/]{3,60})'|\b([a-z]+[A-Z]\w+|\w+_\w+)\b/g)].map((found) => found[1] ?? found[2]));
+  const texts = new Map(tests.map((test) => [test, read(test) ?? '']));
+  const said = new Map();
+  for (const word of words) {
+    const by = tests.filter((test) => texts.get(test).includes(word));
+    if (by.length <= COMMON) for (const test of by) said.set(test, (said.get(test) ?? 0) + 1 / by.length);
+  }
+  return said;
+}
+
+/** The ones that are never left out first, then those that speak of the changed lines, then the nearest to the change; the slowest first among equals. */
+export function ordered(files, distance, times, must = new Set(), said = new Map()) {
+  const rank = (file) => (must.has(file) ? [0, 0, 0, -(times[file] ?? UNKNOWN_S)] : [1, -(said.get(file) ?? 0), distance.get(file) ?? Number.MAX_SAFE_INTEGER, -(times[file] ?? UNKNOWN_S)]);
+  const ranks = new Map(files.map((file) => [file, rank(file)]));
+  return [...files].sort((a, b) => {
+    const at = ranks.get(a).findIndex((value, i) => value !== ranks.get(b)[i]);
+    return at < 0 ? a.localeCompare(b) : ranks.get(a)[at] - ranks.get(b)[at];
+  });
 }
 
 /**
@@ -251,6 +269,14 @@ function changedKeys(base, files) {
   return [...new Set([...diff.matchAll(/^[+-]\s*'([\w.-]+)'\s*:/gm)].map((found) => found[1]))];
 }
 
+/** The lines that came or went in the code: the words of a test say nothing of which other test checks them. */
+function changedLines(base, files) {
+  const code = files.filter((file) => /^(src|scripts|ui)\/.*\.(ts|tsx|mjs)$/.test(file) && !/\.test\.|^ui\/locales\//.test(file));
+  if (!code.length) return '';
+  const diff = git('diff', '-U0', git('merge-base', base, 'HEAD').trim(), '--', ...code);
+  return diff.split('\n').filter((line) => /^[+-](?![+-]{2} )/.test(line)).join('\n');
+}
+
 function readOrNull(path) {
   try {
     return readFileSync(path, 'utf8');
@@ -325,7 +351,7 @@ export function start(args, { env = environment(), limit, cap, spawner = spawn, 
   });
 }
 
-async function nodeTests(files, distance, budget) {
+async function nodeTests(files, distance, budget, said) {
   const stored = cache('faber-test-times.json');
   const times = JSON.parse(readOrNull(stored) ?? '{}');
   const noFsync = pathToFileURL(join(root, 'scripts', 'test-no-fsync.mjs')).href;
@@ -340,7 +366,7 @@ async function nodeTests(files, distance, budget) {
     return code === 0 && !hung;
   };
   const began = Date.now();
-  const done = await pool(ordered(files, distance, times, must), { width: atOnce(freemem(), availableParallelism()), budget, cut: budget + CUT_S - BUDGET_S, must, times, run });
+  const done = await pool(ordered(files, distance, times, must, said), { width: atOnce(freemem(), availableParallelism()), budget, cut: budget + CUT_S - BUDGET_S, must, times, run });
   mkdirSync(cache(), { recursive: true });
   writeFileSync(stored, JSON.stringify(times));
   console.log(`Tests: ${done.ran.length} files ran in ${((Date.now() - began) / 1000).toFixed(0)} s, ${done.failed.length} failed.`);
@@ -387,7 +413,7 @@ async function main(argv) {
   // The screen's run is the slowest, so it starts first; the rest goes beside it.
   const [checked, node] = await Promise.all([
     screenTests(screen?.files),
-    files.length ? nodeTests(files, chosen.distance, whole ? Infinity : BUDGET_S) : { failed: [], left: [] },
+    files.length ? nodeTests(files, chosen.distance, whole ? Infinity : BUDGET_S, whole ? undefined : speaksOf(files, changedLines(values.base, changed), graph.read)) : { failed: [], left: [] },
   ]);
   const passed = node.failed.length === 0 && checked;
   const partial = leftOut(node.left, files.length, screen?.left, graph.checks.size);
