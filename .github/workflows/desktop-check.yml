@@ -1,0 +1,84 @@
+# Throwaway: the browser pane's proofs in the real window.
+name: desktop check
+on:
+  push:
+    branches: ['check/ts-desktop-*']
+permissions:
+  contents: read
+jobs:
+  pane:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [profiles-1, profiles-2, profiles-3, worker-old, pane, person]
+    env:
+      FABER_PROOF_DIR: ${{ github.workspace }}\..\proof
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: mkdir -p ../proof
+        shell: bash
+      - shell: bash
+        run: |
+          bad=0
+          turn() { timeout 700 node "tests/node/desktop/$1.proof.mjs" "${@:2}" || { bad=$((bad+1)); echo "FAILED $1"; }; }
+          case ${{ matrix.what }} in
+            first) for i in $(seq 1 60); do turn questions --first; done ;;
+            leave) export LEAVE_BASE="$(cygpath -m "$FABER_PROOF_DIR")"; timeout 600 node facts/leave-run.mjs "$(cygpath -m "$PWD")" 200 | tee leave.txt || bad=1; grep -q "leaving: 0 bad" leave.txt || bad=1 ;;
+            memory) npm ci --prefix installer; node scripts/native-build.mjs --check || node scripts/native-build.mjs
+              npm run build -- --logLevel warn; node facts/pane-memory-make.mjs; node scripts/measure/pane-memory.mjs --build
+              pwsh -File facts/two.ps1; node scripts/measure/pane-memory.mjs --out "$RUNNER_TEMP/measured" --runs 5 || bad=1
+              node -e 'const f=JSON.parse(require("fs").readFileSync(process.argv[1]));for(const p of f.parts)console.log("PART",JSON.stringify(p))' "$(cygpath -m "$RUNNER_TEMP")/measured/feel.json" ;;
+            flood-fixed-*) node facts/flood-make.mjs; timeout 1600 node tests/node/desktop/flood.proof.mjs --fixed --turns=600 || bad=1 ;;
+            flood-*) node facts/flood-make.mjs; timeout 1600 node tests/node/desktop/flood.proof.mjs --turns=600 || bad=1 ;;
+            questions) for i in 1 2 3; do turn questions; done ;;
+            facts) mkdir -p ../proof/tls; MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -keyout ../proof/tls/k.pem -out ../proof/tls/c.pem 2>/dev/null
+              for f in late floor; do echo "== $f"; timeout 400 node_modules/electron/dist/electron.exe facts/$f.mjs || bad=1; done ;;
+            size2) timeout 300 node_modules/electron/dist/electron.exe facts/size2.mjs || bad=1 ;;
+            cert) mkdir -p ../proof/tls; export MSYS_NO_PATHCONV=1; P=../proof/tls
+              openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -keyout $P/k.pem -out $P/c.pem 2>/dev/null
+              openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=faber-proof -keyout $P/u.pem -out $P/uc.pem 2>/dev/null
+              openssl pkcs12 -export -inkey $P/u.pem -in $P/uc.pem -out $P/u.pfx -passout pass:throwaway
+              certutil -user -f -p throwaway -importpfx My "$(cygpath -w $P/u.pfx)" NoRoot
+              timeout 200 node_modules/electron/dist/electron.exe facts/cert.mjs || bad=1 ;;
+            profiles-late) sed -i '0,/^    deafen(made);$/{//d}; /^        deafen(kept.session);$/d' src/desktop/pane/profiles.ts; git diff --stat; for i in 1 2 3; do turn profiles; done ;;
+            profiles-[123]) for i in 1 2 3; do turn profiles; done ;;
+            extension-old) sed -i 's/^\( *\)if (kept.developer) dropExtensions(kept.session);$//; s/leaving.then(() => dropExtensions(made))/leaving/' src/desktop/pane/profiles.ts; git diff --stat; turn pane ;;
+            unasked-old) sed -i "s/if (!entry || !profiles.mayIdentify(entry.held) || entry.name !== 'main') return null;/if (!entry || entry.name !== 'main' || !profiles.mayIdentify(entry.held)) return null;/" src/desktop/pane/views.ts; git diff --stat; turn profiles ;;
+            worker-old) cp facts/old/profiles18.ts src/desktop/pane/profiles.ts; sed -i "s/await profiles.loadExtension(held, textAt(params, 'folder') ?? '')/(await extensions.loadExtension(textAt(params, 'folder') ?? '')).id/" src/desktop/pane/views.ts; turn profiles ;;
+            profiles-old) cp facts/old/profiles.ts facts/old/views.ts src/desktop/pane/; turn profiles ;;
+            packed) npm ci --prefix installer; npm run build -- --logLevel warn
+              sed -i 's/(app.isPackaged ? undefined : process.env\[name\] || undefined)/(process.env[name] || undefined)/' src/desktop/testmode.ts; git diff --stat; [ -n "$(git diff --name-only src/desktop/testmode.ts)" ] || exit 1
+              node -e 'import("./scripts/dist.mjs").then((m) => m.dist({ version: "9.9.9", installer: false })).then((made) => console.log(made.app))' || exit 1
+              export FABER_PROOF_PROGRAM="$(cygpath -m "$PWD")/dist-installer/work/app/faber.exe"; ls -la "$FABER_PROOF_PROGRAM"
+              turn person ;;
+            person-old) sed -i "s/, 'CalculateNativeWinOcclusion'//" src/desktop/main.ts; git diff --stat; turn person ;;
+            person-older) cp facts/old/main.ts src/desktop/main.ts; turn person ;;
+            profiles|person|updates|crashes) turn ${{ matrix.what }} ;;
+            sentinel*|size)
+              case ${{ matrix.what }} in
+                sentinel-net) sed -i "s/^app.commandLine.appendSwitch('disable-spell-checking');/&app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');/" src/desktop/main.ts; grep -c NetworkServiceInProcess2 src/desktop/main.ts ;;
+                sentinel-window) cp facts/old/window.ts src/desktop/window.ts ;;
+                sentinel-desktop) rm -r src/desktop; cp -r facts/olddesktop src/desktop ;;
+              esac
+              node node_modules/vite/bin/vite.js build --mode test --outDir ../dist-test --logLevel warn
+              if [ ${{ matrix.what }} = size ]; then for n in "browser pane" "photograph"; do node tests/screen/run.ts "$n" || bad=$((bad+1)); done
+              else for i in 1 2 3 4 5; do node tests/screen/run.ts "panels move" || bad=$((bad+1)); done; fi ;;
+            *) npm run build -- --logLevel warn; for i in 1 2; do turn ${{ matrix.what }}; done ;;
+          esac
+          echo "RESULT ${{ matrix.what }}: $bad failed"
+          [ $bad -eq 0 ]
+      - if: always() && matrix.what == 'memory'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: memory
+          path: ${{ runner.temp }}/measured
