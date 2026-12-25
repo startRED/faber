@@ -472,11 +472,154 @@ test('a restore has its folder to itself', async () => {
   await until(() => !desk.port.blocked(chat));
   assert.deepEqual([desk.port.blocked(id), desk.port.blocked(other)], [true, true]);
   assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.busy');
-  assert.equal(await keyOf(desk.s.conversations.remove(id)), 'error.rewind.busy');
-  assert.equal(await keyOf(desk.port.mayRemove(id)), 'error.rewind.busy');
   gate.resolve();
   assert.equal((await restoring).recovery, false);
   assert.deepEqual([desk.port.blocked(id), desk.port.blocked(other)], [false, false]);
+});
+
+/** Copies in `folder`; `look` says whether what git found still holds when the deletion goes on, or throws why it may not. */
+const copied = (folder: () => string, look: (discard: boolean) => Promise<boolean>, judged: () => void = () => {}): ModuleFactory<'copies'> => () => ({
+  port: {
+    ready: async () => null, guarded: () => null, folder, storage: () => null, branched: async (_source, _branch, create) => create(null), sweep: () => {}, sweeping: () => false,
+    async release(_id, discard) {
+      const holds = await look(discard);
+      return { stands: () => (judged(), holds), drop: () => {} };
+    },
+  },
+});
+
+test('a deletion waits for the files being saved before a turn and for a restore, and only then asks about unsaved work', async () => {
+  for (const [during, discard] of [['capture', false], ['capture', true], ['restore', false], ['restore', true]] as const) {
+    const gate = Promise.withResolvers<void>();
+    let held = false;
+    let holds = during === 'capture';
+    const looked: boolean[] = [];
+    const desk: Bench = await bench({
+      open: around(async (name, run) => {
+        if (name === during && holds) {
+          held = true;
+          await gate.promise;
+        }
+        return run();
+      }),
+      replaced: {
+        copies: copied(() => desk.project, async (all) => {
+          looked.push(all);
+          if (!all) throw new Fail('error.copy.unsaved');
+          return true;
+        }),
+      },
+    });
+    const { id } = desk.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' }, copy: { path: desk.project, root: desk.project, branch: 'faber/held', sub: '' } });
+    let work: Promise<unknown> = Promise.resolve();
+    if (during === 'capture') void desk.s.turns.sendByItself(id, 'Do the work.', { why: 'wake.asked' });
+    else {
+      const message = await desk.turn(id, 'after');
+      holds = true;
+      work = desk.restore(id, message);
+    }
+    await until(() => held);
+    let over = false;
+    const removed = keyOf(desk.call('remove', { id, discard })).finally(() => (over = true));
+    await new Promise((done) => setTimeout(done, 50));
+    assert.deepEqual([over, looked, desk.s.conversations.get(id) !== undefined], [false, [], true], `${during}: waiting changes nothing`);
+    gate.resolve();
+    await work;
+    assert.equal(await removed, discard ? 'ok' : 'error.copy.unsaved', during);
+    assert.deepEqual([looked, desk.s.conversations.get(id) !== undefined], [[discard], !discard], during);
+    await new Promise((done) => setTimeout(done, 50));
+    assert.equal(desk.disk.has(id), !discard, 'what was late did not bring it back');
+  }
+});
+
+test('a restore that begins while a deletion looks at the copy is waited for too', async () => {
+  const gate = Promise.withResolvers<void>();
+  const look = Promise.withResolvers<void>();
+  let held = false;
+  let looking = false;
+  const steps: string[] = [];
+  const desk: Bench = await bench({
+    open: around(async (name, run) => {
+      if (name === 'restore') {
+        held = true;
+        await gate.promise;
+        steps.push('restored');
+      }
+      return run();
+    }),
+    replaced: {
+      copies: copied(() => desk.project, async () => {
+        looking = true;
+        await look.promise;
+        return false;
+      }, () => steps.push('judged')),
+    },
+  });
+  const { id, message } = await worked(desk);
+  desk.s.conversations.edit(id, 'projects', (c) => void (c.copy = { path: desk.project, root: desk.project, branch: 'faber/held', sub: '' }));
+  const removed = keyOf(desk.s.conversations.remove(id));
+  await until(() => looking);
+  const restoring = desk.restore(id, message);
+  await until(() => held);
+  look.resolve();
+  await new Promise((done) => setTimeout(done, 50));
+  gate.resolve();
+  await restoring;
+  assert.equal(await removed, 'error.copy.unsaved', 'the look at the copy no longer holds');
+  assert.deepEqual(steps, ['restored', 'judged']);
+  assert.ok(desk.s.conversations.get(id));
+});
+
+test('a restore that begins while the history says whether a conversation may go is waited for too', async () => {
+  const [answer, gate] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let asked = 0;
+  let held = false;
+  const steps: string[] = [];
+  const desk = await bench({
+    open: around(async (name, run) => {
+      const found = await run();
+      if (name === 'pending' && ++asked === 1) await answer.promise;
+      if (name === 'restore') {
+        held = true;
+        await gate.promise;
+        steps.push('restored');
+      }
+      return found;
+    }),
+  });
+  const { id, message } = await worked(desk);
+  const may = keyOf(desk.port.mayRemove(id)).finally(() => steps.push('answered'));
+  await until(() => asked === 1);
+  const restoring = desk.restore(id, message);
+  await until(() => held);
+  answer.resolve();
+  await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual(steps, [], 'it may not go while the files go back');
+  gate.resolve();
+  assert.deepEqual([(await restoring).restored, await may, steps], [['a.txt'], 'ok', ['restored', 'answered']]);
+});
+
+test('no restore begins in a conversation that is on its way out, and one that stays after all can go back', async () => {
+  for (const stays of [false, true]) {
+    const answer = Promise.withResolvers<void>();
+    let asked = 0;
+    const desk: Bench = await bench({
+      open: around(async (name, run) => {
+        const found = await run();
+        if (name === 'pending' && ++asked === 2) await answer.promise;
+        return found;
+      }),
+      replaced: { copies: copied(() => desk.project, async () => !stays) },
+    });
+    const { id, message } = await worked(desk);
+    desk.s.conversations.edit(id, 'projects', (c) => void (c.copy = { path: desk.project, root: desk.project, branch: 'faber/held', sub: '' }));
+    const removed = keyOf(desk.s.conversations.remove(id));
+    await until(() => asked === 2);
+    assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.busy');
+    answer.resolve();
+    assert.deepEqual([await removed, desk.read('a.txt')], [stays ? 'error.copy.unsaved' : 'ok', 'after']);
+    if (stays) assert.deepEqual((await desk.restore(id, message)).restored, ['a.txt']);
+  }
 });
 
 test('a restore whose end was not saved holds its folder until it is finished', async () => {
@@ -671,7 +814,9 @@ test('a journal nobody can read keeps the turns of its own folder from starting,
   const [name] = readdirSync(join(first.dataDir, 'rewind')).filter((entry) => entry.length === 64);
   const path = join(first.dataDir, 'rewind', name ?? '', 'journals', `${journal}.json`);
   const text = readFileSync(path);
-  writeFileSync(path, '{');
+  // It cannot be opened now, so it may still say something: only one that was read and says nothing is put apart.
+  unlinkSync(path);
+  mkdirSync(path);
   const next = await bench({ folder, disk });
   assert.equal(next.port.blocked(id), true);
   const [row] = (await next.call('rewind_redos', { id })) as RewindRedoInfo[];
@@ -687,9 +832,60 @@ test('a journal nobody can read keeps the turns of its own folder from starting,
   assert.deepEqual(await next.call('rewind_redos', { id: chat.id }), []);
   next.done(chat.id);
   await next.sealed(chat.id);
+  rmSync(path, { recursive: true });
   writeFileSync(path, text);
   await next.call('rewind_recover', { id });
   assert.equal(next.port.blocked(id), false);
+});
+
+test('a damaged record of a restore is put apart: its folder goes on, the conversation says so once, and the text is kept', async () => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  const first = await bench({ folder, disk });
+  const { id, message } = await worked(first);
+  const { id: journal } = await first.restore(id, message, 'files');
+  await first.engine.stop();
+  const [name = ''] = readdirSync(join(first.dataDir, 'rewind')).filter((entry) => entry.length === 64);
+  const journals = join(first.dataDir, 'rewind', name, 'journals');
+  writeFileSync(join(journals, `${journal}.json`), '{"cut in the middle');
+  const next = await bench({ folder, disk });
+  await until(() => !next.port.blocked(id));
+  assert.equal(disk.get(id)?.rewindNotice, 'note.rewind.damaged', 'on the disk before the folder goes on');
+  assert.deepEqual([readdirSync(journals), readFileSync(join(journals, `${journal}.json.damaged`), 'utf8')], [[`${journal}.json.damaged`], '{"cut in the middle']);
+  assert.deepEqual([next.read('a.txt'), await next.call('rewind_redos', { id })], ['before', []], 'no file is touched');
+  await next.port.mayRemove(id);
+  const later = await next.turn(id, 'after again');
+  assert.equal(next.lastOf(id).note, 'note.rewind.damaged');
+  assert.deepEqual((await next.restore(id, later, 'files')).restored, ['a.txt']);
+  await next.engine.stop();
+  const again = await bench({ folder, disk });
+  await again.call('rewind_points', { id });
+  assert.deepEqual([again.port.blocked(id), disk.get(id)?.rewindNotice], [false, 'note.rewind.savedMessages'], 'it is not said a second time');
+});
+
+test('a damaged record holds its folder while the conversation could not be told', async () => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  const first = await bench({ folder, disk });
+  const { id, message } = await worked(first);
+  const { id: journal } = await first.restore(id, message, 'files');
+  await first.engine.stop();
+  const [name = ''] = readdirSync(join(first.dataDir, 'rewind')).filter((entry) => entry.length === 64);
+  const path = join(first.dataDir, 'rewind', name, 'journals', `${journal}.json`);
+  writeFileSync(path, '{');
+  let full = true;
+  class Full extends Map<string, Conversation> {
+    override set(key: string, value: Conversation): this {
+      if (full) throw new Fail('error.store.full');
+      return super.set(key, value);
+    }
+  }
+  const next = await bench({ folder, disk: Object.setPrototypeOf(disk, Full.prototype) as Map<string, Conversation> });
+  await next.call('rewind_points', { id });
+  assert.deepEqual([next.port.blocked(id), readFileSync(path, 'utf8')], [true, '{']);
+  full = false;
+  await next.call('rewind_recover', { id });
+  assert.deepEqual([next.port.blocked(id), existsSync(path), disk.get(id)?.rewindNotice], [false, false, 'note.rewind.damaged']);
 });
 
 test('a history whose thread ended recovers by itself, and a finished restore keeps nobody waiting', async () => {

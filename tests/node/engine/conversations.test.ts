@@ -17,6 +17,7 @@ import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { openStore } from '../../../src/store/store.ts';
+import { workIn } from '../projects/git_support.ts';
 import { temporaryFolder } from '../temp.ts';
 
 const root = temporaryFolder('conversations');
@@ -35,7 +36,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
       log: () => {},
       shell: (async (name: string, args: unknown) => void shell.push([name, args])) as never,
     },
-    { conversations, turns: fixed({ busy: () => false, current: () => undefined, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
+    { conversations, turns: fixed({ busy: () => false, current: () => undefined, needsYou: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
   );
   t.after(async () => {
     await engine.stop();
@@ -62,6 +63,30 @@ test('a deletion that is refused still saves what was not saved yet', async (t) 
   files.remove = remove;
   await engine.stop();
   assert.deepEqual(saved(id).messages.map((m) => m.id), ['one', 'two']);
+});
+
+test('Faber closes in the middle of removing a deleted chat, which stays off the list and is finished by the next start', { skip: process.platform !== 'win32' }, async (t) => {
+  const { engine, store, port, dataDir } = await opened(t);
+  await engine.start();
+  const { id } = port.create({ area: 'chat', title: 'Large' });
+  await port.appendSaved(id, [says('one')]);
+  const folder = await port.folder(id);
+  mkdirSync(join(folder, 'busy'));
+  const free = workIn(join(folder, 'busy'));
+  try {
+    await port.remove(id);
+    const from = performance.now();
+    await engine.stop();
+    assert.ok(performance.now() - from < 5_000, `closing waited ${performance.now() - from} ms`);
+    assert.ok(existsSync(folder));
+  } finally {
+    free();
+  }
+  await store.close();
+  const next = await opened(t, dataDir);
+  await next.engine.start();
+  assert.deepEqual(next.port.listed(), []);
+  await until(() => !existsSync(folder));
 });
 
 test('a streaming reply is written a tenth of a second after it changed, and once more for all that came during a write', async (t) => {
@@ -408,4 +433,44 @@ test('a conversation somebody outside the window names is brought to the front b
   const { engine, shell } = await opened(t);
   await engine.handlers.show_conversation?.({ id: 'one' }, { outside: true, checkRevoked: () => {} });
   assert.deepEqual(shell, [['showConversation', { id: 'one' }]]);
+});
+
+// The first engine's `engine/tests/evict.rs`. Its last case, a file another program wrote meanwhile, is here in what matters:
+// letting go writes nothing over it.
+test('a conversation nothing uses leaves memory, and comes back whole', async (t) => {
+  const dataDir = join(root, `w${++worlds}`);
+  mkdirSync(join(dataDir, 'conversations'), { recursive: true });
+  // The clock starts at 1,000 seconds: a question at 1 ms was sixteen minutes ago.
+  const now = 1_000_000;
+  const row = (id: string, asked: number, more: object = {}): void =>
+    writeFileSync(join(dataDir, 'conversations', `${id}.json`), JSON.stringify({
+      id, title: id, area: 'chat', sessions: {}, createdAt: 1, updatedAt: 1,
+      messages: [{ id: 'q', role: 'user', text: 'Question', at: asked }, { id: 'a', role: 'assistant', text: 'Answer', at: asked, status: 'done' }], ...more,
+    }));
+  row('idle', 1);
+  row('other', 1);
+  row('waits', 1, { queued: [{ id: 'turn', text: 'next, please', choice: { vendor: 'claude' }, at: 1 }] });
+  row('recent', now - 60_000);
+  const { engine, port, clock } = await opened(t, dataDir);
+  await engine.start();
+  const show = (id: string) => engine.handlers.open!({ id }, { outside: false, checkRevoked: () => {} } as never) as Promise<Conversation>;
+  const inMemory = (): string[] => [...port.loaded()].map((c) => c.id).toSorted();
+  await show('idle');
+  assert.deepEqual(inMemory(), ['idle']);
+  const file = join(dataDir, 'conversations', 'idle.json');
+  const outside = readFileSync(file, 'utf8').replace('"title":"idle"', '"title":"Written meanwhile"');
+  writeFileSync(file, outside);
+  await show('other');
+  await until(() => !inMemory().includes('idle'));
+  assert.equal(readFileSync(file, 'utf8'), outside, 'nothing is written when it goes');
+  assert.equal((await show('idle')).messages.length, 2);
+  for (const id of ['waits', 'recent', 'other']) await show(id);
+  await until(() => !inMemory().includes('idle'));
+  assert.deepEqual(inMemory(), ['other', 'recent', 'waits'], 'a queue still has to be sent, and the person wrote in one a minute ago');
+  // Nothing on the screen changes: Faber's own look lets it go.
+  for (let i = 0; i < 4; i += 1) {
+    clock.tick(5 * 60_000);
+    await new Promise((done) => setTimeout(done, 20));
+  }
+  assert.deepEqual(inMemory(), ['other', 'waits']);
 });

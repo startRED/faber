@@ -109,6 +109,18 @@ test('two reviewers only read, and their word goes back once both answered', asy
   assert.deepEqual(d.cameBack(id), [], "a reviewer's words are not a helper's report");
 });
 
+test('the same call id in two conversations is two reviews, each with its own answer', async (t) => {
+  const d = await crewDesk(t);
+  d.around.vendors = ['claude', 'codex'];
+  const [one, two] = [await d.crew(0), await d.crew(0)];
+  const reviewers = [...(await reviewed(d, one.id)), ...(await reviewed(d, two.id))];
+  assert.equal(new Set(reviewers).size, 4);
+  for (const reviewer of reviewers) reviewer?.report(verdict([5, 1, 1, 5, 5], ROWS));
+  await until(() => d.replies().length === 2);
+  assert.deepEqual(d.replies().map(([call, ok]) => [call, ok]), [['rev', true], ['rev', true]]);
+  for (const { id } of [one, two]) assert.equal(d.lastOf(id).review?.rounds.length, 1);
+});
+
 test('a review holds no place in the limit of the project', async (t) => {
   const d = await crewDesk(t);
   const { id } = await d.working('project', { startedBy: undefined });
@@ -385,6 +397,16 @@ for (const second of ['{"a":2,"b":8,"reason":"B is clearer."}', 'invalid', null]
     assert.equal(kept?.judges[1]?.score?.first, whole ? 8 : undefined);
     assert.equal(JSON.parse(got[0]?.[1] ?? '').receipt, 'receipt-1');
   });
+
+test('while an update is being put in no comparison starts, and afterwards one does', async (t) => {
+  const { d, asked, got, judge } = await judging(t, async () => '{"a":8,"b":2,"reason":"A is clearer."}');
+  d.s.news.say('held', { on: true });
+  await judge();
+  assert.deepEqual([asked.length, got[0]?.[0]], [0, false]);
+  d.s.news.say('held', { on: false });
+  await judge();
+  assert.deepEqual([asked.length, got[1]?.[0]], [2, true]);
+});
 
 test('a comparison whose turn ended records and answers nothing', async (t) => {
   const answers: ((text: string) => void)[] = [];

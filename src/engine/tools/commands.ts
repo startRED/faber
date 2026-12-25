@@ -13,7 +13,7 @@ import { Fail } from '../../shared/failure.ts';
 import type { InstallOrigin, OpenHit, ToolRow } from '../../shared/host.ts';
 import type { PluginDefinition, ToolInventoryRow, ToolItem } from '../../shared/projects.ts';
 import type { decisionLog } from '../approvals/decision_log.ts';
-import type { ComputerUse } from '../kits.ts';
+import { type ComputerUse, serverLost } from '../kits.ts';
 import type { Shop } from '../toolbox.ts';
 import { whileInstalling } from './install_hold.ts';
 import { saysPlugins } from './plugins.ts';
@@ -121,7 +121,7 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
     log(changeLine({ at: s.clock.now(), kind, item, how: 'catalog', result: kind === 'install' ? 'installed' : 'removed', conversation: '' }));
   const pause = (ms: number): Promise<void> => new Promise((done) => void s.clock.after(ms, done));
 
-  const row = async (item: ToolItem, all: { statuses: Map<string, string>; installed: ReadonlyMap<string, string>; disabled: readonly string[]; by: Map<string, InstallOrigin>; nodeAvailable: boolean; uvAvailable: boolean; claudePlugins: boolean | undefined; memory: number | null }): Promise<ToolRow> => {
+  const row = async (item: ToolItem, all: { statuses: Map<string, string>; copies: ReadonlySet<string> | undefined; installed: ReadonlyMap<string, string>; disabled: readonly string[]; by: Map<string, InstallOrigin>; nodeAvailable: boolean; uvAvailable: boolean; claudePlugins: boolean | undefined; memory: number | null }): Promise<ToolRow> => {
     const { id, runtime } = item;
     const plugin = partOf(store.plugins, id);
     const installed = all.installed.has(id);
@@ -131,7 +131,7 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
       id, cliName: item.cliName ?? null, job: item.job, tier: item.tier, license: item.license, repo: item.repo, home: homeOf(item),
       installed,
       // Unknown counts as there: the screen then offers a repair, never a second copy.
-      hasCopy: await installer.hasCopy(id).catch(() => true),
+      hasCopy: all.copies?.has(id) ?? true,
       ...(removedEnabled === undefined ? {} : { removedEnabled }),
       status: all.statuses.get(id) ?? null,
       enabled: installed && !all.disabled.includes(id),
@@ -154,8 +154,8 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
     tools_list: () =>
       or('error.tools.read', async () => {
         const needsMemory = store.items.some(({ runtime }) => runtime?.min_vram_mb !== undefined);
-        const [statuses, installed, { disabled }, by, uvAvailable, program, memory] = await Promise.all([kits.statuses(), store.installed(), kits.selection(), installOrigins(s.dataDir), installer.uvAvailable(), node(), needsMemory ? vram() : null]);
-        const all = { statuses, installed, disabled, by, uvAvailable, claudePlugins: saysPlugins(s, 'claude'), memory, nodeAvailable: program !== undefined };
+        const [statuses, copies, installed, { disabled }, by, uvAvailable, program, memory] = await Promise.all([kits.statuses(), installer.hasCopies().catch(() => undefined), store.installed(), kits.selection(), installOrigins(s.dataDir), installer.uvAvailable(), node(), needsMemory ? vram() : null]);
+        const all = { statuses, copies, installed, disabled, by, uvAvailable, claudePlugins: saysPlugins(s, 'claude'), memory, nodeAvailable: program !== undefined };
         return Promise.all(store.items.map((item) => row(item, all)));
       }),
     /** New sessions get it; the ones that run keep what they have. */
@@ -186,6 +186,7 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
           s.log(`the replacement of ${plan.item.id} failed`);
           throw installError(e);
         });
+        serverLost(s, plan.item);
       }),
     async tools_remove({ id }, { checkRevoked }) {
       known(id);
@@ -202,12 +203,14 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
       await note({ id, commit: '' }, 'remove');
       // A session that holds what was removed loses it now.
       computer?.revoke();
+      serverLost(s, known(id));
     },
     async tools_set_enabled({ id, enabled }, { checkRevoked }) {
       known(id);
       checkRevoked();
       await or('error.tools.toggle', () => installer.setEnabled(id, enabled, 'person'));
       computer?.revoke();
+      if (!enabled) serverLost(s, known(id));
     },
     async tools_restore({ id }, { checkRevoked }) {
       known(id);

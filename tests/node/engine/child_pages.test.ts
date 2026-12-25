@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import type { EngineEvent } from '../../../src/contract/driver.ts';
 import { TOOL } from '../../../src/drivers/sibling.ts';
 import type { ToolUse } from '../../../src/shared/model.ts';
 import { transcriptStore, type TranscriptStore } from '../../../src/store/transcript.ts';
@@ -59,6 +60,42 @@ test('a long answer goes over several pages, and one that cannot be written says
   await until(() => broken.call()?.transcript?.failed);
   assert.equal(broken.call()?.transcript?.pages, 0);
   assert.equal(broken.desk.s.turns.current(broken.id)?.reply, broken.turn.reply, 'the turn goes on');
+});
+
+test('what a subagent does is saved every two seconds, and what the main agent does as soon as ever', async (t) => {
+  const { desk, id, call } = await opened(t);
+  const files = desk.s.store.conversations as { write: (c: never) => Promise<void> };
+  const { write } = files;
+  let writes = 0;
+  files.write = (c) => {
+    writes += 1;
+    return write(c);
+  };
+  const during = async (ms: number): Promise<number> => {
+    writes = 0;
+    desk.clock.tick(ms);
+    await settled();
+    return writes;
+  };
+  let pages = 0;
+  const child = async (event: EngineEvent): Promise<void> => {
+    desk.says(id, event);
+    pages += 1;
+    await until(() => call()?.transcript?.pages === pages);
+  };
+  // Written once per reply, beside its beginning.
+  await until(() => desk.lastOf(id).sent);
+  await during(5_000);
+  await child({ type: 'childWords', parent: 'agent', text: 'Looking.' });
+  await child({ type: 'tool', id: 'read', name: 'Read', input: { file_path: 'a.txt' }, parent: 'agent' });
+  assert.equal(await during(1_000), 0);
+  await child({ type: 'toolResult', id: 'read', ok: true, declined: false, text: 'its lines', parts: [] });
+  assert.equal(await during(999), 0);
+  assert.equal(await during(1), 1, 'two seconds after the first of it');
+  await child({ type: 'childWords', parent: 'agent', text: 'Found it.' });
+  desk.says(id, { type: 'text', text: 'Mine.' });
+  assert.equal(await during(100), 1);
+  assert.equal(await during(5_000), 0, 'the words of the subagent went with it');
 });
 
 test('a step of the main agent has no pages, and a conversation deleted during a write leaves none on the disk', async (t) => {

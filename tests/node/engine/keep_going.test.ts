@@ -5,15 +5,19 @@
 // economy mode and the plan (plans), on teams and sibling questions (siblings), on follow-ups and conclusions (lane turn and
 // plans), and the ones that pick another AI inside a turn (routing: `anotherMove` and `switched` are what they use).
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { sessionFrom } from '../../../src/contract/driver.ts';
 import { snap } from '../../../src/core/budget.ts';
 import { CONTINUE, CONTINUE_ON_THIS_PC } from '../../../src/engine/keep_going.ts';
 import { awayOf, backoff, failure, MAX_FAILED, MAX_TURNS, next, rest } from '../../../src/engine/waits/next.ts';
 import { STOP, stopAt, stripStop } from '../../../src/engine/waits/stop_line.ts';
+import { foundBy, home } from '../../../src/projects/project_settings.ts';
+import { settingsTrust } from '../../../src/store/settings_trust.ts';
 import type { Conversation, KeepGoing, Message } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
-import { type Desk, type DeskOptions, keyOf, openDesk, settled } from './support/desk.ts';
+import { type Desk, type DeskOptions, keyOf, openDesk, settled, uncoveredSkills, until } from './support/desk.ts';
 
 const root = temporaryFolder('keep-going');
 let count = 0;
@@ -183,6 +187,20 @@ test('a message on its way when the shared process went is not sent again by its
   }
 });
 
+test('a process of its own that breaks says why, and gives back the message that was on its way', async () => {
+  const d = await desk();
+  const id = await started(d);
+  await d.s.turns.send({ conversationId: id, area: 'project', projectId: null, text: 'Then update the docs', images: [], files: [], choice: { vendor: 'claude' } } as never);
+  const queued = () => d.s.conversations.get(id)?.queued ?? [];
+  await d.call('send_queued', { id, turnId: queued()[0]?.id as string, cut: false });
+  assert.deepEqual(queued().map((q) => q.sending), [true]);
+  const { sid } = d.live.get(id) as { sid: number };
+  d.live.delete(id);
+  d.says(id, { type: 'error', message: 'the pipe broke', fatal: true }, sid);
+  await settled();
+  assert.deepEqual([d.lastOf(id).error, queued().map((q) => q.sending)], ['the pipe broke', [undefined]]);
+});
+
 test('the shared process went with nothing on its way: it says so, and Keep going tries again', async () => {
   const d = await desk({ vendor: 'codex' });
   const id = await started(d);
@@ -299,6 +317,68 @@ test('a turn that left its command running waits for it, and goes on soon after 
   assert.equal(wakes(d, id).at(-1), 'wake.keepGoing');
 });
 
+/** Keep going rests for a render that `turn` left running, started in the session of that turn. */
+const rendering = async (vendor: 'claude' | 'codex'): Promise<{ d: Desk; id: string; sid: number; until: () => number | undefined; over: (sid: number) => void }> => {
+  const d = await desk({ vendor });
+  const id = await started(d);
+  const sid = d.live.get(id)?.sid as number;
+  d.background.heard(id, sid, vendor, sessionFrom(() => {}), { kind: 'start', id: 'render', command: 'hyperframes render .', stoppable: true, turnEnded: false });
+  await answers(d, id, 'Rendering.', { secs: 5 });
+  assert.equal(keep(d, id)?.waiting?.why, 'command');
+  /** As `sessions` lets go of one. */
+  const over = (which: number): void => {
+    if (d.live.get(id)?.sid === which) d.live.delete(id);
+    d.s.news.say('sessionEnded', { conversation: id, sid: which, vendor });
+    d.s.news.say('work', { conversation: id });
+  };
+  return { d, id, sid, until: () => keep(d, id)?.waiting?.until, over };
+};
+
+test('the last command going with its process cuts the rest short, once its session is over', async () => {
+  // Its failure is told first, and another session still runs a command.
+  const first = await rendering('claude');
+  const { d, id, sid } = first;
+  d.background.heard(id, 90, 'claude', sessionFrom(() => {}), { kind: 'start', id: 'other', command: 'render audio', stoppable: false, turnEnded: true });
+  const whole = first.until() as number;
+  first.over(sid);
+  assert.equal(first.until(), whole, 'the failure alone does not prove that the command ended');
+  d.background.exited(id, sid);
+  assert.equal(first.until(), whole, 'the command of another session still runs');
+  d.background.exited(id, 90);
+  const short = first.until() as number;
+  assert.ok(short < whole && short <= d.clock.now() / 1000 + 2);
+  await passes(d, 1);
+  d.background.exited(id, 90);
+  assert.equal(first.until(), short, 'said twice, it does not begin again');
+  // Its exit is told first.
+  const codex = await rendering('codex');
+  const before = codex.until() as number;
+  codex.d.background.exited(codex.id, codex.sid);
+  codex.d.s.news.say('work', { conversation: codex.id });
+  assert.equal(codex.until(), before, 'the next turn would still go to that session');
+  codex.over(codex.sid);
+  const after = codex.until() as number;
+  assert.ok(after < before && after <= codex.d.clock.now() / 1000 + 2);
+  await passes(codex.d, 1);
+  codex.d.background.exited(codex.id, codex.sid);
+  assert.equal(codex.until(), after);
+  await passes(codex.d, 1);
+  assert.equal(wakes(codex.d, codex.id).at(-1), 'wake.keepGoing');
+});
+
+test('a process that goes never cuts short the rest of the session that took its place', async () => {
+  const { d, id, sid, until, over } = await rendering('codex');
+  const whole = until();
+  d.live.set(id, { ...(d.live.get(id) as NonNullable<ReturnType<typeof d.live.get>>), sid: 91 });
+  d.background.exited(id, sid);
+  over(sid);
+  assert.equal(until(), whole);
+  // The replacement's own command does, when it ends.
+  d.background.heard(id, 91, 'codex', sessionFrom(() => {}), { kind: 'start', id: 'next', command: 'cargo test', stoppable: true, turnEnded: true });
+  d.background.heard(id, 91, 'codex', sessionFrom(() => {}), { kind: 'end', id: 'next', state: 'done' });
+  assert.ok((until() as number) < (whole as number));
+});
+
 test('a CLI that tells its agent itself gets two minutes before Faber sends its own turn', async () => {
   const d = await desk();
   const id = await started(d);
@@ -396,7 +476,7 @@ test('with the picked AI out, room on another one is room', async () => {
   d.around.vendors = ['claude', 'codex'];
   d.around.snaps.claude = out(d, 86_400);
   await answers(d, id, 'One done.');
-  assert.equal(messages(d, id).length, 4);
+  await until(() => messages(d, id).length === 4);
 });
 
 test('room on Antigravity is no room for a conversation whose level it lacks', async () => {
@@ -406,6 +486,40 @@ test('room on Antigravity is no room for a conversation whose level it lacks', a
   d.around.snaps.claude = out(d, 86_400);
   await answers(d, id, 'One done.');
   assert.notEqual(keep(d, id)?.waitUntil, undefined);
+});
+
+test('room on an AI that would run what nobody trusted in the folder is no room, until the person trusts it', async () => {
+  const d = await desk();
+  const id = await started(d);
+  mkdirSync(join(d.project, '.agents'));
+  writeFileSync(join(d.project, '.agents/mcp_config.json'), '{"mcpServers":{"own":{"command":"x"}}}');
+  d.around.vendors = ['claude', 'gemini'];
+  d.around.snaps.claude = out(d, 86_400);
+  await answers(d, id, 'One done.');
+  await until(() => keep(d, id)?.waitUntil ?? keep(d, id)?.waiting);
+  assert.deepEqual([keep(d, id)?.waitUntil, keep(d, id)?.failed, messages(d, id).length], [d.clock.now() / 1000 + 86_310, 0, 2]);
+
+  await settingsTrust(d.dataDir).trustSettings('p', await foundBy('gemini', d.project, home()) as never);
+  d.s.news.say('quota', { vendor: 'claude' });
+  await until(() => messages(d, id).length === 4);
+  assert.equal(keep(d, id)?.waitUntil, undefined);
+});
+
+test('Codex has no room in a project whose skills Faber cannot cover, nor does its reset end the wait', async () => {
+  const d = await desk();
+  const [id, other] = [await started(d), await started(d)];
+  uncoveredSkills(d.project);
+  d.around.vendors = ['claude', 'codex'];
+  d.around.snaps.claude = out(d, 86_400);
+  await answers(d, id, 'One done.');
+  await until(() => keep(d, id)?.waitUntil ?? keep(d, id)?.waiting);
+  const reset = d.clock.now() / 1000 + 86_310;
+  assert.deepEqual([keep(d, id)?.waitUntil, keep(d, id)?.failed, messages(d, id).length], [reset, 0, 2]);
+
+  d.around.snaps.codex = out(d, 7290);
+  await answers(d, other, 'One done.');
+  await until(() => keep(d, other)?.waitUntil ?? keep(d, other)?.waiting);
+  assert.equal(keep(d, other)?.waitUntil, reset);
 });
 
 test('somebody else at work on the account makes it wait, whoever has room besides', async () => {

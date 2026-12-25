@@ -5,12 +5,12 @@
 //
 // It installs nothing and hears nothing of an installed Faber.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { environment } from './compare/engine.mjs';
 import { dist } from './dist.mjs';
-import { eventually, faber, powershell, standIn } from './package-run.mjs';
+import { eventually, faber, powershell, processesOf, standIn } from './package-run.mjs';
 
 const { values } = parseArgs({ options: { work: { type: 'string' }, electron: { type: 'string' } } });
 assert.ok(values.work && path.isAbsolute(values.work), '--work <an empty folder>');
@@ -22,9 +22,13 @@ console.log(`packed ${installedMegabytes.toFixed(0)} MB`);
 const data = path.join(world, 'data');
 const env = environment(world, []);
 for (const folder of [data, env.TEMP, env.APPDATA, env.LOCALAPPDATA]) mkdirSync(folder, { recursive: true });
-// No word about the CLI: Faber finds it as it finds a person's.
+// No word about the CLIs: Faber finds them as it finds a person's.
 delete env.FABER_CLI_CLAUDE;
+delete env.FABER_CLI_GEMINI;
 standIn(path.join(env.APPDATA, 'npm'), world);
+const site = path.join(world, 'site');
+mkdirSync(site);
+writeFileSync(path.join(data, 'projects.json'), JSON.stringify([{ id: 'site', name: 'Site', path: site, separateCopies: false }]));
 const it = faber({ folder: app, env, data });
 const running = [];
 const start = async () => {
@@ -53,13 +57,25 @@ try {
   const loaded = powershell(`Get-Process -Id ${it.processes().map((row) => row.pid).join(',')} | ForEach-Object { $_.Modules } | Where-Object { $_.ModuleName -like '*.node' } | ForEach-Object { $_.FileName }`).split(/\r?\n/);
   assert.ok(loaded.length > 0 && loaded.every((file) => file.toLowerCase() === path.join(app, 'resources/faber-native.node').toLowerCase()), loaded.join());
   console.log(`ok  opened, answered, exported, searched; ${loaded.length} processes loaded ${path.relative(app, loaded[0])}`);
+  const { tools, said: toolSaid } = await it.tool('site');
+  assert.ok(tools.includes('faber') && /rename/.test(toolSaid), toolSaid);
+  const servers = readFileSync(path.join(world, 'servers.txt'), 'utf8').trim().split('\n').map(Number);
+  assert.ok(processesOf(path.join(app, 'bin/faber.exe')).some((row) => servers.includes(row.pid)), 'the tool server is the packed command line');
+  console.log('ok  Antigravity used a tool through the packed command line');
+  console.log(`ok  with nobody reading it, the tool server ended ${await it.serverEnds('site', world, (cli) => process.kill(cli))} ms after its CLI`);
   await quit(first);
+  const listedBy = () => JSON.parse(readFileSync(path.join(data, 'conversation-list.json'), 'utf8')).build;
+  const program = listedBy();
 
   const second = await start();
   assert.deepEqual(it.read(id), said, 'the conversation after a restart');
   await it.say('And more', id);
   assert.equal(it.read(id).length, said.length * 2);
   await quit(second);
+  const third = await start();
+  console.log(`ok  and ${await it.serverEnds('site', world, () => third.kill())} ms after a Faber ended by force`);
+  await eventually('A process stayed behind', () => it.processes().length === 0, 20_000);
+  assert.equal(listedBy(), program, 'each start took itself for another program and read every conversation again');
   console.log('ok  the conversation was still there after a restart, and went on');
   console.log(existsSync(path.join(data, 'startup.log')) ? readFileSync(path.join(data, 'startup.log'), 'utf8').trim() : 'no startup.log');
 } finally {

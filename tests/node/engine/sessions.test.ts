@@ -5,13 +5,16 @@ import { test } from 'node:test';
 import { temporaryFolder } from '../temp.ts';
 import { type EngineEvent, type IdleThreadRelease, type ServerKey, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
 import type { EngineNews } from '../../../src/contract/news.ts';
-import type { ModuleFactory } from '../../../src/contract/ports.ts';
+import type { ModuleFactory, Services } from '../../../src/contract/ports.ts';
+import { BRIDGE_CLOSED } from '../../../src/drivers/agy/driver.ts';
 import { buildModules } from '../../../src/engine/build.ts';
+import { SERVER } from '../../../src/engine/computer.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import { heldBy } from '../../../src/engine/auto/held.ts';
-import type { WithAdvertised, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from '../../../src/engine/sessions.ts';
+import type { WithAdvertised, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset, WithTakenBack } from '../../../src/engine/sessions.ts';
 import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
+import { Fail } from '../../../src/shared/failure.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
 
 test('forgetting a session drops its saved and its unproven id, and leaves the other vendors theirs', () => {
@@ -65,6 +68,7 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
       turns: port({ busy: () => false, current: () => undefined, heard: () => {}, ...turns }),
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),
+      projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [] }),
       waits: port({ waitingCommand: () => null, ceiled: () => ceiled }),
       changes: port({ writers: () => {}, blocked: () => false }),
     },
@@ -248,6 +252,192 @@ test("the process its peers share does not keep an idle Codex thread, a writer o
   at.say({ type: 'writers', active: ['process-tree'], unknown: true });
   at.pass(120_000);
   assert.equal(at.releases.length, 2);
+});
+
+test('a Codex session that is to go closes beside the work of its peers, and not while something of its own runs', async () => {
+  const ways: readonly ((at: Awaited<ReturnType<typeof idleCodex>>) => void)[] = [
+    (at) => {
+      Object.assign(at.services.sessions.live('x') as object, { given: [{ kind: 'server', name: 'files' }] });
+      takenBack(at).serverGone('files');
+    },
+    (at) => at.say({ type: 'reason', key: BRIDGE_CLOSED }),
+  ];
+  for (const goes of ways) {
+    const at = await idleCodex();
+    at.say({ type: 'writers', active: ['native-command:1', 'process-tree'], unknown: true });
+    goes(at);
+    assert.equal(at.open(), true);
+    at.say({ type: 'writers', active: ['process-tree'], unknown: true });
+    assert.deepEqual([at.open(), at.done.at(-1)], [false, 'close']);
+  }
+});
+
+test('a Codex thread that only got ready, or whose conversation has work, is not asked to rest', async () => {
+  type At = Awaited<ReturnType<typeof withSession>>;
+  const ways: readonly [string, object, (at: At) => void][] = [
+    ['only ready', {}, () => {}],
+    ['a command', { current: () => undefined }, (at) => at.say(STARTED)],
+    ['Keep going', { current: () => undefined }, (at) => void Object.assign(at.record, { keepGoing: { turns: 1 } })],
+  ];
+  for (const [why, turns, has] of ways) {
+    const at = await withSession(false, turns, 'codex');
+    Object.assign(at.record, { sessions: { codex: 'thread' } });
+    has(at);
+    at.services.news.say('work', { conversation: 'x' });
+    at.pass(600_000);
+    assert.deepEqual([at.releases.length, at.services.sessions.live('x') !== undefined], [0, true], why);
+  }
+  const late = await idleCodex();
+  Object.assign(late.record, { keepGoing: { turns: 1 } });
+  assert.deepEqual([late.releases[0]?.accept(), late.open()], [false, true], 'it came while Codex was asked');
+});
+
+test('a session that changed settings left behind has two minutes from the first change, whatever else changes', async () => {
+  for (const vendor of ['claude', 'codex'] as const) {
+    const at = await withSession(false, { current: () => undefined }, vendor);
+    Object.assign(at.record, { sessions: { codex: 'thread' } });
+    at.services.news.say('work', { conversation: 'x' });
+    const change = () => at.services.news.say('settings', { before: {}, after: { webSearch: 'off' } } as never);
+    const open = () => at.services.sessions.live('x') !== undefined;
+    at.pass(119_000);
+    change();
+    at.pass(60_000);
+    assert.ok(open(), `${vendor}: the while it was idle before does not count`);
+    change();
+    at.pass(60_000);
+    assert.equal(open(), false, vendor);
+  }
+});
+
+test('a session leaves for a change of its own area, and Codex threads only for the research of one that shares their process', async () => {
+  const at = await withSession(false, { current: () => undefined }, 'codex');
+  const records: Record<string, object> = { x: at.record };
+  for (const [id, area] of [['same', 'chat'], ['level', 'chat'], ['area', 'project']] as const) records[id] = { ...at.record, id, area };
+  Object.assign(at.services.conversations, { get: (id: string) => records[id] });
+  Object.assign(at.services.approvals, { mode: (id: string) => (id === 'level' ? 'acceptEdits' : 'ask') });
+  const start = (id: string) => at.services.sessions.start(id, { vendor: 'codex', model: null, effort: null, reason: '' } as never, 'turn');
+  for (const id of ['same', 'level', 'area']) await start(id);
+  const left = () => Object.keys(records).filter((id) => (at.services.sessions.live(id) as unknown as { retiring: boolean }).retiring);
+  assert.deepEqual(left(), []);
+  records['x'] = { ...at.record, messages: [{ id: 'q', role: 'user', text: '/research x', at: 0 }, { id: 'p', role: 'user', text: '', at: 0, wake: { why: 'wake.approvedPlan' } }] };
+  await start('x');
+  assert.deepEqual(left(), ['same']);
+  at.services.news.say('settings', { before: {}, after: { userHooks: true } } as never);
+  assert.deepEqual(left(), ['same', 'area'], 'the hooks of the person run only in Projects');
+});
+
+test('a Codex session that is to go waits for all that runs in it, and not for Keep going', async () => {
+  type At = Awaited<ReturnType<typeof withSession>>;
+  let current: object | undefined;
+  const ways: Readonly<Record<string, readonly [(at: At) => void, (at: At) => void]>> = {
+    'a turn': [() => void (current = {}), () => void (current = undefined)],
+    'a reply that begins': [(at) => void (at.record.messages[0]!.status = 'streaming'), (at) => void (at.record.messages[0]!.status = 'done')],
+    'a compaction': [(at) => void Object.assign(at.record, { compacting: true }), (at) => void Object.assign(at.record, { compacting: false })],
+    'a command': [(at) => at.say(STARTED), (at) => (at.say(ENDED), (at.services.sessions as unknown as WithCommands).commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0))],
+    'the checks': [(at) => void Object.assign(at.services.checks, { running: () => true }), (at) => void Object.assign(at.services.checks, { running: () => false })],
+    'a command the reply waits for': [(at) => void Object.assign(at.services.waits, { waitingCommand: () => 'npm test' }), (at) => void Object.assign(at.services.waits, { waitingCommand: () => null })],
+  };
+  for (const [name, [begins, ends]] of Object.entries(ways)) {
+    const at = await withSession(false, { current: () => current }, 'codex');
+    Object.assign(at.record, { sessions: { codex: 'thread' }, keepGoing: { turns: 1 } });
+    begins(at);
+    takenBack(at).wider('x');
+    at.services.news.say('work', { conversation: 'x' });
+    assert.notEqual(at.services.sessions.live('x'), undefined, name);
+    ends(at);
+    at.services.news.say('work', { conversation: 'x' });
+    assert.equal(at.services.sessions.live('x'), undefined, name);
+  }
+});
+
+const takenBack = (at: { services: Services }) => at.services.sessions as unknown as WithTakenBack;
+/** A conversation of a project whose session has these paths nobody may touch; `now` is what the person says. */
+const guarded = async () => {
+  const at = await withSession(false, { current: () => undefined });
+  const project = { paths: ['F:/one'] };
+  Object.assign(at.record, { projectId: 'p' });
+  Object.assign(at.services.projects, { neverTouch: async () => project.paths });
+  Object.assign(at.services.tools, { tuning: async () => ({ protected: project.paths }) });
+  await at.start();
+  return { at, project, has: () => (at.services.sessions.live('x') as unknown as { tuning: { protected: string[] } }).tuning.protected };
+};
+/** The next answers of this question wait, from the `nth` on. */
+const holds = (port: object, name: string, nth: number, answer: unknown) => {
+  const [asked, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let times = 0;
+  Object.assign(port, { [name]: async () => {
+    times += 1;
+    if (times === nth) asked.resolve();
+    if (times >= nth) await go.promise;
+    return answer;
+  } });
+  return { asked: asked.promise, go: go.resolve };
+};
+
+test('what is taken back in the last moment of a start is not in the session that opens', async () => {
+  for (const way of ['path', 'server'] as const) {
+    const { at, project, has } = await guarded();
+    at.services.sessions.retire('x', true);
+    const last = holds(at.services.tools, 'standing', 2, { all: '' });
+    const starting = at.start();
+    await last.asked;
+    project.paths = ['F:/one', 'F:/two'];
+    if (way === 'path') await takenBack(at).neverTouch('p', async () => {});
+    else takenBack(at).serverGone('files');
+    last.go();
+    await starting;
+    assert.deepEqual(has(), ['F:/one', 'F:/two'], way);
+  }
+});
+
+test('a path added while a message is on its way to the open session has it go to another one', async () => {
+  const { at, project, has } = await guarded();
+  const last = holds(at.services.tools, 'own', 1, undefined);
+  const starting = at.start();
+  await last.asked;
+  project.paths = ['F:/one', 'F:/two'];
+  const look = holds(at.services.projects, 'neverTouch', 1, project.paths);
+  const taking = takenBack(at).neverTouch('p', async () => {});
+  await look.asked;
+  last.go();
+  await starting;
+  assert.deepEqual(has(), ['F:/one', 'F:/two']);
+  look.go();
+  await taking;
+});
+
+test('nothing begins by itself while a path is being added, and a session that opened meanwhile is looked at too', async () => {
+  const { at, project } = await guarded();
+  const live = () => at.services.sessions.live('x') as unknown as { looks?: number; narrowed?: boolean };
+  const saved = Promise.withResolvers<string>();
+  const taking = takenBack(at).neverTouch('p', () => saved.promise);
+  assert.equal(live().looks, 1);
+  at.services.sessions.retire('x', true);
+  await at.start();
+  assert.equal(live().narrowed, undefined);
+  project.paths = ['F:/one', 'F:/two'];
+  saved.resolve('kept');
+  assert.equal(await taking, 'kept');
+  assert.equal(live(), undefined, 'nothing runs in it, so it goes at once');
+
+  const failed = takenBack(at).neverTouch('p', () => Promise.reject(new Fail('error.memory.write')));
+  await assert.rejects(failed, { key: 'error.memory.write' });
+});
+
+test('helpers at work are told of what is taken back once it is, and one that cannot be told stops nothing', async () => {
+  for (const broken of [false, true]) {
+    const { at, project } = await guarded();
+    const told: unknown[] = [];
+    const tell = (...what: unknown[]) => {
+      told.push([...what, project.paths.length]);
+      if (broken) throw new Error('broken');
+    };
+    Object.assign(at.services.helpers, { serverGone: tell, neverTouch: async (...what: unknown[]) => tell(...what) });
+    takenBack(at).serverGone('files', 'p');
+    await takenBack(at).neverTouch('p', async () => void (project.paths = ['F:/one', 'F:/two']));
+    assert.deepEqual(told, [['files', 'p', 1], ['p', 2]]);
+    assert.equal(at.services.sessions.live('x'), undefined);
+  }
 });
 
 test('only three idle processes stay warm; the threads of Codex, which share theirs, are not counted', async () => {
@@ -584,6 +774,22 @@ test('a Codex thread that enters or leaves research leaves the process that has 
   claude.record.messages = [{ id: 'q', role: 'user', text: '/research What is new?', at: 0 }];
   await claude.start();
   assert.deepEqual([claude.opened.length, claude.left], [2, []]);
+});
+
+test('a Codex session that changes for another reason than research leaves the process to its peers', async () => {
+  let mode = 'ask';
+  const { left, opened, start } = await starting('codex', { mode: () => mode });
+  mode = 'acceptEdits';
+  await start();
+  assert.deepEqual([opened.length, left], [2, []]);
+});
+
+test('a prepared session that has the control of the computer already goes on with it', async () => {
+  const rules = { mode: () => 'dontAsk', first: 'prepare' as const, due: false, delivery: { servers: [{ name: SERVER, command: 'c', args: [], env: {} }] } };
+  const { opened, start } = await starting('claude', rules);
+  rules.due = true;
+  await start();
+  assert.equal(opened.length, 1);
 });
 
 test('a stricter level chosen while a session starts is the one it opens at', async () => {

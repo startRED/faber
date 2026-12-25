@@ -1,13 +1,16 @@
 // The comparator must not hide a difference: each rule forgives its own case and nothing beside it.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { alike } from './alike.mjs';
 import { differences, judge, openAlike, openAsRust, unexplained } from './differ.mjs';
 import { ROOT } from './engine.mjs';
+import { load, Replay, Threads, TITLE } from './fake-cli.mjs';
 import { eachLine } from './lines.mjs';
 import { folded, Normal } from './normal.mjs';
+import { cases } from './run.mjs';
 import { table } from './table.mjs';
 
 const world = (run) => path.join(ROOT, `../compare/00000${run}/chats`);
@@ -161,6 +164,27 @@ test('a saved point that Rust alone left open is accepted, and nothing else abou
   assert.equal(openAsRust(page(open), page(closed)), page(open));
 });
 
+test('a recording that opens by taking a thread up again answers any conversation that takes up its own', () => {
+  const entries = load('codex/resume.jsonl');
+  const threads = new Threads(entries, new Replay(entries, true));
+  const say = (msg) => {
+    const its = threads.of(msg);
+    const out = its.feed(msg);
+    assert.deepEqual(its.mismatches, []);
+    return out;
+  };
+  say({ id: 1, method: 'initialize', params: {} });
+  say({ method: 'initialized' });
+  // Two conversations of one engine, whose requests have numbers of their own.
+  for (const [id, threadId] of [[7, 'mine'], [9, 'another']]) {
+    say({ id: `u${id}`, method: 'thread/unsubscribe', params: { threadId } });
+    const opened = say({ id, method: 'thread/resume', params: { threadId } });
+    assert.equal(opened.find((out) => out.id === id)?.result.thread.id, threadId);
+    const told = say({ id: id + 1, method: 'turn/start', params: { threadId, input: [{ type: 'text', text: 'Go on.' }] } });
+    assert.ok(told.some((out) => out.method === 'turn/completed' && out.params.threadId === threadId));
+  }
+});
+
 test('what a helper was told may come before or after its first page, and only there', () => {
   const play = (name, told, title = 'One') => alike({ steps: [], says: {}, calls: [], files: { [name]: JSON.stringify({ message: '<id 5>', tool: { id: 'call', input: { title }, ...(told && { told: [{ id: '<id 7>', text: told }] }) } }) } });
   const [page, chat] = ['data/child-transcripts/<id 1>/0123abcd/call.json', 'data/results/one.json'];
@@ -229,6 +253,18 @@ test('what Rust takes its console for is accepted: another author, and a stop se
   assert.notEqual(found(call([words, { ...stop, request: { subtype: 'set_model' } }], idle), call([words])), 0);
 });
 
+test('the point of a line handed to a turn under way may know how full the AI is where Rust copied too early to', () => {
+  const found = (a, b) => differences(a, openAsRust(a, b)).length;
+  const record = (context, unknown = true, sessions = '{"claude":"<id 6>"}') =>
+    `{"info":{"id":"<id 1>"},"saved":{"messages":[],"sessions":${sessions},"plan":null,"context":${context},"summary":null,"queued":[]},"writers":["turn:<id 5>"],"unknown_author":${unknown}}`;
+  const [none, full] = ['null', '{"used":3120,"window":1000000}'];
+  assert.equal(found(record(none), record(full)), 0);
+  assert.notEqual(found(record(full), record(none)), 0, 'never the other way round');
+  assert.notEqual(found(record(full), record('{"used":3121,"window":1000000}')), 0, 'another gauge');
+  assert.notEqual(found(record(none), record(full, false)), 0, 'the point of a turn of its own');
+  assert.notEqual(found(record(none), record(full, true, '{}')), 0, 'the rest of the point is compared');
+});
+
 test('a point caught between its reading and its closing knows more than one Rust never read', () => {
   const point = (entry, more = {}) => ({ id: '<id 4>', sealed: false, cursor: { entry, turn: null }, ...more });
   const found = (a, b) => differences(a, openAsRust(a, b)).length;
@@ -289,4 +325,30 @@ test('a folder number is left out on a disk whose number is short, and a date is
   const rules = new Normal("F:/w/world", Date.now());
   assert.equal(rules.text('{"root":"cc43b5e-40000-2908"}'), '{"root":"<folder number>"}');
   assert.equal(rules.text('{"day":"2026-12-25"}'), '{"day":"2026-12-25"}');
+});
+
+test('no stored answer was read between the first answer of a chat and the name that follows it', async () => {
+  const golden = path.join(ROOT, 'tests/compare/golden');
+  const text = (digest) => readFileSync(path.join(golden, 'texts', `${digest}.txt`), 'utf8');
+  const named = [];
+  const early = [];
+  const look = (name, value) => {
+    if (typeof value?.$text === 'string') return look(name, text(value.$text));
+    if (typeof value?.$value === 'string') return look(name, JSON.parse(text(value.$value)));
+    // The file of a chat is one text, with its times hidden.
+    if (typeof value === 'string' && value.startsWith('{"id":') && value.includes('"messages":')) return look(name, JSON.parse(value.replace(/:<[\w ]+>/g, ':0')));
+    if (!value || typeof value !== 'object') return;
+    if (value.titledByFaber && Array.isArray(value.messages) && !value.branchOf && !value.startedBy) {
+      const [asked, answered] = value.messages.map((message) => (message.$value ? JSON.parse(text(message.$value)) : message));
+      if (value.title === TITLE) named.push(name);
+      else if (answered?.status === 'done' && answered.vendor !== 'gemini' && asked.text.startsWith(value.title)) early.push(name);
+    }
+    for (const held of Object.values(value)) look(name, held);
+  };
+  for (const { name } of await cases()) {
+    const { steps, files } = JSON.parse(readFileSync(path.join(golden, `${name.replaceAll('/', '--')}.json`), 'utf8'));
+    look(name, [steps, files]);
+  }
+  assert.ok(new Set(named).size > 20, `${new Set(named).size} cases have a named chat`);
+  assert.deepEqual([...new Set(early)], [], 'these cases need `titled` before they read the chat');
 });

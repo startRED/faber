@@ -5,7 +5,7 @@ import { take, trim } from '../text.ts';
 import { idText } from './fields.ts';
 import { configAnswer } from './opening.ts';
 import { settleRelease } from './release.ts';
-import { serverRequest } from './requests.ts';
+import { patchNews, serverRequest } from './requests.ts';
 import { HEALTH_GRACE, now } from './service.ts';
 import type { Service } from './service.ts';
 import { shut } from './thread.ts';
@@ -50,6 +50,7 @@ const readMessage = async (svc: Service, message: unknown): Promise<void> => {
   const method = str(at(message, 'method'));
   const params = at(message, 'params');
   if (method === undefined) return readAnswer(svc, message);
+  await patchNews(svc, method, params);
   if (method === 'thread/closed') {
     const key = svc.byId.get(text(at(params, 'threadId')));
     if (key !== undefined) settleRelease(svc, key, { kind: 'unloaded' });

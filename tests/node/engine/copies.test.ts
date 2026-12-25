@@ -317,6 +317,11 @@ test('a copy a program still holds is tried again a few times', { skip: !WINDOWS
   release.drop();
   await until(() => waits.length > 0);
   assert.deepEqual(waits, [500]);
+  // A CLI that does not listen is ended only after five seconds, and holds the folder until then.
+  for (let tries = waits.length; tries <= 10; tries += 1) {
+    s.clock.tick(500);
+    await until(() => waits.length > tries);
+  }
   free();
   assert.ok(existsSync(copy.path), 'not before a moment passed');
   s.clock.tick(500);
@@ -573,6 +578,27 @@ test('nothing is read or removed while a game is in front', async () => {
   await until(() => games > 0);
   await new Promise(setImmediate);
   assert.deepEqual([s.git.said().length, existsSync(join(path, 'target'))], [before, true]);
+});
+
+test('what a sweep removes goes with rests, what the person deletes does not', async () => {
+  const gone: string[] = [];
+  const s = setup({ room: async () => 2 ** 50, inUse: () => false, erase: async (path) => (gone.push(path), rmSync(path, { recursive: true })) });
+  const built = await idle(s, 'built', { updatedAt: 1 });
+  mkdirSync(join(built.path, 'target'));
+  s.git.ignored = true;
+  await s.swept();
+  assert.ok(gone.some((path) => path.includes('.faber-clean-target')), 'the build folder of a stopped copy');
+  s.git.merged = true;
+  await s.swept();
+  assert.ok(!existsSync(built.path) && gone.some((path) => path.endsWith('built')), 'a merged copy');
+  const before = gone.length;
+  const mine = await s.sent('mine');
+  s.records.get('mine')!.messages.at(-1)!.status = 'done';
+  const release = await s.port.release('mine', true);
+  s.records.delete('mine');
+  release.drop();
+  await until(() => !existsSync(mine.path));
+  assert.equal(gone.length, before);
 });
 
 test('two stopped copies of a project keep their builds for a week, the rest and those on a full drive for an hour', () => {

@@ -13,15 +13,19 @@ import { keepGoing } from './keep_going.ts';
 import { type BroughtBack, resumeCut } from './resume_cut.ts';
 import { savedWaits } from './wait.ts';
 import { others as theirs } from './waits/others.ts';
-import { ACCOUNT, BILLED, QUOTA, room as rooms, UNKNOWN } from './waits/room.ts';
+import { ACCOUNT, type Barred, BILLED, QUOTA, room as rooms, UNKNOWN } from './waits/room.ts';
 import { tools } from './waits/tools.ts';
 
 // contract-request: these on the `Waits` port.
 export interface WaitsPlus extends Waits {
+  /** Why a turn Faber sends by itself can go to no AI, or null, with the conversation's folder looked at when it matters. */
+  roomRefusal(conversation: string): Promise<string | null>;
   /** The wait is on the disk when it settles, or it is not there at all: it throws the save's failure. */
   wait(...on: Parameters<Waits['wait']>): Promise<{ readonly until: number; readonly stopped: boolean }>;
   /** Its background commands or helper agents began or ended. `told`: its CLI tells the agent itself. */
   commandsMoved(conversation: string, told: boolean): void;
+  /** The process of session `sid` went with commands it ran. Say it before `commandsMoved`. */
+  commandsLost(conversation: string, sid: number): void;
   /** Its reply waited to the ceiling and said so: work that still runs no longer keeps the session from closing. */
   ceiled(conversation: string): boolean;
   /** Another process may not take its turns: the agent would never hear the end of what it started. */
@@ -57,11 +61,12 @@ export const waits: ModuleFactory<'waits'> = (s) => {
   const closed = closedReplies(s, t);
 
   /** Why a turn of Faber's cannot go to any AI. Being out of quota is a refusal only while nothing waits for the reset. */
-  const roomRefusal = (id: string): string | null => {
-    const why = room.nextTurn(id);
+  const refusal = (id: string, barred?: Barred): string | null => {
+    const why = room.nextTurn(id, barred);
     if (why === ACCOUNT || (why === QUOTA && s.conversations.get(id)?.keepGoing)) return null;
     return why === UNKNOWN ? BILLED : why;
   };
+  const roomRefusal = async (id: string): Promise<string | null> => refusal(id, await room.barred(id));
   const read: Waits['read'] = (id, reply) => {
     t.reading.add(id);
     try {
@@ -70,13 +75,22 @@ export const waits: ModuleFactory<'waits'> = (s) => {
       t.reading.delete(id);
     }
   };
-  const conclusions = conclusionRequests(s, t, { waitsForCommand, roomRefusal });
+  const conclusions = conclusionRequests(s, t, { waitsForCommand, refusal, roomRefusal });
   const carriesOn = (id: string): boolean => {
     const c = s.conversations.get(id);
-    if (!c || s.switches.off('followUps') || !s.switches.automatic('carryOn') || s.turns.current(id) || commands.current(id) || roomRefusal(id) !== null) return false;
+    if (!c || s.switches.off('followUps') || !s.switches.automatic('carryOn') || s.turns.current(id) || commands.current(id) || refusal(id) !== null) return false;
     const left = leftUndone(c);
     if (left === null) return false;
-    t.send(id, carryOnText(left), { why: 'wake.carryOn' }).catch((e: unknown) => {
+    const send = (): Promise<void> => t.send(id, carryOnText(left), { why: 'wake.carryOn' });
+    const reply = c.messages.at(-1)?.id;
+    const looked = async (): Promise<void> => {
+      const why = await roomRefusal(id);
+      // A new message, a Stop or the switch meanwhile takes its place.
+      if (t.closing() || s.turns.current(id) || s.conversations.get(id)?.messages.at(-1)?.id !== reply || leftUndone(s.conversations.get(id) ?? c) === null) return;
+      if (why !== null) throw new Fail(why);
+      await send();
+    };
+    (room.unsure(id).length === 0 ? send() : looked()).catch((e: unknown) => {
       s.log(`work left undone was not carried on: ${e instanceof Fail ? e.key : 'unknown'}`);
       t.settled(id);
     });
@@ -114,8 +128,10 @@ export const waits: ModuleFactory<'waits'> = (s) => {
       return saved.declare(id, on, note);
     },
     whyNoRoom: room.whyNoRoom,
+    roomRefusal,
     goBack: saved.goBack,
     commandsMoved,
+    commandsLost: keep.commandsLost,
     ceiled: commands.ceiled,
     workToLose: commands.workToLose,
     spendBlocker: room.spendBlocker,
@@ -143,6 +159,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
     if (!ok) keep.failed(conversation, reply);
   });
   s.news.on('work', ({ conversation }) => commandsMoved(conversation, tells(conversation)));
+  s.news.on('sessionEnded', ({ conversation, sid }) => keep.sessionOver(conversation, sid));
   const accounts = (): void => {
     if (t.closing()) return;
     keep.recheck();

@@ -130,6 +130,28 @@ check('permission cards: a native deletion reads as removed lines and default-ig
   ok(show({ tool:'command', input:{ command:['./git\u180f','status'] } }, '.permission-body').includes('<U+180F>'));
 });
 
+check('permission cards: a patch shows its moves, deletions, folder and new text, and offers Always only for files it lists', () => {
+  const show = (input: unknown) => {
+    const root = document.createElement('div'); document.body.append(root);
+    const dispose = render(() => createComponent(Asks, { conversationId:'c', turnId:'t', permissions:[{ requestId:'r', tool:'fileChange', input }] }), root);
+    const seen = { body: root.querySelector('.permission-body')?.textContent ?? '', diff: root.querySelector('.permission-diff')?.textContent ?? '', always: (root.textContent ?? '').includes(t('ask.always')) };
+    dispose(); root.remove();
+    return seen;
+  };
+  const plain = { path:'a.txt', kind:{ type:'update', move_path:null }, diff:'@@ -1 +1 @@\n-a\n+b' };
+  const one = show({ changes:[plain] });
+  equal(one.body, 'a.txt'); ok(one.always);
+  for (const path of ['.git/hooks/pre-commit', 'C:\\a\\.git\\config', '.agents/x.md']) ok(!show({ changes:[{ ...plain, path }] }).always, path);
+  ok(show({ changes:[{ ...plain, path:'.github/ci.yml' }] }).always);
+  const more = show({ changes:[{ ...plain, kind:{ type:'update', move_path:'C:\\start\\b.txt' } }, { path:'old.txt', kind:{ type:'delete' }, diff:'gone' }, { path:'new.md', kind:{ type:'add' }, diff:'- item' }] });
+  equal(more.body, 'a.txt → C:\\start\\b.txt\n− old.txt\nnew.md');
+  ok(more.diff.includes('− gone') && more.diff.includes('+ - item'));
+  for (const first of ['@@ -0,0 +1 @@', '--- a/new.sh']) ok(show({ changes:[{ path:'new.sh', kind:{ type:'add' }, diff:`${first}\n+harmless\nrun me` }] }).diff.includes('+ run me'), first);
+  const folder = show({ changes:[plain], grantRoot:'C:\\work\\' });
+  equal(folder.body, 'a.txt\nC:\\work\\*'); ok(!folder.always);
+  for (const input of [{}, { changes:[] }, { changes:{ 'a.txt':{ add:{ content:'x' } } } }]) ok(!show(input).always);
+});
+
 check('permission cards: an address with look-alike letters shows its ASCII host whatever its slashes', () => {
   const show = (url: string) => {
     const root = document.createElement('div'); document.body.append(root);

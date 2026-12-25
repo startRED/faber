@@ -223,6 +223,8 @@ test('the size of a step is the one the plan must cover', () => {
     ['command', 'pwd', 'small'],
     ['command', { command: 'pwd', cwd: 'C:/other' }, 'normal'],
     ['item/fileChange/requestApproval', [{ path: 'a.txt', kind: { type: 'update' } }], 'small'],
+    ['fileChange', { changes: [{ path: 'C:\\project\\a.txt', kind: { type: 'update', move_path: null }, diff: '-a\n+b' }] }, 'small'],
+    ['fileChange', [{ path: 'a.txt', kind: { type: 'update', move_path: 'b.txt' } }], 'risky'],
     ['fileChange', [{ path: 'C:/data/a.txt', kind: 'add' }], 'risky'],
     ['file', [{ path: '../other/a.txt', kind: 'delete' }], 'risky'],
     ['command', '"C:\\Windows\\powershell.exe" -Command "Get-Content a.txt"', 'risky'],

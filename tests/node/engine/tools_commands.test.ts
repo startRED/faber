@@ -12,7 +12,7 @@ import { whileInstalling } from '../../../src/engine/tools/install_hold.ts';
 import { ownSetup } from '../../../src/engine/tools/own_setup.ts';
 import { testSource } from '../../../src/engine/tools/test_source.ts';
 import { type SetupParts, type TerminalCommand, vendorOf } from '../../../src/engine/tools/setup.ts';
-import { InstallRefused } from '../../../src/projects/tools/kits.ts';
+import { InstallRefused, launchName } from '../../../src/projects/tools/kits.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { CheckResult, OpenHit, PreparedReplacement, ToolRow } from '../../../src/shared/host.ts';
 import type { ToolInventoryList } from '../../../src/shared/projects.ts';
@@ -88,6 +88,20 @@ test('an install by hand holds off an update, says "by you", and a refusal reach
   };
   for (const [name, args] of [['tools_install', { id: 'careful' }], ['tools_remove', { id: 'careful' }], ['tools_set_enabled', { id: 'careful', enabled: false }], ['tools_restore', { id: 'careful' }]] as const) assert.equal(await keyOf(a.call(name, args, taken)), 'error.channel.revoked');
   assert.equal(a.did.length, 2);
+});
+
+test('whoever was given the server of a tool hears that it is off, gone or another copy', async () => {
+  const a = await catalog();
+  const told: unknown[][] = [];
+  Object.assign(a.engine.services.sessions, { serverGone: (...what: unknown[]) => void told.push(what) });
+  for (const [name, args] of [['tools_set_enabled', { id: 'careful', enabled: false }], ['tools_set_enabled', { id: 'pages', enabled: false }], ['tools_set_enabled', { id: 'pages', enabled: true }], ['tools_remove', { id: 'pages' }]] as const) await a.call(name, args as never);
+  const { plan } = (await a.call('tools_prepare_replacement', { id: 'pages' })) as PreparedReplacement;
+  a.state.moved = true;
+  await keyOf(a.call('tools_replace', { plan }));
+  assert.equal(told.length, 2, 'nothing was replaced');
+  a.state.moved = false;
+  await a.call('tools_replace', { plan });
+  assert.deepEqual(told, Array(3).fill([launchName({ id: 'pages' })]));
 });
 
 test('only refusals the screen has words for keep them', () => {

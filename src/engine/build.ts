@@ -2,7 +2,9 @@
 import type { AllHandlers } from '../contract/handlers.ts';
 import type { CallAnswerer, ModuleFactory, PortName, Services } from '../contract/ports.ts';
 import type { CallEvent, CallType } from '../contract/driver.ts';
+import { systemClock } from '../lib/clock.ts';
 import { Fail } from '../shared/failure.ts';
+import { allowRemovals, endRemovals } from '../store/removal.ts';
 import { notPorted } from './not_ported.ts';
 import { conversations } from './conversations.ts';
 import { turns } from './turns.ts';
@@ -49,7 +51,7 @@ export interface Engine {
   readonly calls: Readonly<Partial<Record<CallType, CallAnswerer>>>;
   readonly tools: Readonly<Record<string, CallAnswerer>>;
   start(): Promise<void>;
-  /** Every module is asked to stop, also when one fails. */
+  /** Every module is asked to stop, also when one fails. One that does not end is left behind after `STOPPING`. */
   stop(): Promise<void>;
 }
 
@@ -86,6 +88,11 @@ const answering = (found: () => Pick<Engine, 'calls' | 'tools'>, log: (line: str
   }
 };
 
+/** The desktop ends the engine a minute after it asks it to stop: both together leave the store time to close. The longest
+ * a module takes when all is well is the 10 seconds of the copies. */
+const STOPPING = 20_000;
+const LAST = 10_000;
+
 // contract-request: `Built.last`.
 export interface WithLast {
   /** The other modules have stopped: what they still changed here meanwhile is saved. */
@@ -99,25 +106,44 @@ export const buildModules = (world: Partial<World>, ports: Partial<Ports>, leave
   let found: Pick<Engine, 'calls' | 'tools'> = { calls: {}, tools: {} };
   const services: Record<string, unknown> = { ...world, answer: answering(() => found, (line) => world.log?.(line)) };
   const built: Part[] = [];
+  const names = new Map<Part, string>();
   for (const name of Object.keys(PORTS) as PortName[]) {
     const make = (ports[name] ?? (() => ({ port: notPorted(name) }))) as (services: Services) => Part & { port: unknown };
     const module = make(services as unknown as Services);
     services[name] = module.port;
     built.push(module);
+    names.set(module, name);
   }
-  for (const make of leaves) built.push(make(services as unknown as Services) as Part);
+  for (const make of leaves) {
+    const module = make(services as unknown as Services) as Part;
+    built.push(module);
+    names.set(module, make.name);
+  }
+  const { after } = world.clock ?? systemClock;
+  const within = async (ms: number, module: Part, end: () => Promise<void> | undefined): Promise<void> => {
+    const late = Promise.withResolvers<void>();
+    const cancel = after(ms, () => {
+      world.log?.(`${names.get(module)} did not stop in ${ms / 1000} s: Faber closes without waiting for it`);
+      late.resolve();
+    });
+    // In the race a failure that comes after the limit is heard too, and hurts nobody.
+    await Promise.race([(async () => end())(), late.promise]).finally(cancel);
+  };
   found = { calls: merged('call', built.map((b) => b.calls)), tools: merged('tool', built.map((b) => b.tools)) };
   return {
     services: services as unknown as Services,
     handlers: merged('command', built.map((b) => b.handlers)),
     ...found,
     start: async () => {
+      allowRemovals();
       for (const module of built) await module.start?.();
     },
     stop: async () => {
-      const ends = await Promise.allSettled(built.toReversed().map(async (module) => module.stop?.()));
+      // First: a large folder on its way out would hold the closing.
+      endRemovals();
+      const ends = await Promise.allSettled(built.toReversed().map((module) => within(STOPPING, module, () => module.stop?.())));
       // What the others still changed while they stopped is saved too.
-      ends.push(...(await Promise.allSettled(built.map(async (module) => module.last?.()))));
+      ends.push(...(await Promise.allSettled(built.map((module) => within(LAST, module, () => module.last?.())))));
       const failed = ends.find((end) => end.status === 'rejected');
       if (failed) throw failed.reason;
     },

@@ -35,13 +35,20 @@ export interface Row extends Indexed {
   readonly stamp: Stamp;
 }
 
-/** This program, by its own file: rows written by any other build, or by the first engine, are read again from the files. */
-const ownBuild = (): string => {
+/** The program `file` belongs to, by its own bytes on the disk: rows written by any other build, or by the first engine, are read
+ * again from the files. Inside a package it is the package that is looked at: Electron gives every file in there the time
+ * the process began, so each start would read every conversation again. */
+export const buildOf = (file: string): string => {
+  const own = process as { noAsar?: boolean };
+  const before = own.noAsar;
+  own.noAsar = true;
   try {
-    const { size, mtimeNs } = statSync(import.meta.filename, { bigint: true });
+    const { size, mtimeNs } = statSync(/^.*?\.asar(?=[/\\])/.exec(file)?.[0] ?? file, { bigint: true });
     return `node-${size}-${mtimeNs}`;
   } catch {
     return '';
+  } finally {
+    own.noAsar = before;
   }
 };
 
@@ -84,7 +91,7 @@ export interface RowsOptions {
   read(id: string): Promise<Conversation | undefined>;
 }
 
-export const rowsOf = ({ directory, file, clock, build = ownBuild(), read }: RowsOptions): Rows => {
+export const rowsOf = ({ directory, file, clock, build = buildOf(import.meta.filename), read }: RowsOptions): Rows => {
   const rows = new Map<string, Row>();
   /** The files whose last reading failed, and whether the person dismissed that exact file for this run. */
   const unreadable = new Map<string, { stamp: Stamp; dismissed: boolean; row?: Summary }>();

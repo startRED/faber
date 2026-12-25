@@ -3,7 +3,7 @@
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, powerSaveBlocker, session, shell } from 'electron';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
+import { askedAhead, AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
 import { awakePolicy, keepInStep } from '../host/awake.ts';
 import type { PickFilter, ShellCalls } from '../contract/events.ts';
 import type { Settings } from '../shared/model.ts';
@@ -69,8 +69,9 @@ if (!testmode.sandboxed) recordCrashes(dataDir, app.getVersion(), COMMIT);
 
 app.enableSandbox();
 registerSchemes();
-// Features Faber does not use stay off: each one costs memory in every page.
-app.commandLine.appendSwitch('disable-features', ['SpareRendererForSitePerProcess', 'MediaRouter', 'Translate', ...testmode.disabledFeatures].join(','));
+// Features Faber does not use stay off: each one costs memory in every page. With the last one Chromium takes the pages that wait
+// out of sight (pane/lot.ts) for covered and draws nothing of them, so the agent would read a page before it drew itself.
+app.commandLine.appendSwitch('disable-features', ['SpareRendererForSitePerProcess', 'MediaRouter', 'Translate', 'CalculateNativeWinOcclusion'].join(','));
 // The screen drops a whole conversation each time another is opened: collected early, it does not pile up (src/host/heap.ts does
 // the same for the engine, which these do not reach).
 app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=2 --initial-old-space-size=32 --heap-growing-percent=50');
@@ -110,7 +111,7 @@ let wanted = false;
 /** While the message of a broken engine is up: opens Faber again, as its button does. */
 let startAgain: (() => void) | null = null;
 const pages = createPages();
-const autostart = testmode.sandboxed ? fakeAutostart() : windowsAutostart(process.execPath);
+const autostart = askedAhead(testmode.sandboxed ? fakeAutostart() : windowsAutostart(process.execPath));
 const holds = new Map<number, () => void>();
 
 let blocker: number | null = null;
@@ -146,7 +147,8 @@ const window = createFaberWindow({
     const said = words();
     await dialog.showMessageBox({ type: 'error', title: 'Faber', message: said.window ?? '', buttons: [said.close ?? ''], noLink: true });
   }),
-  made: () => {},
+  // Its screen will ask.
+  made: () => autostart.ahead(),
 });
 
 const updates = desktopUpdates({
@@ -266,15 +268,29 @@ function comeForward(): void {
 /** Waits until a 2.0 that is closing has saved, saying so when it takes long. Closing the message gives the start up. */
 async function waitForOlder(): Promise<void> {
   const over = new AbortController();
-  const waiting = () => {
+  const waiting = async () => {
     log(dataDir, 'waiting', 'an older Faber is still closing');
     if (testmode.hidden) return;
+    await app.whenReady();
     const said = words();
     void dialog.showMessageBox({ type: 'info', title: 'Faber', message: said.closing ?? '', buttons: [said.close ?? ''], noLink: true, signal: over.signal })
       .then(() => over.signal.aborted || app.exit(1));
   };
   await olderGone({ dataDir, exe: process.execPath, waiting });
   over.abort();
+}
+
+/** Makes sure that no 2.0 has this data or will open it; answers why this Faber cannot. */
+async function alone(): Promise<refusal.Refusal | null> {
+  if (!sharedWith2(process.platform, dataDir, dataFolder({}, app.getPath('appData')))) return null;
+  try {
+    place = await holdPlace({ id: BUNDLE, front: comeForward });
+  } catch (error) {
+    return { why: null, path: null, detail: error instanceof Error ? error.message : 'unknown' };
+  }
+  if (!place) return { why: refusal.RUNNING, path: null, detail: 'another Faber has its place' };
+  await waitForOlder();
+  return null;
 }
 
 /** How this Faber was started, without the flag of a start with the system. */
@@ -500,22 +516,12 @@ app.on('before-quit', (event) => {
   });
 });
 
+// Asked while Chromium gets ready: the engine waits for nothing else.
+const inTheWay = alone();
 void app.whenReady().then(async () => {
-  keepSpellingHere(session.defaultSession);
-  installScreen(screenFolder, pages, (token, range) =>
-    engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
-  session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });
-  listenToScreen();
   hearSessionEnd(endWithWindows);
-  if (sharedWith2(process.platform, dataDir, dataFolder({}, app.getPath('appData')))) {
-    try {
-      place = await holdPlace({ id: BUNDLE, front: comeForward });
-    } catch (error) {
-      return giveUp({ why: null, path: null, detail: error instanceof Error ? error.message : 'unknown' }, false);
-    }
-    if (!place) return giveUp({ why: refusal.RUNNING, path: null, detail: 'another Faber has its place' }, false);
-    await waitForOlder();
-  }
+  const why = await inTheWay;
+  if (why) return giveUp(why, false);
   engine = startEngine({
     // The package holds plain scripts: the engine's ends as this one does.
     entry: testmode.engineEntry(path.join(root, 'src', 'host', `main${path.extname(import.meta.filename)}`)),
@@ -536,6 +542,11 @@ void app.whenReady().then(async () => {
       void giveUp({ why: null, path: null, detail }, true);
     },
   });
+  keepSpellingHere(session.defaultSession);
+  installScreen(screenFolder, pages, (token, range) =>
+    engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
+  session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });
+  listenToScreen();
   // Before the screen loads for the first time, and once: what it never sent, and its layout.
   await moveFrom2(oldDrafts(), engineUp.promise);
   if (refused) return;

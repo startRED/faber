@@ -4,9 +4,11 @@ import { existsSync } from 'node:fs';
 import type { Services } from '../../contract/ports.ts';
 import type { WorkCopy } from '../../shared/model.ts';
 import { BUILD_KEEP, accepted, cleanup, deletionsBegun, found, hasAny, home, merged, orphan, remove, setAside, unsaved } from '../../projects/project/copy.ts';
+import type { Erase } from '../../projects/project/copy/tree.ts';
 import type { Executor } from '../../projects/project/git.ts';
 import { tidy } from '../../projects/project/maintenance.ts';
 import { WINDOWS, join } from '../../store/permissions/path.ts';
+import { removeFolder } from '../../store/removal.ts';
 import type { RewindPort } from '../rewind.ts';
 import type { CopyNeeds } from './needs.ts';
 import type { Storage } from './storage.ts';
@@ -43,7 +45,12 @@ export function buildWaits(stopped: readonly { readonly root: string; readonly r
   });
 }
 
+/** A copy can be gigabytes of packages: they go with rests, which leave the disk to others half of the time. Not on a thread of
+ * `lib/background.ts`: a removal there goes in one piece, and Faber could not close before its end. */
+export const withRests: Erase = (path) => removeFolder(path, 0, 250);
+
 export interface Sweeping {
+  readonly erase: Erase;
   readonly s: Services;
   readonly git: Executor;
   readonly needs: CopyNeeds;
@@ -88,17 +95,17 @@ async function inMemory<T>({ s }: Sweeping, id: string, work: () => Promise<T>):
  * still used was left half removed, and only Faber's own note says whose it was: a folder with neither that note nor a
  * repository could be anybody's, and stays. Without the note nobody said so: the conversation's file may have been lost (an
  * old backup, a sync tool), and what is found nowhere else keeps the copy. */
-async function removeOrphan({ s, git, allowed }: Sweeping, data: string, id: string, known: () => boolean): Promise<void> {
+async function removeOrphan({ s, git, allowed, erase }: Sweeping, data: string, id: string, known: () => boolean): Promise<void> {
   const agreed = await accepted(data, id);
   const copy = agreed ?? (await orphan(git, data, id));
   const begun = deletionsBegun();
   if (!copy || (!agreed && (hasAny(await unsaved(git, copy)) || deletionsBegun() !== begun))) return;
-  if (allowed() && !known()) await remove(git, data, id, copy, () => sealingIn(s, copy.path)).catch(() => {});
+  if (allowed() && !known()) await remove(git, data, id, copy, () => sealingIn(s, copy.path), erase).catch(() => {});
 }
 
 /** One copy: it retires when its work is merged and nothing moved while git looked. */
 async function sweepOne(sweeping: Sweeping, data: string, id: string, stopped: Stopped[]): Promise<Outcome> {
-  const { s, git, allowed } = sweeping;
+  const { s, git, allowed, erase } = sweeping;
   const before = stateIn(sweeping, id, data);
   if (!before) return null;
   if (before.busy) return 'busy';
@@ -110,7 +117,7 @@ async function sweepOne(sweeping: Sweeping, data: string, id: string, stopped: S
   if (!unchanged(before, now)) return 'busy';
   if (done) {
     const retirement = setAside(data, id, now.copy);
-    return retirement ? retirement.finish(git).then(() => 'retired' as const, () => 'busy' as const) : 'busy';
+    return retirement ? retirement.finish(git, erase).then(() => 'retired' as const, () => 'busy' as const) : 'busy';
   }
   if (now.updatedAt !== 0) stopped.push({ data, id, state: now, age: Math.max(0, s.clock.now() - now.updatedAt) });
   return 'unmerged';
@@ -119,7 +126,7 @@ async function sweepOne(sweeping: Sweeping, data: string, id: string, stopped: S
 /** The build folders of stopped copies: the project's most recently used ones keep theirs for a week, the rest and every one
  * on a drive short of room give them up after an hour (R600). */
 async function makeRoom(sweeping: Sweeping, stopped: Stopped[]): Promise<void> {
-  const { git, needs, allowed } = sweeping;
+  const { git, needs, allowed, erase } = sweeping;
   if (!needs.inUse) return;
   stopped.sort((a, b) => a.age - b.age);
   const rooms = new Map<string, boolean>();
@@ -128,7 +135,7 @@ async function makeRoom(sweeping: Sweeping, stopped: Stopped[]): Promise<void> {
   for (const [i, { data, id, state, age }] of stopped.entries()) {
     if (!allowed()) return;
     await inMemory(sweeping, id, () => cleanup(git, {
-      data, id, copy: state.copy, idle: age, wait: waits[i] ?? BUILD_KEEP, running: false,
+      data, id, copy: state.copy, idle: age, wait: waits[i] ?? BUILD_KEEP, running: false, erase,
       whileIdle: (act) => {
         const now = allowed() ? stateIn(sweeping, id, data) : null;
         if (now && unchanged(state, now)) act();
@@ -138,14 +145,14 @@ async function makeRoom(sweeping: Sweeping, stopped: Stopped[]): Promise<void> {
 }
 
 export async function sweepAll(sweeping: Sweeping): Promise<void> {
-  const { s, git, needs, storage, allowed, making } = sweeping;
+  const { s, git, needs, storage, allowed, making, erase } = sweeping;
   // Reading every copy would slow a game down: the next sweep looks again.
   if (!allowed() || (await needs.playing())) return;
   const counts = { retired: 0, unmerged: 0, busy: 0 };
   const stopped: Stopped[] = [];
   for (const data of [s.dataDir, ...needs.storage().roots].filter(storage.available)) {
-    await needs.seed.sweepLeftovers(data);
-    for (const id of await found(git, data, allowed)) {
+    await needs.seed.sweepLeftovers(data, erase);
+    for (const id of await found(git, data, allowed, erase)) {
       if (!allowed() || (await needs.playing())) break;
       // A copy whose build folders are being copied in stays as it is until that ends.
       if (needs.seed.seeding(join(home(data), id))) continue;

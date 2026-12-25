@@ -19,7 +19,7 @@ import { WINDOWS, ancestors, join, parent, relative, samePath } from '../../stor
 import { externalRootName } from './copy/external.ts';
 import { inUse, leaving } from './copy/leaving.ts';
 import { copyFolder, home, ownBranch, validConversation } from './copy/names.ts';
-import { removeTree } from './copy/tree.ts';
+import { type Erase, removeTree } from './copy/tree.ts';
 import { commitOf, isFolder, merged, workTrees } from './copy/unsaved.ts';
 import { ask, nativePath, sameFolder, validOid, type Executor } from './git.ts';
 import { realPath, realPathNow } from './lease.ts';
@@ -235,7 +235,7 @@ async function forgetGone(git: Executor, data: string, id: string): Promise<void
  * of whose it was (`accepted`). `held`: something of Faber's still reads the folder. Throws `error.copy.failed` or
  * `error.copy.busy`.
  */
-export async function remove(git: Executor, data: string, id: string, copy: WorkCopy, held: () => boolean = () => false): Promise<void> {
+export async function remove(git: Executor, data: string, id: string, copy: WorkCopy, held: () => boolean = () => false, erase: Erase = removeTree): Promise<void> {
   const path = join(home(data), id);
   if (!validConversation(id) || !sameFolder(copy.path, path) || !ownBranch(copy.branch)) throw failed();
   await retired(path);
@@ -248,7 +248,7 @@ export async function remove(git: Executor, data: string, id: string, copy: Work
   await writeFile(note, encode(workCopy, copy)).catch(() => {});
   if (held()) throw busy();
   // As files, never by git: git would follow a folder that something changes for a link meanwhile.
-  await removeTree(path).catch(() => { throw busy(); });
+  await erase(path).catch(() => { throw busy(); });
   if (await isFolder(root)) await forget(git, root, path, copy.branch, tip);
   await unlink(note).catch(() => {});
 }
@@ -275,7 +275,7 @@ export async function accepted(data: string, id: string): Promise<WorkCopy | nul
 export interface Retirement {
   /** Looks once more, now that nobody can write there, and deletes the folder and what git keeps about it. What arrived since
    * the look before puts the copy back: `error.copy.busy`. A turn that needs the copy waits for the end, good or bad. */
-  finish(git: Executor): Promise<void>;
+  finish(git: Executor, erase?: Erase): Promise<void>;
 }
 /**
  * Moves an idle copy away. The caller decides that it is idle and calls this in the same breath: from here on a new turn
@@ -295,7 +295,7 @@ export function setAside(data: string, id: string, copy: WorkCopy): Retirement |
   const { promise, resolve } = Promise.withResolvers<void>();
   retiring.set(from, promise);
   leaving(copy.branch);
-  const work = async (git: Executor): Promise<void> => {
+  const work = async (git: Executor, erase: Erase): Promise<void> => {
     await plain(to);
     const tip = await merged(git, { ...copy, path: to }, true).catch(() => null);
     if (tip === null) {
@@ -306,10 +306,10 @@ export function setAside(data: string, id: string, copy: WorkCopy): Retirement |
     await rename(to, gone).catch(() => { throw busy(); });
     // The slow part comes last: Faber ending in it leaves only files.
     await forget(git, copy.root ?? '', from, copy.branch, tip);
-    await removeTree(gone).catch(() => { throw busy(); });
+    await erase(gone).catch(() => { throw busy(); });
   };
   return {
-    finish: (git) => work(git).finally(() => {
+    finish: (git, erase = removeTree) => work(git, erase).finally(() => {
       retiring.delete(from);
       resolve();
     }),
@@ -318,7 +318,7 @@ export function setAside(data: string, id: string, copy: WorkCopy): Retirement |
 
 /** The conversations that have a folder under `copies/`, or a removal to finish there, by id. What an earlier retirement left
  * beside them is put right while `allowed` says so: a copy not looked at again goes back, and one found clean goes for good. */
-export async function found(git: Executor, data: string, allowed: () => boolean): Promise<string[]> {
+export async function found(git: Executor, data: string, allowed: () => boolean, erase: Erase = removeTree): Promise<string[]> {
   const names = new Set<string>();
   for (const entry of await readdir(home(data), { withFileTypes: true }).catch(() => [])) {
     if (entry.isDirectory()) names.add(entry.name);
@@ -336,7 +336,7 @@ export async function found(git: Executor, data: string, allowed: () => boolean)
       if (!nobodys(id) || !(await realPath(beside(data, what, id)).catch(() => null))) continue;
       if (!allowed()) break;
       if (what === GONE) await forgetGone(git, data, id);
-      for (const name of [what, REST]) await removeTree(beside(data, name, id)).catch(() => {});
+      for (const name of [what, REST]) await erase(beside(data, name, id)).catch(() => {});
     }
   }
   return [...names].sort(byteOrder).filter(validConversation);

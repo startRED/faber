@@ -6,27 +6,9 @@ import { allows, commandArgv, deniesDataWrite, namesProtected, touchesCredential
 import { localLinks, target } from '../../../src/store/permissions/links.ts';
 import { leadsInto } from '../../../src/store/permissions/lookup.ts';
 import { connectStoreRoots } from '../../../src/store/permissions/ports.ts';
-import { folder, make, put, stores, windows } from './permissions_support.ts';
+import { folder, held, make, put, stores, windows } from './permissions_support.ts';
 
 const none = (): null => null;
-/** What `work` answers, and the longest it kept the main loop to itself, in milliseconds of this thread's own work. */
-async function held<T>(work: () => Promise<T>): Promise<{ answer: T; most: number }> {
-  const used = (): number => {
-    const { user, system } = process.threadCpuUsage();
-    return (user + system) / 1000;
-  };
-  let [most, going, since] = [0, true, used()];
-  const turns = (async () => {
-    while (going) {
-      await new Promise((done) => void setImmediate(done));
-      const now = used();
-      [most, since] = [Math.max(most, now - since), now];
-    }
-  })();
-  const answer = await work().finally(() => void (going = false));
-  await turns;
-  return { answer, most };
-}
 const many = (make: (n: number) => string, size: number): string => {
   const list: string[] = [];
   for (let [n, length] = [0, 0]; length < size; n++) length += (list[n] = make(n)).length + 1;

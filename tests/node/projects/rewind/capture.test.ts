@@ -3,24 +3,24 @@ import assert from 'node:assert/strict';
 import { closeSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { openRoot, type ProtectedRoot } from '../../../../src/native/index.ts';
+import type { ProtectedRoot } from '../../../../src/native/index.ts';
 import { FILE_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
 import { recordsWith } from '../../../../src/projects/rewind/records.ts';
 import { decode, encode } from '../../../../src/shared/codec/json.ts';
 import { rewindJournal, rewindSavedPoint } from '../../../../src/shared/codec/projects.ts';
+import { type Between, during } from './cuts.ts';
 import { CONVERSATION, Desk, emptySaved, json, key, newFolder } from './support.ts';
 
-test('only unchanged files that were checked are reused, and never after a restart', async (t) => {
+type Captured = Awaited<ReturnType<ProtectedRoot['openCaptured']>>;
+/** Not every volume keeps the journal that gives a file its token; there everything is read again. This one gives them all. */
+const tokens: Between = async (name, real, asked) => {
+  const found = await real(...asked);
+  if (name !== 'openCaptured') return found;
+  const captured = found as Captured;
+  return { ...captured, token: captured.token ?? captured.fingerprint };
+};
+test('only unchanged files that were checked are reused, and never after a restart', () => during(tokens, async () => {
   const s = await Desk.start();
-  // Not every volume keeps the journal that gives a file its token; there everything is read again. This one gives them all.
-  const root = await openRoot(s.folder);
-  const volume = Object.getPrototypeOf(root) as ProtectedRoot;
-  const { openCaptured } = volume;
-  t.mock.method(volume, 'openCaptured', async function (this: ProtectedRoot, path: string) {
-    const captured = await openCaptured.call(this, path);
-    return { ...captured, token: captured.token ?? captured.fingerprint };
-  });
-  root.close();
   s.write('source', 'original');
   s.git.names = ['source'];
   await s.capture('first', 1);
@@ -48,7 +48,7 @@ test('only unchanged files that were checked are reused, and never after a resta
   s.history.resetWork();
   const { coverage } = await s.capture('fourth', 8);
   assert.deepEqual([coverage.saved, coverage.incomplete, s.history.work.filesRead, s.history.work.filesReused], [0, true, 0, 0]);
-});
+}));
 
 test('a pack that no point names yet is removed at the next start', async () => {
   const s = await Desk.start();
@@ -121,19 +121,16 @@ test('files that go by the names of keys are left out too, and what an older poi
   assert.equal(s.read('secrets.yaml'), 'private marker');
 });
 
-test('big files are not held open while others are read: another program has to be able to save them', async (t) => {
+test('big files are not held open while others are read: another program has to be able to save them', async () => {
   const s = await Desk.start();
   s.git.names = Array.from({ length: 40 }, (_, i) => `big${String(i).padStart(2, '0')}`);
   for (const name of s.git.names) s.write(name, Buffer.alloc(300 * 1024, name));
-  const root = await openRoot(s.folder);
-  const volume = Object.getPrototypeOf(root) as ProtectedRoot;
-  root.close();
-  const { openCaptured } = volume;
   let open = 0;
   const others: number[] = [];
-  t.mock.method(volume, 'openCaptured', async function (this: ProtectedRoot, path: string) {
-    const captured = await openCaptured.call(this, path);
-    const { file } = captured;
+  const counted: Between = async (name, real, asked) => {
+    const captured = await real(...asked);
+    if (name !== 'openCaptured') return captured;
+    const { file } = captured as Captured;
     const [read, close] = [file.readStable.bind(file), file.close.bind(file)];
     open++;
     file.readStable = async (...args) => {
@@ -146,8 +143,8 @@ test('big files are not held open while others are read: another program has to 
       close();
     };
     return captured;
-  });
-  const { coverage } = await s.capture('m1', 1);
+  };
+  const { coverage } = await during(counted, () => s.capture('m1', 1));
   assert.deepEqual([coverage.saved, coverage.incomplete, others.length, open], [40, false, 40, 0]);
   // The next ones may be looked at in that moment, but none waits open for its turn.
   assert.ok(Math.min(...others.slice(16, 24)) <= 2, `${others.join(' ')}`);
@@ -207,7 +204,7 @@ test('open points and restores to finish are kept however old, and names of othe
 });
 
 test('a record that names a path of the repository itself is never used, and the others still serve', async () => {
-  for (const kind of ['points', 'journals'] as const) {
+  for (const [kind, named] of [['points', '.git/config'], ['journals', '.git/config'], ['points', 'sub/.git/hooks/pre-commit'], ['journals', '.git/hooks/pre-commit']] as const) {
     const s = await Desk.start();
     s.write('file', 'before');
     s.git.names = ['file'];
@@ -218,8 +215,8 @@ test('a record that names a path of the repository itself is never used, and the
     const [name] = readdirSync(join(s.store, kind)).filter((entry) => entry.endsWith('.json')) as [string];
     const saved = join(s.store, kind, name);
     const record = json(saved);
-    if (kind === 'points') record.before.absent.push('.git/config');
-    else record.operations[0].path = '.git/config';
+    if (kind === 'points') record.before.absent.push(named);
+    else record.operations[0].path = named;
     writeFileSync(saved, JSON.stringify(record));
     await s.reopen(4);
     assert.equal(s.history[kind].size, 0);
@@ -395,4 +392,50 @@ test('a link into a folder that nobody may read takes no point away at the next 
   await s.reopen(3);
   assert.deepEqual((await s.restore('m1', 'files', 4)).restored, ['file']);
   assert.equal(s.read('file'), 'before');
+});
+
+test('a saved folder that was moved into a protected one, with a link in its place, takes no point or restore away', async () => {
+  const s = await Desk.start();
+  s.write('skills/one', 'before');
+  s.write('file', 'before');
+  s.git.names = ['file', 'skills/one'];
+  await s.capture('m1', 1);
+  for (const name of s.git.names) s.write(name, 'after');
+  await s.seal(2);
+  const { id } = await s.restore('m1', 'files', 3);
+  await s.history.acknowledge(id);
+  const outside = newFolder('outside');
+  mkdirSync(join(outside, '.ssh'));
+  renameSync(s.path('skills'), join(outside, '.ssh', 'skills'));
+  symlinkSync(join(outside, '.ssh', 'skills'), s.path('skills'), 'junction');
+  await s.reopen(4);
+  assert.deepEqual([s.history.points.size, s.history.journals.size, s.history.brokenRoots()], [1, 1, []]);
+  // The file behind the link is still never touched.
+  const redone = await s.redo(id, 5, ['skills/one']);
+  assert.deepEqual([redone.restored, redone.failed, s.read('file'), readFileSync(join(outside, '.ssh', 'skills', 'one'), 'utf8')], [['file'], ['skills/one'], 'after', 'before']);
+});
+
+test('what only a damaged restore needed stays as long as its text, which a start finds again under its other name', async () => {
+  const now = Date.now();
+  const s = await Desk.start();
+  s.write('file', 'before');
+  s.git.names = ['file'];
+  await s.capture('m1', now);
+  s.write('file', 'after');
+  await s.seal(now);
+  const { id } = await s.restore('m1', 'files', now);
+  await s.history.acknowledge(id);
+  const [path, apart] = ['json', 'json.damaged'].map((end) => join(s.store, 'journals', `${id}.${end}`)) as [string, string];
+  writeFileSync(path, '{');
+  const kept = s.packs();
+  await s.reopen(now);
+  assert.deepEqual([s.history.brokenRoots(), s.history.damagedFor()], [[s.folder], [CONVERSATION]]);
+  assert.deepEqual(await s.history.putDamagedApart(), []);
+  for (let start = 0; start < 2; start++) {
+    assert.deepEqual([existsSync(path), readFileSync(apart, 'utf8'), s.packs(), s.history.brokenRoots(), s.history.damagedFor(), await s.history.readAgain()], [false, '{', kept, [], [], []]);
+    await s.reopen(now);
+  }
+  assert.deepEqual((await s.restore('m1', 'files', now, ['file'])).failed, [], 'the folder serves');
+  await s.reopen(now + 31 * 24 * 3600 * 1000);
+  assert.equal(existsSync(apart), false);
 });

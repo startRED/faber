@@ -33,17 +33,29 @@ export class PathCheck {
   readonly #moved: Moved;
   /** By the exact root and path as written, so two spellings never share an answer. */
   readonly #seen = new Map<string, Map<string, boolean>>();
+  readonly #named = new Map<string, Map<string, boolean>>();
+  /** The answers that had to be worked out. */
   resolved = 0;
 
   constructor(read: Var = environment) {
     this.#moved = movedCredentials(read);
   }
   allowed(root: string, path: string): boolean {
-    const own = this.#seen.get(root) ?? new Map<string, boolean>();
-    this.#seen.set(root, own);
+    return this.#once(this.#seen, root, path, () => this.#check(root, path));
+  }
+  /** The same of the name as written, wherever it leads. */
+  named(root: string, path: string): boolean {
+    return this.#once(this.#named, root, path, () => {
+      const joined = join(root, path);
+      return safe(path) && !secret(joined, true) && !credential(written(joined), this.#moved);
+    });
+  }
+  #once(answers: Map<string, Map<string, boolean>>, root: string, path: string, ask: () => boolean): boolean {
+    const own = answers.get(root) ?? new Map<string, boolean>();
+    answers.set(root, own);
     const seen = own.get(path);
     if (seen !== undefined) return seen;
-    const answer = this.#check(root, path);
+    const answer = ask();
     this.resolved++;
     own.set(path, answer);
     return answer;
@@ -133,4 +145,18 @@ export const fileAbove = (root: string, path: string): string | undefined => {
     if (!found.value.isDirectory()) return found.value.isFile() ? above : undefined;
   }
   return undefined;
+};
+/** What two open folders share, as a path from `root`: '' for all of it, `sub` for one inside it, null for nothing. In lower case. */
+export const sharedFolder = (root: string, other: string): string | null => {
+  const [own, theirs] = [root, other].map((path) => written(realOf(path) ?? path)) as [string, string];
+  if (own === theirs || own.startsWith(`${theirs}/`)) return '';
+  return theirs.startsWith(`${own}/`) ? theirs.slice(own.length + 1) : null;
+};
+/** The file of the project that a name leads to through a link, as a path from `root` in lower case. Null when it is the file
+ * of that name, or none of the project. */
+export const linkedTo = (root: string, path: string): string | null => {
+  const [top, real] = [realOf(root), realOf(join(root, path))].map((found) => (found === null ? null : written(found)));
+  if (!top || !real?.startsWith(`${top}/`)) return null;
+  const leads = real.slice(top.length + 1);
+  return leads === path.toLowerCase() ? null : leads;
 };

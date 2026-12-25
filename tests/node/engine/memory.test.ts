@@ -59,6 +59,22 @@ test('a review is stored outside the project and follows the words', windows, as
   await assert.rejects(w.run('project_memory', { projectId: 'missing' }), { key: 'error.project.notFound' });
 });
 
+test('every change of the notes is made under the mark of the open sessions, which look again once it is kept', windows, async () => {
+  const w = await memoryWorld();
+  const kept: number[][] = [];
+  const count = async (project: string): Promise<number> => (project === PROJECT ? (await w.store.decisions.read(PROJECT)).length : -1);
+  Object.assign(w.services.sessions, { neverTouch: async (project: string, change: () => Promise<unknown>) => {
+    const before = await count(project);
+    const made = await change();
+    kept.push([before, await count(project)]);
+    return made;
+  } });
+  put(w, DECISIONS, '- Never touch `src/parser.ts`. [by AI]\n');
+  await editEntry(w, DECISIONS, 0, { keep: true });
+  await editEntry(w, DECISIONS, 0, { text: null });
+  assert.deepEqual(kept, [[0, 1], [1, 0]]);
+});
+
 test('words deleted or rewritten in Memory lose their review, and saving the same words takes nothing back', windows, async () => {
   const w = await memoryWorld();
   const written = '- Use SQLite. [by AI]\n- Use tabs. [by AI]\n- Use Go. [by AI]\n';

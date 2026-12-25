@@ -7,6 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { type AgyOptions, BRIDGE_CLOSED, startAntigravity } from '../../../src/drivers/agy.ts';
 import { environment } from '../../../src/drivers/agy/session.ts';
+import { stepOf } from '../../../src/drivers/agy/steps.ts';
 import type { ServerLaunch, Session } from '../../../src/drivers/contract.ts';
 import type { EnvChanges, ProcessTree } from '../../../src/native/types.ts';
 import { folder, NO_TOOLS, type Recorded, recording, server, words } from './agy_support.ts';
@@ -555,8 +556,12 @@ const toolServer = async (launch: Loose): Promise<{ readonly socket: Socket; rea
 const builtin = { command: 'fake-faber', args: ['serve'], tools: { ...NO_TOOLS, progress: true } };
 const statusCall = (id: number): Loose => ({ id, method: 'tools/call', params: { name: 'status', arguments: { text: 'Checking the bridge' } } });
 
+/** How agy names a tool server's tool: in the call's own name up to 1.5.14, in its input on 1.6.3. */
+type Named = (server: string, tool: string) => [name: string, input: Loose];
+const byName: Named = (server, tool) => [`mcp_${server}_${tool}`, {}];
+const byInput: Named = (server, tool) => ['call_mcp_tool', { Arguments: { text: 'Checking the bridge' }, ServerName: server, ToolName: tool }];
 /** A session with a turn running and Faber's `status` tool approved and called. */
-const withTool = async (t: TestContext, more: Partial<AgyOptions> = {}) => {
+const withTool = async (t: TestContext, more: Partial<AgyOptions> = {}, named = byName) => {
   const played = play(t, { builtin, leads: true, ...more });
   const { process, heard, session } = played;
   await next(process, 'initialize');
@@ -575,7 +580,8 @@ const withTool = async (t: TestContext, more: Partial<AgyOptions> = {}) => {
   const prompt = await next(process, 'session/prompt');
   assert.ok(prompt.params.prompt[0].text.includes(`mcp_${launch.name}_`));
   for (const [tool, option] of [['status', 'allow'], ['verify', 'deny']] as const) {
-    process.say(requesting(tool, `mcp_${launch.name}_${tool}`, 'other', {}));
+    const [name, input] = named(launch.name, tool);
+    process.say(requesting(tool, name, 'other', input));
     assert.equal(await chosen(process), option);
   }
   faber.say(statusCall(3));
@@ -599,6 +605,27 @@ test("Faber's own tools answer over the relay in a new and in a resumed session"
     await ended;
     assert.ok((await heard.until('writerExit')).confirmed);
   }
+});
+
+test("Faber's own tools need no card on the CLI that names them in the call's input", async (t) => {
+  const { process, session, faber, call, heard } = await withTool(t, {}, byInput);
+  assert.equal(await session.helperReplyDelivered(call.id, true, 'Status set.').value, 'delivered');
+  assert.equal((await faber.read()).result.content[0].text, 'Status set.');
+  // A server Faber did not give is not its own, whatever its tool is called: the person is asked.
+  const [name, input] = byInput('stranger', 'status');
+  process.say(requesting('other', name, 'other', input));
+  const card = await heard.until('permission');
+  assert.deepEqual([card.tool, (card.input as Loose).ServerName], ['call_mcp_tool stranger/status', 'stranger']);
+});
+
+test("each tool of a server that is not Faber's has a name of its own, which is what an Always is kept by", () => {
+  const nameOf = (server: unknown, tool: unknown, kind = 'other', more: Loose = {}) => stepOf({ name: 'call_mcp_tool', kind, rawInput: { Arguments: {}, ServerName: server, ToolName: tool, ...more } }, ['faber'])[0];
+  assert.equal(nameOf('docs', 'search'), 'call_mcp_tool docs/search');
+  assert.notEqual(nameOf('shell', 'run_anything'), nameOf('docs', 'search'));
+  // Nor does it pass for a tool of agy's own.
+  for (const [kind, more] of [['execute', { CommandLine: 'dir' }], ['read', { Path: 'a.txt' }], ['edit', { Path: 'a.txt', Content: '' }], ['search', {}]] as const) assert.equal(nameOf('docs', 'search', kind, more), 'call_mcp_tool docs/search', kind);
+  // `a/b` + `c` and `a` + `b/c` would read the same: the first keeps the bare name, which is asked about every time.
+  for (const [server, tool] of [['a/b', 'c'], ['', 'c'], ['a', ''], ['a', undefined], ['a\u202eb', 'c'], [undefined, undefined]]) assert.equal(nameOf(server, tool), 'call_mcp_tool');
 });
 
 test('the end of a turn answers the calls it left', async (t) => {

@@ -1,11 +1,13 @@
 import { Worker } from 'node:worker_threads';
 import { Fail } from '../shared/failure.ts';
-import type { JobName, Jobs } from '../worker/jobs.ts';
+import type { Jobs } from '../worker/jobs.ts';
 
-export interface Workers {
-  run<N extends JobName>(name: N, ...args: Parameters<Jobs[N]>): Promise<Awaited<ReturnType<Jobs[N]>>>;
+type Job = (...args: never) => unknown;
+export interface WorkersOf<J extends Record<keyof J, Job>> {
+  run<N extends keyof J & string>(name: N, ...args: Parameters<J[N]>): Promise<Awaited<ReturnType<J[N]>>>;
   close(): Promise<void>;
 }
+export type Workers = WorkersOf<Jobs>;
 
 const IDLE_MS = 30_000;
 
@@ -13,10 +15,11 @@ type Broken = { message: string; code?: string; key?: string; detail?: string };
 const rebuilt = ({ message, code, key, detail }: Broken): Error => (key ? new Fail(key, detail) : Object.assign(new Error(message), code ? { code } : {}));
 
 /**
- * One worker thread for the heavy jobs of src/worker/jobs.ts. It starts with the first job and ends after half a minute
- * with none, so an idle Faber holds no thread. A worker that dies fails only what it was doing; the next job starts another.
+ * One worker thread for the heavy jobs of src/worker/jobs.ts, or of `entry`. It starts with the first job and ends after half
+ * a minute with none, so an idle Faber holds no thread. A worker that dies fails only what it was doing; the next job starts
+ * another.
  */
-export const workers = (entry: URL = new URL('../worker/entry.ts', import.meta.url)): Workers => {
+export const workers = <J extends Record<keyof J, Job> = Jobs>(entry: URL = new URL('../worker/entry.ts', import.meta.url), idleMs: number = IDLE_MS): WorkersOf<J> => {
   let worker: Worker | undefined;
   let next = 0;
   let idle: NodeJS.Timeout | undefined;
@@ -43,7 +46,7 @@ export const workers = (entry: URL = new URL('../worker/entry.ts', import.meta.u
         if (worker !== started || waiting.size) return;
         worker = undefined;
         void started.terminate();
-      }, IDLE_MS);
+      }, idleMs);
       idle.unref();
     });
     started.on('error', (e) => lost(started, e));

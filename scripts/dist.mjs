@@ -16,6 +16,7 @@ import { createRequire, stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { joinScripts } from './join-scripts.mjs';
 import { needsOf, walk } from './package-files.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -55,14 +56,16 @@ export function plainScript(source) {
   return stripTypeScriptTypes(source).replace(/(['"`])(\.{1,2}\/[^'"`\n]+)\.ts\1/g, '$1$2.js$1');
 }
 
-/** The installer's list of files, by their Windows paths. `faber.exe` comes last: the installer puts it in place once all
- * the rest is there. */
+/** The installer's list of files, by their Windows paths. `faber.exe` comes once all the rest is there,
+ * and after it the command line that starts it: beside an older `faber.exe` it would open that one as an app. */
 export function fileList(files) {
   const all = [...new Set([...files, 'uninstall.exe', LIST])].map((file) => file.replaceAll('/', '\\'));
   const bad = all.find((file) => !/^[\x20-\x7e]+$/.test(file) || /[:"$]|\.\./.test(file));
   if (bad) throw new Error(`The installer cannot name this file: ${bad}`);
-  if (!all.includes('faber.exe')) throw new Error('There is no faber.exe to install');
-  return [...all.filter((file) => file !== 'faber.exe').sort(), 'faber.exe'];
+  const last = ['faber.exe', 'bin\\faber.exe'];
+  const missing = last.find((file) => !all.includes(file));
+  if (missing) throw new Error(`There is no ${missing} to install`);
+  return [...all.filter((file) => !last.includes(file)).sort(), ...last];
 }
 
 /** The uninstaller's lines: each file by name, then the folders that can be empty now, the deepest first. */
@@ -100,10 +103,20 @@ export const CLI = 'src/cli/main.js';
 const PACKAGES = { marked: ['package.json', 'LICENSE', 'lib/marked.esm.js'] };
 
 /** The files `entries` need, or an error that names what the package lacks. */
-export function packedFor(entries, staged) {
-  const { needed, missing } = needsOf(entries, { staged, source: root, elsewhere: [ADDON], bundled: ['dist/'] });
+export const packedFor = (entries, staged) => followed(entries, staged).needed;
+function followed(entries, staged) {
+  const { needed, started, missing } = needsOf(entries, { staged, source: root, elsewhere: [ADDON], bundled: ['dist/'] });
   if (missing.length) throw new Error(`The package lacks what the app opens:\n  ${missing.join('\n  ')}`);
-  return needed;
+  return { needed, started };
+}
+/** Joins the app's scripts into a few files (join-scripts.mjs says why). The command line keeps its own, also in there: an AI's
+ * tool server is started from the archive too. */
+export async function joinApp(staged) {
+  const cli = packedFor([CLI], staged);
+  // A script of the sources that is JavaScript already is one Faber hands to a page: it is read, not run.
+  const own = (file) => !cli.includes(file) && existsSync(path.join(root, file.replace(/\.js$/, '.ts')));
+  const entries = [...new Set([...APP, ...followed(APP, staged).started])].filter(own);
+  return joinScripts(staged, entries, cli);
 }
 
 /** The commit the package is made of, which Faber says in reports. */
@@ -204,7 +217,6 @@ export async function dist({ version, product = 'Faber', key, installer: packed 
   if (key) trust(staged, key);
   mkdirSync(path.join(app, 'resources'), { recursive: true });
   packedFor([...APP, CLI], staged);
-  await asar.createPackage(staged, path.join(app, 'resources/app.asar'));
   // Windows cannot load a native module from inside the archive.
   copyFileSync(path.join(root, ADDON, 'win32-x64/faber-native.node'), path.join(app, 'resources/faber-native.node'));
   // The command line runs from plain files (installer/cli/faber.c says why): only the scripts it needs.
@@ -214,6 +226,8 @@ export async function dist({ version, product = 'Faber', key, installer: packed 
     mkdirSync(path.dirname(path.join(cli, file)), { recursive: true });
     copyFileSync(path.join(staged, file), path.join(cli, file));
   }
+  await joinApp(staged);
+  await asar.createPackage(staged, path.join(app, 'resources/app.asar'));
   mkdirSync(path.join(app, 'bin'));
   copyFileSync(path.join(root, 'installer/cli/faber.exe'), path.join(app, 'bin/faber.exe'));
   await brand(ResEdit, path.join(app, 'faber.exe'), version, 'Faber');

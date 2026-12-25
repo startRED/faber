@@ -6,7 +6,7 @@ import { codexDriver, type CodexParts, deliveryOf, rulesOf } from '../../../src/
 import type { Driver, Launch, ServerKey, Session, SessionOpen } from '../../../src/drivers/contract.ts';
 import { connectStoreRoots } from '../../../src/store/permissions.ts';
 import { rules, threadOf } from './codex-rules.ts';
-import { bench as serverBench, FakeServer, flush, greet, Heard, type Message, noRunner, openAs, TestClock, turnStarted } from './codex-wire.ts';
+import { bench as serverBench, FakeServer, flush, greet, Heard, type Message, noRunner, openAs, TestClock, turnStarted, work } from './codex-wire.ts';
 import { identityOf, launcherOf, launchOf, NOTHING, TOKEN, toolServer } from './open_support.ts';
 
 connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] });
@@ -221,6 +221,103 @@ test('a permission check that breaks refuses the request, and the shared server 
   assert.deepEqual([heard.of('permission'), heard.fatal], [[], []]);
 });
 
+test('a request to apply a patch is judged and shown by the files its item started with', async () => {
+  const { wire, open: openThread } = serverBench({ rules });
+  await greet(wire);
+  const { heard } = openThread(threadOf('ask', {}, { protected: ['never/touch'] }));
+  await openAs(wire, 'thread');
+  wire.emit(turnStarted('thread', 'turn'));
+  // As codex-cli 0.180.0 sends them: the request names its item, and no file.
+  const news = (method: string, id: string, changes: unknown) =>
+    wire.emit({ method, params: { threadId: 'thread', turnId: 'turn', item: { type: 'fileChange', id, changes, status: 'inProgress' } } });
+  const asks = async (id: string, more: object = {}): Promise<unknown> => {
+    heard.clear();
+    wire.emit({ id, method: 'item/fileChange/requestApproval', params: { threadId: 'thread', turnId: 'turn', itemId: id, startedAtMs: 1, reason: null, grantRoot: null, ...more } });
+    const answers = (await wire.unread()).filter((message) => message.id === id).map(({ result }) => result);
+    return answers[0] ?? heard.of('permission').map(({ input }) => input);
+  };
+  const change = (path: string, diff = '-a\n+b') => [{ path, kind: { type: 'update', move_path: null }, diff }];
+  const declined = { decision: 'decline' };
+  for (const path of ['data-folder/projects.json', 'never/touch/a.txt', '.codex/auth.json']) {
+    news('item/started', path, change(path));
+    assert.deepEqual(await asks(path), declined, path);
+  }
+  news('item/started', 'plain', change('a.txt'));
+  assert.deepEqual(await asks('plain'), [{ changes: change('a.txt') }], 'the card says what is written');
+  const mentions = change('docs/a.md', '+Never commit `.codex/auth.json`, data-folder or never/touch');
+  news('item/started', 'mentions', mentions);
+  assert.deepEqual(await asks('mentions'), [{ changes: mentions }], 'what it writes there is no place');
+  wire.emit({ method: 'item/fileChange/patchUpdated', params: { threadId: 'thread', turnId: 'turn', itemId: 'plain', changes: change('data-folder/x') } });
+  assert.deepEqual(await asks('plain'), declined, 'the last list counts');
+  news('item/started', 'plain', change('a.txt'));
+  news('item/started', 'keyed', { 'a.txt': { update: { unified_diff: '+never/touch' } } });
+  assert.equal((await asks('keyed') as unknown[]).length, 1, 'keyed by path, a card of its own');
+  news('item/started', 'keyed', { 'never/touch': { add: { content: 'x' } } });
+  assert.deepEqual(await asks('keyed'), declined, 'a key is a file too');
+  assert.deepEqual(await asks('plain', { grantRoot: 'data-folder' }), declined, 'the folder it asks for still counts');
+  news('item/completed', 'plain', change('a.txt'));
+  assert.deepEqual(await asks('plain'), [{}], 'a patch nobody told of goes to the engine without a file');
+});
+
+test('a yes belongs to the files the card showed: when they change, the card goes and the new list is asked', async () => {
+  const { wire, open: openThread } = serverBench({ rules });
+  await greet(wire);
+  const { heard, session } = openThread(threadOf('ask', {}, { protected: ['never/touch'] }));
+  await openAs(wire, 'thread');
+  wire.emit(turnStarted('thread', 'turn'));
+  const change = (path: string) => [{ path, kind: { type: 'update', move_path: null }, diff: '-a\n+b' }];
+  const start = (changes?: unknown) => wire.emit({ method: 'item/started', params: { threadId: 'thread', turnId: 'turn', item: { type: 'fileChange', id: 'item', changes, status: 'inProgress' } } });
+  const update = (changes: unknown) => wire.emit({ method: 'item/fileChange/patchUpdated', params: { threadId: 'thread', turnId: 'turn', itemId: 'item', changes } });
+  const request = (id: number, itemId: unknown = 'item') => wire.emit({ id, method: 'item/fileChange/requestApproval', params: { threadId: 'thread', turnId: 'turn', itemId } });
+  const cards = async () => {
+    await flush();
+    const seen = [heard.of('permission').map(({ requestId, input }) => [requestId, input]), heard.of('permissionWithdrawn').map(({ requestId }) => requestId)];
+    heard.clear();
+    return seen;
+  };
+  update(change('draft'));
+  start(change('a.txt'));
+  request(1);
+  assert.deepEqual(await cards(), [[['1', { changes: change('a.txt') }]], []], 'the draft before the start is not the patch');
+  update(change('a.txt'));
+  assert.deepEqual(await cards(), [[], []], 'the same list again changes nothing');
+  update(change('b.txt'));
+  assert.deepEqual(await cards(), [[['1#2', { changes: change('b.txt') }]], ['1']]);
+  assert.equal(await session.answer('1', true).value, 'unknown', 'a yes to the first card, on its way');
+  start();
+  assert.deepEqual(await cards(), [[['1#3', {}]], ['1#2']], 'a start with no list leaves none of the old one');
+  update(change('never/touch'));
+  assert.deepEqual(await cards(), [[], ['1#3']]);
+  assert.deepEqual((await wire.unread()).filter(({ id }) => id === 1).map(({ result }) => result), [{ decision: 'decline' }], 'one answer, and no yes');
+
+  start(change('a.txt'));
+  request(2);
+  update(change('c.txt'));
+  await cards();
+  assert.equal(await session.answer('2#2', true).value, 'delivered');
+  assert.deepEqual((await wire.unread()).filter(({ id }) => id === 2).map(({ result }) => result), [{ decision: 'accept' }]);
+  update(change('d.txt'));
+  assert.deepEqual(await cards(), [[], []], 'answered already');
+  request(3);
+  update(change('e.txt'));
+  await cards();
+  wire.emit({ method: 'serverRequest/resolved', params: { threadId: 'thread', requestId: 3 } });
+  assert.deepEqual(await cards(), [[], ['3#2']], 'Codex takes its request back by its own id');
+
+  request(7);
+  request(8);
+  await cards();
+  update(change('f.txt'));
+  assert.deepEqual(await cards(), [[['7#2', { changes: change('f.txt') }], ['8#2', { changes: change('f.txt') }]], ['7', '8']], 'each request that waits for it');
+  wire.emit({ method: 'item/completed', params: { threadId: 'thread', turnId: 'turn', item: { type: 'fileChange', id: 'item', changes: change('f.txt'), status: 'completed' } } });
+  assert.deepEqual(await cards(), [[], []]);
+  start(change('g.txt'));
+  assert.deepEqual(await cards(), [[['7#3', { changes: change('g.txt') }], ['8#3', { changes: change('g.txt') }]], ['7#2', '8#2']], 'the item started again under its cards');
+  wire.emit({ method: 'item/started', params: { threadId: 'thread', turnId: 'turn', item: { type: 'fileChange', id: '', changes: change('a.txt') } } });
+  for (const [id, itemId] of [[4, ''], [5, 7], [6, null]] as const) request(id, itemId);
+  assert.deepEqual((await cards())[0], [['4', {}], ['5', {}], ['6', {}]], 'an item with no name lends its files to none');
+});
+
 test('the account and the models are read from a server of their own, which then ends', async () => {
   const { driver, wires } = bench();
   const models = driver.models?.();
@@ -273,6 +370,44 @@ test('closing the driver ends every server, with what is open on it', async () =
   assert.ok(over);
   assert.ok(wires.every(({ kills }) => kills > 0));
   assert.equal(heard.exits.length, 1);
+});
+
+/** A driver with a turn that never ends: Codex said it began and answers nothing more, the interrupt included. */
+const hanging = async () => {
+  const clock = new TestClock();
+  const b = bench({ clock });
+  const { session, heard } = open(b.driver);
+  await flush();
+  const wire = at(b.wires, 0);
+  await greet(wire);
+  await openAs(wire, 'thread');
+  await work(wire, { session, heard }, 'thread', 'turn');
+  return { ...b, clock, heard, wire };
+};
+
+test('a turn that never answers its interrupt keeps Faber from closing for a moment only, and ends with all it started', async () => {
+  const { driver, clock, heard, wire } = await hanging();
+  let over = false;
+  void driver.close().then(() => (over = true));
+  await flush();
+  assert.equal((await wire.expect('turn/interrupt')).params.turnId, 'turn');
+  assert.deepEqual([over, wire.kills], [false, 0], 'it is asked first');
+  await clock.advance(2_900);
+  assert.deepEqual([over, wire.kills], [false, 0]);
+  await clock.advance(200);
+  assert.ok(wire.kills > 0, 'then its processes end');
+  await clock.advance(3_000);
+  assert.ok(over);
+  assert.deepEqual(heard.fatal, [], 'Faber ended it: that is no failure to tell');
+});
+
+test('closing goes on also when nobody confirms that the processes of a hanging server are gone', async () => {
+  const { driver, clock, wire } = await hanging();
+  wire.kill = () => new Promise(() => {});
+  let over = false;
+  void driver.close().then(() => (over = true));
+  await clock.advance(6_100);
+  assert.ok(over);
 });
 
 test('what the tools module prepared reaches the thread whole, and an absent part stays absent', () => {

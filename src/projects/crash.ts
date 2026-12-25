@@ -3,8 +3,9 @@
 // one's (`since`, read only).
 //
 // A line has the time, Faber's version and build commit, and for a crash the thread, the first line of the message and where
-// it came from. Never the environment or a stored conversation: the message is cut to its first line and 200 characters, the
-// home folder is written `~`, and what a message quotes (a path, a piece of a file that would not parse) is dropped.
+// it came from. Never the environment or a stored conversation: the message is cut to its first line and 200 characters,
+// ends before what it quotes (a piece of a file that would not parse) and before a path, and the home folder is written `~`
+// in where it came from.
 import { appendFileSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -80,13 +81,23 @@ export interface Crash {
   readonly location: string;
   readonly home: string;
 }
-/** The line of a crash. What a message quotes can be a few words of the person's text, so it ends before the first quote. */
+/**
+ * Where a message stops being Faber's own words: at the first quote of any kind, or at the word that has the first slash. A
+ * path may have spaces, so nobody can tell where it ends, and nothing after its start is kept.
+ */
+const THEIRS = /["'`\u2018-\u201F\u00AB\u00BB]|(?<!\S)\S*[\\/]/;
+/** Looked at before the cut, so a path is never cut in its first name, before the slash that tells what it is. */
+const LOOKED_AT = 10 * MESSAGE_MAX;
+const ownWords = (message: string): string => {
+  const first = (message.split(/\r?\n/, 1)[0] ?? '').slice(0, LOOKED_AT);
+  const theirs = first.search(THEIRS);
+  return takeChars(theirs < 0 ? first : first.slice(0, theirs), MESSAGE_MAX);
+};
+/** The line of a crash. What a message quotes can be a few words of the person's text, and a path names their files. */
 export function crashLine({ at, version, commit, thread, message, location, home }: Crash): CrashLine {
-  const first = message.split(/\r?\n/, 1)[0] ?? '';
-  const quoted = first.search(/["`]/);
   return {
     at, kind: 'panic', version, commit, thread: clean(thread, home, 60),
-    message: clean(quoted < 0 ? first : first.slice(0, quoted), home, MESSAGE_MAX),
+    message: ownWords(message),
     location: clean(location.replaceAll('\\', '/'), home, 160),
   };
 }
