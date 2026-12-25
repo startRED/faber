@@ -176,6 +176,22 @@ describe('the store of the contract', () => {
 });
 
 describe('settings', () => {
+  test('an expired change skips both preparation and rereading', async (t) => {
+    let now = 0;
+    t.mock.method(performance, 'now', () => now);
+    const locks = keyedMutex();
+    const path = join(root(), 'blocked.json');
+    const before = t.mock.fn(async () => {});
+    const read = t.mock.fn(async () => { throw new Fail('error.store.read'); });
+    const file = await keptFile({ path, locks, before, read, none: () => false, write: async () => {} });
+    t.after(file.stop);
+    const ahead = locks.run(path, () => { now = 1_100; });
+    const changing = file.change(() => true);
+    await ahead;
+    await rejects(changing, 'error.store.read');
+    assert.deepEqual([before.mock.callCount(), read.mock.callCount()], [0, 1]);
+  });
+
   test('a queued change cannot outlive a blocked read', async (t) => {
     let now = 0;
     t.mock.method(performance, 'now', () => now);
@@ -234,6 +250,29 @@ describe('settings', () => {
       assert.equal(await file.checked(), true);
     } finally {
       file.stop();
+    }
+  });
+
+  test('restricted settings and failed reads skip synchronous stamps', async (t) => {
+    const dir = root();
+    writeFileSync(join(dir, 'settings.json'), '{"permissions":"ask"}');
+    const store = await opened(dir);
+    const failed = await keptFile({
+      path: join(dir, 'blocked.json'), locks: keyedMutex(), none: () => false, meanwhile: () => false,
+      async read() { throw new Fail('error.store.read'); },
+      write: async () => {},
+    });
+    const stat = t.mock.method(syncFs, 'statSync');
+    syncBuiltinESMExports();
+    try {
+      assert.equal(failed.now(), false);
+      assert.equal(store.settings.now().permissions, 'ask');
+      assert.equal(stat.mock.callCount(), 0);
+    } finally {
+      stat.mock.restore();
+      syncBuiltinESMExports();
+      failed.stop();
+      await store.close();
     }
   });
 

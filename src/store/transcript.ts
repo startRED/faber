@@ -8,6 +8,7 @@ import { type Disk, realDisk, replaceFile, retryBusy, writeFault } from '../lib/
 import { revision } from '../lib/ids.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { byteLength, cutBytes } from '../lib/text.ts';
+import { openMemoryDirectory } from '../native/index.ts';
 import { type Codec, byteOrder, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, valueText } from '../shared/codec/json.ts';
 import { toolUse } from '../shared/codec/model.ts';
@@ -16,6 +17,7 @@ import type { Message, ToolDetail, ToolUse, TranscriptPages } from '../shared/mo
 import type { TranscriptEntry } from '../shared/store.ts';
 import { fault, utf8 } from './fault.ts';
 import { ensureFolder, folderThere, look, readPlain, refuseLink } from './plain.ts';
+import { removeWithin } from './removal.ts';
 
 export const MAX_PAGE_BYTES = 64 * 1024;
 export const MAX_TEXT_CHUNK_BYTES = 8 * 1024;
@@ -134,7 +136,7 @@ export interface TranscriptStore {
   /** The same answer means the same pages; undefined when it cannot be told. */
   recoveryRevision(conversation: string): Promise<string | undefined>;
   copyCalls(source: string, destination: string, calls: readonly [string, number][]): Promise<void>;
-  removeConversation(conversation: string, record?: 'temporary' | (() => Promise<void>)): Promise<void>;
+  removeConversation(conversation: string, record?: 'temporary' | (() => Promise<void>), temporary?: (clear: () => Promise<void>) => Promise<void>): Promise<void>;
 }
 
 let temporaries = 0;
@@ -410,7 +412,7 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
         }
       }
     }),
-    async removeConversation(conversation, record) {
+    async removeConversation(conversation, record, temporary) {
       checked(conversation);
       const removeRecord = typeof record === 'function' ? record : undefined;
       const already = removed.get(conversation);
@@ -421,23 +423,44 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
       let gone = false;
       try {
         if (pending.length) {
-          // Temporary cleanup holds the move lock. Keep the record for the next sweep instead of waiting at shutdown.
+          // Keep the record for the next sweep instead of waiting at shutdown.
           if (record === 'temporary') throw fault('write');
           const limit = new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(fault('write')), removeRecord ? 250 : 2_000);
           });
           await Promise.race([Promise.allSettled(pending), limit]);
         }
-        await removeRecord?.();
-        gone = true;
-        if (!(await folderThere(root))) return;
+        if (removeRecord) {
+          await removeRecord();
+          gone = true;
+        }
         const folder = join(root, conversation);
-        if (await folderThere(folder)) await rm(folder, { recursive: true }).catch((e: unknown) => {
-          throw writeFault(e);
-        });
+        const there = (await folderThere(root)) && (await folderThere(folder));
+        const clear = async (): Promise<void> => {
+          if (!there) return;
+          try {
+            if (record !== 'temporary' || process.platform !== 'win32') return await rm(folder, { recursive: true });
+            // A recursive delete can reach a locked page after deleting its siblings.
+            using base = await openMemoryDirectory(root);
+            const folders = [conversation];
+            for (const parent of folders) {
+              using dir = await base.under(parent);
+              for (const entry of await readdir(join(root, parent), { withFileTypes: true })) {
+                if (entry.isDirectory()) folders.push(join(parent, entry.name));
+                else (await dir.removalFile(entry.name)).close();
+              }
+            }
+            await removeWithin(root, conversation, 0);
+          } catch (e) {
+            throw writeFault(e);
+          }
+        };
+        if (temporary) await temporary(clear);
+        else await clear();
+        gone = true;
       } catch (e) {
         // An ordinary record is already gone. A temporary one must stay for another attempt.
-        if (!gone || !removeRecord) throw e;
+        if (!gone) throw e;
       } finally {
         clearTimeout(timer);
         if (gone || already) removed.set(conversation, 'removed');

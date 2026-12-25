@@ -57,6 +57,35 @@ const says = (id: string): Message => ({ id, role: 'user', text: id, at: 1 });
 const record = (w: World, id: string) => join(w.dataDir, 'conversations', `${id}.json`);
 const NOTE = { name: 'private.txt', base64: Buffer.from('private').toString('base64') };
 
+test('a refused attachment keeps earlier files and writable transcripts', async (t) => {
+  const w = await opened(t);
+  const id = await temporaryChat(w);
+  await saveAttachments(w.engine.services, id, [NOTE]);
+  const own = w.port.get(id)!.temporaryAttachments![0]!;
+  const pages = w.store.archive.transcripts;
+  await pages.appendDetail(id, 'call', 'private');
+  w.port.edit(id, 'conversations', (c) => void (c.temporaryAttachments = [own, record(w, id)]));
+  await assert.rejects(w.port.remove(id), { key: 'error.chat.deleteFailed' });
+  assert.equal(readFileSync(own, 'utf8'), 'private');
+  assert.equal(await pages.readDetail(id, 'call', 1, 7), 'private');
+  await pages.appendDetail(id, 'next', 'more');
+});
+
+test('a refused startup sweep never opens the temporary chat', async (t) => {
+  const first = await opened(t);
+  const id = await temporaryChat(first);
+  await saveAttachments(first.engine.services, id, [NOTE]);
+  const own = first.port.get(id)!.temporaryAttachments![0]!;
+  const saved = readFileSync(record(first, id));
+  await first.stop();
+  writeFileSync(record(first, id), saved);
+  mkdirSync(own);
+  const next = await opened(t, first.dataDir);
+  await next.engine.start();
+  assert.ok(existsSync(record(next, id)));
+  assert.equal(next.port.get(id), undefined);
+});
+
 test('a replaced temporary record keeps its attachments and transcripts', async (t) => {
   const w = await opened(t);
   const id = await temporaryChat(w);

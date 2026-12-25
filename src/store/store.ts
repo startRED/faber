@@ -149,17 +149,12 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
   },
   current: (id, version) => saved.still(id, stampOfVersion(version)),
   write: (c: Conversation, patient?: boolean) => saved.saveChecked(c, patient),
-  async remove(id, temporary, removeOwned) {
+  async remove(id, temporary, owned) {
     // A temporary chat keeps its record until every private file is gone, so a clean-up that fails is tried again.
     const head = temporary ? undefined : await saved.head(id).catch((e: unknown) => {
       throw writeFault(e);
     });
-    if (temporary || head?.temporary) {
-      return saved.removeTemporaryChecked(id, async () => {
-        await transcripts.removeConversation(id, 'temporary');
-        await removeOwned?.();
-      });
-    }
+    if (temporary || head?.temporary) return saved.removeTemporaryChecked(id, owned);
     if (plainId(id)) await transcripts.removeConversation(id, () => saved.removeChecked(id));
   },
   async page(id, start, limit) {
@@ -219,7 +214,10 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
       await removeLeftovers(dataDir, CONVERSATIONS_DIR, clock.now());
     }
     const groups = await groupsFile(dataDir, inside(CONVERSATIONS_DIR), disk, locks);
-    const archive = openArchive(dataDir, { disk, clock, locks, around: { before: groups.settle, removeSideChat: (id) => locks.run(sideFile(id), () => removeSideChat(id)) }, ...(build === undefined ? {} : { build }), ...(jobs ? { jobs } : {}) });
+    const archive = openArchive(dataDir, { disk, clock, locks, around: {
+      before: groups.settle,
+      removeSideChat: (id, together) => locks.run(sideFile(id), () => together ? together(sideFile(id)) : removeSideChat(id)),
+    }, ...(build === undefined ? {} : { build }), ...(jobs ? { jobs } : {}) });
     const stored = list(projectCodec) as Codec<readonly Project[]>;
     const [settings, projects, recents, ownServers, models, ledger, learned, toolChecks] = await Promise.all([
       settingsFile(dataDir, disk, locks),

@@ -150,6 +150,23 @@ describe('pages', () => {
 });
 
 describe('copies for a branch', () => {
+  test('failed temporary cleanup preserves the previous write state', async () => {
+    const root = temporaryFolder('retry');
+    const store = transcriptStore(root);
+    const blocked = join(root, 'chat');
+    const write = () => store.appendDetail('chat', 'call', 'private');
+    for (const removed of [false, true]) {
+      writeFileSync(blocked, 'blocked');
+      await assert.rejects(store.removeConversation('chat', 'temporary'), corrupt);
+      rmSync(blocked);
+      if (removed) await assert.rejects(write(), (e) => isFault(e, 'write'));
+      else {
+        await write();
+        await store.removeConversation('chat', 'temporary');
+      }
+    }
+  });
+
   test('temporary cleanup defers a live writer while standalone removal drains it', async (t) => {
     const root = temporaryFolder('draining');
     const store = transcriptStore(root);

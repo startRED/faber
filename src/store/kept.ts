@@ -78,8 +78,8 @@ export interface KeptOptions<T> {
   none(): T;
   /** What `now` answers while the file cannot be read; without it, what a missing file means. */
   unreadable?(error: unknown): T;
-  /** What `now` answers for the moment between seeing that another program wrote the file and having read it. */
-  meanwhile?(value: T): T;
+  /** What to return immediately on a changed stamp. Undefined lets the stamp check run in the background. */
+  meanwhile?(value: T): T | undefined;
   /**
    * Given when a change may go over a file that is damaged; it runs before the first write over it and may throw to refuse. By
    * default the change is refused: what the file held may matter. A file that is only held by another program is never
@@ -148,22 +148,21 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
   };
   const now = (): T => {
     // Who holds the lock is looking at the file or writing it.
-    if (!stopped && !behind && !locks.busy(key) && (path === key || !locks.busy(path)) && performance.now() - seen >= SEEN_MS) {
+    if (!stopped && !behind && !isFault(error, 'read') && !locks.busy(key) && (path === key || !locks.busy(path)) && performance.now() - seen >= SEEN_MS) {
       seen = performance.now();
-      if (!o.meanwhile) {
+      if (o.meanwhile?.(value) === undefined) {
         void locks.run(path, async () => {
           if ((await stampOf(path)) === stamp || stopped) return;
           if (path === key) await look();
           else await locks.run(key, () => look());
         });
-      } else if (stampNow(path) !== stamp && !isFault(error, 'read')) {
+      } else if (stampNow(path) !== stamp) {
         // Settings must withhold grants immediately when their file changes.
-        // A failed read already withheld them and scheduled a retry. A second retry would delay the next change.
         behind = true;
         void locks.run(key, () => look());
       }
     }
-    return behind && o.meanwhile ? o.meanwhile(value) : value;
+    return behind ? o.meanwhile?.(value) ?? value : value;
   };
   const put = async (next: T): Promise<void> => {
     if (isFault(error, 'corrupt')) await o.overDamage?.();
@@ -192,7 +191,11 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
       const blocked = isFault(error, 'read') ? error : undefined;
       const until = performance.now() + READ_RETRY_MS;
       return locks.run(key, async () => {
-        await o.before?.();
+        if (blocked && performance.now() >= until) throw blocked;
+        if (o.before) {
+          await o.before();
+          if (blocked && performance.now() >= until) throw blocked;
+        }
         await look();
         if (blocked && performance.now() >= until) throw blocked;
         if (error !== undefined && !(o.overDamage && isFault(error, 'corrupt'))) throw error;
