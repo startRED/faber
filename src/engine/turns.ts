@@ -39,6 +39,8 @@ import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
 import { partsOf } from './parts.ts';
 import { ownCli } from './pick_up.ts';
+import type { ApprovalsPlus } from './approvals.ts';
+import type { GoalsPlus } from './goals.ts';
 import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
 import type { SiblingsPlus } from './siblings.ts';
@@ -117,6 +119,8 @@ interface Asked {
 }
 /** What stands in the conversation for a turn Codex began, and what goes out if that turn has to move to another AI. */
 const NATIVE_CONTINUATION = 'Continue the task from where you left off.';
+/** What would go on with a reply that is over. */
+const LATE: ReadonlySet<EngineEvent['type']> = new Set(['text', 'thinking', 'tool', 'childWords']);
 const KEPT_REASONS = new Set(['reason.interrupted', 'reason.complete']);
 const AUTO_REASONS = new Set(['reason.autoDefault', 'reason.autoOnly', 'reason.autoImmediate', 'reason.autoSimple']);
 /** Before a message that goes out again: a process that ended may have read it, and even begun it. */
@@ -983,6 +987,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const under = open.get(conversation);
     const turn = under?.sid === sid ? under : undefined;
     const live = s.sessions.live(conversation);
+    // An approved plan ends its reply while the process still closes: it may tell what it used, and starts no more work.
+    const over = turn !== undefined && replyOf(turn)?.status === 'done';
+    if (over && LATE.has(event.type)) return;
     if (event.type === 'writers') return void writers.set(conversation, { ...event, sid });
     watch.hear(conversation, sid);
     switch (event.type) {
@@ -1009,7 +1016,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       case 'progressCall':
       case 'reviewCall':
       case 'helperCall':
-        if (!turn) return refuse(live, event);
+        if (!turn || over) return refuse(live, event);
         return void s.answer(refOf(turn), event, (ok, words, pictures) => live?.session.helperReply(event.id, ok, words, pictures));
       case 'teamCall':
         return live?.session.helperReply(event.id, false, 'Team is available only to helpers.');
@@ -1027,6 +1034,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     if (inProject(turn)) atBoundary(turn, event);
     switch (event.type) {
+      case 'turnStarted':
+        return soft('approvals.accepted', () => (s.approvals as Partial<ApprovalsPlus>).accepted?.(conversation), undefined);
       case 'started':
         change(turn, (m) => named(m, turn.work?.pick, event.model));
         return show(turn, true);
@@ -1174,6 +1183,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const live = s.sessions.live(conversation);
       const next = c && firstToJoin(c);
       if (!c || !live || !next || turn.openTools.size > 0 || live.sid !== turn.sid || c.stopped || replyOf(turn)?.finishedAt !== undefined || !joins(c, next, live) || (onlyAgents && !next.wake)) break;
+      // What Faber wrote costs like any turn nobody sent by hand: it waits where the queue asks again, and never joins one that runs.
+      if (next.wake && (outOfMoney(c, next.wake) || s.routing.whyNot(live.vendor, live.model, false, 'turn') !== null)) break;
       // Its step ended while the message was being saved: the end of the save hands it over.
       if (saving.has(next.id)) {
         turn.passed = true;
@@ -1389,8 +1400,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       edits.delete(item.id);
     } catch (e) {
       over();
-      // What Faber wrote for a goal with no money left is dropped: kept, it would come back at every end of a turn.
-      if (keyOf(e) === 'reason.goal.cap' && s.conversations.get(id)) inQueue(id, (queued) => queued.filter((q) => q.id !== asked.id));
+      // What Faber wrote for a goal with no money left is dropped: kept, it would come back at every end of a turn. The last reply
+      // says why, and what the person wrote behind it goes out.
+      if (keyOf(e) === 'reason.goal.cap' && s.conversations.get(id)) {
+        inQueue(id, (queued) => queued.filter((q) => q.id !== asked.id));
+        soft('goals.capped', () => (s.goals as Partial<GoalsPlus>).capped?.(id), undefined);
+        drain(id);
+      }
       goOn();
       throw e;
     }
