@@ -141,6 +141,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const moves = new Map<string, Promise<void>>();
   /** Messages of the queue whose own save has not ended: whoever sent one may still hear that it was not kept, so no agent gets it. */
   const saving = new Set<string>();
+  /** Queued messages the person changed, each with the words the disk may not have yet: no running turn gets them before it does. */
+  const edits = new Map<string, string>();
   /** Messages an agent was handed right before its process went: it may have read them, and they go out again. */
   const maybeRead = new Set<string>();
   /** Faber is closing: a reply under way stays as it is, and the next start offers to go on with it. */
@@ -1177,10 +1179,26 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         turn.passed = true;
         break;
       }
+      if (edits.has(next.id)) {
+        turn.passed = true;
+        void keepEdit(turn, next.id, onlyAgents);
+        break;
+      }
       steer(turn, live, next);
       handed = true;
     }
     if (handed) showQueue(conversation);
+  };
+  /** One that cannot be saved stays in the queue with its new words, and the next step tries again. */
+  const keepEdit = async (turn: Turn, message: string, onlyAgents: boolean): Promise<void> => {
+    const words = edits.get(message);
+    try {
+      await s.conversations.saved(turn.conversation);
+    } catch {
+      return;
+    }
+    if (edits.get(message) === words) edits.delete(message);
+    if (turn.passed && open.get(turn.conversation) === turn) handOver(turn, onlyAgents);
   };
   const steer = (turn: Turn, live: LiveSession, item: QueuedTurn): void => {
     const { conversation } = turn;
@@ -1368,6 +1386,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         if (now && !now.messages.some((m) => m.id === item.id)) inQueue(id, (queued) => [item, ...queued.filter((q) => q.id !== item.id)]);
         throw e;
       });
+      edits.delete(item.id);
     } catch (e) {
       over();
       // What Faber wrote for a goal with no money left is dropped: kept, it would come back at every end of a turn.
@@ -1420,6 +1439,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     saving.add(item.id);
     try {
       await inQueueSaved(id, () => rest.toSpliced(at, 0, item), (r) => void (stopped && (r.sendAfterStop = item.id)));
+      edits.delete(item.id);
     } finally {
       if (mine) saving.delete(item.id);
       // The turn may have ended while it was saved.
@@ -1748,6 +1768,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const queued = c?.queued ?? [];
       const left = queued.filter((q) => q.id !== turnId || q.sending);
       if (!c || left.length === queued.length) return;
+      edits.delete(turnId);
       s.conversations.edit(id, 'turns', (r) => {
         r.queued = left;
         if (r.sendAfterStop !== turnId) return;
@@ -1777,6 +1798,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (outside) computerOf(s)?.unattended(id, turnId);
       inQueue(id, (queued) => edited(queued, turnId, text));
       soft('routing.queued', () => router().queued?.drop(turnId), undefined);
+      edits.set(turnId, text);
       s.conversations.edit(id, 'turns', (c) => void (c.updatedAt = s.clock.now()));
       // Its new words are read again, unless the person told it to wait.
       if (!s.conversations.get(id)?.queued?.find((q) => q.id === turnId)?.after) timedByFaber.set(turnId, id);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after as afterAll, test } from 'node:test';
 import type { GuardedCopy } from '../../../src/drivers/claude/approvals.ts';
@@ -11,6 +11,7 @@ import { autocompactTokens, flagsFromHelp, modeForClaude, NO_TOOLS, type ServerL
 import { privateConfig } from '../../../src/drivers/claude/private_config.ts';
 import { startClaudeInCopy } from '../../../src/drivers/claude/session.ts';
 import type { Area, NativePoint, Permissions } from '../../../src/drivers/contract.ts';
+import { sandboxFolder } from '../../../src/projects/project/copy.ts';
 import { after, argsOf, denyRules, launch, NEWER, openChecks, options, paths, settingsOf, world } from './claude_support.ts';
 import { FakeProcess, fixtureText, Heard, heldClock, type Loose, TEMPORARY } from './replay.ts';
 
@@ -33,7 +34,8 @@ const count = (args: readonly string[], one: string): number => args.filter((arg
 const words = (args: readonly string[]): string => after(args, '--append-system-prompt') ?? '';
 
 mkdirSync(TEMPORARY, { recursive: true });
-const folder = mkdtempSync(join(TEMPORARY, 'launch-'));
+// The real path: a worktree may share node_modules through a junction, and no copy behind a link is the conversation's own.
+const folder = realpathSync(mkdtempSync(join(TEMPORARY, 'launch-')));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 test('every start names its permission mode, model and effort', () => {
@@ -488,7 +490,8 @@ test("a preview of the person's hooks keeps the first word alone", async () => {
 test("a guarded session in its copy has the copy's own rules, and a stop discards an approval being prepared", async () => {
   const copyPath = join(folder, 'copies', 'one');
   mkdirSync(copyPath, { recursive: true });
-  let here: string | undefined = copyPath;
+  const real = (await sandboxFolder(folder, 'one', { path: copyPath, branch: 'faber/one', root: folder }, copyPath)) ?? assert.fail('the copy is there');
+  let here: string | undefined = real;
   const copy: GuardedCopy = { path: copyPath, folder: () => here };
   let pause: Promise<void> | undefined;
   const checks = {
@@ -507,7 +510,7 @@ test("a guarded session in its copy has the copy's own rules, and a stop discard
     return process;
   };
   const opts = options(process, clock, launch('project', { progress: true }), { spawn, checks, cwd: copyPath, world: { ...world, dataRoots: [folder] } });
-  const session = await startClaudeInCopy(opts, heard.sink, copy);
+  const session = startClaudeInCopy(opts, heard.sink, copy);
   assert.equal((await process.read()).request.subtype, 'initialize');
   assert.ok(denyRules(args).some((rule) => rule.endsWith('/copies/????*)')), "the copy's own rules, not the whole folder closed");
   session.send({ text: 'work' });
@@ -530,7 +533,7 @@ test("a guarded session in its copy has the copy's own rules, and a stop discard
 
   const edit = { file_path: join(copyPath, 'new.txt'), content: 'x' };
   for (const [gone, expected] of [[false, 'allow'], [true, 'deny']] as const) {
-    here = copyPath;
+    here = real;
     ask('edit', 'Write', edit);
     await heard.until('permission', (e) => e.requestId === 'edit');
     if (gone) here = undefined;
@@ -538,7 +541,7 @@ test("a guarded session in its copy has the copy's own rules, and a stop discard
     assert.equal(await behavior(), expected, 'the copy may leave while the card waits');
     assert.equal(await ack.value, 'delivered');
   }
-  here = copyPath;
+  here = real;
 
   ask('approved', 'PowerShell', { command: 'Write-Output ready' });
   await heard.until('permission');
@@ -555,6 +558,76 @@ test("a guarded session in its copy has the copy's own rules, and a stop discard
   release();
   assert.equal(await ack.value, 'unknown');
   assert.equal(process.unread, 0);
+});
+
+/** A start in the copy `name`: how often the program started, with which rules, and what was heard. */
+const inCopy = (name: string, folderOf: (path: string, look: () => Promise<string | undefined>) => string | undefined | Promise<string | undefined>) => {
+  const path = join(folder, 'copies', name);
+  mkdirSync(path, { recursive: true });
+  const [process, heard, clock] = [new FakeProcess(), new Heard(), heldClock()];
+  const starts: (readonly string[])[] = [];
+  const spawn = async (_bin: string, given: readonly string[]): Promise<FakeProcess> => {
+    starts.push(given);
+    return process;
+  };
+  // The driver's own check: it answers with the long prefix of Windows.
+  const look = async (): Promise<string | undefined> => (await sandboxFolder(folder, name, { path, branch: 'faber/one', root: folder }, path)) ?? undefined;
+  const opts = options(process, clock, launch('project'), { spawn, cwd: path, world: { ...world, dataRoots: [folder] } });
+  return { path, process, heard, clock, starts, session: startClaudeInCopy(opts, heard.sink, { path, folder: () => folderOf(path, look) }) };
+};
+const WHOLE = (args: readonly string[] | undefined): boolean => denyRules(args ?? []).some((rule) => /^Edit\(.*\/launch-[^/]*\/\*\*\)$/.test(rule));
+
+test('a copy swapped while its start looks at it opens no other copy', { skip: process.platform !== 'win32' }, async () => {
+  const other = join(folder, 'copies', 'swap-b');
+  mkdirSync(other, { recursive: true });
+  const swap = (path: string, to: string): void => {
+    renameSync(path, `${path}-away`);
+    symlinkSync(to, path, 'junction');
+  };
+  // Swapped after the first look, and back before the last one in some; the last case is swapped only after its real name was read.
+  for (const [name, back, to] of [['swap-a', false, other], ['swap-c', true, join(folder, 'copies')], ['swap-d', true, other], ['swap-e', false, other]] as const) {
+    let looks = 0;
+    const started = inCopy(name, async (path, look) => {
+      looks += 1;
+      if (looks === 1 && name !== 'swap-e') {
+        const own = (await look()) ?? assert.fail('the copy is in its place');
+        swap(path, to);
+        return own;
+      }
+      if (looks === 2 && name === 'swap-e') swap(path, to);
+      if (back) {
+        rmSync(path);
+        renameSync(`${path}-away`, path);
+      }
+      return look();
+    });
+    await started.process.read();
+    assert.ok(WHOLE(started.starts[0]), `${name}: all of the data stays closed`);
+    started.session.close();
+    started.process.exit();
+  }
+});
+
+test('a look at the copy that never answers holds neither the start for ever nor a close', async () => {
+  const never = (): Promise<undefined> => new Promise(() => {});
+  const waited = inCopy('hung', never);
+  await waited.clock.advance(9_999);
+  assert.equal(waited.starts.length, 0);
+  await waited.clock.advance(1);
+  await waited.process.read();
+  assert.ok(WHOLE(waited.starts[0]), 'started with every rule on the data');
+
+  const closed = inCopy('hung', never);
+  closed.session.send({ text: 'work' });
+  closed.session.close();
+  assert.equal((await closed.heard.until('writerExit')).confirmed, true);
+  assert.equal(closed.starts.length, 0);
+});
+
+test('a session closed right after it opened starts no program', async () => {
+  const { heard, starts, session } = inCopy('brief', (path) => path);
+  session.close();
+  assert.deepEqual([(await heard.until('writerExit')).confirmed, heard.all.length, starts.length], [true, 1, 0]);
 });
 
 test('the recorded start offers the tools a project never needs, so Faber says otherwise', () => {
