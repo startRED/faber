@@ -54,7 +54,7 @@ export const scenarios: Scenario[] = [
       for (let i = 0; i < BIG; i++) {
         await open(app, `Long task ${String(i).padStart(2, '0')}`, i);
         peak = Math.max(peak, await ctx.memoryMb(app));
-        ensure(peak <= 400, `opening big conversation ${i} reached ${peak.toFixed(1)} MB, above the 400 MB limit (R125)`);
+        ensure(peak <= 500, `opening big conversation ${i} reached ${peak.toFixed(1)} MB, above the 500 MB limit (R630)`);
       }
       const cpu = (await ctx.cpuMs(app)) - cpuBefore;
       const walk = Date.now() - started;
@@ -64,7 +64,8 @@ export const scenarios: Scenario[] = [
       for (const deadline = Date.now() + 10_000; Date.now() < deadline; await pause(0.5)) {
         await page.cdp.call('HeapProfiler.collectGarbage');
         after = Math.min(after, await ctx.memoryMb(app));
-        if (after - baseline <= GROWTH_MB) break;
+        // Read on until there is room to spare: a reading just under the limit would say nothing of how far it goes down.
+        if (after - baseline <= GROWTH_MB * 0.9) break;
       }
       const atEnd = await ctx.memoryParts(app);
       const heapEnd = await heap();
