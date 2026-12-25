@@ -92,6 +92,8 @@ export const realNet = (version: string): Net => ({
       const request = httpsRequest(pin.url, {
         agent: false,
         signal,
+        // NODE_TLS_REJECT_UNAUTHORIZED=0, which developers leave set, would turn the check off.
+        rejectUnauthorized: true,
         ...(roots.length > 0 && { ca: [...roots] }),
         headers: { range, 'user-agent': `Faber-Media/${version} (https://github.com/startRED/faber)` },
         // The connection goes to the addresses that were judged, and to no other name.

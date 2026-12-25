@@ -216,3 +216,9 @@ test('an accepted difference covers its place alone', () => {
   assert.deepEqual(unexplained('chats/a', [{ where: '/steps/1/ok' }, { where: '/steps/2/ok' }], accepted), [{ where: '/steps/2/ok' }]);
   assert.equal(unexplained('turns/a', [{ where: '/steps/1/ok' }], accepted).length, 1);
 });
+
+test('a folder number is left out on a disk whose number is short, and a date is not one', () => {
+  const rules = new Normal("F:/w/world", Date.now());
+  assert.equal(rules.text('{"root":"cc43b5e-40000-2908"}'), '{"root":"<folder number>"}');
+  assert.equal(rules.text('{"day":"2026-12-25"}'), '{"day":"2026-12-25"}');
+});

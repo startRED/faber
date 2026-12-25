@@ -117,7 +117,7 @@ export class Normal {
     return text
       .replace(moving, (_, name) => `"${name}":<${name}>`)
       .replace(random, (_, name) => `"${name}":<${name}>`)
-      .replace(/(^|")[0-9a-f]{8}-[0-9a-f]{1,8}-[0-9a-f]{1,8}(?=[":]|$)/g, '$1<folder number>')
+      .replace(/(^|")[0-9a-f]{5,8}-[0-9a-f]{1,8}-[0-9a-f]{1,8}(?=[":]|$)/g, '$1<folder number>')
       .replace(/"(\w*identity)":\[[\d,]*\]/g, '"$1":<folder number>')
       // A server a case starts takes any free port.
       .replace(/(127\.0\.0\.1|localhost):\d{4,5}(?!\d)/g, '$1:<port>')

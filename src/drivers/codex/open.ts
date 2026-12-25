@@ -13,7 +13,7 @@ import type { Driver, ServerKey, SessionOpen, ToolDelivery } from '../contract.t
 import * as persona from '../persona.ts';
 import * as progress from '../progress.ts';
 import { commandRunner } from './command.ts';
-import { type ControlOptions, listCodexModels, readCodexLimits } from './control.ts';
+import { type ControlOptions, listCodexModels, readCodexAccountModels, readCodexLimits } from './control.ts';
 import { givenAtStart } from './given.ts';
 import { CodexPool } from './pool.ts';
 import type { AccessRules, CodexDelivery, CodexRules, LaunchRules, ToolRules } from './rules.ts';
@@ -118,7 +118,7 @@ export const codexDriver = (parts: CodexParts): Driver => {
     prepare: (key) => pool.prepare(key),
     retireServer: (key) => pool.retire(key),
     readAccount: async () => (launcher.cli('codex') ? readCodexLimits(control) : []),
-    models: async () => (launcher.cli('codex') ? await listCodexModels(control) : []),
+    models: async (account) => (!launcher.cli('codex') ? [] : account ? await readCodexAccountModels(control, account) : await listCodexModels(control)),
     close: () => pool.close(),
   };
 };

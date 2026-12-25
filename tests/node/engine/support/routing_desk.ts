@@ -32,6 +32,8 @@ export interface RoutingDeskOptions {
   /** What a CLI answers, line by line, to each message written to it; without it none starts. */
   readonly answers?: (message: unknown) => readonly unknown[];
   /** What Codex says of its account when asked. */
+  /** What Codex tells of its account with its models. */
+  readonly codexSays?: readonly EngineEvent[];
   readonly codexAccount?: () => Promise<readonly EngineEvent[]>;
   /** What `claude auth status` prints. */
   readonly status?: string;
@@ -113,7 +115,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
         return { code: 0, stdout: new TextEncoder().encode(out), stderr: new Uint8Array(), cut: false };
       },
     },
-    drivers: { codex: { models: async () => codexModels, ...(options.codexAccount ? { readAccount: options.codexAccount } : {}) } },
+    drivers: { codex: { models: async (account?: (events: readonly EngineEvent[]) => void) => (account?.(options.codexSays ?? []), codexModels), ...(options.codexAccount ? { readAccount: options.codexAccount } : {}) } },
     switches: { automatic: () => true, off: (part: string) => off.has(part) },
     git: { missing: () => !git.seen, refresh: () => void (git.seen = git.installed) },
     tools: { busy: () => false, computer: { unattended: (id: string) => void unattended.push(id) } },

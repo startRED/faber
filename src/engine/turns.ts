@@ -294,7 +294,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (pick.model === null) delete m.model;
       else m.model = pick.model;
       m.effort = pick.effort;
-      m.reason = pick.reason;
+      // Sent again, it keeps why it was chosen. What moved it to another AI said so already.
+      if (m.reason === 'reason.routing' || m.reason === 'reason.waiting') m.reason = pick.reason;
+      // A model picked again after a limit is not the one learning lifted.
+      if (m.pace?.kind === 'learned' && pick.pace?.kind !== 'learned') {
+        if (pick.pace) m.pace = pick.pace;
+        else delete m.pace;
+      }
       m.status = 'streaming';
       m.openingSession = true;
       delete m.waitUntil;
