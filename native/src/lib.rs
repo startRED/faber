@@ -28,11 +28,6 @@ pub(crate) fn closed() -> Error {
     reason("Closed", None, None, "this object was closed")
 }
 
-#[cfg(not(windows))]
-pub(crate) fn unsupported<T>() -> io::Result<T> {
-    Err(io::ErrorKind::Unsupported.into())
-}
-
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
