@@ -1,5 +1,6 @@
 // Reading loosely typed JSON the way the engine always did: a missing field, a field of another type and null all read as
 // nothing, so a line of a CLI with an unexpected shape never throws.
+import { valueText as sortedText } from '../shared/codec/json.ts';
 
 export type Json = Record<string, unknown>;
 
@@ -23,18 +24,8 @@ export const uint = (v: unknown): number | undefined => (typeof v === 'number' &
 /** Whether the object has the field, null included. */
 export const has = (v: unknown, key: string): boolean => isObject(v) && Object.hasOwn(v, key) && v[key] !== undefined;
 
-const sorted = (v: unknown): unknown => {
-  if (Array.isArray(v)) return v.map(sorted);
-  if (!isObject(v)) return v;
-  return Object.fromEntries(
-    Object.keys(v)
-      .sort()
-      .map((key) => [key, sorted(v[key])]),
-  );
-};
-// contract-request: src/shared/codec/json.ts has `valueText`; use it once it is committed.
 /** A value as text with its keys sorted, as `serde_json::Value` prints one. */
-export const valueText = (v: unknown): string => JSON.stringify(sorted(v ?? null));
+export const valueText = (v: unknown): string => sortedText(v ?? null);
 
 /** A line of a CLI, or undefined when it is not JSON. */
 export const parse = (line: string): { readonly value: unknown } | undefined => {
