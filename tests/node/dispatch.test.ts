@@ -64,6 +64,12 @@ test('arguments are checked before the handler runs, and answers take the shape 
   await fails(send(SCREEN, 'visual_policy', {}), 'error.host.unknownCommand');
 });
 
+test('malformed command identifiers fail before dispatch', async () => {
+  const { send } = setup({});
+  for (const command of ['terminal_status', 'run_app_output', 'run_app_status']) await fails(send(SCREEN, command, { id: 'bad id' }), 'error.journal.badId');
+  for (const command of ['project_settings', 'project_skills', 'project_lessons', 'project_memory']) await fails(send(SCREEN, command, { projectId: 'bad id' }), 'error.journal.badId');
+});
+
 test('a command that broke says what it did not do, in words the screen has', async () => {
   const { en } = await import('../../ui/locales/en.ts');
   // Two keys the first app had no words for either: the player and the list of hooks say it their own way.

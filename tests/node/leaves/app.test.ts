@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
 import { merged } from '../../../src/engine/app.ts';
 import { keepFamily } from '../../../src/engine/app/family.ts';
-import { buildReport } from '../../../src/host/report.ts';
+import { buildReport, prepareReport } from '../../../src/host/report.ts';
+import { temporaryFolder } from '../temp.ts';
 import type { AppState } from '../../../src/shared/host.ts';
+
+test('problem reports use the newest valid crash time', async () => {
+  const dir = temporaryFolder('report');
+  await writeFile(join(dir, 'crashes.jsonl'), '{"at":9,"kind":"panic"}\n{"at":1,"kind":"unclean-exit"}\n{"kind":"unclean-exit"}\n{"at":9000000000000,"kind":"unclean-exit"}');
+  assert.match((await prepareReport(dir, '1', 'abc', 'en', true)).environment, /Crash kind: panic/);
+});
 
 test('a stricter mode voids the grants, and plan remembers the mode before it', () => {
   const plan = merged({ permissions: 'dontAsk' }, { permissions: 'plan' });

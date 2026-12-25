@@ -1,7 +1,7 @@
 // Files, media and the window: what the engine answers with the desktop's main process. A command the window answers by itself
 // (`screen_ready`, `visual_*`) never comes here (src/desktop/main.ts).
 import { constants } from 'node:fs';
-import { copyFile, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, open, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
@@ -40,6 +40,12 @@ async function saveCopy(source: string, target: string): Promise<void> {
   const beside = join(dirname(target), `.faber-${newEpoch().slice(0, 12)}`);
   try {
     await copyFile(source, beside, constants.COPYFILE_EXCL);
+    const file = await open(beside, 'r+');
+    try {
+      await file.sync();
+    } finally {
+      await file.close();
+    }
     await rename(beside, target);
   } catch {
     await rm(beside, { force: true }).catch(() => {});
@@ -163,7 +169,7 @@ export const shell: LeafFactory<'shell'> = (s) => ({
       const found = kind === undefined ? null : await chatFile(s, id, path);
       if (!found) return null;
       const under = relative(found.root, found.file);
-      if (under === '' || under.startsWith('..') || isAbsolute(under)) return null;
+      if (under === '' || under === '..' || /^\.\.[\\/]/.test(under) || isAbsolute(under)) return null;
       // An agent writes in this folder: a link named `x.png` must not hand the screen a key file from elsewhere.
       const file = await s.native.openPlainFile(found.root, under).catch(() => null);
       if (!file) return null;

@@ -143,6 +143,10 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
     return null;
   },
   head: async (id) => (await saved.head(id)) ?? null,
+  async projectHistoryRecord(id, project) {
+    const read = await saved.projectHistoryRecord(id, project);
+    return read ? { history: read.history, version: versionOf(read.version) } : null;
+  },
   current: (id, version) => saved.still(id, stampOfVersion(version)),
   write: (c: Conversation, patient?: boolean) => saved.saveChecked(c, patient),
   async remove(id, temporary) {

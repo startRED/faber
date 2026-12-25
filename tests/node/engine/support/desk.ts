@@ -21,7 +21,7 @@ import { Fail } from '../../../../src/shared/failure.ts';
 import type { Area, Conversation, Message, Permission, Project, Settings, Vendor, WaitPr } from '../../../../src/shared/model.ts';
 import type { AppEvent } from '../../../../src/shared/screen.ts';
 import { connectStoreRoots } from '../../../../src/store/permissions.ts';
-import { summary } from '../../../../src/store/row.ts';
+import { childOnStartOf, summary } from '../../../../src/store/row.ts';
 import { standIns } from './modules.ts';
 import { quietCopies, quietDrive, quietGoals, quietHelpers, quietSessions, quietSiblings } from './quiet.ts';
 import { stopBeforeRemoval } from '../../temp.ts';
@@ -93,6 +93,12 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     settings: kept<Settings>(settings, () => failing.settings),
     projects: kept<readonly Project[]>(projects),
     groups: kept([]),
+    archive: {
+      async childOnStart(id: string) {
+        const child = [...disk.values()].find((c) => c.id === id);
+        return child?.startedBy ? [child.startedBy, childOnStartOf(child)] : undefined;
+      },
+    },
     conversations: {
       list: () => [...disk.values()].map(summary),
       startScan: async () => ({ keepGoing: [...disk.values()].filter((c) => c.keepGoing).map((c) => c.id), waitingOn: [...disk.values()].filter((c) => c.waitingOn).map((c) => c.id) }),
@@ -100,6 +106,10 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       exists: (id: string) => disk.has(id),
       read: async (id: string) => (disk.has(id) ? { conversation: structuredClone(disk.get(id)), version: { length: 0, modifiedNs: 0n } } : null),
       head: async (id: string) => structuredClone(disk.get(id)) ?? null,
+      async projectHistoryRecord(id: string, project: string) {
+        const complete = structuredClone(disk.get(id));
+        return complete?.projectId === project ? { history: { complete }, version: { length: 0, modifiedNs: 0n } } : null;
+      },
       async page(id: string, start: number, limit: number) {
         const all = disk.get(id)?.messages;
         if (!all) return null;

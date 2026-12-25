@@ -152,7 +152,7 @@ test('the inventory lists the catalog’s tools beside each CLI’s own, also wi
   const claude = lists.find((list) => list.vendor === 'claude')!.rows;
   assert.ok(claude.some((row) => row.name === 'mine' && row.source === 'project'));
   assert.deepEqual(claude.filter((row) => row.source === 'catalog').map((row) => [row.name, row.kind, row.enabled]), [['computer-control', 'server', true], ['pages', 'server', true], ['careful', 'skill', true]]);
-  assert.equal(await keyOf(a.call('tools_inventory', { projectId: 'gone' })), 'error.project.gone');
+  for (const projectId of ['gone', '']) assert.equal(await keyOf(a.call('tools_inventory', { projectId })), 'error.project.notFound');
   const bare = await toolsBench();
   assert.equal(((await caller(bare.engine.handlers)('tools_inventory', {})) as ToolInventoryList[]).length, 3);
   assert.equal(bare.engine.handlers.tools_install, undefined, 'no shop, no command that pretends');

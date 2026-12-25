@@ -255,21 +255,28 @@ describe('settings', () => {
 });
 
 describe('a file that another program holds', windowsOnly, () => {
-  test('is not taken for a damaged one and written over', async () => {
+  test('is not taken for a damaged one and written over', { timeout: 15_000 }, async (t) => {
     const dir = root();
     put(dir, 'settings.json', { userName: 'Ann' });
     put(dir, 'budget.json', { claude: { at: 5 } });
     const before = ['settings.json', 'budget.json'].map((name) => readFileSync(join(dir, name), 'utf8'));
     const held = await Promise.all(['settings.json', 'budget.json'].map((name) => hold(join(dir, name))));
-    const { settings, ledger } = await opened(dir);
-    assert.equal(settings.now().permissions, 'ask');
-    const changes = [settings.change((s) => ({ ...s, userName: 'Bob' })), ledger.change((l) => ({ ...l }))].map((work) => rejects(work, 'error.store.read'));
-    // Let go after the change has given up reading and before it would have given up writing.
-    await pause(1300);
-    await Promise.all(held.map((h) => h.close()));
-    await Promise.all(changes);
+    let store: Store;
+    try {
+      const disk = { ...realDisk };
+      store = await opened(dir, { disk });
+      t.after(() => store.close());
+      const { settings, ledger } = store;
+      const writes = t.mock.method(disk, 'write');
+      assert.equal(settings.now().permissions, 'ask');
+      const changes = [settings.change((s) => ({ ...s, userName: 'Bob' })), ledger.change((l) => ({ ...l }))].map((work) => rejects(work, 'error.store.read'));
+      await Promise.all(changes);
+      assert.equal(writes.mock.callCount(), 0, 'neither file reached the write step');
+    } finally {
+      await Promise.all(held.map((h) => h.close()));
+    }
     assert.deepEqual(['settings.json', 'budget.json'].map((name) => readFileSync(join(dir, name), 'utf8')), before);
-    assert.equal((await settings.change((s) => ({ ...s, language: 'pt-BR' }))).userName, 'Ann');
+    assert.equal((await store.settings.change((s) => ({ ...s, language: 'pt-BR' }))).userName, 'Ann');
   });
 
   test('is read by itself once it is free', async () => {
