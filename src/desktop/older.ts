@@ -24,13 +24,17 @@ export interface Place {
   readonly id: string;
   /** A second start wants to see Faber. It brings nothing else along. */
   readonly front: () => void;
+  /** From when `hold` can answer: Electron hears nothing before Chromium is ready, however long that takes. */
+  readonly hears: Promise<unknown>;
   readonly hold?: typeof holdInstance;
   readonly patienceMs?: number;
 }
 
 /** The place 2.0 looks for, or null while a 2.0 has it: this Faber must then not open the data. */
-export async function holdPlace({ id, front, hold = holdInstance, patienceMs = PATIENCE_MS }: Place): Promise<Closable | null> {
-  const until = performance.now() + patienceMs;
+export async function holdPlace({ id, front, hears, hold = holdInstance, patienceMs = PATIENCE_MS }: Place): Promise<Closable | null> {
+  // The patience is for a 2.0 that is closing, so none of it goes while nothing can be asked.
+  let until = Infinity;
+  void hears.then(() => { until = performance.now() + patienceMs; });
   for (;;) {
     const held = await hold(id, front);
     if (held || performance.now() >= until) return held;
