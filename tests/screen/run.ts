@@ -33,8 +33,7 @@ const main = values.app ?? 'src/desktop/main.ts';
 const target: Target = values.exe ? { kind: 'program', file: path.resolve(values.exe) } : { kind: 'electron', main };
 const shots = path.join(root, '.faber/verify/screen/shots');
 let failed = 0;
-for (const scenario of chosen) {
-  const started = Date.now();
+async function attempt(scenario: Scenario): Promise<{ error: string; notes: string[] }> {
   const ctx = new Ctx(target, shots);
   const name = scenario.name.replace(/[^\w-]+/g, '-').slice(0, 80);
   let error = '';
@@ -46,9 +45,22 @@ for (const scenario of chosen) {
   }
   const audit = await ctx.finish();
   if (audit.length) error = [error, `audit: ${audit.join('; ')}`].filter(Boolean).join('\n');
+  return { error, notes: ctx.notes };
+}
+
+for (const scenario of chosen) {
+  const started = Date.now();
+  let { error, notes } = await attempt(scenario);
+  // A motion sentinel whose sampling lost frames runs once more, as the Rust suite ran it (testkit/src/screen/mod.rs).
+  // Twice is a failure here; the Rust suite set it aside instead.
+  if (scenario.name.startsWith('sentinel:') && error.startsWith('infrastructure:')) {
+    const first = error.split('\n')[0]!;
+    ({ error, notes } = await attempt(scenario));
+    notes.push(`run again after: ${first}`);
+  }
   if (error) failed++;
   const seconds = Math.round((Date.now() - started) / 1000);
-  console.log(`${error ? 'FAIL' : 'ok  '}  screen  ${scenario.name} (${seconds} s)${ctx.notes.length ? ` [${ctx.notes.join(', ')}]` : ''}${error ? `\n        ${error}` : ''}`);
+  console.log(`${error ? 'FAIL' : 'ok  '}  screen  ${scenario.name} (${seconds} s)${notes.length ? ` [${notes.join(', ')}]` : ''}${error ? `\n        ${error}` : ''}`);
 }
 // Each scenario's audit follows the processes it saw start. This looks once more, when the run is over, at every process
 // of the PC: none may still name a sandbox of this run or the app's entry. A window belongs to a process, so none is left
