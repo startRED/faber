@@ -94,10 +94,11 @@ export function frameColor(appearance: unknown): string {
 }
 
 /** The hashes of the inline scripts the screen's page ships: only the fixed loader that starts its modules (vite.config.ts).
- * The page may run that loader and what it loads, never another inline script. */
+ * The page may run that loader and what it loads, never another inline script. A browser reads every line end as a line feed
+ * before it takes the hash, and a file made on Windows may hold the other kind. */
 export function loaderHashes(page: string): string[] {
   return [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
-    ([, body]) => `'sha256-${createHash('sha256').update(body ?? '').digest('base64')}'`,
+    ([, body]) => `'sha256-${createHash('sha256').update((body ?? '').replace(/\r\n?/g, '\n')).digest('base64')}'`,
   );
 }
 
