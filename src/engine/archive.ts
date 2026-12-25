@@ -3,27 +3,43 @@
 import type { Services } from '../contract/ports.ts';
 import type { Message } from '../shared/model.ts';
 
+/** Brings it back, without saving: as new as a message, so that Faber does not put it away again for the week it was quiet,
+ * nor for the pull request that ended. Answers how to undo it, for a save that fails. */
+export function reopen(s: Services, id: string): (() => void) | undefined {
+  const record = s.conversations.get(id);
+  const { archivedAt, updatedAt } = record ?? {};
+  if (!record || archivedAt === undefined || updatedAt === undefined) return undefined;
+  const followed = record.messages.findLast((m) => m.follow !== undefined);
+  const keep = (kept: boolean | undefined): void => {
+    if (followed) s.conversations.message(id, followed.id, (m: Message) => {
+      if (!m.follow) return;
+      const { kept: _, ...card } = m.follow;
+      m.follow = kept === undefined ? card : { ...card, kept };
+    });
+  };
+  const was = followed?.follow?.kept;
+  s.conversations.edit(id, 'conversations', (c) => {
+    delete c.archivedAt;
+    c.updatedAt = s.clock.now();
+  });
+  keep(true);
+  return () => {
+    s.conversations.edit(id, 'conversations', (c) => Object.assign(c, { archivedAt, updatedAt }));
+    keep(was);
+  };
+}
 /** Archives or brings back. Wired by the lane of turns as `conversations.archive` and the person's `archive` command. */
 export async function setArchived(s: Services, id: string, on: boolean): Promise<void> {
   const record = await s.conversations.open(id);
   if (on === (record.archivedAt !== undefined)) return;
-  const now = s.clock.now();
-  const followed = on ? undefined : record.messages.findLast((m) => m.follow !== undefined);
-  s.conversations.edit(id, 'conversations', (c) => {
-    if (!on) {
-      // Brought back, it is as new as a message: Faber does not put it away again for the week it was quiet, nor for the
-      // pull request that ended.
-      delete c.archivedAt;
-      c.updatedAt = now;
-      return;
-    }
-    c.archivedAt = now;
+  if (!on) reopen(s, id);
+  else s.conversations.edit(id, 'conversations', (c) => {
+    c.archivedAt = s.clock.now();
     delete c.waitingOn;
     delete c.pinnedAt;
   });
   // What Faber queued by itself (a report, a question, Keep going) never wakes an archived conversation.
   if (on) s.conversations.edit(id, 'turns', (c) => void (c.queued && (c.queued = c.queued.filter((q) => q.sending || !q.wake))));
-  if (followed) s.conversations.message(id, followed.id, (m: Message) => void (m.follow && (m.follow = { ...m.follow, kept: true })));
   await s.conversations.saved(id);
   if (on) {
     s.checks.stop(id);

@@ -1,5 +1,6 @@
 // Auto, the quota windows, the ledger and moving work to another vendor.
 import type { Choice, Message, QuotaReading, Vendor } from '../shared/model.ts';
+import type { WithLast } from './build.ts';
 import type { Built, Routing, Services } from '../contract/ports.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { ModelInfo } from '../shared/engine.ts';
@@ -8,7 +9,7 @@ import { pick as pickOf, type Asked, type Factor, type OneRead, type Profile } f
 import type { EngineEvent } from '../contract/driver.ts';
 import { VENDOR_ORDER } from '../core/model.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
-import { autoOf } from './auto.ts';
+import { type Auto, autoOf } from './auto.ts';
 import { clarifyOf } from './clarify.ts';
 import { expiringQuota } from './expiring_quota.ts';
 import { overloadOf } from './overload.ts';
@@ -62,6 +63,8 @@ export interface RoutingPlus extends Routing, WithAlone {
   noted(conversation: string, reply: string, text: string): string;
   /** What was read of the messages that wait. `sent`: right after one was added. */
   readonly queued: Pick<QueuedReads, 'sent' | 'newSubject' | 'apart' | 'drop' | 'tidy'>;
+  /** The pick, or another AI's when it is Antigravity and that level is not one it may run at. Throws when there is no other. */
+  offAntigravity: Auto['offAntigravity'];
   /** Counts the end of a handed-out conversation's turn; answers the line its report adds, or null. */
   emptyEnd: Stronger['emptyEnd'];
   /** What a row of the table costs the quota of this moment: a helper's model is priced as Auto prices it. */
@@ -75,7 +78,7 @@ export interface RoutingPlus extends Routing, WithAlone {
 const PLAN_NAME = 40;
 type Handlers = Pick<HandlersOf<'routing'>, 'quota' | 'quota_attention' | 'answer_plan' | 'approve_credits' | 'move_turn' | 'forget_auto_learned' | 'route_draft'>;
 
-export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & { readonly port: RoutingPlus; readonly handlers: Handlers } => {
+export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & WithLast & { readonly port: RoutingPlus; readonly handlers: Handlers } => {
   const accounts = accountsOf(s, parts);
   const auto = autoOf(s, accounts);
   let models: readonly ModelInfo[] = [];
@@ -261,6 +264,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     queued: router.queued,
     emptyEnd: strongerOf(s).emptyEnd,
     factor: auto.factor,
+    offAntigravity: auto.offAntigravity,
     lastRead: router.lastRead,
     mayWorkAlone: accounts.mayWorkAlone,
   };
@@ -327,6 +331,8 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       watch.stop();
       await accounts.close();
     },
+    // A reply that the close cuts is counted by whoever ran it, after this module stopped.
+    last: () => accounts.close(),
   };
 };
 export const routing = routingWith();

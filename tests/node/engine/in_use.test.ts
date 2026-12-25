@@ -31,7 +31,10 @@ const bench = async () => {
   const apps = buildApps({ npm: () => ({ command: 'node', prefix: [] }), spawn: async () => make().child, budget: () => ({ env: {}, release: () => {} }) });
   const b = await projectsBench({
     leaves: [apps, terminals],
-    more: { checks: (() => ({ port: { verifier } })) as unknown as ModuleFactory<'checks'> },
+    more: {
+      checks: (() => ({ port: { verifier } })) as unknown as ModuleFactory<'checks'>,
+      routing: (() => ({ port: { mayWorkAlone: () => true } })) as unknown as ModuleFactory<'routing'>,
+    },
     around: { native: { ...native, openPty: async () => make().pty } as unknown as Services['native'] },
   });
   await b.engine.start();

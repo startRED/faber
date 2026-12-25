@@ -8,6 +8,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
+import { heldBy } from '../../../src/engine/auto/held.ts';
 import type { WithAdvertised, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from '../../../src/engine/sessions.ts';
 import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
@@ -85,6 +86,20 @@ test('a CLI updated in its place is asked again what it can do, before the next 
   assert.equal(probes(), 2);
 });
 
+test('the next message of Auto asks for the model as before, whatever spelling the CLI answered, and stays in its process', async () => {
+  const at = await withSession(false, { current: () => undefined });
+  const pick = { vendor: 'claude', model: 'claude-sonnet-5-6', effort: 'high', reason: '', pace: null } as const;
+  await at.services.sessions.start('x', pick, 'turn');
+  const opened = at.sinks.length;
+  at.say({ type: 'started', sessionId: 's', model: 'claude-sonnet-5-6[1m]' });
+  const live = at.services.sessions.live('x');
+  assert.equal(live?.model, 'claude-sonnet-5-6[1m]', 'the reply shows what runs');
+  const held = heldBy([{ id: 'a', role: 'assistant', text: 'Hi', at: 1, vendor: 'claude', model: 'claude-sonnet-5-6[1m]', effort: 'high' }], live);
+  assert.deepEqual([held?.model, held?.effort], ['claude-sonnet-5-6', 'high']);
+  await at.services.sessions.start('x', { ...pick, ...held }, 'turn');
+  assert.equal(at.sinks.length, opened);
+});
+
 test('a CLI updated in its place ends what only got ready with the old one, and never what already talked', async () => {
   for (const vendor of ['claude', 'codex'] as const) for (const talked of [false, true]) {
     const program = join(temporaryFolder('sessions-old-cli'), 'cli.exe');
@@ -115,6 +130,17 @@ test('an idle process closes after two minutes', async () => {
   pass(1_000);
   assert.deepEqual(done, ['close']);
   assert.equal(services.sessions.live('x'), undefined);
+});
+
+test('an idle process stays while the conversation is on Keep going', async () => {
+  const { done, pass, record, services } = await withSession();
+  Object.assign(record, { keepGoing: { turns: 1 } });
+  pass(600_000);
+  assert.deepEqual(done, []);
+  Object.assign(record, { keepGoing: undefined });
+  services.news.say('work', { conversation: 'x' });
+  pass(120_000);
+  assert.deepEqual(done, ['close']);
 });
 
 /** An idle Codex session whose thread is saved, two minutes later. */
@@ -507,6 +533,15 @@ test('a goal of a Codex thread that the person stopped does not go on by itself,
   rearmGoal('x');
   await start();
   assert.deepEqual(goals().slice(2), ['checkStopped', 'rearm']);
+});
+
+test('a Codex thread that began anew holds no goal of the one before, and is not left for it', async () => {
+  const card = (facts: string): string => `\`\`\`faber-start-card\n${facts}\n\`\`\``;
+  const { starts, start, record } = await starting('codex', { delivery: { startCard: card('new') }, record: { sessions: { codex: 'old' }, sessionStartCards: { codex: ['old', card('old')] }, codexGoalIntent: { thread: 'old', hold: true } } });
+  assert.deepEqual([starts[0]?.launch.resume, starts[0]?.nativeGoal], [undefined, undefined]);
+  record.sessions.codex = 'its-own';
+  await start();
+  assert.equal(starts.length, 1);
 });
 
 test('an updated Codex takes new processes for its threads, those of the questions of Faber too', async () => {
