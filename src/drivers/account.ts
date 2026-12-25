@@ -108,7 +108,7 @@ const talk = async <T>({ launcher, clock, cli, cwd, withinMs }: Talking, args: r
         over = true;
         resolve(value);
       };
-      const say = (message: unknown): void => void process.stdin.write(JSON.stringify(message)).catch(() => end());
+      const say = (message: unknown): void => void process.stdin.write(`${JSON.stringify(message)}\n`).catch(() => end());
       cancel = clock.after(withinMs, () => end());
       process.onExit(() => end());
       process.onLine((line) => {

@@ -14,6 +14,8 @@ export const fakeProcess = (answers: (message: unknown) => readonly unknown[]): 
     killed: () => killed,
     stdin: {
       async write(text) {
+        // A real CLI reads nothing of a line that has no end.
+        if (!text.endsWith('\n')) return;
         const message: unknown = JSON.parse(text);
         wrote.push(message);
         for (const answer of answers(message)) {

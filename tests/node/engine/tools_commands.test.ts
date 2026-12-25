@@ -243,7 +243,11 @@ test('the running app asks the routing of an account, and its plan only while th
   const checks = { now: () => ({ tools: { claude: { version: '2.1.401', fail: { guide: { version: '2.1.401', saw: 'not listed' } }, pass: {} } } }) };
   let fired: (() => void) | undefined;
   const clock = { after: (ms: number, then: () => void) => (did.push(`${ms} ms`), (fired = then), () => void did.push('timer off')) };
-  const { accounts, breaks } = ownSetup({ routing, clock, version: '1', store: { toolChecks: checks } } as unknown as Services);
+  const keys: unknown[] = [];
+  const native = { readUserPath: async (key: string) => (keys.push(key), { text: '%USERPROFILE%\\bin', kind: 'expand' }), writeUserPath: async (key: string, value: unknown) => void keys.push(key, value) };
+  const { accounts, breaks, install } = ownSetup({ routing, clock, version: '1', native, store: { toolChecks: checks } } as unknown as Services);
+  await install.register('C:\\new');
+  assert.deepEqual(keys, ['Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }]);
   assert.equal(await accounts.check('codex', 1), 'signedIn');
   const waited = accounts.signedIn('codex');
   fired!();
