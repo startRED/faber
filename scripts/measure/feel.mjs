@@ -183,8 +183,8 @@ async function inspector(port) {
     socket.onmessage = ({ data: text }) => { const said = JSON.parse(text); waiting.get(said.id)?.(said.result); waiting.delete(said.id); };
     const call = (method, params = {}) => new Promise((done) => { waiting.set(next, done); socket.send(JSON.stringify({ id: next++, method, params })); });
     const run = async (expression) => (await call('Runtime.evaluate', { expression, returnByValue: true })).result.value;
-    await run(`globalThis.__loop = { late: [] }; { let last = performance.now(); setInterval(() => { const now = performance.now(); if (now - last > 40) __loop.late.push(Math.round(now - last - 15)); last = now; }, 10).unref(); } 0`);
-    return { call, begin: () => run('__loop.late = []; 0'), end: () => run('__loop.late'), close: () => socket.close() };
+    await run(`globalThis.__loop = { late: [], gc: [] }; new (process.getBuiltinModule('node:perf_hooks').PerformanceObserver)((l) => { for (const e of l.getEntries()) __loop.gc.push(e.duration); }).observe({ entryTypes: ['gc'] }); { let last = performance.now(); setInterval(() => { const now = performance.now(); if (now - last > 40) __loop.late.push(Math.round(now - last - 15)); last = now; }, 10).unref(); } 0`);
+    return { call, begin: () => run('__loop.late = []; __loop.gc = []; 0'), end: () => run('__loop'), close: () => socket.close() };
   } catch {
     return null;
   }
@@ -231,10 +231,11 @@ async function measure(which, note, { rounds, trace }) {
     add(`${name}: screen, worst wait between frames (ms)`, seen.worstFrame);
     add(`${name}: screen, tasks over 50 ms per minute`, Math.round((seen.longTasks * 60_000) / seen.ms));
     add(`${name}: screen, worst task over 50 ms (ms)`, seen.worstTask);
-    const late = await loops.engine?.end();
+    const { late, gc } = (await loops.engine?.end()) ?? {};
     if (late) {
       add(`${name}: engine, waits over 50 ms`, late.filter((ms) => ms > 50).length);
       add(`${name}: engine, worst wait (ms)`, Math.max(0, ...late));
+      add(`${name}: engine, worst pause to collect memory (ms)`, round(Math.max(0, ...gc)));
     }
     if (trace) await trace.end(name, page, loops, seen);
     slow.push({ which, name, slow: seen.slow });
