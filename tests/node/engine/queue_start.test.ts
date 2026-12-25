@@ -78,6 +78,13 @@ test('a project paused while the folder is looked at keeps the message, and Send
   const before = d.s.conversations.get(id)?.messages.length;
   assert.equal(await keyOf(d.call('send_queued', { id, turnId: turn, cut: false })), 'reason.project.paused');
   assert.deepEqual([queued(d, id).map((q) => q.text), d.s.conversations.get(id)?.messages.length], [['waits'], before]);
+  // Nor does it go into a reply that still runs.
+  const other = await desk(t);
+  const { id: runs } = await other.working('project');
+  await send(other, runs, 'waits');
+  await other.s.projects.edit('p', (p) => ({ ...p, paused: true }));
+  assert.equal(await keyOf(other.call('send_queued', { id: runs, turnId: queued(other, runs)[0]?.id ?? '', cut: false })), 'reason.project.paused');
+  assert.equal(given(other).length, 1);
 });
 
 test('an account that runs out while the agent starts is not spent on', async (t) => {

@@ -1317,13 +1317,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const fileBytes = req.files.reduce((all, { base64 }) => all + Math.floor(base64.length / 4) * 3, 0);
     const asked: Asked = { id: s.newId(), text: req.text, images: req.images, attachments, fileBytes, choice: req.choice, ...(wake ? { wake } : {}) };
     if (outside) computerOf(s)?.unattended(id, asked.id);
-    await (waits()
-      ? enqueue(id, asked)
-      : begin(id, asked, pick).catch((e: unknown) => {
-          // What came in behind it still goes out.
-          drain(id);
-          throw e;
-        }));
+    await (waits() ? enqueue(id, asked) : begin(id, asked, pick));
     return id;
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
