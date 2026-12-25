@@ -206,7 +206,9 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       await engine.stop();
     } finally {
       unwatch();
-      await store.close().finally(() => Promise.all([pool.close(), closeBackground()])).finally(() => held.close()).finally(() => moving?.close());
+      // What it does may be the removal of a large folder, which nothing cuts in the middle: the folder is let go meanwhile.
+      void closeBackground();
+      await store.close().finally(() => pool.close()).finally(() => held.close()).finally(() => moving?.close());
     }
   };
   const { services } = engine;

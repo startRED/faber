@@ -575,6 +575,27 @@ test('nothing is read or removed while a game is in front', async () => {
   assert.deepEqual([s.git.said().length, existsSync(join(path, 'target'))], [before, true]);
 });
 
+test('what a sweep removes goes in the background, what the person deletes does not', async () => {
+  const gone: string[] = [];
+  const s = setup({ room: async () => 2 ** 50, inUse: () => false, erase: async (path) => (gone.push(path), rmSync(path, { recursive: true })) });
+  const built = await idle(s, 'built', { updatedAt: 1 });
+  mkdirSync(join(built.path, 'target'));
+  s.git.ignored = true;
+  await s.swept();
+  assert.ok(gone.some((path) => path.includes('.faber-clean-target')), 'the build folder of a stopped copy');
+  s.git.merged = true;
+  await s.swept();
+  assert.ok(!existsSync(built.path) && gone.some((path) => path.endsWith('built')), 'a merged copy');
+  const before = gone.length;
+  const mine = await s.sent('mine');
+  s.records.get('mine')!.messages.at(-1)!.status = 'done';
+  const release = await s.port.release('mine', true);
+  s.records.delete('mine');
+  release.drop();
+  await until(() => !existsSync(mine.path));
+  assert.equal(gone.length, before);
+});
+
 test('two stopped copies of a project keep their builds for a week, the rest and those on a full drive for an hour', () => {
   const room = (root: string, has = true) => ({ root, room: has });
   assert.deepEqual(buildWaits(['/p/app', '/p/site', '/p/app', '/p/app', '/p/site'].map((root) => room(root))), [BUILD_KEEP, BUILD_KEEP, BUILD_KEEP, PRESSED_WAIT, BUILD_KEEP]);
