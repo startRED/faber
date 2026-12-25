@@ -268,6 +268,8 @@ const opened = new WeakMap<Services, Promise<Choice>>();
 /** The one choice of a running engine: `app` shows it, `storage` changes it, `copies` reads it. */
 export const choiceOf = (s: Services): Promise<Choice> => {
   let choice = opened.get(s);
-  if (!choice) opened.set(s, (choice = openChoice(s.dataDir, s.test)));
+  // contract-request: `storageChoice` on `Services`: the host opens it before it writes anything in the data folder.
+  const first = (s as Services & { storageChoice?: Choice }).storageChoice;
+  if (!choice) opened.set(s, (choice = first ? Promise.resolve(first) : openChoice(s.dataDir, s.test)));
   return choice;
 };

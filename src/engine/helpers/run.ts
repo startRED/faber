@@ -1,0 +1,111 @@
+// What Faber keeps of a helper while it works, and of one that is still getting ready. None of it is saved: the call on the reply
+// holds what the person sees, and a restart ends every helper.
+import type { Permissions, Session } from '../../contract/driver.ts';
+import type { Services } from '../../contract/ports.ts';
+import { Refused } from '../../drivers/progress/common.ts';
+import type { Vendor, WebSearch } from '../../shared/model.ts';
+import type { Records } from './record.ts';
+
+/** The longest a helper may work: the agent and its turn wait for it all that time. */
+export const MAX_RUN = 30 * 60_000;
+/** How long a stopped helper has to report before it is ended. */
+export const STOP_GRACE = 10_000;
+/** How long the lead's CLI has to take a report. */
+export const TAKEN_WITHIN = 35_000;
+
+/** A reason the lead's agent reads as the result of its call. */
+export class NoHelper extends Refused {
+  /** The account did not let it start. */
+  readonly quota: boolean;
+  constructor(words: string, quota = false) {
+    super(words);
+    this.quota = quota;
+  }
+}
+
+/** The end of one of its turns, kept until what may still bring another one is settled. */
+export interface Held {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly cost: number | null;
+  readonly incomplete: boolean;
+  /** A message on its way, a command still running, or a command that ended and may wake it (`wake`). */
+  wait: 'message' | 'command' | { readonly wake: number };
+}
+export interface Run {
+  readonly conversation: string;
+  /** The call it answers for: its name everywhere. */
+  readonly call: string;
+  /** The lead's process that asked: the report goes back only to that one. */
+  readonly sid: number;
+  /** Its own session: tells a late word of an earlier helper of the same call apart. */
+  readonly hsid: number;
+  readonly vendor: Vendor;
+  readonly model: string;
+  readonly permissions: Permissions;
+  readonly web: WebSearch;
+  readonly session: Session;
+  readonly startedAt: number;
+  readonly reviewer: boolean;
+  /** Lets go of its prepared files. */
+  readonly release: () => void;
+  /** Its latest block of words: the last one is the report. */
+  report: string;
+  newBlock: boolean;
+  /** Tools it was refused, since nobody sees its cards. */
+  readonly refused: Set<string>;
+  /** Messages it did not take in yet, by id, and the person's words it did. */
+  waiting: string[];
+  readonly told: string[];
+  held?: Held;
+  wakes: number;
+  /** What its earlier turns cost, once a command made it take more than one. */
+  spent: number | null;
+  /** An earlier turn has a cost nobody knows. */
+  unpriced: boolean;
+  /** Why it was stopped: the turn that ends now is its last. */
+  stopping?: string;
+  /** A message can reach its turn now. Codex takes one only once the turn began. */
+  ready: boolean;
+  /** The message that is its present turn. */
+  noteTurn?: string;
+  /** What was written before it could take a message. */
+  early: (readonly [id: string, text: string])[];
+  /** The lead's call that waits for it now: its own, or a later one. */
+  leadCall?: string;
+  question?: string;
+  questionTimed: boolean;
+  /** Team messages so far. */
+  sent: number;
+  /** Its commands that still run. */
+  readonly commands: Set<string>;
+  readonly timers: Set<() => void>;
+}
+/** A call whose helper has no session yet: it waits for memory, or for its tools. */
+export interface Start {
+  readonly conversation: string;
+  readonly sid: number;
+  readonly reviewer: boolean;
+  readonly stop: AbortController;
+}
+export interface Crew {
+  readonly s: Services;
+  readonly record: Records;
+  readonly runs: Map<string, Run>;
+  readonly starting: Map<string, Start>;
+  /** Ended, with a long report still being written down. By call: the conversation. */
+  readonly ending: Map<string, string>;
+  /** Faber closes. */
+  closing: boolean;
+}
+
+export const runsIn = ({ runs }: Crew, conversation: string): Run[] => [...runs.values()].filter((run) => run.conversation === conversation);
+/** The same helper is still at work: asked again after any wait. */
+export const stands = ({ runs }: Crew, run: Run): boolean => runs.get(run.call) === run;
+export const later = (crew: Crew, run: Run, ms: number, then: () => void): void => {
+  const cancel = crew.s.clock.after(ms, () => {
+    run.timers.delete(cancel);
+    if (stands(crew, run)) then();
+  });
+  run.timers.add(cancel);
+};

@@ -28,7 +28,7 @@ export const backgroundWork = (s: Services) => {
     });
   };
   const moved = (conversation: string, told: boolean): void => {
-    (s.waits as WaitsPlus).commandsMoved(conversation, told);
+    (s.waits as Partial<WaitsPlus>).commandsMoved?.(conversation, told);
     s.news.say('work', { conversation });
   };
   /** A CLI built on Claude Code tells its agent when a command of its own ends. */
@@ -54,6 +54,8 @@ export const backgroundWork = (s: Services) => {
 
   return {
     work,
+    /** All of them, for the screen. */
+    list: (): BackgroundList => commands.list(),
     /** `session` runs the command, or ran it before another took its place. */
     heard(conversation: string, sid: number, vendor: Vendor, session: Session, update: BackgroundUpdate): void {
       if (!commands.update(conversation, sid, vendor, session, update, s.clock.now())) return;

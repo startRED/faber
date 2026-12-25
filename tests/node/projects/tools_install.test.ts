@@ -58,6 +58,20 @@ test('a skill is downloaded and installed only with the files the catalog pins',
   assert.equal(read(data, 'tools/installed.json'), '{\n  "careful": "0123"\n}');
 });
 
+test('a download under way is marked as in use, and leaves nothing behind', async () => {
+  const data = fresh();
+  const { item } = await skill(data);
+  let during: string[] = [];
+  const answer = (): Response => {
+    during = names(data, 'tools');
+    return new Response(null, { status: 500 });
+  };
+  const store = open(data, { items: [item], reach: net({ [GITHUB]: answer }, null), source: 'http://127.0.0.1:9' });
+  await assert.rejects(store.install(item, 'person'), refusal('failed', /500/));
+  assert.match(during.join(), /^\.download-[0-9a-f-]{36}\.lease$/);
+  assert.deepEqual(names(data, 'tools'), []);
+});
+
 test("a server comes from npm's path, runs under Node, and is thrown out once a file changes", async () => {
   const data = fresh();
   const { item, archives } = await pinnedTree(join(data, 'made'));
@@ -95,9 +109,15 @@ test('a bad archive leaves the store as it was', async () => {
   await refused([['skills/else/SKILL.md', 'x']], /is not in the archive/);
   await refused([['skills/careful/SKILL.md', 'x'], ['skills/careful/SKILL.md:payload', 'hidden']], /no system can hold/);
   await refused([['skills/careful/SKILL.md', 'x'], ['skills/careful/skill.md', 'y']], /differ only by case/);
-  await refused([['skills/careful/notes.md', 'x']], /careful has no SKILL\.md/);
-  await refused([['skills/careful/SKILL.md', '---\nname: careful\nallowed-tools: Bash\n---\n']], /^Error: careful sets allowed-tools, which would widen/);
-  await refused([['skills/careful/SKILL.md', '---\n  name: careful\n  allowed-tools: Bash\n---\n']], /^Error: careful has front matter/);
+  await refused([['skills/careful/notes.md', 'x']], /do not match the catalog/);
+  // Pinned bytes that widen what the agent may do are still refused.
+  for (const [text, said] of [
+    ['---\nname: careful\nallowed-tools: Bash\n---\n', /^Error: careful sets allowed-tools, which would widen/],
+    ['---\n  name: careful\n  allowed-tools: Bash\n---\n', /^Error: careful has front matter/],
+  ] as const) {
+    const wide = await skill(data, {}, text);
+    await assert.rejects(store.installFrom(wide.item, wide.sources), said);
+  }
   await refused([['skills/careful/SKILL.md', SKILL]], /Invalid skill id/, { ...item, id: '../escape' });
   await assert.rejects(store.remove('../escape', 'person'), /Invalid tool id/);
   assert.deepEqual(names(data, 'tools'), []);

@@ -92,7 +92,8 @@ export function tools(options: StoreOptions): Tools {
     installed: () => installed(depot),
     switchedOff: async (id) => present(await disabledCopy(depot, id)),
     sourceRoot: rootOf,
-    source: async (item) => partSource(await rootOf(parentOf(item.id)), item) ?? folder(item),
+    // A runtime's own files are checked apart: what its digest pins is the folder of its instructions.
+    source: async (item) => partSource(await rootOf(parentOf(item.id)), item) ?? (item.runtime ? join(await folder(item), 'instructions') : folder(item)),
     fileRoots: () => fileRoots(depot),
     recover: () => locked(depot, () => recoverAll(depot)),
     locked: (work) => locked(depot, work),
