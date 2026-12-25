@@ -185,11 +185,12 @@ function createLessons(s: Services): Lessons {
     s.turns.show(conversation, reply, true);
   };
 
-  const changeRecord = (project: string, id: string, change: LessonChange): Promise<void> =>
+  const changeRecord = (project: string, id: string, change: LessonChange, still: (lesson: Lesson) => boolean = () => true): Promise<void> =>
     records.run(project, async () => {
       const lessons = await read(project);
       const lesson = lessons.find((found) => found.id === id && found.state !== 'gone');
       if (!lesson) throw new Fail('error.lesson.gone');
+      if (!still(lesson)) return;
       const next = changed(lesson, change, lessons);
       // What the topic's skill says is about to change: the text in use loses its approval before the record says so.
       if (carried(lesson) || carried(next)) await skills.revoke(project, lessons, lesson.topic);
@@ -345,9 +346,9 @@ function createLessons(s: Services): Lessons {
       const note = c?.messages.find((message) => message.id === reply)?.lesson;
       const project = c?.projectId;
       if (project === undefined || !note || note.state === 'undone') return;
-      const lesson = (await store.lessons.read(project)).find((found) => found.id === note.id);
-      if (!lesson || (lesson.state !== 'asked' && lesson.checked.kind === 'person')) return;
-      await changeRecord(project, note.id, { state: 'gone' }).then(() => syncLater(project), (e: unknown) => s.log(`a lesson was not taken back: ${reasonOf(e)}`));
+      // Looked at in the record's own turn: a yes on its way to the disk is theirs already.
+      const faberKept = (lesson: Lesson): boolean => lesson.state === 'asked' || lesson.checked.kind !== 'person';
+      await changeRecord(project, note.id, { state: 'gone' }, faberKept).then(() => syncLater(project), (e: unknown) => s.log(`a lesson was not taken back: ${reasonOf(e)}`));
     },
     skillTurn: (project, work) => writing.run(project, work),
     offWithSkill: (project, name) =>

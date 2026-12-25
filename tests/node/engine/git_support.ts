@@ -81,7 +81,7 @@ export const world = (dataDir: string, git: Executor): World => {
   };
   const service: Git = { ...git, missing: () => w.state.gitMissing, refresh: () => {}, run: () => Promise.reject(new Error('run')), asPerson: () => Promise.reject(new Error('asPerson')) };
   const services = {
-    dataDir, clock, conversations, git: service,
+    dataDir, installedDataDir: null, clock, conversations, git: service,
     newId: (() => { let n = 0; return () => `new-${++n}`; })(),
     news: eventBus<EngineNews>((name, error) => { throw new Error(`${name}: ${String(error)}`); }),
     log: (line: string) => void w.logged.push(line),

@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { Fail } from '../../shared/failure.ts';
 import { type HeldFile, type MemoryDirectory, openMemoryDirectory } from '../../native/index.ts';
 import { credentialPiece, environment, relocatedCredentials, secret } from '../permissions/places.ts';
+import { retryHeld } from '../../lib/files.ts';
 import { utf8 } from '../fault.ts';
 
 export const MAX_BYTES = 256 * 1024;
@@ -119,6 +120,9 @@ export class Project {
   }
 }
 
+/** The file of this name, to read. One that is being replaced at this moment is still held by its last write: that passes. */
+export const opened = (dir: MemoryDirectory, name: string): Promise<HeldFile> => orFail(REFUSED, retryHeld(() => dir.file(name, false)));
+
 /** The start of a file, at most `limit` bytes and one more that tells it is longer. */
 export const readUpTo = async (file: HeldFile, limit: number): Promise<Buffer> => {
   const { size } = await file.metadata();
@@ -135,7 +139,7 @@ export const textOf = (bytes: Uint8Array): string => {
 };
 /** The whole file, at most `limit` bytes; READ when it is longer. */
 export const readWhole = async (dir: MemoryDirectory, name: string, limit = MAX_BYTES): Promise<Buffer> => {
-  using file = await orFail(REFUSED, dir.file(name, false));
+  using file = await opened(dir, name);
   const bytes = await orFail(READ, readUpTo(file, limit));
   if (bytes.length > limit) throw new Fail(READ);
   return bytes;
@@ -147,6 +151,14 @@ const privateName = (part: string): boolean => part.toLowerCase() === '.git' || 
 /** A path below the project that names no private place, as text: nothing is opened. */
 export const plainRelative = (path: string): boolean =>
   !/[\\:\0]/.test(path) && path.split('/').every((part) => part !== '' && part !== '.' && part !== '..' && !privateName(part)) && !secret(path, true);
+
+const FILES = new Set('rs ts tsx js jsx mjs md json toml yaml yml txt py go html css luau lua'.split(' '));
+/** Whether a name between backticks is a file of the project: a word alone needs a known ending, so a setting is no file. */
+export const isReference = (name: string): boolean => {
+  if (/[\s`$|<>"?*]/u.test(name) || !plainRelative(name)) return false;
+  const ending = /[^/]\.([^./]*)$/.exec(name)?.[1];
+  return ending !== undefined && (FILES.has(ending) || name.includes('/'));
+};
 
 const withoutDevice = (path: string): string => path.replace(/^\\\\\?\\(UNC\\)?/i, (_, unc: string | undefined) => (unc ? '\\\\' : ''));
 /** Refuses an open file or folder whose real place is outside the project or private, before a byte of it is read. */
@@ -162,7 +174,7 @@ export const checkOpened = (project: Project, opened: string | null): void => {
 export const holdsFile = async (project: Project, path: string): Promise<boolean> => {
   if (!plainRelative(path) || project.private(path)) return false;
   const found = project.beside(path, async (dir, name) => {
-    using file = await dir.file(name, false);
+    using file = await opened(dir, name);
     checkOpened(project, await file.resolvedPath());
     return true;
   });

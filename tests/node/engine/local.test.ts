@@ -4,8 +4,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { type SessionCommand, sessionFrom, type UserTurn } from '../../../src/contract/driver.ts';
 import { speedOf, stateOf } from '../../../src/engine/local/log.ts';
+import { listenersIn } from '../../../src/engine/local/port.ts';
 import { SERVER } from '../../../src/store/local_models/pc.ts';
-import { gguf, keyOf, until, withDesk } from './support/local_desk.ts';
+import { gguf, keyOf, PID, until, withDesk } from './support/local_desk.ts';
 
 const plain = withDesk.bind(null, {});
 const turn = (text: string): UserTurn => ({ text }) as UserTurn;
@@ -101,13 +102,14 @@ test('one server runs at a time, and a changed setting starts it again', plain(a
   const key = starts[0]!.env['LLAMA_API_KEY']!;
   assert.ok(args.includes(`--port ${run.port}`) && args.includes('--host 127.0.0.1'), args);
   assert.ok(key.length >= 32 && !args.includes(key), 'a list of processes never shows the key');
-  const agent = port.environment();
+  const agent = port.environment(run);
   assert.deepEqual([agent['ANTHROPIC_BASE_URL'], agent['ANTHROPIC_AUTH_TOKEN'], agent['ANTHROPIC_API_KEY']], [`http://127.0.0.1:${run.port}`, key, key]);
 
   await desk.call('save_local_model', { model: { ...model, name: 'Another name' } });
   assert.equal((await port.serve('a', model.id)).port, run.port, 'a new name reads nothing again');
   await desk.call('save_local_model', { model: { ...model, context: 16_384 } });
   assert.equal((await port.serve('a', model.id)).context, 16_384);
+  assert.throws(() => port.environment(run), { key: 'error.localModel.stopped' }, 'the server of an earlier run is not the one that answers now');
   assert.deepEqual(starts.map((s) => s.ended), [true, false]);
 
   // A reply under way in another conversation keeps the memory it is using.
@@ -124,7 +126,7 @@ test('one server runs at a time, and a changed setting starts it again', plain(a
   assert.deepEqual([starts.length, desk.retired], [3, ['busy']], 'its agent only knew the address that closed');
   await port.stop();
   assert.ok(starts.every((s) => s.ended), 'nothing outlives Faber');
-  assert.throws(() => port.environment(), { key: 'error.localModel.gone' }, 'an agent never starts without the address of a server');
+  assert.throws(() => port.environment(run), { key: 'error.localModel.stopped' }, 'an agent never starts without the address of a server');
 }));
 
 test('a server stopped while it starts is ended as soon as it is up, and the next waits for that', async () => {
@@ -219,4 +221,57 @@ test('what the agent is told waits until the model is loaded', plain(async (desk
   assert.deepEqual(heard, ['first words', 'more words']);
   const after = agent();
   assert.equal(desk.port.untilLoaded(after), after);
+}));
+
+// `netstat -ano -p TCP` on a Windows in Portuguese, 2026-12-24.
+test('only who listens on the port of this PC counts, in whatever language the system says it', () => {
+  const table = [
+    'Conexoes ativas', '', '  Proto  Endereco local         Endereco externo       Estado           PID',
+    '  TCP    127.0.0.1:40000        0.0.0.0:0              LISTENING       4242',
+    '  TCP    0.0.0.0:40000          0.0.0.0:0              A ESCUTA        77',
+    '  TCP    127.0.0.1:40000        127.0.0.1:51000        ESTABLISHED     4242',
+    '  TCP    127.0.0.1:51000        127.0.0.1:40000        ESTABLISHED     99',
+    '  TCP    127.0.0.1:4000         0.0.0.0:0              LISTENING       5',
+    '  TCP    192.168.0.2:40000      0.0.0.0:0              LISTENING       6',
+  ].join('\r\n');
+  assert.deepEqual([listenersIn(table, 40_000), listenersIn(table, 4000), listenersIn(table, 1)], [[4242, 77], [5], []]);
+});
+
+test('nothing is said to another program that took the port', async () => {
+  const asked: string[] = [];
+  // The log says that the model is loaded before the system answers.
+  const holders = async (): Promise<number[]> => (await new Promise((later) => setTimeout(later, 30)), [PID, 77]);
+  const parts = { holders, ask: async ({ path: at }: { path: string }) => (asked.push(at), { status: 200, text: '{}' }) };
+  await withDesk({ parts, starts: (start) => void setImmediate(() => start.log('0.24.428.961 I srv  server_run_i: model loaded')) }, async (desk) => {
+    const model = desk.model('first');
+    assert.equal(await keyOf(desk.port.serve('a', model.id)), 'error.localModel.start');
+    assert.equal(await keyOf(Promise.resolve(desk.call('test_local_model', { id: model.id }))), 'error.localModel.testLoad');
+    desk.clock.tick(5_000);
+    assert.deepEqual([asked, desk.starts.every(({ ended }) => ended), desk.port.status()?.state], [[], true, 'failed']);
+  })();
+});
+
+test('an agent gets the address only once the engine itself listens there', async () => {
+  let holders: number[] = [];
+  let looks = 0;
+  await withDesk({ parts: { holders: async () => ((looks += 1), holders) } }, async (desk) => {
+    const model = desk.model('first');
+    let served = false;
+    const serving = desk.port.serve('a', model.id).then((run) => ((served = true), run));
+    await until('the system was asked', () => looks === 1);
+    assert.throws(() => desk.port.environment({ port: 40_000, context: 1, name: '' }), { key: 'error.localModel.stopped' });
+    holders = [PID];
+    await until('it is asked again', () => (desk.clock.tick(150), looks === 2));
+    const run = await serving;
+    assert.ok(served && desk.port.environment(run)['ANTHROPIC_AUTH_TOKEN']);
+  })();
+  await withDesk({ parts: { holders: () => Promise.reject(new Error('the system does not say')) } }, async (desk) => {
+    assert.equal(await keyOf(desk.port.serve('a', desk.model('first').id)), 'error.localModel.start', 'not knowing is a no');
+    assert.ok(desk.starts[0]!.ended);
+  })();
+});
+
+test("the names set in Faber's environment are taken from both programs", withDesk({ parts: { names: () => ['LLAMA_ARG_TOOLS', 'OTEL_LOG_USER_PROMPTS'] } }, async (desk) => {
+  const run = await desk.port.serve('a', desk.model('first').id);
+  assert.deepEqual([desk.starts[0]!.env['LLAMA_ARG_TOOLS'], desk.port.environment(run)['OTEL_LOG_USER_PROMPTS']], [null, null]);
 }));

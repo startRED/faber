@@ -6,6 +6,7 @@ import type { ModuleFactory, Services } from '../../../src/contract/ports.ts';
 import { browser } from '../../../src/engine/browser.ts';
 import { buildModules, type Engine } from '../../../src/engine/build.ts';
 import { conversations } from '../../../src/engine/conversations.ts';
+import { projects as realProjects } from '../../../src/engine/projects.ts';
 import { shell } from '../../../src/engine/shell.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { systemClock } from '../../../src/lib/clock.ts';
@@ -36,7 +37,7 @@ export async function windowWorld(dataDir: string, { test = false, projects = {}
   const answers: WindowWorld['answers'] = {};
   const engine = buildModules(
     {
-      dataDir, chatDir: `${dataDir}-chat`, test, version: '1', clock: systemClock, newId, native, store,
+      dataDir, chatDir: `${dataDir}-chat`, installedDataDir: null, test, version: '1', clock: systemClock, newId, native, store,
       news: eventBus<EngineNews>((name, error) => { throw new Error(`the news ${name}`, { cause: error }); }),
       tell: (event) => void told.push(event as { type: string }),
       show: (name, payload) => void shown.push([name, payload]),
@@ -51,7 +52,10 @@ export async function windowWorld(dataDir: string, { test = false, projects = {}
     {
       conversations,
       browser,
-      projects: fixed(projects),
+      projects: (services) => {
+        const real = realProjects(services);
+        return { ...real, port: { ...real.port, ...projects } };
+      },
       turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }),
       sessions: fixed({ retire: (id: string) => void asked.push(['retired', id]), forgetAll: (id: string) => void engine.services.conversations.edit(id, 'sessions', (c) => void Object.assign(c, { sessions: {}, tentative: {}, costBase: {} })), live: () => undefined }),
       plans: fixed({ shown: (id: string) => engine.services.conversations.get(id)?.plan ?? null }),

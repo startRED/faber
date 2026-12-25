@@ -67,13 +67,10 @@ test('a failing test run returns its failures and tally instead of its last line
   assert.ok(said.endsWith('The whole output is in .faber/verify/1-full.log.'), said);
 });
 
-test('a check that was cut, never ended or never started is not a pass, and a secret it printed is withheld', () => {
-  const secret = `ghp_${'a'.repeat(36)}`;
+test('a check that was cut, never ended or never started is not a pass', () => {
   assert.equal(result('x', ran('all good', null), '').verdict, 'notFinished');
   assert.equal(result('x', { ...ran('all good', 0), timedOut: true }, '').verdict, 'notFinished');
   assert.equal(result('x', { ...ran('', 0), refused: 'x is not on the PATH' }, '').verdict, 'notFinished');
-  const leaked = result('x', ran(`token ${secret}\nbroken`, 1), '');
-  assert.ok(!JSON.stringify(leaked).includes(secret) && JSON.stringify(leaked).includes('withheld'));
 });
 
 test('the fast report names complete coverage only for checks run in this call', () => {

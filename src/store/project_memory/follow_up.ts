@@ -1,13 +1,13 @@
 // Tasks a conversation leaves for later, one file each in `.faber/tasks`.
 import type { FollowUpTask } from '../../shared/model.ts';
-import { codeOf, missing, retryBusy } from '../../lib/files.ts';
+import { missing, retryBusy } from '../../lib/files.ts';
 import { revision } from '../../lib/ids.ts';
 import { byteLength, isBlank, lines, takeChars, trim } from '../../lib/text.ts';
 import type { MemoryDirectory } from '../../native/index.ts';
 import { Fail } from '../../shared/failure.ts';
 import { MAX_ENTRIES } from './entries.ts';
 import { CHANGED, Project, READ, REFUSED, WRITE, orFail, orNone, readUpTo, refused, textOf } from './folder.ts';
-import { childFolder, replaceNote, writing } from './write.ts';
+import { childFolder, createNote, writing } from './write.ts';
 
 /** A task found while closing a project conversation. Its complete text is kept, never shortened. */
 // contract-request: `project_memory::FollowUp`, what the agent's tool sends, is missing from src/shared.
@@ -71,14 +71,10 @@ export const writeFollowUp = async (path: string, task: FollowUp): Promise<Follo
       if (++order > LAST) throw refused();
       const name = `${String(order).padStart(3, '0')}-${slug}.md`;
       try {
-        (await dir.file(name, true)).close();
+        // Whole from its first moment: an empty task left by a crash would hold back every task that waits for it.
+        await createNote(dir, name, Buffer.from(text));
       } catch (e) {
-        if (codeOf(e) === 'AlreadyExists') continue;
-        throw refused();
-      }
-      try {
-        await replaceNote(dir, name, Buffer.from(text), revision(''));
-      } catch {
+        if (e instanceof Fail && e.key === CHANGED) continue;
         throw new Fail(WRITE);
       }
       return { title: trim(task.title), file: `.faber/tasks/${name}`, revision: revision(text), sent: false, ready: false };

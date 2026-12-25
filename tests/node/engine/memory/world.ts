@@ -78,7 +78,7 @@ async function open(dataDir: string, folder: string): Promise<World> {
   const log = (line: string): void => void logged.push(line);
   const project = { id: PROJECT, name: 'Site', path: folder };
   const world = {
-    dataDir, chatDir: join(dataDir, 'chats'), test: true, version: '1', clock: testClock(1_800_000_000_000), newId, store, log, tell: () => {},
+    dataDir, chatDir: join(dataDir, 'chats'), installedDataDir: null, test: true, version: '1', clock: testClock(1_800_000_000_000), newId, store, workers: pool, log, tell: () => {},
     switches: { automatic: (name: string) => !now.off.has(name), off: () => false },
     news: eventBus<EngineNews>((name, e) => log(`${name}: ${String(e)}`)),
   };

@@ -16,8 +16,8 @@ export type ViewsHost = {
   window: () => BrowserWindow | null;
   dataDir: string;
   news: (news: PaneNews) => void;
-  /** `Faber.appControl`: the conversation's own view of the app. */
-  appControl: (params: unknown) => Promise<unknown>;
+  /** The conversation's own view of the app. */
+  appControl: HandlersOf<PaneCalls>['paneAppControl'];
   lot: Lot;
   /** A hidden test run: a view says where it really is (`Faber.testProbe`). */
   testing: boolean;
@@ -249,7 +249,6 @@ export function createViews(host: ViewsHost): Views {
 
   /** The calls that are Faber's own, on no page. */
   async function ownCall(name: PaneView, method: string, params: unknown): Promise<unknown> {
-    if (method === 'Faber.appControl') return host.appControl(params);
     if (method === 'Faber.extensionForget') return profiles.forgetDeveloper(textAt(params, 'folder') ?? '');
     if (method === 'Faber.testProbe' && host.testing) return probe(name, params);
     const { held } = need(name);
@@ -286,6 +285,7 @@ export function createViews(host: ViewsHost): Views {
         if (!mayCall(method, held.developer)) throw new Error('that DevTools call is not one Faber makes');
         return contents.debugger.sendCommand(method, params as object);
       },
+      paneAppControl: host.appControl,
       paneClear: ({ view }) => profiles.clear(need(view).held),
       paneCookies: () => {
         throw new Error('sign-ins are set by DevTools calls');

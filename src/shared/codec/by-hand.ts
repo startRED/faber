@@ -3,8 +3,18 @@
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Checks that were running when the file was written stopped with their engine: they are read as none. */
-export const settledChecks = (v: unknown): unknown => (isObject(v) && v.state === 'running' ? null : v);
+/**
+ * A reply whose checks were running when the file was written: they stopped with their engine, so there are none, and a
+ * conclusion that waited for them is not verified, never a plain done (the engine's `unverified`).
+ */
+export const interruptedChecks = (v: unknown): unknown => {
+  if (!isObject(v) || !isObject(v.checks) || v.checks.state !== 'running') return v;
+  const { checks: _, ...reply } = v;
+  const box = reply.wrapUp;
+  if (!isObject(box)) return reply;
+  const proof = { confirmed: 0, total: 0, ...(isObject(box.proof) ? box.proof : {}), labelled: true };
+  return { ...reply, wrapUp: { ...box, done: false, outcome: 'needsYou', proof } };
+};
 
 /** A wait saved before waits had an end lasts five minutes from its start. */
 export const savedWaitingOn = (v: unknown): unknown =>
