@@ -6,6 +6,7 @@ import { blockedHosts } from '../core/browser.ts';
 import { keepFamily } from './app/family.ts';
 import { cleanDictation, cleanName, cleanPrograms, cleanReplyStyleText, shownSettings, strictness, TERMINAL_SHELLS } from '../core/model.ts';
 import { PROFILES } from '../core/route.ts';
+import type { LocalPlus } from './local.ts';
 import type { RoutingPlus } from './routing.ts';
 import { takeUnclean } from '../projects/crash.ts';
 import { withFolderStates } from '../projects/project.ts';
@@ -88,13 +89,13 @@ const projectsNow = async (s: Services): Promise<Project[]> => {
   return known.map((p) => read.get(p.id) ?? p);
 };
 
-/**
- * Still empty here, until the module that owns it has it on its port: `localStatus` (`local`).
- */
+/** Everything the screen draws its first frame from. */
 const appState = async (s: Services, unclean: UncleanExit | null): Promise<AppState> => {
   const settings = await shown(s, s.store.settings.now());
   const gitMissing = orWhenMissing(() => s.git.missing(), false);
   const antigravity = orWhenMissing(() => (s.routing as Partial<RoutingPlus>).antigravityModels?.(), undefined);
+  // A window opened while a model loads, or after it failed, hears it here: the news of it went out before.
+  const localStatus = orWhenMissing(() => (s.local as Partial<LocalPlus>).status?.(), undefined);
   const localModels = s.launcher.cli('local') === undefined ? [] : s.store.localModels.now().models.map(({ id, name }) => ({ id, name }));
   return {
     ...(gitMissing && { gitReason: 'reason.git_missing' as const }),
@@ -104,8 +105,9 @@ const appState = async (s: Services, unclean: UncleanExit | null): Promise<AppSt
     projects: (await projectsNow(s)).map(hideAutomation),
     groups: [...s.store.groups.now()],
     vendors: vendorsOf(s),
-    // contract-request: `localStatus`, from `local`.
     ...(localModels.length > 0 && { localModels }),
+    // contract-request: `status` on the port of `local`.
+    ...(localStatus && { localStatus }),
     settings,
     running: s.turns.running(),
     // contract-request: `quotas` on the port.

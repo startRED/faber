@@ -53,12 +53,14 @@ export interface Router {
   forget(conversation: string): void;
 }
 
-/** What else becomes of a first request. */
+/** What else becomes of a request that was read. */
 export interface Readers {
   /** Nobody routes it, so nobody read whether it is clear. Settles when its answer may start. */
   unread(conversation: string, reply: string, text: string): Promise<void>;
   /** The router's one read said it all. */
   read(conversation: string, reply: string, text: string, read: OneRead): void;
+  /** A later message is clearly about something else, which this names. */
+  newSubject(conversation: string, title: string): void;
 }
 export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, readers: Readers): Router => {
   const givens = new Map<string, Asked>();
@@ -296,6 +298,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
       if (verdict) {
         lastReads.set(id, { reply: now.reply, read: verdict });
         if (first && !unread) readers.read(id, now.reply, text, verdict);
+        if (!first && verdict.newSubject && verdict.title !== null) readers.newSubject(id, verdict.title);
       }
       return settle(now, routed, { pick: without(), actor: answer?.actor ?? FABER, failed });
     },

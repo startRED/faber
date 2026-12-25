@@ -229,6 +229,37 @@ test('a CLI whose parts are not here yet opens nothing and says why', () => {
   }
 });
 
+test('a Claude Code that refuses a flag gets none of the newer ones at once, and its help is read again', async () => {
+  const help = 'Options:\n  --plugin-dir <path>                    Load a plugin from a folder\n  --fork-session                         Fork\n';
+  const reads: ((help: string) => void)[] = [];
+  let process = new FakeProcess();
+  const parts: DriverParts = {
+    ...claudeParts(process),
+    launcher: launcherOf(() => process),
+    programs: { run: () => new Promise((read) => reads.push((said) => read({ code: 0, stdout: new TextEncoder().encode(said), stderr: new Uint8Array(), cut: false }))) },
+  };
+  const driver = claudeDriver('claude', parts);
+  const first = driver.probe();
+  reads[0]?.(help);
+  await first;
+  const dies = async (stderr: string): Promise<void> => {
+    process = new FakeProcess();
+    process.ending = { code: '1', stderr };
+    const heard = new Heard();
+    driver.open({ launch: launchOf(), sink: heard.sink });
+    await settle();
+    process.exit();
+    await heard.until('error');
+  };
+  await dies('error: something else');
+  assert.deepEqual([driver.takesPlugins(), driver.canFork(), reads.length], [true, true, 1], 'any other failure keeps them');
+  await dies("error: unknown option '--plugin-dir'");
+  assert.deepEqual([driver.takesPlugins(), driver.canFork(), reads.length], [undefined, false, 2]);
+  reads[1]?.(help);
+  await settle();
+  assert.deepEqual([driver.takesPlugins(), driver.canFork()], [true, true]);
+});
+
 test('Claude Code takes a plugin folder only when its own help says so, and nothing is known before it was read', async () => {
   let help = '';
   let broken = false;

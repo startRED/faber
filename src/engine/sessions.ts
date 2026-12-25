@@ -14,6 +14,7 @@ import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Image, Pick, Vendor } from '../shared/model.ts';
 import type { ChatGroup } from '../shared/store.ts';
+import { stamp } from '../store/cli.ts';
 import { groupFiles } from './groups.ts';
 import { isCliCommand, withAttachments } from './turns/history.ts';
 import { offersHelper, subagentModels, type WithSubagents } from './helpers/subagents.ts';
@@ -158,11 +159,16 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const starts = keyedMutex();
   let lastSid = 0;
   let closing = false;
-  const probed = new Map<Vendor, Promise<void>>();
+  /** What each CLI can do, with the stamp of the program it was read from: one updated in its place is read again. */
+  const probed = new Map<Vendor, { readonly from: string; readonly read: Promise<void> }>();
   const known = (vendor: Vendor): Promise<void> => {
-    const under = probed.get(vendor) ?? s.drivers[vendor].probe();
-    probed.set(vendor, under);
-    return under;
+    const cli = s.launcher.cli(vendor);
+    const from = cli ? stamp(cli) : '';
+    const last = probed.get(vendor);
+    if (last?.from === from) return last.read;
+    const read = s.drivers[vendor].probe();
+    probed.set(vendor, { from, read });
+    return read;
   };
 
   const background = backgroundWork(s);
