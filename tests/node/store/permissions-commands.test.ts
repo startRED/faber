@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { allows, checkedInput, commandArgv, faberCommand } from '../../../src/store/permissions/commands.ts';
 import { checkedFolder, cleanTmp, forbiddenFolder, launched, prepareTmp, sensitiveRoot, workingRoot } from '../../../src/store/permissions/folders.ts';
 import { hostWriteAllowed, localLinks, target } from '../../../src/store/permissions/links.ts';
@@ -236,4 +237,41 @@ test('cleaning the scratch folder leaves what its links lead to', windows, async
   await cleanTmp(root);
   assert.ok(exists(kept) && exists(path.join(root, '.faber/tmp')), 'a link in its place is left alone');
   assert.ok(target(root, '.faber/tmp', true, true) === null);
+});
+
+/** A program the AI left running: once the cleaning took the first folder away, it puts a link in the place of the last. */
+const SWAPS = `
+  const fs = require('node:fs');
+  const { workerData: { first, last, away, outside }, parentPort } = require('node:worker_threads');
+  parentPort.once('message', () => {
+    const until = performance.now() + 5000;
+    while (performance.now() < until && fs.existsSync(first));
+    let swapped = false;
+    for (let tries = 0; tries < 500 && !swapped; tries++) {
+      try { fs.renameSync(last, away); fs.symlinkSync(outside, last, 'junction'); swapped = true; } catch (error) { if (error.code === 'ENOENT') break; }
+    }
+    parentPort.postMessage(swapped);
+  });
+  parentPort.postMessage('ready');`;
+test('a link put in a folder\'s place while the scratch folder is cleaned is not followed', windows, async (t) => {
+  stores(t);
+  let swaps = 0;
+  for (let round = 0; round < 5; round++) {
+    const root = folder(t);
+    const outside = folder(t);
+    for (const name of ['a', 'b', 'c']) put(path.join(outside, name));
+    const at = (name: string): string => path.join(root, '.faber/tmp', name);
+    for (let i = 0; i < 150; i++) put(at(`d${String(i).padStart(3, '0')}/x/y.txt`));
+    for (const name of ['a', 'b', 'c']) put(at(`z/${name}`));
+    const worker = new Worker(SWAPS, { eval: true, workerData: { first: at('d000'), last: at('z'), away: path.join(root, 'away'), outside } });
+    const said = (): Promise<unknown> => new Promise((done, fail) => void worker.once('message', done).once('error', fail));
+    await said();
+    const swapped = said();
+    worker.postMessage('go');
+    await cleanTmp(root);
+    if (await swapped) swaps++;
+    await worker.terminate();
+    assert.deepEqual(readdirSync(outside), ['a', 'b', 'c'], `round ${round}`);
+  }
+  assert.ok(swaps > 0, 'no link was put in place in time');
 });

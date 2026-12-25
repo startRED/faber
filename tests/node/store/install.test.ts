@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -234,6 +234,17 @@ test('an install cut short starts again over what it left', windows, async (t) =
   const codex = rig(t, 'codex');
   writeFileSync(path.join(codex.destination, 'codex.exe'), 'half of a program');
   assert.equal(readFileSync(await codex.run(), 'utf8'), 'abc');
+});
+
+test('what an earlier install left is not published, and a link in the staging folder\'s place is only taken away', windows, async (t) => {
+  const r = rig(t, 'codex');
+  const outside = path.join(r.destination, '../kept');
+  mkdirSync(path.join(outside, 'codex-staging'), { recursive: true });
+  writeFileSync(path.join(outside, 'codex-staging/planted.txt'), 'x');
+  mkdirSync(path.dirname(r.temporary), { recursive: true });
+  symlinkSync(outside, r.temporary, 'junction');
+  assert.equal(readFileSync(await r.run(), 'utf8'), 'abc');
+  assert.deepEqual([tree(r.destination), tree(outside), existsSync(r.temporary)], [['codex.exe'], ['codex-staging/planted.txt'], false]);
 });
 
 test('an installer that fails says why, and one that put its program elsewhere is a failure', async (t) => {

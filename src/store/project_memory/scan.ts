@@ -3,11 +3,12 @@ import type { MemoryEntry, MemoryFile, MemoryList } from '../../shared/store.ts'
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { revision } from '../../lib/ids.ts';
 import { asciiLower, byteLength, isBlank, trimEnd } from '../../lib/text.ts';
+import { retryHeld } from '../../lib/files.ts';
 import type { MemoryDirectory } from '../../native/index.ts';
 import { Fail } from '../../shared/failure.ts';
 import { paced } from '../pace.ts';
 import { MAX_ENTRIES, STALE, entries, excludedPart, isDecisions, mark, noteTarget, source } from './entries.ts';
-import { MAX_BYTES, Project, READ, REFUSED, orFail, orNone, privateRoots, readUpTo, refused, textOf } from './folder.ts';
+import { MAX_BYTES, Project, READ, opened, orFail, orNone, privateRoots, readUpTo, refused, textOf } from './folder.ts';
 import { orMissing } from './write.ts';
 
 const MAX_NAMES = 20_000;
@@ -17,7 +18,7 @@ const LONGEST_MS = 5000;
 
 /** One note and its entries. A file too long to read is told by its size alone. */
 export const readNote = async (dir: MemoryDirectory, name: string, path: string, from: MemoryFile['source'], limit = MAX_ENTRIES): Promise<MemoryFile> => {
-  using file = await orFail(REFUSED, dir.file(name, false));
+  using file = await opened(dir, name);
   const { size } = await orFail(READ, file.metadata());
   const target = noteTarget(path);
   const over = (bytes: number): [number, number] | null => (target !== undefined && bytes > target ? [bytes, target] : null);
@@ -38,7 +39,7 @@ export const readNote = async (dir: MemoryDirectory, name: string, path: string,
 export const codexFile = async (project: Project, dir: MemoryDirectory, folder: string): Promise<string | undefined> => {
   for (const name of ['AGENTS.override.md', 'AGENTS.md']) {
     if (project.private(`${folder}/${name}`)) throw refused();
-    using file = await orMissing(dir.file(name, false));
+    using file = await orMissing(retryHeld(() => dir.file(name, false)));
     if (!file) continue;
     // Past the limit only its name counts: it is never read to look for something else.
     if ((await orFail(READ, file.metadata())).size > MAX_BYTES) return name;

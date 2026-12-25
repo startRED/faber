@@ -48,6 +48,9 @@ try {
   await ask('media_leave', { lease });
   assert.match(JSON.stringify(await ask('media_grant', { id, path: 'dot.png' }).catch(String)), /error\.media\.closed/);
 
+  const [project] = await ask('open_folders', { paths: [work, path.join(home, 'missing')] });
+  assert.equal(path.basename(project.path), 'pictures', 'a folder becomes a project, one that is gone is left out');
+
   await ask('site_park', { load: 1, boxId: 0 });
   assert.equal(await ask('site_open', { id, url: site }), true);
   assert.equal(await ask('site_place', { load: 1, boxId: 1, x: 100, y: 80, width: 600, height: 500 }), true);

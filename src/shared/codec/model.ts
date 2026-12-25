@@ -4,7 +4,7 @@ import type { Access, ActChange, ActKind, Actor, ActorRole, AdvertisedCommand, A
 import type { Appearance } from '../host.ts';
 import type { PieceValue } from '../pieces.ts';
 import { keptDecision } from './kept.ts';
-import { settledChecks, savedWaitingOn, kindOrOther, presentOrNone } from './by-hand.ts';
+import { interruptedChecks, savedWaitingOn, kindOrOther, presentOrNone } from './by-hand.ts';
 
 export const actKind: Codec<ActKind> = oneOf<ActKind>('route', 'kit', 'wake', 'recovery', 'helper', 'commit', 'reach');
 
@@ -631,7 +631,7 @@ export const stall: Codec<Stall> = struct<Stall>({
   minutes: opt(u32),
 });
 
-export const message: Codec<Message> = struct<Message>({
+const plainMessage: Codec<Message> = struct<Message>({
   id: req(str),
   role: req(role),
   text: req(str),
@@ -698,7 +698,7 @@ export const message: Codec<Message> = struct<Message>({
   halt: opt(str),
   autoAnswers: opt(list(autoAnswer)),
   away: opt(away),
-  checks: fixed(opt(checks), settledChecks),
+  checks: opt(checks),
   movedAt: opt(u64),
   finishedAt: opt(u64),
   now: opt(str),
@@ -708,6 +708,7 @@ export const message: Codec<Message> = struct<Message>({
   replyChecks: unread(some(list(tuple(str, bool)))),
   stall: unread(opt(stall)),
 });
+export const message: Codec<Message> = reading(plainMessage, interruptedChecks);
 
 export const keepWait: Codec<KeepWait> = struct<KeepWait>({
   why: req(word<'retry' | 'rest' | 'command' | 'busy' | 'start' | 'question' | 'account'>()),
