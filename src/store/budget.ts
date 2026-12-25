@@ -1,14 +1,14 @@
 // The spending ledger, in `budget.json`. One engine at a time may write it: the one that holds `budget.lock`.
 import { constants, existsSync } from 'node:fs';
-import { type FileHandle, copyFile, open } from 'node:fs/promises';
+import { type FileHandle, open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type Disk, replaceFile, writeFault } from '../lib/files.ts';
+import { type Disk, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import type { KeyedMutex } from '../lib/mutex.ts';
 import { decode, encode } from '../shared/codec/json.ts';
 import { ledger as ledgerCodec } from '../shared/codec/store.ts';
 import type { Ledger, VendorLedger } from '../shared/store.ts';
 import { fault, isFault } from './fault.ts';
-import { type KeptFile, keptFile, readKept } from './kept.ts';
+import { type KeptFile, keptFile, readKept, setAside } from './kept.ts';
 import { load as loadBudgets } from './project_budget.ts';
 
 export interface LedgerFile extends KeptFile<Ledger> {
@@ -28,17 +28,25 @@ const ALONE = process.platform === 'win32' ? 0x1000_0000 : process.platform === 
 
 const vendors = (ledger: Ledger): VendorLedger[] => [ledger.claude, ledger.codex, ledger.gemini];
 
-export const ledgerFile = async (dataDir: string, disk: Disk, locks: KeyedMutex, sanitizeLedger: (ledger: Ledger) => Ledger): Promise<LedgerFile> => {
+/** Takes the whole folder for one engine. Throws when another has it: two would write over each other's changes. */
+export const claimFolder = (dataDir: string): Promise<FileHandle> =>
+  // An engine that is just closing lets go in a moment.
+  retryBusy(() => open(join(dataDir, 'budget.lock'), constants.O_RDWR | constants.O_CREAT | ALONE)).catch((e: unknown) => {
+    throw writeFault(e);
+  });
+
+/** `owner` is the claim, when it was made already. */
+export const ledgerFile = async (dataDir: string, disk: Disk, locks: KeyedMutex, sanitizeLedger: (ledger: Ledger) => Ledger, owner?: FileHandle): Promise<LedgerFile> => {
   const path = join(dataDir, 'budget.json');
   const quarantine = `${path}.quarantine`;
-  let owner: FileHandle | undefined;
-  let ownerRequired = false;
+  let ownerRequired = owner !== undefined;
   const kept = await keptFile<Ledger>({
     path,
     locks,
     // Only what was learned is in it, so for Chat and Auto a lost ledger starts again.
     none: () => decode(ledgerCodec, '{}'),
-    overDamage: true,
+    // No fresh ledger goes over a damaged one that has no copy: without it, spending would be admitted again.
+    overDamage: () => setAside(disk, path, quarantine),
     async read() {
       try {
         const found = await readKept(path, ledgerCodec);
@@ -49,7 +57,7 @@ export const ledgerFile = async (dataDir: string, disk: Disk, locks: KeyedMutex,
         return sanitizeLedger(found);
       } catch (e) {
         // Kept once, as evidence of what it said.
-        if (isFault(e, 'corrupt')) await copyFile(path, quarantine, constants.COPYFILE_EXCL).catch(() => {});
+        if (isFault(e, 'corrupt')) await setAside(disk, path, quarantine).catch(() => {});
         throw e;
       }
     },
@@ -69,9 +77,7 @@ export const ledgerFile = async (dataDir: string, disk: Disk, locks: KeyedMutex,
     async claim() {
       ownerRequired = true;
       if (owner) return;
-      owner = await open(join(dataDir, 'budget.lock'), constants.O_RDWR | constants.O_CREAT | ALONE).catch((e: unknown) => {
-        throw writeFault(e);
-      });
+      owner = await claimFolder(dataDir);
     },
     async release() {
       const held = owner;

@@ -2,8 +2,8 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { eachLine } from './lines.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FAKE = path.join(ROOT, 'scripts/compare/fake-cli.mjs');
@@ -69,7 +69,7 @@ export class Engine {
       for (const { reject } of this.waiting.values()) reject(new Error(`the ${kind} engine ended (${code}): ${this.stderr.slice(-600)}`));
       for (const watcher of this.watchers) watcher();
     });
-    createInterface({ input: this.child.stdout }).on('line', (line) => this.hear(line));
+    eachLine(this.child.stdout, (line) => this.hear(line));
   }
 
   hear(line) {
@@ -115,8 +115,8 @@ export class Engine {
         if (found) resolve(found);
         else reject(new Error(`the ${this.kind} engine ended while waiting for ${what}: ${this.stderr.slice(-600)}`));
       };
-      const poll = setInterval(look, 15);
-      const timer = setTimeout(() => { finish(); reject(new Error(`waited ${timeout} ms for ${what}`)); }, timeout);
+      const poll = setInterval(look, 40);
+      const timer = setTimeout(() => { finish(); reject(new Error(`waited ${timeout} ms for ${typeof what === 'function' ? what() : what}`)); }, timeout);
       const finish = () => { clearInterval(poll); clearTimeout(timer); this.watchers.delete(look); };
       this.watchers.add(look);
       look();
@@ -134,7 +134,8 @@ export class Engine {
 
   /** No turn at work, though one may wait for the person, and nothing said for a moment: what follows a turn is over. */
   async idle(quiet = 250) {
-    await this.when(() => Date.now() - this.last >= quiet && !this.running.some((item) => item.state === 'working') && resting(this.world, quiet, this.before), 'no turn at work');
+    await this.when(() => Date.now() - this.last >= quiet && !this.running.some((item) => item.state === 'working') && resting(this.world, quiet, this.before),
+      () => `no turn at work: ${JSON.stringify(this.running.map(({ conversationId, state, vendor }) => ({ conversationId, state, vendor })))}, last said ${JSON.stringify(this.said.at(-1))?.slice(0, 200)}, ${busy(this.world, this.before)}`);
   }
 
   async stop() {
@@ -144,6 +145,13 @@ export class Engine {
     clearTimeout(timer);
     return code;
   }
+}
+
+/** The last line of each CLI that has not come to rest, for a wait that failed. */
+function busy(world, before) {
+  const folder = path.join(world, 'fake', 'calls');
+  const last = (name) => readFileSync(path.join(folder, name), 'utf8').trimEnd().split('\n').at(-1);
+  return existsSync(folder) ? readdirSync(folder).filter((name) => !before.has(name)).map(last).filter((line) => line !== '{"rests":true}').map((line) => line.slice(0, 300)).join(' | ') || 'every CLI rests' : 'no CLI ran';
 }
 
 /**

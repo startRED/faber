@@ -71,13 +71,18 @@ export const retryBusy = async <T>(work: () => Promise<T>, { windows = process.p
   }
 };
 
+/** A name beside `path` for what is to replace it, never the same twice: two programs that write one file do not share it. */
+export const temporaryBeside = (path: string): string => `${path}.${newEpoch().slice(0, 12)}.tmp`;
+/** One of those, left by a program that was cut. */
+export const isTemporary = (name: string): boolean => /\.[0-9a-f]{12}\.tmp$/.test(name);
+
 /**
- * Writes `bytes` beside `path` (`<name>.tmp`), flushes them and moves the result over it: a full disk or a crash halfway
+ * Writes `bytes` beside `path` (`temporaryBeside`), flushes them and moves the result over it: a full disk or a crash halfway
  * leaves the file that was there. Two replacements of one path must not run at once: the caller holds its key
  * (`keyedMutex`). `patient` false does not wait for a busy rename. Throws `Fail` with a store key.
  */
 export const replaceFile = async (disk: Disk, path: string, bytes: string | Uint8Array, patient = true): Promise<void> => {
-  const temporary = `${path}.tmp`;
+  const temporary = temporaryBeside(path);
   const move = (): Promise<void> => disk.rename(temporary, path);
   try {
     await disk.write(temporary, bytes);

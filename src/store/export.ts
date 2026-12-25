@@ -4,13 +4,15 @@ import { isBlank, words as split } from '../lib/text.ts';
 import { json, f64, orNull, opt, req, struct } from '../shared/codec/codec.ts';
 import { decode, encodeSorted, valueTextPretty } from '../shared/codec/json.ts';
 import { pieceData } from '../shared/codec/model.ts';
-import { Fail } from '../shared/failure.ts';
 import { field } from '../lib/json.ts';
+import { workers } from '../lib/workers.ts';
+import { Fail } from '../shared/failure.ts';
 import type { Conversation, Image, Message, PieceData, SavedValue, Vendor } from '../shared/model.ts';
 import type { ExportWords } from '../shared/store.ts';
 import { messageMarkdown } from './export/message.ts';
 import { fileName, Paths } from './export/paths.ts';
 import { paced } from './pace.ts';
+import { load } from './records.ts';
 
 export { Paths };
 
@@ -19,6 +21,45 @@ export type Zone = (at: number) => number;
 const localZone: Zone = (at) => -new Date(at).getTimezoneOffset();
 
 const unreadable = (): Fail => new Fail('error.export.read');
+
+export interface ExportAsked {
+  /** The folder of the conversations. */
+  directory: string;
+  id: string;
+  words: ExportWords;
+  /** What the text calls by name: the folder the conversation works in and the person's own. */
+  workingFolder: string;
+  home: string;
+}
+export interface Exported {
+  title: string;
+  markdown: string;
+}
+
+/** The saved conversation as text. Runs in a worker: how long Markdown takes to read is up to who wrote it. */
+export const exportJob = async ({ directory, id, words, workingFolder, home }: ExportAsked): Promise<Exported> => {
+  const conversation = (await load(directory, id, paced()).catch(() => undefined))?.conversation;
+  if (conversation?.id !== id) throw unreadable();
+  return { title: conversation.title, markdown: await markdown(conversation, words, new Paths(workingFolder, home, process.platform === 'win32')) };
+};
+
+const LONGEST_MS = 60_000;
+/**
+ * The same in a thread of its own, which ends with it, or after `longest` when a text takes that long: no other work waits
+ * behind it. Throws `error.export.read`.
+ */
+export const exportConversation = async (asked: ExportAsked, longest = LONGEST_MS): Promise<Exported> => {
+  const own = workers();
+  const late = setTimeout(() => void own.close(), longest);
+  try {
+    return await own.run('exportJob', asked);
+  } catch {
+    throw unreadable();
+  } finally {
+    clearTimeout(late);
+    await own.close();
+  }
+};
 
 /** The caller gives the time zone and the folders to hide, so the same conversation always makes the same text. */
 export async function markdown(conversation: Conversation, words: ExportWords, paths: Paths, zone: Zone = localZone): Promise<string> {
@@ -106,6 +147,7 @@ const redacted = <T>(value: T, paths: Paths): T => {
 };
 
 function withPieces(message: Message, saved: readonly SavedValue[], from: number, paths: Paths): string {
+  if (!message.text.includes('faber-piece', from)) return message.text.slice(from);
   let out = '';
   let copied = from;
   for (const { start, end, data, value } of detect(message, saved)) {

@@ -3,9 +3,9 @@
 //
 // This file only puts the parts together; each part is a file of this folder and keeps its own state.
 //
-// Open connection, a piece another lane owns that comes in as an argument:
-//   sanitizeLedger(ledger)   `Ledger::sanitize` of the ledger rules (engine-core/src/ledger.rs)
-import { mkdir, rm } from 'node:fs/promises';
+// Connection, a rule that comes in as an argument:
+//   sanitizeLedger(ledger)   src/store/ledger.ts, which the host connects
+import { type FileHandle, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ConversationFiles, Store as StoreContract, Version } from '../contract/store.ts';
 import { withoutFolderNow } from '../core/model.ts';
@@ -19,14 +19,16 @@ import { ownServer, project as projectCodec, sentinelChecks } from '../shared/co
 import { autoLearned, localModels, recents as recentsCodec } from '../shared/codec/store.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, OwnServer, Project, SentinelChecks, Settings } from '../shared/model.ts';
-import type { AutoLearned, Ledger, LocalModels, Recents } from '../shared/store.ts';
+import type { AutoLearned, ExportWords, Ledger, LocalModels, Recents } from '../shared/store.ts';
 import { type Archive, CONVERSATIONS_DIR, openArchive } from './archive.ts';
 import { sanitized as sanitizedLearned } from './auto_learned.ts';
-import { type LedgerFile, ledgerFile } from './budget.ts';
+import { type LedgerFile, claimFolder, ledgerFile } from './budget.ts';
+import { type Exported, exportConversation } from './export.ts';
 import { fault, plainId } from './fault.ts';
 import { type Groups, groupsFile, moveChatToProject } from './groups.ts';
 import type { StoreJobs } from './jobs.ts';
 import { type KeptFile, type KeptOptions, keptFile, readKept, writeKept } from './kept.ts';
+import { removeLeftovers } from './leftovers.ts';
 import { forget as forgetMethods } from './method_log.ts';
 import type { Stamp } from './plain.ts';
 import { bounded } from './recents.ts';
@@ -47,6 +49,11 @@ export interface StoreParts {
 }
 export interface StoreOptions {
   parts: StoreParts;
+  /**
+   * Takes the folder for this engine until `close`, and removes what one that was cut left in it. Throws `error.store.write` when
+   * another engine has it. Every engine passes true; without it the store only borrows the folder, as a test or a script does.
+   */
+  claim?: boolean;
   /** Tests pass one that fails like a full disk. */
   disk?: Disk;
   clock?: Clock;
@@ -78,6 +85,11 @@ export interface Store extends StoreContract, Omit<Trust, 'lessons' | 'decisions
    * written and may refuse. False: a newer save of it was written meanwhile.
    */
   moveChatToProject(c: Conversation, generation: number, ready?: () => Promise<void>): Promise<boolean>;
+  /**
+   * A saved conversation as Markdown, for a person to read. `workingFolder` and `home` go out by name alone. Save it first: the
+   * file is what is exported. Throws `error.export.read`.
+   */
+  exported(id: string, words: ExportWords, workingFolder: string, home: string): Promise<Exported>;
   /** Looks at every conversation file again, for what another program changed. */
   refresh(): Promise<void>;
   /** The side chat kept with a conversation: none when it has no file or a damaged one. An empty one removes its file. */
@@ -152,7 +164,7 @@ const conversationFiles = ({ rows, search, ...saved }: Archive): ConversationFil
 });
 
 /** Opens the data folder. Damaged files never stop it: each says by itself what it means. */
-export const openStore = async (dataDir: string, { parts, disk = realDisk, clock = systemClock, build, jobs }: StoreOptions): Promise<Store> => {
+export const openStore = async (dataDir: string, { parts, claim = false, disk = realDisk, clock = systemClock, build, jobs }: StoreOptions): Promise<Store> => {
   const unprotect = protectDataFolder(dataDir);
   const locks = tracked();
   const inside = (name: string): string => join(dataDir, name);
@@ -163,7 +175,7 @@ export const openStore = async (dataDir: string, { parts, disk = realDisk, clock
   /** A file whose loss costs little: a damaged one starts again. */
   const light = <T>(name: string, codec: Codec<T>, none: () => T, clean: (value: T) => T): Promise<KeptFile<T>> =>
     small(name, codec, none, {
-      overDamage: true,
+      overDamage: async () => {},
       read: async () => {
         const found = await readKept(inside(name), codec);
         return found && clean(found);
@@ -179,8 +191,13 @@ export const openStore = async (dataDir: string, { parts, disk = realDisk, clock
     }
   };
 
+  let owner: FileHandle | undefined;
   try {
     await mkdir(dataDir, { recursive: true });
+    if (claim) {
+      owner = await claimFolder(dataDir);
+      await removeLeftovers(dataDir, CONVERSATIONS_DIR);
+    }
     const groups = await groupsFile(dataDir, inside(CONVERSATIONS_DIR), disk, locks);
     const archive = openArchive(dataDir, { disk, clock, locks, around: { before: groups.settle, removeSideChat: (id) => locks.run(sideFile(id), () => removeSideChat(id)) }, ...(build === undefined ? {} : { build }), ...(jobs ? { jobs } : {}) });
     const stored = list(projectCodec) as Codec<readonly Project[]>;
@@ -196,7 +213,7 @@ export const openStore = async (dataDir: string, { parts, disk = realDisk, clock
       light('recents.json', recentsCodec, () => ({ folders: [], environments: [] }), bounded),
       small('faber-trust/own-mcp/servers.json', list(ownServer) as Codec<readonly OwnServer[]>, () => []),
       small('local-models.json', localModels, () => localModels.read({}, '')),
-      ledgerFile(dataDir, disk, locks, parts.sanitizeLedger),
+      ledgerFile(dataDir, disk, locks, parts.sanitizeLedger, owner),
       light('auto-learned.json', autoLearned, () => autoLearned.read({}, ''), (l) => sanitizedLearned(l, Math.floor(clock.now() / 1000))),
       light('tool-checks.json', sentinelChecks, () => sentinelChecks.read({}, ''), sanitizedChecks),
       archive.branchLinks(),
@@ -233,6 +250,10 @@ export const openStore = async (dataDir: string, { parts, disk = realDisk, clock
       search: archive.search,
       conversations: conversationFiles(archive),
       moveChatToProject: moveChatToProject(groups, archive, locks),
+      exported: async (id, words, workingFolder, home) => {
+        if (!plainId(id)) throw new Fail('error.export.read');
+        return exportConversation({ directory: inside(CONVERSATIONS_DIR), id, words, workingFolder, home });
+      },
       refresh,
       sideChat: async (id, turn) => (plainId(id) ? ((await readKept(sideFile(id), list(turn)).catch(() => undefined)) ?? []) : []),
       async saveSideChat(id, turn, turns) {
@@ -252,6 +273,7 @@ export const openStore = async (dataDir: string, { parts, disk = realDisk, clock
       },
       settled: locks.settled,
       async close() {
+        for (const file of [settings, projects, groups, recents, ownServers, models, ledger, learned, toolChecks]) file.stop();
         await locks.settled();
         archive.search.stop();
         await archive.keepList(true);
@@ -261,6 +283,7 @@ export const openStore = async (dataDir: string, { parts, disk = realDisk, clock
     };
   } catch (e) {
     unprotect();
+    await owner?.close();
     throw e;
   }
 };

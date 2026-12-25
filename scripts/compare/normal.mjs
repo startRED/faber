@@ -23,7 +23,7 @@ const RANDOM = {
 /** Numbers replaced by a placeholder. */
 const MOVING = {
   FABER_PID: 'a process id', pid: 'a process id', port: 'a free port', revision: 'counts events, which are grouped by time',
-  freeBytes: 'the free space on this disk', freeMb: 'the free memory of this PC', totalBytes: 'counts files whose times have other lengths', rest: 'the same, by kind', len: 'the length of a file with times in it',
+  freeBytes: 'the free space on this disk', freeMb: 'the free memory of this PC', cores: 'the processor of this PC', totalBytes: 'counts files whose times have other lengths', rest: 'the same, by kind', len: 'the length of a file with times in it',
   workMs: 'how long the work took', spanMs: 'the same', took: 'the same', tookMs: 'the same', durationMs: 'the same', ms: 'the same', speedMs: 'the same',
 };
 const moving = new RegExp(`"(${Object.keys(MOVING).join('|')})":-?\\d+(\\.\\d+)?`, 'g');
@@ -140,6 +140,9 @@ export class Normal {
     if (field in RANDOM && value) return `<${field}>`;
     if (field in MOVING && typeof value === 'number') return `<${field}>`;
     if (field === 'sessionGuideDigests') for (const digest of Object.values(value ?? {})) this.digests.add(digest);
+    // The build of the model engine is chosen by the graphics card, and the speech model to recommend by the memory left.
+    if (field === 'ownEngine' && value) return { ...value, size: '<size>' };
+    if (value?.kit && value.models?.some((model) => typeof model.recommended === 'boolean')) return this.value({ ...value, models: value.models.map((model) => ({ ...model, recommended: '<recommended>' })) });
     if (typeof value === 'string') return this.text(value);
     if (typeof value === 'number') return Number.isFinite(value) && value > 1e9 && this.near(String(Math.trunc(value))) ? '<time>' : value;
     // A file's time: its seconds and nanoseconds.

@@ -5,6 +5,7 @@ import { copyFile, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
+import { failedView, view } from '../projects/fileview.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation } from '../shared/model.ts';
 import { checkedFolder, forbiddenFolder, workingRoot } from '../store/permissions.ts';
@@ -59,6 +60,10 @@ async function chatFile(s: Services, id: string, path: string): Promise<{ root: 
   return root !== null && file !== undefined && (await isFile(file)) ? { root, file } : null;
 }
 
+/** The folder any conversation works in, checked now; null when it has none or it is refused. */
+const workFolder = (s: Services, id: string): Promise<string | null> =>
+  s.conversations.folder(id).then(checkedFolder).catch(() => null);
+
 /** The folder a chat will work in: any the person picks, but the system's and the ones that hold sign-ins and keys. */
 async function chosenFolder(path: string): Promise<string> {
   if (await forbiddenFolder(path)) throw new Fail('error.workingFolder');
@@ -79,17 +84,13 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
   await locked();
   const chat = id ?? s.conversations.create({ area: 'chat' }).id;
   s.sessions.retire(chat, true);
-  // contract-request: `workingFolder` is a field of `projects`, and nothing on its port sets it.
+  // Until src/engine/projects.ts is written: then `s.projects.workIn(chat, folder ?? null)`.
   s.conversations.edit(chat, 'projects', (record) => {
     if (folder === undefined) delete record.workingFolder;
     else record.workingFolder = folder;
   });
-  // contract-request: a session belongs to one folder; `Sessions.forget` takes one vendor at a time and leaves the cost base.
-  s.conversations.edit(chat, 'sessions', (record) => {
-    record.sessions = {};
-    record.tentative = {};
-    record.costBase = {};
-  });
+  // A session belongs to the folder it began in.
+  s.sessions.forgetAll(chat);
   s.news.say('listed', { conversation: chat });
   if (folder !== undefined) await noteFolder(s, folder);
   const { sessionStartCards: _cards, codexGoalIntent: _intent, ...shown } = s.conversations.get(chat) ?? (await s.conversations.open(chat));
@@ -99,8 +100,16 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
 async function noteFolder(s: Services, folder: string): Promise<void> {
   const rules = recentsRules(checkedFolder);
   try {
-    const used = await rules.used(s.store.recents.now(), folder);
-    if (used) await s.store.recents.change(() => used.recents);
+    for (let kept = false; !kept; ) {
+      const before = s.store.recents.now();
+      const used = await rules.used(before, folder);
+      if (!used) return;
+      // Looking at the folders takes a while: what another folder or environment added meanwhile is taken in first.
+      await s.store.recents.change((now) => {
+        kept = now === before;
+        return kept ? used.recents : now;
+      });
+    }
   } catch {
     s.log('the recent folders were not saved');
   }
@@ -108,7 +117,7 @@ async function noteFolder(s: Services, folder: string): Promise<void> {
 
 export const shell: LeafFactory<'shell'> = (s) => ({
   // Not here yet: `open_folders` (needs the opening of a project on the port `Projects`), `show_project` (src/host/folder.ts, lane
-  // leaves), `read_file_at` (src/projects/fileview.ts, lane git) and `media_*` (src/engine/media.ts, lane leaves).
+  // leaves) and `media_*` (src/engine/media.ts, lane leaves).
   handlers: {
     async open_log_folder() {
       const crashes = join(s.dataDir, CRASHES);
@@ -137,9 +146,13 @@ export const shell: LeafFactory<'shell'> = (s) => ({
       return true;
     },
     async show_file({ id, path }) {
-      const folder = await s.conversations.folder(id).then(checkedFolder).catch(() => null);
+      const folder = await workFolder(s, id);
       const file = folder === null ? undefined : await insideFolder(folder, path);
       if (file !== undefined && (await stat(file).then(() => true, () => false))) await s.shell('reveal', { path: file });
+    },
+    async read_file_at({ id, path }) {
+      const folder = await workFolder(s, id);
+      return folder === null ? failedView('error.file.missing') : view(folder, path).catch(() => failedView('error.file.read'));
     },
     async read_image({ id, path }) {
       const kind = IMAGES[extname(path).toLowerCase()];

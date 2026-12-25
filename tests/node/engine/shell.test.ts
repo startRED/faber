@@ -60,6 +60,14 @@ test('chat_folder: the person picks where a chat works, before its first message
   assert.ok(callsOf(world, 'retired').includes(made.id));
 });
 
+test('folders used at the same moment are all remembered', async (t) => {
+  const world = await opened(t);
+  const names = ['one', 'two', 'three'].map((name) => join(root, name));
+  for (const name of names) mkdirSync(name);
+  await Promise.all(names.map((path) => world.ask('chat_folder', { scratch: false, path })));
+  assert.deepEqual([...world.s.store.recents.now().folders].sort(), [...names].sort());
+});
+
 test('chat_folder refuses sign-ins, a missing folder, a chat under way, and says when there is no window', async (t) => {
   const world = await opened(t);
   const { id } = await chat(world);
@@ -96,6 +104,16 @@ test("show_file shows only what is in the conversation's folder", async (t) => {
   await world.ask('show_file', { id, path: 'missing.txt' });
   await world.ask('show_file', { id: 'gone', path: 'a.txt' });
   assert.deepEqual(callsOf(world, 'reveal'), [{ path: join(folder, 'a.txt') }]);
+});
+
+test("read_file_at reads around a line, from inside the conversation's folder only", async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  writeFileSync(join(folder, 'a.ts'), 'one\ntwo\nthree\n');
+  const read = (path: string, of = id) => world.ask('read_file_at', { id: of, path }) as Promise<{ text: string; error?: string | null }>;
+  assert.match((await read('a.ts:2')).text, /two/);
+  assert.ok((await read('../a.ts')).error);
+  assert.equal((await read('a.ts', 'gone')).error, 'error.file.missing');
 });
 
 test('read_image gives a picture as a data URL and never what a link points at', async (t) => {

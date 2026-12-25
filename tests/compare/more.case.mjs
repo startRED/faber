@@ -12,6 +12,7 @@ const calm = { ...known, files: Object.fromEntries(Object.entries(known.files).f
 const paid = both.map((vendor) => ({ cmd: 'setup_check', args: { vendor } }));
 const any = { use: { claude: { file: 'claude/chat.jsonl', any: true }, codex: { file: 'codex/chat.jsonl', any: true } } };
 const either = { either: true };
+const ended = (view) => view.messages.at(-1).status === 'done';
 const bad = { bad: true };
 const work = (cmd, args = {}, more = {}) => ({ cmd, args: { id: 'work', ...args }, ...more });
 const HELP = 'Call the helper tool once with title "Check" and brief "What is the answer?". Then tell me in one line what it said.';
@@ -55,8 +56,8 @@ export default [
   },
   {
     name: 'quota-out', clis: both, seed: { files: { ...calm.files, 'fake/use.json': { claude: { file: 'claude/chat.jsonl', any: true, credits: true }, codex: any.use.codex }, ...Object.fromEntries(['wait', 'move', 'pay'].map((id) => [`data/conversations/${id}.json`, OUT(id)])) }, repos: ['site', 'shop'] },
-    steps: [...paid, { cmd: 'open', args: { id: 'pay' } }, { cmd: 'approve_credits', args: { id: 'pay', turnId: 'pay-a', vendor: 'codex' }, ...bad }, { cmd: 'approve_credits', args: { id: 'pay', turnId: 'pay-a', vendor: 'claude' }, ...either }, { idle: true }, { cmd: 'open', args: { id: 'pay' } },
-      ...['wait', 'move'].flatMap((id) => [{ cmd: 'open', args: { id } }, { cmd: `${id}_turn`, args: { id, turnId: 'none' }, ...bad }, { cmd: `${id}_turn`, args: { id, turnId: `${id}-a` }, ...either }, { idle: true }, { cmd: 'open', args: { id } }]), { cmd: 'state' }],
+    steps: [...paid, { cmd: 'open', args: { id: 'pay' } }, { cmd: 'approve_credits', args: { id: 'pay', turnId: 'pay-a', vendor: 'codex' }, ...bad }, { cmd: 'approve_credits', args: { id: 'pay', turnId: 'pay-a', vendor: 'claude' } }, { cmd: 'open', args: { id: 'pay' }, until: ended, skip: 'its turn ended' }, { idle: true }, { cmd: 'open', args: { id: 'pay' } },
+      ...['wait', 'move'].flatMap((id) => [{ cmd: 'open', args: { id } }, { cmd: `${id}_turn`, args: { id, turnId: 'none' }, ...bad }, { cmd: `${id}_turn`, args: { id, turnId: `${id}-a` } }, ...(id === 'move' ? [{ cmd: 'open', args: { id }, until: ended, skip: 'its turn ended' }] : []), { idle: true }, { cmd: 'open', args: { id } }]), { cmd: 'state' }],
   },
   {
     name: 'follow-ups', clis: both,
@@ -82,7 +83,7 @@ export default [
     name: 'small-things', clis: both,
     seed: {
       files: {
-        ...known.files, 'models/tiny.gguf': 'GGUF not a model', 'site/pic.png': { $base64: PNG },
+        ...calm.files, 'models/tiny.gguf': 'GGUF not a model', 'site/pic.png': { $base64: PNG },
         'data/global-memory.json': { version: 1, items: [], candidates: [{ id: 'one', category: 'taste', text: 'Short names.', projects: ['bakery', 'shop', 'garden'], firstSeen: 1700000000000 }, { id: 'two', category: 'stack', text: 'Use node.', projects: ['bakery'], firstSeen: 1700000000000 }] },
         'data/conversations/parked.json': { ...OLD_DATA['data/conversations/work.json'], id: 'parked', title: 'Parked', messages: [{ id: 'p1', role: 'user', text: 'Go', at: 1700000000000 }, { id: 'p2', role: 'assistant', text: 'Could not.', at: 1700000001000, status: 'done', vendor: 'claude', parked: [{ toolUseId: 'u1', tool: 'Bash', kind: 'command', label: 'npm publish' }] }] },
         'data/conversations/copied.json': { ...OLD_DATA['data/conversations/work.json'], id: 'copied', copy: { path: '$world\\data\\copies\\copied', branch: 'faber/copied', root: '$world\\site', base: 'refs/heads/main' } },
