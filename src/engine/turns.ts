@@ -25,6 +25,7 @@ import { titleOf } from './conversations/title.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
 import { around, sentTexts } from './sent.ts';
+import { interrupted } from './agy.ts';
 import { SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
@@ -71,6 +72,8 @@ interface Turn extends Stream {
   admitted: boolean;
   /** It waits for that room: this gives the wait up. */
   stopWaiting?: () => void;
+  /** A step ended while the message that would have joined there was still being saved. */
+  passed?: boolean;
   /** What was said ahead of its words about files the person took back. */
   undone?: string;
   /** Why it did not end well, as the CLI said before its `done`. */
@@ -92,6 +95,8 @@ interface Asked {
 }
 const KEPT_REASONS = new Set(['reason.interrupted', 'reason.complete']);
 const AUTO_REASONS = new Set(['reason.autoDefault', 'reason.autoOnly', 'reason.autoImmediate', 'reason.autoSimple']);
+/** Before a message that goes out again: a process that ended may have read it, and even begun it. */
+export const MAYBE_READ = '[The next message may already have arrived right before you were cut off. Look at what is done already, so that nothing is done twice.]';
 const keyOf = (e: unknown): string => (e instanceof Fail ? e.key : 'error.driverStopped');
 const wordsOf = (e: unknown): string => (e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? (e.stack ?? e.message) : 'unknown');
 
@@ -105,7 +110,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const names = naming(s);
   const texts = sentTexts(s.dataDir);
   /** Conversations whose next turn looks at its folder first: what comes meanwhile waits behind it. Each with what to do if none starts. */
-  const starting = new Map<string, (() => void)[]>();
+  const starting = new Map<string, { readonly after: (() => void)[]; cut: boolean }>();
+  /** Messages of the queue whose own save has not ended: whoever sent one may still hear that it was not kept, so no agent gets it. */
+  const saving = new Set<string>();
+  /** Messages an agent was handed right before its process went: it may have read them, and they go out again. */
+  const maybeRead = new Set<string>();
+  /** Faber is closing: a reply under way stays as it is, and the next start offers to go on with it. */
+  let closing = false;
   const installing = installHold(s);
   /** Messages of the queue that the person never timed: Faber says when they join. */
   const timedByFaber = new Map<string, string>();
@@ -191,7 +202,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const news = [undone.get(c.id), s.changes.notice(c.id)].filter((one) => typeof one === 'string').join('\n\n');
     undone.delete(c.id);
     if (news !== '') turn.undone = news;
-    const text = news === '' ? words : `${news}\n\n${words}`;
+    const again = maybeRead.has(said[at - 1]?.id ?? '') ? `${MAYBE_READ}\n\n${words}` : words;
+    const text = news === '' ? again : `${news}\n\n${again}`;
     // A session given the whole history has the person's words already.
     const whole = fresh && before.length > 0 ? text : (contextOf(s)?.pinned(c.id, text) ?? text);
     return inTheirLanguage(whole, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
@@ -251,7 +263,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const turn: Turn = { ...newStream(message), conversation, reply, sid: 0, work, retried: before?.reply === reply && before.retried, resumed: false, admitted: before?.reply === reply && before.admitted, steering: [] };
     open.set(conversation, turn);
     // Its session goes with the attempt: a line it was handed and never took in waits in the queue again.
-    if (before && before.steering.length > 0 && unsend(conversation)) showQueue(conversation);
+    if (before && before.steering.length > 0 && unsend(conversation, before)) showQueue(conversation);
     const cleaning = scratch.get(conversation);
     change(turn, (m) => {
       m.vendor = pick.vendor;
@@ -287,6 +299,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // A session that opened for it all the same rests from now on.
     if (!started || !wanted()) return s.news.say('work', { conversation });
     const { live, fresh } = started;
+    // The quota may have run out during all that: money is asked again right before the message goes.
+    const late = s.routing.whyNot(pick.vendor, available(s, pick).model ?? undefined, work.byHand, 'turn', { conversation, reply });
+    if (late !== null) return elsewhere(work, late);
     turn.sid = live.sid;
     turn.resumed = !fresh;
     if (live.model !== undefined) change(turn, (m) => named(m, pick, live.model as string));
@@ -362,6 +377,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (!keepChoice) r.choice = { ...asked.choice, ...(auto ? {} : { effort: asked.choice.effort ?? 'medium' }) };
       if (auto && !keepChoice) delete r.choice?.effort;
       delete r.stopped;
+      // In the same write as the message it becomes: on the disk it is always in one of the two.
+      if (r.queued?.some((q) => q.id === asked.id)) r.queued = r.queued.filter((q) => q.id !== asked.id);
       r.updatedAt = at;
     });
     s.conversations.edit(id, 'turns', (r) => delete r.waitingOn);
@@ -414,7 +431,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const said = (ref: TurnRef, ok: boolean): void => {
     const { conversation } = ref;
     const next = starting.get(conversation);
-    if (next) return void next.push(() => said(ref, ok));
+    if (next) return void next.after.push(() => said(ref, ok));
     if (taken(conversation)) return;
     const c = s.conversations.get(conversation);
     if (!c) return;
@@ -423,6 +440,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   /** The reply ends with this error and never ran. */
   const fail: Turns['fail'] = ({ conversation, reply }, error) => {
+    if (closing) return;
     const turn = open.get(conversation) ?? ending.get(conversation);
     const ref: TurnRef = { conversation, reply, sid: turn?.reply === reply ? turn.sid : 0 };
     if (turn?.reply === reply) {
@@ -441,7 +459,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       delete m.permissions;
     });
     names.answered(conversation, false);
-    unsend(conversation);
+    unsend(conversation, turn);
     screen.show(conversation, reply, true);
     s.news.say('listed', { conversation });
     s.news.say('work', { conversation });
@@ -449,7 +467,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     said(ref, false);
   };
   /** What was handed to the turn and not taken in goes out like the rest of the queue. */
-  const unsend = (id: string): boolean => {
+  const unsend = (id: string, turn: Turn | undefined): boolean => {
+    if (turn && s.sessions.live(id)?.sid !== turn.sid) for (const message of turn.steering) maybeRead.add(message);
+    if (turn) turn.steering.length = 0;
     if (!s.conversations.get(id)?.queued?.some((q) => q.sending)) return false;
     s.conversations.edit(id, 'turns', (c) => {
       c.queued = (c.queued ?? []).map((q) => {
@@ -483,7 +503,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   /** The process went before the first word: nobody knows whether it read the question. A reply that says something shows it did. */
   const doubt = (turn: Turn): void => {
-    if (!nothingSaid(replyOf(turn))) reach.delete(turn.reply);
+    if (!nothingSaid(replyOf(turn))) {
+      reach.delete(turn.reply);
+      const said = s.conversations.get(turn.conversation)?.messages ?? [];
+      maybeRead.delete(said[said.findLastIndex((m) => m.id === turn.reply) - 1]?.id ?? '');
+    }
     else if (s.sessions.live(turn.conversation)?.sid !== turn.sid) notRead(turn);
   };
   const notRead = (turn: Turn): void => {
@@ -493,10 +517,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   const end = (turn: Turn, readBefore?: { readonly read: string | null }): void => {
     const { conversation } = turn;
-    turn.steering.length = 0;
     open.delete(conversation);
     doubt(turn);
-    const unsent = unsend(conversation);
+    const unsent = unsend(conversation, turn);
     cleanScratch(conversation);
     const ok = replyOf(turn)?.status === 'done';
     // Its own request goes with it; a compaction an earlier turn started does not.
@@ -539,7 +562,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** What the person sent on after Stop goes out now that the conversation is free. */
   const sendAsked = (id: string): boolean => {
     const requested = s.conversations.get(id)?.sendAfterStop;
-    if (requested === undefined) return false;
+    // One still being saved goes out when that ended.
+    if (requested === undefined || saving.has(requested)) return false;
     s.conversations.edit(id, 'turns', (c) => delete c.sendAfterStop);
     sendQueued(id, requested).catch((e: unknown) => s.log(`a message sent after Stop stayed in the queue: ${keyOf(e)}`));
     return true;
@@ -672,15 +696,17 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       return finish(turn);
     }
     const stopped = s.conversations.get(conversation)?.stopped ?? false;
-    if (stopped && event.message === 'error.cli.interruptTimeout') {
+    const vendor = work?.pick.vendor ?? reply?.vendor;
+    // Killed for not answering the person's own Stop, or because that is how its CLI stops: it stopped, as asked.
+    if (stopped && (event.message === 'error.cli.interruptTimeout' || (vendor !== undefined && interrupted(vendor, event.message)))) {
       change(turn, (m) => {
         m.status = 'stopped';
+        delete m.error;
         delete m.permissions;
         delete m.openingSession;
       });
       return finish(turn);
     }
-    const vendor = work?.pick.vendor;
     const lost = turn.resumed && vendor !== undefined && sessionLost(event.message);
     if (lost) {
       const c = s.conversations.get(conversation);
@@ -929,7 +955,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       s.conversations.edit(id, 'turns', (r) => {
         // Only what this call added goes. What others did meanwhile stays, and the order comes back.
         const now = new Map((r.queued ?? []).map((q) => [q.id, q]));
-        r.queued = before.queued.filter((q) => now.has(q.id)).concat([...now.values()].filter((q) => !earlier.has(q.id) && !added.has(q.id)));
+        // One this call did not change keeps what others made of it, and one on its way stays so.
+        const back = (q: QueuedTurn): QueuedTurn[] => {
+          const is = now.get(q.id);
+          return !is ? [] : tried.includes(q) ? [is] : [{ ...q, text: is.text, ...(is.sending ? { sending: true } : {}) }];
+        };
+        r.queued = before.queued.flatMap(back).concat([...now.values()].filter((q) => !earlier.has(q.id) && !added.has(q.id)));
         if (before.after === undefined) delete r.sendAfterStop;
         else r.sendAfterStop = before.after;
       });
@@ -957,35 +988,46 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (!wake) r.updatedAt = item.at;
       if (stopped && !wake) r.sendAfterStop ??= item.id;
     });
+    saving.add(turnId);
     try {
       await s.conversations.saved(id);
     } catch (e) {
+      saving.delete(turnId);
       s.conversations.edit(id, 'turns', (r) => {
         r.queued = (r.queued ?? []).filter((q) => q.id !== item.id);
         if (updatedAt !== undefined) r.updatedAt = updatedAt;
         if (sendAfterStop === undefined && r.sendAfterStop === item.id) delete r.sendAfterStop;
       });
       if (returns) s.conversations.edit(id, 'turns', (r) => void (r.waitingOn ??= waitingOn));
+      // What stood behind it may have waited for that.
+      drain(id);
       throw e;
     }
+    saving.delete(turnId);
     if (!wake) timedByFaber.set(turnId, id);
     soft('routing.queued', () => router().queued?.sent(id), undefined);
     showQueue(id);
     const turn = open.get(id);
     // With only helpers left at work no step will end: it goes in now. And the turn may have ended while it was saved.
-    if (turn?.settled) handOver(turn);
+    if (turn && (turn.settled || turn.passed)) handOver(turn);
     else if (turn && coordinates(item)) handOver(turn, true);
-    else if (!taken(id)) drain(id);
+    else if (!taken(id) && !sendAsked(id)) drain(id);
   };
   /** The agent's step ended: what waits at the head of the queue goes into its turn now. `onlyAgents`: just what they tell each other. */
   const handOver = (turn: Turn, onlyAgents = false): void => {
     const { conversation } = turn;
     let handed = false;
+    delete turn.passed;
     for (;;) {
       const c = s.conversations.get(conversation);
       const live = s.sessions.live(conversation);
       const next = c && firstToJoin(c);
       if (!c || !live || !next || turn.openTools.size > 0 || live.sid !== turn.sid || c.stopped || replyOf(turn)?.finishedAt !== undefined || !joins(c, next, live) || (onlyAgents && !next.wake)) break;
+      // Its step ended while the message was being saved: the end of the save hands it over.
+      if (saving.has(next.id)) {
+        turn.passed = true;
+        break;
+      }
       steer(turn, live, next);
       handed = true;
     }
@@ -993,6 +1035,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   const steer = (turn: Turn, live: LiveSession, item: QueuedTurn): void => {
     const { conversation } = turn;
+    if (!s.conversations.get(conversation)?.queued?.some((q) => q.id === item.id && !q.sending)) return;
     inQueue(conversation, (queued) => queued.map((q) => (q.id === item.id ? { ...q, sending: true } : q)));
     const saving = history().steer?.(conversation, item.id);
     if (!saving) return hand(turn, live, item);
@@ -1016,10 +1059,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     inQueue(conversation, (queued) => queued.map(({ sending, ...q }) => (q.id === id || !sending ? q : { ...q, sending })));
     showQueue(conversation);
   };
+  const joinedText = (c: Read, item: QueuedTurn): string => {
+    const words = inTheirLanguage(withFiles(c, item.text, item.attachments), item.text);
+    return maybeRead.has(item.id) ? `${MAYBE_READ}\n\n${words}` : words;
+  };
   const hand = (turn: Turn, live: LiveSession, item: QueuedTurn): void => {
     const c = s.conversations.get(turn.conversation) as Read;
     turn.steering.push(item.id);
-    live.session.steer({ text: inTheirLanguage(withFiles(c, item.text, item.attachments), item.text), images: item.images ?? [] }, item.id);
+    live.session.steer({ text: joinedText(c, item), images: item.images ?? [] }, item.id);
   };
   /** The CLI took a message in: it joins the conversation, and what answers it is a new reply under it. */
   const takenIn = (turn: Turn, tag: string | undefined): void => {
@@ -1065,7 +1112,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (turn.work) turn.work = { ...turn.work, reply: reply.id, text: withFiles(c, item.text, item.attachments), images: item.images ?? [], ...(item.wake ? { byHand: false } : {}) };
     computerOf(s)?.turn(conversation, reply.id, !held);
     watch.listen(refOf(turn));
-    record(turn, s.sessions.live(conversation)?.given ?? [], inTheirLanguage(withFiles(c, item.text, item.attachments), item.text));
+    reach.set(reply.id, true);
+    record(turn, s.sessions.live(conversation)?.given ?? [], joinedText(c, item));
+    maybeRead.delete(item.id);
     s.news.say('listed', { conversation });
     showQueue(conversation);
     screen.show(conversation, question.id, true);
@@ -1083,31 +1132,51 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     drain(conversation);
   };
 
-  const startQueued = async (id: string, item: QueuedTurn): Promise<void> => {
-    const c = s.conversations.get(id);
-    const requeue = (): void => {
-      if (s.conversations.get(id)) inQueue(id, (queued) => (queued.some((q) => q.id === item.id) ? queued : [item, ...queued]));
-    };
-    // What Faber queued by itself runs on the conversation's choice of today. An approved plan keeps the vendor it was approved for.
-    const keepChoice = item.wake?.why === 'wake.approvedPlan' && c?.choice !== undefined && c.choice.vendor !== 'auto' && c.choice.vendor !== item.choice.vendor;
-    const choice = item.wake && c?.choice && !keepChoice ? c.choice : item.choice;
-    const waiting: (() => void)[] = [];
+  /** The message stays in the queue until its turn takes it from there: whatever cuts this start leaves it where the person sees it. */
+  const startQueued = async (id: string, asked: QueuedTurn): Promise<void> => {
+    const own = asked.wake?.why === 'wake.approvedPlan';
+    const waiting = { after: [] as (() => void)[], cut: false };
     starting.set(id, waiting);
+    const over = (): void => {
+      if (starting.get(id) === waiting) starting.delete(id);
+    };
+    const goOn = (): void => {
+      if (!taken(id)) for (const after of waiting.after) after();
+    };
+    const before = s.conversations.get(id);
     try {
+      if (!before) throw new Fail('error.conversationGone');
+      if (!before.queued?.some((q) => q.id === asked.id)) inQueue(id, (queued) => [asked, ...queued]);
+      if (before.projectId !== undefined) await s.projects.folder(before.projectId);
+      const c = s.conversations.get(id);
       if (!c) throw new Fail('error.conversationGone');
-      if (c.projectId !== undefined) await s.projects.folder(c.projectId);
+      // The person may have changed it meanwhile, taken it back, or stopped everything.
+      const item = c.queued?.find((q) => q.id === asked.id);
+      if (!item || waiting.cut) {
+        over();
+        if (!sendAsked(id)) drain(id);
+        return goOn();
+      }
+      if (c.projectId !== undefined && !own && s.projects.paused(c.projectId)) throw new Fail('reason.project.paused');
       if (outOfMoney(c, item.wake)) throw new Fail('reason.goal.cap');
       mayStart(id);
+      // What Faber queued by itself runs on the conversation's choice of today. An approved plan keeps the vendor it was approved for.
+      const keepChoice = own && c.choice !== undefined && c.choice.vendor !== 'auto' && c.choice.vendor !== item.choice.vendor;
+      const choice = item.wake && c.choice && !keepChoice ? c.choice : item.choice;
       const pick = s.routing.fallback(choice, c.area, c.projectId);
       // From here on the turn itself is what holds the conversation.
-      starting.delete(id);
-      await begin(id, { ...item, choice }, pick, keepChoice);
+      over();
+      await begin(id, { ...item, choice }, pick, keepChoice).catch((e: unknown) => {
+        // With no turn made of it, it goes back to the front; one that has its reply shows the failure there.
+        const now = s.conversations.get(id);
+        if (now && !now.messages.some((m) => m.id === item.id)) inQueue(id, (queued) => [item, ...queued.filter((q) => q.id !== item.id)]);
+        throw e;
+      });
     } catch (e) {
-      starting.delete(id);
-      // With no turn made of it, it goes back to the front; one that has its reply shows the failure there.
+      over();
       // What Faber wrote for a goal with no money left is dropped: kept, it would come back at every end of a turn.
-      if (keyOf(e) !== 'reason.goal.cap' && !s.conversations.get(id)?.messages.some((m) => m.id === item.id)) requeue();
-      if (!taken(id)) for (const after of waiting) after();
+      if (keyOf(e) === 'reason.goal.cap' && s.conversations.get(id)) inQueue(id, (queued) => queued.filter((q) => q.id !== asked.id));
+      goOn();
       throw e;
     }
   };
@@ -1125,7 +1194,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const item = cut ? c.queued?.find((q) => !q.held && !needsSend(q)) : c.queued?.[nextQueued(c)];
     if (!item || c.stopped || soft('checks.running', () => s.checks.running(id), false)) return;
     if (c.projectId !== undefined && soft('projects.paused', () => s.projects.paused(c.projectId as string), true)) return;
-    inQueue(id, (queued) => queued.filter((q) => q !== item));
+    if (saving.has(item.id)) return;
     startQueued(id, item)
       .catch((e: unknown) => s.log(`a queued message did not start: ${keyOf(e)}`))
       .finally(() => showQueue(id));
@@ -1135,8 +1204,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!c) throw new Fail('error.conversationGone');
     const { item, rest, at } = first(c.queued ?? [], turnId);
     if (item.sending) return;
+    // The person's yes to a plan is theirs, in a paused project too.
+    if (c.projectId !== undefined && item.wake?.why !== 'wake.approvedPlan' && s.projects.paused(c.projectId)) throw new Fail('reason.project.paused');
     if (!taken(id)) {
-      inQueue(id, () => rest);
+      inQueue(id, () => rest.toSpliced(at, 0, item));
       try {
         await startQueued(id, item);
       } finally {
@@ -1146,7 +1217,15 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     // A stopped turn takes nothing more in, even while its last word has not come yet.
     const stopped = c.stopped ?? false;
-    await inQueueSaved(id, () => rest.toSpliced(at, 0, item), (r) => void (stopped && (r.sendAfterStop = item.id)));
+    const mine = !saving.has(item.id);
+    saving.add(item.id);
+    try {
+      await inQueueSaved(id, () => rest.toSpliced(at, 0, item), (r) => void (stopped && (r.sendAfterStop = item.id)));
+    } finally {
+      if (mine) saving.delete(item.id);
+      // The turn may have ended while it was saved.
+      if (!taken(id) && !sendAsked(id)) drain(id);
+    }
     const turn = open.get(id);
     const live = s.sessions.live(id);
     const now = s.conversations.get(id);
@@ -1160,6 +1239,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const c = s.conversations.get(id);
     if (!c) return;
     const turn = open.get(id);
+    const next = starting.get(id);
+    if (next && byPerson) next.cut = true;
     const rested = soft('routing.stopRest', () => router().stopRest?.(id) ?? false, false);
     if (turn) change(turn, (m) => delete m.overloadRetry);
     if (byPerson) {
@@ -1427,6 +1508,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     port,
     handlers,
     async stop() {
+      closing = true;
       for (const turn of open.values()) turn.steering.length = 0;
       await Promise.all([...recording, pages.settled()]);
     },
