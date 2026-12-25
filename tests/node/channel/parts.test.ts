@@ -30,6 +30,16 @@ const linesOf = async (parts: readonly (string | Buffer)[], limit = 1000): Promi
   for await (const line of readLines(source(), limit)) lines.push(line);
   return lines;
 };
+test('a request of too many values is none, and the largest honest ones are read', () => {
+  const asks = (args: unknown): string => JSON.stringify({ id: 1, cmd: 'tools_replace', args });
+  const named = (count: number): string => asks(Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, 1])));
+  assert.ok(!parseRequest(named(10_001)));
+  assert.ok(parseRequest(named(9_000)));
+  assert.ok(!parseRequest(asks({ x: Array(60_000).fill({}) })));
+  assert.ok(parseRequest(asks({ plan: { selection: Array(40_000).fill(255) } })), 'a file as its bytes');
+  assert.ok(parseRequest(asks({ req: { text: ',:{'.repeat(300_000) } })), 'a long text is one value');
+});
+
 test('lines end at a line feed, drop the carriage return and keep the last one without an end', async () => {
   assert.deepEqual(await linesOf(['one\r\ntwo\nthr', 'ee']), ['one', 'two', 'three']);
   assert.deepEqual(await linesOf(['a\u2028b\n\n']), ['a\u2028b', '']);
