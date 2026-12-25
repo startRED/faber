@@ -5,7 +5,7 @@
 import { mkdir, realpath, rm } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { runState } from '../core/conversation_state.ts';
-import { cleanName } from '../core/names.ts';
+import { cleanName, endedCurrent } from '../core/model.ts';
 import { VERSION } from '../drivers/persona.ts';
 import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
@@ -13,7 +13,7 @@ import type { HandlersOf } from '../contract/handlers.ts';
 import type { Conversations, ModuleFactory } from '../contract/ports.ts';
 import type { LiveConversation, Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Conversation, Ended, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
+import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
 import { editable } from '../store/messages.ts';
 import { summary } from '../store/row.ts';
 import { afterReading, freezeTools } from './conversations/load.ts';
@@ -25,7 +25,6 @@ const SAVE_AFTER = 100;
 /** What was read or written this recently is likely to be asked for again. */
 const RECENT = 15 * 60_000;
 const LET_GO_EVERY = 5 * 60_000;
-const DAY = 86_400_000;
 const CLOSING = 3_000;
 
 interface Entry {
@@ -38,8 +37,6 @@ interface Entry {
 const gone = (): Fail => new Fail('error.conversationGone');
 const isGone = (e: unknown): boolean => e instanceof Fail && e.key === 'error.conversationGone';
 const saveKey = (e: unknown): string => (e instanceof Fail && e.key === 'error.store.full' ? 'error.chat.saveFull' : 'error.chat.saveFailed');
-/** A card nobody opens goes by itself: a failure after a day, the rest after a week. */
-const current = (ended: Ended, now: number): boolean => now - ended.at < (ended.kind === 'failed' ? 1 : 7) * DAY;
 
 export const conversations: ModuleFactory<'conversations'> = (s) => {
   const memory = new Map<string, Entry>();
@@ -119,7 +116,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const summaryOf = (record: LiveConversation): Summary => {
     const { ended, state: _state, ...row } = summary(record);
     const working = record.messages.length > 0 ? { state: runState(record, s.turns.busy(record.id)) } : {};
-    return { ...row, ...working, ...(ended && current(ended, s.clock.now()) ? { ended } : {}) };
+    return { ...row, ...working, ...(ended && endedCurrent(ended, s.clock.now()) ? { ended } : {}) };
   };
   const list = (): Summary[] => {
     const rows = new Map(s.store.conversations.list().map((row) => [row.id, row]));
@@ -286,7 +283,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         title: '',
         ...(first.area === 'project' ? { projectStartPending: true } : {}),
         sessions: {},
-        ...(userName === '' ? {} : { userName }),
+        ...(userName === null ? {} : { userName }),
         personaVersion: VERSION,
         createdAt: now,
         updatedAt: now,
