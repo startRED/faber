@@ -8,7 +8,7 @@ import { contextMessages, resumable } from '../core/model.ts';
 import { settle as settleCost } from '../core/usage.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
-import { type EngineEvent, type Given, guarded, type Permissions, type SessionOpen, type Tuning } from '../contract/driver.ts';
+import { type BackgroundUpdate, type EngineEvent, type Given, guarded, type Permissions, type Session, type SessionOpen, type Tuning } from '../contract/driver.ts';
 import type { LiveSession, ModuleFactory, Sessions, StartMode, Tools } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
@@ -26,6 +26,8 @@ import { serverPart } from './sent.ts';
 import { firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
 import { available } from './turns/pick.ts';
+import type { WaitsPlus } from './waits.ts';
+import { type BackgroundWork, backgroundWork } from './waits/background.ts';
 
 /** How many idle processes stay warm, and how long one waits for the next message. */
 const MAX_WARM = 3;
@@ -65,6 +67,14 @@ interface Held extends LiveSession {
   readonly letGo: () => void;
 }
 
+/** One process of a CLI, as its events know it: also after another took its place. */
+interface Process {
+  readonly sid: number;
+  readonly vendor: Vendor;
+  session?: Session;
+  gone: boolean;
+}
+
 /** Nothing in these shows that a turn ran on the session. */
 const BEFORE_WORK: ReadonlySet<EngineEvent['type']> = new Set(['started', 'commands', 'mcpServers', 'turnStarted', 'quota', 'signals', 'context', 'contextParts', 'error', 'startReport', 'capabilities', 'reason']);
 const read = (c: Read): Conversation => c as Conversation;
@@ -80,6 +90,12 @@ export interface Handed {
 export interface WithFirst {
   /** The message as it goes to the open session: what it was not told yet stands ahead. */
   first(conversation: string, text: string, images: readonly Image[]): Handed;
+}
+
+// contract-request: `Sessions.commands`.
+export interface WithCommands {
+  /** The commands and tasks the CLIs left running: for the screen, the end of a turn, and the agent that may read a result. */
+  readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver']: BackgroundWork[N] };
 }
 
 // contract-request: `Turns.startAgain`.
@@ -102,6 +118,11 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     return under;
   };
 
+  const background = backgroundWork(s);
+  /** What it started still runs and nobody gave up on it: closing its process would cut that. */
+  const leftAtWork = (id: string, held: Held): boolean =>
+    (held.writing || background.work(id) !== null) && !unlessMissing(() => (s.waits as Partial<WaitsPlus>).ceiled?.(id) ?? false, false);
+
   const retire = (conversation: string, now: boolean): void => {
     const held = open.get(conversation);
     if (!held) return;
@@ -115,7 +136,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   };
   /** Nothing of the conversation needs its process now. Closing it earlier would cut a background command. */
   const atRest = (id: string, held: Held): boolean =>
-    !s.turns.busy(id) && !held.writing && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
+    !s.turns.busy(id) && !leftAtWork(id, held) && !unlessMissing(() => s.checks.running(id), false) && unlessMissing(() => s.helpers.running(id), []).length === 0 && s.waits.waitingCommand(id) === null;
   /** An idle process closes after a while, and at once when it was only waiting to be replaced. */
   const rest = (conversation: string): void => {
     const held = open.get(conversation);
@@ -255,8 +276,16 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
         return false;
     }
   };
-  const hear = (conversation: string, sid: number, event: EngineEvent): void => {
+  /** A process that another replaced still says what became of its commands, and may stop them. */
+  const heardCommand = (conversation: string, { sid, vendor, session, gone }: Process, update: BackgroundUpdate): void => {
+    if (session && !gone) background.heard(conversation, sid, vendor, session, update);
+    else background.late(conversation, sid, update);
+  };
+  const hear = (conversation: string, from: Process, event: EngineEvent): void => {
+    const { sid } = from;
+    if (event.type === 'background') return heardCommand(conversation, from, event.update);
     if (event.type === 'writers') {
+      background.writers(conversation, sid, event.active);
       unlessMissing(() => s.changes.writers(conversation, sid, event.active, event.unknown), undefined);
       const live = open.get(conversation);
       if (live?.sid !== sid) return;
@@ -267,7 +296,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       return rest(conversation);
     }
     if (event.type === 'writerExit') {
-      if (event.confirmed) s.news.say('writersGone', { conversation, sid });
+      if (!event.confirmed) return;
+      from.gone = true;
+      if (!closing) background.exited(conversation, sid);
+      s.news.say('writersGone', { conversation, sid });
       return;
     }
     const held = open.get(conversation);
@@ -287,13 +319,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     s.turns.heard(conversation, sid, event.type === 'done' ? ownCost(conversation, held, event) : event);
   };
   /** One conversation's failure stays its own: whatever breaks while an event is handled ends that turn alone. */
-  const sinkOf = (conversation: string, sid: number) => (event: EngineEvent): void => {
+  const sinkOf = (conversation: string, from: Process) => (event: EngineEvent): void => {
     try {
-      hear(conversation, sid, event);
+      hear(conversation, from, event);
     } catch (e) {
       const key = e instanceof Fail ? e.key : 'error.driverStopped';
       s.log(`an event of a session failed (${event.type}): ${e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? e.stack : 'unknown'}`);
-      if (open.get(conversation)?.sid !== sid) return;
+      if (open.get(conversation)?.sid !== from.sid) return;
       const turn = s.turns.current(conversation);
       retire(conversation, true);
       if (turn) s.turns.fail(turn, key);
@@ -466,14 +498,16 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       hold();
       launch.tools.release();
     };
+    const process: Process = { sid, vendor, gone: false };
     let session;
     try {
-      session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, sid), identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
+      session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, process), identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
       if (vendor === 'local') session = s.local.untilLoaded(session);
     } catch (e) {
       letGo();
       throw e;
     }
+    process.session = session;
     const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), letGo };
     open.set(conversation, live);
     makeRoom(conversation);
@@ -483,9 +517,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   };
 
   s.news.on('work', ({ conversation }) => rest(conversation));
-  s.news.on('gone', ({ conversation }) => {
+  s.news.on('gone', ({ conversation, removed }) => {
     retire(conversation, true);
     reported.delete(conversation);
+    if (removed) background.forget(conversation);
   });
   s.news.on('clis', ({ vendors }) => {
     for (const vendor of vendors) probed.delete(vendor);
@@ -498,7 +533,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
 
   const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known);
-  const port: Sessions & WithContext & WithFirst = {
+  const port: Sessions & WithContext & WithFirst & WithCommands = {
     live: (conversation) => open.get(conversation),
     first(conversation, text, images) {
       const held = open.get(conversation);
@@ -530,11 +565,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     compactAtBoundary: context.atBoundary,
     context,
     ask: asides.ask,
-    background: () => null,
+    background: background.work,
+    commands: background,
     openApart: (apart) => waiting.openApart(apart),
     room: (key, conversation, stop) => waiting.room(key, conversation, stop),
   };
   const handlers: HandlersOf<'sessions'> = {
+    ...background.handlers,
     compact_now: ({ id }) => context.now(id),
     context_parts: ({ id }) => context.parts(id),
     /** The person started to type: the CLI starts now, so the first words come sooner. It never fails the typing. */

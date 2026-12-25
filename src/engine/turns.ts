@@ -43,7 +43,7 @@ import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
 import { computerOf } from './computer.ts';
-import type { WithAgain, WithFirst } from './sessions.ts';
+import type { WithAgain, WithCommands, WithFirst } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
@@ -409,6 +409,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const finish = (turn: Turn): void => {
     const { conversation } = turn;
     computerOf(s)?.endTurn(conversation);
+    (s.sessions as Partial<WithCommands>).commands?.turnOver?.(conversation, turn.sid);
     const reply = replyOf(turn);
     if (!reply) return void open.delete(conversation);
     const ok = reply.status === 'done';
