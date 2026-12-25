@@ -68,7 +68,8 @@ export interface GoalsBench extends ProjectsBench {
 }
 const fixed = (port: object) => (() => ({ port })) as unknown as ModuleFactory<never>;
 
-export async function goalsBench({ goal = 'check' as 'check' | 'crash' | 'none', confirmed = true } = {}): Promise<GoalsBench> {
+/** `known`: whether the world knows the installed Faber's folder ('unsaid': it forgot to say). */
+export async function goalsBench({ goal = 'check' as 'check' | 'crash' | 'none', confirmed = true, known = 'yes' as 'yes' | 'no' | 'unsaid' } = {}): Promise<GoalsBench> {
   const w: World = { fails: null, runs: 0, during: null, full: false, game: false, dirty: false, missing: false, known: [], git: [], sent: [], sending: 'works', room: null, why: null, pick: { vendor: 'claude', model: 'sonnet', effort: 'medium' } as ModelPick };
   const working = new Set<string>();
   let s!: Services;
@@ -114,9 +115,9 @@ export async function goalsBench({ goal = 'check' as 'check' | 'crash' | 'none',
       },
     },
     seed: (_data, folder) => mkdirSync((installed = join(folder, 'installed'))),
-    around: { git: git as unknown as Services['git'] },
+    around: { git: git as unknown as Services['git'], get installedDataDir() { return (known === 'yes' ? installed : known === 'no' ? null : undefined) as string | null; } },
     more: {
-      goals: (services) => goalsWith(() => ({ installed: () => installed, offset: () => 12 * 3600 }))((s = services)),
+      goals: (services) => goalsWith(() => ({ offset: () => 12 * 3600 }))((s = services)),
       turns: fixed({
         busy: (id: string) => working.has(id),
         current: (id: string) => (working.has(id) ? { conversation: id, reply: 'r', sid: 1 } : undefined),

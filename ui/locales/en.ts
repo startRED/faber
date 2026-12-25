@@ -1661,6 +1661,8 @@ export const en = {
   'error.commit.busy': 'The AI is still working on the files. Save the commit when its answer ends.',
   'error.commit.unavailable': 'This conversation has no separate copy to commit in.',
   'error.commit.partial': "Some changes in these files were already set aside for a commit outside this box, and saving here would overwrite that: {detail}. Untick them here, or ask the AI to sort it out, then save again. Nothing was saved.",
+  'error.commit.branch': "This copy is not on a branch of Git right now (a rebase may have stopped half way), so what you save could get lost. Ask the AI to finish that or go back to the branch, then save again. Nothing was saved.",
+  'error.commit.filter': "This project passes these files through a program before Git stores them, to encrypt them for example. Faber does not run that program, and saving here would store them as they are: {detail}. Untick them here and ask the AI to commit them. Nothing was saved.",
   'error.commit.lock': "A git lock file is in the way: {detail} If no git is running, delete it yourself, then check git status for staged files and save again.",
   'error.commit.read': "Faber could not read the list of changed files (git did not answer in time, or there are too many). Try again.",
   'error.commit.unsure': "It may have been saved: look at the project's history before saving again.",

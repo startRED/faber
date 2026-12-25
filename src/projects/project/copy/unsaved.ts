@@ -110,7 +110,7 @@ async function submodulesHold(git: Executor, copy: WorkCopy): Promise<boolean> {
   const listed = await ask(git, copy.path, ['ls-files', '--stage', '-z']);
   if (own === null || listed === null) return true;
   // One cloned in place keeps its git folder in the copy's files.
-  const places = listed.split('\0').flatMap((entry) => (entry.startsWith('160000 ') ? [join(join(copy.path, entry.slice(entry.indexOf('\t') + 1)), '.git')] : []));
+  const places = listed.split('\0').flatMap((entry) => (entry.startsWith('160000 ') ? [[...entry.slice(entry.indexOf('\t') + 1).split('/'), '.git'].reduce(join, copy.path)] : []));
   const nested = await Promise.all(places.map(async (place) => ((await isFolder(place)) ? repositoriesIn(place) : [])));
   for (const repository of [...(await repositoriesIn(join(own, 'modules'))), ...nested.flat()]) {
     // Its HEAD, its branches and what was stashed in it (the pattern, since `--all` would also bring every tag).

@@ -1660,6 +1660,8 @@ export const ptBR: Messages = {
   'error.commit.busy': 'A IA ainda está mexendo nos arquivos. Salve o commit quando a resposta terminar.',
   'error.commit.unavailable': 'Esta conversa não tem uma cópia separada para fazer o commit.',
   'error.commit.partial': "Algumas mudanças destes arquivos já foram separadas para um commit fora desta caixa, e salvar aqui passaria por cima disso: {detail}. Desmarque-os aqui, ou peça à IA que resolva, e salve de novo. Nada foi salvo.",
+  'error.commit.branch': "Esta cópia não está em nenhum branch do Git agora (um rebase pode ter parado no meio), e o que você salvar pode se perder. Peça à IA que termine isso ou volte para o branch, e salve de novo. Nada foi salvo.",
+  'error.commit.filter': "Este projeto passa estes arquivos por um programa antes de o Git guardá-los, por exemplo para criptografar. O Faber não roda esse programa, e salvar aqui guardaria os arquivos como estão: {detail}. Desmarque-os aqui e peça à IA que faça o commit deles. Nada foi salvo.",
   'error.commit.lock': "Um arquivo de trava do Git está no caminho: {detail} Se nenhum Git estiver rodando, apague-o você mesmo, veja com git status se há arquivos preparados (staged) e salve de novo.",
   'error.commit.read': "O Faber não conseguiu ler a lista de arquivos alterados (o Git não respondeu a tempo, ou são arquivos demais). Tente de novo.",
   'error.commit.unsure': "Talvez o commit tenha sido salvo: veja o histórico do projeto antes de salvar de novo.",

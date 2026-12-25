@@ -10,6 +10,7 @@ import { environment } from '../../store/permissions/places.ts';
 import { join, WINDOWS } from '../../store/permissions/path.ts';
 import { commandTokens } from '../project/checks.ts';
 import type { Changed } from './changes.ts';
+import { unstarted } from './outcome.ts';
 import { heavy, type Manifest, programOf, reads, scripts, watch, type Watch } from './select.ts';
 
 export type Vars = readonly (readonly [name: string, value: string])[];
@@ -71,7 +72,7 @@ export async function plan(commands: readonly string[], folder: string): Promise
   const planned: Planned[] = [];
   const refused: VerifyCheck[] = [];
   const refuse = (command: string, why: string): void =>
-    void refused.push({ command, verdict: 'notFinished', millis: 0, failures: [`${why}\n`], summary: 'not run' });
+    void refused.push(unstarted(command, why));
   for (const command of commands) {
     const tokens = commandTokens(command);
     if (await touchesCredentials({ command }, folder, environment)) refuse(command, 'This command names a sign-in folder or file, so Faber does not run it.');
