@@ -3,7 +3,7 @@
 // selects (a formatter reads its language, a type checker its scripts); a script runs what `package.json` says it runs, and
 // any other command reads every file and always runs.
 import { readFile, stat } from 'node:fs/promises';
-import { asciiLower, lines, words } from '../../lib/text.ts';
+import { asciiLower, lines, withoutLast, words } from '../../lib/text.ts';
 import { asText, field, isRecord } from '../../lib/json.ts';
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { ancestors, join, relative, WINDOWS } from '../../store/permissions/path.ts';
@@ -29,7 +29,7 @@ export async function scripts(folder: string): Promise<Scripts> {
 }
 
 /** The program of a command line, as compared: lower case, without `.exe`. */
-export const programOf = (tokens: readonly string[]): string => asciiLower((tokens[0] ?? '').replace(/(?:\.exe)+$/, ''));
+export const programOf = (tokens: readonly string[]): string => asciiLower((tokens[0] ?? '').replace(/(?<!\.exe)(?:\.exe)+$/, ''));
 /** The first word that is not an option: `cargo +nightly fmt` is `fmt`. */
 const subcommand = (tokens: readonly string[]): string => tokens.slice(1).find((w) => !/^[-+]/.test(w)) ?? '';
 
@@ -139,7 +139,7 @@ export async function rustDependents(folder: string, metadata: string, touched: 
     return [];
   }
   // A path with `/` and no `\\?\` before it.
-  const plain = (path: string): string => path.replaceAll('\\', '/').replace(/^\/\/\?\//, '').replace(/\/+$/, '');
+  const plain = (path: string): string => withoutLast(path.replaceAll('\\', '/').replace(/^\/\/\?\//, ''), '/');
   const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
   const packages = list(field(told, 'packages')).flatMap((p) => {
     const path = asText(field(p, 'manifest_path'));

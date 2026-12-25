@@ -1,5 +1,5 @@
 // The text a lesson never holds, whoever asks for it.
-import { charCount, isAlphanumeric, isBlank, words } from '../../lib/text.ts';
+import { charCount, isAlphanumeric, isBlank, withoutEnds, withoutLast, words } from '../../lib/text.ts';
 import { mask } from '../../core/browser/mask.ts';
 import type { LessonRefusal } from '../../shared/store.ts';
 import { credentialPiece } from '../permissions/places.ts';
@@ -61,9 +61,9 @@ const number = (label: string): boolean => /^(?:\d+|0x[\da-f]+)$/.test(label);
  * encoded name, or a numbered address written in decimal, in hex or in the long form with colons.
  */
 function address(word: string): boolean {
-  const bare = word.replace(/^[[\]]+|[[\]]+$/g, '');
+  const bare = withoutEnds(word, '[]');
   if (/^[\da-f:]+$/i.test(bare) && bare.split(':').length > 2 && /[\da-f]/i.test(bare)) return true;
-  const piece = word.replace(/^[.,:;!?[\]{}*]+|[.,:;!?[\]{}*]+$/g, '');
+  const piece = withoutEnds(word, '.,:;!?[]{}*');
   if (piece.startsWith('//') && wordy(piece[2])) return true;
   if (piece.includes('xn--')) return true;
   const named = piece.slice(piece.lastIndexOf('@') + 1);
@@ -78,7 +78,7 @@ function address(word: string): boolean {
 
 /** A bare address: four numbers joined by dots. */
 function numbered(piece: string): boolean {
-  const parts = piece.replace(/^\.+|\.+$/g, '').split('.');
+  const parts = withoutEnds(piece, '.').split('.');
   return parts.length === 4 && parts.every((part) => part !== '' && part.length <= 3);
 }
 
@@ -151,7 +151,7 @@ export function refusedText(text: string): LessonRefusal | undefined {
   if (secret(text)) return 'secret';
   // A sign-in file by its own name, as the permission rules know it, in any piece of any path the text holds.
   const pieces = lower.split(/[\s`"'(),;=/\\]/u);
-  if (listed(CREDENTIAL) || pieces.some((piece) => credentialPiece(piece.replace(/[.:!?]+$/, '')))) return 'credential';
+  if (listed(CREDENTIAL) || pieces.some((piece) => credentialPiece(withoutLast(piece, '.:!?')))) return 'credential';
   if (listed(PERMISSION) || switched(PERMISSION_SWITCHES)) return 'permission';
   if (listed(SKIPS) || switched(SKIP_SWITCHES)) return 'skipsCheck';
   return outside(text) ? 'outside' : undefined;

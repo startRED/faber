@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { extname, isAbsolute, join } from 'node:path';
 import type { Permissions, ServerLaunch } from '../contract/driver.ts';
 import { fullName, withinLimits } from '../core/own_servers.ts';
+import { withoutLast } from '../lib/text.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
 import type { Area, OwnServer } from '../shared/model.ts';
 import { type Cli, findCli } from '../store/cli.ts';
@@ -89,7 +90,7 @@ export function nodeTool(name: string, pathVar: string, windows: boolean, exists
   const slash = windows ? '\\' : '/';
   const script = ['node_modules', 'npm', 'bin', `${name}-cli.js`].join(slash);
   for (const entry of pathVar.split(windows ? ';' : ':').filter(Boolean)) {
-    const dir = entry.replace(windows ? /\\+$/ : /\/+$/, '');
+    const dir = withoutLast(entry, windows ? '\\' : '/');
     const node = `${dir}${slash}${windows ? 'node.exe' : 'node'}`;
     // A Unix install keeps the package beside the prefix: <prefix>/bin/npm and <prefix>/lib/node_modules/npm.
     const cli = windows ? `${dir}\\${script}` : `${dir.slice(0, Math.max(0, dir.lastIndexOf('/')))}/lib/${script}`;

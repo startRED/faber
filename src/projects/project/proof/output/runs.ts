@@ -192,7 +192,7 @@ function failure(title: string, told: readonly string[], at: string | undefined)
 }
 
 /** A line of the code a runner quotes under a failure: `> 48 |     expect(add(2, 2)).toBe(5);`, `|     ^`. */
-const codeFrame = (line: string): boolean => /^\s*\d*\s*\|/.test(line.startsWith('> ') ? line.slice(2) : line);
+const codeFrame = (line: string): boolean => /^\s*(?:\d+\s*)?\|/.test(line.startsWith('> ') ? line.slice(2) : line);
 
 /** The place a JavaScript stack frame names (`Object.toBe (src/calc.test.js:48:23)`), when it is a file and not Node's own. */
 function stackPlace(frame: string): string | undefined {

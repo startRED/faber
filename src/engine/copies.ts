@@ -148,7 +148,10 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
 
   /** What deleting the conversation would lose for good, as the refusal the screen asks the person about. */
   const whyKept = async (id: string, { copy, busy }: CopyState): Promise<Fail | null> => {
-    const git = s.git.missing() ? null : s.git;
+    // On a drive that is away, a folder nobody can look at is not an empty one.
+    const root = storage.of(id, copy);
+    const there = root !== null && storage.available(root) && (isDir(copy.path) || sameFolder(copy.path, join(home(root), id)));
+    const git = s.git.missing() || !there ? null : s.git;
     const lost = git && (await unsaved(git, copy));
     const only = !lost || hasAny(lost);
     // Which look kept the copy: the person only sees "Delete it all?".

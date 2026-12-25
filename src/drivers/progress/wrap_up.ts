@@ -1,4 +1,5 @@
 // The closing box of a task and the few words of what the agent is doing now.
+import { withoutLast } from '../../lib/text.ts';
 import { trim } from '../text.ts';
 import { at, lean, list, refuse, textOf } from './common.ts';
 import type { ConclusionSummary, Outcome, Present, Requirement, WrapUp } from './types.ts';
@@ -25,7 +26,7 @@ const outcomeOf = (v: unknown): Outcome | undefined => {
 const part = (v: unknown): string => textOf(v, PART_CHARS) ?? '';
 
 /** Agents fill an empty field with "nothing" or "none" (seen in the done-with-proof bench, 2026-11-13). */
-const unlessEmpty = (s: string): string => (['nothing', 'none', 'n/a', 'na', '-'].includes(trim(s).replace(/\.+$/, '').toLowerCase()) ? '' : s);
+const unlessEmpty = (s: string): string => (['nothing', 'none', 'n/a', 'na', '-'].includes(withoutLast(trim(s), '.').toLowerCase()) ? '' : s);
 
 const PRESENT: readonly unknown[] = ['comparison', 'media', 'sites', 'summary'] satisfies Present[];
 
@@ -75,7 +76,7 @@ export const wrapUp = (input: unknown): WrapUp => {
     ['Not done', summary.notDone],
     ['Left out', summary.leftOut],
   ]) {
-    if (words) recap = `${recap.replace(/\.+$/, '')}. ${label}: ${words}`;
+    if (words) recap = `${withoutLast(recap, '.')}. ${label}: ${words}`;
   }
   const present = at(input, 'present');
   return lean(

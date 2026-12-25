@@ -1,14 +1,7 @@
 // The front matter of a `SKILL.md`: what it says of itself, and whether it is the simple form Faber admits. The CLIs read the
 // same block with readers of their own, so whatever another reader could take differently is refused here.
-import { byteLength, equalsIgnoringAsciiCase, lines, trim, trimEnd, trimStart, words } from '../../lib/text.ts';
+import { byteLength, equalsIgnoringAsciiCase, lines, trim, trimEnd, trimStart, withoutLast, words } from '../../lib/text.ts';
 
-/** Without the characters of `drop` it ends with. A loop: a pattern such as `/ +$/` tries every run in the middle of the text
- * again, which takes quadratic time, and this text comes from outside. */
-export function withoutLast(text: string, drop: string): string {
-  let end = text.length;
-  while (end > 0 && drop.includes(text[end - 1]!)) end--;
-  return text.slice(0, end);
-}
 const START_SPACE = (line: string): boolean => line !== '' && trimStart(line) !== line;
 const BLOCK = new Set(['>', '>-', '>+', '|', '|-', '|+']);
 const VALUE_BYTES = 4096;

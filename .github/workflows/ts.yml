@@ -30,7 +30,11 @@ jobs:
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npx tsc --noEmit -p tsconfig.node.json
+      # The hosted machine's own folder comes as a short 8.3 name, which paths read back from Windows never are.
       - run: npm run test:node
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - run: npm run docs
         if: ${{ !cancelled() }}
       - run: npm run build

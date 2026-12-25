@@ -5,7 +5,7 @@ import { lstat, opendir, stat } from 'node:fs/promises';
 import { setImmediate as breathe } from 'node:timers/promises';
 import type { Mention } from '../shared/projects.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
-import { byteLength, trim } from '../lib/text.ts';
+import { byteLength, trim, withoutLast } from '../lib/text.ts';
 import { ancestors, join } from '../store/permissions/path.ts';
 import { GitError, invocation, type Executor } from './project/git.ts';
 
@@ -88,7 +88,7 @@ export async function* rank(files: readonly string[], query: string): AsyncGener
     if (++done % AT_ONCE === 0) await breathe();
     const path = entry.toLowerCase();
     if (!path.includes(wanted)) continue;
-    const name = path.replace(/\/+$/, '').split('/').at(-1) ?? '';
+    const name = withoutLast(path, '/').split('/').at(-1) ?? '';
     const group = groups[name.startsWith(wanted) ? 0 : name.includes(wanted) ? 1 : 2];
     const length = byteLength(entry);
     const same = group?.get(length);
