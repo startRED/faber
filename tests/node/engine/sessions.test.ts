@@ -93,6 +93,17 @@ test('an idle process closes after two minutes', async () => {
   assert.equal(services.sessions.live('x'), undefined);
 });
 
+test('an idle process stays while the conversation is on Keep going', async () => {
+  const { done, pass, record, services } = await withSession();
+  Object.assign(record, { keepGoing: { turns: 1 } });
+  pass(600_000);
+  assert.deepEqual(done, []);
+  Object.assign(record, { keepGoing: undefined });
+  services.news.say('work', { conversation: 'x' });
+  pass(120_000);
+  assert.deepEqual(done, ['close']);
+});
+
 /** An idle Codex session whose thread is saved, two minutes later. */
 const idleCodex = async (record: object = {}) => {
   let busy = false;
