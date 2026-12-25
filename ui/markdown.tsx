@@ -24,7 +24,8 @@ const quiet = (h3: string, text: string) => {
 // An answer is drawn in the window that also holds Faber's own warnings and buttons, so its HTML keeps what a text needs and
 // loses what could restyle that window, stand over it, look like a sign-in box or pass for a piece of Faber: only the classes
 // and data the renderer itself writes stay.
-const safe = (markup: string) => DOMPurify.sanitize(markup, {
+// Set once: given with each text, the purifier builds its lists of what may stay again each time, for every paragraph of a chat.
+DOMPurify.setConfig({
   FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'option', 'dialog', 'mpadded', 'bdo'],
   FORBID_ATTR: ['style', 'id', 'name', 'for', 'role', 'overflow'],
   ADD_ATTR: ['data-file', 'data-reply-media'],
@@ -33,6 +34,7 @@ const safe = (markup: string) => DOMPurify.sanitize(markup, {
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false,
 });
+const safe = (markup: string) => DOMPurify.sanitize(markup);
 const tidy = (markup: string) => safe(markup).replace(/<h3>([^<]*)<\/h3>/g, quiet);
 
 DOMPurify.addHook('uponSanitizeElement', (node) => {

@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../assets/themes.json';
@@ -755,4 +756,9 @@ check('calm: the usage bar changes by a clip that eases, never by its width or a
   } finally {
     view.close();
   }
+});
+
+check('markdown: what a reply may hold is said to the purifier once, not with each text', () => {
+  // Without options of its own this keeps what is the page's: a list built for each text would leave the form and the class here.
+  equal(DOMPurify.sanitize('<form><b class="btn">x</b></form>'), '<b>x</b>');
 });
