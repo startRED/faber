@@ -1,0 +1,28 @@
+{
+"steps":[
+{"command":"send","error":"error.noSubscription"},
+{"command":"send","error":"error.noSubscription"},
+{"command":"send","error":"error.noSubscription"},
+{"command":"warm","ok":null},
+{"command":"route_draft","ok":null},
+{"command":"send","error":"error.noSubscription"},
+{"command":"setup_check","ok":{"account":"unknown","canInstall":true,"installed":false,"vendor":"claude"}},
+{"command":"setup_check","ok":{"account":"unknown","canInstall":true,"installed":false,"vendor":"codex"}},
+{"command":"setup_check","ok":{"account":"unknown","canInstall":true,"installed":false,"vendor":"gemini"}},
+{"command":"setup_check","error":"error.setup.check"},
+{"command":"setup_sign_in","error":"error.setup.signIn"},
+{"command":"setup_install","error":"error.setup.unsupported"},
+{"$value":"4508e0ba4cd261c0"}
+],
+"says":{
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]},{"detail":"Unknown vendor","error":"error.setup.unsupported","kind":"setup","step":"failed","vendor":"claude"}]
+},
+"calls":[
+
+],
+"files":{
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n"
+}
+}

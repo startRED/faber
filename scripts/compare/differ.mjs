@@ -21,22 +21,42 @@ export function differences(a, b, where = '', out = []) {
 }
 
 /** Said of a command nobody wrote yet: as of a name that does not exist, or that a piece it needs is still to come. */
-const absent = (step) => /^error\.host\.(unknownCommand|notPorted)\b/.test(step?.error?.key ?? step?.error ?? '');
+export const absent = (step) => /^error\.host\.(unknownCommand|notPorted)\b/.test(step?.error?.key ?? step?.error ?? '');
+
+/** `<request 9>` and `<request 8>`: a name counts those met before it, so one command less moves every later number. */
+const unnumbered = (text) => text.replace(/<([a-z ]+) \d+>/g, '<$1>');
+const renumbered = ({ a, b }) => a !== b && unnumbered(a) === unnumbered(b);
 
 /**
- * Adds one case to `tally`, a Map of command to `equal`, `different`, `missing` (one engine has the command and the other
- * does not) or `unreached` (the case broke before it). The worst thing seen of a command is what it stays.
+ * Adds case `name` to `tally`, a Map of command to `{state, answered, why}`. The state is `equal`, `different`, `missing` (one
+ * engine has the command and the other does not) or `unreached` (the case broke before it), and stays the worst seen.
+ * `answered` says that some step got the same good answer from both, not only the same refusal; `why` is the first
+ * difference, and the command not written yet that came before it in the case, which may be its only cause.
  */
-export function judge(tally, a, b, found) {
+export function judge(tally, a, b, found, name = '') {
   const order = ['equal', 'unreached', 'different', 'missing'];
-  const parted = new Set(found.map(({ where }) => /^\/steps\/(\d+)\//.exec(where)?.[1]).filter(Boolean));
+  const parted = new Map();
+  for (const one of found) {
+    const step = /^\/steps\/(\d+)\//.exec(one.where)?.[1];
+    if (step) parted.set(step, [...(parted.get(step) ?? []), one]);
+  }
+  let after;
   a.steps.forEach((step, i) => {
     if (!step.command) return;
     const other = b.steps[i];
-    const state = !other ? 'unreached' : absent(other) !== absent(step) ? 'missing' : parted.has(String(i)) ? 'different' : 'equal';
-    const held = tally.get(step.command);
+    const gone = Boolean(other) && absent(other) !== absent(step);
+    // After a missing command, only a difference that is not the count of the names is this command's own.
+    const own = parted.get(String(i))?.filter((one) => !after || !renumbered(one)) ?? [];
+    const state = !other ? 'unreached' : gone ? 'missing' : own.length ? 'different' : 'equal';
+    const held = tally.get(step.command) ?? {};
+    const answered = Boolean(held.answered) || (state === 'equal' && 'ok' in step);
     // A step not reached says nothing against one that was.
-    if (held === undefined || held === 'unreached' || (state !== 'unreached' && order.indexOf(state) > order.indexOf(held))) tally.set(step.command, state);
+    if (!held.state || held.state === 'unreached' || (state !== 'unreached' && order.indexOf(state) > order.indexOf(held.state))) {
+      const [one] = own;
+      const why = state === 'different' ? { case: name, where: one.where.replace(/^\/steps\/\d+/, ''), a: one.a, b: one.b, ...(after ? { after } : {}) } : state === 'unreached' ? { case: name, ...(after ? { after } : {}) } : undefined;
+      tally.set(step.command, { state, answered, ...(why ? { why } : {}) });
+    } else held.answered = answered;
+    if (gone) after ??= step.command;
   });
 }
 
