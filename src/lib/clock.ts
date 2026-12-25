@@ -1,4 +1,5 @@
 // Time, passed in so a test can hold it still. Nothing in src/core reads the system clock.
+import { named, timerName } from './slow.ts';
 
 export interface Clock {
   /** Unix milliseconds. */
@@ -19,7 +20,7 @@ export const systemClock: Clock = {
     let timer: NodeJS.Timeout;
     const wait = (left: number): void => {
       const part = Math.min(Math.max(left, 0), MAX_TIMER);
-      timer = setTimeout(() => (left > part ? wait(left - part) : then()), part);
+      timer = setTimeout(() => (left > part ? wait(left - part) : named(timerName(then), then)), part);
       timer.unref();
     };
     wait(ms);

@@ -12,6 +12,7 @@ import { covered, type Desk, type DeskOptions, keyOf, openDesk, settled, until }
 import { standIns } from './support/modules.ts';
 
 const STALE = 'error.permission.stale';
+const UNDELIVERED = 'error.permission.undelivered';
 const root = temporaryFolder('approvals-orders');
 let desks = 0;
 const desk = (options: Partial<DeskOptions> = {}): Promise<Desk> => openDesk({ folder: join(root, String((desks += 1))), settings: { permissions: 'ask' }, ...options });
@@ -349,6 +350,124 @@ test('a request too large to be read is refused at once, and a long file is not'
   assert.deepEqual([d.answers(), d.waiting(id)], [['text:no', 'pieces:no'], []]);
   await d.asks(id, 'file', 'Write', { file_path: 'a.txt', content: 'word '.repeat(100_000) });
   assert.deepEqual(d.answers().at(-1), 'file:yes');
+});
+
+/** A message of the person's goes into the running turn, whose answer goes on in a new reply. */
+const joins = async (d: Desk, id: string, vendor: 'claude' | 'codex' = 'claude'): Promise<string> => {
+  await d.s.turns.send({ conversationId: id, area: 'project', projectId: null, text: 'And the tests too', images: [], files: [], choice: { vendor } } as never);
+  const turnId = d.s.conversations.get(id)?.queued?.[0]?.id as string;
+  await d.call('send_queued', { id, turnId, cut: false });
+  await settled();
+  d.says(id, { type: 'injected', tag: turnId });
+  await settled();
+  return d.lastOf(id).id;
+};
+
+test('what a helper at work asks can still be answered after a message joined the turn, and only there', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working('project', covered);
+  await d.asks(id, 'x', 'Bash', rm);
+  assert.deepEqual(d.waiting(id, turn.reply), ['x']);
+  const now = await joins(d, id);
+  assert.notEqual(now, turn.reply);
+  assert.deepEqual([d.waiting(id, turn.reply), d.waiting(id, now)], [[], ['x']]);
+  assert.equal(await answer(d, id, turn.reply, 'x'), STALE, 'what was drawn on the old reply is not there any more');
+  assert.equal(await answer(d, id, now, 'x'), 'ok');
+  assert.deepEqual([d.answers(), d.waiting(id, now)], [['x:yes'], []]);
+  d.done(id);
+  assert.equal(await answer(d, id, now, 'x'), STALE);
+});
+
+test('an answer that crosses with a message that joins the turn counts, and one that was not written can be given again there', async () => {
+  for (const [vendor, tool] of [['claude', 'Bash'], ['codex', 'command']] as const) {
+    for (const delivery of ['delivered', 'writeFailed'] as const) {
+      const d = await desk({ vendor });
+      const { id, turn } = await d.working('project', covered);
+      await d.asks(id, 'x', tool, { command: 'npm test' });
+      d.script.delivery = undefined;
+      const click = answer(d, id, turn.reply, 'x', true, true);
+      await until(() => d.heard.length === 1);
+      const now = await joins(d, id, vendor);
+      assert.notEqual(now, turn.reply);
+      assert.equal(await answer(d, id, now, 'x'), STALE, 'one answer at a time');
+      d.heard[0]?.ack.send(delivery);
+      const always = () => d.s.conversations.get(id)?.allowAlways;
+      if (delivery === 'delivered') {
+        assert.equal(await click, 'ok', vendor);
+        assert.deepEqual([d.waiting(id, now), always()], [[], [tool]]);
+        continue;
+      }
+      assert.equal(await click, UNDELIVERED, vendor);
+      assert.deepEqual([d.waiting(id, now), always()], [['x'], undefined]);
+      d.script.delivery = 'delivered';
+      assert.equal(await answer(d, id, now, 'x'), 'ok', vendor);
+      assert.deepEqual([d.answers(), d.waiting(id, now)], [['x:yes', 'x:yes'], []]);
+    }
+  }
+});
+
+test('a click counts when a message joins the turn while the folder is read, and never for the next turn of the process', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working('project', covered);
+  await d.asks(id, 'x', 'Bash', { command: 'npm test' });
+  const folders = holdFolders(d);
+  const click = answer(d, id, turn.reply, 'x');
+  await until(() => folders.looks.length === 1);
+  folders.back();
+  const now = await joins(d, id);
+  await folders.let(0);
+  assert.equal(await click, 'ok');
+  assert.deepEqual([d.answers(), d.waiting(id, now)], [['x:yes'], []]);
+
+  await d.asks(id, 'y', 'Bash', { command: 'npm test' });
+  d.script.delivery = undefined;
+  const late = answer(d, id, now, 'y', true, true);
+  await until(() => d.heard.length === 2);
+  d.done(id);
+  await settled();
+  d.says(id, { type: 'ownTurn' });
+  assert.equal(d.s.turns.current(id)?.sid, turn.sid);
+  d.heard[1]?.ack.send('delivered');
+  assert.equal(await late, STALE);
+  assert.equal(d.s.conversations.get(id)?.allowAlways, undefined);
+});
+
+test('in Full access a contract whose write failed goes back again after a message joined the turn', async () => {
+  const { d } = await planned({ settings: {} });
+  const { id } = await d.working('project');
+  d.script.delivery = 'writeFailed';
+  await d.asks(id, 'one', 'Bash', rm);
+  await until(() => d.heard.length === 1);
+  await settled();
+  const now = await joins(d, id);
+  assert.deepEqual(d.waiting(id, now), ['one']);
+  d.script.delivery = 'delivered';
+  d.clock.tick(600_000);
+  await until(() => d.heard.length === 2);
+  await settled();
+  assert.deepEqual([d.answers(), d.waiting(id, now)], [['one:no', 'one:no'], []]);
+});
+
+test('a card of Faber’s own, or of a process that was replaced, does not follow a message into the new reply', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working('project', covered);
+  const heard: string[] = [];
+  d.approvals.own(turn, { requestId: 'faber', tool: 'faber.settings', input: {}, answered: async () => {}, dropped: () => void heard.push('dropped') });
+  const now = await joins(d, id);
+  assert.deepEqual([d.waiting(id, turn.reply), d.waiting(id, now), heard], [[], [], ['dropped']]);
+});
+
+test('a request being looked at while a message joins gets its card on the new reply, not a no', async () => {
+  const d = await desk();
+  const { id } = await d.working('project', covered);
+  const folders = holdFolders(d);
+  d.says(id, { type: 'permission', requestId: 'x', tool: 'Bash', input: rm });
+  await until(() => folders.looks.length === 1);
+  folders.back();
+  const now = await joins(d, id);
+  await folders.let(0);
+  await until(() => d.waiting(id, now).length === 1);
+  assert.deepEqual([d.waiting(id, now), d.answers()], [['x'], []]);
 });
 
 test('a click never answers another request that took the id of the card while the folder was read', async () => {

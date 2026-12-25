@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from '../driver/app.ts';
 import { css } from '../driver/page.ts';
-import { ask, ensure, equal, eventually, type Scenario, seedProject, selectModel, startSettings } from '../driver/helpers.ts';
+import { ask, ensure, equal, eventually, type Scenario, seedProject, selectModel } from '../driver/helpers.ts';
 
 const ID = '5f1d0000-0000-4000-8000-000000000320';
 const SESSION = '5f1c0000-0000-4000-8000-000000000320';

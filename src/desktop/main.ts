@@ -20,7 +20,7 @@ import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
 import { systemProxy } from './proxy.ts';
 import * as refusal from './refusal.ts';
-import { answerTo, dataFolder, frameColor, isScreen, profileFolder } from './rules.ts';
+import { answerTo, dataFolder, frameColor, isScreen, profileFolder, revealed } from './rules.ts';
 import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
@@ -57,6 +57,9 @@ app.enableSandbox();
 registerSchemes();
 // Features Faber does not use stay off: each one costs memory in every page.
 app.commandLine.appendSwitch('disable-features', ['SpareRendererForSitePerProcess', 'MediaRouter', 'Translate', ...testmode.disabledFeatures].join(','));
+// The screen drops a whole conversation each time another is opened: collected early, it does not pile up (src/host/heap.ts does
+// the same for the engine, which these do not reach).
+app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=2 --initial-old-space-size=32 --heap-growing-percent=50');
 app.commandLine.appendSwitch('disable-spell-checking');
 app.commandLine.appendSwitch('dns-prefetch-disable');
 app.commandLine.appendSwitch('disable-preconnect');
@@ -296,7 +299,7 @@ const shellHandlers: HandlersOf<ShellCalls> = {
   showConversation: ({ id }) => showConversation(id),
   reveal: ({ path: file }) => {
     if (testmode.hidden) throw new Error('error.host.noWindow');
-    shell.showItemInFolder(file);
+    return revealed(file, (path) => shell.showItemInFolder(path));
   },
   openLink: ({ url }) => openLink(url),
   setTexts: ({ texts }) => {

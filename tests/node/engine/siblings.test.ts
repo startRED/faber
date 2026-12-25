@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { siblings, type SiblingsPlus } from '../../../src/engine/siblings.ts';
 import { plans } from '../../../src/engine/plans.ts';
+import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { parkedCommand } from './support/siblings.ts';
 import { BARREN } from '../../../src/engine/quiet_child.ts';
 import { SETTLE } from '../../../src/engine/report_hold.ts';
@@ -133,6 +134,43 @@ test('three may work at once and five may be open, one that waits for the person
   assert.match(await start(), /^five conversations[\s\S]*faber-wrap-up/);
   busy(false);
   assert.match(await start(), /^three conversations/);
+});
+
+test("the person's limit holds for starts and resumes asked together, and a place that came to nothing is free again", async (t) => {
+  const desk = await open(t);
+  desk.around.vendors = ['claude'];
+  const { id: by } = await desk.working('project');
+  await projectLimits(desk.s).setLimits('p', { maxConcurrent: 1 });
+  const FULL = /limit of simultaneous/;
+  // The folder of a project is asked of the disk before a turn stands: slow enough for the other calls to arrive meanwhile.
+  const { folder } = desk.s.projects;
+  t.mock.method(desk.s.projects, 'folder', async (id: string) => {
+    await new Promise((done) => setTimeout(done, 100));
+    return folder(id);
+  });
+  const together = (ask: (i: number) => Promise<unknown>) => Promise.all([0, 1, 2].map((i) => words(ask(i))));
+  const atWork = () => childrenOf(desk, by).filter((c) => desk.s.turns.current(c.id));
+
+  const start = (i: number) => desk.call('start_conversation', { by, title: `Part ${i}`, brief: 'Do it', ai: 'claude' } as never);
+  desk.failing.saves = true;
+  for (const said of await together(start)) assert.match(said, /could not start|limit of simultaneous/);
+  desk.failing.saves = false;
+  assert.equal(atWork().length, 0);
+  const started = await together(start);
+  assert.equal(started.filter((said) => FULL.test(said)).length, 2, started.join('\n'));
+  assert.equal(atWork().length, 1);
+  desk.done(atWork()[0]?.id ?? '');
+  await settled();
+
+  const rest = [0, 1, 2].map(() => resting(desk, { startedBy: by }));
+  const resume = (i: number) => desk.call('resume_conversation', { by, id: rest[i] } as never);
+  desk.failing.saves = true;
+  for (const said of await together(resume)) assert.match(said, /could not take the message|limit of simultaneous/);
+  desk.failing.saves = false;
+  assert.equal(atWork().length, 0);
+  const resumed = await together(resume);
+  assert.equal(resumed.filter((said) => FULL.test(said)).length, 2, resumed.join('\n'));
+  assert.equal(atWork().length, 1);
 });
 
 test('a plan step is taken when its conversation starts, and freed when that one cannot start', async (t) => {

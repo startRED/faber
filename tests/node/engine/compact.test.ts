@@ -72,6 +72,7 @@ test('it compacts when the turn ended, and its own next goes behind what already
   assert.equal(sent(b).length, 1, 'nothing goes out before its end');
   assert.equal(says(b, id, { type: 'text', text: 'Summary.' }), true, 'its words belong to no reply');
   assert.equal(says(b, id, { type: 'context', used: 9 }), false, 'news of the meter is the same as ever');
+  assert.equal(says(b, id, { type: 'ownTurn' }), false, 'a turn the agent begins by itself is for the turns to take or stop');
   assert.equal(says(b, id, over(true)), true);
   await settled();
   assert.equal(compacting(b, id), false);

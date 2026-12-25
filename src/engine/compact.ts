@@ -228,6 +228,8 @@ export const compaction = (s: Services, hooks: CompactHooks) => {
   };
   /** The CLI closed its idle process: another resumes the session of the last reply, which holds the context. */
   const reopen = async (id: string, run: Run, c: Read): Promise<void> => {
+    // A temporary chat's CLI keeps no session to resume: a new one would compact an empty conversation.
+    if (c.temporary) throw new Fail('error.compact.busy');
     // Stop takes the plan away: no model is loaded for a compaction nobody waits for.
     await s.sessions.start(id, lastPick(c), 'compact', () => held.get(id)?.run === run && held.get(id)?.plan !== undefined && !closing);
     if (held.get(id)?.run !== run || closing) return;

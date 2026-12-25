@@ -1,6 +1,6 @@
 // Finding the official CLIs on the user's computer, always as a program that starts without a shell.
 import { readFileSync, statSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { posix, win32 } from 'node:path';
 import { withoutLast } from '../lib/text.ts';
 import type { Cli } from '../shared/store.ts';
@@ -70,6 +70,14 @@ export function findIn(name: string, pathVar: string, env: (name: string) => str
   return resolveCli(name, dirs.join(computer.windows ? ';' : ':'), computer);
 }
 
+/** Nothing for a shim that is not text. */
+const textOf = (bytes: Uint8Array): string => {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return '';
+  }
+};
 const thisComputer: Computer = {
   windows: process.platform === 'win32',
   exists(path) {
@@ -81,7 +89,7 @@ const thisComputer: Computer = {
   },
   read(path) {
     try {
-      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(path));
+      return textOf(readFileSync(path));
     } catch {
       return '';
     }
@@ -96,10 +104,21 @@ const isFile = (path: string): Promise<boolean> => stat(path).then((own) => own.
 /** The same without holding the main loop: PATH is often long, and every place on it is asked of the disk at once. `first` is a
  * folder looked in before it. */
 export async function findCliSoon(name: string, first?: string): Promise<Cli | null> {
-  const places = new Set<string>();
-  findOn(name, { ...thisComputer, exists: (path) => (places.add(path), false) }, first);
-  const found = new Map(await Promise.all([...places].map(async (path) => [path, await isFile(path)] as const)));
-  return findOn(name, { ...thisComputer, exists: (path) => found.get(path) ?? thisComputer.exists(path) }, first);
+  const [found, texts] = [new Map<string, boolean>(), new Map<string, string>()];
+  // Each round asks at once for all the last one missed. An npm shim takes three: it is there, it is read, and what it names is found.
+  for (;;) {
+    const [places, shims] = [new Set<string>(), new Set<string>()];
+    const cli = findOn(name, {
+      ...thisComputer,
+      exists: (path) => found.get(path) ?? (places.add(path), false),
+      read: (path) => texts.get(path) ?? (shims.add(path), ''),
+    }, first);
+    if (places.size === 0 && shims.size === 0) return cli;
+    await Promise.all([
+      ...[...places].map(async (path) => void found.set(path, await isFile(path))),
+      ...[...shims].map(async (path) => void texts.set(path, textOf(await readFile(path).catch(() => Buffer.of())))),
+    ]);
+  }
 }
 /** Where a program is, remembered while it stays there. One that is missing is looked for each time: the person may just have
  * installed it. */

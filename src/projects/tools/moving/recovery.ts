@@ -1,5 +1,6 @@
 // What a move of the tools leaves written down, and what the next start makes of it. The record in `tools/locations/` is the
 // switch: until it is on the disk the old folder is the truth, and nothing is ever deleted on a guess.
+import { randomUUID } from 'node:crypto';
 import { rename } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, normalize } from 'node:path';
 import { retryBusy } from '../../../lib/files.ts';
@@ -19,6 +20,8 @@ import { exists, makeDirs, type MoveDisk, moveDisk, mustBePlainRoot, readTree, r
 export const FOLDER = 'storage-move';
 /** The originals of moved tools, kept until the person removes them. */
 export const OLD = 'old';
+/** Originals that could not go back to their place. Nothing deletes what is here; each start tries to put it back. */
+const HELD = 'held';
 export const JOURNAL = 'journal.json';
 /** Copies a move could not delete because their drive was away, deleted by a later start that reaches it. */
 export const LEFTOVERS = 'leftovers.json';
@@ -90,6 +93,8 @@ async function settle(place: Place, { id, target, folder }: StorageLeftover, dis
   const record = await recorded(place, id);
   if (record === 'unclear') return false;
   if (names(record, target)) return true;
+  // A listed tool with no copy at home: this may be the only one in use.
+  if (Object.hasOwn(await writtenLedger(place), id) && !(await onAnyShelf(place.root, id))) return false;
   // The staging copies stay: a journal reads its own before anything takes them.
   await deleteCopy(join(target, folder), disk);
   return true;
@@ -138,6 +143,57 @@ async function childrenOf(folder: string): Promise<string[]> {
   return found.sort();
 }
 
+const onAnyShelf = async (tools: string, id: string): Promise<boolean> => (await Promise.all(PAYLOADS.map((parent) => exists(join(tools, parent, id))))).some(Boolean);
+/** Whether the record names a drive where the tool's copy stands now. */
+const livesElsewhere = async (record: Awaited<ReturnType<typeof recorded>>, folder: string): Promise<boolean> => record !== 'unclear' && record.at !== undefined && (await exists(join(record.at, folder)));
+
+/** One rule, read from the disk, for an original still set aside: a listed tool with no copy elsewhere belongs home, so what
+ * could not go back there is held where "Remove old copies" never looks. Answers whether anything was. */
+async function setApart(place: Place, attempts: readonly string[], disk: MoveDisk): Promise<boolean> {
+  const installed = await writtenLedger(place);
+  let held = false;
+  for (const attempt of attempts) {
+    for (const parent of PAYLOADS) {
+      const from = join(place.data, FOLDER, OLD, attempt, parent);
+      for (const id of await childrenOf(from)) {
+        if (!validId(id) || !Object.hasOwn(installed, id) || (await livesElsewhere(await recorded(place, id), `${parent}/${id}`))) continue;
+        const to = join(place.data, FOLDER, HELD, parent, id);
+        // One held already keeps its place; this one stays among the old copies of its own attempt, held by the journal.
+        if (await exists(to)) throw new Error('An original is already held for this tool');
+        await makeDirs(dirname(to), disk);
+        await retryBusy(() => rename(join(from, id), to));
+        await disk.flush(dirname(to));
+        held = true;
+      }
+    }
+  }
+  return held;
+}
+/** Puts each held original back once its place is free; one whose tool is gone from the list, or stands on a drive again,
+ * becomes an old copy like any other. */
+async function releaseHeld(place: Place, disk: MoveDisk): Promise<void> {
+  const held = join(place.data, FOLDER, HELD);
+  if (!(await exists(held))) return;
+  // With no list nothing says which tools are gone: everything stays.
+  const listedNow = (await exists(join(place.root, 'installed.json'))) ? await writtenLedger(place) : undefined;
+  for (const parent of PAYLOADS) {
+    for (const id of await childrenOf(join(held, parent))) {
+      if (!validId(id)) continue;
+      const [from, home] = [join(held, parent, id), join(place.root, parent, id)];
+      const record = await recorded(place, id);
+      if ((listedNow && !Object.hasOwn(listedNow, id)) || (await livesElsewhere(record, `${parent}/${id}`))) {
+        const to = join(place.data, FOLDER, OLD, randomUUID().replaceAll('-', ''), parent, id);
+        await makeDirs(dirname(to), disk);
+        await retryBusy(() => rename(from, to));
+      } else if (record !== 'unclear' && listedNow && !(await onAnyShelf(place.root, id))) {
+        // A record naming a drive with no copy goes with the switch it promised.
+        if (record.at !== undefined && !(await usable(place, record.at))) continue;
+        await putBack(from, home, disk);
+        await removeDurable(recordOf(place, id), disk);
+      }
+    }
+  }
+}
 /** Puts right what an interrupted move left, before anything opens the store: what it did not switch is back in its old folder
  * and its copy is gone; what it switched stays moved. Answers nothing when no move was cut. */
 export async function recover(data: string, disk: MoveDisk = moveDisk): Promise<StorageMoveOutcome | undefined> {
@@ -146,6 +202,9 @@ export async function recover(data: string, disk: MoveDisk = moveDisk): Promise<
   // Nothing goes back through a link, and every decision rests on the records as the disk keeps them.
   if (await exists(tools)) await mustBePlainRoot(tools);
   if (await exists(join(tools, 'locations'))) await disk.flush(join(tools, 'locations'));
+
+  // Only a tool that waits for its place is concerned: a trouble here never stops the start.
+  await releaseHeld(place, disk).catch(() => {});
 
   const found = await readList(join(own, LEFTOVERS), leftoverList);
   const waiting: StorageLeftover[] = [];
@@ -175,17 +234,15 @@ export async function recover(data: string, disk: MoveDisk = moveDisk): Promise<
     }
   }
   const outcome: StorageMoveOutcome = { moved: [], bytes: 0, left: [], stopped: 'error.storage.moveInterrupted' };
-  const held = journal && isTools(journal.target) ? await settleItems(place, journal, disk, outcome.moved, waiting) : false;
+  if (journal && isTools(journal.target)) await settleItems(place, journal, disk, outcome.moved, waiting);
+  const held = await setApart(place, journal ? [journal.attempt] : (await childrenOf(old)).filter(attemptName), disk);
   await saveLeftovers();
-  // An original that could not go back keeps the journal, so nothing removes it and a later start tries again.
-  if (held) return { ...outcome, stopped: 'error.storage.moveUnrecovered' };
   await removeDurable(join(own, JOURNAL), disk);
-  return outcome;
+  return held ? { ...outcome, stopped: 'error.storage.moveUnrecovered' } : outcome;
 }
 /** Decides each item of a journal by its record: `moved` hears of those that stay moved, `waiting` of the copies out of reach.
- * Answers whether an original is still set aside because something has its place: nothing of that tool is deleted. */
-async function settleItems(place: Place, journal: StorageMoveJournal, disk: MoveDisk, moved: string[], waiting: StorageLeftover[]): Promise<boolean> {
-  let held = false;
+ * A tool whose original is still set aside keeps every copy. */
+async function settleItems(place: Place, journal: StorageMoveJournal, disk: MoveDisk, moved: string[], waiting: StorageLeftover[]): Promise<void> {
   const { attempt, target, items } = journal;
   const reachable = await usable(place, target);
   // A rename that did not happen is noted before its staging copy is deleted below: a second cut must not read it as done.
@@ -210,11 +267,11 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
       // The switch reached the disk and its copy did not: the original goes back and the record goes.
       const aside = join(place.data, FOLDER, OLD, attempt, folder);
       await putBack(aside, original, disk);
-      if (await exists(aside)) held = true;
-      else if (await exists(original)) await removeDurable(recordOf(place, id), disk);
+      if (!(await exists(aside)) && (await exists(original))) await removeDurable(recordOf(place, id), disk);
     } else if (unswitched(record) && (published || (reachable && (await unnoted(place, target, item))))) {
+      // Looked at before the drive: with the original still set aside, the copy there is never to be deleted.
+      if (await exists(join(place.data, FOLDER, OLD, attempt, folder))) continue;
       if (!reachable) waiting.push({ id, target, folder });
-      else if (await exists(join(place.data, FOLDER, OLD, attempt, folder))) held = true;
       else if (await exists(original)) {
         // The original's way back is flushed first: the flush of a rollback may have failed.
         await disk.flush(dirname(original));
@@ -222,10 +279,7 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
       }
     }
   }
-  if (reachable) {
-    await removeTree(join(dirname(target), STAGING));
-    return held;
-  }
+  if (reachable) return removeTree(join(dirname(target), STAGING));
   // Nobody can look there now: a later start does, before it takes the staging copies away.
   const unsure: StorageLeftover[] = [];
   for (const { id, folder, published, publishing } of items) {
@@ -239,7 +293,6 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
   const halves = await readList(path, halvesList);
   // Only room is at stake: a note that cannot be written never stops the start.
   if (!halves.includes(target)) await writeDurable(path, encode(halvesList, [...halves, target]), disk).catch(() => {});
-  return held;
 }
 /** Whether a copy nobody noted is the move's own: the first engine renames it into its place and only then says so. Its
  * staging copy is gone, and it is byte for byte the original, which stays. */

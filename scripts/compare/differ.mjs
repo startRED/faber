@@ -1,5 +1,6 @@
 // The differences between two transcripts, each with the place it is at, and the ones explained.json accepts.
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 
 /** The first place two texts part, with a little of both. */
 function parted(a, b) {
@@ -66,6 +67,8 @@ function openText(a, b) {
       text = own < 0 ? text.slice(0, mine).replace(/,$/, '') + text.slice(end) : text.slice(0, mine) + a.slice(own, valueEnd(a, own + field.length)) + text.slice(end);
     }
   }
+  // Whether something else wrote while the files were read: for Rust its own AI did, by that console.
+  if (a.startsWith('{"info":') && text.startsWith('{"info":') && a.endsWith(',"unknown_author":true}')) text = text.replace(/,"unknown_author":false\}$/, ',"unknown_author":true}');
   return text;
 }
 const only = (one, wanted) => Object.entries(wanted).every(([name, value]) => one[name] === value);
@@ -88,6 +91,21 @@ function waitingAsRust(a, b) {
   const { running, files, conflicts, replacements, recreations, removals } = a;
   return { ...b, running, files, conflicts, replacements, recreations, removals };
 }
+/** What the fake CLI notes of a stop that found it idle, between two turns. */
+const IDLE = 'sent control_request interrupt, recorded (no input expected)';
+/**
+ * A session let go while the AI only waits: Rust takes its console for work under way and sends it an interrupt before it ends
+ * it. Seen on 2026-12-25 with the reference program: it is the title's session, let go once its answer was taken in, or one a
+ * case ends with; `conhost.exe` was the only thing under each CLI. Null when that is not the
+ * one thing more that Rust sent.
+ */
+function idleAsRust(a, b) {
+  const own = b.mismatches ?? [];
+  if (!Array.isArray(a.sent) || !Array.isArray(b.sent) || a.sent.length !== b.sent.length + 1 || a.mismatches?.length !== own.length + 1) return null;
+  const at = a.sent.findIndex((one, i) => one.request?.subtype === 'interrupt' && isDeepStrictEqual(a.sent.toSpliced(i, 1), b.sent));
+  const noted = a.mismatches.indexOf(IDLE);
+  return at < 0 || noted < 0 || !isDeepStrictEqual(a.mismatches.toSpliced(noted, 1), own) ? null : { ...b, sent: a.sent, mismatches: a.mismatches };
+}
 /**
  * `b` with the saved points open that `a`, Rust's, left open. Rust counts the console Windows gives every AI process
  * (`conhost.exe`) as a program that may still write, so while an AI only waits for its next message no point closes there. Here
@@ -98,9 +116,20 @@ export function openAsRust(a, b) {
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return b;
   const waiting = waitingAsRust(a, b);
   if (waiting) return waiting;
+  b = idleAsRust(a, b) ?? b;
   if (Array.isArray(b)) return b.map((one, i) => openAsRust(a[i], one));
   const out = Object.fromEntries(Object.entries(b).map(([name, one]) => [name, openAsRust(a[name], one)]));
-  return a.sealed === false && b.sealed === true && a.cursor && b.cursor ? { ...out, sealed: false, cursor: a.cursor } : out;
+  if (a.sealed !== false || typeof b.sealed !== 'boolean' || !a.cursor || !b.cursor) return out;
+  // Read and about to be closed: it knows where the AI was already, which Rust's never learns while that console counts.
+  return b.sealed || Object.values(a.cursor).every((place) => place === null) ? { ...out, sealed: false, cursor: a.cursor } : out;
+}
+/**
+ * Both sides as Rust leaves its points, `a` being the play Rust began. In a case that goes on with the other engine each side
+ * holds points of both, so there one that is open in either may be Rust's: after the change `a` is ours.
+ */
+export function openAlike(a, b, changes) {
+  const other = openAsRust(a, b);
+  return [changes ? openAsRust(other, a) : a, other];
 }
 
 /** Said of a command nobody wrote yet: as of a name that does not exist, or that a piece it needs is still to come. */

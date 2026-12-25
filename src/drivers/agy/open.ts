@@ -10,7 +10,8 @@ import { identified } from '../identity.ts';
 import * as persona from '../persona.ts';
 import { trim } from '../../lib/text.ts';
 import { firstTurnText } from './first_turn.ts';
-import type { Timers } from '../runner.ts';
+import { systemTimers, type Timers, within } from '../runner.ts';
+import { leftovers, sweep } from './folders.ts';
 import { type AgyOptions, NO_TOOLS, type Spawner, startAntigravity } from './session.ts';
 
 export interface AntigravityParts {
@@ -25,6 +26,9 @@ export interface AntigravityParts {
   readonly bringsOwnConfig: AgyOptions['bringsOwnConfig'];
   readonly timers?: Timers;
 }
+
+/** How long closing Faber waits for the folders of the last sessions to go; the next start removes what is left. */
+const CLEAN_LIMIT = 3_000;
 
 const helps = ({ helper }: Launch): boolean => helper === 'is' || helper === 'reviewer';
 
@@ -51,8 +55,23 @@ const personaOf = (launch: Launch): string | undefined => {
   return groupInstructions === undefined ? words : `${words}\n\nThe person's instructions for this chat group:\n${groupInstructions}`;
 };
 
+const HEADING = 'User request:';
+/** Without the headings it ends with, as whole words: `withoutLast` drops letters, and would eat into the last sentence. */
+const withoutHeading = (words: string): string => {
+  let end = words.length;
+  while (words.endsWith(HEADING, end)) end -= HEADING.length;
+  return words.slice(0, end);
+};
+
 export const antigravityDriver = (parts: AntigravityParts): Driver => {
   const { launcher, toolServer } = parts;
+  // At the start of Faber, not of the first session: a temporary chat of a Faber that was killed goes even if nobody uses this
+  // CLI again.
+  const left = leftovers(parts.dataDir);
+  // A start waits only until they are known, so its own is never among them, and never for one that is in use.
+  const before = left.then(() => {});
+  const swept = left.then(sweep);
+  const open = new Set<Promise<void>>();
   const spawnerOf =
     (identity: ConversationIdentity | undefined): Spawner =>
     async (_bin, args, cwd, changes) => {
@@ -75,6 +94,8 @@ export const antigravityDriver = (parts: AntigravityParts): Driver => {
       words: persona,
       server: parts.server,
       spawn: spawnerOf(identity),
+      before,
+      temporary: launch.temporary,
       ...(toolServer && !helps(launch) && { builtin: { ...toolServer, tools: toolsOf(launch) } }),
       ...(words !== undefined && { persona: words }),
       ...(launch.model !== undefined && { model: launch.model }),
@@ -92,18 +113,23 @@ export const antigravityDriver = (parts: AntigravityParts): Driver => {
       if (start.fork || start.beforeTurn !== undefined) throw new Fail('error.sessionLost');
       if (launch.instructions !== undefined) throw new Fail('error.notConnected');
       const servers = helps(launch) ? [] : [...launch.tools.servers, ...launch.tools.own.servers];
-      return startAntigravity(optionsOf(start), servers, identified(start.sink, start.identity));
+      const clean = Promise.withResolvers<void>();
+      open.add(clean.promise);
+      void clean.promise.then(() => open.delete(clean.promise));
+      return startAntigravity(optionsOf(start), servers, identified(start.sink, start.identity), clean.resolve);
     },
     /** What goes ahead of the first request. The server's own name is new in each process, so the record has the plain one. */
     async given(launch) {
       const { persona: words, builtin, leads } = optionsOf({ launch, sink: () => {} });
       const turn = { ...(words !== undefined && { persona: words }), server: 'faber', tools: builtin?.tools ?? NO_TOOLS, leads, resumed: launch.resume !== undefined };
-      const text = trim(trim(firstTurnText(turn, persona, '')).replace(/(User request:)+$/, ''));
+      const text = trim(withoutHeading(trim(firstTurnText(turn, persona, ''))));
       return text === '' ? [] : [{ kind: 'instructions', text }];
     },
     canFork: () => false,
     runs: (mode) => mode,
     probe: async () => {},
-    close: async () => {},
+    close: async () => {
+      await within(Promise.all([swept, ...open]), CLEAN_LIMIT, undefined, parts.timers ?? systemTimers);
+    },
   };
 };

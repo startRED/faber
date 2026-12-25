@@ -22,11 +22,21 @@ export function checkNavigation(pane: Pane, url: string): void {
   if (why !== null) throw new Fail(why);
 }
 
+const CRASHED = 'the page crashed; open it again with its address';
+/** The page of this tab died, and none was opened since. */
+export function stillAlive({ crashed }: Pane, conversation: string, tab: string): void {
+  if (crashed?.conversation === conversation && crashed.tab === tab) throw new Error(CRASHED);
+}
+/** What a call hears of a pane that closed under it. */
+const closed = (pane: Pane): Error => new Error(pane.crashed ? CRASHED : 'the browser closed');
+
 /** One DevTools call, with a deadline: a page that holds it longer closes with the pane, which opens fresh next time. */
 export async function call(pane: Pane, method: string, params: object, stop?: AbortSignal): Promise<unknown> {
-  if (!pane.open) throw new Error('the browser closed');
+  if (!pane.open) throw closed(pane);
   const made = pane.made;
-  const answer = await within(pane.home.clock, CALL, pane.home.shell('paneCall', { view: pane.view, method, params }), stop);
+  const answer = await within(pane.home.clock, CALL, pane.home.shell('paneCall', { view: pane.view, method, params }), stop).catch((error: unknown) => {
+    throw pane.crashed ? closed(pane) : error;
+  });
   if (answer !== LATE) return answer;
   if (pane.made === made) close(pane);
   throw new Error('the page stopped answering');
@@ -87,6 +97,7 @@ export async function load(pane: Pane, url: string, conversation: string, tab: s
   const before = pane.loads.value.started;
   // A page Faber loads is the agent's or a card's, never one the person went to.
   pane.skipFinish += 1;
+  pane.crashed = null;
   touch(pane);
   if (pane.open) {
     if (pane.tab !== tab) pane.newHistory = true;
@@ -234,7 +245,10 @@ export function heard(main: Pane, { view, opening, what }: PaneNews): void {
       if (front) home.tell('faber:site-key', what.key);
       return;
     case 'gone':
+      if (what.crashed) pane.crashed = { conversation: pane.owner, tab: pane.tab };
       close(pane);
+      // The agent's next call says it, and a `watch` that waits wakes to say it.
+      if (what.crashed) return void (pane.noted.value += 1);
       return saw(pane, "the page's view closed or crashed");
   }
 }

@@ -8,8 +8,7 @@ import type { OpenHit } from '../shared/host.ts';
 import type { ToolItem } from '../shared/projects.ts';
 
 const SHELF_LIMIT = 8;
-/** Sixteen rows take 3 KB. Reading more than this would hold the main loop. */
-const BODY_LIMIT = 128 * 1024;
+const BODY_LIMIT = 512 * 1024;
 const QUERY_BYTES = 256;
 const QUERY_WORDS = 8;
 /** What is looked at to find those words: an AI may send a megabyte. */
