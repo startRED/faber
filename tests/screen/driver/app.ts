@@ -116,6 +116,11 @@ export class Ctx {
     return now.sort((a, b) => Number(a.pid !== app.pid) - Number(b.pid !== app.pid)).map((p) => `${p.name} ${p.privateMb.toFixed(1)}`).join(', ');
   }
 
+  /** The app and everything it started that is alive now, the app first. */
+  async processTree(app: Opened): Promise<Proc[]> {
+    return this.#record(this.#of(app));
+  }
+
   /** Every ended app and what it started is gone, and nothing was written outside the sandbox. */
   async gone(within = 15_000): Promise<void> {
     const seen = this.#live.filter((live) => live.child.exitCode !== null || live.child.signalCode !== null).flatMap((live) => live.seen);
