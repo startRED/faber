@@ -290,9 +290,16 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       );
     };
   };
-  /** The steps that can fail come first, so a deletion that stops leaves the conversation whole. */
   const leaving = new Set<string>();
-  const remove = async (id: string, discard = false): Promise<void> => {
+  const removing = new Map<string, Promise<void>>();
+  const remove = (id: string, discard = false): Promise<void> => {
+    const pending = removing.get(id);
+    if (pending) return pending;
+    const task = removeOnce(id, discard).finally(() => removing.delete(id));
+    removing.set(id, task);
+    return task;
+  };
+  const removeOnce = async (id: string, discard: boolean): Promise<void> => {
     if (!validId(id)) return;
     const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
     // contract-request: `Changes.mayRemove`. A restore of it that was cut has to be finished first: only its record says how.
@@ -332,8 +339,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     leaving.delete(id);
     copy?.drop();
     await keepFamily(s, id, head?.branchOf);
-    // Before the answer, so that what the person puts there after it is never taken for the chat's. Another chat may work in a
-    // temporary chat's folder: only the files it listed as its own went, above. A record nobody can read may have chosen one.
+    // Temporary chats own only listed files. An unreadable record may have chosen this folder.
     if (head && !head.temporary) await leftovers.remove(id, head.workingFolder);
     listed(id);
   };

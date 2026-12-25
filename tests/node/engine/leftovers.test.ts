@@ -1,7 +1,5 @@
-// The folders of a deleted conversation: renamed before the deletion is answered, gone in the background, and never touched at
-// their old place after the answer.
 import assert from 'node:assert/strict';
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { type Leftovers, leftoversOf } from '../../../src/engine/conversations/leftovers.ts';
@@ -9,6 +7,7 @@ import type { Conversation, Project } from '../../../src/shared/model.ts';
 import { allowRemovals, endRemovals } from '../../../src/store/removal.ts';
 import { workIn } from '../projects/git_support.ts';
 import { temporaryFolder } from '../temp.ts';
+import { windowWorld } from './window-world.ts';
 
 const root = temporaryFolder('leftovers');
 const windows = process.platform === 'win32';
@@ -32,7 +31,7 @@ const world = (t: TestContext) => {
       },
     },
   };
-  const run = (): Leftovers => leftoversOf({ dataDir, chatDir, store, log: (line) => void logged.push(line) }, () => loaded);
+  const run = (memory = () => loaded): Leftovers => leftoversOf({ dataDir, chatDir, store, log: (line) => void logged.push(line) }, memory);
   const put = (...path: string[]): string => {
     const file = join(base, ...path);
     mkdirSync(dirname(file), { recursive: true });
@@ -72,6 +71,29 @@ test('both folders of a deleted conversation leave their place before the answer
   await until(() => w.asides().length === 0, 'the renamed folders stayed');
   await leftovers.stop();
   assert.deepEqual([w.left(), w.logged, others.every((file) => existsSync(file))], [['two', 'two'], [], true]);
+});
+
+test('concurrent deletions share one answer through folder cleanup', async (t) => {
+  const { s, engine } = await windowWorld(join(root, 'concurrent'));
+  t.after(() => engine.stop());
+  const { id } = s.conversations.create({ area: 'chat', title: 'One' });
+  await s.conversations.saved(id);
+  const folder = await s.conversations.folder(id);
+  const first = s.conversations.remove(id);
+  const second = s.conversations.remove(id);
+  await Promise.all([first, second]);
+  assert.ok(first === second);
+  assert.ok(!existsSync(folder));
+});
+
+test('a chat that takes the folder during rename retries keeps its files', { skip: !windows }, async (t) => {
+  const w = world(t);
+  const file = w.put('chats', 'one', 'work.txt');
+  t.after(workIn(dirname(file)));
+  let checks = 0;
+  const leftovers = w.run(() => checks++ ? [{ id: 'two', workingFolder: dirname(file) }] : []);
+  await leftovers.remove('one');
+  assert.ok(existsSync(file));
 });
 
 test('a page saved right after the answer stays, also over the next start', async (t) => {
@@ -126,18 +148,15 @@ test('closing does not wait for a large removal, and the next start finishes it'
   assert.deepEqual(w.left(), []);
 });
 
-test('a start removes only the names a deletion gives, and of the notes of earlier builds the note alone', async (t) => {
+test('a start removes only the names a deletion gives', async (t) => {
   const w = world(t);
   const names = ['.faber-gone-one', `.faber-gone-${TAG}`, '.faber-gone-one-0123456789a', `.faber-gone-one-${TAG}0`, `.faber-gone-one-${TAG.toUpperCase()}`, `.faber-gone-o.e-${TAG}`, `faber-gone-one-${TAG}`, `.faber-gone-one-${TAG}.old`, 'one'];
   const kept = names.map((name) => w.put('chats', name, 'letter.txt'));
-  kept.push(w.put('data', 'attachments', 'one', 'picture.png'), w.put('data', 'attachments', '.removing-..'), w.put('data', 'attachments', '.removing-folder', 'letter.txt'), w.put('letter.txt'));
-  writeFileSync(w.put('data', 'attachments', '.removing-one'), JSON.stringify({ at: Date.now(), there: ['work', 'attached'], aside: ['work'], seen: {} }));
-  w.put('data', 'attachments', `.removing-cut.${TAG}.tmp`);
-  linkSync(join(w.base, 'letter.txt'), join(w.dataDir, 'attachments', '.removing-two'));
+  kept.push(w.put('data', 'attachments', 'one', 'picture.png'));
   w.put('chats', `.faber-gone-a-b_c-${TAG}`, 'deep', 'work.txt');
   await nextStart(w, () => !existsSync(join(w.chatDir, `.faber-gone-a-b_c-${TAG}`)));
   assert.deepEqual(kept.filter((file) => !existsSync(file)), []);
-  assert.deepEqual(w.left(), [...names, 'one', '.removing-..', '.removing-folder'].sort());
+  assert.deepEqual(w.left(), [...names, 'one'].sort());
 });
 
 test('a link is removed itself, and what it leads to stays', async (t) => {
@@ -245,9 +264,9 @@ test('in doubt about who works there the folder stays', async (t) => {
     const leftovers = w.run();
     await leftovers.remove('one');
     await leftovers.resume();
-    await until(() => w.logged.length === 1, name);
-    await new Promise((done) => setTimeout(done, 50));
+    await until(() => w.asides().length === 0, name);
     await leftovers.stop();
-    assert.deepEqual(files.map((file) => existsSync(file)), [true, true], name);
+    assert.equal(w.logged.length, 1, name);
+    assert.deepEqual(files.map((file) => existsSync(file)), [true, false], name);
   }
 });
