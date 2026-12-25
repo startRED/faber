@@ -1766,6 +1766,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (outside) computerOf(s)?.unattended(id, turnId);
       inQueue(id, (queued) => edited(queued, turnId, text));
       s.conversations.edit(id, 'turns', (c) => void (c.updatedAt = s.clock.now()));
+      // Its new words are read again, unless the person told it to wait.
+      if (!s.conversations.get(id)?.queued?.find((q) => q.id === turnId)?.after) timedByFaber.set(turnId, id);
       showQueue(id);
     },
     async send_queued({ id, turnId, cut }, { outside }) {
