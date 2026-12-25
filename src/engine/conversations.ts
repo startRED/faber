@@ -22,7 +22,6 @@ import { afterReading, freezeTools } from './conversations/load.ts';
 import { rowsOf } from './conversations/rows.ts';
 import { typedTitle } from './conversations/title.ts';
 import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
-import type { CopyPort } from './copies.ts';
 import { unlessMissing } from './not_ported.ts';
 
 const SAVE_AFTER = 100;
@@ -154,8 +153,6 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   };
 
-  // contract-request: `folder` and `release` belong in the port `Copies`.
-  const copies = (): CopyPort => s.copies as CopyPort;
   /** Where a session may start: what was checked is what is used, and a link put there since may lead somewhere else. */
   const checked = async (folder: string): Promise<string> => {
     const real = await checkedFolder(folder);
@@ -207,7 +204,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
     if (unlessMissing(() => s.changes.blocked(id), false)) throw new Fail('error.rewind.busy');
     // Work found nowhere else but in its copy is never deleted without the person's word.
-    const copy = head?.copy ? await copies().release(id, discard) : undefined;
+    const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};
     try {
       putBack = await leaveGroups(id);
@@ -360,7 +357,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (projectId === undefined) throw new Fail('error.projectGone');
       const project = await s.projects.folder(projectId);
       if (!copy) return project;
-      const own = copies().folder(id);
+      const own = s.copies.folder(id);
       if (own === null) throw new Fail('error.copy.failed');
       return checked(own);
     },
