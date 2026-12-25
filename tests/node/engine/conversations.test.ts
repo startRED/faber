@@ -35,7 +35,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
       log: () => {},
       shell: (async (name: string, args: unknown) => void shell.push([name, args])) as never,
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {} }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
+    { conversations, turns: fixed({ busy: () => false, current: () => undefined, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {} }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
   );
   t.after(async () => {
     await engine.stop();
@@ -103,7 +103,7 @@ test('a streaming reply is written a tenth of a second after it changed, and onc
 
 test('the list and its rows are built once until something changes, and every change shows at once', async (t) => {
   const items: { conversationId: string; state: string }[] = [];
-  const { engine, port, files, clock } = await opened(t, undefined, { turns: fixed({ busy: (id: string) => items.some((item) => item.conversationId === id), running: () => ({ items, revision: 0 }), needsYou: () => false }) });
+  const { engine, port, files, clock } = await opened(t, undefined, { turns: fixed({ current: (id: string) => items.find((item) => item.conversationId === id), busy: (id: string) => items.some((item) => item.conversationId === id), running: () => ({ items, revision: 0 }), needsYou: () => false }) });
   const rows = (filter = {}) => engine.handlers.conversations!(filter, { outside: true, checkRevoked: () => {} }) as readonly { id: string; title: string; state: string; pinned: boolean }[];
   const { id } = port.create({ area: 'chat', title: 'One' });
   await port.appendSaved(id, [says('q')]);
@@ -209,6 +209,21 @@ test('a chat whose file is damaged opens as none, and its file stays for the per
   const { engine } = await opened(t, dataDir);
   assert.equal(await engine.handlers.open?.({ id: 'broken' }, { by: undefined } as never), null);
   assert.equal(readFileSync(file, 'utf8'), '{"id":"broken","title":"Damaged');
+});
+
+test('a chat nobody changed is not written again, so what a later Faber put in its file stays', async (t) => {
+  const dataDir = join(root, 'later');
+  mkdirSync(join(dataDir, 'conversations'), { recursive: true });
+  const [id, file] = ['11111111-1111-4111-8111-111111111111', join(dataDir, 'conversations', '11111111-1111-4111-8111-111111111111.json')];
+  const written = JSON.stringify({ id, title: 'Later', area: 'chat', createdAt: 1, updatedAt: 1, fromTheFuture: true, messages: [{ ...says('one'), alsoNew: 1 }] });
+  writeFileSync(file, written);
+  const { port, saved } = await opened(t, dataDir);
+  await port.open(id);
+  await port.saved(id);
+  assert.equal(readFileSync(file, 'utf8'), written);
+  port.append(id, [says('two')]);
+  await port.saved(id);
+  assert.deepEqual(saved(id).messages.map((m) => m.id), ['one', 'two'], 'a change is still written at once');
 });
 
 test('an id in other letters opens and removes nothing', async (t) => {
