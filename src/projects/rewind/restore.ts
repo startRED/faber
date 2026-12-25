@@ -1,10 +1,11 @@
 // Putting files and messages back, and back again. Every step is written to a journal before it happens, so a cut at any
 // point can be told from what is on the disk, and the version a step replaces is in the history before it is touched.
+import { type BigIntStats, lstatSync } from 'node:fs';
 import { chmod } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { newId } from '../../lib/ids.ts';
 import { openRoot, swapPaths, type DesiredFile, type ExpectedFile, type HeldFile, type ProtectedRoot, type SwapStage } from '../../native/index.ts';
-import { WINDOWS, parent } from '../../store/permissions/path.ts';
+import { WINDOWS, join, parent } from '../../store/permissions/path.ts';
 import { byteOrder, list } from '../../shared/codec/codec.ts';
 import { toWire } from '../../shared/codec/json.ts';
 import { message as messageCodec } from '../../shared/codec/model.ts';
@@ -13,7 +14,7 @@ import type { Message, RewindCoverage, RewindPoint } from '../../shared/model.ts
 import type { RewindPreview, RewindRedoInfo, RewindRedoRequest, RewindRequest, RewindResult, RewindSavedConversation } from '../../shared/projects.ts';
 import { FILE_LIMIT, RETENTION } from './budget.ts';
 import { CapturePolicy, PathCheck, allowed } from './policy.ts';
-import { type Bytes, type FileOperation, type Image, type Journal, type Point, bytesOf, known, rawOf, sameBytes } from './records.ts';
+import { type Bytes, type FileOperation, type Image, type Journal, type Point, type Snapshot, bytesOf, excludes, known, rawOf, sameBytes } from './records.ts';
 import { Store, notFound, using } from './store.ts';
 
 const storage = (): Fail => new Fail('error.rewind.storage');
@@ -61,14 +62,36 @@ export const taken = (saved: RewindSavedConversation): RewindSavedConversation =
   ...saved, sessions: saved.native ? { codex: saved.native.thread } : {}, tentative: {}, queued: saved.queued.map(({ sending: _sending, ...queued }) => queued),
 });
 
+const onDisk = (path: string): BigIntStats | undefined => {
+  try {
+    return lstatSync(path, { bigint: true });
+  } catch {
+    return undefined;
+  }
+};
+/** What was never saved, by its name or because git ignores it, and is gone since the message: nothing can bring it back. */
+const lostSince = ({ before, root }: Point, last: Snapshot): number => {
+  if (!last.complete || before.excluded.size === 0) return 0;
+  const there = new Set<string>();
+  for (const names of [last.excluded, last.skipped, last.files.keys()]) {
+    for (const name of names) for (let end = name.length; end > 0; end = name.lastIndexOf('/', end - 1)) there.add(name.slice(0, end));
+  }
+  return [...before.excluded].filter((name) => !there.has(name) && !excludes(last.excluded, name) && !onDisk(join(root, name))).length;
+};
+/** Do two names that differ only in case lead to one file? JavaScript's rule for case is not the disk's: `ẞ` and `ß` are two
+ * files. So the disk is asked, and without a file there both of JavaScript's rules have to agree. */
+const oneFile = (root: string, old: string, now: string): boolean => {
+  const [a, b] = [old, now].map((name) => onDisk(join(root, name)));
+  return b ? a !== undefined && a.ino === b.ino && a.dev === b.dev : old.toUpperCase() === now.toUpperCase();
+};
 /** `Name` became `name`: to Windows that is one file, and removing the new name would remove the person's only one. It keeps
  * the name it has now and gets the bytes it had. */
-function joinRenamed(changes: Map<string, Change>): Map<string, Change> {
+function joinRenamed(root: string, changes: Map<string, Change>): Map<string, Change> {
   const gone = new Map([...changes].filter(([, { target, post }]) => target && !post).map(([path]) => [path.toLowerCase(), path]));
   for (const [path, change] of changes) {
     const earlier = change.target ? undefined : gone.get(path.toLowerCase());
     const from = earlier === undefined ? undefined : changes.get(earlier);
-    if (earlier === undefined || !from) continue;
+    if (earlier === undefined || !from || !oneFile(root, earlier, path)) continue;
     changes.delete(earlier);
     if (sameBytes(from.target, change.post)) changes.delete(path);
     else changes.set(path, { target: from.target, post: change.post, unknown: change.unknown || from.unknown });
@@ -160,14 +183,17 @@ export class Restorer extends Store {
   }
   protected coverageFrom(first: Point): RewindCoverage {
     const coverage = { ...first.info.coverage };
+    let last = first;
     for (const point of this.points.values()) {
       if (point.conversation !== first.conversation || point.folder !== first.folder || point.sequence <= first.sequence) continue;
       const { skipped, incomplete, unavailable } = point.info.coverage;
       coverage.skipped += skipped;
       coverage.incomplete ||= incomplete;
       coverage.unavailable ||= unavailable;
+      if (point.after && point.sequence > last.sequence) last = point;
     }
-    return coverage;
+    const lost = last.after ? lostSince(first, last.after) : 0;
+    return { ...coverage, skipped: coverage.skipped + lost, incomplete: coverage.incomplete || lost > 0 };
   }
   missing(marker: RewindPoint): boolean {
     return marker.coverage.unavailable || !this.points.has(marker.id);
@@ -197,7 +223,7 @@ export class Restorer extends Store {
       if (post !== undefined && sameBytes(target, post)) continue;
       changes.set(path, { target, post: post ?? null, unknown: unknown || post === undefined || changedBetween(later, path) });
     }
-    return WINDOWS ? joinRenamed(changes) : changes;
+    return WINDOWS ? joinRenamed(first.root, changes) : changes;
   }
   /** Is the file no longer what the turns left? */
   #differs(now: Current | null, post: Image | null): boolean {

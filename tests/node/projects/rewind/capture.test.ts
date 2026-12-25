@@ -96,6 +96,63 @@ test('sign-ins, repositories inside the project, hard links and links are left o
   assert.ok(!readFileSync(join(s.store, 'objects/pack', s.packs().find((name) => name.endsWith('.pack')) as string), 'latin1').includes('private marker'));
 });
 
+test('files that go by the names of keys are left out too, and what an older point holds of one can still go back', async () => {
+  const s = await Desk.start();
+  const keys = ['.netrc', 'keys/id_rsa', 'app.keystore', 'App.JKS', 'me.ppk', 'service-account.json', 'service-account-prod.json', 'secrets.yaml', 'prod.tfvars'];
+  const plain = ['id_rsa.pub', 'keystore.ts', 'secrets.ts', 'account.json'];
+  for (const name of [...keys, ...plain]) s.write(name, 'private marker');
+  s.git.names = [...keys, ...plain];
+  const { id, coverage } = await s.capture('m1', 1);
+  const path = join(s.store, 'points', `${id}.json`);
+  assert.deepEqual([Object.keys(json(path).before.files), coverage.saved], [[...plain].sort(), plain.length]);
+  s.write('account.json', 'after');
+  await s.seal(2);
+  // As a version of Faber that kept these files wrote it.
+  const older = json(path);
+  for (const side of [older.before, older.after]) {
+    side.files['secrets.yaml'] = side.files['account.json'];
+    side.excluded = side.excluded.filter((name: string) => name !== 'secrets.yaml');
+    delete side.files['account.json'];
+  }
+  writeFileSync(path, JSON.stringify(older));
+  s.write('secrets.yaml', 'after');
+  await s.reopen(3);
+  assert.deepEqual((await s.restore('m1', 'files', 4)).restored, ['secrets.yaml']);
+  assert.equal(s.read('secrets.yaml'), 'private marker');
+});
+
+test('big files are not held open while others are read: another program has to be able to save them', async (t) => {
+  const s = await Desk.start();
+  s.git.names = Array.from({ length: 40 }, (_, i) => `big${String(i).padStart(2, '0')}`);
+  for (const name of s.git.names) s.write(name, Buffer.alloc(300 * 1024, name));
+  const root = await openRoot(s.folder);
+  const volume = Object.getPrototypeOf(root) as ProtectedRoot;
+  root.close();
+  const { openCaptured } = volume;
+  let open = 0;
+  const others: number[] = [];
+  t.mock.method(volume, 'openCaptured', async function (this: ProtectedRoot, path: string) {
+    const captured = await openCaptured.call(this, path);
+    const { file } = captured;
+    const [read, close] = [file.readStable.bind(file), file.close.bind(file)];
+    open++;
+    file.readStable = async (...args) => {
+      const bytes = await read(...args);
+      others.push(open - 1);
+      return bytes;
+    };
+    file.close = () => {
+      open--;
+      close();
+    };
+    return captured;
+  });
+  const { coverage } = await s.capture('m1', 1);
+  assert.deepEqual([coverage.saved, coverage.incomplete, others.length, open], [40, false, 40, 0]);
+  // The next ones may be looked at in that moment, but none waits open for its turn.
+  assert.ok(Math.min(...others.slice(16, 24)) <= 2, `${others.join(' ')}`);
+});
+
 test('a file that is too large makes the point partial, and a listing that fails is an error', async () => {
   const s = await Desk.start();
   s.write('safe', 'before');
