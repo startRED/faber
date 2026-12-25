@@ -22,8 +22,26 @@ const MAX_MANIFEST = 1 << 20;
 /** The most files one look counts in a folder; past it the rest is not looked at. */
 const MAX_FILES = 5_000;
 
-/** What the panel shows of an extension, from its `manifest.json`. */
-export type Manifest = { name: string; version: string };
+/** What the panel shows of an extension, from its `manifest.json`: `missing` are the parts of a browser it asks for that Faber's
+ * browser has not. */
+export type Manifest = { name: string; version: string; missing: string[] };
+
+/** What an extension can ask for in Chrome, and could in Faber 2.0 (measured there, 2026-12-25), that Electron leaves out: it
+ * loads the extension without them, and what the extension does with them fails. `extensions.proof.mjs` holds this list to the
+ * Electron in use. */
+export const NOT_HERE: ReadonlySet<string> = new Set(['bookmarks', 'browsingData', 'contentSettings', 'contextMenus', 'cookies', 'debugger',
+  'declarativeContent', 'desktopCapture', 'downloads', 'fontSettings', 'gcm', 'history', 'identity', 'notifications', 'pageCapture', 'privacy',
+  'proxy', 'readingList', 'search', 'sessions', 'sidePanel', 'tabCapture', 'tabGroups', 'topSites', 'tts', 'ttsEngine', 'webNavigation']);
+/** The same of what is asked with a key of the manifest's own. */
+const NOT_HERE_KEYS = ['commands', 'omnibox'];
+
+function missingOf(json: unknown): string[] {
+  const asked = ['permissions', 'optional_permissions'].flatMap((key) => {
+    const list = field(json, key);
+    return Array.isArray(list) ? list.filter((one): one is string => typeof one === 'string' && NOT_HERE.has(one)) : [];
+  });
+  return [...new Set([...asked, ...NOT_HERE_KEYS.filter((key) => field(json, key) !== undefined)])];
+}
 
 /** Reads the `manifest.json` at the top of `folder` (Manifest V2 or V3) for its name and version. The folder must be a plain
  * absolute local path with no `..` in it, never a network share or a device path, and the manifest a file of its own there,
@@ -61,7 +79,7 @@ export async function readManifest(folder: string): Promise<Manifest> {
     if (builtIn(id)) throw new Fail('error.extension.builtIn');
   }
   // A translated name (`__MSG_appName__`) is read from `_locales`; the folder's name says enough.
-  return { name: takeChars(name.startsWith('__MSG_') ? path.basename(folder) || name : name, 120), version: takeChars(version, 40) };
+  return { name: takeChars(name.startsWith('__MSG_') ? path.basename(folder) || name : name, 120), version: takeChars(version, 40), missing: missingOf(json) };
 }
 
 /** The id the browser gives an extension whose manifest carries this public `key`: the first 16 bytes of the key's SHA-256,

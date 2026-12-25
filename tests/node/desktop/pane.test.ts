@@ -513,7 +513,7 @@ test('developer mode runs the picked extensions in a profile of its own, away fr
   const data = temporaryFolder('developer');
   const folder = path.join(data, 'extension');
   await mkdir(folder);
-  await writeFile(path.join(folder, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Mine', version: '1.0' }));
+  await writeFile(path.join(folder, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Mine', version: '1.0', permissions: ['cookies'] }));
   const world = makeWorld(data);
   const { pane } = world;
   const loads: unknown[] = [];
@@ -531,7 +531,7 @@ test('developer mode runs the picked extensions in a profile of its own, away fr
   await setExtension(pane, folder, 'off');
   assert.deepEqual(drops, ['id1']);
   const rows = await addExtension(pane, folder);
-  assert.deepEqual(rows[0], { folder, name: 'Mine', version: '1.0', error: null, enabled: true, reloaded: false });
+  assert.deepEqual(rows[0], { folder, name: 'Mine', version: '1.0', missing: ['cookies'], error: null, enabled: true, reloaded: false });
   assert.equal(loads.length, 2);
   world.settings.extensionDevMode = false;
   followMode(pane);
