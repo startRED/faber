@@ -211,6 +211,30 @@ test('what Rust takes its console for is accepted: another author, and a stop se
   assert.notEqual(found(call([words, { ...stop, request: { subtype: 'set_model' } }], idle), call([words])), 0);
 });
 
+test('a point caught between its reading and its closing knows more than one Rust never read', () => {
+  const point = (entry, more = {}) => ({ id: '<id 4>', sealed: false, cursor: { entry, turn: null }, ...more });
+  const found = (a, b) => differences(a, openAsRust(a, b)).length;
+  assert.equal(found([point(null)], [point('<cursor 1>')]), 0);
+  assert.notEqual(found([point('<cursor 1>')], [point(null)]), 0, 'never the other way round');
+  assert.notEqual(found([point('<cursor 1>')], [point('<cursor 2>')]), 0, 'another place');
+  assert.notEqual(found([point(null)], [point('<cursor 1>', { id: '<id 5>' })]), 0);
+});
+
+test('the ledger lists the same answers in any order, and another cost is another cost', () => {
+  const ledger = (...costs) => ({ files: { 'data/budget.json': JSON.stringify({ claude: { spans: costs.map((cost) => ({ start: 1, cost })), work: costs.map((cost) => ({ start: 1, cost })), own: costs[0] === undefined ? 0 : 7 } }) } });
+  const found = (a, b) => differences(alike(a), alike(b)).length;
+  assert.equal(found(ledger(0.5, 0), ledger(0, 0.5)), 0);
+  assert.notEqual(found(ledger(0.5, 0), ledger(0, 0.6)), 0);
+  assert.notEqual(found(ledger(0.5, 0), ledger(0.5)), 0);
+});
+
+test('a message with no state that is told twice still has none', () => {
+  const told = (status) => ({ event: { type: 'message', conversationId: 'c', message: { id: 'q', role: 'user', text: 'Hi', ...(status && { status }) } } });
+  const states = (...said) => folded(said).c[0].states;
+  assert.deepEqual(states(told(), told()), [null]);
+  assert.deepEqual(states(told('streaming'), told('done'), told('done')), ['streaming', 'done']);
+});
+
 test('the place of the AI in a saved point moves no other id', () => {
   const [one, two, three] = [1, 2, 3].map((n) => `${n}`.repeat(8) + '-1111-4111-8111-111111111111');
   const said = (sealed, entry) => {
@@ -221,6 +245,14 @@ test('the place of the AI in a saved point moves no other id', () => {
   assert.deepEqual(said(true, three)[2], said(false, null)[2]);
   assert.equal(said(true, three)[0].rewind.cursor.entry, '<cursor 1>');
   assert.match(said(true, three)[1], /"entry":"<cursor 1>"/);
+});
+
+test('a row that only chance shows moves the number of no later id, and any other row does', () => {
+  const played = (row, last) => alike({ steps: [], says: { '<id 1>': [{ kind: 'running', item: null }, ...(row ? [row] : [])] }, calls: [{ name: `faber-<id ${last}>` }], files: {} });
+  const row = (vendor) => ({ kind: 'background <id 2>', item: { id: '<id 2>', vendor } });
+  assert.equal(differences(played(row('codex'), 3), played(undefined, 2)).length, 0);
+  assert.notEqual(differences(played(row('codex'), 2), played(undefined, 3)).length, 0, 'an id that stands elsewhere too keeps its number');
+  assert.notEqual(differences(played(row('claude'), 3), played(undefined, 2)).length, 0);
 });
 
 test('a saved point tells whether a CLI had started programs, not how many', () => {
