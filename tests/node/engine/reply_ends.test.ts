@@ -15,12 +15,13 @@ const done = (ok: boolean) => ({ type: 'done', ok, reason: '', inputTokens: 0, o
 test('a service that did not start keeps exactly one copy of the message on its way, which can be sent again', async () => {
   const d = await desk('codex');
   const { id, turn } = await d.working();
-  const waiting: QueuedTurn = { id: 'behind', text: 'The service has not started yet.', choice: { vendor: 'codex' }, at: 0, sending: true, wake: { why: 'wake.childDone' } };
+  const waiting: QueuedTurn = { id: 'behind', text: 'The service has not started yet.', choice: { vendor: 'codex' }, at: 0, sending: true };
   d.s.conversations.edit(id, 'turns', (c) => void (c.queued = [waiting]));
   d.says(id, { type: 'error', message: 'reason.codexStartupTimeout', fatal: true });
   await settled();
   const c = d.s.conversations.get(id);
   const queued = (c?.queued ?? []).filter((q) => q.id === 'behind');
+  assert.equal(queued.length, 1, 'it waits for the person');
   assert.equal(queued.length + (c?.messages.filter((m) => m.id === 'behind').length ?? 0), 1);
   assert.ok(queued.every((q) => !q.sending));
   const failed = c?.messages.find((m) => m.id === turn.reply);
