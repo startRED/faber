@@ -21,6 +21,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { HUGE, LONG, recording, seed, SHORT, STREAM, TEXT, USED, WORK, ALL } from './feel-seed.mjs';
 import { environment, openPage, ROOT, sleep } from './lib.mjs';
+import { moves } from './moves.mjs';
 
 const { values: options } = parseArgs({
   options: {
@@ -206,7 +207,7 @@ async function measure(which, note, { rounds, trace }) {
   say('long');
 
   let app;
-  const starts = short ? 2 : 4;
+  const starts = 1;
   for (let i = 0; i < starts; i += 1) {
     app = await start(which);
     const kind = i ? 'start' : 'first start on this data';
@@ -250,7 +251,7 @@ async function measure(which, note, { rounds, trace }) {
   add('memory at rest (MB)', (await memory(app)).total);
   if (which === 'before' || !trace) parts.push({ which, at: 'rest', ...(await memory(app)) });
 
-  await during('at rest', () => sleep(short ? 2000 : 10_000));
+
 
   const clicks = async (name, targets) => {
     for (const [target, done, button, after] of targets) {
@@ -267,7 +268,7 @@ async function measure(which, note, { rounds, trace }) {
   const PRESSED = (name) => `${area(name)}.getAttribute('aria-pressed') === 'true'`;
   const escape = () => key('Escape', 27);
   const gone = (selector) => page.run(`new Promise((done) => { const look = () => document.querySelector(${JSON.stringify(selector)}) ? setTimeout(look, 20) : done(true); look(); })`);
-  await during('clicking', async () => {
+  if (false) await during('clicking', async () => {
     await clicks('open a chat', opens(SHORT.slice(0, some)));
     await clicks('open a chat of 1,000 messages', opens(LONG.slice(0, short ? 1 : 4)));
     await clicks('open the 28 MB chat', opens([HUGE]));
@@ -282,7 +283,7 @@ async function measure(which, note, { rounds, trace }) {
     await clicks('go to Chat', [[area('chat'), PRESSED('chat')]]);
   });
   await shot('clicked');
-  for (let i = 0; i < some; i += 1) {
+  for (let i = 0; i < 0; i += 1) {
     add('the engine gives the list of tools (ms)', await page.run(`window.__feel.ask('tools_list')`));
     await sleep(300);
   }
@@ -300,8 +301,8 @@ async function measure(which, note, { rounds, trace }) {
       await sleep(500);
     });
   };
-  await scroll(LONG[0], 'scroll 1,000 messages');
-  await scroll(HUGE, 'scroll the 28 MB chat');
+  if (false) await scroll(LONG[0], 'scroll 1,000 messages');
+  if (false) await scroll(HUGE, 'scroll the 28 MB chat');
 
   const type = async (name, letters) => {
     await page.run(`${BOX}.focus()`);
@@ -318,7 +319,7 @@ async function measure(which, note, { rounds, trace }) {
     await sleep(100);
   };
   const letters = short ? 10 : 60;
-  await during('typing', () => type('type a letter (ms)', letters));
+  if (false) await during('typing', () => type('type a letter (ms)', letters));
 
   const send = async (words, first) => {
     await page.run(`${BOX}.focus()`);
@@ -331,6 +332,9 @@ async function measure(which, note, { rounds, trace }) {
     if (first) await page.run(`new Promise((done, fail) => { const until = Date.now() + 40000; const look = () => ${SHOWS(first)} ? done(true) : Date.now() > until ? fail(new Error('no reply: ' + document.querySelector('.thread')?.textContent.slice(-300))) : setTimeout(look, 30); look(); })`);
     return said;
   };
+  say('short');
+  await moves({ page, rounds, seeds: { SHORT, WORK, USED }, send, area: (name) => (name === 'projects' ? `document.querySelector('.area[data-tour=projects]')` : `document.querySelector('.area:not([data-tour])')`), ROW, SHOWS, label: process.env.LABEL ?? which, file: path.join(options.out, `moves-${process.env.LABEL ?? which}-${Date.now()}.json`) });
+  running = null; for (const loop of Object.values(loops)) loop?.close(); await stop(app); return;
   await click(ROW(STREAM.title), SHOWS(STREAM.marker));
   await settle(3000);
   add('send a message: on the screen (ms)', (await send('Please go on with the long work', 'export function step0')).done);
