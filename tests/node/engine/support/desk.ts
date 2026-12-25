@@ -124,7 +124,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       if (delivery) command.ack.send(delivery);
     });
     const permissions = mode.now ?? s.approvals.mode(id);
-    const opened: LiveSession = { sid: mine, vendor, permissions, runs: permissions, folder: s.conversations.get(id)?.area === 'project' ? project : join(chatDir, id), session, retiring: false };
+    const opened: LiveSession = { sid: mine, vendor, permissions, runs: permissions, folder: s.conversations.get(id)?.area === 'project' ? project : join(chatDir, id), session, given: [], retiring: false };
     live.set(id, opened);
     return opened;
   };

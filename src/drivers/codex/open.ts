@@ -118,11 +118,7 @@ export const codexDriver = (parts: CodexParts): Driver => {
     prepare: (key) => pool.prepare(key),
     retireServer: (key) => pool.retire(key),
     readAccount: async () => (launcher.cli('codex') ? readCodexLimits(control) : []),
-    async models() {
-      const found = launcher.cli('codex') ? await listCodexModels(control) : [];
-      const recommended = found.find((model) => model.isDefault)?.id;
-      return { listed: found.map((model) => model.id), ...(recommended !== undefined && { recommended }) };
-    },
+    models: async () => (launcher.cli('codex') ? await listCodexModels(control) : []),
     close: () => pool.close(),
   };
 };
