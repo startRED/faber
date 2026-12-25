@@ -452,6 +452,14 @@ test('a patch is judged by the places it writes, never by the text it writes the
   }
 });
 
+test('a patch that asks for a folder is the person\'s every time', async () => {
+  const d = await desk();
+  const { id } = await d.working('chat', { allowAlways: ['fileChange'] });
+  await d.asks(id, 'plain', 'fileChange', { ...patch('a.md'), grantRoot: null });
+  await d.asks(id, 'folder', 'fileChange', { ...patch('a.md'), grantRoot: join(root, 'src') });
+  assert.deepEqual([d.answers(), d.waiting(id)], [['plain:yes'], ['folder']]);
+});
+
 test('a file is known by where its name leads, also past an Always', { skip: process.platform !== 'win32' }, async () => {
   const place = join(root, 'links');
   for (const [at, to] of [['conf', '.agents'], ['away', '.claude'], ['src', 'real']] as const) {

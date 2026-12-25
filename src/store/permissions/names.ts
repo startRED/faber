@@ -88,21 +88,24 @@ function names(value: unknown, cwd: string | null, roots: readonly string[], fie
   return walk(value, field);
 }
 
-/** Whether a request for more permissions would let the AI write one of these paths: the path itself, a folder inside or
- * around it, or a form of grant Faber does not know (the whole disk by name, a pattern). Reading is not touching. */
+/** Whether leave to write in this folder would reach one of these paths: the path itself, a folder inside or around it, or
+ * a place nobody can tell. */
+const opensTo = (cwd: string | null, roots: readonly string[]) => (value: unknown): boolean => {
+  const path = typeof value === 'string' ? unified(value) : '';
+  if (!absolute(path)) return true;
+  // Only the disk says what a place is, and nobody asks a network host for an AI, but for where the person's work is.
+  if (path.startsWith('//') && !(cwd !== null && inside(normal(`/${folded(path)}`), normal(cwd)))) return true;
+  const real = realPlace(String(value));
+  if (real === null) return true;
+  // A `..` in a path that does not exist cannot be resolved, so nobody knows what it opens.
+  const unsure = real === path && path.split('/').includes('..');
+  const around = (folder: string): boolean => roots.some((root) => inside(root, normal(folder)));
+  return unsure || around(path) || around(real) || names(real, cwd, roots);
+};
+/** Whether a request for more permissions would let the AI write one of these paths, or is a form of grant Faber does not
+ * know (the whole disk by name, a pattern). Reading is not touching. */
 function grants(asked: unknown, cwd: string | null, roots: readonly string[]): boolean {
-  const opens = (value: unknown): boolean => {
-    const path = typeof value === 'string' ? unified(value) : '';
-    if (!absolute(path)) return true;
-    // Only the disk says what a place is, and nobody asks a network host for an AI, but for where the person's work is.
-    if (path.startsWith('//') && !(cwd !== null && inside(normal(`/${folded(path)}`), normal(cwd)))) return true;
-    const real = realPlace(String(value));
-    if (real === null) return true;
-    // A `..` in a path that does not exist cannot be resolved, so nobody knows what it opens.
-    const unsure = real === path && path.split('/').includes('..');
-    const around = (folder: string): boolean => roots.some((root) => inside(root, normal(folder)));
-    return unsure || around(path) || around(real) || names(real, cwd, roots);
-  };
+  const opens = opensTo(cwd, roots);
   const files = field(asked, 'fileSystem');
   if (!isObject(files)) return files !== null;
   return Object.entries(files).some(([kind, value]) => {
@@ -116,6 +119,23 @@ function grants(asked: unknown, cwd: string | null, roots: readonly string[]): b
   });
 }
 
+const PATCH = 'item/fileChange/requestApproval';
+/** A patch may ask for a whole folder, for the rest of the session. */
+const asksAround = (input: unknown, cwd: string | null, roots: readonly string[]): boolean => {
+  const folder = field(input, 'grantRoot');
+  return folder !== null && folder !== undefined && opensTo(cwd, roots)(folder);
+};
+const GRANTS: readonly string[] = ['permissions', 'item/permissions/requestApproval'];
+/** The folders a request for more permissions names to write in; the whole disk by name is one. Another form names none. */
+function foldersOf(asked: unknown): unknown[] {
+  const files = field(asked, 'fileSystem');
+  const listed = (key: string): unknown[] => {
+    const value = field(files, key);
+    return Array.isArray(value) ? value : [];
+  };
+  const entries = listed('entries').filter((entry) => field(entry, 'access') !== 'read').map((entry) => field(entry, 'path'));
+  return [...listed('write'), ...entries.flatMap((place) => (field(place, 'type') === 'path' ? [field(place, 'path')] : field(field(place, 'value'), 'kind') === 'root' ? [null] : []))];
+}
 const PATH_KEYS: readonly string[] = ['source', 'destination', 'target', 'from', 'to', 'file', 'files', 'dir', 'directory'];
 function isPathKey(name: string): boolean {
   const key = name.toLowerCase();
@@ -142,8 +162,8 @@ export function namesProtected(tool: string, input: unknown, cwd: string | null,
   // Only what names a target is read: a command line, a file change, or a path-shaped field. A description, a commit
   // message field, a search query or a prompt that mentions the folder's name never refuses the call.
   if (shell) return names(typeof input === 'string' || Array.isArray(input) ? input : field(input, 'command'), here, roots);
-  if (tool === 'item/fileChange/requestApproval') return names(input, here, roots);
-  if (['permissions', 'item/permissions/requestApproval'].includes(tool)) return grants(field(input, 'permissions'), here, roots);
+  if (tool === PATCH) return names(input, here, roots) || asksAround(input, here, roots);
+  if (GRANTS.includes(tool)) return grants(field(input, 'permissions'), here, roots);
   return names(pathFields(input), here, roots, true);
 }
 
@@ -166,6 +186,8 @@ export function deniesDataWrite(mode: Permissions, tool: string, input: unknown,
   const here = workedIn(cwd);
   if (here === false) return true;
   if (SHELLS.includes(tool) && here !== null && insideAny(normal(here), roots)) return true;
+  if (tool === PATCH && asksAround(input, here, roots)) return true;
+  if (GRANTS.includes(tool) && foldersOf(field(input, 'permissions')).some(opensTo(here, roots))) return true;
   return names(input, here, roots);
 }
 

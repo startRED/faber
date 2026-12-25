@@ -30,6 +30,8 @@ export const unnamedFiles = (tool: string, input: unknown): boolean => {
   // Keyed by path, as an older Codex listed them.
   return !isRecord(changes) || Object.keys(changes).length === 0 || Object.entries(changes).some(([path, change]) => path === '' || !isRecord(change));
 };
+/** Leave to write in a whole folder for the rest of the session is more than one edit. */
+const asksFolder = (tool: string, input: unknown): boolean => tool === 'fileChange' && (field(input, 'grantRoot') ?? null) !== null;
 /** An edit of what a CLI loads by itself: Claude Code reads these files again while it runs. */
 const projectSource = (tool: string, input: unknown, folder: string | null): boolean => {
   const paths = [...new Set(pathsOf(tool, input).flatMap((path) => asText(path) || []))];
@@ -37,6 +39,6 @@ const projectSource = (tool: string, input: unknown, folder: string | null): boo
   return paths.some(isLoaded) || paths.length > MOST_FILES || paths.some((path) => isLoaded(landsAt(path, folder) ?? '.claude'));
 };
 
-/** A command outside the sandbox, a patch of files nobody named, more permissions for Codex (any path, any host), a server's own yes or no. */
+/** A command outside the sandbox, a patch of files nobody named or that asks for a folder, more permissions for Codex (any path, any host), a server's own yes or no. */
 export const askedEveryTime = (tool: string, input: unknown, folder: string | null): boolean =>
-  outsideSandbox(tool, input) || unnamedFiles(tool, input) || tool === 'permissions' || tool.endsWith(FORM_TOOL) || projectSource(tool, input, folder);
+  outsideSandbox(tool, input) || unnamedFiles(tool, input) || asksFolder(tool, input) || tool === 'permissions' || tool.endsWith(FORM_TOOL) || projectSource(tool, input, folder);

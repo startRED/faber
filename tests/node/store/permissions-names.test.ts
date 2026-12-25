@@ -64,6 +64,27 @@ test('a credential is known by its name wherever a request holds it', () => {
   assert.ok(credentialPiece('.claude.json.bak') && credentialPiece('.npmrc. ') && !credentialPiece('.claudex'));
 });
 
+test('leave to write in a folder around a closed place is refused', windows, (t) => {
+  const root = folder(t);
+  const [data, work] = [make(root, 'data'), make(root, 'work')];
+  make(work, 'src');
+  link(root, path.join(work, 'up'));
+  stores(t, { profiles: [data] });
+  const tool = 'item/fileChange/requestApproval';
+  const asked = (grantRoot: unknown) => ({ changes: [{ path: path.join(work, 'a.txt'), kind: { type: 'update' } }], grantRoot });
+  const wide = [root, path.parse(root).root, path.join(work, 'up'), data, 'relative', 3];
+  for (const place of wide) assert.ok(deniesDataWrite('ask', tool, asked(place), work), String(place));
+  for (const place of [null, work, path.join(work, 'src')]) assert.ok(!deniesDataWrite('ask', tool, asked(place), work), String(place));
+  const disk = { path: { type: 'special', value: { kind: 'root' } }, access: 'write' };
+  const grant = (fileSystem: unknown) => deniesDataWrite('ask', 'item/permissions/requestApproval', { permissions: { fileSystem } }, work);
+  for (const place of wide) assert.ok(grant({ write: [place] }) && grant({ entries: [{ path: { type: 'path', path: place }, access: 'write' }] }), String(place));
+  assert.ok(grant({ entries: [disk] }), 'the whole disk by its name');
+  assert.ok(!grant({ entries: [{ ...disk, access: 'read' }], read: [root], write: [path.join(work, 'src')] }), 'reading, and a folder beside it');
+  const never = [path.join(work, 'keep')];
+  for (const place of [work, root]) assert.ok(namesProtected(tool, asked(place), work, never), place);
+  for (const place of [null, path.join(work, 'src')]) assert.ok(!namesProtected(tool, asked(place), work, never), String(place));
+});
+
 test('a file field is a credential by where it leads too: a link, a stream, a file still to come', windows, (t) => {
   const root = folder(t);
   link(make(root, 'home/.ssh'), path.join(root, 'keys'));
