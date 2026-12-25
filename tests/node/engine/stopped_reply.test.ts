@@ -289,3 +289,25 @@ test('two conversations stopped, cut, lowered and left idle at any moment mix no
     }, ['claude'])();
   }
 });
+
+test('Stop reaches the helper agents of a process that another one replaced', both(async (w) => {
+  const interrupts = (at: number): number => w.agents[at]?.written.filter((line) => line.type === 'control_request' && line.request?.subtype === 'interrupt').length ?? 0;
+  const begins = async (at: number): Promise<void> => {
+    await until('the agent is asked', () => w.asked()[at]?.length === 1);
+    w.agents[at]?.say({ type: 'system', subtype: 'init', session_id: SESSION, model: w.model, tools: [] });
+  };
+  await w.send('Look at every page');
+  await begins(0);
+  w.agents[0]?.say({ type: 'system', subtype: 'task_started', task_id: 'one', tool_use_id: 'call', task_type: 'local_agent', description: 'Pages', session_id: SESSION });
+  w.agents[0]?.say(says('They are at work.'));
+  w.agents[0]?.say({ type: 'result', subtype: 'success', is_error: false, session_id: SESSION, result: 'They are at work.', usage: { input_tokens: 1, output_tokens: 1 } });
+  await until('the reply ends', ended(w));
+  assert.equal(w.d.s.sessions.background(w.id)?.agents, 1);
+  // Another effort, another model or another setting: the next message goes to a new process.
+  w.settings.now = { changed: true };
+  await w.send('And the footer?');
+  await begins(1);
+  await w.d.call('interrupt', { id: w.id });
+  await settled();
+  assert.deepEqual([interrupts(0), interrupts(1)], [1, 1]);
+}, ['claude']));

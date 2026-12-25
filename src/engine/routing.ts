@@ -48,6 +48,8 @@ export interface RoutingPlus extends Routing {
   overloaded(turn: TurnRef, why: string | undefined): boolean;
   /** Nobody waits for that any more. True while it rested: the caller ends the reply, for no CLI is at work. */
   stopRest(conversation: string): boolean;
+  /** Stop on a reply no CLI works on: it no longer waits for its quota or moves. True when it had ended for its quota with a way to go on. */
+  stopWaiting(conversation: string): boolean;
   /** The text that goes to the CLI, with what the read of a first request adds after the person's words. */
   noted(conversation: string, reply: string, text: string): string;
   /** What was read of the messages that wait. `sent`: right after one was added. */
@@ -215,6 +217,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     redone: learned.redone,
     overloaded: overload.again,
     stopRest: overload.stop,
+    stopWaiting: recovery.stopWaiting,
     noted: clarify.noted,
     queued: router.queued,
     emptyEnd: strongerOf(s).emptyEnd,

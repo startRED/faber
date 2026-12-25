@@ -5,7 +5,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
-import type { WithCommands, WithFirst } from '../../../src/engine/sessions.ts';
+import type { WithCommands, WithFirst, WithReplaced } from '../../../src/engine/sessions.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
 
@@ -135,6 +135,37 @@ test('a process another replaced still stops its command and says its end, and o
   at.sinks[0]?.(STARTED);
   assert.deepEqual(listed(at), [], 'a process that is gone starts nothing');
   assert.ok(at.services.sessions.live('x'));
+});
+
+const another = (at: Awaited<ReturnType<typeof withSession>>) => {
+  at.services.sessions.retire('x', false);
+  return at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
+};
+test('Stop reaches every process another replaced, until each is known to be gone', async () => {
+  const at = await withSession();
+  await another(at);
+  await another(at);
+  const stop = (): void => (at.services.sessions as unknown as WithReplaced).stopReplaced('x');
+  at.done.length = 0;
+  (at.services.sessions as unknown as WithReplaced).stopReplaced('other');
+  stop();
+  assert.deepEqual(at.done, ['interrupt', 'interrupt 2'], 'the open one is the turn\'s to stop');
+  at.done.length = 0;
+  at.sinks[0]?.({ type: 'writerExit', confirmed: false });
+  at.sinks[1]?.({ type: 'writerExit', confirmed: true });
+  stop();
+  assert.deepEqual(at.done, ['interrupt'], 'an exit nobody saw proves nothing');
+});
+
+test('removing a conversation closes what its replaced processes still run; one that only went back to its file keeps them', async () => {
+  const at = await withSession();
+  await another(at);
+  at.done.length = 0;
+  at.services.news.say('gone', { conversation: 'x', removed: false });
+  assert.deepEqual(at.done, ['close 2']);
+  at.done.length = 0;
+  at.services.news.say('gone', { conversation: 'x', removed: true });
+  assert.deepEqual(at.done, ['close', 'close 2']);
 });
 
 /** One start in a project, with the answers its rules give. What was opened and what was let go stay visible. */
