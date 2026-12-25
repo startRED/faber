@@ -98,7 +98,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
   /** One helper's failure stays its own. */
   const heard = (run: Run, event: EngineEvent): void => {
     const { conversation, hsid } = run;
-    if (event.type === 'writers') return unlessMissing(() => s.changes.writers(conversation, hsid, event.active, event.unknown), undefined);
+    if (event.type === 'writers') return unlessMissing(() => s.changes.writers(conversation, hsid, event.active, event.unknown, event.recheck), undefined);
     if (event.type === 'writerExit') {
       if (event.confirmed) {
         commandsOf(s).exited(conversation, hsid);

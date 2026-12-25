@@ -1,10 +1,12 @@
 // A real child process as the drivers see one. The child and its tree come from `src/native`, which starts the unmodified CLI
 // inside its own job and never through a shell.
+import { win32 } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { named } from '../lib/slow.ts';
 import type { NativeChild, ProcessIdentity, ProcessInfo } from '../native/types.ts';
 import { type DriverProcess, LineSplitter, STDERR_KEPT, WriteError } from './process.ts';
+import { systemTimers, type Timers, within } from './runner.ts';
 
 /** The part of a native child this file uses. */
 export type Child = Pick<NativeChild, 'stdin' | 'stdout' | 'stderr' | 'exited' | 'kill' | 'close' | 'tree'>;
@@ -14,6 +16,9 @@ const LF = 10;
 const CODE_MS = 1_000;
 /** The program that keeps a copy of itself for file searches. Codex starts itself too, to change files: that one is work. */
 const SEARCHES_ITSELF = 'claude.exe';
+const CONSOLE = 'conhost.exe';
+type Processes = () => Promise<readonly ProcessInfo[]>;
+type ProgramsNamed = (name: string) => Promise<readonly string[]>;
 
 /** What writes the CLI's input. A stream that was already closed took nothing; any other failure may have cut a line. */
 const writer =
@@ -60,54 +65,71 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
   stdout.on('close', end);
 };
 
-/**
- * What the CLI started, without what does no work of its own and lives as long as the CLI: a session that counted those would
- * never be seen at rest, so no change could be taken back and its process would never close. They are the console Windows gives
- * every program that has none (`conhost.exe`), and the copy of itself Claude Code answers its file searches with from the first
- * Glob or Grep on (`rg --ant-search-server`, seen on 2.1.357), which only reads. Only the ones the CLI itself started: another
- * program may have those names, and what such a copy started counts. A process counts until its name is known; ending the tree
- * ends them all.
- */
-const workersOf = (child: Child, processes: () => Promise<readonly ProcessInfo[]>): { list(): readonly ProcessIdentity[]; named(): Promise<void> } => {
+const systemConsoles = async (listed: readonly ProcessInfo[], programsNamed: ProgramsNamed): Promise<boolean> => {
+  const windows = process.env['SystemRoot'];
+  if (!windows || !win32.isAbsolute(windows)) return false;
+  const expected = win32.join(windows, 'System32', CONSOLE).toLowerCase();
+  // The addon returns paths without PIDs, so every instance must be accounted for and trusted.
+  const paths = await programsNamed(CONSOLE);
+  return paths.length > 0 && paths.length === listed.filter((one) => one.name.toLowerCase() === CONSOLE).length && paths.every((path) => path.toLowerCase() === expected);
+};
+
+const workersOf = (child: Child, processes: Processes, programsNamed: ProgramsNamed, timers: Pick<Timers, 'after'>) => {
   const key = ({ pid, created }: ProcessIdentity): string => `${pid}:${created}`;
-  const asked = new Set<string>();
-  const idle = new Set<string>();
-  let asking: Promise<unknown> = Promise.resolve();
-  const ask = async (unknown: readonly string[]): Promise<void> => {
-    for (const one of unknown) asked.add(one);
-    try {
+  const known = new Map<string, 'idle' | 'writer'>();
+  let pending: { keys: Set<string>; done: Promise<void> } | undefined;
+  const lookup = async (keys: Set<string>): Promise<void> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
       const listed = await processes();
-      const nameOf = ({ name }: ProcessInfo): string => name.toLowerCase();
-      const root = listed.find((one) => key(one) === key(child.tree.root));
-      const names = ['conhost.exe', ...(root && nameOf(root) === SEARCHES_ITSELF ? [SEARCHES_ITSELF] : [])];
-      for (const found of listed) if (names.includes(nameOf(found)) && found.parent === child.tree.root.pid && asked.has(key(found))) idle.add(key(found));
-      // One the list did not have yet is asked for again.
-      const known = new Set(listed.map(key));
-      for (const one of unknown) if (!known.has(one)) asked.delete(one);
-    } catch {
-      for (const one of unknown) asked.delete(one);
+      if (pending?.keys !== keys) return;
+      const root = child.tree.root;
+      // Claude's direct copy serves read-only file searches. Codex also starts itself, but to edit files.
+      const searches = listed.some((one) => key(one) === key(root) && one.name.toLowerCase() === SEARCHES_ITSELF);
+      const found = listed.filter((one) => keys.has(key(one)));
+      const verified = found.some((one) => one.parent === root.pid && one.name.toLowerCase() === CONSOLE) && await systemConsoles(listed, programsNamed);
+      if (pending?.keys !== keys) return;
+      for (const one of found) {
+        const name = one.name.toLowerCase();
+        const idle = one.parent === root.pid && ((name === CONSOLE && verified) || (searches && name === SEARCHES_ITSELF));
+        known.set(key(one), idle ? 'idle' : 'writer');
+        keys.delete(key(one));
+      }
+      if (!keys.size) return;
     }
   };
   const list = (): readonly ProcessIdentity[] => {
     const all = child.tree.descendants();
-    const unknown = all.map(key).filter((one) => !asked.has(one));
-    if (unknown.length > 0 && process.platform === 'win32') asking = Promise.all([asking, ask(unknown)]);
-    return all.filter((member) => !idle.has(key(member)));
+    if (process.platform !== 'win32') return all;
+    const keys = new Set(all.map(key));
+    for (const id of known.keys()) if (!keys.delete(id)) known.delete(id);
+    if (!keys.size) pending = undefined;
+    else if (!pending || keys.size !== pending.keys.size || !keys.isSubsetOf(pending.keys)) {
+      const done = within(lookup(keys), 1_000, undefined, timers).catch(() => {}).finally(() => {
+        if (pending?.keys === keys) pending = undefined;
+      });
+      pending = { keys, done };
+    }
+    return all.filter((member) => known.get(key(member)) !== 'idle');
   };
   const named = async (): Promise<void> => {
     try {
       list();
     } catch {
-      // Whoever asks for the list hears it.
+      return;
     }
-    await asking;
+    await pending?.done;
   };
   return { list, named };
 };
 
 /** Without `processes` every descendant counts as work. */
-export const driverProcess = (child: Child, processes: () => Promise<readonly ProcessInfo[]> = async () => []): DriverProcess => {
-  const workers = workersOf(child, processes);
+export const driverProcess = (
+  child: Child,
+  processes: Processes = async () => [],
+  programsNamed: ProgramsNamed = async () => [],
+  timers: Pick<Timers, 'after'> = systemTimers,
+): DriverProcess => {
+  const workers = workersOf(child, processes, programsNamed, timers);
   let stderr = '';
   let gone = false;
   const lineListeners: ((line: string) => void)[] = [];

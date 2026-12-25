@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { Launcher, Programs } from '../contract/ports.ts';
 import { driverProcess } from '../drivers/native_process.ts';
-import { processes, spawn, type NativeChild } from '../native/index.ts';
+import { processes, programsNamed, spawn, type NativeChild } from '../native/index.ts';
 import { onBudget } from '../projects/verify/budget.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Vendor } from '../shared/model.ts';
@@ -72,7 +72,7 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
         if ((e as { code?: string }).code === 'NotFound') throw new Fail('error.notConnected');
         throw e;
       }
-      return { process: driverProcess(child, processes), tree: child.tree };
+      return { process: driverProcess(child, processes, programsNamed), tree: child.tree };
     },
   };
 };

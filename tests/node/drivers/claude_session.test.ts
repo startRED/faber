@@ -746,7 +746,7 @@ test('neither the end of the output nor a deadline confirms a background command
   }
 });
 
-test('a turn ends only once what runs has its name, so a console is never told as a writer and a real program is', async () => {
+test('checking the writers after a turn waits for the name and counts only the real program', async () => {
   for (const [name, writes] of [['conhost.exe', false], ['node.exe', true]] as const) {
     const played = play(launch('project'));
     const { process, session, heard } = played;
@@ -762,16 +762,22 @@ test('a turn ends only once what runs has its name, so a console is never told a
     started = true;
     process.say(result({}));
     await settle();
-    assert.equal(heard.of('done').length, 0, 'the end waits for the name');
+    assert.equal(heard.of('done').length, 1);
+    const recheck = heard.of('writers').at(-1)?.recheck;
+    assert.ok(recheck);
+    let ready = false;
+    const checked = recheck().then(() => { ready = true; });
+    await settle();
+    assert.equal(ready, false, 'authorship waits for the name');
     known = true;
     naming.resolve();
-    await heard.until('done');
+    await checked;
     const last = heard.of('writers').at(-1);
     assert.deepEqual([last?.active, last?.unknown], writes ? [['process-tree:7'], true] : [[], false], name);
   }
 });
 
-test('a name that never comes holds the end of a turn for a second', async () => {
+test('a name that never comes still counts as a writer after a second', async () => {
   const played = play(launch('project'));
   const { process, session, heard, clock } = played;
   process.descendants = () => [{ pid: 7, created: 1n }];
@@ -781,10 +787,32 @@ test('a name that never comes holds the end of a turn for a second', async () =>
   await process.read();
   process.say(result({}));
   await settle();
-  assert.equal(heard.of('done').length, 0);
-  clock.advance(1_000);
-  await heard.until('done');
+  assert.equal(heard.of('done').length, 1);
+  const recheck = heard.of('writers').at(-1)?.recheck;
+  assert.ok(recheck);
+  void recheck();
+  await clock.advance(1_000);
   assert.ok(heard.of('writers').at(-1)?.active.includes('process-tree:7'), 'what nobody could name still counts');
+});
+
+test('Stop passes background results and a stalled writer check without advancing the clock', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard } = played;
+  process.descendants = () => [{ pid: 7, created: 1n }];
+  process.named = () => new Promise(() => {});
+  await registered(played);
+  session.send({ text: 'search' });
+  await process.read();
+  process.say(system('task_started', { task_type: 'local_agent', is_backgrounded: true, run_id: 'r', parent_tool_use_id: null }));
+  process.say(result({ parent_tool_use_id: null }), result({ parent_tool_use_id: null }));
+  await settle();
+  assert.equal(heard.of('done').length, 0);
+  const recheck = heard.of('writers').at(-1)?.recheck;
+  assert.ok(recheck);
+  void recheck();
+  session.interrupt();
+  await settle();
+  assert.equal(process.written.at(-1)?.request?.subtype, 'interrupt');
 });
 
 test('a failed look at the processes is kept until a stop retries the same ones', async () => {

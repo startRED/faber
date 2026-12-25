@@ -50,6 +50,7 @@ export interface DriverParts {
   readonly parking: boolean;
   /** Absent when no process is owned (a recording). */
   readonly descendants?: () => readonly ProcessIdentity[];
+  readonly named?: () => Promise<void>;
   readonly clock: Clock;
   readonly emit: EventSink;
 }
@@ -167,8 +168,15 @@ export class ClaudeDriver implements Machine<Later> {
   }
 
   #tellWriters(): void {
-    this.#emit(this.#writers.snapshot());
+    const recheck = this.#writers.treePending && this.#parts.named ? this.#recheck : undefined;
+    this.#emit(this.#writers.snapshot(recheck));
   }
+  readonly #recheck = async (): Promise<void> => {
+    await this.#parts.named?.();
+    if (this.#ended) return;
+    this.#checkTree();
+    this.#tellWriters();
+  };
   get #takesAnswers(): boolean {
     return this.#watch.active && !this.#stopping && !this.#retiring && !this.#closed;
   }
@@ -282,8 +290,6 @@ export class ClaudeDriver implements Machine<Later> {
     this.#apps.learn(msg);
     if (type === 'control_response' && (yield* this.#answered(msg))) return;
     yield* this.#output.observe(msg);
-    // Whoever hears of the end may begin the next turn at once: a console without a name yet would pass for another writer.
-    if (type === 'result' && this.#parts.descendants) yield { do: 'named' };
     this.#noteWriters(msg, type);
     this.#noteTurn(msg, type);
     if (this.#unwanted && messageStarts(msg)) yield* this.#unwantedBegins();

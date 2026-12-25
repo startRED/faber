@@ -254,6 +254,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     };
     try {
       const root = await writers.locate(id);
+      if (!steered) await writers.recheck(root);
       const late = Promise.withResolvers<void>();
       const cancel = s.clock.after(SEAL_WAIT, late.resolve);
       let waits = true;
@@ -414,8 +415,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       if (why) throw why;
       if (lost) apart.add(id);
     },
-    writers(conversation, sid, active, unknown) {
-      writers.reported(conversation, sid, active, unknown);
+    writers(conversation, sid, active, unknown, recheck) {
+      writers.reported(conversation, sid, active, unknown, recheck);
       seal(conversation);
     },
     writing: writers.writing,

@@ -205,7 +205,13 @@ export const dropThread = (svc: Service, key: number, message: string): void => 
 
 /** False for a replayed recording: no process stands behind the pipes. */
 export const ownsProcess = (svc: Service): boolean => svc.process.tree !== undefined;
-export const publish = (svc: Service, t: Thread): void => publishWriters(t, svc.subagents, ownsProcess(svc));
+export const publish = (svc: Service, t: Thread): void => {
+  const recheck = async (): Promise<void> => {
+    await svc.process.named?.();
+    if (!svc.life.over && svc.threads.get(t.key) === t) refreshWriters(svc, t.key);
+  };
+  publishWriters(t, svc.subagents, ownsProcess(svc), svc.process.named && t.writers.tree ? recheck : undefined);
+};
 
 /** Terminals leave the server's group on Unix, so every conversation shares the doubt about what is still running. */
 export const sharedDoubt = (svc: Service): boolean => svc.process.externalDescendants !== undefined;

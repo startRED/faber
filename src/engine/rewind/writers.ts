@@ -13,6 +13,7 @@ interface Session {
   readonly folder: string | null;
   active: readonly string[];
   unknown: boolean;
+  recheck?: () => Promise<void>;
   /** Its conversation let it go; its processes may still be ending. */
   closing: boolean;
   /** All its processes ended before the conversation let it go. */
@@ -154,16 +155,26 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
 
   return {
     place, about, locate, located, running, checking, revision, observe, bump, deleted,
+    async recheck(folder: string): Promise<void> {
+      const pending = [...sessions.values()].filter((session) => session.recheck && !session.closing && inside(session.conversation, folder) !== false);
+      if (!pending.length) return;
+      const late = Promise.withResolvers<void>();
+      const cancel = s.clock.after(1_000, late.resolve);
+      await Promise.race([Promise.allSettled(pending.map(async (session) => session.recheck?.())), late.promise]);
+      cancel();
+    },
     active: (id: string): boolean => writes(activity(id)),
     writing: (id: string): boolean => ownSessions(id).some((session) => session.active.length > 0 || session.unknown || (s.sessions.live(id)?.sid === session.sid && s.sessions.live(id)?.model === undefined && !session.ended)),
     started: (conversation: string, sid: number): void => {
       sessionOf(conversation, sid);
       observe(conversation);
     },
-    reported(conversation: string, sid: number, active: readonly string[], unknown: boolean): void {
+    reported(conversation: string, sid: number, active: readonly string[], unknown: boolean, recheck?: () => Promise<void>): void {
       const session = sessionOf(conversation, sid);
       session.active = [...active];
       session.unknown = unknown;
+      if (recheck) session.recheck = recheck;
+      else delete session.recheck;
       const own = seen.get(conversation) ?? new Set();
       for (const writer of active) own.add(writer);
       seen.set(conversation, own);
@@ -172,13 +183,18 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
     letGo(conversation: string, sid: number): void {
       const session = sessions.get(keyOf(conversation, sid));
       if (session?.ended) sessions.delete(keyOf(conversation, sid));
-      else if (session) session.closing = true;
+      else if (session) {
+        session.closing = true;
+        delete session.recheck;
+      }
       observe(conversation);
     },
     ended(conversation: string, sid: number): void {
       const session = sessions.get(keyOf(conversation, sid));
-      if (session && s.sessions.live(conversation)?.sid === sid) Object.assign(session, { active: [], unknown: false, ended: true });
-      else sessions.delete(keyOf(conversation, sid));
+      if (session && s.sessions.live(conversation)?.sid === sid) {
+        delete session.recheck;
+        Object.assign(session, { active: [], unknown: false, ended: true });
+      } else sessions.delete(keyOf(conversation, sid));
       observe(conversation);
     },
     seen: (): [string, readonly string[]][] => [...seen].map(([id, writers]) => [id, [...writers]]),

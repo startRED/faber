@@ -196,23 +196,53 @@ test('a process the AI left behind holds the files back; an AI that only waits f
   assert.equal(desk.read('a.txt'), 'before');
 });
 
+const recordingAuthors = (suspected: boolean[]): Promise<Bench> => bench({
+  open: async (options) => {
+    const thread = await openHistory(options);
+    const call = (name: string, ...args: never[]): Promise<unknown> => {
+      if (name === 'capture') suspected.push((args as unknown as [{ unknownAuthor: boolean }])[0].unknownAuthor);
+      return (thread.call as (...all: unknown[]) => Promise<unknown>)(name, ...args);
+    };
+    return { ...thread, call: call as HistoryThread['call'] };
+  },
+});
+
 test("a turn that begins beside a process the AI left behind says that the files may be somebody else's", async () => {
   const suspected: boolean[] = [];
-  const desk = await bench({
-    open: async (options) => {
-      const thread = await openHistory(options);
-      const call = (name: string, ...args: never[]): Promise<unknown> => {
-        if (name === 'capture') suspected.push((args as unknown as [{ unknownAuthor: boolean }])[0].unknownAuthor);
-        return (thread.call as (...all: unknown[]) => Promise<unknown>)(name, ...args);
-      };
-      return { ...thread, call: call as HistoryThread['call'] };
-    },
-  });
+  const desk = await recordingAuthors(suspected);
   const { id } = await worked(desk);
   desk.port.writers(id, sidOf(desk, id), ['process-tree:99'], true);
   await desk.s.turns.sendByItself(id, 'More work.', { why: 'wake.asked' });
   await until(() => suspected.length === 2);
   assert.deepEqual(suspected, [false, true]);
+});
+
+test('all outstanding names share one second before the author is recorded', async () => {
+  for (const stalled of [false, true]) {
+    const suspected: boolean[] = [];
+    const desk = await recordingAuthors(suspected);
+    const { id } = await worked(desk);
+    const sid = sidOf(desk, id);
+    const naming = Promise.withResolvers<void>();
+    let asked = 0;
+    for (const owner of [sid, sid + 1]) {
+      desk.port.writers(id, owner, ['process-tree:7'], true, async () => {
+        asked++;
+        await naming.promise;
+        desk.port.writers(id, owner, [], false);
+      });
+    }
+    await desk.s.turns.sendByItself(id, 'More work.', { why: 'wake.asked' });
+    await until(() => asked === 2 || suspected.length === 2);
+    assert.equal(asked, 2);
+    desk.clock.tick(999);
+    await settled();
+    assert.deepEqual(suspected, [false]);
+    if (stalled) desk.clock.tick(1);
+    else naming.resolve();
+    await until(() => suspected.length === 2);
+    assert.deepEqual(suspected, [false, stalled]);
+  }
 });
 
 test('checks that may still write hold the files back, whoever started them and until their end is known', async () => {

@@ -319,12 +319,14 @@ test("a child's chunks become lines, and its end comes once after the last of th
   assert.deepEqual([code, stderr.length, stderr.endsWith('why')], ['3', 2_000, true]);
 });
 
+const systemConsole = `${process.env['SystemRoot']}\\System32\\conhost.exe`;
+
 test('the console Windows gives the CLI is no work of its own; another program under its name is', async () => {
   const plain = child(new PassThrough(), () => true);
   const [console, job, fake] = [{ pid: 2, created: 1n }, { pid: 3, created: 1n }, { pid: 4, created: 1n }];
   const native: Child = { ...plain, tree: { ...plain.tree, root: { pid: 1, created: 1n }, descendants: () => [console, job, fake] } as Partial<ProcessTree> as ProcessTree };
   const listed = [{ ...console, parent: 1, name: 'conhost.exe' }, { ...job, parent: 1, name: 'node.exe' }, { ...fake, parent: 3, name: 'conhost.exe' }];
-  const process = driverProcess(native, async () => listed.map((one) => ({ ...one, cpu: 0, privateBytes: 0 })));
+  const process = driverProcess(native, async () => listed.map((one) => ({ ...one, cpu: 0, privateBytes: 0 })), async () => [systemConsole, systemConsole]);
   assert.deepEqual(process.descendants?.(), [console, job, fake], 'until its name is known it counts');
   await settle();
   assert.deepEqual(process.descendants?.(), globalThis.process.platform === 'win32' ? [job, fake] : [console, job, fake]);
@@ -336,7 +338,11 @@ test('the console has its name before anybody asks, and a process missing from t
   let lists = 0;
   const native: Child = { ...plain, tree: { ...plain.tree, root: { pid: 1, created: 1n }, descendants: () => (lists > 0 ? [console, late] : [console]) } as Partial<ProcessTree> as ProcessTree };
   const listed = [{ ...console, parent: 1, name: 'conhost.exe' }, { ...late, parent: 1, name: 'conhost.exe' }];
-  const process = driverProcess(native, async () => listed.slice(0, lists++ > 1 ? 2 : 1).map((one) => ({ ...one, cpu: 0, privateBytes: 0 })));
+  const process = driverProcess(
+    native,
+    async () => listed.slice(0, lists++ > 2 ? 2 : 1).map((one) => ({ ...one, cpu: 0, privateBytes: 0 })),
+    async () => (lists > 3 ? [systemConsole, systemConsole] : [systemConsole]),
+  );
   process.onLine(() => {});
   process.onExit(() => {});
   plain.stdout.write('hello\n');
@@ -348,6 +354,61 @@ test('the console has its name before anybody asks, and a process missing from t
   assert.deepEqual(process.descendants?.(), [late], 'the list did not have it');
   await process.named?.();
   assert.deepEqual(process.descendants?.(), []);
+});
+
+const consoleChild = (descendants: ProcessTree['descendants']): Child => {
+  const plain = child(new PassThrough(), () => true);
+  return { ...plain, tree: { ...plain.tree, root: { pid: 1, created: 1n }, descendants } };
+};
+const host = { pid: 2, created: 1n };
+const listedHost = { ...host, parent: 1, name: 'conhost.exe', cpu: 0, privateBytes: 0 };
+const windowsOnly = { skip: process.platform !== 'win32' };
+
+test('a direct child called conhost counts unless every path identifies the Windows console', windowsOnly, async () => {
+  for (const paths of [[], [''], ['C:\\tools\\conhost.exe'], [systemConsole, 'C:\\tools\\conhost.exe']]) {
+    const listed = paths.length === 2 ? [listedHost, { ...listedHost, pid: 9 }] : [listedHost];
+    const cli = driverProcess(consoleChild(() => [host]), async () => listed, async () => paths);
+    await cli.named?.();
+    assert.deepEqual(cli.descendants?.(), [host], JSON.stringify(paths));
+  }
+});
+
+test('a stalled lookup expires or is dropped immediately when the PID is reused', windowsOnly, async () => {
+  for (const replaced of [true, false]) {
+    const clock = heldClock();
+    const stalled = Promise.withResolvers<(typeof listedHost)[]>();
+    let live = host;
+    let calls = 0;
+    const cli = driverProcess(
+      consoleChild(() => [live]),
+      async () => (++calls === 1 ? stalled.promise : [{ ...listedHost, ...live }]),
+      async () => [systemConsole],
+      clock,
+    );
+    cli.descendants?.();
+    if (replaced) live = { pid: host.pid, created: 2n };
+    else await clock.advance(1_000);
+    let ready = false;
+    void cli.named?.().then(() => { ready = true; });
+    await settle();
+    assert.ok(ready);
+    assert.deepEqual(cli.descendants?.(), []);
+    stalled.resolve([{ ...listedHost, name: 'node.exe' }]);
+    await settle();
+    assert.deepEqual(cli.descendants?.(), []);
+  }
+});
+
+test('a pending list that missed the console is retried before naming finishes', windowsOnly, async () => {
+  const first = Promise.withResolvers<(typeof listedHost)[]>();
+  let calls = 0;
+  const cli = driverProcess(consoleChild(() => [host]), async () => (++calls === 1 ? first.promise : [listedHost]), async () => [systemConsole.toUpperCase()]);
+  cli.descendants?.();
+  const naming = cli.named?.();
+  first.resolve([]);
+  await naming;
+  assert.equal(calls, 2);
+  assert.deepEqual(cli.descendants?.(), []);
 });
 
 test("Claude Code's own search server is no work, what it starts is, and Codex under itself stays work", async () => {
