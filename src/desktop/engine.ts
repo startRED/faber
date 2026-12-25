@@ -2,7 +2,7 @@
 // own to it, so nothing the screen says or hears passes through here.
 import { type MessagePortMain, utilityProcess, type UtilityProcess } from 'electron';
 import { createLink, type Handlers, type Link } from './link.ts';
-import type { EngineCalls, EngineScreen, EngineStart } from '../contract/events.ts';
+import type { EngineCalls, EngineScreen, EngineStart, EngineWatch } from '../contract/events.ts';
 
 export interface EngineProcess {
   readonly link: Link<EngineCalls>;
@@ -58,9 +58,8 @@ export function startEngine({ entry, start, handlers, ended }: EngineOptions): E
       else child.postMessage({ k: 'screen' } satisfies EngineScreen, [port]);
     },
     watch(port) {
-      // contract-request: `EngineScreen` has no such message yet; an engine that does not know it ignores it.
       if (gone) port.close();
-      else child.postMessage({ k: 'watch' }, [port]);
+      else child.postMessage({ k: 'watch' } satisfies EngineWatch, [port]);
     },
     async stop(withinMs) {
       stopping = true;
