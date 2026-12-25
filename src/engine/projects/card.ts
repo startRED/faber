@@ -45,8 +45,8 @@ export function cards(s: Services): Cards {
     writing.add(work);
   });
 
-  /** The last rules read of each project. */
-  const seen = new Map<string, readonly string[]>();
+  /** The last rules read of each project, by folder: a separate copy may still have the notes from before a rule. */
+  const seen = new Map<string, Map<string, readonly string[]>>();
   const again = (): Promise<void> => new Promise((done) => void s.clock.after(READ_AGAIN, done));
   let changes = 0;
   s.news.on('projects', ({ project, removed }) => void (removed && project !== undefined && seen.delete(project)));
@@ -92,7 +92,7 @@ export function cards(s: Services): Cards {
       }
       const at = changes;
       const names = await forbidden(project, folder).catch(async () => {
-        const before = changed ? undefined : seen.get(project);
+        const before = changed ? undefined : seen.get(project)?.get(folder);
         if (before) return before;
         // Another program may hold the file for a moment, and who asks ends work over this. When it cannot be read then either,
         // nothing says what the person forbade: a start that would forget it does not happen.
@@ -100,7 +100,7 @@ export function cards(s: Services): Cards {
         return forbidden(project, folder);
       });
       // One that began before a change may bring what was true then.
-      if (at === changes) seen.set(project, names);
+      if (at === changes) seen.set(project, (seen.get(project) ?? new Map()).set(folder, names));
       return names.map((name) => join(folder, name));
     },
   };
