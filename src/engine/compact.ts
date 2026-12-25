@@ -327,6 +327,8 @@ export const compaction = (s: Services, hooks: CompactHooks) => {
     drop(id: string): void {
       const h = held.get(id);
       if (h) delete h.plan;
+      // Its process is still opening, and may never be: nobody waits for that.
+      if (h?.run && h.run.sid === undefined) ended(id, false);
     },
     /** The agent asked for one, and it did not begin yet. */
     planned: (id: string): boolean => held.get(id)?.plan !== undefined && !held.get(id)?.run,
