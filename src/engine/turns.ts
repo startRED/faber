@@ -61,7 +61,7 @@ import { contextOf, type WithHooks } from './compact.ts';
 import { computerOf } from './computer.ts';
 import { hasOpenPermission, holdReturns } from './wait/rules.ts';
 import { unattended } from './worker_memory.ts';
-import type { WithAgain, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from './sessions.ts';
+import type { WithAgain, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset, WithTakenBack } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, readsCommands, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
@@ -1331,8 +1331,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // A reply whose words are still on their way to this session streams too, and is not this one's.
     // While the chat moves or its files go back its session is about to be left, and with it the end of this turn.
     const leaving = moves.has(conversation) || s.changes.blocked(conversation);
-    const may = !leaving && !widerThanNow(s, conversation, live) && !ending.has(conversation) && !compacting && !c.stopped && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
-    if (closing || !may || outOfMoney(c, wake) || soft('checks.running', () => s.checks.running(conversation), false)) return cut(conversation, live, c.compacting === true);
+    const wider = widerThanNow(s, conversation, live);
+    const may = !leaving && !wider && !ending.has(conversation) && !compacting && !c.stopped && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
+    if (closing || !may || outOfMoney(c, wake) || soft('checks.running', () => s.checks.running(conversation), false)) {
+      cut(conversation, live, c.compacting === true);
+      // Each one it would begin costs tokens and is cut too.
+      if (wider) (s.sessions as Partial<WithTakenBack>).wider?.(conversation);
+      return;
+    }
     const text = vendor === 'codex' ? NATIVE_CONTINUATION : commandWakeText(c);
     const held = heldBy(c.messages, live);
     const pick: ModelPick = { vendor, model: live.model ?? null, effort: live.effort ?? held?.effort ?? 'medium', reason: held?.reason ?? 'reason.autoDefault', pace: null };

@@ -56,6 +56,23 @@ test('a skill and a server reach a project only once the person said so, and a c
   await assert.rejects(async () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'own-docs', enabled: false }, call), { key: 'error.tools.unknown' });
 });
 
+test('whoever has a tool server hears that it is off, changed or gone, and nothing when one comes', async () => {
+  const { engine } = await toolsBench();
+  const told: unknown[][] = [];
+  Object.assign(engine.services.sessions, { serverGone: (...what: unknown[]) => void told.push(what) });
+  const heard = (): unknown[][] => told.splice(0);
+  await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);
+  assert.deepEqual(heard(), []);
+  await engine.handlers.save_own_mcp_server!({ server: OWN, edit: true }, call);
+  assert.deepEqual(heard(), [['own-docs']]);
+  await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'own-docs', enabled: false }, call);
+  assert.deepEqual(heard(), [['own-docs', 'p']]);
+  await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'own-docs', enabled: true }, call);
+  assert.deepEqual(heard(), []);
+  await engine.handlers.remove_own_mcp_server!({ name: 'docs' }, call);
+  assert.deepEqual(heard(), [['own-docs']]);
+});
+
 test('the project\'s own settings load only while they are the ones the person trusted', async () => {
   const { start, tools, project, engine } = await toolsBench();
   file(join(project, '.claude/settings.json'), '{"hooks":{}}');
