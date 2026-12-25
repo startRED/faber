@@ -17,8 +17,7 @@ import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { installGate } from '../engine/install_gate.ts';
 import { notPorted } from '../engine/not_ported.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
-import { buildTools } from '../engine/tools.ts';
-import { ownShop } from '../engine/tools/shop.ts';
+import { appTools } from '../engine/tools.ts';
 import { STARTUP_LOG } from '../desktop/startup.ts';
 import { logTo } from '../desktop/update/notes.ts';
 import { eventBus } from '../lib/bus.ts';
@@ -50,6 +49,8 @@ export interface HostStart {
   /** A run with a data folder of its own, or without a window: it may name stand-ins for the CLIs. */
   readonly test: boolean;
   readonly version: string;
+  /** The process that owns Faber's windows. Without one no AI operates the computer: it could reach them. */
+  readonly windowsPid?: number;
   /** `Services.installedDataDir`. A test gets null whatever is said here. */
   readonly installedDataDir: string | null;
 }
@@ -81,7 +82,7 @@ const words: ClaudeParts['words'] = persona.WORDS;
 /** The last word on it, where the world is made: a test never learns where the person's real data is. */
 export const installedOf = (test: boolean, folder: string | null): string | null => (test ? null : folder);
 
-export const startHost = async ({ dataDir, test, version, installedDataDir }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
+export const startHost = async ({ dataDir, test, version, installedDataDir, windowsPid }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
   await mkdir(dataDir, { recursive: true });
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
@@ -155,7 +156,7 @@ export const startHost = async ({ dataDir, test, version, installedDataDir }: Ho
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };
   const commands = agentCommands((...asked) => run(...asked), test);
-  const engine = buildEngine(world, { tools: (s) => buildTools(s, { shop: ownShop, commands }), ...parts.replaced });
+  const engine = buildEngine(world, { tools: appTools({ windowsPid, commands }), ...parts.replaced });
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
   const run = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));

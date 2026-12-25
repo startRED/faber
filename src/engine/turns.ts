@@ -42,6 +42,7 @@ import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, mov
 import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
+import { computerOf } from './computer.ts';
 import type { WithAgain, WithFirst } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
@@ -261,6 +262,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (live.model !== undefined) change(turn, (m) => named(m, pick, live.model as string));
     const text = textFor(turn, work, fresh);
     const { ahead, body, images } = (s.sessions as Partial<WithFirst>).first?.(conversation, text, work.images) ?? { ahead: '', body: text, images: work.images };
+    computerOf(s)?.turn(conversation, reply, false);
     live.session.send({ text: ahead + body, images });
     contextOf(s)?.handed(conversation, work.text);
     watch.listen(refOf(turn));
@@ -376,6 +378,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       open.delete(conversation);
       ending.delete(conversation);
     }
+    computerOf(s)?.endTurn(conversation);
     watch.over(conversation, reply);
     contextOf(s)?.drop(conversation);
     s.conversations.message(conversation, reply, (m) => {
@@ -405,6 +408,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   const finish = (turn: Turn): void => {
     const { conversation } = turn;
+    computerOf(s)?.endTurn(conversation);
     const reply = replyOf(turn);
     if (!reply) return void open.delete(conversation);
     const ok = reply.status === 'done';
@@ -937,6 +941,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     s.conversations.append(conversation, [question, reply]);
     Object.assign(turn, { reply: reply.id, answerStarted: false, breakPending: false, settled: false, trailer: new Trailer() });
     if (turn.work) turn.work = { ...turn.work, reply: reply.id, text: withFiles(c, item.text, item.attachments), images: item.images ?? [], ...(item.wake ? { byHand: false } : {}) };
+    computerOf(s)?.turn(conversation, reply.id, !held);
     watch.listen(refOf(turn));
     record(turn, s.sessions.live(conversation)?.given ?? [], inTheirLanguage(withFiles(c, item.text, item.attachments), item.text));
     s.news.say('listed', { conversation });
@@ -1067,14 +1072,17 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         m.status = 'stopped';
         delete m.error;
       });
+      if (computerOf(s)?.holds(id)) s.sessions.retire(id, true);
       return finish(turn);
     }
     live?.session.interrupt();
+    // The process that may operate the computer goes with the reply, and its hold on the desktop with it.
+    computerOf(s)?.endSession(id);
     if (!turn) soft('checks.stop', () => s.checks.stop(id), undefined);
   };
 
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
-  const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, wake?: Wake): Promise<string> => {
+  const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false }: { readonly wake?: Wake; readonly outside?: boolean } = {}): Promise<string> => {
     nothingHeld();
     const known = asking.conversationId ? await s.conversations.open(asking.conversationId) : undefined;
     // A session picked up from a terminal is asked again with its own CLI.
@@ -1099,6 +1107,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
     const fileBytes = req.files.reduce((all, { base64 }) => all + Math.floor(base64.length / 4) * 3, 0);
     const asked: Asked = { id: s.newId(), text: req.text, images: req.images, attachments, fileBytes, choice: req.choice, ...(wake ? { wake } : {}) };
+    if (outside) computerOf(s)?.unattended(id, asked.id);
     await (waits() ? enqueue(id, asked) : begin(id, asked, pick));
     return id;
   };
@@ -1214,12 +1223,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (by && !(await startedBy(by, id))) throw new Fail('error.session.refused', 'that conversation was not started by you');
       if (await loaded(id).catch(() => undefined)) interrupt(id, true);
     },
-    send: ({ req, access }) => send(req, access ?? undefined),
+    send: ({ req, access }, { outside }) => send(req, access ?? undefined, { outside }),
     // contract-request: `Plans.followUp`.
     follow_up: ({ id, file, dismiss }) => (s.plans as PlansMore).followUp(id, file, dismiss),
-    async branch({ req }) {
+    async branch({ req }, { outside }) {
       nothingHeld();
-      return branch(s, req, false, (request, wake) => send(request, undefined, wake));
+      return branch(s, req, false, (request, wake) => send(request, undefined, { ...(wake ? { wake } : {}), outside }));
     },
     async branch_here({ conversationId, messageId }) {
       nothingHeld();
@@ -1253,17 +1262,19 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       inQueue(id, (queued) => moved(queued, turnId, up));
       showQueue(id);
     },
-    async edit_queued({ id, turnId, text }) {
+    async edit_queued({ id, turnId, text }, { outside }) {
       if (isBlank(text)) throw new Fail('error.queueEmpty');
       checkResearch(s, text);
       await loaded(id);
+      if (outside) computerOf(s)?.unattended(id, turnId);
       inQueue(id, (queued) => edited(queued, turnId, text));
       s.conversations.edit(id, 'turns', (c) => void (c.updatedAt = s.clock.now()));
       showQueue(id);
     },
-    async send_queued({ id, turnId, cut }) {
+    async send_queued({ id, turnId, cut }, { outside }) {
       if (cut) throw new Fail('error.host.notPorted', 'send_queued with cut');
       await loaded(id);
+      if (outside) computerOf(s)?.unattended(id, turnId);
       await sendQueued(id, turnId);
     },
   };

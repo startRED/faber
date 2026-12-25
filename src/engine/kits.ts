@@ -128,8 +128,7 @@ function previousIds(record: Read, vendor: Vendor): readonly string[] {
   return record.messages.findLast((m) => m.vendor === vendor && m.toolKit != null)?.toolKit?.ids ?? [];
 }
 
-// contract-request: src/engine/computer.ts of lane waits (engine/src/engine/computer.rs), with these names.
-/** Computer use. Until it is here its server is never delivered: without the file that says whose turn it is, nothing would
+/** Computer use (src/engine/computer.ts). Without it its server is never delivered: without the file that says whose turn it is, nothing would
  * hold it. */
 export interface ComputerUse {
   /** The settings or this CLI leave it out, whatever Catalog says. */
