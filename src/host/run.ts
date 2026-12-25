@@ -18,6 +18,7 @@ import { installGate } from '../engine/install_gate.ts';
 import { notPorted } from '../engine/not_ported.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
 import { appTools } from '../engine/tools.ts';
+import { pluginsOff } from '../engine/tools/start_reports.ts';
 import { STARTUP_LOG } from '../desktop/startup.ts';
 import { logTo } from '../desktop/update/notes.ts';
 import { eventBus } from '../lib/bus.ts';
@@ -35,14 +36,16 @@ import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
 import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
+import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
 import { accessOf, accessParts, loadedFirst } from './access.ts';
 import { agentCommands } from './agent_commands.ts';
-import { type Dispatch, dispatcher } from './dispatch.ts';
+import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
 import { type InstallCalls, installCalls } from './install.ts';
 import { gitService } from './git.ts';
 import { hostStore } from './store.ts';
+import { shortRun } from './tools.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
 
 /** What this run is asked to be. */
@@ -61,7 +64,7 @@ export interface HostStart {
 /** What the engine needs from outside, and what a test puts in the place of a module. */
 export interface HostParts {
   /** The parts of the Claude driver that other modules bring: the words of its tools and the short form of a test run. */
-  readonly claude: Pick<ClaudeParts, 'shorten'> & { readonly definitions: ClaudeParts['server']['definitions'] };
+  readonly claude: Partial<Pick<ClaudeParts, 'shorten'>> & { readonly definitions: ClaudeParts['server']['definitions'] };
   readonly replaced?: { readonly [N in PortName]?: ModuleFactory<N> };
   readonly handlers?: (engine: Engine) => AllHandlers;
 }
@@ -119,7 +122,8 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   // Before the engine: a conversation that goes on by itself already gives its AI a token.
   const secret = freshSecret();
   let privateChat = (_id: string): boolean => false;
-  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), feed: feed() });
+  let access: Access | undefined;
+  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), familyOf: (id) => access?.familyOf(id), feed: feed() });
   const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
   const tell = (event: AppEvent): void => {
     if (event.type === 'running') toShell('running', event);
@@ -159,12 +163,14 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       programs,
       words,
       server: { definitions: parts.claude.definitions, version, freshId: newId },
-      shorten: parts.claude.shorten,
+      shorten: parts.claude.shorten ?? shortRun(pool),
       // Every open data folder and what was moved to another drive, not only this one.
       dataRoots: () => storeRoots().dataRoots(),
       dataDir,
+      gemini: antigravityParts(),
       codex: codexParts(() => tuningOf(store.settings.now()).apps ?? false),
       originalSkills: ORIGINAL_SKILLS,
+      pluginsOff: () => pluginsOff(store.toolChecks),
       localEnvironment: (run) => engine.services.local.environment(run),
     }), secret),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
@@ -174,7 +180,8 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   privateChat = (id) => engine.services.conversations.get(id)?.temporary === true;
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
-  const dispatch = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));
+  const rules = (access = accessOf(engine.services, accessParts(engine.services, handlers)));
+  const dispatch = loadedFirst(engine.services, dispatcher({ handlers, access: rules, asks, announce: tell, testHooks: test, crashed }));
   // Whoever asks: the screen, the command line and the AIs' tools share one loop.
   const run: Dispatch = (caller, command, args, sending) => named(`command ${command}`, () => dispatch(caller, command, args, sending));
   let serving: Promise<{ close(): void } | undefined> | undefined;

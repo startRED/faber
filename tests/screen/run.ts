@@ -38,7 +38,7 @@ for (const scenario of chosen) {
   try {
     await scenario.run(ctx);
   } catch (thrown) {
-    error = (thrown as Error).message;
+    error = [(thrown as Error).message, ctx.diagnosis()].filter(Boolean).join('\n');
     await ctx.failureShot(name);
   }
   const audit = await ctx.finish();

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { actFunction, bound, Boxes, checked, cookieParam, allowedUrl, fitScale, goesBehind, holdsAnother, keepsNow, LOOK_SIDE, lookScale, MAX_VISITED, metrics, roundSource, wentTo } from '../../../src/host/pane/rules.ts';
+import { actFunction, bound, Boxes, checked, cookieParam, allowedUrl, fitScale, goesBehind, holdsAnother, keepsNow, LOOK_SIDE, lookScale, MAX_VISITED, metrics, wentTo } from '../../../src/host/pane/rules.ts';
 import { errorLine, MAX_ERRORS, PageErrors, worth } from '../../../src/host/pane/page_errors.ts';
 import { pageWords, pickClip, picked, sameDocument } from '../../../src/host/pane/pick.ts';
 import { checkBlockedUrl, localAppUrl } from '../../../src/core/browser.ts';
@@ -91,11 +90,8 @@ test('a page at a screen size is drawn as that screen and pictured at one size',
   }
 });
 
-test("the scripts that run in a page are today's, and the actions are one function it can call", () => {
+test('the actions run in a page as one function the engine can call', () => {
   assert.match(actFunction(), /^\(request\) => \{[\s\S]*\}$/);
-  for (const [name, own] of [['act.js', readFileSync('src/host/pane/act.js', 'utf8')], ['round.js', roundSource()]] as const) {
-    assert.equal(own, readFileSync(`host/src/pane/${name}`, 'utf8'), name);
-  }
 });
 
 test("a cookie's host and path never move it to another site", () => {

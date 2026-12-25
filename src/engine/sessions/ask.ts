@@ -1,5 +1,6 @@
 // One short question to a model outside any conversation: a title, a route, a lesson. Its session has no tools, reads nothing
 // of the person's and ends with the answer.
+import { isDeepStrictEqual } from 'node:util';
 import type { EngineEvent, Launch, Session, ToolDelivery } from '../../contract/driver.ts';
 import type { Services, SideQuestion } from '../../contract/ports.ts';
 import { freshPrice } from '../../core/usage.ts';
@@ -7,25 +8,65 @@ import { unlessMissing } from '../not_ported.ts';
 import { byteLength } from '../../lib/text.ts';
 import type { WorkerMemory } from '../worker_memory.ts';
 
-const NO_TOOLS: ToolDelivery = {
+export const NO_TOOLS: ToolDelivery = {
   manifestStacks: [], catalogReady: true, servers: [], disabledServers: [], own: { servers: [], folder: '' }, guide: { kind: 'off' }, agentOverrides: [], ownConfig: true, release: () => {},
 };
 /** A longer answer is no answer: it is cut off, not paid for to its end. */
 const LONGEST: Partial<Record<SideQuestion['part'], number>> = { creativeJudge: 4096, lesson: 4096 };
 const longestOf = ({ part, conversation }: SideQuestion): number => (conversation === undefined ? Infinity : (LONGEST[part] ?? 2048));
 
-const launchOf = (s: Services, { model, effort, instructions }: SideQuestion): Launch => ({
+/** Who will read, before there is a question. */
+type Reader = Pick<SideQuestion, 'vendor' | 'model' | 'effort' | 'instructions'>;
+const launchOf = (s: Services, { model, effort, instructions }: Reader): Launch => ({
   area: 'chat', cwd: s.dataDir, permissions: 'isolated', tuning: {}, tools: NO_TOOLS, helper: 'off', model, effort, instructions,
   temporary: false, userHooks: false, browse: false, conversations: false, leads: false, verify: false, progress: false, faber: false,
 });
 
 export interface Asker {
   ask(question: SideQuestion): Promise<string | null>;
+  /** Starts the reader now: a cold one takes seconds. It answers the first question it fits, or closes unused. */
+  ready(reader: Reader): Promise<void>;
   /** Ends what is being asked: each answers null. */
   close(): void;
 }
-export const asker = (s: Services, ready: (vendor: SideQuestion['vendor']) => Promise<void>, owns: WorkerMemory['owns']): Asker => {
+/** A reader that waits for its question. */
+interface Spare {
+  readonly vendor: SideQuestion['vendor'];
+  readonly launch: Launch;
+  readonly session: Session;
+  readonly disown: () => void;
+  readonly cancel: () => void;
+  /** Who hears it from now on. */
+  readonly hear: (sink: (event: EngineEvent) => void) => void;
+}
+export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Promise<void>, owns: WorkerMemory['owns'], idle: number): Asker => {
   const under = new Set<() => void>();
+  let closed = false;
+  let spare: Spare | undefined;
+  const dropSpare = (): void => {
+    const was = spare;
+    spare = undefined;
+    was?.cancel();
+    was?.session.close();
+    was?.disown();
+  };
+  const ready = async (reader: Reader): Promise<void> => {
+    const { vendor } = reader;
+    await known(vendor);
+    if (closed || spare) return;
+    const launch = launchOf(s, reader);
+    let heard = (event: EngineEvent): void => {
+      if (event.type === 'quota') s.routing.quota(vendor, event);
+      if (event.type === 'signals') s.routing.signals(vendor, event.signals);
+      // It ended before anyone asked it anything.
+      if (event.type === 'error') dropSpare();
+    };
+    const session = s.drivers[vendor].open({ launch, sink: (event) => heard(event) });
+    spare = { vendor, launch, session, disown: owns(session), cancel: s.clock.after(idle, dropSpare), hear: (now) => void (heard = now) };
+  };
+  s.news.on('clis', ({ vendors }) => {
+    if (spare && vendors.includes(spare.vendor)) dropSpare();
+  });
   const talk = (question: SideQuestion): Promise<string | null> => {
     const { vendor, model, part, conversation } = question;
     const allowed = (): boolean => s.routing.whyNot(vendor, model, false, 'background') === null;
@@ -83,18 +124,24 @@ export const asker = (s: Services, ready: (vendor: SideQuestion['vendor']) => Pr
         default:
       }
     };
-    session = s.drivers[vendor].open({
-      launch: launchOf(s, question),
-      sink: (event) => {
-        try {
-          hear(event);
-        } catch (e) {
-          s.log(`a question on the side was dropped: ${e instanceof Error ? e.message : 'unknown'}`);
-          end(null);
-        }
-      },
-    });
-    disown = owns(session);
+    const sink = (event: EngineEvent): void => {
+      try {
+        hear(event);
+      } catch (e) {
+        s.log(`a question on the side was dropped: ${e instanceof Error ? e.message : 'unknown'}`);
+        end(null);
+      }
+    };
+    const launch = launchOf(s, question);
+    if (spare?.vendor === vendor && isDeepStrictEqual(spare.launch, launch)) {
+      ({ session, disown } = spare);
+      spare.cancel();
+      spare.hear(sink);
+      spare = undefined;
+    } else {
+      session = s.drivers[vendor].open({ launch, sink });
+      disown = owns(session);
+    }
     session.send({ text: question.text, ...(question.images && { images: question.images }) });
     return promise;
   };
@@ -105,14 +152,17 @@ export const asker = (s: Services, ready: (vendor: SideQuestion['vendor']) => Pr
         // Those two answer no question on the side.
         if (vendor === 'gemini' || vendor === 'local') return null;
         if (stop?.aborted || !s.launcher.cli(vendor) || s.routing.whyNot(vendor, model, false, 'background') !== null) return null;
-        await ready(vendor);
+        await known(vendor);
         return stop?.aborted ? null : await talk(question);
       } catch (e) {
         s.log(`a question on the side was not asked: ${e instanceof Error ? e.message : 'unknown'}`);
         return null;
       }
     },
+    ready,
     close() {
+      closed = true;
+      dropSpare();
       for (const stop of [...under]) stop();
     },
   };

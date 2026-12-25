@@ -38,6 +38,13 @@ test('open_log_folder shows the crash file when there is one, and nothing in a t
   assert.deepEqual(callsOf(quiet, 'reveal'), []);
 });
 
+test('what only the window answers says there is none', async (t) => {
+  const world = await opened(t);
+  for (const [command, args] of [['screen_ready', {}], ['visual_open', {}], ['visual_page', { id: 'x', revision: 1, document: '<p>x</p>' }], ['visual_close', { id: 'x' }]] as const) {
+    await assert.rejects(world.ask(command, args), { key: 'error.host.noWindow' }, command);
+  }
+});
+
 test('show_panel opens the panels it knows and no other', async (t) => {
   const world = await opened(t);
   await world.ask('show_panel', { panel: 'voice' });
@@ -49,7 +56,10 @@ test('chat_folder: the person picks where a chat works, before its first message
   const world = await opened(t);
   const folder = join(root, 'work');
   mkdirSync(folder);
+  let dropped = 0;
+  Object.assign(world.s.sessions, { dropDraft: () => void (dropped += 1) });
   const made = (await world.ask('chat_folder', { scratch: false, path: folder })) as Conversation;
+  assert.equal(dropped, 1, 'what got ready while the person typed is in another folder');
   assert.equal(made.workingFolder, folder);
   assert.deepEqual(made.messages, []);
   assert.equal(world.s.store.recents.now().folders[0], folder);

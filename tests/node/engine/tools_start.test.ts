@@ -35,7 +35,7 @@ interface Starting extends ToolsBench {
   skill(name: string, text?: string): void;
   turnOn(name: string): Promise<void>;
 }
-const starting = async (): Promise<Starting> => {
+const starting = async (windowsPid?: number): Promise<Starting> => {
   const goods = await shop([DEBUG, DOCS]);
   const opened: SessionOpen['launch'][] = [];
   const meanwhile: { copy?: () => unknown; look?: readonly [number, () => unknown] } = {};
@@ -64,7 +64,7 @@ const starting = async (): Promise<Starting> => {
   };
   const driver = { probe: async () => {}, runs: (mode: string) => mode, canFork: () => true, open: ({ launch }: SessionOpen) => (opened.push(launch), { close: () => {}, retire: () => {} }), close: async () => {} };
   const port = (made: object) => (() => ({ port: made })) as never;
-  const made = await toolsBench({ catalog }, { paused: () => false, asksToPublish: () => false }, { drivers: { claude: driver, codex: driver, gemini: driver } as unknown as Services['drivers'], launcher: { cli: () => ({ command: 'c', prefix: [] }) } as unknown as Services['launcher'] }, {
+  const made = await toolsBench({ catalog, windowsPid }, { paused: () => false, asksToPublish: () => false }, { drivers: { claude: driver, codex: driver, gemini: driver } as unknown as Services['drivers'], launcher: { cli: () => ({ command: 'c', prefix: [] }) } as unknown as Services['launcher'] }, {
     sessions,
     routing: port({ codexModels: () => [] }),
     approvals: port({ mode: () => 'dontAsk' }),
@@ -155,6 +155,11 @@ test('the keys a crash left on the disk are gone before a session opens, and the
   writeFileSync(join(folder, 'servers.json'), '[]');
   buildTools(a.engine.services);
   assert.deepEqual([existsSync(join(folder, 'launch')), existsSync(join(folder, 'servers.json'))], [false, true]);
+});
+
+test('Faber’s browser is offered only where Faber has a window to show it in', async () => {
+  assert.equal((await (await starting(4242)).open('claude')).browse, true);
+  assert.equal((await (await starting()).open('claude')).browse, false);
 });
 
 test('nothing changed: one session, opened at the first try with all that is on', async () => {

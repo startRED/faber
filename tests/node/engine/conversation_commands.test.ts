@@ -15,6 +15,14 @@ const ok = async (engine: Engine, command: string, args: object) => {
   return answer.ok;
 };
 const opened = (engine: Engine, id: string) => ok(engine, 'open', { id });
+/** What its last turn may still write keeps a chat where it is for a moment. */
+const move = async (engine: Engine, id: string, projectId: string) => {
+  for (let left = 600; ; left -= 1) {
+    const answer = await engine.call('move_to_project', { id, projectId });
+    if (left === 0 || !['error.rewind.busy', 'error.moveChat.busy'].includes(answer.error ?? '')) return answer;
+    await new Promise((over) => setTimeout(over, 50));
+  }
+};
 /** What the CLI was told with these words. */
 const toldWith = (world: string, words: string): string => {
   const line = talks(world).flatMap(({ sent }) => sent.map((one) => JSON.stringify(one.in))).findLast((one) => one.includes(words));
@@ -22,8 +30,10 @@ const toldWith = (world: string, words: string): string => {
   return line;
 };
 
-test('the files of a group go with the first message of its chat, once', async (t) => {
+test('the files of a group go with the first message of its chat, once, and a chat that moves to a project leaves all of it', async (t) => {
   const world = worldOf('group');
+  const site = repository(world, 'site', false);
+  writeFileSync(join(world, 'data/projects.json'), JSON.stringify([site]));
   use(world, { file: 'claude/chat.jsonl', any: true });
   const engine = await started(world, t.after.bind(t));
   const group = await ok(engine, 'create_chat_group', { name: 'Recipes' });
@@ -39,6 +49,29 @@ test('the files of a group go with the first message of its chat, once', async (
   await send(engine, 'And for cake?', id);
   await engine.idle();
   assert.equal(toldWith(world, 'And for cake?').includes('flour.txt'), false, 'the session has them already');
+
+  const { error } = await move(engine, id, 'site');
+  assert.equal(error, undefined, engine.stderr);
+  const [kept] = (await ok(engine, 'state', {})).groups;
+  assert.deepEqual([kept.conversationIds, kept.instructions, kept.files.length], [[], 'Answer like a baker.', 1]);
+  await ok(engine, 'send', { req: { ...request('And for bread?', id).req, area: 'project', projectId: 'site' } });
+  await engine.idle();
+  toldWith(world, 'And for bread?');
+  assert.doesNotMatch(JSON.stringify(talks(world).at(-1)?.args), /Answer like a baker/);
+});
+
+test('a temporary chat has no branches: nothing of it stays', async (t) => {
+  const world = worldOf('temporary');
+  use(world, { file: 'claude/chat.jsonl', any: true });
+  const engine = await started(world, t.after.bind(t));
+  const id = await ok(engine, 'start_temporary_chat', {});
+  await send(engine, 'Between us', id);
+  await engine.idle();
+  const messages = (await opened(engine, id)).messages;
+  assert.equal(messages.length, 2);
+  assert.equal((await engine.call('branch_here', { conversationId: id, messageId: messages[1].id })).error, 'error.messageGone');
+  assert.equal((await engine.call('branch', { req: { conversationId: id, messageId: messages[0].id, text: 'Edited', choice: { vendor: 'claude' } } })).error, 'error.messageGone');
+  assert.deepEqual((await ok(engine, 'state', {})).conversations, []);
 });
 
 test('an edited message and "Branch from here" make versions that find each other, also without the first one', async (t) => {
@@ -93,16 +126,8 @@ test('a chat moved to a project works there from its next message, with its file
   const engine = await started(world, t.after.bind(t));
   const id = await ok(engine, 'send', { req: { ...request(ASKED).req, files: [{ name: 'notes.txt', base64: base64('Look up') }] } });
   await engine.idle();
-  // What the turn may still write keeps a chat where it is for a moment.
-  const move = async (projectId: string) => {
-    for (let left = 600; ; left -= 1) {
-      const answer = await engine.call('move_to_project', { id, projectId });
-      if (left === 0 || !['error.rewind.busy', 'error.moveChat.busy'].includes(answer.error ?? '')) return answer;
-      await new Promise((over) => setTimeout(over, 50));
-    }
-  };
-  assert.equal((await move('other')).error, 'error.projectGone');
-  const { ok: moved, error } = await move('site');
+  assert.equal((await move(engine, id, 'other')).error, 'error.projectGone');
+  const { ok: moved, error } = await move(engine, id, 'site');
   assert.equal(error, undefined, engine.stderr);
   assert.deepEqual([moved.area, moved.projectId, moved.messages.length], ['project', 'site', 2]);
   assert.equal(read(join(world, 'data/attachments', id), 'notes.txt'), 'Look up');
