@@ -32,7 +32,7 @@ import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
-import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
+import { atStart, claimData, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
 import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
@@ -99,6 +99,11 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   const unhook = test ? undefined : installHook(dataDir, version, commit);
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
   const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
+  // The folder is claimed before anything moves in it, so no second engine opens in the middle of a move.
+  const claimed = await claimData(dataDir, outside.quit).catch((e: unknown) => {
+    held.close();
+    throw e;
+  });
   // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
   const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;
@@ -108,7 +113,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       return undefined;
     });
   const pool = workers();
-  const store = await hostStore(dataDir, pool, { claim: true }).catch(async (e: unknown) => {
+  const store = await hostStore(dataDir, pool, { claimed }).catch(async (e: unknown) => {
     moving?.close();
     held.close();
     await pool.close();

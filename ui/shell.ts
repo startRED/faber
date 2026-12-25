@@ -14,6 +14,8 @@ interface ElectronShell {
   connect(): void;
   invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
   listen(event: string, listener: (payload: unknown) => void): Unlisten;
+  /** The page's own storage changed: it goes to the disk soon. */
+  stored(): void;
   window: {
     minimize(): void;
     toggleMaximize(): void;
@@ -82,6 +84,30 @@ function engineOver(shell: ElectronShell) {
 }
 
 const engine = electron && engineOver(electron);
+
+/** Chromium writes localStorage to the disk 5 seconds after a change, and later still after many: a Faber that is killed would
+ * lose the place the person was in and the words they typed. So the shell hears of a change, at most once in this time. */
+const STORED_MS = 750;
+if (electron) {
+  let waiting = false;
+  const changed = () => {
+    if (waiting) return;
+    waiting = true;
+    setTimeout(() => {
+      waiting = false;
+      electron.stored();
+    }, STORED_MS);
+  };
+  const { setItem, removeItem } = Storage.prototype;
+  Storage.prototype.setItem = function (key, value) {
+    setItem.call(this, key, value);
+    if (this === localStorage) changed();
+  };
+  Storage.prototype.removeItem = function (key) {
+    removeItem.call(this, key);
+    if (this === localStorage) changed();
+  };
+}
 
 export function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (!electron || !engine) return tauriInvoke<T>(command, args);

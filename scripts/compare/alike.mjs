@@ -1,0 +1,75 @@
+// What both engines may write in their own way without anyone getting anything else. Each side is put in one form before the
+// two are compared, so the stored answers stay as Rust gave them. Every rule says why.
+
+/** The words of a normalized file, where a placeholder may stand for a number. */
+const parsed = (text) => {
+  try { return JSON.parse(text.replace(/([:[,]\s*)<([^<>"]+)>/g, '$1"<$2>"')); } catch { return undefined; }
+};
+const only = (value, keep) => Object.fromEntries(Object.entries(value).filter(([name, item]) => keep(name, item)));
+/** Nothing but zeros, nulls and empty texts and lists. */
+const blank = (value) => (value && typeof value === 'object' ? Object.values(value).every(blank) : !value);
+/** Fields the seeds put in as if a later version had written them: Rust drops them when it writes, here they may stay. */
+const LATER = new Set(['fromTheFuture', 'unknownPart', 'notKnownYet']);
+const today = (value) => {
+  if (Array.isArray(value)) return value.map(today);
+  return value && typeof value === 'object' ? Object.fromEntries(Object.entries(only(value, (name) => !LATER.has(name))).map(([name, item]) => [name, today(item)])) : value;
+};
+/** How long the work took, which only a record written on one line had replaced. */
+const TOOK = new Set(['took', 'workMs', 'spanMs', 'tookMs', 'durationMs', 'ms']);
+const timeless = (value) => {
+  if (Array.isArray(value)) return value.map(timeless);
+  return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, TOOK.has(name) && item !== null ? '<time it took>' : timeless(item)])) : value;
+};
+
+const FILES = [
+  // Rust writes its ledger as it closes, also when nothing was ever spent.
+  [/^data\/budget\.json$/, (text) => (blank(parsed(text) ?? 'damaged') ? undefined : text)],
+  // A list made again by any program that finds it was not its own. A chat nobody wrote in has a row in Rust's.
+  [/^data\/conversation-list\.json$/, (text) => {
+    const list = parsed(text);
+    return list ? { ...only(list, (name) => name !== 'build'), rows: list.rows.filter(({ index }) => index.message_count !== 0 || index.row?.title !== '') } : text;
+  }],
+  // A record is written whole when memory lets it go, which is a matter of time: then it is on one line, with every default.
+  // The file of a chat nobody wrote in stays behind in Rust; here it is never written.
+  [/^data\/conversations\/[^/]+\.json$/, (text) => {
+    const record = parsed(text);
+    if (!record || typeof record !== 'object') return text.replaceAll('\r\n', '\n');
+    if (record.title === '' && record.messages?.length === 0) return undefined;
+    return timeless(today({ ...record, sessions: record.sessions ?? {} }));
+  }],
+  [/^data\/(settings|projects)\.json$/, (text) => { const held = parsed(text); return held ? today(held) : text; }],
+];
+
+const system = (text) =>
+  text
+    .replace(/(Operating(?: |\+)system(?::|%3A)(?: |\+)windows(?: |\+))\d+/g, '$1<this PC>')
+    .replace(/(Build(?: |\+)commit(?::|%3A)(?: |\+))(?:[0-9a-f]{7,40}|unknown)/g, '$1<the program>');
+const step = (one) => {
+  const { ok } = one;
+  // A report names the system it is written on, and the program.
+  if (one.command === 'problem_report' && ok) return { ...one, ok: { ...ok, environment: system(ok.environment), url: system(ok.url) } };
+  // The same records, some of them already let go by memory and so on one line.
+  if (one.command === 'storage_usage' && ok?.byKind?.conversations > 0) return { ...one, ok: { ...ok, byKind: { ...ok.byKind, conversations: '<some>' } } };
+  return one;
+};
+/** The settings are sent whole at every change, and two changes close together may be one event: the last one stands. */
+const settled = (list) => {
+  const last = list.findLast?.((entry) => entry.kind === 'settings');
+  return last ? [last, ...list.filter((entry) => entry.kind !== 'settings')] : list;
+};
+
+/** A transcript with both engines' own ways put in one form. */
+export function alike(transcript) {
+  const files = {};
+  for (const [name, text] of Object.entries(transcript.files ?? {})) {
+    const rule = typeof text === 'string' && FILES.find(([where]) => where.test(name));
+    const held = rule ? rule[1](text) : text;
+    if (held !== undefined) files[name] = held;
+  }
+  return {
+    ...transcript,
+    ...(transcript.steps && { steps: transcript.steps.map(step) }),
+    ...(transcript.says && { says: Object.fromEntries(Object.entries(transcript.says).map(([name, list]) => [name, settled(list)])) }),
+    files,
+  };
+}

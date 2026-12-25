@@ -1,11 +1,27 @@
 // The data folder: what it holds and moving it.
 import { choiceOf, insideAProject } from '../host/storage_choice.ts';
 import { cancelMove, moveStatus, removeOld, requestMove, underDesktop } from '../host/storage_choice/storage_move.ts';
-import type { LeafFactory } from '../contract/ports.ts';
+import type { LeafFactory, Services } from '../contract/ports.ts';
+import type { CopyPort } from './copies.ts';
+import type { GoalsPlus } from './goals.ts';
+import type { LocalPlus } from './local.ts';
 import { installing } from './tools/install_hold.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { Fail } from '../shared/failure.ts';
 import { measure } from '../store/storage.ts';
+
+/** Rust's `is_working`: what a restart would cut. */
+const working = (s: Services): boolean =>
+  s.turns.running().items.length > 0 ||
+  // An install goes on after Stop, with nothing in the list.
+  s.tools.busy() ||
+  installing() ||
+  (s.copies as CopyPort).sweeping() ||
+  // The test of a local model, or a download the person may have left for the night.
+  (s.local as LocalPlus).working() ||
+  (s.goals as GoalsPlus).goalRunning() ||
+  // A conversation that goes on by itself works between its turns too.
+  [...s.conversations.loaded()].some((c) => c.keepGoing);
 
 /** `moves`: whether the shell shows a move, so one can be offered. */
 export const storageWith = (moves: () => boolean): LeafFactory<'storage'> => (s) => {
@@ -42,7 +58,7 @@ export const storageWith = (moves: () => boolean): LeafFactory<'storage'> => (s)
       async storage_move_request() {
         await requestMove(s.dataDir, await choiceOf(s), moves());
         // Restarting is only for a move that cuts nothing; otherwise it waits for the next start.
-        if (s.turns.running().items.length > 0 || s.tools.busy() || installing()) return false;
+        if (working(s)) return false;
         return s.shell('relaunch', null).then(() => true, () => false);
       },
       storage_move_cancel: () => cancelMove(s.dataDir),
