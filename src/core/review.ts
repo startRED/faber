@@ -1,6 +1,6 @@
 // Score read-only reviews and decide whether another round is useful.
 import { at } from './at.ts';
-import { asText, field } from './pending_a.ts';
+import { asText, field } from './value.ts';
 import type {
   ReviewDepth,
   ReviewFinding as Finding,

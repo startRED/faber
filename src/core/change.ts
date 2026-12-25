@@ -2,7 +2,8 @@
 // removed, and the first changed lines. The engine keeps this on the step so the screen never needs the whole input.
 import { at } from './at.ts';
 import type { Change, ChangedLine } from '../shared/model.ts';
-import { byCodePoint, field, isRecord } from './pending_a.ts';
+import { byCodePoint } from './text.ts';
+import { field, isRecord } from './value.ts';
 
 export type { Change, ChangedLine };
 

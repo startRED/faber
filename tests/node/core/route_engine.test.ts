@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { at } from '../../../src/core/at.ts';
 import * as r from '../../../src/core/route.ts';
-import { RUNNABLE } from '../../../src/core/pending_a.ts';
+import { RUNNABLE } from '../../../src/core/model.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
 
 const BOTH: Vendor[] = ['claude', 'codex'];

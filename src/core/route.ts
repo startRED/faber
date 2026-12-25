@@ -6,7 +6,8 @@
 import { at } from './at.ts';
 import { LOW_M } from './budget.ts';
 import type { ClarifyDecision, Effort, PaceNote, Pick, Vendor, WorkRisk, WorkSize } from '../shared/model.ts';
-import { apiPriceForPrompt, RUNNABLE } from './pending_a.ts';
+import { apiPriceForPrompt } from './usage.ts';
+import { RUNNABLE } from './model.ts';
 import { PROFILES, type Profile } from './route/profiles.ts';
 import { simple } from './route/simple.ts';
 import { clauses, type Asked } from './route/words.ts';
