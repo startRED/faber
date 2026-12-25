@@ -186,8 +186,9 @@ async function moveOne({ place, target, to, attempt, disk, step }: Run, { id, fo
     await mark('publishing');
     await retryBusy(() => renameNew(staged, published));
   }, async () => {
-    // Taken back before the staging copy goes: its absence must never read as a copy published.
-    await mark('unpublished').catch(() => {});
+    // Taken back before the staging copy goes: its absence must never read as a copy published. A note that cannot be
+    // written keeps the staging copy, and the move ends here.
+    if (!(await mark('unpublished').then(() => true, () => false))) return new Refusal(FAILED, true);
     return undo(FAILED)();
   });
   await guarded(async () => {

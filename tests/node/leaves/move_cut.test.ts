@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { recover } from '../../../src/projects/tools/moving.ts';
+import { recover, run } from '../../../src/projects/tools/moving.ts';
 import { temporaryFolder } from '../temp.ts';
 
 const put = (path: string, text: string): void => {
@@ -39,4 +39,26 @@ test('a folder that was in the way of the rename is never deleted, also after a 
   writeFileSync(journal, last);
   await recover(data, disk);
   assert.deepEqual([existsSync(copy), existsSync(original), existsSync(journal)], [true, true, false]);
+});
+
+test('a folder in the way of the rename survives, also when the note taking it back cannot be written', async () => {
+  const { data, copy, original } = cut(false);
+  const target = dirname(dirname(dirname(dirname(copy))));
+  const journal = join(data, 'storage-move', 'journal.json');
+  rmSync(journal);
+  rmSync(copy, { recursive: true });
+  let done = false;
+  const flush = async (): Promise<void> => {
+    if (done || !existsSync(journal) || !readFileSync(journal, 'utf8').includes('"publishing":true')) return;
+    done = true;
+    put(join(copy, 'SKILL.md'), 'somebody else');
+    // A file that may not be written over: the next note fails.
+    chmodSync(journal, 0o444);
+  };
+  await run(data, target, () => {}, { ...disk, flush }).catch(() => {});
+  assert.equal(done, true);
+  if (existsSync(journal)) chmodSync(journal, 0o666);
+  await recover(data, disk);
+  assert.equal(readFileSync(join(copy, 'SKILL.md'), 'utf8'), 'somebody else');
+  assert.equal(readFileSync(join(original, 'SKILL.md'), 'utf8'), 'notes');
 });
