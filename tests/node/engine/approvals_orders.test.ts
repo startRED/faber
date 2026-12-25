@@ -528,3 +528,18 @@ test('a card the plan stopped covering while an Always travelled waits for the c
   assert.equal(await call, 'ok');
   assert.deepEqual([d.answers(), d.card(id, 'late')?.tool], [['0:yes'], 'AskUserQuestion']);
 });
+
+test('an Always that the person takes back before the CLI confirmed it is not kept', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working('project', covered);
+  await d.asks(id, 'x', 'Bash', { command: 'npm test' });
+  d.script.delivery = undefined;
+  const click = answer(d, id, turn.reply, 'x', true, true);
+  await until(() => d.heard.length === 1);
+  await d.call('forget_grant', { id, tool: 'Bash' });
+  d.heard[0]?.ack.send('delivered');
+  assert.equal(await click, 'ok', 'the request itself was let through');
+  assert.equal(d.approvals.granted(id, 'Bash'), false);
+  await d.asks(id, 'y', 'Bash', { command: 'npm test' });
+  assert.deepEqual(d.waiting(id), ['y']);
+});
