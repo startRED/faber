@@ -277,6 +277,26 @@ export interface CapturedFile extends Capture {
   readonly protection: Buffer;
 }
 
+/** One of the files that `openMany` was asked for. */
+export type SeenFile =
+  /** The time was over before its turn: it was not opened. */
+  | { readonly found: 'late' }
+  /** What `openCaptured` would have rejected with. */
+  | { readonly found: 'failed'; readonly error: unknown }
+  | (Capture & { readonly found: 'open'; readonly protection: Buffer } & Pick<HeldFile, 'resolvedPath'>);
+
+/** Files opened together, in the order they were asked for. The caller closes it. */
+export interface ManyFiles extends Closable {
+  readonly files: readonly SeenFile[];
+  /** Closes all but these, by their place in `files`. */
+  keepOnly(which: readonly number[]): void;
+  /**
+   * What `readStable` says of each of these with the fingerprint and size it was opened with: its bytes, or the error. Each is
+   * closed right after, so it is read once.
+   */
+  read(which: readonly number[]): Promise<({ readonly bytes: Buffer } | { readonly error: unknown })[]>;
+}
+
 export type SwapStage = 'prepared' | 'beforeDisplace' | 'displaced' | 'beforeInstall';
 
 /** The file as it must be now: `mutate` changes nothing (`WouldBlock`) otherwise. */
@@ -307,6 +327,11 @@ export interface ProtectedRoot extends Closable {
   openFile(path: string): Promise<HeldFile>;
   /** `openFile`, `capture` and `protection` together, for scans of thousands of files. */
   openCaptured(path: string): Promise<CapturedFile>;
+  /**
+   * `openCaptured` of each, on threads of this root's own: one trip for all of them. A file larger than `keep` is only looked
+   * at, never held open. What has not begun within `within` milliseconds is `late`.
+   */
+  openMany(paths: readonly string[], limits: { readonly keep: number; readonly within: number }): Promise<ManyFiles>;
   /** Holds the very file `removePreserved` may remove, after its bytes were saved. */
   openRemovable(path: string): Promise<HeldFile>;
   /** Removes the held file. Returns the path instead when another file took its name: that one is kept. */

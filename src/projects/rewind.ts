@@ -4,7 +4,7 @@
 // It reads and hashes whole projects, so it belongs in a thread of its own (src/engine/rewind/). One call at a time.
 import { newId } from '../lib/ids.ts';
 import { withoutLast } from '../lib/text.ts';
-import { openRoot, type ProtectedRoot } from '../native/index.ts';
+import { type Capture, type HeldFile, openRoot, type ProtectedRoot } from '../native/index.ts';
 import { utf8 } from '../store/fault.ts';
 import { linkStat, realOf } from '../store/permissions/disk.ts';
 import { join } from '../store/permissions/path.ts';
@@ -31,9 +31,11 @@ const SLOW_MS = 2_000;
 const LINKS_MS = 2_000;
 /** They all go in one command line. */
 const NOTED_LINKS = 100;
-/** How many files are opened before their turn, and up to what size they are also read. */
-const AHEAD = 16;
+/** Files are opened this many at a time, one such group ahead of the one being saved. */
+const TOGETHER = 64;
+/** Up to what size a file is read before its turn, and how many bytes one group may read so: two groups are in memory. */
 const SMALL = 256 * 1024;
+const READ_AHEAD = 8 * 1024 * 1024;
 /** The most a capture can need: every file, its record, and the pack's index and rounding. */
 const CAPTURE_ROOM = BASELINE_LIMIT + RECOVERY_RESERVE / 2 + 4 * 1024 * 1024;
 
@@ -150,22 +152,28 @@ export class History extends Reviewer {
     const ordered = [...paths].sort(byteOrder).slice(0, PATH_LIMIT);
     const scan: Scan = { folder, reader, policy, snapshot, cached: previous?.files };
     // One file at a time would spend the whole time limit waiting on the disk. They are still taken in the order of their names.
-    const ahead: Promise<Opened | null>[] = [];
-    const open = (path: string): Promise<Opened | null> => {
-      const opened = performance.now() < deadline ? this.#openFile(path, scan) : Promise.resolve(null);
+    const open = (from: number): Promise<readonly First[]> => {
+      const opened = this.#openFiles(ordered.slice(from, from + TOGETHER), scan, deadline);
       opened.catch(() => undefined);
       return opened;
     };
-    for (const path of ordered.slice(0, AHEAD)) ahead.push(open(path));
     let size = 0;
-    for (const [at, path] of ordered.entries()) {
-      const first = ahead.shift();
-      const image = await this.#saveFile(path, scan, first ?? open(path), BASELINE_LIMIT - size);
-      const next = ordered[at + AHEAD];
-      if (next !== undefined) ahead.push(open(next));
-      if (!image) continue;
-      size += image.bytes;
-      snapshot.files.set(path, image);
+    let ahead = open(0);
+    try {
+      for (let from = 0; from < ordered.length; from += TOGETHER) {
+        const group = await ahead;
+        ahead = open(from + TOGETHER);
+        for (const [at, first] of group.entries()) {
+          const path = ordered[from + at] as string;
+          const image = await this.#saveFile(path, scan, first, BASELINE_LIMIT - size);
+          if (!image) continue;
+          size += image.bytes;
+          snapshot.files.set(path, image);
+        }
+      }
+    } finally {
+      // The root closes next: nothing may still be opening files under it.
+      await ahead.catch(() => undefined);
     }
     this.#noteLinks(folder, reader.path, snapshot);
     return snapshot;
@@ -240,13 +248,14 @@ export class History extends Reviewer {
     if (links.size > 0) this.#links.set(folder, [...links]);
   }
   /** Saves one file, or notes in the snapshot why not. One that changes while it is read gets a second try. */
-  async #saveFile(path: string, scan: Scan, first: Promise<Opened | null>, left: number): Promise<Image | null> {
+  async #saveFile(path: string, scan: Scan, first: First, left: number): Promise<Image | null> {
     const { snapshot, reader } = scan;
     for (let tries = 0; tries < 2; tries++) {
       let opened: Opened | null;
       try {
-        opened = await (tries === 0 ? first : this.#openFile(path, scan));
-        // While a file is read no other program can open it to write: a big one only in its turn, never sixteen at once.
+        if (tries === 0 && first?.found === 'failed') throw first.error;
+        opened = tries === 0 ? (first as Opened | null) : await this.#openFile(path, scan);
+        // While a file is read no other program can open it to write: a big one only in its turn, never many at once.
         if (opened?.found === 'large') opened = await this.#openFile(path, scan, true);
         if (opened === null) {
           snapshot.complete = false;
@@ -274,24 +283,71 @@ export class History extends Reviewer {
     snapshot.skipped.add(path);
     return null;
   }
-  /** What reading ahead does: everything but writing. A big file is closed again unread, except in its own turn (`whole`). */
-  async #openFile(path: string, { reader, policy, cached: saved }: Scan, whole = false): Promise<Opened> {
-    const { file, fingerprint, token: mark, protection: security, size } = await reader.openCaptured(path);
+  /** What reading ahead does: everything but writing. A big file is closed again unread until its own turn. */
+  async #openFiles(paths: readonly string[], scan: Scan, deadline: number): Promise<readonly First[]> {
+    const within = deadline - performance.now();
+    if (paths.length === 0 || within <= 0) return paths.map(() => null);
+    const many = await scan.reader.openMany(paths, { keep: SMALL, within });
     try {
-      if (size > FILE_LIMIT) throw new Fail('error.rewind.tooLarge');
-      const [identity, protection, token] = [bytesOf(fingerprint), bytesOf(security), mark ? bytesOf(mark) : undefined];
-      const about = { size, identity, protection, token };
-      const cached = saved?.get(path);
-      const unchanged = cached !== undefined && token !== undefined && cached.token === token && cached.identity === identity && cached.protection === protection && cached.bytes === size;
-      if (!(unchanged && policy.canReuseAdmission(path)) && !(await policy.allowsCopy(path, file))) return { ...about, found: 'refused' };
-      if (unchanged) return { ...about, found: 'unchanged', image: cached };
-      if (size > SMALL && !whole) return { ...about, found: 'large' };
-      const bytes = await file.readStable(fingerprint, size + 1);
-      if (bytes.length !== size) throw new Fail('error.rewind.storage');
-      return { ...about, found: 'read', bytes };
+      const firsts: First[] = [];
+      const reading: { readonly at: number; readonly about: About }[] = [];
+      let bytes = 0;
+      for (const [at, path] of paths.entries()) {
+        const file = many.files[at];
+        if (!file || file.found === 'late') firsts.push(null);
+        else if (file.found === 'failed') firsts.push(file);
+        else {
+          try {
+            const judged = await this.#judge(path, scan, file, file);
+            if (judged.found !== 'allowed') firsts.push(judged);
+            else {
+              firsts.push({ ...judged, found: 'large' });
+              if (judged.size > SMALL || bytes + judged.size > READ_AHEAD) continue;
+              bytes += judged.size;
+              reading.push({ at, about: judged });
+            }
+          } catch (error) {
+            firsts.push({ found: 'failed', error });
+          }
+        }
+      }
+      // No other program can save a file while it is open here.
+      many.keepOnly(reading.map(({ at }) => at));
+      const read = await many.read(reading.map(({ at }) => at));
+      for (const [i, { at, about }] of reading.entries()) {
+        const one = read[i];
+        if (!one || 'error' in one) firsts[at] = { found: 'failed', error: one?.error };
+        else if (one.bytes.length !== about.size) firsts[at] = { found: 'failed', error: new Fail('error.rewind.storage') };
+        else firsts[at] = { ...about, found: 'read', bytes: one.bytes };
+      }
+      return firsts;
+    } finally {
+      many.close();
+    }
+  }
+  /** One file in its own turn: a big one, or one that changed while it was read. */
+  async #openFile(path: string, scan: Scan, whole = false): Promise<Opened> {
+    const { file, ...captured } = await scan.reader.openCaptured(path);
+    try {
+      const judged = await this.#judge(path, scan, captured, file);
+      if (judged.found !== 'allowed') return judged;
+      if (judged.size > SMALL && !whole) return { ...judged, found: 'large' };
+      const bytes = await file.readStable(captured.fingerprint, judged.size + 1);
+      if (bytes.length !== judged.size) throw new Fail('error.rewind.storage');
+      return { ...judged, found: 'read', bytes };
     } finally {
       file.close();
     }
+  }
+  /** What may be done with an open file, before any byte of it is read. `file` is the one that would be read. */
+  async #judge(path: string, { policy, cached: saved }: Scan, { fingerprint, token: mark, protection: security, size }: Capture & { readonly protection: Buffer }, file: Pick<HeldFile, 'resolvedPath'>): Promise<Judged> {
+    if (size > FILE_LIMIT) throw new Fail('error.rewind.tooLarge');
+    const [identity, protection, token] = [bytesOf(fingerprint), bytesOf(security), mark ? bytesOf(mark) : undefined];
+    const about = { size, identity, protection, token };
+    const cached = saved?.get(path);
+    const unchanged = cached !== undefined && token !== undefined && cached.token === token && cached.identity === identity && cached.protection === protection && cached.bytes === size;
+    if (!(unchanged && policy.canReuseAdmission(path)) && !(await policy.allowsCopy(path, file))) return { ...about, found: 'refused' };
+    return unchanged ? { ...about, found: 'unchanged', image: cached } : { ...about, found: 'allowed' };
   }
   /** Null: the name led to a file the history may not read. */
   async #keep(opened: Opened, { folder }: Scan, left: number): Promise<Image | null> {
@@ -395,7 +451,16 @@ interface Scan {
   readonly cached: ReadonlyMap<string, Image> | undefined;
 }
 /** A file as it was found, before anything of it is written. */
-type Opened = { readonly size: number; readonly identity: string; readonly protection: string; readonly token: string | undefined } & (
+interface About {
+  readonly size: number;
+  readonly identity: string;
+  readonly protection: string;
+  readonly token: string | undefined;
+}
+type Judged = About & ({ readonly found: 'refused' } | { readonly found: 'allowed' } | { readonly found: 'unchanged'; readonly image: Image });
+/** What the first look at a file found; null when the time was over. */
+type First = Opened | { readonly found: 'failed'; readonly error: unknown } | null;
+type Opened = About & (
   | { readonly found: 'refused' }
   | { readonly found: 'unchanged'; readonly image: Image }
   | { readonly found: 'read'; readonly bytes: Buffer }

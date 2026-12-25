@@ -8,8 +8,9 @@ use napi_derive::napi;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, mpsc};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const BLOCK: usize = 1024 * 1024;
 
@@ -52,6 +53,11 @@ fn read_checked(file: &File, at: u64, limit: usize, check: impl Fn() -> io::Resu
         bytes.extend_from_slice(&block[..n]);
     }
     Ok(bytes)
+}
+
+/// The file from its start, as long as its fingerprint stays `wanted` around every block.
+fn read_stable(file: &File, wanted: &[u8], limit: usize) -> io::Result<Vec<u8>> {
+    read_checked(file, 0, limit, || if rewind::fingerprint(file)? == wanted { Ok(()) } else { Err(io::ErrorKind::WouldBlock.into()) })
 }
 
 fn size(value: f64) -> io::Result<u64> {
@@ -138,10 +144,7 @@ impl RawFile {
     #[napi]
     pub fn read_stable(&self, fingerprint: Buffer, limit: f64) -> Result<Later<Buffer>> {
         let wanted = fingerprint.to_vec();
-        self.on(move |file| {
-            let same = || if rewind::fingerprint(file)? == wanted { Ok(()) } else { Err(io::ErrorKind::WouldBlock.into()) };
-            Ok(read_checked(file, 0, length(limit)?, same)?.into())
-        })
+        self.on(move |file| Ok(read_stable(file, &wanted, length(limit)?)?.into()))
     }
     #[napi]
     pub fn write(&self, position: f64, bytes: Buffer) -> Result<Later<()>> {
@@ -322,9 +325,195 @@ fn approved(answered: &mpsc::Receiver<bool>, gone: impl Fn() -> bool) -> bool {
     }
 }
 
+/// A few threads for a scan of thousands of files. libuv's four are shared with everything else the engine reads, and a
+/// trip through its loop for each file costs more than the file.
+struct Crew(Vec<mpsc::Sender<Work>>);
+type Work = Arc<dyn Fn() + Send + Sync>;
+
+impl Crew {
+    fn new() -> io::Result<Self> {
+        let count = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 8));
+        let mut crew = vec![];
+        for _ in 0..count {
+            let (send, work) = mpsc::channel::<Work>();
+            // They end when the crew is dropped, after the work they already have.
+            match std::thread::Builder::new().name("faber-files".into()).spawn(move || work.into_iter().for_each(|work| work())) {
+                Ok(_) => crew.push(send),
+                // Fewer threads only take longer.
+                Err(_) if !crew.is_empty() => break,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(Self(crew))
+    }
+    /// `each` for every place below `count`, and `end` once all are done. Nothing here may run on the JavaScript thread.
+    fn share(&self, count: usize, each: impl Fn(usize) + Send + Sync + 'static, end: impl FnOnce() + Send + 'static) {
+        let (next, left, end) = (AtomicUsize::new(0), AtomicUsize::new(count.max(1)), Mutex::new(Some(end)));
+        let work: Work = Arc::new(move || {
+            loop {
+                let at = next.fetch_add(1, Ordering::Relaxed);
+                if at >= count.max(1) {
+                    return;
+                }
+                if at < count {
+                    each(at);
+                }
+                if left.fetch_sub(1, Ordering::AcqRel) == 1
+                    && let Some(end) = crate::lock(&end).take()
+                {
+                    end();
+                }
+            }
+        });
+        for thread in self.0.iter().take(count.max(1)) {
+            let _ = thread.send(work.clone());
+        }
+    }
+}
+
+/// One file of many: what `openCaptured` and `resolvedPath` say of it, or why it could not be opened.
+#[napi(object, object_from_js = false)]
+pub struct RawSeen {
+    /// The time was over before its turn: it was not opened.
+    pub late: bool,
+    pub error: Option<String>,
+    pub fingerprint: Option<Buffer>,
+    pub token: Option<Buffer>,
+    pub size: f64,
+    pub protection: Option<Buffer>,
+    pub place: Option<String>,
+    pub place_error: Option<String>,
+}
+
+struct Seen {
+    fingerprint: Vec<u8>,
+    token: Option<Vec<u8>>,
+    size: u64,
+    protection: Vec<u8>,
+    place: io::Result<Option<String>>,
+}
+
+/// The same questions as one file at a time, in the same order, all to the one handle that is then read.
+fn see(root: &Root, path: &str) -> io::Result<(File, Seen)> {
+    let file = root.open_file(path)?;
+    let (fingerprint, token, size) = rewind::capture_metadata(&file)?;
+    let protection = rewind::protection(&file)?;
+    let place = rewind::resolved_path(&file).and_then(|place| place.map(text).transpose());
+    Ok((file, Seen { fingerprint, token, size, protection, place }))
+}
+
+impl From<Option<io::Result<Seen>>> for RawSeen {
+    fn from(seen: Option<io::Result<Seen>>) -> Self {
+        let mut raw = RawSeen {
+            late: false,
+            error: None,
+            fingerprint: None,
+            token: None,
+            size: 0.0,
+            protection: None,
+            place: None,
+            place_error: None,
+        };
+        match seen {
+            None => raw.late = true,
+            Some(Err(error)) => raw.error = Some(told(error)),
+            Some(Ok(seen)) => {
+                raw.fingerprint = Some(seen.fingerprint.into());
+                raw.token = seen.token.map(Buffer::from);
+                raw.size = seen.size as f64;
+                raw.protection = Some(seen.protection.into());
+                match seen.place {
+                    Ok(place) => raw.place = place,
+                    Err(error) => raw.place_error = Some(told(error)),
+                }
+            }
+        }
+        raw
+    }
+}
+
+/// A failure as `index.ts` takes it apart, for one file among others that went well.
+fn told(error: io::Error) -> String {
+    fail(error).reason.to_string()
+}
+
+#[napi(object, object_from_js = false)]
+pub struct RawRead {
+    pub bytes: Option<Buffer>,
+    pub error: Option<String>,
+}
+
+/// A file still held open, with the fingerprint and size it had when it was opened.
+type Kept = Mutex<Option<(File, Vec<u8>, u64)>>;
+
+/// Files opened together. Those that may be read stay open until they are, or until this is closed.
+#[napi]
+pub struct RawMany {
+    seen: Mutex<Vec<RawSeen>>,
+    kept: Arc<Vec<Kept>>,
+    crew: Arc<Crew>,
+}
+
+#[napi]
+impl RawMany {
+    /// Once: it hands them over.
+    #[napi]
+    pub fn seen(&self) -> Vec<RawSeen> {
+        std::mem::take(&mut *crate::lock(&self.seen))
+    }
+    /// Reads these whole, each closed right after. The bytes of any other are never asked for.
+    #[napi]
+    pub fn read<'env>(&self, env: &'env Env, which: Vec<u32>) -> Result<Object<'env>> {
+        let (promise, answer) = env.create_deferred()?;
+        let kept = self.kept.clone();
+        let out: Arc<Vec<Mutex<Option<io::Result<Vec<u8>>>>>> = Arc::new(which.iter().map(|_| Mutex::new(None)).collect());
+        let done = out.clone();
+        self.crew.share(
+            which.len(),
+            move |at| {
+                let held = kept.get(which[at] as usize).and_then(|kept| crate::lock(kept).take());
+                let read = match held {
+                    Some((file, fingerprint, size)) => usize::try_from(size.saturating_add(1))
+                        .map_err(io::Error::other)
+                        .and_then(|limit| read_stable(&file, &fingerprint, limit)),
+                    None => Err(io::Error::new(io::ErrorKind::InvalidInput, "this file is not held open")),
+                };
+                *crate::lock(&out[at]) = Some(read);
+            },
+            move || {
+                promise.resolve(move |_| {
+                    Ok(done
+                        .iter()
+                        .map(|read| match crate::lock(read).take() {
+                            Some(Ok(bytes)) => RawRead { bytes: Some(bytes.into()), error: None },
+                            Some(Err(error)) => RawRead { bytes: None, error: Some(told(error)) },
+                            None => RawRead { bytes: None, error: Some(closed().reason.to_string()) },
+                        })
+                        .collect::<Vec<_>>())
+                })
+            },
+        );
+        Ok(answer)
+    }
+    /// Lets go of every file but these.
+    #[napi]
+    pub fn keep_only(&self, which: Vec<u32>) {
+        for (at, kept) in self.kept.iter().enumerate() {
+            if !which.contains(&(at as u32)) {
+                drop(crate::lock(kept).take());
+            }
+        }
+    }
+    #[napi]
+    pub fn close(&self) {
+        self.keep_only(vec![]);
+    }
+}
+
 #[napi]
 pub struct RawRoot {
     root: Slot<Root>,
+    crew: Mutex<Option<Arc<Crew>>>,
 }
 
 impl RawRoot {
@@ -339,7 +528,7 @@ impl RawRoot {
 
 #[napi]
 pub fn open_root(path: String) -> Later<RawRoot> {
-    later(move || Ok(RawRoot { root: Slot::new(Root::open(Path::new(&path))?) }))
+    later(move || Ok(RawRoot { root: Slot::new(Root::open(Path::new(&path))?), crew: Mutex::new(None) }))
 }
 
 #[napi]
@@ -347,6 +536,46 @@ impl RawRoot {
     #[napi]
     pub fn close(&self) {
         self.root.close();
+        drop(crate::lock(&self.crew).take());
+    }
+    /// Opens and checks these at once, on threads of this root's own. A file larger than `keep` is closed again right away;
+    /// one whose turn has not come in `within` milliseconds is not opened.
+    #[napi]
+    pub fn open_many<'env>(&self, env: &'env Env, paths: Vec<String>, keep: f64, within: f64) -> Result<Object<'env>> {
+        let (root, keep) = (self.root.get()?, size(keep).map_err(fail)?);
+        let until = Instant::now()
+            + Duration::try_from_secs_f64(within / 1000.0).map_err(|e| fail(io::Error::new(io::ErrorKind::InvalidInput, e)))?;
+        let crew = {
+            let mut crew = crate::lock(&self.crew);
+            match &*crew {
+                Some(crew) => crew.clone(),
+                None => crew.insert(Arc::new(Crew::new().map_err(fail)?)).clone(),
+            }
+        };
+        let (promise, answer) = env.create_deferred()?;
+        let kept: Arc<Vec<Kept>> = Arc::new(paths.iter().map(|_| Mutex::new(None)).collect());
+        let seen: Arc<Vec<Mutex<Option<io::Result<Seen>>>>> = Arc::new(paths.iter().map(|_| Mutex::new(None)).collect());
+        let (held, found, hands) = (kept.clone(), seen.clone(), crew.clone());
+        crew.share(
+            paths.len(),
+            move |at| {
+                if Instant::now() >= until {
+                    return;
+                }
+                let one = see(&root, &paths[at]).map(|(file, seen)| {
+                    if seen.size <= keep {
+                        *crate::lock(&held[at]) = Some((file, seen.fingerprint.clone(), seen.size));
+                    }
+                    seen
+                });
+                *crate::lock(&found[at]) = Some(one);
+            },
+            move || {
+                let seen = seen.iter().map(|one| crate::lock(one).take().into()).collect();
+                promise.resolve(move |_| Ok(RawMany { seen: Mutex::new(seen), kept, crew: hands }))
+            },
+        );
+        Ok(answer)
     }
     #[napi]
     pub fn path(&self) -> Result<String> {

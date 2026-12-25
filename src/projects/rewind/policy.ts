@@ -78,6 +78,9 @@ const keyFile = (path: string): boolean => {
   return KEY_FILES.has(name) || /\.(?:keystore|jks|ppk|tfvars)$|^service-account[^/]*\.json$|^secrets\.(?:ya?ml|json|toml)$/.test(name);
 };
 
+/** What an open file says its long name is. */
+type Named = Pick<HeldFile, 'resolvedPath'>;
+
 /** What a capture may read under `root`, the path of a held folder. */
 export class CapturePolicy {
   readonly #root: string;
@@ -95,11 +98,11 @@ export class CapturePolicy {
     return safe(path) && !secret(join(this.#root, path), true) && !keyFile(path) && !ownLog(`${this.#slashedRoot}/${path.toLowerCase()}`) && !this.#rootInRepository;
   }
   /** By the long name of the very file that is open: a short name can hide a secret one. */
-  async allowsFile(path: string, file: HeldFile): Promise<boolean> {
+  async allowsFile(path: string, file: Named): Promise<boolean> {
     return this.allowsResolved((await file.resolvedPath()) ?? join(this.#root, path));
   }
   /** The same before a new copy is made of it. */
-  async allowsCopy(path: string, file: HeldFile): Promise<boolean> {
+  async allowsCopy(path: string, file: Named): Promise<boolean> {
     const place = (await file.resolvedPath()) ?? join(this.#root, path);
     return !keyFile(place) && this.allowsResolved(place);
   }

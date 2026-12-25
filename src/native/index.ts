@@ -6,8 +6,8 @@ import { Socket } from 'node:net';
 import path from 'node:path';
 import type {
   Capture, CapturedFile, CleanupEntry, Closable, DesiredFile, DetachedOptions, EnvChanges, ExpectedFile, FileMetadata, FrontWindow, GraphicsCard,
-  HeldFile, JobAccounting, MemoryDirectory, NativeChild, NativeErrorCode, NativeFailure, NativePty, PipeConnection, ProcessIdentity, ProcessInfo,
-  ProcessTree, ProtectedRoot, PtyOptions, RefusalWhy, Removal, SpawnOptions, SwapStage, UserPathValue,
+  HeldFile, JobAccounting, ManyFiles, MemoryDirectory, NativeChild, NativeErrorCode, NativeFailure, NativePty, PipeConnection, ProcessIdentity, ProcessInfo,
+  ProcessTree, ProtectedRoot, PtyOptions, RefusalWhy, Removal, SeenFile, SpawnOptions, SwapStage, UserPathValue,
 } from './types.ts';
 
 export type * from './types.ts';
@@ -101,12 +101,19 @@ interface RawFile extends RawClosable {
 interface RawStep { stage(): SwapStage; file(): RawFile; answer(go: boolean): void }
 interface RawVersion { mark: Buffer; bytes: Buffer }
 interface RawCleanup { path: string; identity?: Buffer | null }
+interface RawSeen { late: boolean; error?: string | null; fingerprint?: Buffer | null; token?: Buffer | null; size: number; protection?: Buffer | null; place?: string | null; placeError?: string | null }
+interface RawMany extends RawClosable {
+  seen(): RawSeen[];
+  keepOnly(which: readonly number[]): void;
+  read(which: readonly number[]): Promise<{ bytes?: Buffer | null; error?: string | null }[]>;
+}
 interface RawRoot extends RawClosable {
   path(): string;
   identity(): Buffer;
   availableSpace(): Promise<number>;
   openFile(path: string): Promise<RawFile>;
   openCaptured(path: string): Promise<{ file(): RawFile; capture(): RawCapture; protection(): Buffer }>;
+  openMany(paths: readonly string[], keep: number, within: number): Promise<RawMany>;
   openRemovable(path: string): Promise<RawFile>;
   removePreserved(path: string, file: RawFile): Promise<string | null>;
   removeOwned(path: string): Promise<void>;
@@ -424,6 +431,38 @@ function cleanup(entries: RawCleanup[]): CleanupEntry[] {
   return entries.map((entry) => ({ path: entry.path, identity: entry.identity ?? null }));
 }
 
+/** One file's failure among others that went well: the same error as when it is asked for alone. */
+const failure = (text: string | null | undefined): unknown => parse(text ?? '') ?? new NativeError('Other', text ?? 'the addon gave no answer');
+
+function seenFile(raw: RawSeen): SeenFile {
+  if (raw.late) return { found: 'late' };
+  const { fingerprint, protection } = raw;
+  if (!fingerprint || !protection) return { found: 'failed', error: failure(raw.error) };
+  return {
+    found: 'open', fingerprint, token: raw.token ?? null, size: raw.size, protection,
+    resolvedPath: async () => {
+      if (raw.placeError) throw failure(raw.placeError);
+      return raw.place ?? null;
+    },
+  };
+}
+
+class Many implements ManyFiles {
+  readonly #raw: RawMany;
+  readonly files: readonly SeenFile[];
+  constructor(raw: RawMany) {
+    this.#raw = raw;
+    this.files = raw.seen().map(seenFile);
+  }
+  close(): void { this.#raw.close(); }
+  [Symbol.dispose](): void { this.close(); }
+  keepOnly(which: readonly number[]): void { this.#raw.keepOnly(which); }
+  async read(which: readonly number[]): Promise<({ readonly bytes: Buffer } | { readonly error: unknown })[]> {
+    const read = await later(() => this.#raw.read(which));
+    return read.map(({ bytes, error }) => (bytes ? { bytes } : { error: failure(error) }));
+  }
+}
+
 class RootFolder implements ProtectedRoot {
   readonly #raw: RawRoot;
   readonly path: string;
@@ -440,6 +479,9 @@ class RootFolder implements ProtectedRoot {
   async openCaptured(file: string): Promise<CapturedFile> {
     const raw = await later(() => this.#raw.openCaptured(file));
     return { ...captured(raw.capture()), protection: raw.protection(), file: new Held(raw.file()) };
+  }
+  async openMany(files: readonly string[], { keep, within }: { readonly keep: number; readonly within: number }): Promise<ManyFiles> {
+    return new Many(await later(() => this.#raw.openMany(files, keep, within)));
   }
   openRemovable(file: string): Promise<HeldFile> { return held(() => this.#raw.openRemovable(file)); }
   removePreserved(name: string, file: HeldFile): Promise<string | null> { return later(() => this.#raw.removePreserved(name, rawOf(rawFiles, file))); }

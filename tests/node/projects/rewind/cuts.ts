@@ -12,7 +12,7 @@ import type { RewindSavedConversation } from '../../../../src/shared/projects.ts
 import { CONVERSATION, Desk, message, newFolder } from './support.ts';
 
 const WRITES = ['mutate', 'openRemovable', 'renameNew', 'removePreserved', 'privateCreate', 'removeOwned', 'replaceOwned'] as const;
-const TAKEN = [...WRITES, 'finishSwap', 'openFile', 'openCaptured'] as const;
+const TAKEN = [...WRITES, 'finishSwap', 'openFile', 'openCaptured', 'openMany'] as const;
 type Name = (typeof TAKEN)[number];
 type Asked = readonly unknown[];
 type Journal = (stage: SwapStage, file: HeldFile) => Promise<void>;
@@ -58,7 +58,7 @@ export const endsAtWrite = async <T>(at: number, work: () => Promise<T>): Promis
 export const endsAt = async <T>(at: SwapStage, work: () => Promise<T>, { of, before = false }: { readonly of?: string; readonly before?: boolean } = {}): Promise<{ readonly done: T | null; readonly ended: boolean }> => {
   let ended = false;
   const done = await during((name, real, asked) => {
-    if (ended && name !== 'openFile' && name !== 'openCaptured') return over();
+    if (ended && !name.startsWith('open')) return over();
     if (name !== 'mutate') return real(...asked);
     const [path, expected, desired, temporary, said] = asked as [string, unknown, unknown, string, Journal];
     return real(path, expected, desired, temporary, async (stage: SwapStage, file: HeldFile) => {

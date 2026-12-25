@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { closeSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import type { ProtectedRoot } from '../../../../src/native/index.ts';
+import type { ManyFiles, ProtectedRoot, SeenFile } from '../../../../src/native/index.ts';
+import { gitNames, History } from '../../../../src/projects/rewind.ts';
 import { FILE_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
 import { recordsWith } from '../../../../src/projects/rewind/records.ts';
 import { decode, encode } from '../../../../src/shared/codec/json.ts';
@@ -12,9 +13,14 @@ import { type Between, during } from './cuts.ts';
 import { CONVERSATION, Desk, emptySaved, json, key, newFolder } from './support.ts';
 
 type Captured = Awaited<ReturnType<ProtectedRoot['openCaptured']>>;
+/** The same files held open, told of in another way. */
+const seenAs = (many: ManyFiles, change: (file: SeenFile, at: number) => SeenFile): Omit<ManyFiles, typeof Symbol.dispose> => ({
+  files: many.files.map(change), keepOnly: (which) => many.keepOnly(which), read: (which) => many.read(which), close: () => many.close(),
+});
 /** Not every volume keeps the journal that gives a file its token; there everything is read again. This one gives them all. */
 const tokens: Between = async (name, real, asked) => {
   const found = await real(...asked);
+  if (name === 'openMany') return seenAs(found as ManyFiles, (file) => (file.found === 'open' ? { ...file, token: file.token ?? file.fingerprint } : file));
   if (name !== 'openCaptured') return found;
   const captured = found as Captured;
   return { ...captured, token: captured.token ?? captured.fingerprint };
@@ -148,6 +154,94 @@ test('big files are not held open while others are read: another program has to 
   assert.deepEqual([coverage.saved, coverage.incomplete, others.length, open], [40, false, 40, 0]);
   // The next ones may be looked at in that moment, but none waits open for its turn.
   assert.ok(Math.min(...others.slice(16, 24)) <= 2, `${others.join(' ')}`);
+});
+
+/** `openMany` as it was before there was one: each file opened, asked and read by itself. */
+const oneByOne: Between = async (name, real, asked, root) => {
+  if (name !== 'openMany') return real(...asked);
+  const [paths, { keep }] = asked as Parameters<ProtectedRoot['openMany']>;
+  const held = new Map<number, Captured>();
+  const files: SeenFile[] = [];
+  for (const [at, path] of paths.entries()) {
+    try {
+      const captured = await root.openCaptured(path);
+      const { file, ...about } = captured;
+      const place = await file.resolvedPath();
+      files.push({ ...about, found: 'open', resolvedPath: async () => place });
+      if (about.size <= keep) held.set(at, captured);
+      else file.close();
+    } catch (error) {
+      files.push({ found: 'failed', error });
+    }
+  }
+  const letGo = (at: number): void => {
+    held.get(at)?.file.close();
+    held.delete(at);
+  };
+  return {
+    files,
+    keepOnly: (which: readonly number[]) => [...held.keys()].filter((at) => !which.includes(at)).forEach(letGo),
+    read: (which: readonly number[]) => Promise.all(which.map(async (at) => {
+      const { file, fingerprint, size } = held.get(at) as Captured;
+      return file.readStable(fingerprint, size + 1).then((bytes) => ({ bytes }), (error: unknown) => ({ error })).finally(() => letGo(at));
+    })),
+    close: () => [...held.keys()].forEach(letGo),
+  };
+};
+test('reading many files at once saves what reading each by itself does, byte for byte', async () => {
+  const s = await Desk.start();
+  const outside = newFolder('outside');
+  writeFileSync(join(outside, 'theirs'), 'not of this project');
+  const names = Array.from({ length: 200 }, (_, i) => `src/part${i % 9}/file${i}.js`);
+  names.forEach((name, i) => s.write(name, Buffer.alloc((i % 50) * 997, `${i % 50} `)));
+  // More than one group may read before its turn, in one group.
+  const blocks = Array.from({ length: 45 }, (_, i) => `blocks/${String(i).padStart(2, '0')}`);
+  blocks.forEach((name, i) => s.write(name, Buffer.alloc(200 * 1024 + i, `block ${i} `)));
+  const deep = `${'a folder with a long name/'.repeat(12)}deep.txt`;
+  for (const name of [deep, 'large', 'secrets.yaml', '.env', 'twice', 'written', 'nested/source', 'nested/.git/config']) s.write(name, name === 'large' ? Buffer.alloc(3_000_000, 'large ') : name);
+  const huge = openSync(s.path('huge'), 'w');
+  ftruncateSync(huge, FILE_LIMIT + 1);
+  closeSync(huge);
+  linkSync(s.path('twice'), s.path('again'));
+  symlinkSync(outside, s.path('junction'), 'junction');
+  s.git.names = [...names, ...blocks, deep, 'large', 'huge', 'secrets.yaml', '.env', 'twice', 'again', 'written', 'nested/source', 'junction', 'junction/theirs', 'gone', 'src', 'large/below'];
+  const writer = openSync(s.path('written'), 'r+');
+  const saved: unknown[] = [];
+  try {
+    for (const way of [oneByOne, ((_, real, asked) => real(...asked)) satisfies Between]) {
+      const data = newFolder('data');
+      const history = await History.open(data, 1, gitNames(s.git.executor));
+      try {
+        const { id } = await during(way, () => history.capture({ root: s.folder, conversation: CONVERSATION, saved: emptySaved(), message: 'm1', turn: 't1', at: 1, unknownAuthor: false }));
+        const [store] = readdirSync(join(data, 'rewind')).filter((name) => /^[0-9a-f]{64}$/.test(name)).map((name) => join(data, 'rewind', name)) as [string];
+        const packs = readdirSync(join(store, 'objects/pack')).sort();
+        const { before } = json(join(store, 'points', `${id}.json`));
+        saved.push({ before, work: history.work, packs: packs.map((name) => [name, readFileSync(join(store, 'objects/pack', name)).toString('base64')]) });
+      } finally {
+        history.close();
+      }
+    }
+  } finally {
+    closeSync(writer);
+  }
+  const [one, all] = saved as any[];
+  assert.deepEqual(all, one);
+  assert.deepEqual([Object.keys(all.before.files).length, all.before.skipped, all.before.absent], [names.length + blocks.length + 2, ['again', 'huge', 'junction/theirs', 'twice', 'written'], ['gone', 'large/below']]);
+});
+
+test('a file whose long name is a secret one is never read, and one whose turn came too late is told', async () => {
+  const s = await Desk.start();
+  s.git.names = ['late', 'plain', 'short'];
+  for (const name of s.git.names) s.write(name, `private ${name}`);
+  const asked: number[] = [];
+  const { id, coverage } = await during(async (name, real, args) => {
+    if (name === 'openCaptured') assert.fail('nothing is opened a second time');
+    if (name !== 'openMany') return real(...args);
+    const many = seenAs(await real(...args) as ManyFiles, (file, at) => (at === 0 ? { found: 'late' } : at === 2 && file.found === 'open' ? { ...file, resolvedPath: async () => s.path('.env') } : file));
+    return { ...many, read: (which: readonly number[]) => (asked.push(...which), many.read(which)) };
+  }, () => s.capture('m1', 1));
+  const { before } = json(join(s.store, 'points', `${id}.json`));
+  assert.deepEqual([asked, Object.keys(before.files), before.excluded, coverage.incomplete], [[1], ['plain'], ['short'], true]);
 });
 
 test('a file that is too large makes the point partial, and a listing that fails is an error', async () => {
