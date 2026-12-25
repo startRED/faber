@@ -264,7 +264,7 @@ test('a helper in another folder is not asked for names', async () => {
   assert.equal(suspected[1], false);
 });
 
-test('all outstanding names share one second before the author is recorded', async () => {
+test('all outstanding names share one wait before the author is recorded', async () => {
   for (const stalled of [false, true]) {
     const suspected: boolean[] = [];
     const desk = await recordingAuthors(suspected);
@@ -282,7 +282,7 @@ test('all outstanding names share one second before the author is recorded', asy
     await desk.s.turns.sendByItself(id, 'More work.', { why: 'wake.asked' });
     await until(() => asked === 2 || suspected.length === 2);
     assert.equal(asked, 2);
-    desk.clock.tick(999);
+    desk.clock.tick(1_499);
     await settled();
     assert.deepEqual(suspected, [false]);
     if (stalled) desk.clock.tick(1);
@@ -525,7 +525,7 @@ test('an idle tree that stops answering cannot authorize undo', async () => {
   });
   const restore = keyOf(desk.restore(id, message));
   await Promise.race([asking.promise, restore]);
-  desk.clock.tick(1_000);
+  desk.clock.tick(1_500);
   assert.equal(await restore, 'error.rewind.running');
   assert.equal(desk.read('a.txt'), 'after');
 });

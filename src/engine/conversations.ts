@@ -99,7 +99,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
   const write = async (id: string, draft?: LiveConversation): Promise<void> => {
     const entry = memory.get(id);
-    if (leaving.has(id)) return;
+    if (dropping.has(id)) return;
     if (!entry || (!entry.kept && !draft)) return void failing.delete(id);
     // One that failed already is not waited for at each change: whoever clicks would wait for nothing. The retry comes by itself.
     const patient = !refused.has(id);
@@ -145,7 +145,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       return;
     }
     if (pieces) return inOrder(id, async () => {
-      if (memory.get(id) !== entry || leaving.has(id)) throw gone();
+      if (memory.get(id) !== entry || dropping.has(id)) throw gone();
       const previous = entry.record.pieceValues;
       const late = Promise.withResolvers<never>();
       const cancel = s.clock.after(WRITE_LIMIT, () => late.reject(new Fail('error.store.write')));
@@ -172,6 +172,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       saveFailed(id, e);
       throw new Fail(saveKey(e));
     }
+    // A conversation being deleted is not written any more: whoever asked must not go on as if it were.
+    if (dropping.has(id)) throw gone();
   };
 
   const savedBy: Conversations['savedBy'] = async (work, atMost, draft) => {
@@ -325,7 +327,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       );
     };
   };
+  /** Being deleted: nothing new begins there. A restore under way may still finish, and save. */
   const leaving = new Set<string>();
+  /** Its deletion went past the last look: its record is not written any more. */
+  const dropping = new Set<string>();
   const removing = new Map<string, Promise<void>>();
   const remove = (id: string, discard = false, known?: Conversation): Promise<void> => {
     const pending = removing.get(id);
@@ -357,6 +362,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       leaving.add(id);
       await mayRemove();
       if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
+      dropping.add(id);
       // Its process goes first: a turn still running would write the record again.
       s.sessions.retire(id, true);
       // An unsaved draft goes with its session, before folder cleanup can yield to another start.
@@ -366,7 +372,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         memory.delete(id);
       }
       await saves.drop(id);
-      // Leaving blocks new writes. Drain the earlier ones without making shutdown wait for deletion.
+      // Dropping blocks new writes. Drain the earlier ones without making shutdown wait for deletion.
       if (writes.busy(id)) await inOrder(id, async () => {});
       const c = memory.get(id)?.record ?? head;
       await s.store.conversations.remove(id, head?.temporary, c?.temporary && c.temporaryAttachments?.length ? async () => {
@@ -376,6 +382,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     } catch (e) {
       if (draft && !memory.has(id)) memory.set(id, draft);
       leaving.delete(id);
+      dropping.delete(id);
       await putBack().catch(() => {});
       // What was not saved yet when its mark was dropped still has to be.
       const entry = memory.get(id);
@@ -387,6 +394,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
     forget(id, true);
     leaving.delete(id);
+    dropping.delete(id);
     copy?.drop();
     await keepFamily(s, id, head?.branchOf);
     // Temporary chats own only listed files. An unreadable record may have chosen this folder.
@@ -762,7 +770,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       // At once: the end of a Windows session gives a few seconds, and another module may take them all, as may a temporary
       // chat, which goes only after its app, git and a restore. A file held for a moment is tried again at once too.
       const left = await saveAll();
-      await within(Promise.all([closeOtherTemporary(), cleaned]), left, undefined, s.clock);
+      // One file that is stuck does not leave the temporary chats behind.
+      await within(Promise.all([closeOtherTemporary(), cleaned]), Math.max(left, 1_000), undefined, s.clock);
     },
     async last() {
       const left = await saveAll();

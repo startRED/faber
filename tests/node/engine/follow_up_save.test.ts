@@ -137,7 +137,7 @@ for (const end of ['timeout', 'Stop', 'shutdown']) {
 }
 
 for (const end of ['Stop', 'failure', 'removal', 'shutdown', 'success']) {
-  test(`a steered turn owns both closing saves through ${end}`, async () => {
+  test(`the closing saves of replies a message followed: ${end}`, async () => {
     const d = await openDesk({ folder: temporaryFolder('steered-close'), replaced: { plans } });
     const { id } = await d.working('project');
     Object.assign(d.live.get(id)!, { effort: 'medium' });
@@ -165,7 +165,8 @@ for (const end of ['Stop', 'failure', 'removal', 'shutdown', 'success']) {
       d.done(id);
       assert.ok(d.s.turns.current(id));
     }
-    assert.deepEqual(signals.map((signal) => signal.aborted), [end !== 'success', end !== 'success']);
+    const over = end === 'removal' || end === 'shutdown';
+    assert.deepEqual(signals.map((signal) => signal.aborted), [over, over]);
     held.resolve();
     await settled();
     d.clock.tick(30_000);

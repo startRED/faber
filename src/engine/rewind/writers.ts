@@ -14,8 +14,8 @@ interface Session {
   active: readonly string[];
   unknown: boolean;
   recheck?: () => Promise<void>;
-  /** Its conversation let it go; its processes may still be ending. */
-  closing: boolean;
+  /** Its conversation let it go; its processes may still be ending. Over once they ended. */
+  closing?: PromiseWithResolvers<void>;
   /** All its processes ended before the conversation let it go. */
   ended: boolean;
 }
@@ -41,7 +41,7 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
   const sessionOf = (conversation: string, sid: number, folder?: string): Session => {
     const key = keyOf(conversation, sid);
     const live = s.sessions.live(conversation);
-    const session = sessions.get(key) ?? { conversation, sid, folder: folder ?? (live?.sid === sid ? live.folder : null), active: [], unknown: false, closing: false, ended: false };
+    const session = sessions.get(key) ?? { conversation, sid, folder: folder ?? (live?.sid === sid ? live.folder : null), active: [], unknown: false, ended: false };
     sessions.set(key, session);
     return session;
   };
@@ -58,7 +58,7 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
       // A CLI that is starting runs the person's hooks before it says anything.
       const starting = !others && live?.sid === session.sid && live.model === undefined && !session.ended;
       if (starting) reported.add('startup');
-      unknown ||= session.closing || starting;
+      unknown ||= session.closing !== undefined || starting;
     }
     const writers = [...reported].sort();
     const c = s.conversations.get(id);
@@ -155,13 +155,19 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
 
   return {
     place, about, locate, located, running, checking, revision, observe, bump, deleted,
-    async recheck(folder: string): Promise<boolean> {
-      const pending = [...sessions.values()].filter((session) => session.recheck && inside(session.conversation, folder) !== false);
-      if (!pending.length) return true;
-      const late = Promise.withResolvers<boolean>();
-      const cancel = s.clock.after(1_000, () => late.resolve(false));
+    /** Whether every session here answered. One that is closing cannot: what it may still write is `running`'s to say. Those of
+     * `ending`, whose next turn is about to begin, are given the same time to end. */
+    async recheck(folder: string, ending?: string): Promise<boolean> {
+      const pending = [...sessions.values()].filter((session) => session.recheck && !session.closing && inside(session.conversation, folder) !== false);
+      const closing = ending === undefined ? [] : ownSessions(ending).flatMap((session) => session.closing?.promise ?? []);
+      if (!pending.length && !closing.length) return true;
+      const late = Promise.withResolvers<false>();
+      // Longer than the look at each process takes at most, so that its own answer is heard.
+      const cancel = s.clock.after(1_500, () => late.resolve(false));
       const checked = Promise.allSettled(pending.map(async (session) => session.recheck?.()));
-      const ready = await Promise.race([checked.then((results) => results.every((result) => result.status === 'fulfilled')), late.promise]);
+      const answered = Promise.race([checked.then((results) => results.every((result) => result.status === 'fulfilled')), late.promise]);
+      await Promise.race([Promise.all(closing), late.promise]);
+      const ready = await answered;
       cancel();
       return ready;
     },
@@ -187,13 +193,14 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
       const session = sessions.get(keyOf(conversation, sid));
       if (session?.ended) sessions.delete(keyOf(conversation, sid));
       else if (session) {
-        session.closing = true;
+        session.closing ??= Promise.withResolvers();
         delete session.recheck;
       }
       observe(conversation);
     },
     ended(conversation: string, sid: number): void {
       const session = sessions.get(keyOf(conversation, sid));
+      session?.closing?.resolve();
       if (session && s.sessions.live(conversation)?.sid === sid) {
         delete session.recheck;
         Object.assign(session, { active: [], unknown: false, ended: true });

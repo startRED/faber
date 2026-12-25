@@ -249,7 +249,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     };
     try {
       const root = await writers.locate(id);
-      const certain = !steered && await writers.recheck(root);
+      const certain = !steered && await writers.recheck(root, id);
       const late = Promise.withResolvers<void>();
       const cancel = s.clock.after(SEAL_WAIT, late.resolve);
       const inTheWay = (): Promise<void> | undefined => (busy?.by === null || busy?.by === id ? busy.over.promise : undefined);
