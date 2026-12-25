@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { api, type GoalRow, type GoalsView, type Project } from '../../ui/api.ts';
 import { money, t, useLanguage } from '../../ui/i18n.ts';
 import { ProjectGoals } from '../../ui/ProjectGoals.tsx';

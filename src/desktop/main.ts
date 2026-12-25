@@ -429,7 +429,7 @@ void app.whenReady().then(async () => {
   if (!testmode.hidden) {
     tray = createTray({
       dataDir,
-      icons: path.join(root, 'src-tauri', 'icons'),
+      icons: path.join(root, 'assets'),
       window: window.current,
       show: () => void window.show(),
       showConversation: (id) => void showConversation(id).catch(() => {}),
