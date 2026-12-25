@@ -1,0 +1,69 @@
+// The package holds every file the app opens (scripts/package-files.mjs): a missing one would only show on a person's PC.
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { APP, CLI, packedFor, stageApp } from '../../../scripts/dist.mjs';
+import { needsOf, readsOf } from '../../../scripts/package-files.mjs';
+
+const folder = mkdtempSync(path.join(tmpdir(), 'faber-package-'));
+const staged = path.join(folder, 'app');
+const put = (root: string, files: Record<string, string>) => {
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  }
+};
+before(() => {
+  const screen = path.join(folder, 'screen');
+  put(screen, { 'index.html': '', 'assets/main.js': 'const load = (name) => import(name);' });
+  stageApp(staged, '3.0.0', screen);
+});
+after(() => rmSync(folder, { recursive: true, force: true }));
+
+test('the package holds everything the app and the command line open', () => {
+  const app = packedFor(APP, staged);
+  // One of each kind: a script, the screen, the words, a guide a session reads, a program, a theme, a package.
+  for (const file of ['src/desktop/preload.cjs', 'dist/assets/main.js', 'ui/locales/startup-refusal.json', 'src/projects/guide/guide.md',
+    'src/engine/dictation/worker.py', 'assets/themes.json', 'assets/tray-32.png', 'node_modules/marked/lib/marked.esm.js']) {
+    assert.ok(app.includes(file), file);
+  }
+  const cli = packedFor([CLI], staged);
+  assert.ok(cli.length < app.length / 2, `the command line carries ${cli.length} files`);
+});
+
+test('a file that is not packed is named, whatever opens it', () => {
+  const taken = ['assets/tray-24.png', 'src/projects/guide/guide.md', 'src/worker/entry.js', 'src/desktop/preload.cjs', 'node_modules/marked/lib/marked.esm.js'];
+  const aside = (file: string) => path.join(folder, path.basename(file));
+  for (const file of taken) renameSync(path.join(staged, file), aside(file));
+  try {
+    assert.throws(() => packedFor(APP, staged), (e: Error) => taken.every((file) => e.message.includes(`\n  ${file} (`)));
+  } finally {
+    for (const file of taken) renameSync(aside(file), path.join(staged, file));
+  }
+});
+
+test('the files a script opens are read from its text', () => {
+  const read = (text: string) => readsOf('src/a/b.js', text);
+  assert.deepEqual(read(`
+    import x from './x.js'; export * from '../y.js'; const z = await import('./z.js');
+    import { readFileSync } from 'node:fs';`).imports, ['./x.js', '../y.js', './z.js', 'node:fs']);
+  const named = (text: string) => read(text).places;
+  assert.deepEqual(named("readFileSync(new URL('./guide.md', import.meta.url))"), [{ at: 'src/a/guide.md', open: false }]);
+  assert.deepEqual(named("const root = path.join(import.meta.dirname, '..', '..'); path.join(root, 'assets', `tray-${size}.png`)").at(-1), { at: 'assets/tray-', open: true });
+  assert.deepEqual(named("const root = path.resolve(import.meta.dirname, '../..'); const DOCS = 'docs/x'; join(root, DOCS, name)").at(-1), { at: 'docs/x/', open: true });
+  assert.throws(() => read('await import(name)'), /only known when it runs/);
+});
+
+test('a folder whose files are chosen at run time is needed whole, as the repository has it', () => {
+  const [source, lacking] = [path.join(folder, 'source'), path.join(folder, 'lacking')];
+  put(source, { 'src/a.ts': '', 'words/en.json': '{}', 'words/pt.json': '{}' });
+  const text = "import { join } from 'node:path'; read(join(import.meta.dirname, '../words', name));";
+  put(lacking, { 'src/a.js': text, 'words/en.json': '{}' });
+  const { needed, missing } = needsOf(['src/a.js'], { staged: lacking, source });
+  assert.deepEqual(needed, ['src/a.js', 'words/en.json', 'words/pt.json']);
+  assert.deepEqual(missing, ['words/pt.json (src/a.js)']);
+  put(lacking, { 'src/a.js': "import { join } from 'node:path'; read(join(import.meta.dirname, '..', name));" });
+  assert.throws(() => needsOf(['src/a.js'], { staged: lacking, source }), /name the folder/);
+});

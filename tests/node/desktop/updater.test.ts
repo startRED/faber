@@ -64,6 +64,7 @@ const world = (t: TestContext, over: Partial<UpdateHost> = {}): World => {
     noteResume: async () => void w.did.push('resume'),
     shutDown: async () => void w.did.push('shut down'),
     exit: () => void w.did.push('exit'),
+    wanted: () => false,
     relaunch: (tray) => void w.did.push(`relaunch ${tray}`),
     announce: () => {},
     ...over,
@@ -119,6 +120,17 @@ test('a ready update installs when idle with the window hidden: shut down, then 
   assert.equal(w.did.length, 4);
   assert.deepEqual([w.did[0], w.did[1], w.did[3]], ['reserve', 'shut down', 'exit']);
   assert.match(w.did[2]!, /Faber-setup\.exe .*\/AFTER=tray /);
+});
+
+test('Faber opened by the person while it closes for an update comes back with its window', windows, async (t) => {
+  const w = world(t, { wanted: () => w.did.includes('shut down') });
+  starting(t, w.did);
+  await looping(w, () => w.did.includes('exit'));
+  assert.match(w.did[2]!, /Faber-setup\.exe .*\/AFTER=window /);
+  const failed = world(t, { wanted: () => true });
+  starting(t, failed.did, true);
+  await looping(failed, () => failed.did.some((step) => step.startsWith('relaunch')));
+  assert.equal(failed.did.at(-1), 'relaunch false');
 });
 
 test('a ready update waits while the window is visible', windows, async (t) => {
