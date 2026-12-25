@@ -1,11 +1,14 @@
 // The checks of a project's conversations: Faber's own run before a done may stand (checks/gate.ts), and the agent's `verify`
 // and `map` tools (verifying.ts). The verifier itself is src/projects/verify.ts; there is one, so two conversations never build
-// at the same time.
+// at the same time. Also what is looked at around a reply: the pictures of its pages (pictures.ts) and where else its mistake
+// still is (look.ts).
 import type { ModuleFactory, Services } from '../contract/ports.ts';
 import { onDisk, realRunner, type Verifier, verifier } from '../projects/verify.ts';
 import { join } from '../store/permissions/path.ts';
 import { doneGate } from './checks/gate.ts';
 import { committing } from './commit.ts';
+import { lookingAround } from './look.ts';
+import { answerPictures } from './pictures.ts';
 import { verifying } from './verifying.ts';
 
 const real = (s: Services): Verifier =>
@@ -22,25 +25,51 @@ const real = (s: Services): Verifier =>
 export const buildChecks = (make: (s: Services) => Verifier | null = real): ModuleFactory<'checks'> => (s) => {
   const v = verifying(s, make(s));
   const gate = doneGate(s, v);
+  const pictures = answerPictures(s);
+  const look = lookingAround(s);
+  /** The reply under way in each conversation: one that a queued message followed at once has no news of its end. */
+  const replies = new Map<string, string>();
+  const ended = (conversation: string, reply: string): void => {
+    if (replies.get(conversation) !== reply) return;
+    replies.delete(conversation);
+    look.ended(conversation, reply);
+    pictures.ended(conversation, reply);
+  };
   const listening: (() => void)[] = [];
   return {
     port: {
       running: (id) => gate.holds(id) || committing(s, id) || s.conversations.get(id)?.messages.at(-1)?.checks?.state === 'running',
       stop: v.stop,
       holdsEnd: gate.holdsEnd,
-      picture: () => {},
+      picture: pictures.ended,
     },
     calls: { verifyCall: v.verifyCall, mapCall: v.mapCall },
     async start() {
       // Nobody hears the checks of a session that is gone or of a turn that was stopped.
       listening.push(
-        s.news.on('gone', ({ conversation }) => v.stop(conversation)),
+        s.news.on('gone', ({ conversation }) => {
+          v.stop(conversation);
+          replies.delete(conversation);
+          pictures.forget(conversation);
+        }),
         s.news.on('sessionEnded', ({ conversation }) => void (gate.holds(conversation) || v.stop(conversation))),
-        s.news.on('turnEnded', ({ conversation, ok }) => void (!ok && v.stop(conversation))),
+        s.news.on('turnStarted', (turn) => {
+          const last = replies.get(turn.conversation);
+          if (last === turn.reply) return;
+          if (last !== undefined) ended(turn.conversation, last);
+          replies.set(turn.conversation, turn.reply);
+          look.started(turn);
+          pictures.started(turn);
+        }),
+        s.news.on('turnEnded', ({ conversation, reply, ok }) => {
+          if (!ok) v.stop(conversation);
+          ended(conversation, reply);
+        }),
       );
     },
     async stop() {
       for (const end of listening.splice(0)) end();
+      pictures.close();
       v.stopAll();
     },
   };
