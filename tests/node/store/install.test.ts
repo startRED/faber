@@ -410,8 +410,24 @@ test('an Antigravity manifest cannot send the download elsewhere or name another
 test('an agy.exe already in place is left alone', async (t) => {
   const r = rig(t, 'gemini');
   writeFileSync(path.join(r.destination, 'agy.exe'), 'running');
-  await r.run();
-  assert.deepEqual([readFileSync(path.join(r.destination, 'agy.exe'), 'utf8'), r.requests, r.calls], ['running', [], []]);
+  const ran: string[] = [];
+  await r.run({ run: async (program, args) => (ran.push(`${path.basename(program)} ${args.join(' ')}`), { code: 0, stdout: '1.5.14', stderr: '' }) });
+  assert.deepEqual([readFileSync(path.join(r.destination, 'agy.exe'), 'utf8'), r.requests, ran], ['running', [], ['agy.exe --version']]);
+});
+
+test('an agy.exe that does not start is replaced by a whole one', async (t) => {
+  for (const broken of [() => Promise.reject(new Error('not a program')), async () => ({ code: 3221225595, stdout: '', stderr: '' })]) {
+    const r = rig(t, 'gemini');
+    const program = path.join(r.destination, 'agy.exe');
+    writeFileSync(program, 'cut half way');
+    const ran: string[] = [];
+    const run: InstallPorts['run'] = (_program, args) => {
+      ran.push(args.join(' '));
+      return args[0] === '--version' ? broken() : Promise.resolve({ code: 0, stdout: '', stderr: '' });
+    };
+    assert.equal(await r.run({ run }), program);
+    assert.deepEqual([readFileSync(program, 'utf8'), ran, tree(r.destination)], ['abc', ['--version', 'install'], ['agy.exe']]);
+  }
 });
 
 test('a copy cut half way never has the program\'s name, and the next install takes it away', async (t) => {
