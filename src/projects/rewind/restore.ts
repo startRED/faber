@@ -690,6 +690,8 @@ export class Restorer extends Store {
     for (const pending of this.pending(id).sort((a, b) => a.at - b.at)) {
       const journal = copyOf(pending);
       journal.expires = Math.max(journal.expires, at + RETENTION);
+      // A file the cut came before is no half of anything, also when somebody wrote in it since.
+      const begun = journal.operations.map(({ applied, displaced, installing }) => applied || displaced !== null || installing);
       await this.#recoverTemporaries(journal);
       // The cut can be between a file's step and the journal's word of it, so the disk is asked. A version nobody expected
       // is kept, never replaced here.
@@ -711,7 +713,7 @@ export class Restorer extends Store {
       // Half of the files moved: the messages stay, and what was saved remains there to be undone.
       else {
         journal.after = changed ? taken(changed) : saved;
-        mixed ||= journal.operations.some((operation) => operation.applied);
+        mixed ||= journal.operations.some(({ applied }, index) => applied && begun[index]);
       }
       journal.files_done = true;
       await this.#commit(journal);
