@@ -1,7 +1,7 @@
 // The browser pane's views (`PaneCalls` of src/contract/pane.ts): this process opens, places, loads and asks, and reports
 // what the views tell. A view is a page of the main window with no preload and no Node, sandboxed, that opens no window,
 // starts no download and goes nowhere the engine's last list of blocked hosts refuses.
-import { type BrowserWindow, screen, type WebContents, WebContentsView } from 'electron';
+import { type AuthenticationResponseDetails, type AuthInfo, type BrowserWindow, type Certificate, clipboard, screen, type WebContents, WebContentsView } from 'electron';
 import { PARKED, type PaneCalls, type PaneNews, type PanePlace, type PaneView } from '../../contract/pane.ts';
 import { field, textAt } from '../../host/pane/fields.ts';
 import { worth } from '../../host/pane/page_errors.ts';
@@ -11,14 +11,33 @@ import { allowedUrl } from '../../host/pane/rules.ts';
 import type { HandlersOf } from '../link.ts';
 import { mayCall, mayCapture, mayNavigate, refusedLine, siteKey, whole } from './policy.ts';
 import { createProfiles, type Held } from './profiles.ts';
+import { type FindBar, openCard, type Question } from './card.ts';
+import { createFind, type Find } from './find.ts';
+import { type MenuItem, menuOf } from './menu.ts';
+import { openMessages, PROMPT } from './messages.ts';
+import {
+  asksPerson, certificateQuestion, isDark, permissionQuestion, pickedCertificate, privateQuestion, type Box, signInQuestion, siteName, wordsIn,
+} from './question-rules.ts';
+import { createQuestions } from './questions.ts';
+import { BINDING, keyIn, LISTENER, type PageKey, WORLD } from './shortcuts.ts';
+import { mayPass } from './trust.ts';
 
 export type ViewsHost = {
   window: () => BrowserWindow | null;
   dataDir: string;
+  /** The window's own colour and the person's language, for what Faber asks over a page. */
+  frame: () => string;
+  language: () => string;
   news: (news: PaneNews) => void;
   /** The conversation's own view of the app. */
   appControl: HandlersOf<PaneCalls>['paneAppControl'];
   lot: Lot;
+  /** Shows a menu where the mouse is. */
+  menu: (items: MenuItem[]) => void;
+  /** Asks at once, holding everything: a page that is left has no later answer. Only with the person at the window. */
+  leave: (words: { title: string; text: string; go: string; stay: string }) => boolean;
+  /** The person has the window in front of them. */
+  attended: () => boolean;
   /** A hidden test run: a view says where it really is (`Faber.testProbe`), and its page dies when asked (`Faber.testCrash`). */
   testing: boolean;
 };
@@ -34,12 +53,20 @@ type Entry = {
   open: boolean;
   /** A page started and has not finished, as far as the engine was told. */
   loading: string | null;
+  /** The bar that looks for words; the person's view only. */
+  find: Find | null;
 };
 /** What the capture view may load: set once its one address is known. */
 type Capture = { origin: string | null; blockedHosts: string[] };
 
 export interface Views {
   handlers: HandlersOf<PaneCalls>;
+  /** A server asks who the person is: they pick a certificate, or none goes. Null for every page they do not see. */
+  certificate(from: WebContents, address: string, list: readonly Certificate[]): Promise<Certificate | null>;
+  /** A server or a proxy wants a user name and a password. */
+  signIn(from: WebContents, details: AuthenticationResponseDetails, auth: AuthInfo): Promise<{ user: string; password: string } | null>;
+  /** Whether the person goes on past a certificate this computer does not trust. */
+  passes(from: WebContents, address: string, error: string, certificate: Certificate, mainFrame: boolean): Promise<boolean>;
   /** The window went: every view went with it. */
   windowClosed(): void;
 }
@@ -51,11 +78,52 @@ export function createViews(host: ViewsHost): Views {
   let blockedHosts: readonly string[] = [];
   let capture: Capture = { origin: null, blockedHosts: [] };
 
+  const draw = async (over: Box, drawn: { question: Question } | { find: FindBar }) => {
+    const window = host.window();
+    if (!window) throw new Error('the browser closed');
+    const back = host.frame();
+    return openCard(window, over, { dark: isDark(back), back, language: host.language() }, drawn);
+  };
+  const pageAgain = () => {
+    const page = views.get('main')?.contents;
+    if (page && !page.isDestroyed() && host.window()?.isFocused()) page.focus();
+  };
+  const questions = createQuestions(draw, pageAgain);
+  /** How often in a row the person closed a question of the page that is up, without answering it. */
+  let asked = { closed: 0 };
+  /** Asks for something a page may go on asking for: closed three times in a row, it is no until the page goes elsewhere. */
+  const askPatiently = async (question: Question) => {
+    const mine = asked;
+    if (mine.closed >= 3) return null;
+    const said = await questions.ask(question);
+    mine.closed = said?.id ? 0 : mine.closed + 1;
+    return said;
+  };
+  const words = () => wordsIn(host.language());
+
   const entryOf = (contents: WebContents) => [...views.values()].find((entry) => entry.contents === contents);
   const mayGo = (url: string) => mayNavigate(url, blockedHosts);
   const profiles = createProfiles(host.dataDir, mayGo, (contents, url) => {
     const entry = entryOf(contents);
     if (entry) tell(entry, { kind: 'saw', line: refusedLine('a download', url) });
+  }, {
+    async ask(from, permission, address) {
+      const entry = entryOf(from);
+      if (entry?.name !== 'main') return false;
+      if (permission === 'fullscreen') return !host.lot.holds(entry.view);
+      if (!asksPerson(permission)) return false;
+      const known = entry.held.trust.answer(address, permission);
+      if (known !== undefined) return known;
+      const said = await askPatiently(permissionQuestion(words(), siteName(address, words()), permission));
+      // Closing the question is a no for now, not for good.
+      if (said?.id) entry.held.trust.decide(address, permission, said.id === 'allow');
+      return said?.id === 'allow';
+    },
+    has(from, permission, address) {
+      const entry = from ? entryOf(from) : undefined;
+      if (entry?.name !== 'main') return false;
+      return permission === 'fullscreen' || entry.held.trust.answer(address, permission) === true;
+    },
   });
 
   function tell(entry: Entry, what: What): void {
@@ -74,8 +142,11 @@ export function createViews(host: ViewsHost): Views {
     if (!entry) return;
     views.delete(name);
     entry.open = false;
+    if (name === 'main') questions.place(null);
+    entry.find?.close();
     const { contents, view, held } = entry;
     const window = host.window();
+    const gone = contents.isDestroyed() ? Promise.resolve() : new Promise<void>((done) => contents.once('destroyed', done));
     if (!contents.isDestroyed()) {
       const focused = contents.isFocused();
       if (contents.debugger.isAttached()) contents.debugger.detach();
@@ -87,7 +158,7 @@ export function createViews(host: ViewsHost): Views {
       }
       contents.close();
     }
-    profiles.leave(held);
+    profiles.leave(held, gone);
   }
 
   /** The view died or lost its page: the engine hears it once. */
@@ -105,7 +176,7 @@ export function createViews(host: ViewsHost): Views {
     const held = await profiles.take(profile, name === 'capture' ? capture.blockedHosts : null);
     const window = host.window();
     if (overtaken() || !window) {
-      profiles.leave(held);
+      profiles.leave(held, Promise.resolve());
       throw new Error('the browser closed');
     }
     const view = new WebContentsView({
@@ -121,9 +192,12 @@ export function createViews(host: ViewsHost): Views {
         // A question of a page nobody sees would hold it for good.
         disableDialogs: name !== 'main',
         navigateOnDragDrop: false,
+        // A film shown whole fills the page's box, as in 2.0, and never the person's screen.
+        disableHtmlFullscreenWindowResize: true,
       },
     });
-    const entry: Entry = { name, opening, held, view, contents: view.webContents, open: true, loading: null };
+    const entry: Entry = { name, opening, held, view, contents: view.webContents, open: true, loading: null, find: null };
+    if (name === 'main') entry.find = createFind(entry.contents, words, (over, bar) => draw(over, { find: bar }), pageAgain);
     views.set(name, entry);
     guard(entry);
     // A page with no colour of its own is white, as in any browser.
@@ -144,12 +218,42 @@ export function createViews(host: ViewsHost): Views {
     await contents.loadURL('about:blank');
     contents.debugger.attach('1.3');
     contents.debugger.on('message', (_event, method: string, params: unknown) => {
+      const key = name === 'main' ? keyIn(method, params) : null;
+      if (key) return pressed(key);
       const kept = worth(method, params);
       if (kept) tell(entry, { kind: 'devtools', method, params: kept });
     });
     contents.debugger.on('detach', () => gone(entry));
     await contents.debugger.sendCommand('Page.enable');
-    if (name !== 'main') await contents.debugger.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true, cancel: true });
+    const atEachPage = (source: string, worldName?: string) => contents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source, ...(worldName ? { worldName } : {}) });
+    if (name === 'main') {
+      await atEachPage(PROMPT);
+      // Without it Chromium forgets the binding at the first page of another site, which has a process of its own.
+      await contents.debugger.sendCommand('Runtime.enable');
+      await contents.debugger.sendCommand('Runtime.addBinding', { name: BINDING, executionContextName: WORLD });
+      await atEachPage(LISTENER, WORLD);
+      return;
+    }
+    // A page nobody sees never opens Windows' own print window.
+    await atEachPage('window.print = () => {};');
+    await contents.debugger.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true, cancel: true });
+  }
+
+  /** Whether the person keeps a page that says something on it is not saved. Without them there it is left, as nobody answers. */
+  function staysOn({ name, view, contents }: Entry): boolean {
+    if (name !== 'main' || host.lot.holds(view) || !host.attended()) return false;
+    const word = words();
+    return !host.leave({ title: word('leaveTitle'), text: word('leaveText', { site: siteName(contents.getURL(), word) }), go: word('leaveGo'), stay: word('leaveStay') });
+  }
+
+  function pressed(key: PageKey): void {
+    const entry = views.get('main');
+    if (!entry?.open || host.lot.holds(entry.view)) return;
+    const { contents, find } = entry;
+    if (key === 'print') contents.print();
+    else if (key === 'reloadAll') contents.reloadIgnoringCache();
+    else if (key === 'find') void find?.open().catch(() => {});
+    else find?.step(key === 'findNext');
   }
 
   function guard(entry: Entry): void {
@@ -163,14 +267,23 @@ export function createViews(host: ViewsHost): Views {
       return { action: 'deny' };
     });
     contents.on('will-attach-webview', (event) => event.preventDefault());
-    contents.on('will-prevent-unload', (event) => event.preventDefault());
+    contents.on('will-prevent-unload', (event) => {
+      if (staysOn(entry)) tell(entry, { kind: 'finished', url: contents.getURL() });
+      else event.preventDefault();
+    });
     const refuse = (event: { url: string; isMainFrame: boolean; preventDefault: () => void }) => {
       if (!permits(event.url, event.isMainFrame)) event.preventDefault();
     };
     contents.on('will-frame-navigate', refuse);
     contents.on('will-redirect', refuse);
     contents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
-      if (!isMainFrame || isSameDocument || !allowedUrl(url)) return;
+      if (!isMainFrame || isSameDocument) return;
+      if (name === 'main') {
+        questions.drop();
+        asked = { closed: 0 };
+      }
+      entry.find?.close();
+      if (!allowedUrl(url)) return;
       // One the events above do not see (a step back, a reload); its request is refused by the session too.
       if (!permits(url, true)) {
         // Stopping inside this event ends the whole app: Chromium is still at work on the navigation.
@@ -196,6 +309,19 @@ export function createViews(host: ViewsHost): Views {
     contents.on('page-title-updated', () => tell(entry, { kind: 'titled' }));
     contents.on('render-process-gone', () => gone(entry, true));
     if (name === 'main') {
+      openMessages(contents, questions, words);
+      contents.on('context-menu', (_event, on) => {
+        if (host.lot.holds(entry.view)) return;
+        const { navigationHistory: past } = contents;
+        host.menu(menuOf(words(), on, { back: past.canGoBack(), forward: past.canGoForward() }, {
+          key: (key) => tell(entry, { kind: 'key', key }),
+          find: () => pressed('find'),
+          print: () => pressed('print'),
+          copyText: (text) => clipboard.writeText(text),
+          copyImage: (x, y) => contents.copyImageAt(x, y),
+          edit: (what) => contents[what](),
+        }));
+      });
       contents.on('before-input-event', (event, input) => {
         const key = siteKey(input);
         if (key === null) return;
@@ -207,9 +333,11 @@ export function createViews(host: ViewsHost): Views {
   }
 
   /** On the screen's box, over the page of the main window, or away from every eye. */
-  function place({ view, contents }: Entry, at: PanePlace): void {
+  function place({ name, view, contents, find }: Entry, at: PanePlace): void {
     const window = host.window();
     if (at === 'parked') {
+      if (name === 'main') questions.place(null);
+      find?.place(null);
       const focused = contents.isFocused();
       host.lot.park(view);
       if (focused) window?.webContents.focus();
@@ -217,9 +345,12 @@ export function createViews(host: ViewsHost): Views {
     }
     if (!window || window.isDestroyed()) throw new Error('the browser closed');
     view.setBounds(whole(at));
-    if (!host.lot.holds(view)) return;
-    host.lot.leave(view);
-    window.contentView.addChildView(view);
+    if (host.lot.holds(view)) {
+      host.lot.leave(view);
+      window.contentView.addChildView(view);
+    }
+    if (name === 'main') questions.place(whole(at));
+    find?.place(whole(at));
   }
 
   /** Where the view really is, in the screen's own pixels, and unless `quick` what its page and its profile say. */
@@ -294,6 +425,35 @@ export function createViews(host: ViewsHost): Views {
       paneBlockedHosts: ({ hosts }) => {
         blockedHosts = [...hosts];
       },
+    },
+    async certificate(from, address, list) {
+      const entry = entryOf(from);
+      if (entry?.name !== 'main' || !profiles.mayIdentify(entry.held)) return null;
+      const question = certificateQuestion(words(), host.language(), siteName(address, words()), list);
+      return pickedCertificate(await askPatiently(question), list);
+    },
+    async signIn(from, { url, isRequestForNavigation }, { isProxy, host: name, port }) {
+      const entry = entryOf(from);
+      if (entry?.name !== 'main') return null;
+      const { protocol } = new URL(url);
+      const site = siteName(`${isProxy ? 'http:' : protocol}//${name}:${port}`, words());
+      // A picture or a script of another site never makes the page ask for a password.
+      if (!isProxy && !isRequestForNavigation && site !== siteName(from.getURL(), words())) return null;
+      const open = protocol === 'http:' && localAppUrl(url) === null;
+      const said = await askPatiently(signInQuestion(words(), { site, proxy: isProxy, open }));
+      return said?.id === 'send' ? { user: said.values[0] ?? '', password: said.values[1] ?? '' } : null;
+    },
+    async passes(from, address, error, certificate, mainFrame) {
+      const entry = entryOf(from);
+      if (!entry || entry.name === 'capture' || !mayPass(error)) return false;
+      const site = siteName(address, words());
+      const { trust } = entry.held;
+      if (trust.passes(site, certificate.fingerprint)) return true;
+      if (entry.name !== 'main' || !mainFrame) return false;
+      const said = await questions.ask(privateQuestion(words(), site, error));
+      if (said?.id !== 'pass') return false;
+      trust.pass(site, certificate.fingerprint);
+      return true;
     },
     windowClosed: () => [...views.values()].forEach((entry) => gone(entry)),
   };

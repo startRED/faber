@@ -46,13 +46,14 @@ export function localLinks(path: string, probe: Probe = linkTarget, left: number
 
 /** The times one path may lead to a network and back. */
 export const MAX_TRIPS = 8;
+/** A device that is no drive, or the system's own form of a path (`\??\`): another name of a disk, which nobody can compare. */
+export const isDevice = (path: string): boolean => WINDOWS && /^(?:[\\/]{2}[?.][\\/](?![a-z]:|unc[\\/])|[\\/]\?\?[\\/])/i.test(path);
 const isVerbatim = (path: string): boolean => path.startsWith('\\\\?\\');
 /** Where on a network a path leads, as text and without asking there: a host an AI chose would be handed this PC's sign-in,
  * and one that does not answer would hold the main loop. Null when the way stays on this PC, false when nobody can say. */
 export function onNetwork(path: string, probe: Probe = linkTarget): string | null | false {
   if (!WINDOWS) return null;
-  // The system's own form of a path: Windows opens it, and nothing here can compare it.
-  if (/^[\\/]\?\?[\\/]/.test(path)) return false;
+  if (isDevice(path)) return false;
   let at = path;
   let places = MAX_PLACES;
   for (let left = MAX_LINKS; left > 0; left--) {

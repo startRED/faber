@@ -507,6 +507,8 @@ test('a click never answers another request that took the id of the card while t
   void d.approvals.asked(turn, { requestId: 'x', tool: 'Bash', input: rm });
   await until(() => folders.looks.length === 2);
   await folders.let(1);
+  // The folder is on the real disk, which may take longer than that.
+  await until(() => d.card(id, 'x'));
   assert.deepEqual(d.card(id, 'x')?.input, rm);
   await folders.let(0);
   assert.equal(await click, STALE);
