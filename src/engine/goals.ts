@@ -350,6 +350,8 @@ export const goalsWith = (more: (services: Services) => Partial<GoalNeeds>): Mod
       const cancel = s.clock.after(CLOSING, late.resolve);
       await Promise.race([port.idle(), late.promise]).finally(cancel);
     },
+    // The turns cut by closing say their cost only as they stop, and nobody waits for the write of a cost.
+    last: () => purse.settled(),
   };
 };
 export const goals: ModuleFactory<'goals'> = goalsWith(() => ({}));

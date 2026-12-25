@@ -15,7 +15,7 @@ import { asides } from './aside.ts';
 import { creativeJudges } from './creative_judges.ts';
 import { type Asking, Gone, opening, type Opened } from './helpers/opening.ts';
 import { records } from './helpers/record.ts';
-import { commandsOf, type Crew, later, MAX_RUN, NoHelper, type Run, runsIn, type Start, stands } from './helpers/run.ts';
+import { commandsOf, type Crew, keyOf, later, MAX_RUN, NoHelper, type Run, runsIn, type Start, stands } from './helpers/run.ts';
 import { team } from './helpers/team.ts';
 import { working } from './helpers/working.ts';
 import { unlessMissing } from './not_ported.ts';
@@ -57,9 +57,9 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
   const record = records(s);
   const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), closing: false };
   const { runs, starting, ending } = crew;
-  /** Written by the person before the helper had a session, by call. */
+  /** Written by the person before the helper had a session, by `keyOf`. */
   const early = new Map<string, (readonly [string, string])[]>();
-  /** Calls that started, or failed to. */
+  /** Calls that started, or failed to, by `keyOf`. */
   const seen = new Set<string>();
 
   const review = reviews(s, {
@@ -76,12 +76,12 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
   stages(s);
 
   const running = (conversation: string): readonly string[] => {
-    const under = [...runsIn(crew, conversation).map((run) => run.call), ...[...starting].filter(([, one]) => one.conversation === conversation).map(([call]) => call), ...[...ending].filter(([, one]) => one.conversation === conversation).map(([call]) => call)];
+    const under = [...runs.values(), ...starting.values(), ...ending.values()].filter((one) => one.conversation === conversation).map((one) => one.call);
     return [...new Set(under)].map((call) => record.name(conversation, call)).sort(byCodePoint);
   };
-  const markSeen = (call: string): void => {
-    seen.add(call);
-    if (seen.size > 256) for (const old of seen) if (old !== call && !runs.has(old)) seen.delete(old);
+  const markSeen = (key: string): void => {
+    seen.add(key);
+    if (seen.size > 256) for (const old of seen) if (old !== key && !runs.has(old)) seen.delete(old);
   };
 
   // ---- One helper, from its call to its first words ----
@@ -129,17 +129,18 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
       early: [], questionTimed: false, sent: 0, timers: new Set(),
     };
     unlessMissing(() => s.changes.writers(conversation, hsid, ['admission'], true), undefined);
-    runs.get(call)?.session.close();
-    runs.set(call, run);
-    starting.delete(call);
-    markSeen(call);
+    const key = keyOf(run);
+    runs.get(key)?.session.close();
+    runs.set(key, run);
+    starting.delete(key);
+    markSeen(key);
     act(run, opened);
     session.send({ text: prompt });
     record.join(conversation, call, input);
     if (record.team(conversation, call) === undefined || record.open(conversation).includes(call)) run.leadCall = call;
     // What the person wrote while it was still starting goes in first.
-    const written = early.get(call) ?? [];
-    early.delete(call);
+    const written = early.get(key) ?? [];
+    early.delete(key);
     run.waiting.push(...written.map(([id]) => id));
     run.early.push(...written);
     later(crew, run, MAX_RUN, () => work.end(run, false, 'it ran out of time'));
@@ -155,9 +156,10 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
   const begin = async (asking: Asking): Promise<NoHelper | null> => {
     const { conversation, call, review: reviewer } = asking;
     const live = s.sessions.live(conversation);
-    if (!live || starting.has(call) || runs.has(call)) return null;
-    const start: Start = { conversation, sid: live.sid, reviewer: reviewer !== undefined, stop: new AbortController() };
-    starting.set(call, start);
+    const key = keyOf(asking);
+    if (!live || starting.has(key) || runs.has(key)) return null;
+    const start: Start = { conversation, call, sid: live.sid, reviewer: reviewer !== undefined, stop: new AbortController() };
+    starting.set(key, start);
     s.news.say('work', { conversation });
     const before: EngineEvent[] = [];
     let run: Run | undefined;
@@ -169,10 +171,10 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
       });
       return null;
     } catch (e) {
-      if (starting.get(call) === start) starting.delete(call);
-      markSeen(call);
-      record.neverRead(conversation, call, (early.get(call) ?? []).map(([id]) => id));
-      early.delete(call);
+      if (starting.get(key) === start) starting.delete(key);
+      markSeen(key);
+      record.neverRead(conversation, call, (early.get(key) ?? []).map(([id]) => id));
+      early.delete(key);
       record.changeTeam(conversation, call, (its) => void (its.state = 'ended'));
       s.news.say('work', { conversation });
       if (e instanceof Gone) {
@@ -217,7 +219,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
       const pending = run.leadCall;
       if (pending === undefined || (!all && pending === run.call)) continue;
       delete run.leadCall;
-      if (pending === run.call) record.release(pending);
+      if (pending === run.call) record.release(conversation, pending);
       else talk.leadOf(run)?.session.helperReply(pending, false, `The caller stopped waiting: ${why}. The helper's final report is retained separately.`);
     }
   };
@@ -250,14 +252,16 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     const mine = [...runs.values()].filter((run) => run.vendor === vendor);
     if (mine.length === 0) return;
     const its = s.routing.snap(vendor);
-    const paid = its.billing !== 'subscription' && vendor !== 'gemini';
+    // An account that signed out is no plan either: every helper started on a confirmed one.
+    const paid = its.billing !== 'subscription';
     if (!spent && !paid && !its.overageActive && !(its.paidFallback && exhausted(its, s.clock.now() / 1000))) return;
     for (const run of mine) work.end(run, false, 'the other AI would be billed beyond its subscription');
   };
 
   s.news.on('quota', stopPaid);
   s.news.on('toolEnded', ({ conversation, call }) => {
-    if (record.tool(conversation, call)?.name === 'Helper') record.echoed(conversation, call, runs.has(call) || starting.has(call));
+    const key = keyOf({ conversation, call });
+    if (record.tool(conversation, call)?.name === 'Helper') record.echoed(conversation, call, runs.has(key) || starting.has(key));
     talk.startTimers(conversation);
   });
   s.news.on('gone', ({ conversation }) => {
@@ -269,12 +273,9 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
 
   const isStarting = (conversation: string, call: string): boolean => {
     const tool = record.tool(conversation, call);
-    return !seen.has(call) && tool?.name === 'Helper' && tool.ended === undefined;
+    return !seen.has(keyOf({ conversation, call })) && tool?.name === 'Helper' && tool.ended === undefined;
   };
-  const ofConversation = (conversation: string, call: string): Run | undefined => {
-    const run = runs.get(call);
-    return run?.conversation === conversation ? run : undefined;
-  };
+  const ofConversation = (conversation: string, call: string): Run | undefined => runs.get(keyOf({ conversation, call }));
   /** A conversation that is gone, or cannot be read, has no helper at work: the answer says that of the helper. */
   const loaded = (id: string) => s.conversations.open(id).catch(() => undefined);
   const handlers: HandlersOf<'helpers'> = {
@@ -288,7 +289,10 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
       const note = s.newId();
       record.said(id, callId, (told) => void told.push({ id: note, text: words }));
       if (run) work.note(run, note, words);
-      else early.set(callId, [...(early.get(callId) ?? []), [note, words]]);
+      else {
+        const key = keyOf({ conversation: id, call: callId });
+        early.set(key, [...(early.get(key) ?? []), [note, words]]);
+      }
     },
     async stop_helper({ id, callId }) {
       await loaded(id);
@@ -310,7 +314,8 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
       },
       settle,
       released(conversation, call) {
-        if (runs.get(call)?.conversation === conversation || starting.get(call)?.conversation === conversation || ending.get(call)?.conversation === conversation) return true;
+        const key = keyOf({ conversation, call });
+        if (runs.has(key) || starting.has(key) || ending.has(key)) return true;
         const tool = record.tool(conversation, call);
         return tool?.name === 'Helper' && tool.team !== undefined && tool.ok !== undefined;
       },

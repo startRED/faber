@@ -36,10 +36,12 @@ test('nothing is read or marked while the old window is open, or in a start that
   assert.ok(!existsSync(path.join(move.profile, MARKER)), 'the next start moves them');
   assert.equal(await browserClosed(source, 0), true, 'no browser');
   // The copy an earlier start could not remove goes, though nothing is due any more.
-  put(at, 'faber-draft-reader-x/1.log', 'copy');
+  put(at, 'faber-draft-reader-aB3dE6/1.log', 'copy');
+  put(at, 'faber-draft-reader-notes/1.txt', 'mine');
   for (let i = 0; i < 3; i += 1) assert.equal(await moveFrom2(move), 'failed', 'there is no Electron here');
   assert.equal(await moveFrom2(move), 'done');
-  assert.ok(!existsSync(path.join(at, 'faber-draft-reader-x')));
+  assert.ok(!existsSync(path.join(at, 'faber-draft-reader-aB3dE6')));
+  assert.ok(existsSync(path.join(at, 'faber-draft-reader-notes/1.txt')), 'not a name this Faber gives');
   // As Chromium holds it: open, and shared with nobody.
   const held = openSync(lock, constants.O_RDWR | constants.O_CREAT | 0x1000_0000);
   assert.equal(await browserClosed(source, 200), false);
