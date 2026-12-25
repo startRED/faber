@@ -61,7 +61,8 @@ export function faber({ folder, env, data }) {
     exe,
     ask,
     open(args = []) {
-      const child = spawn(exe, args, { env, stdio: 'ignore', windowsHide: true });
+      // Not `windowsHide`: Windows would then hide the program's first window too.
+      const child = spawn(exe, args, { env, stdio: 'ignore' });
       child.unref();
       return { pid: child.pid, ended: new Promise((done) => child.once('exit', done)), kill: () => child.kill() };
     },

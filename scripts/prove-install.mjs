@@ -15,6 +15,7 @@ import { cpSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirS
 import { createServer } from 'node:https';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
+import { folderHeld, programsNamed } from '../src/native/index.ts';
 import { dist } from './dist.mjs';
 import { eventually, faber, powershell, standIn } from './package-run.mjs';
 
@@ -114,6 +115,10 @@ async function prove() {
       public static List<string> Of(uint pid) { var all = new List<string>(); EnumWindows((w, p) => { uint by; GetWindowThreadProcessId(w, out by);
         if (by == pid && IsWindowVisible(w)) { var t = new StringBuilder(200); GetWindowText(w, t, 200); all.Add((w == GetForegroundWindow() ? "in front: " : "behind: ") + t); } return true; }, IntPtr.Zero); return all; } }';
     [W]::Of(${pid})`).split(/\r?\n/).filter(Boolean);
+  /** What a process's windows say. */
+  const textOf = (pid) => powershell(`Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $a = [Windows.Automation.AutomationElement];
+    $mine = New-Object Windows.Automation.PropertyCondition($a::ProcessIdProperty, ${pid});
+    $a::RootElement.FindAll('Children', $mine) | ForEach-Object { $_.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) } | ForEach-Object { $_.Current.Name }`);
   /** Five starts with a window, by the program's own `startup.log`, and the memory of all its processes after 30 s at rest. */
   const measured = async (it) => {
     const log = path.join(data, 'startup.log');
@@ -417,9 +422,7 @@ async function prove() {
     let refusedCode;
     void refused.ended.then((code) => { refusedCode = code; });
     const told = await eventually('The new Faber did not say why it does not open', () => {
-      const text = powershell(`Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $a = [Windows.Automation.AutomationElement];
-        $mine = New-Object Windows.Automation.PropertyCondition($a::ProcessIdProperty, ${refused.pid});
-        $a::RootElement.FindAll('Children', $mine) | ForEach-Object { $_.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) } | ForEach-Object { $_.Current.Name }`);
+      const text = textOf(refused.pid);
       return text.includes('outro Faber') && text;
     }, 60_000);
     assert.ok(!here.processes().some((row) => row.line.includes('node.mojom.NodeService')), 'no engine was started');
@@ -431,21 +434,158 @@ async function prove() {
     said('2.0 open, then the new Faber: it said so, started no engine and changed nothing', { said: told.split(/\r?\n/).filter(Boolean), exit: refusedCode });
     await stop();
 
-    // ==== 2.0 opened while the new Faber is closing, a turn cut short included: it hands over, or opens after the last save
-    const quiet = faber({ folder: place, env: { ...process.env, FABER_HIDDEN: '1' }, data });
     const use = path.join(world, 'fake/use.json');
     const use1 = readFileSync(use, 'utf8');
-    const closing = [];
     const expected = ['A1 new', 'A2 new', 'B1 old', 'B2 old'];
+    // ==== 2.0 quits as a person quits it, and the new Faber is opened at once. 2.0 gives its place back before it saves.
+    const quit = (args) => new Promise((resolve, reject) => {
+      const [main2] = older.processes();
+      const child = spawn(path.join(SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-File', path.join(root, 'scripts/quit-older.ps1'), '-Process', String(main2.pid), '-Quit', 'Sair do Faber', ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      let [out, err, ended] = ['', '', false];
+      child.stdout.on('data', (text) => { out += text; });
+      child.stderr.on('data', (text) => { err += text; });
+      // Both signs the new Faber waits on, against the process itself.
+      const wrong = [];
+      let looks = 0;
+      void (async () => {
+        while (!ended) {
+          const before2 = lives(main2.pid);
+          const [held, named] = [await folderHeld(data), (await programsNamed('faber.exe')).some((file) => file.toLowerCase() === older.exe.toLowerCase())];
+          looks += 1;
+          if (lives(main2.pid) && before2 && !(held && named)) wrong.push({ held, named });
+          await pause(5);
+        }
+      })();
+      child.once('close', (code) => {
+        ended = true;
+        if (code !== 0) reject(new Error(err || `quit ended with ${code}`));
+        else if (wrong.length > 0) reject(new Error(`2.0 was alive without the signs: ${JSON.stringify(wrong)}`));
+        else resolve({ ...(out.trim() && JSON.parse(out)), looks, pid: main2.pid });
+      });
+    });
+    const lives = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
+    const holdReplies = () => writeFileSync(use, JSON.stringify({ claude: { file: 'claude/chat.jsonl', any: true, hold: true } }));
+    const begin = async (it, text) => {
+      holdReplies();
+      it.ask('call', 'send', JSON.stringify({ req: { conversationId: both, area: 'chat', projectId: null, text, images: [], files: [], choice: { vendor: 'claude' } }, access: null }));
+      await pause(1500);
+      writeFileSync(use, use1);
+      expected.push(text);
+    };
+    const marked = () => saved(both).filter((text) => / (new|old)$/.test(text));
+    const openedAfterQuit = async () => {
+      await answers(GOOD);
+      assert.equal(older.processes().length, 0, 'only one is open');
+      assert.deepEqual(here.ask('projects').map((item) => item.id), ['site']);
+      assert.deepEqual(marked(), expected);
+    };
+    const quits = [];
+    for (const wait of [0, 0, 300]) {
+      older.open();
+      await answers(TWO.version, older);
+      const name = `Q${quits.length}`;
+      await older.say(`${name} old`, both);
+      expected.push(`${name} old`);
+      await begin(older, `${name}H old`);
+      const took = await quit(['-Asked', '-Wait', String(wait), '-Then', here.exe]);
+      await openedAfterQuit();
+      await here.say(`${name} new`, both);
+      expected.push(`${name} new`);
+      quits.push({ wait, ...took });
+      await stop();
+      assert.deepEqual(marked(), expected);
+    }
+    said('Quit in 2.0 during a reply, the new Faber opened at once: it waited for the last save and no message was lost', quits);
+
+    // ==== the same, with 2.0 stopped in the middle of closing: the person reads why nothing opens yet
+    older.open();
+    await answers(TWO.version, older);
+    await begin(older, 'F old');
+    const frozen = await quit(['-Asked', '-Freeze']);
+    assert.ok(lives(frozen.pid) && frozen.aliveThen, '2.0 is stopped after giving its place back');
+    const stoppedAt = contents();
+    const waits = here.open();
+    const words2 = await eventually('The new Faber did not say that 2.0 is still saving', () => { const text = textOf(waits.pid); return text.includes('gravando') && text; }, 60_000);
+    assert.ok(!here.processes().some((row) => row.line.includes('node.mojom.NodeService')), 'no engine was started');
+    assert.deepEqual(changed(stoppedAt, contents()), [], 'nothing was written');
+    const { status: thawed, stderr: thawError } = run(path.join(SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'scripts/quit-older.ps1'), '-Process', String(frozen.pid), '-Resume']);
+    assert.equal(thawed, 0, thawError);
+    await openedAfterQuit();
+    await eventually('The message stayed, or no window came', () => { const text = textOf(waits.pid); return !text.includes('gravando') && windows(waits.pid).length > 0; }, 60_000);
+    said('a 2.0 that is slow to close: the new Faber says it is still saving, and opens by itself after it', { said: words2.split(/\r?\n/).filter(Boolean), placeFreeMs: frozen.placeFreeMs });
+    await stop();
+
+    // ==== 2.0 quit, opened again at once, quit, and then the new Faber
+    older.open();
+    await answers(TWO.version, older);
+    await begin(older, 'R1 old');
+    const twice = [await quit(['-Asked', '-Then', older.exe])];
+    await answers(TWO.version, older);
+    await older.say('R2 old', both);
+    expected.push('R2 old');
+    twice.push(await quit(['-Then', here.exe]));
+    await openedAfterQuit();
+    said('2.0 quit and opened again at once, quit, then the new Faber: every message is there', twice);
+    await stop();
+
+    // ==== words typed in 2.0 one second before Quit
+    rmSync(path.join(profile, 'window'), { recursive: true });
+    older.open();
+    await answers(TWO.version, older);
+    await page(`localStorage.setItem('faber.unsent.last', 'typed last')`);
+    await pause(1000);
+    await quit(['-Then', here.exe]);
+    await openedAfterQuit();
+    const [last] = here.processes().filter((row) => !row.line.includes('--type='));
+    await eventually('The window did not show', () => windows(last.pid).length > 0, 60_000);
+    here.closeWindow(last.pid);
+    await pause(8000);
+    await stop();
+    const lastDrafts = drafts3();
+    assert.deepEqual([lastDrafts.local['faber.unsent.last'], lastDrafts.local['faber.unsent.chat']], ['typed last', TEXT]);
+    older.open();
+    assert.equal(await page(`localStorage.getItem('faber.unsent.last')`), 'typed last', '2.0 still has it');
+    await page(`localStorage.removeItem('faber.unsent.last')`);
+    await pause(8000);
+    await quit([]);
+    said('words typed in 2.0 a second before Quit came along, and 2.0 keeps its own');
+
+    // ==== the new Faber's main process ended by force while a reply is coming, and 2.0 opened at once
+    const kills = [];
+    for (let i = 0; i < 3; i += 1) {
+      const victim = here.open();
+      await answers(GOOD);
+      await here.say(`K${i} new`, both);
+      expected.push(`K${i} new`);
+      await begin(here, `K${i}H new`);
+      const [engine3] = here.processes().filter((row) => row.line.includes('node.mojom.NodeService'));
+      const at = performance.now();
+      process.kill(victim.pid, 'SIGKILL');
+      older.open();
+      while (lives(engine3.pid) && performance.now() - at < 30_000) await pause(1);
+      kills.push({ engineEndedMs: Math.round(performance.now() - at) });
+      await answers(TWO.version, older);
+      assert.ok(kills.at(-1).engineEndedMs < 1000, JSON.stringify(kills));
+      assert.deepEqual(older.ask('projects').map((item) => item.id), ['site'], '2.0 has the ledger');
+      assert.deepEqual(marked(), expected);
+      await older.say(`K${i} old`, both);
+      expected.push(`K${i} old`);
+      await quit([]);
+      assert.deepEqual(marked(), expected);
+    }
+    said("the new Faber's main process killed during a reply: its engine ended with it, and 2.0 opened over whole files", kills);
+
+    // ==== 2.0 opened while the new Faber is closing, a turn cut short included: it hands over, or opens after the last save
+    const quiet = faber({ folder: place, env: { ...process.env, FABER_HIDDEN: '1' }, data });
+    const closing = [];
     for (const wait of [0, 60, 150, 300, 600, 1200, 2500]) {
       const run1 = quiet.open();
       await answers(GOOD, quiet);
       await quiet.say(`C${wait} new`, both);
-      writeFileSync(use, JSON.stringify({ claude: { file: 'claude/chat.jsonl', any: true, hold: true } }));
-      quiet.ask('call', 'send', JSON.stringify({ req: { conversationId: both, area: 'chat', projectId: null, text: `H${wait} new`, images: [], files: [], choice: { vendor: 'claude' } }, access: null }));
-      await pause(1500);
-      writeFileSync(use, use1);
-      expected.push(`C${wait} new`, `H${wait} new`);
+      expected.push(`C${wait} new`);
+      await begin(quiet, `H${wait} new`);
       // One program closes the one and opens the other, so nothing else stands between them.
       const { newAfter } = JSON.parse(powershell(`$new = Get-Process -Id ${run1.pid}; [void]$new.CloseMainWindow(); Start-Sleep -Milliseconds ${wait};
         $gone = $new.HasExited; Start-Process -FilePath '${older.exe}'; ConvertTo-Json -Compress @{ newAfter = -not $gone }`));
