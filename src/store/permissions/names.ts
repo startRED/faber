@@ -2,22 +2,22 @@
 // touch" rules. Best effort for a command line: a shell can build a name from pieces that no reading of the text can follow.
 import { trim, trimStart } from '../../lib/text.ts';
 import { canonicalize, realOr } from './disk.ts';
-import { throughParents } from './links.ts';
+import { misread, onNetwork, realPlace, throughParents } from './links.ts';
 import { leadsInto } from './lookup.ts';
-import { besideIt } from './path.ts';
+import { WINDOWS, besideIt } from './path.ts';
 import {
-  ENGINE_NOTES, FABER_RECORDS, absolute, claudeRulePath, credentialPiece, folded, inside, insideAny, normal, pieceName, recordPiece, relocatedCredentials, relocatedSignIns, resolve,
+  ENGINE_NOTES, FABER_RECORDS, absolute, claudeRulePath, credentialPiece, environment, folded, inside, insideAny, normal, onThisPc, pieceName, recordPiece, relocatedCredentials, relocatedSignIns, resolve,
   unified, type Var,
 } from './places.ts';
 import { CHOICE_FILE, storeRoots, type Permissions } from './ports.ts';
-import { CUT, CUT_NAMES, CUT_PIECES, QUOTES, bare, commandLine, field, isCut, isObject, pieceIn, textField, trimEndOf } from './text.ts';
+import { CUT, CUT_NAMES, CUT_PIECES, QUOTES, bare, commandLine, field, isCut, isObject, pieceIn, readings, textField, trimEndOf } from './text.ts';
 import { READS, SHELLS, programOf, words } from './words.ts';
 
 /** The fields that hold what a request writes (a file's text, an edit's old and new strings, a patch), not what it acts on. */
 export const CONTENTS: readonly string[] = ['content', 'old_string', 'new_string', 'diff', 'new_source'];
 
-/** Where an AI works, as its links lead, or null when it is not said. */
-const workedIn = (cwd: string | null): string | null => (cwd === null ? null : unified(realOr(cwd)));
+/** Where an AI works, as its links lead: null when it is not said, and false when nobody can say. */
+const workedIn = (cwd: string | null): string | null | false => (cwd === null ? null : (realPlace(cwd) ?? false));
 
 /** A command line that only prints the folder or reads files (`pwd`, `cat`, `type`, `Get-Content`, `ls` without options). */
 function plainRead(tool: string, input: unknown): boolean {
@@ -29,18 +29,45 @@ function plainRead(tool: string, input: unknown): boolean {
   return ['cat', 'type', 'get-content', 'ls'].includes(program) && !args.slice(1).some((arg) => arg.startsWith('-'));
 }
 
-/** Does this request name a path inside one of `roots` (normalized), wherever it sits in the input (a path, a command line)? */
-function names(value: unknown, cwd: string | null, roots: readonly string[]): boolean {
+const home = (read: Var): string | null => read('USERPROFILE') ?? read('HOME');
+/** The full paths a word may stand for: Windows, Git Bash and a CLI each have spellings of their own. */
+function placesOf(word: string, cwd: string | null, read: Var = environment): string[] {
+  const token = unified(word);
+  const found: string[] = [];
+  const drive = /^([a-z]):(?!\/)(.*)$/is.exec(token);
+  if (WINDOWS && drive) {
+    // `X:a` counts from the folder last used on that drive: the one worked in, or its top.
+    const [, name = '', rest = ''] = drive;
+    if (cwd !== null && normal(cwd).startsWith(`${name.toLowerCase()}:`)) found.push(resolve(cwd, rest));
+    found.push(folded(`${name}:/${rest}`));
+  }
+  if (WINDOWS && /^\/[a-z](?:\/|$)/i.test(token)) found.push(folded(`${token.charAt(1)}:/${token.slice(3)}`));
+  const own = /^~(?=\/|$)/.test(token) ? home(read) : null;
+  if (own !== null) found.push(folded(`${unified(own)}/${token.slice(2)}`));
+  const path = onThisPc(!absolute(token) ? resolve(cwd ?? '', token) : token.startsWith('//') ? `/${folded(token)}` : folded(token));
+  return [path, ...found];
+}
+/** A device that is no drive: another name of a disk, which nobody can compare. */
+const isDevice = (path: string): boolean => WINDOWS && /^[\\/]{2}[?.][\\/](?![a-z]:|unc[\\/])/i.test(path);
+
+/** Does this request name a path inside one of `roots` (normalized), wherever it sits in the input (a path, a command line)?
+ * `field` says the value itself is a path. */
+function names(value: unknown, cwd: string | null, roots: readonly string[], field = false): boolean {
   const leads = leadsInto(roots);
   const judged = new Set<string>();
   const matches = (raw: string): boolean => {
     if (judged.has(raw)) return false;
     judged.add(raw);
-    const token = unified(raw);
-    const path = !absolute(token) ? resolve(cwd ?? '', token) : token.startsWith('//') ? `/${folded(token)}` : folded(token);
-    if (insideAny(normal(path), roots)) return true;
-    // Resolve short names and junctions even when the requested file does not exist yet.
-    return absolute(path) && !path.startsWith('//') && leads(path);
+    return placesOf(raw, cwd).some((path) => {
+      if (insideAny(normal(path), roots)) return true;
+      // Resolve short names and junctions even when the requested file does not exist yet.
+      return absolute(path) && !path.startsWith('//') && (leads(path) || (path.split('/').some(misread) && leads(path, true)));
+    });
+  };
+  /** A path field as it is, and without the white space a CLI may drop. */
+  const whole = (at: string, isPath: boolean): boolean => {
+    const cut = at.trim();
+    return matches(at) || (cut !== at && matches(cut)) || (isPath && isDevice(cut));
   };
   /** The folder itself, written out between two cuts of the text. */
   const written = (text: string): boolean =>
@@ -51,12 +78,14 @@ function names(value: unknown, cwd: string | null, roots: readonly string[]): bo
       }
       return false;
     });
-  const walk = (at: unknown): boolean => {
-    if (typeof at === 'string') return matches(at) || written(normal(at)) || at.split(CUT).some(matches) || at.split(QUOTES).some(matches);
-    if (Array.isArray(at)) return at.some(walk);
-    return isObject(at) && Object.entries(at).some(([key, inner]) => !CONTENTS.includes(key) && walk(inner));
+  const walk = (at: unknown, isPath: boolean): boolean => {
+    if (typeof at === 'string') {
+      return readings(at).some((text) => whole(text, isPath) || written(normal(text)) || text.split(CUT).some(matches) || text.split(QUOTES).some(matches));
+    }
+    if (Array.isArray(at)) return at.some((inner) => walk(inner, isPath));
+    return isObject(at) && Object.entries(at).some(([key, inner]) => !CONTENTS.includes(key) && walk(inner, isPath || isPathKey(key)));
   };
-  return walk(value);
+  return walk(value, field);
 }
 
 /** Whether a request for more permissions would let the AI write one of these paths: the path itself, a folder inside or
@@ -65,7 +94,10 @@ function grants(asked: unknown, cwd: string | null, roots: readonly string[]): b
   const opens = (value: unknown): boolean => {
     const path = typeof value === 'string' ? unified(value) : '';
     if (!absolute(path)) return true;
-    const real = realOr(path);
+    // Only the disk says what a place is, and nobody asks a network host for an AI, but for where the person's work is.
+    if (path.startsWith('//') && !(cwd !== null && inside(normal(`/${folded(path)}`), normal(cwd)))) return true;
+    const real = realPlace(String(value));
+    if (real === null) return true;
     // A `..` in a path that does not exist cannot be resolved, so nobody knows what it opens.
     const unsure = real === path && path.split('/').includes('..');
     const around = (folder: string): boolean => roots.some((root) => inside(root, normal(folder)));
@@ -85,15 +117,16 @@ function grants(asked: unknown, cwd: string | null, roots: readonly string[]): b
 }
 
 const PATH_KEYS: readonly string[] = ['source', 'destination', 'target', 'from', 'to', 'file', 'files', 'dir', 'directory'];
+function isPathKey(name: string): boolean {
+  const key = name.toLowerCase();
+  return key.endsWith('path') || key.endsWith('paths') || PATH_KEYS.includes(key);
+}
 /** The values under path-shaped keys (`file_path`, `path`, `notebook_path`, `paths`, `source`, `destination`, ... and inside
  * `edits`), wherever they sit. */
 function pathFields(value: unknown): unknown[] {
   if (Array.isArray(value)) return value.flatMap(pathFields);
   if (!isObject(value)) return [];
-  return Object.entries(value).flatMap(([name, inner]) => {
-    const key = name.toLowerCase();
-    return key.endsWith('path') || key.endsWith('paths') || PATH_KEYS.includes(key) ? [inner] : pathFields(inner);
-  });
+  return Object.entries(value).flatMap(([name, inner]) => (isPathKey(name) ? [inner] : pathFields(inner)));
 }
 
 /** Item 10 (decided 2026-11-13): does this request write or run something naming a path of the person's "never touch" rules?
@@ -103,6 +136,7 @@ export function namesProtected(tool: string, input: unknown, cwd: string | null,
   if (paths.length === 0 || READS.includes(tool) || plainRead(tool, input)) return false;
   const roots = paths.map((path) => normal(realOr(path)));
   const here = workedIn(cwd);
+  if (here === false) return true;
   const shell = SHELLS.includes(tool);
   if (shell && here !== null && insideAny(normal(here), roots)) return true;
   // Only what names a target is read: a command line, a file change, or a path-shaped field. A description, a commit
@@ -110,7 +144,7 @@ export function namesProtected(tool: string, input: unknown, cwd: string | null,
   if (shell) return names(typeof input === 'string' || Array.isArray(input) ? input : field(input, 'command'), here, roots);
   if (tool === 'item/fileChange/requestApproval') return names(input, here, roots);
   if (['permissions', 'item/permissions/requestApproval'].includes(tool)) return grants(field(input, 'permissions'), here, roots);
-  return names(pathFields(input), here, roots);
+  return names(pathFields(input), here, roots, true);
 }
 
 /** The Stores, and the storage choice beside each profile (outside its roots): a path check also catches the choice's short
@@ -130,6 +164,7 @@ export function deniesDataWrite(mode: Permissions, tool: string, input: unknown,
   const roots = writeRoots();
   if (roots.length === 0 || plainRead(tool, input)) return false;
   const here = workedIn(cwd);
+  if (here === false) return true;
   if (SHELLS.includes(tool) && here !== null && insideAny(normal(here), roots)) return true;
   return names(input, here, roots);
 }
@@ -139,7 +174,7 @@ const RECORD = pieceIn(CUT_NAMES, [...FABER_RECORDS, ...ENGINE_NOTES].map((name)
 /** Does a path or command name one of `FABER_RECORDS` or `ENGINE_NOTES`? What is written (a file's text, an edit's old and
  * new strings, a patch) is skipped: a source file or a note that mentions a record's name is ordinary work. */
 export function namesRecord(input: unknown): boolean {
-  if (typeof input === 'string') return RECORD.test(normal(input));
+  if (typeof input === 'string') return readings(input).some((text) => RECORD.test(normal(text)));
   if (Array.isArray(input)) return input.some(namesRecord);
   return isObject(input) && Object.entries(input).some(([key, value]) => !CONTENTS.includes(key) && namesRecord(value));
 }
@@ -163,11 +198,13 @@ export function touchesCredentials(input: unknown, cwd: string | null, read: Var
   const moved = relocatedCredentials(read).map(([path]) => normal(path));
   // A path is a credential when a piece of it is a credential name or it is inside a moved sign-in folder.
   const credential = (path: string): boolean => insideAny(path, moved) || path.split('/').some(credentialPiece);
-  const here = cwd === null ? null : normal(realOr(cwd));
+  const worked = workedIn(cwd);
+  if (worked === false) return true;
+  const here = worked === null ? null : normal(worked);
   if (here !== null && (credential(here) || here.split('/').some(recordPiece))) return true;
   if (namesRecord(input)) return true;
   const relative = (token: string): boolean => token !== '' && !absolute(token) && !/^[~$%]/.test(token);
-  return strings(input).some((raw) => {
+  return strings(input).flatMap(readings).some((raw) => {
     const text = normal(raw);
     if (moved.some((dir) => text.includes(dir)) || text.split(CUT_PIECES).some(credentialPiece)) return true;
     return here !== null && text.split(CUT).some((token) => relative(token) && credential(resolve(here, token)));
@@ -191,15 +228,54 @@ function full(path: string): string {
   return path.startsWith('/') ? place : place.replace(/^\/+/, '');
 }
 
+/** The texts under path-shaped keys, without what the request writes. */
+function pathTexts(value: unknown, isPath: boolean): string[] {
+  if (typeof value === 'string') return isPath ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap((inner) => pathTexts(inner, isPath));
+  return isObject(value) ? Object.entries(value).flatMap(([key, inner]) => (CONTENTS.includes(key) ? [] : pathTexts(inner, isPath || isPathKey(key)))) : [];
+}
+/** The paths one request may name in its fields; a request that names more is not looked through. */
+const MOST_PATHS = 256;
+const SIGN_IN_HOMES: readonly string[] = ['.claude', '.codex', '.gemini'];
+/** What the paths of a request really are, or null when nobody can tell, or when it searches the texts of a sign-in folder: that
+ * reads the sign-in without naming it. Any other use of those folders is the person's to allow (R564). */
+function plainPlaces(tool: string, input: unknown, here: string | null, moved: readonly string[], read: Var): string[] | null {
+  const own = home(read);
+  const homes = [...moved, ...(own === null ? [] : SIGN_IN_HOMES.map((name) => normal(`${unified(own)}/${name}`)))];
+  const searched = (path: string): boolean => tool === 'Grep' && homes.includes(path);
+  const paths = [...new Set(pathTexts(input, false).map((path) => path.trim()).filter(Boolean))];
+  if (paths.length > MOST_PATHS) return null;
+  const found: string[] = [];
+  for (const path of paths) {
+    if (isDevice(path)) return null;
+    for (const place of placesOf(path, here, read).map((at) => full(normal(at)))) {
+      if (searched(place)) return null;
+      if (!absolute(place)) continue;
+      // The folder is asked by itself too: a file that is not there has no real place of its own.
+      const at = place.lastIndexOf('/');
+      const [real, folder] = [realPlace(place), realPlace(place.slice(0, at + 1))];
+      if (real === null || folder === null) return null;
+      const reals = [normal(real), `${trimEndOf(normal(folder), '/')}/${place.slice(at + 1)}`];
+      if (reals.some(searched)) return null;
+      found.push(...reals);
+    }
+  }
+  return found;
+}
+
 /** Does this request name an AI tool's own sign-in file, the release signing key or one of Faber's approval records? The one
  * refusal Full access keeps (R564): a token a tool printed would be saved in the conversation and sent to the model's maker.
  * `auth.json` is a common name, so it counts only beside its folder (`.codex`, a moved sign-in folder) or in a command run
  * from inside one. Best effort for a command line, like `touchesCredentials`. */
-export function touchesSignIn(input: unknown, cwd: string | null, read: Var): boolean {
-  const here = cwd === null ? null : full(normal(realOr(cwd)));
-  const texts = actedOn(input);
-  if (here?.split('/').some(recordPiece) || texts.some(namesRecord)) return true;
+export function touchesSignIn(input: unknown, cwd: string | null, read: Var, tool: string = ''): boolean {
+  const worked = workedIn(cwd);
+  if (worked === false) return true;
+  const here = worked === null ? null : full(normal(worked));
   const moved = relocatedSignIns(read).map(normal).filter(Boolean);
+  const places = plainPlaces(tool, input, here, moved, read);
+  if (places === null) return true;
+  const texts = [...actedOn(input).flatMap(readings), ...places];
+  if (here?.split('/').some(recordPiece) || texts.some(namesRecord)) return true;
   // A moved sign-in folder named in a text, ending where a path piece ends: `cred` is not `credits`, and Windows drops a
   // piece's trailing dots and its stream name.
   const namesMoved = (text: string): boolean =>
@@ -212,15 +288,15 @@ export function touchesSignIn(input: unknown, cwd: string | null, read: Var): bo
     });
   // The folder `auth.json` belongs to, named anywhere in a text: `.codex` as a whole path piece, a moved sign-in folder, or
   // the variable that moves it.
-  const home = (text: string): boolean => text.includes('codex_home') || namesMoved(text) || text.split(CUT_PIECES).some((piece) => pieceName(piece) === '.codex');
-  const fromHome = here !== null && home(here);
+  const signedIn = (text: string): boolean => text.includes('codex_home') || namesMoved(text) || text.split(CUT_PIECES).some((piece) => pieceName(piece) === '.codex');
+  const fromHome = here !== null && signedIn(here);
   // The same once a path is read from the working folder with its `.` and `..` folded: the whole text (a path field may hold
   // spaces), what sits between quotes, and each word of a command.
   const landsHome = (text: string): boolean => {
     const lands = (raw: string): boolean => {
-      const path = trim(raw);
+      const path = unified(trim(raw));
       if (path === '') return false;
-      return absolute(path) ? home(full(path)) : here !== null && home(resolve(here, trimmed(path)));
+      return absolute(path) ? signedIn(full(path)) : here !== null && signedIn(resolve(here, trimmed(path)));
     };
     return lands(text) || text.split(QUOTES).some(lands) || text.split(CUT).some(lands);
   };
@@ -229,7 +305,7 @@ export function touchesSignIn(input: unknown, cwd: string | null, read: Var): bo
   return texts.some((raw) => {
     const text = normal(raw);
     const pieces = text.split(CUT_PIECES).map(pieceName);
-    return pieces.some(signIn) || (pieces.includes('auth.json') && (fromHome || home(text) || landsHome(text)));
+    return pieces.some(signIn) || (pieces.includes('auth.json') && (fromHome || signedIn(text) || landsHome(text)));
   });
 }
 
@@ -258,6 +334,8 @@ export function editsOwnCopy(root: string, cwd: string, tool: string, input: unk
     return place.startsWith(folder) && plain(place.slice(folder.length));
   };
   if (!own(normal(written), normal(root)) && !own(normal(written), real)) return false;
+  // A link to a network leads out, and is not followed to find out where.
+  if (onNetwork(written) !== null) return false;
   const place = throughParents(written);
   return place !== null && own(normal(place), real);
 }

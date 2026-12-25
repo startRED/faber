@@ -28,6 +28,7 @@ Object.assign(process.env, environment(world));
 process.chdir(world);
 const may = await import('../../../../src/store/permissions.ts');
 const { judge, layOut } = await import('./world.ts');
+const { stricter } = await import('./stricter.ts');
 layOut(world);
 const codex = path.join(world, 'bin/codex.exe');
 if (!existsSync(codex)) copyFileSync(fakeCli, codex);
@@ -59,11 +60,21 @@ const rust = (await askRust(world, mode === 'full' ? 'dontAsk' : 'ask', cwd, cas
 const between = Date.now();
 const tally = {};
 const differ = [];
+/** How many were refused only here, by the rule that does it (`stricter.ts`). */
+const refused = {};
+const explained = [];
 for (const [i, one] of cases.entries()) {
   const mine = await ours(one);
   tally[rust[i]?.slice(0, 9)] = (tally[rust[i]?.slice(0, 9)] ?? 0) + 1;
-  if (mine !== rust[i]) differ.push({ input: one.input, tool: one.tool, rust: rust[i], ours: mine });
+  if (mine === rust[i]) continue;
+  const why = stricter({ ...one, rust: rust[i], ours: mine });
+  if (why === null) differ.push({ input: one.input, tool: one.tool, rust: rust[i], ours: mine });
+  else {
+    refused[why] = (refused[why] ?? 0) + 1;
+    explained.push(JSON.stringify([why, rust[i].slice(0, 9), mine, one.tool, one.input]));
+  }
 }
-console.log(JSON.stringify({ mode, count: cases.length, differ: differ.length, rustMs: between - from, oursMs: Date.now() - between, tally }));
+console.log(JSON.stringify({ mode, count: cases.length, differ: differ.length, rustMs: between - from, oursMs: Date.now() - between, tally, stricter: refused }));
 writeFileSync(path.join(world, `answers-${mode}.jsonl`), cases.map((one, i) => JSON.stringify([one.tool, one.input, rust[i]])).join('\n'));
 writeFileSync(path.join(world, `differ-${mode}.json`), differ.map((one) => JSON.stringify(one)).join('\n'));
+writeFileSync(path.join(world, `stricter-${mode}.jsonl`), explained.join('\n'));

@@ -15,6 +15,14 @@ export const CUT_PIECES = new RegExp(`[${SPACE}"'\`;|&<>()=,/]`);
 /** The same with `:`, for a name with a stream after it. */
 export const CUT_NAMES = new RegExp(`[${SPACE}"'\`;|&<>()=,/:]`);
 export const QUOTES = /["']/;
+/** The curly quotes, which PowerShell takes for the straight ones. */
+export const CURLY = /[\u2018-\u201f]/;
+/** A text as it is written and, when it holds one, with the curly quotes and the mark of byte order as a shell or a program
+ * may take them: for quotes and for white space. */
+export function readings(text: string): string[] {
+  const other = text.replace(/[\u2018-\u201f]/g, '"').replaceAll('\ufeff', ' ');
+  return other === text ? [text] : [text, other];
+}
 /** Finds one of `names` as a whole piece between two of `cuts`, with the dots Windows drops from its end. */
 export const pieceIn = (cuts: RegExp, names: readonly string[]): RegExp =>
   new RegExp(`(?<=^|${cuts.source})(?:${names.map((name) => name.replace(/[.\\-]/g, '\\$&')).join('|')})\\.*(?=$|${cuts.source})`);
