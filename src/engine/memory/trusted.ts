@@ -14,12 +14,12 @@ export function projectOf({ projects }: Pick<Services, 'projects'>, id: string):
  * Work over the decisions the person kept. When their record is damaged it is set aside first, the person hears of it, and the work
  * is done once more, over none.
  */
-export async function overDecisions<T>(s: Pick<Services, 'store' | 'tell' | 'log'>, work: () => Promise<T>): Promise<T> {
+export async function overDecisions<T>(s: Pick<Services, 'store' | 'tell' | 'log'>, work: () => Promise<T>, active?: () => boolean): Promise<T> {
   try {
     return await work();
   } catch (e) {
-    if (!isFault(e, 'corrupt')) throw e;
-    if (await s.store.setDecisionsAside()) {
+    if (!isFault(e, 'corrupt') || active?.() === false) throw e;
+    if (await s.store.setDecisionsAside(active)) {
       s.log('the record of kept decisions was damaged and is set aside');
       s.tell({ type: 'saveFailed', key: 'error.memory.approvalsDamaged' });
     }

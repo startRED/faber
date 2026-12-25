@@ -8,6 +8,7 @@ import { strictness, tuningOf, webStrictness } from '../../core/model.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { PermissionMode, Vendor } from '../../shared/model.ts';
 import { unlessMissing } from '../not_ported.ts';
+import { RULE_WAIT } from './taken_back.ts';
 
 export interface Level {
   readonly permissions: PermissionMode;
@@ -60,12 +61,12 @@ export interface Looked {
   readonly folder: string;
   readonly level: () => Level;
 }
-export const looking = (s: Services, { conversation, vendor, folder, level }: Looked) => {
+export const looking = (s: Services, { conversation, vendor, folder, level }: Looked, deadline = s.clock.steady() + RULE_WAIT) => {
   /** The person's settings as the last answer of `tuning` had them. */
   let settings = tuningOf(s.store.settings.now());
   const tuning = (): Promise<Tuning> => {
     settings = tuningOf(s.store.settings.now());
-    return s.tools.tuning(conversation, vendor, folder);
+    return s.tools.tuning(conversation, vendor, folder, deadline);
   };
   const standing = (permissions: Permissions): Promise<Standing> => s.tools.standing({ conversation, vendor, permissions, folder });
   const moved = (before: Level): boolean => !isDeepStrictEqual(level(), before) || !isDeepStrictEqual(tuningOf(s.store.settings.now()), settings);

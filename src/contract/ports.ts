@@ -728,13 +728,11 @@ export interface Projects {
   /** The start card and the rules file, read again when they changed. */
   startCard(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
   /** What the person said nobody may touch there. */
-  neverTouch(project: string, folder: string): Promise<readonly string[]>;
+  neverTouch(project: string, folder: string, deadline?: number): Promise<readonly string[]>;
   /**
-   * A save of the project's notes begins, and is over with the answer. While it is under way the approvals and the notes may say two
-   * things, so `neverTouch` answers what held before and what is read, both. After it no list read before is the answer for notes
-   * that cannot be read.
+   * Takes the project's rules until the save is over, which the caller says with the answer: reads and other saves wait.
    */
-  changing(project: string): Promise<() => void>;
+  changing(project: string, deadline?: number): Promise<() => void>;
   /** `.faber/rules.md` made again for a turn that is about to begin. Never throws: the rules are an addition, never a condition. */
   rulesFile(conversation: string): Promise<void>;
   /** The build folders of new copies. Cut when the engine stops. */
@@ -821,7 +819,7 @@ export interface Tools {
   /** `Standing.own` alone, for an open session: it reads no file of the project. */
   own(start: { readonly conversation: string; readonly vendor: Vendor; readonly permissions: Permissions }): Promise<Standing['own']>;
   /** The settings part of a start, with the project's own trust and "never touch" rules in it. */
-  tuning(conversation: string, vendor: Vendor, folder: string): Promise<Tuning>;
+  tuning(conversation: string, vendor: Vendor, folder: string, deadline?: number): Promise<Tuning>;
   /** The servers the CLI listed for a session. */
   servers(conversation: string, sid: number, servers: readonly Reported[]): void;
   /** Something is being installed or replaced: no new session starts. */
