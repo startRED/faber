@@ -79,7 +79,7 @@ export function createTray(host: TrayHost): FaberTray {
 
   async function deliver(notices: readonly Spoken[]): Promise<void> {
     if (notices.length === 0) return;
-    const reads = await frontReads();
+    const reads = frontReads();
     for (const { text, conversationId } of notices) {
       // Read again at delivery, in case the person came back meanwhile.
       const send = delivery(host.window()?.isFocused() ?? false, attention(reads, process.pid), host.settings());

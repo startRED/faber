@@ -239,7 +239,7 @@ const shellHandlers: HandlersOf<Omit<ShellCalls, keyof PaneCalls>> = {
   },
   draftDirty: ({ dirty }) => updater.draftDirty(dirty),
   // The test build never waits for a game, as the screen's own reading never changes there.
-  gameInFront: async () => !testmode.testing && gameNow(await frontReads(), process.pid),
+  gameInFront: async () => !testmode.testing && gameNow(frontReads(), process.pid),
   relaunch,
 };
 
