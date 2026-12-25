@@ -181,6 +181,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         compact: async () => {},
         compactAtBoundary: () => false,
         forget: () => {},
+        forgetAll: () => {},
         ask: async () => null,
         background: (id) => around.work.get(id) ?? null,
         openApart: async () => Promise.reject(new Error('none')),
@@ -202,6 +203,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
           return s.store.projects.now().find((p) => p.id === id) as Project;
         },
         folder: async () => project,
+        openFolder: async () => s.store.projects.now()[0] as Project,
+        workIn: () => {},
         whyRefused: () => null,
         paused: (id) => s.store.projects.now().find((p) => p.id === id)?.paused ?? false,
         asksToPublish: (id) => s.store.projects.now().find((p) => p.id === id)?.limits?.requirePublishApproval ?? false,

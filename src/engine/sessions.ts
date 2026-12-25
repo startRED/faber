@@ -387,6 +387,13 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
         c.tentative = tentative;
       });
     },
+    forgetAll(conversation) {
+      s.conversations.edit(conversation, 'sessions', (c) => {
+        c.sessions = {};
+        c.tentative = {};
+        c.costBase = {};
+      });
+    },
     compact: (conversation) => waiting.compact(conversation),
     // A compaction starts only when one was asked for, and nothing can ask for one yet.
     compactAtBoundary: () => false,
