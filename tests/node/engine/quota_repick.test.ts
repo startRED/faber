@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PROFILES } from '../../../src/core/route.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
-import { DAY, NOW, type RoutingDesk, routingDesk } from './support/routing_desk.ts';
+import { temporaryFolder } from '../temp.ts';
+import { DAY, NOW, type RoutingDesk, routingDesk, settle } from './support/routing_desk.ts';
 
 const TEXT = 'Please rework how the queue of the engine recovers after a crash.';
 const verdict = (check: string) => JSON.stringify({ kind: 'code', difficulty: 'medium', check, scope: 'tight', confidence: 0.95 });
@@ -39,4 +40,45 @@ test('with two windows nearly spent the later reset is the one waited for', asyn
   await d.out('c', 'claude');
   // Waiting ten minutes for the first window alone would be a wait, not this.
   assert.deepEqual([d.last('c').status, d.last('c').error], ['error', 'error.quotaWait']);
+});
+
+// Ported from `engine/tests/pacing.rs`.
+test('after an easy start that carried a quota note, a hard later message still moves up', async () => {
+  const d = await routingDesk();
+  d.subscribe('claude', 0.1);
+  d.subscribe('codex', 0.93);
+  d.answers.ask = async () => JSON.stringify({ kind: 'chat', difficulty: 'easy', check: 'glance', scope: 'tight', confidence: 0.95 });
+  d.sent('c', 'why is the sky blue?', { area: 'chat' });
+  const first = (await d.route('c', 'why is the sky blue?'))!;
+  assert.equal(first.reason, 'reason.route.chat.easy');
+  const note = d.last('c').pace;
+  assert.ok(note, 'the start carries a quota note');
+  const answered = { ...d.last('c'), status: 'done' as const, effort: first.effort };
+  d.answers.ask = async () => JSON.stringify({ kind: 'code', difficulty: 'hard', check: 'glance', scope: 'open', confidence: 0.95 });
+  const text = 'Now refactor my billing service';
+  d.sent('c', text, { area: 'chat', sessions: { claude: 'kept' } }, [answered]);
+  await d.module.handlers!.route_draft!({ req: { conversationId: 'c', area: 'chat', projectId: null, choice: { vendor: 'auto' } }, text }, { outside: false, checkRevoked: () => {} });
+  await settle();
+  const second = (await d.route('c', text))!;
+  assert.equal(second.reason, 'reason.route.code.hard');
+  assert.notEqual(second.model, first.model);
+});
+
+// Ported from `engine/tests/quota.rs`.
+test('a move goes by the access of the conversation, not by the one new conversations start with', async () => {
+  for (const [own, goes] of [['ask', 'gemini'], ['auto', undefined]] as const) {
+    const d = await routingDesk({ installed: ['claude', 'gemini'], settings: { permissions: 'auto' } });
+    d.subscribe('claude');
+    d.subscribe('gemini');
+    Object.assign(d.s.approvals, { mode: (id: string) => (id === 'c' ? own : 'auto') });
+    const folder = temporaryFolder('repick');
+    Object.assign(d.s.conversations, { folder: async () => folder });
+    d.port.quota('claude', { window: 'five_hour', used: 1, resetsAt: NOW + 3600 });
+    d.port.signals('claude', { reach: { out: NOW + 3600 } });
+    d.sent('c', TEXT, { area: 'chat' });
+    await d.out('c', 'claude', { reason: 'reason.chosen' });
+    await d.module.handlers!.move_turn!({ id: 'c', turnId: d.last('c').id }, { outside: false, checkRevoked: () => {} });
+    await settle();
+    assert.equal(d.dispatched.at(-1)?.pick.vendor, goes, `the conversation asks for ${own}`);
+  }
 });

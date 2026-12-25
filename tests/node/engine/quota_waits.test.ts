@@ -187,3 +187,35 @@ test('a lifted pick that runs out of quota is picked again and the reply no long
   assert.notEqual(d.lastOf(id).vendor, vendor);
   assert.notEqual(d.lastOf(id).pace?.kind, 'learned');
 });
+
+// Ported from `engine/tests/pacing.rs`.
+test('Auto after a model picked by hand still refuses a billing that is not known, and nothing reaches the CLI', async () => {
+  const d = await world(folder());
+  for (const vendor of ['claude', 'codex'] as const) d.routing.signals(vendor, { billing: 'unknown' });
+  const id = chat(d);
+  await asks(d, id, PICKED);
+  assert.equal(texts(d).length, 1, 'picked by hand it goes');
+  d.done(id);
+  await settled();
+  await d.s.turns.send({ conversationId: id, area: 'chat', text: 'again', images: [], files: [], choice: { vendor: 'auto' } } as never).catch(() => {});
+  await settled();
+  await until(() => d.lastOf(id).status !== 'streaming');
+  assert.deepEqual([d.lastOf(id).status, d.lastOf(id).error, texts(d).length], ['error', 'error.billingUnknown', 1]);
+});
+
+test('an AI that runs out while the router is still asked is not used', async () => {
+  const read = async (runsOut: 'claude' | 'codex' | null) => {
+    const d = await world(folder());
+    const id = chat(d, { choice: { vendor: 'auto' } });
+    await d.s.turns.send({ conversationId: id, area: 'chat', text: 'Please rework how the queue of the engine recovers after a crash.', images: [], files: [], choice: { vendor: 'auto' } } as never);
+    await until(() => d.asked.some((q) => q.part === 'router'));
+    if (runsOut) out(d, runsOut, NOW + 48 * HOUR);
+    d.answer(JSON.stringify({ kind: 'code', difficulty: 'medium', check: 'glance', scope: 'tight', confidence: 0.95 }));
+    await until(() => texts(d).length > 0);
+    return { d, vendor: d.lastOf(id).vendor as 'claude' | 'codex' };
+  };
+  const usual = (await read(null)).vendor;
+  const { d, vendor } = await read(usual);
+  assert.notEqual(vendor, usual);
+  assert.ok([...d.live.values()].every((live) => live.vendor !== usual), 'no session of it was started');
+});
