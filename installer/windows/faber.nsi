@@ -10,7 +10,7 @@
 ; nothing: Windows lets a running program be renamed. Files Faber did not install are never touched.
 ;
 ; This Faber's own updater adds `/AFTER=window|tray /PID=<its process> /STATE="<data folder>"`: the installer then waits for it to end,
-; writes `update-failed` and `update.log` as 2.0 did, and opens Faber again whatever happened.
+; writes `update-failed` and `update.log` as 2.0 did, and opens Faber again after a complete install or rollback.
 Unicode true
 ManifestDPIAware true
 ManifestDPIAwareness PerMonitorV2
@@ -34,6 +34,7 @@ RequestExecutionLevel user
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 ; The Electron 1.0 installer (electron-builder) registered itself under this name.
 !define ONEKEY "27536615-8ccf-50e9-9bb7-91b15cd04c36"
+!define ONEUNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ONEKEY}"
 !define LIST "resources\installed-files.txt"
 !define COMMAND "bin\faber.exe"
 ; Windows runs what it finds here once, at the next sign-in; `!` keeps it until that ended.
@@ -112,6 +113,7 @@ Var Holder      ; and that program's name, when Windows can tell
 !include "close-program.nsh"
 !insertmacro CloseProgramFunction ""
 !insertmacro CloseProgramFunction "un."
+!include "transaction.nsh"
 
 ; ---------------------------------------------------------------- shared by the installer and the uninstaller
 
@@ -183,14 +185,12 @@ Function .onInit
   !endif
   ${If} $INSTDIR == "placeholder\${PRODUCT}"
     StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCT}"
-    ReadRegStr $0 HKCU "${PLACEKEY}" ""
-    ${If} $0 != ""
-      StrCpy $INSTDIR $0
+    Call FindLegacy
+    ${If} $Legacy != ""
+      StrCpy $INSTDIR $Legacy
     ${Else}
-      ; An Electron 1.0 that never became a 2.0 stays in its folder.
-      ReadRegStr $0 HKCU "Software\${ONEKEY}" "InstallLocation"
+      ReadRegStr $0 HKCU "${PLACEKEY}" ""
       ${If} $0 != ""
-      ${AndIf} ${FileExists} "$0\Uninstall faber.exe"
         StrCpy $INSTDIR $0
       ${EndIf}
     ${EndIf}
@@ -206,6 +206,13 @@ Function FolderFits
   System::Call 'shlwapi::PathIsRootW(w "$INSTDIR\") i .r0'
   ${If} $0 <> 0
     StrCpy $2 0
+  ${EndIf}
+  Call FindLegacy
+  ${If} $Legacy != ""
+    GetFullPathName $0 "$INSTDIR"
+    ${If} $0 != $Legacy
+      StrCpy $2 0
+    ${EndIf}
   ${EndIf}
   StrLen $0 "$APPDATA\Faber"
   StrCpy $1 $INSTDIR $0
@@ -277,6 +284,10 @@ Function NoteFailed
 FunctionEnd
 
 Function OpenAgain
+  ${If} $Incomplete = 1
+  ${OrIf} $Lock == ""
+    Return
+  ${EndIf}
   SetOutPath $TEMP
   ${If} $After == "tray"
     Exec '"$INSTDIR\faber.exe" --autostart'
@@ -303,287 +314,97 @@ Function WaitForFaber
   ${EndIf}
 FunctionEnd
 
-; Renames $R3 to $R4. A file can be held for a moment by a window that is closing or by an antivirus: it is tried for some
-; seconds, and half way whatever still runs this Faber is ended. Who only has the file open is left alone: most of them let it
-; be renamed. Leaves $Blocked at 1 when it could not, and says who held it.
-Function Move
-  StrCpy $Blocked ""
-  StrCpy $1 0
-  ${Do}
-    ClearErrors
-    Rename $R3 $R4
-    ${IfNot} ${Errors}
-      Return
+; Only the real product can inherit the electron-builder installation.
+Function FindLegacy
+  StrCpy $Legacy ""
+  !if "${PRODUCT}" == "Faber"
+    ReadRegStr $0 HKCU "Software\${ONEKEY}" "InstallLocation"
+    ReadRegStr $1 HKCU "${ONEUNINSTALL}" "UninstallString"
+    ${If} $0 != ""
+    ${AndIf} $1 == '"$0\Uninstall faber.exe" /currentuser'
+    ${AndIf} ${FileExists} "$0\Uninstall faber.exe"
+      GetFullPathName $Legacy "$0"
     ${EndIf}
-    IntOp $1 $1 + 1
-    ${If} $1 = 25
-      !insertmacro CloseProgram "" "$INSTDIR\faber.exe" 0
-      Pop $0
-    ${EndIf}
-    ${If} $1 >= 50
-      StrCpy $Held $R3
-      Push $R3
-      Call HolderOf
-      Pop $Holder
-      StrCpy $Blocked 1
-      Return
-    ${EndIf}
-    Sleep 200
-  ${Loop}
-FunctionEnd
-
-; Makes the folder that holds `$R1`, a path relative to `$R2`.
-Function MakeParent
-  Push $0
-  Push $1
-  StrCpy $0 0
-  ${Do}
-    IntOp $0 $0 - 1
-    StrCpy $1 $R1 1 $0
-    ${If} $1 == ""
-      ${Break}
-    ${EndIf}
-    ${If} $1 == "\"
-      StrCpy $1 $R1 $0
-      CreateDirectory "$R2\$1"
-      ${Break}
-    ${EndIf}
-  ${Loop}
-  Pop $1
-  Pop $0
-FunctionEnd
-
-; Reads the next path of the list open at $R0 into $R1; empty at the end. A path that leaves its folder ends the list.
-Function NextFile
+  !endif
   ClearErrors
-  FileRead $R0 $R1
-  ${If} ${Errors}
-    StrCpy $R1 ""
-    ClearErrors
-    Return
-  ${EndIf}
-  ${Do}
-    StrCpy $0 $R1 1 -1
-    ${If} $0 == "$\n"
-    ${OrIf} $0 == "$\r"
-      StrCpy $R1 $R1 -1
-    ${Else}
-      ${Break}
-    ${EndIf}
-  ${Loop}
-  StrCpy $1 0
-  ${Do}
-    StrCpy $0 $R1 1 $1
-    ${If} $0 == ""
-      ${Break}
-    ${EndIf}
-    ${If} $0 == ":"
-      StrCpy $R1 ""
-      Return
-    ${EndIf}
-    StrCpy $0 $R1 2 $1
-    ${If} $0 == ".."
-      StrCpy $R1 ""
-      Return
-    ${EndIf}
-    IntOp $1 $1 + 1
-  ${Loop}
 FunctionEnd
 
-; Asks Windows to write the new files to the disk now: after a power cut a renamed file could be there with nothing in it.
-Function FlushNew
-  FileOpen $R0 "$PLUGINSDIR\files.txt" r
-  ${Do}
-    Call NextFile
-    ${If} $R1 == ""
-      ${Break}
-    ${EndIf}
-    System::Call 'kernel32::CreateFileW(w "$New\$R1", i 0x40000000, i 7, p 0, i 3, i 0, p 0) p .r0'
-    ${If} $0 P<> -1
-      System::Call 'kernel32::FlushFileBuffers(p r0)'
-      System::Call 'kernel32::CloseHandle(p r0)'
-    ${EndIf}
-  ${Loop}
-  FileClose $R0
-FunctionEnd
-
-; Puts every new file in place, keeping what it replaces. The command line goes out first and comes in last (the list ends with
-; faber.exe and then it), so nobody starts a program of one version through the command line of the other: a new one opened 2.0
-; in the middle of its own update. Meanwhile a call finds nothing. It is renamed, since a tool server may be running it. An
-; installer that is ended half way, by a power cut or an antivirus, leaves files of two versions that may not open: this same
-; installer then runs again at the next sign-in and puts all of them in place.
-Function SwapIn
-  Call FlushNew
-  WriteRegStr HKCU "${ONCEKEY}" "${ONCE}" '"$EXEPATH" /S /UPDATE /D=$INSTDIR'
-  StrCpy $Swapping 1
-  StrCpy $Blocked ""
-  ${If} ${FileExists} "$INSTDIR\${COMMAND}"
-    CreateDirectory "$Old\bin"
-    StrCpy $R3 "$INSTDIR\${COMMAND}"
-    StrCpy $R4 "$Old\${COMMAND}"
-    Call Move
-  ${EndIf}
-  ${If} $Blocked = 1
-    StrCpy $Reason "blocked"
-    Push "install-failed the command line could not be replaced; open in: $Holder"
-    Call Note
-    Abort
-  ${EndIf}
-  FileOpen $R0 "$PLUGINSDIR\files.txt" r
-  ${Do}
-    Call NextFile
-    ${If} $R1 == ""
-      ${Break}
-    ${EndIf}
-    ${If} ${FileExists} "$INSTDIR\$R1"
-      StrCpy $R2 $Old
-      Call MakeParent
-      StrCpy $R3 "$INSTDIR\$R1"
-      StrCpy $R4 "$Old\$R1"
-      Call Move
-    ${EndIf}
-    ${If} $Blocked <> 1
-      StrCpy $R2 $INSTDIR
-      Call MakeParent
-      StrCpy $R3 "$New\$R1"
-      StrCpy $R4 "$INSTDIR\$R1"
-      Call Move
-    ${EndIf}
-    !ifdef DIE_ONCE ; the proof's power cut
-      ${If} ${FileExists} "$INSTDIR\die-once"
-        IntOp $R5 $R5 + 1
-        ${If} $R5 = 10
-          Delete "$INSTDIR\die-once"
-          System::Call 'kernel32::TerminateProcess(p -1, i 9)'
-        ${EndIf}
-      ${EndIf}
-    !endif
-    ${If} $Blocked = 1
-      FileClose $R0
-      StrCpy $Reason "blocked"
-      Push "install-failed a file could not be replaced: $Held; open in: $Holder"
-      Call Note
+Function PreviousFiles
+  Call FindLegacy
+  StrCpy $2 0
+  ${If} $Legacy != ""
+    GetFullPathName $0 "$INSTDIR"
+    ${If} $Legacy != $0
+      MessageBox MB_ICONSTOP "$(otherFolder)" /SD IDOK
+      SetErrorLevel ${EXIT_FOLDER}
       Abort
     ${EndIf}
-  ${Loop}
-  FileClose $R0
-  ; An antivirus can take a new program away at once.
+    StrCpy $2 1
+    File "/oname=$Txn\before.txt" "${APPDIR}\..\one.txt"
+  ${Else}
+    ReadRegStr $0 HKCU "${PLACEKEY}" ""
+    ReadRegStr $1 HKCU "${UNINSTKEY}" "DisplayVersion"
+    StrCpy $1 $1 2
+    ClearErrors
+    ${If} $0 == $INSTDIR
+    ${AndIf} ${FileExists} "$INSTDIR\${LIST}"
+      System::Call 'kernel32::CopyFileW(w "$INSTDIR\${LIST}", w "$Txn\before.txt", i 1) i .r0'
+      ${If} $0 = 0
+        Abort
+      ${EndIf}
+    ${ElseIf} $0 == $INSTDIR
+    ${AndIf} $1 == "2."
+    ${AndIf} ${FileExists} "$INSTDIR\uninstall.exe"
+      File "/oname=$Txn\before.txt" "${APPDIR}\..\two.txt"
+    ${Else}
+      CreateDirectory "$Txn\empty"
+    ${EndIf}
+  ${EndIf}
+  WriteINIStr "$Txn\package.ini" "install" "version" "${VERSION}"
+  WriteINIStr "$Txn\package.ini" "install" "size" "${SIZE_KB}"
+  WriteINIStr "$Txn\package.ini" "install" "legacy" "$2"
+  ${If} ${Errors}
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function ScheduleRetry
+  ClearErrors
+  WriteRegStr HKCU "${ONCEKEY}" "$RetryName" '"$EXEPATH" /S /UPDATE /D=$INSTDIR'
+  ${If} ${Errors}
+    Abort
+  ${EndIf}
+  ${If} $RetryName == "${ONCE}"
+    DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}-2"
+  ${Else}
+    DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+Function SwapIn
+  Call ScheduleRetry
+  StrCpy $Swapping 1
+  Call Save
+  ${If} $Blocked = 1
+    Return
+  ${EndIf}
+  !insertmacro PhaseChange saving publishing
+  !insertmacro Walk "" publish after "$New"
+  ${If} $Blocked = 1
+    Return
+  ${EndIf}
   !ifdef FAIL_AFTER_SWAP
     Delete "$INSTDIR\faber.exe"
   !endif
   Sleep 200
-  ${IfNot} ${FileExists} "$INSTDIR\faber.exe"
-    StrCpy $Reason "blocked"
-    Push "install-failed the new program was taken away"
-    Call Note
-    Abort
-  ${EndIf}
-  StrCpy $Swapping 0
-  DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
-FunctionEnd
-
-; An installer that was ended half way left no command line: the one it moved aside comes back first, so a failure now does not
-; leave Faber without one either.
-Function CommandBack
-  ${If} ${FileExists} "$INSTDIR\${COMMAND}"
+  !insertmacro Walk "" verify after "$INSTDIR"
+  ${If} $Blocked = 1
     Return
   ${EndIf}
-  FindFirst $0 $1 "$INSTDIR\.faber-old-*"
-  ${DoWhile} $1 != ""
-    ${If} ${FileExists} "$INSTDIR\$1\${COMMAND}"
-      CreateDirectory "$INSTDIR\bin"
-      Rename "$INSTDIR\$1\${COMMAND}" "$INSTDIR\${COMMAND}"
-      ${Break}
-    ${EndIf}
-    FindNext $0 $1
-  ${Loop}
-  FindClose $0
-  ClearErrors
-FunctionEnd
-
-; Puts back what SwapIn replaced and removes what it added. When somebody holds one of the new files by now, the files are of two
-; versions: the entry for the next sign-in stays, and this installer then puts all the new ones in place.
-Function SwapBack
-  StrCpy $R5 ""
-  ${IfNot} ${FileExists} "$New\${COMMAND}"
-    Rename "$INSTDIR\${COMMAND}" "$New\${COMMAND}"
-  ${EndIf}
-  FileOpen $R0 "$PLUGINSDIR\files.txt" r
-  ${Do}
-    Call NextFile
-    ${If} $R1 == ""
-      ${Break}
-    ${EndIf}
-    StrCpy $Blocked ""
-    ${If} ${FileExists} "$Old\$R1"
-      ${If} ${FileExists} "$INSTDIR\$R1"
-        StrCpy $R3 "$INSTDIR\$R1"
-        StrCpy $R4 "$New\$R1"
-        Call Move
-      ${EndIf}
-      ${If} $Blocked <> 1
-        StrCpy $R3 "$Old\$R1"
-        StrCpy $R4 "$INSTDIR\$R1"
-        Call Move
-      ${EndIf}
-      ${If} $Blocked = 1
-        StrCpy $R5 "stuck"
-      ${EndIf}
-    ${ElseIfNot} ${FileExists} "$New\$R1"
-      Delete "$INSTDIR\$R1"
-    ${EndIf}
-  ${Loop}
-  FileClose $R0
-  ClearErrors
+  !insertmacro PhaseChange publishing installed
   StrCpy $Swapping 0
-  ${If} $R5 != ""
-    Push "install-undone not every file came back: $Held; open in: $Holder; the install goes on at the next sign-in"
-    Call Note
-    StrCpy $Held "" ; to say that nothing was changed would not be true
-    Return
-  ${EndIf}
-  DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
-  Push "install-undone the failed install was undone; the same version opens"
-  Call Note
-FunctionEnd
-
-; Removes files only the Faber before had. 2.0 left no list: all three of its files have a newer one.
-Function RemoveStale
-  ${If} ${FileExists} "$Old\${LIST}"
-    FileOpen $R0 "$Old\${LIST}" r
-    ${Do}
-      Call NextFile
-      ${If} $R1 == ""
-        ${Break}
-      ${EndIf}
-      ${IfNot} ${FileExists} "$Old\$R1"
-        Delete "$INSTDIR\$R1"
-      ${EndIf}
-    ${Loop}
-    FileClose $R0
-  ${EndIf}
-  ; The Electron 1.0 installer's own files, and its second line in Windows' list of apps.
-  ReadRegStr $0 HKCU "Software\${ONEKEY}" "InstallLocation"
-  ${If} $0 == $INSTDIR
-    Delete "$INSTDIR\Uninstall faber.exe"
-    Delete "$INSTDIR\dxcompiler.dll"
-    Delete "$INSTDIR\dxil.dll"
-    Delete "$INSTDIR\resources\faber-sidecar.exe"
-    Delete "$INSTDIR\resources\elevate.exe"
-    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ONEKEY}"
-    DeleteRegKey HKCU "Software\${ONEKEY}"
-  ${EndIf}
-FunctionEnd
-
-; Removes the folders of this and earlier installs. A command line that still runs from one keeps it until the next time.
-Function SweepFolders
-  FindFirst $0 $1 "$INSTDIR\.faber-*"
-  ${DoWhile} $1 != ""
-    RMDir /r "$INSTDIR\$1"
-    FindNext $0 $1
-  ${Loop}
-  FindClose $0
-  ClearErrors
+  Call Finish
 FunctionEnd
 
 ; The app id ties the shortcut to the window and to its notifications.
@@ -629,25 +450,12 @@ Section Install
     SetErrorLevel ${EXIT_FOLDER}
     Abort
   ${EndIf}
-  ; Held until this process ends. A second installer gives way: two would each keep the other's half as the old Faber.
-  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "${BUNDLEID}-install") p .r0 ? e'
-  Pop $0
-  ${If} $0 = 183
-    MessageBox MB_ICONSTOP "$(alreadyInstalling)" /SD IDOK
-    SetErrorLevel ${EXIT_BUSY}
-    Abort
-  ${EndIf}
-
+  CreateDirectory "$INSTDIR"
+  Call LockFolder
+  ClearErrors
   ${If} $After != ""
     Call WaitForFaber
   ${EndIf}
-
-  CreateDirectory $INSTDIR
-  Call CommandBack
-  Call SweepFolders
-  System::Call 'kernel32::GetTickCount() i .r0'
-  StrCpy $New "$INSTDIR\.faber-new-$0"
-  StrCpy $Old "$INSTDIR\.faber-old-$0"
   ; Both versions are there for a moment.
   System::Call 'kernel32::GetDiskFreeSpaceExW(w "$INSTDIR", *l .r0, p 0, p 0) i .r1'
   ${If} $1 <> 0
@@ -663,16 +471,49 @@ Section Install
       Abort
     ${EndIf}
   ${EndIf}
-  CreateDirectory $Old
+  Call Prepare
+  Call PreviousFiles
+  File "/oname=$Txn\after.txt" "${APPDIR}\${LIST}"
+  ${If} ${Errors}
+    Abort
+  ${EndIf}
+  Call FlushMetadata
+  ${If} $Blocked = 1
+    ${If} $Held == ""
+      StrCpy $Reason "blocked"
+      Push "install-failed could not flush metadata: $R3"
+      Call Note
+      MessageBox MB_ICONSTOP "$(otherFolder)" /SD IDOK
+    ${EndIf}
+    Abort
+  ${EndIf}
   SetOutPath $New
   File /r "${APPDIR}\*.*"
   WriteUninstaller "$New\uninstall.exe"
-  ; Read while the list itself is moved: Windows does not rename an open file.
-  InitPluginsDir
-  File "/oname=$PLUGINSDIR\files.txt" "${APPDIR}\${LIST}"
   SetOutPath $TEMP
+  ${If} ${Errors}
+    Abort
+  ${EndIf}
+  !if "${PRODUCT}" == "FaberProbe"
+    ${For} $0 1 200
+      ${IfNot} ${FileExists} "$INSTDIR\wait-for-holder"
+        ${Break}
+      ${EndIf}
+      Sleep 100
+    ${Next}
+  !endif
+  !insertmacro Walk "" check after "$New"
+  ${If} $Blocked = 1
+    StrCpy $Reason "blocked"
+    ${If} $Held == ""
+      MessageBox MB_ICONSTOP "$(otherFolder)" /SD IDOK
+    ${Else}
+      Push "install-failed a staged file could not be opened: $Held; open in: $Holder"
+      Call Note
+    ${EndIf}
+    Abort
+  ${EndIf}
 
-  ; Only now, with everything ready, is a Faber the person still has open closed. The one that asked has ended by itself.
   ${If} $After == ""
     !insertmacro CloseProgram "" "$INSTDIR\faber.exe" 1
     Pop $0
@@ -682,21 +523,41 @@ Section Install
       Abort
     ${EndIf}
   ${EndIf}
+  !if "${PRODUCT}" == "FaberProbe"
+    ReadEnvStr $Legacy "FABER_PROBE_LEGACY"
+    ClearErrors
+  !endif
+  ${If} $Legacy != ""
+  ${AndIf} ${FileExists} "$INSTDIR\resources\faber-sidecar.exe"
+    ; A mapped executable refuses write access even when it can be renamed.
+    ${For} $1 0 10
+      System::Call 'kernel32::CreateFileW(w "$INSTDIR\resources\faber-sidecar.exe", i 0x40000000, i 7, p 0, i 3, i 0x00200000, p 0) p .r0'
+      ${If} $0 P<> -1
+      ${OrIf} $1 = 10
+        ${Break}
+      ${EndIf}
+      !if "${PRODUCT}" == "FaberProbe"
+        Delete "$INSTDIR\wait-for-sidecar"
+      !endif
+      Sleep 100
+    ${Next}
+    ${If} $0 P= -1
+      StrCpy $R3 "$INSTDIR\resources\faber-sidecar.exe"
+      Call FileHeld
+      Push "install-failed sidecar is busy: $Held; open in: $Holder"
+      Call Note
+      SetErrorLevel ${EXIT_FOLDER}
+      Abort
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r0)'
+  ${EndIf}
   Call SwapIn
-  Call RemoveStale
-  Call SweepFolders
-
-  WriteRegStr HKCU "${PLACEKEY}" "" $INSTDIR
-  WriteRegStr HKCU "${UNINSTKEY}" "MainBinaryName" "faber.exe"
-  WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "${PRODUCT}"
-  WriteRegStr HKCU "${UNINSTKEY}" "DisplayIcon" '"$INSTDIR\faber.exe"'
-  WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTKEY}" "Publisher" "${MANUFACTURER}"
-  WriteRegStr HKCU "${UNINSTKEY}" "InstallLocation" '"$INSTDIR"'
-  WriteRegStr HKCU "${UNINSTKEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
-  WriteRegDWORD HKCU "${UNINSTKEY}" "NoModify" 1
-  WriteRegDWORD HKCU "${UNINSTKEY}" "NoRepair" 1
-  WriteRegDWORD HKCU "${UNINSTKEY}" "EstimatedSize" ${SIZE_KB}
+  ${If} $Blocked = 1
+    StrCpy $Reason "blocked"
+    Push "install-failed a file could not be replaced: $Held; open in: $Holder"
+    Call Note
+    Abort
+  ${EndIf}
 
   ; An update leaves the shortcuts alone: one the person deleted does not come back, and the kept ones open the same path.
   ${If} $Update <> 1
@@ -726,17 +587,23 @@ FunctionEnd
 
 ; Every failure ends here: an Abort above, a file that could not be written, a cancel.
 Function .onInstFailed
+  SetOutPath $TEMP
   ${If} $Swapping = 1
-    Call SwapBack
+    Call Rollback
+    ${If} $Incomplete = 1
+      Push "install-undone not every file came back: $Held; open in: $Holder; the install goes on at the next sign-in"
+      StrCpy $Held ""
+    ${Else}
+      Push "install-undone the failed install was undone; the same version opens"
+    ${EndIf}
+    Call Note
+  ${ElseIf} $Phase == "preparing"
+    Call Clean
   ${EndIf}
-  ${If} $New != ""
-    SetOutPath $TEMP
-    RMDir /r $New
-    RMDir /r $Old
+  ${If} $Incomplete <> 1
+    !insertmacro TellHeld
   ${EndIf}
-  RMDir $INSTDIR
   Call NoteFailed
-  !insertmacro TellHeld
   Call OpenAgain
 FunctionEnd
 
@@ -792,7 +659,12 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+Function un.CommitRemoval
+  !insertmacro PhaseChange saving removed
+FunctionEnd
+
 Section Uninstall
+  Call un.LockFolder
   !insertmacro CloseProgram "un." "$INSTDIR\faber.exe" 1
   Pop $0
   !insertmacro CloseProgram "un." "$INSTDIR\bin\faber.exe" 1
@@ -802,57 +674,52 @@ Section Uninstall
     SetErrorLevel ${EXIT_RUNNING}
     Abort
   ${EndIf}
-  ; Before anything goes: a program that somebody else holds fast would stay behind alone.
-  ${For} $1 1 50
-    System::Call 'kernel32::CreateFileW(w "$INSTDIR\faber.exe", i 0x10000, i 7, p 0, i 3, i 0, p 0) p .r0 ? e'
-    Pop $2
-    ${If} $0 P<> -1
-      System::Call 'kernel32::CloseHandle(p r0)'
-    ${EndIf}
-    ${If} $0 P<> -1
-    ${OrIf} $2 <> 32 ; ERROR_SHARING_VIOLATION
-      ${Break}
-    ${EndIf}
-    ${If} $1 = 50
-      StrCpy $Held "$INSTDIR\faber.exe"
-      Push $Held
-      Call un.HolderOf
-      Pop $Holder
+  Call un.Prepare
+  System::Call 'kernel32::CopyFileW(w "$INSTDIR\${LIST}", w "$Txn\before.txt", i 1) i .r0'
+  ${If} $0 = 0
+    Call un.Clean
+    SetErrorLevel ${EXIT_RUNNING}
+    Abort
+  ${EndIf}
+  Call un.Save
+  ${If} $Blocked = 1
+    Call un.Rollback
+    ${If} $Incomplete <> 1
       !insertmacro TellHeld
-      SetErrorLevel ${EXIT_RUNNING}
-      Abort
     ${EndIf}
-    Sleep 200
-  ${Next}
-  SetOutPath $TEMP
+    SetErrorLevel ${EXIT_RUNNING}
+    Abort
+  ${EndIf}
+  Call un.CommitRemoval
+  ${If} $Blocked = 1
+    ${If} $Phase == "saving"
+      Call un.Rollback
+    ${EndIf}
+    SetErrorLevel ${EXIT_RUNNING}
+    Abort
+  ${EndIf}
   !ifdef EDITION
     StrCpy $DeleteData 1
-    ; The app removes its data by itself: it reaches the long names of a project's copy, which this program does not.
+    ; The edition can reach long project paths that NSIS cannot.
     System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", w "1")'
-    ExecWait '"$INSTDIR\faber.exe" "$INSTDIR\resources\cli\src\edition_remove.js" "$APPDATA"'
+    ExecWait '"$Old\faber.exe" "$Old\resources\cli\src\edition_remove.js" "$APPDATA"'
     System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", p 0)'
     ClearErrors
     ${If} ${FileExists} "$APPDATA\${PRODUCT}\*.*"
       MessageBox MB_ICONEXCLAMATION "$(editionStayed)$\n$APPDATA\${PRODUCT}" /SD IDOK
     ${EndIf}
   !endif
-  ; The files this installer put there, by name (scripts/dist.mjs writes the list), then the folders they leave empty.
-  !include "${UNFILES}"
-  FindFirst $0 $1 "$INSTDIR\.faber-*"
-  ${DoWhile} $1 != ""
-    Push "$INSTDIR\$1"
-    Call un.RemoveTree
-    FindNext $0 $1
-  ${Loop}
-  FindClose $0
-  RMDir $INSTDIR
+  Call un.Finish
+  ${If} $Blocked = 1
+    SetErrorLevel ${EXIT_RUNNING}
+    Abort
+  ${EndIf}
 
   ${If} $Update <> 1
     !insertmacro DropShortcut "$SMPROGRAMS\${PRODUCT}.lnk"
     !insertmacro DropShortcut "$DESKTOP\${PRODUCT}.lnk"
     DeleteRegValue HKCU "${RUNKEY}" "${PRODUCT}"
   ${EndIf}
-  DeleteRegKey HKCU "${UNINSTKEY}"
   ${If} $DeleteData = 1
   ${AndIf} $Update <> 1
     DeleteRegKey HKCU "${PLACEKEY}"
@@ -862,4 +729,7 @@ Section Uninstall
     Push "$LOCALAPPDATA\${BUNDLEID}"
     Call un.RemoveTree
   ${EndIf}
+  StrCpy $0 $Lock
+  System::Call 'kernel32::CloseHandle(p r0)'
+  RMDir "$INSTDIR"
 SectionEnd

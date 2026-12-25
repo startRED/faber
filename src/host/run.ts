@@ -173,10 +173,10 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
     channel.tell(event);
   };
   const git = gitService();
-  const findingGit = Promise.resolve(git.refresh()).catch(() => log('git could not be located'));
+  void Promise.resolve(git.refresh()).catch(() => log('git could not be located'));
   const clis = await launcher({ standIns: test, changed: (vendors) => news.say('clis', { vendors }) });
-  if (git.missing()) void findingGit.then(() => {
-    if (!git.missing()) tell({ type: 'list' });
+  if (git.missing() === undefined) void git.looking?.then(() => {
+    if (git.missing()) tell({ type: 'list' });
   }).catch(() => log('git could not be located'));
   const newId = (): string => randomUUID();
   // The `app` module shows and answers the same requests the dispatcher records.

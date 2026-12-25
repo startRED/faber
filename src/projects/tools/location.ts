@@ -80,15 +80,16 @@ export async function locationUnavailable(place: Place, id: string): Promise<boo
   const root = await sourceRoot(place, id);
   return validId(id) && root !== place.root && !(await external(place, root));
 }
-const FOLDERS = ['plugin', 'plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled', 'removed', 'replacements'];
+const FOLDERS = ['plugin', 'plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled', 'removed', 'replacements', 'forgotten'];
 /** Throws unless a store is reachable and none of its own folders is a link. */
 export async function checkRoot(place: Place, root: string): Promise<void> {
   const own = root === place.root;
   if (!own && !(await external(place, root))) throw new Fail('error.storage.unreachable');
+  // external checked the ancestors. FOLDERS is parent first, and the only nested shelf rechecks all parents last.
   for (const path of [root, ...FOLDERS.map((name) => join(root, name))]) {
     if (!(await free(path))) await mustBePlain(path, 'folder');
-    if (!own && !(await isReal(path))) throw new Error('The tool store contains a linked or invalid directory');
   }
+  if (!own && !(await isReal(join(root, 'plugin/skills')))) throw new Error('The tool store contains a linked or invalid directory');
 }
 export const usable = (place: Place, root: string): Promise<boolean> => checkRoot(place, root).then(() => true, () => false);
 /** Every store that can be used now, Faber's own first. */

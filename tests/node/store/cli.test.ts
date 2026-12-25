@@ -73,6 +73,33 @@ test('a match stops the asynchronous PATH search', async (t) => {
   assert.deepEqual(asked, [file]);
 });
 
+test('PATH probes overlap and a later slow folder cannot hold a match', async (t) => {
+  const root = temporaryFolder('path-overlap');
+  const before = process.env.PATH;
+  const file = join(root, process.platform === 'win32' ? 'tool.exe' : 'tool');
+  writeFileSync(file, '');
+  const stat = promises.stat;
+  const slow = Promise.withResolvers<void>();
+  const asked: string[] = [];
+  process.env.PATH = [join(root, 'empty'), root, join(root, 'slow')].join(path.delimiter);
+  const probe = t.mock.method(promises, 'stat', async (name: string) => {
+    asked.push(name);
+    if (name === file) return stat(file);
+    if (name.startsWith(join(root, 'slow'))) await slow.promise;
+    throw new Error('missing');
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    slow.resolve();
+    process.env.PATH = before;
+    probe.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const result = findCliSoon('tool');
+  assert.ok(asked.includes(file));
+  assert.deepEqual(await result, { command: file, prefix: [] });
+});
+
 test('a long PATH is asked without holding the main loop, and the answer is the same', async () => {
   const [folder, before] = [temporaryFolder('path'), process.env.PATH];
   const windows = process.platform === 'win32';

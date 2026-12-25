@@ -5,7 +5,6 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import catalog from '../../../ui/locales/test-edition.json' with { type: 'json' };
 import { begin, type Edition, InstalledData, markOf } from '../../edition.ts';
-import { orStop } from '../../host/pane/wait.ts';
 import { BUNDLE } from '../legacy_drafts.ts';
 import { holdPlace, olderGone } from '../older.ts';
 import type { Words } from '../refusal.ts';
@@ -40,7 +39,7 @@ export async function firstStart({ edition, data, from, installed, words, hidden
     begin(edition, data, brought);
     return true;
   };
-  const { bring, clean, NoRoom } = await orStop(import('./bring.ts'), AbortSignal.timeout(30_000));
+  const { bring, clean, NoRoom } = await import('./bring.ts');
   await clean(edition, data);
   if (hidden) return answered(false);
 

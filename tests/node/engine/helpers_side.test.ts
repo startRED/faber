@@ -421,7 +421,7 @@ const judging = async (t: Parameters<typeof crewDesk>[0], says: (asked: Asked) =
       asked.push(one);
       resolve(says(one));
     };
-    if (one.dispatch) one.dispatch(send);
+    if (one.dispatch) one.dispatch(send, () => true);
     else send();
   });
   const { id, turn } = await d.working('project');
@@ -429,6 +429,23 @@ const judging = async (t: Parameters<typeof crewDesk>[0], says: (asked: Asked) =
   const judge = (input: unknown = COMPARISON): Promise<unknown> => Promise.resolve(d.engine.tools.CreativeJudge?.(turn, { id: 'comparison', input } as never, ((ok: boolean, text: string) => void got.push([ok, text])) as never));
   return { d, id, asked, got, judge };
 };
+for (const interruption of ['Stop', 'peer failure'])
+  test(`neither judge receives drafts on ${interruption} during open`, async (t) => {
+    const { d, id, judge, got } = await judging(t, async () => null);
+    d.s.sessions.ask = asker(d.s, async () => {}, () => {
+      if (d.opened.length === 2) {
+        if (interruption === 'Stop') d.s.conversations.edit(id, 'turns', (c) => void (c.stopped = true));
+        else d.opened[0]!.says({ type: 'error', message: 'closed', fatal: true });
+      }
+      return () => {};
+    }, 1000).ask;
+    const work = judge();
+    await settled();
+    assert.deepEqual(d.opened.map((one) => [one.sent, one.closed]), [[[], true], [[], true]]);
+    await work;
+    assert.deepEqual(got.map(([ok]) => ok), interruption === 'Stop' ? [] : [false]);
+  });
+
 test('neither judge receives drafts if the second session cannot open', async (t) => {
   const { d, judge, got } = await judging(t, async () => null);
   Object.assign(d.s.drivers.codex, { open: () => { throw new Error('unavailable'); } });

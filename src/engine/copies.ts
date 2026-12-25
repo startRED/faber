@@ -60,6 +60,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
   };
 
   const makeOne = async (plan: Making): Promise<WorkCopy | null> => {
+    if (s.git.missing() === undefined) await s.git.refresh();
     if (!storage.available(plan.data)) throw new Fail('error.storage.unreachable');
     if (s.git.missing()) return null;
     const fresh = !(await lstat(join(home(plan.data), plan.id)).then(() => true, () => false));
@@ -220,6 +221,13 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     },
     async release(id, discard) {
       await s.conversations.open(id);
+      if (made(s.conversations.get(id)?.copy) && s.git.missing() === undefined) {
+        try {
+          await s.git.refresh();
+        } catch {
+          throw new Fail('error.copy.failed');
+        }
+      }
       const seen = state(id);
       if (!seen) return { stands: () => true, drop: () => {} };
       if (!discard) for (const data of [s.dataDir, ...needs().storage().roots].filter(storage.available)) await recallRemovals(data);
@@ -264,6 +272,10 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       const stopped = (e: unknown): void => s.log(`the copy sweep stopped: ${e instanceof Fail ? e.key : (e as Error).name}`);
       // It runs from a timer and after a turn: nothing it meets may end the engine or the turn.
       try {
+        if (s.git.missing() === undefined) {
+          void Promise.resolve(s.git.refresh()).then(() => { if (!closing && s.git.missing() === false) port.sweep(); }).catch(stopped);
+          return;
+        }
         if (s.git.missing() || !allowed() || !sweeps.begin(s.clock.steady())) return;
         sweeping = sweepAll({ s, git: s.git, needs: needs(), erase: needs().erase ?? quietly, eraseWithin: needs().eraseWithin ?? quietlyWithin, storage, allowed, making: (id) => making.has(id), state })
           .catch(stopped).finally(() => sweeps.finish());

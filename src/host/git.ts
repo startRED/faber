@@ -17,7 +17,7 @@ import { WINDOWS, isAbsolute } from '../store/permissions/path.ts';
 import { exists, isFile } from '../store/permissions/disk.ts';
 import { LATE, within } from './pane/wait.ts';
 
-export type GitService = Git;
+export type GitService = Git & { readonly looking: Promise<void> | undefined };
 
 const COMMAND_TIME = 10_000;
 const MAINTENANCE_TIME = 60_000;
@@ -146,14 +146,24 @@ export function gitService({ spawn = nativeSpawn, find, env = process.env, house
   // A git that is not there is remembered too, until `refresh`.
   let known: string | null | undefined;
   let looking: Promise<void> | undefined;
-  const look = (): string | null => {
-    if (known === undefined) known = (find ?? locate)();
-    return known;
+  const refresh = (ms = COMMAND_TIME): void | Promise<void> => {
+    if (find) {
+      known = find();
+      return;
+    }
+    if (!looking) {
+      const dirs = installDirs(WINDOWS, (name) => env[name]);
+      looking = findCliSoon('git', undefined, dirs).then((cli) => {
+        known = cli && locate(() => cli);
+      }).finally(() => (looking = undefined));
+    }
+    return within(clock, ms, looking).then((answer) => {
+      if (answer === LATE && known === undefined) throw new GitError('command');
+    });
   };
   const program = (): string => {
-    const found = look();
-    if (found === null) throw new GitError('process');
-    return found;
+    if (!known) throw new GitError('process');
+    return known;
   };
   const own = onlyThese(env, NAMES, OWN_ENV);
   const person = onlyThese(env, PERSON_NAMES, PERSON_ENV);
@@ -172,6 +182,7 @@ export function gitService({ spawn = nativeSpawn, find, env = process.env, house
   };
   /** Asked before every call, about the same repository the call names. Without an answer nothing runs. */
   const overrides = async ({ cwd, args }: Invocation, deadline: number): Promise<string[]> => {
+    if (service.missing() === undefined) await refresh(deadline - performance.now());
     const { code, stdout } = await window(cwd, [...repositoryOptions(args), ...CONFIG_QUERY], 0, QUERY_LIMIT, deadline);
     if ((code !== 0 && code !== 1) || stdout.length > QUERY_LIMIT || !isUtf8(stdout)) throw new GitError('command');
     return configOverrides(stdout.toString());
@@ -231,20 +242,12 @@ export function gitService({ spawn = nativeSpawn, find, env = process.env, house
       const { success, stdout } = await service.executePerson(personInvocation(root, bare, performance.now() + withinMs));
       return finished(success, stdout, false);
     },
-    missing: () => look() === null,
-    refresh() {
-      if (find) {
-        known = find();
-        return;
-      }
-      if (looking) return looking;
-      known ??= null;
-      const dirs = installDirs(WINDOWS, (name) => env[name]);
-      looking = within(clock, COMMAND_TIME, findCliSoon('git', undefined, dirs)).then((cli) => {
-        if (cli !== LATE) known = cli && locate(() => cli);
-      }).finally(() => (looking = undefined));
-      return looking;
+    get looking() { return looking; },
+    missing() {
+      if (known === undefined && find) known = find();
+      return known === undefined ? undefined : known === null;
     },
+    refresh,
   };
   return service;
 }

@@ -25,7 +25,19 @@ install. Anything else is noted in `update.log` (2.0 builds after the public 2.0
 The new files are written beside the old ones and renamed into place. `bin\faber.exe` is moved out first and its new one comes in
 last, right after `faber.exe`: the command line starts the `faber.exe` above it, and a new one beside the 2.0 program opened 2.0
 as an app in the middle of its own update. A call made during those seconds finds no command line. A failure puts every old file
-back.
+back before Faber opens. An install and an uninstall take the same exclusive file lock in the destination, across
+Windows sessions. A leftover lock file can be reopened. Both operations recover the journal before checking free space or
+staging files. If only cleanup remains and a file is still held or a list is incomplete, the next transaction uses a numbered
+sibling of `.faber-transaction`. Cleanup retries in reverse order and never guesses which unlisted files to delete.
+The previous manifest names every file to set aside, the new manifest every file to publish. A missing old file needs
+no backup. An existing file outside the previous manifest stops the install. For 2.0 the list is the three programs
+above. For 1.0 the installer checks the old registration, requires that folder and checks the sidecar after closing the app.
+
+A rename records each phase. During saving, recovery puts back only files moved to `old`. During publication it first
+moves the published files back to `new`. A lock that prevents rollback leaves both lists, both trees and the retry
+intact. After commit, recovery finishes registration and discards only staged manifest entries. Uninstall commits
+only after the entire old list is aside. A personal folder with a similar name is never swept.
+
 Only what runs this `faber.exe` is ended (`close-program.nsh`). Windows' Restart Manager also names whoever just reads it, a
 backup or an editor, and would end them too, as 2.0's installer does. A file one of them does not let go of for ten seconds stops
 the install or the uninstall whole: the version before still opens, and `update.log` or the window says who has it.
@@ -35,7 +47,7 @@ Files the installer did not put there are never touched.
 
 The app cannot run from a copy of its one program, so the installer does the helper's work. It is started with
 `/AFTER=window|tray /PID=<process> /STATE="<data folder>"`, waits for that process, writes `update-failed` and `update.log`,
-and opens Faber again whatever happened. It ends with 81 for a folder Faber may not use, 82 when Faber stayed open and 83
+and opens Faber again after success or a complete rollback. It ends with 81 for a folder Faber may not use, 82 when Faber stayed open and 83
 when another install runs.
 
 ## The command line
@@ -45,7 +57,9 @@ when another install runs.
 `app.asar` because Electron holds the archive open, and a tool server left open would then stop every update.
 
 An installer that is ended half way, by a power cut or an antivirus, would leave files of two versions. While it swaps them it
-names itself in the user's `RunOnce` key, so Windows runs it again at the next sign-in.
+names itself in the user's `RunOnce` key, so Windows runs it again at the next sign-in. If recovery stays blocked,
+the latest installer switches to the other value name because Windows can remove the first after it exits.
+Completed rollback and registration clear both names.
 
 ## The window's profile
 
@@ -95,6 +109,14 @@ files stay as they are.
 `dist.mjs` reads the packed scripts and fails when a file they import or open is not in the package
 (`scripts/package-files.mjs`). `node scripts/prove-package.mjs --work <empty folder>` opens the unpacked app in folders of its
 own and holds a conversation in it.
+
+For a local Windows check after the screen build and installer dependencies above, run
+`node scripts/probe-install.mjs`. Use `--electron <folder>` to supply another Electron distribution containing
+`electron.exe`. The probe builds with FAST, skips shortcuts and never opens the app. It refuses an existing
+`dist-probe` folder or FaberProbe registration. It checks repair, collisions, personal files, concurrent operations,
+held files during update and uninstall, and process termination during replacement followed by a blocked and then
+successful recovery. It removes the probe's keys and `dist-probe` on success or failure. This does not simulate
+a physical power loss or Windows running RunOnce at sign-in.
 
 Never run a Faber installer on a PC with a real Faber: both share the keys above. `--product <Name>` builds one with keys of
 its own for a sandbox folder. The real proof runs on a hosted Windows when a branch `check/installer-<n>` is pushed
