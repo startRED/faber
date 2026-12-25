@@ -86,6 +86,9 @@ function codexChange(change: unknown): ChangedLine[] {
     inner = change;
   } else if (isRecord(change)) {
     const diff = field(change, 'diff') ?? field(change, 'unified_diff');
+    // A file that is new, or gone, comes as its text, whatever that begins with: read as a diff it would hide its other lines.
+    const kind = field(field(change, 'kind'), 'type');
+    if (typeof diff === 'string' && (kind === 'add' || kind === 'delete')) return lines(diff).map(kind === 'add' ? added : removed);
     if (typeof diff === 'string') return diffed(diff);
     const content = field(change, 'content');
     if (typeof content === 'string') return lines(content).map(added);

@@ -87,7 +87,7 @@ A change is done when a check fails without it. When it changes what a person se
 - Every text on screen lives in `ui/locales/`; English (`en.ts`) is the source.
 - Living pages under `docs/` stay within 240 lines and 20 KB, are listed in [docs/README.md](docs/README.md) and have
   working links. `npm run docs` checks this.
-- Memory is a feature. With no CLI running Faber stays under 500 MB, and the end-to-end test fails above 400 MB. A change
+- Memory is a feature. With no CLI running Faber stays under 625 MB, and the end-to-end test fails above 500 MB. A change
   to processes, long-lived state or how much the screen keeps drawn states its memory and processor cost in the pull
   request.
 

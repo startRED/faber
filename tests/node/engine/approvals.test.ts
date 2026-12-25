@@ -4,15 +4,19 @@
 // Left out: the ones on the running list's revision and on commit receipts, conclusions and steering in that file (they are of
 // lane turn), `the_engine_is_not_blocked…` (there is no lock), `r160_explicit_send_…` and `r160_stop_holds…` (the queue's own).
 import assert from 'node:assert/strict';
-import { realDisk } from '../../../src/lib/files.ts';
+import { mkdirSync, rmdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Delivery } from '../../../src/contract/driver.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
-import { askedEveryTime, outsideSandbox } from '../../../src/engine/approvals/every_time.ts';
+import { realDisk } from '../../../src/lib/files.ts';
+import { askedEveryTime, landingOf, outsideSandbox } from '../../../src/engine/approvals/every_time.ts';
+/** Whether no Always answers it, once the disk was asked where its files are. */
+const everyTime = async (tool: string, input: unknown, folder: string | null): Promise<boolean> => askedEveryTime(tool, input, (await landingOf(tool, input, folder)).loaded);
 import { snap } from '../../../src/core/budget.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { PermissionMode, Settings, Vendor } from '../../../src/shared/model.ts';
+import { held } from '../store/permissions_support.ts';
 import { temporaryFolder } from '../temp.ts';
 import { covered, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
 import { standIns } from './support/modules.ts';
@@ -368,17 +372,17 @@ test('an Always never covers a retry without the sandbox, more permissions, or t
   }
 });
 
-test('an edit of what a CLI loads by itself is asked every time', () => {
-  for (const path of ['C:\\repo\\.claude\\skills\\x\\SKILL.md', '/repo/.Claude/settings.json', '../.mcp.json', '.claude./agents/a.md']) assert.ok(askedEveryTime('Edit', { file_path: path }), path);
-  for (const path of ['src/a.ts', 'docs/claude/settings.json', 'my.claude/x']) assert.ok(!askedEveryTime('Write', { file_path: path }), path);
-  assert.ok(!askedEveryTime('Read', { file_path: '.claude/settings.json' }));
+test('an edit of what a CLI loads by itself is asked every time', async () => {
+  for (const path of ['C:\\repo\\.claude\\skills\\x\\SKILL.md', '/repo/.Claude/settings.json', '../.mcp.json', '.claude./agents/a.md']) assert.ok(await everyTime('Edit', { file_path: path }, root), path);
+  for (const path of ['src/a.ts', 'docs/claude/settings.json', 'my.claude/x']) assert.ok(!(await everyTime('Write', { file_path: path }, root)), path);
+  assert.ok(!(await everyTime('Read', { file_path: '.claude/settings.json' }, root)));
   for (const input of [
     { changes: [{ path: 'a.rs' }, { path: 'x/.claude/skills/a/SKILL.md', kind: { type: 'add' } }] },
     { changes: [{ path: 'a.rs', kind: { type: 'update', move_path: '.codex/config.toml' } }] },
     { changes: { 'C:\\p\\.mcp.json': { type: 'add' } } },
     { changes: { 'a.rs': { type: 'update', move_path: '.agents/skills/a.md' } } },
-  ]) assert.ok(askedEveryTime('fileChange', input), JSON.stringify(input));
-  assert.ok(!askedEveryTime('fileChange', { changes: [{ path: 'src/a.rs', kind: { type: 'update' } }] }));
+  ]) assert.ok(await everyTime('fileChange', input, root), JSON.stringify(input));
+  assert.ok(!(await everyTime('fileChange', { changes: [{ path: 'src/a.rs', kind: { type: 'update' } }] }, root)));
 });
 
 test('an Always for a model on this PC leaves what deletes, publishes or goes outside', async () => {
@@ -437,6 +441,102 @@ test('credentials are refused in every mode, with no card', async () => {
   }
 });
 
+const patch = (path: string, more: object = {}) => ({ changes: [{ path, kind: { type: 'update', move_path: null }, diff: '-a\n+b', ...more }] });
+
+test('a patch is judged by the places it writes, never by the text it writes there', async () => {
+  const diff = ' keep ~/.npmrc out\n+COPY .docker/nginx.conf\n+see `.codex/auth.json` and .claude/skills/x';
+  for (const settings of [{ permissions: 'ask' }, { permissions: 'dontAsk' }] as const) {
+    const d = await desk({ settings });
+    const { id } = await d.working('chat');
+    await d.asks(id, 'text', 'fileChange', patch('docs/a.md', { diff }));
+    await d.asks(id, 'place', 'fileChange', patch('.codex/auth.json'));
+    await d.asks(id, 'target', 'fileChange', patch('a.md', { kind: { type: 'update', move_path: '.codex/auth.json' } }));
+    const asked = settings.permissions === 'ask';
+    assert.deepEqual([d.waiting(id), d.answers()], asked ? [['text'], ['place:no', 'target:no']] : [[], ['text:yes', 'place:no', 'target:no']], settings.permissions);
+  }
+});
+
+test('Full access takes a patch of many files, and still finds the sign-in among them', async () => {
+  const d = await desk({ settings: { permissions: 'dontAsk' } });
+  const { id } = await d.working('chat');
+  const many = Array.from({ length: 300 }, (_, i) => ({ path: `src/f${i}.ts`, kind: { type: 'update' }, diff: '+a' }));
+  await d.asks(id, 'many', 'fileChange', { changes: many });
+  await d.asks(id, 'one', 'fileChange', { changes: [...many, { path: '.codex/auth.json', kind: { type: 'add' }, diff: 'x' }] });
+  await d.asks(id, 'folder', 'fileChange', { changes: many, grantRoot: join(root, 'src') });
+  await d.asks(id, 'closed', 'fileChange', { changes: many, grantRoot: join(root, '.codex', 'auth.json') });
+  await until(() => d.answers().length === 4);
+  assert.deepEqual(d.answers(), ['many:yes', 'one:no', 'folder:yes', 'closed:no']);
+});
+
+test('a patch that asks for a folder is the person\'s every time', async () => {
+  const d = await desk();
+  const { id } = await d.working('chat', { allowAlways: ['fileChange'] });
+  await d.asks(id, 'plain', 'fileChange', { ...patch('a.md'), grantRoot: null });
+  await d.asks(id, 'folder', 'fileChange', { ...patch('a.md'), grantRoot: join(root, 'src') });
+  assert.deepEqual([d.answers(), d.waiting(id)], [['plain:yes'], ['folder']]);
+});
+
+test('a file is known by where its name leads, also past an Always', { skip: process.platform !== 'win32' }, async () => {
+  const place = join(root, 'links');
+  for (const [at, to] of [['conf', '.agents'], ['away', '.claude'], ['src', 'real']] as const) {
+    mkdirSync(join(place, to), { recursive: true });
+    symlinkSync(join(place, to), join(place, at), 'junction');
+  }
+  for (const path of ['.mcp.json::$DATA', '.agents::$INDEX_ALLOCATION/s.md', 'conf/s.md', 'conf/new/s.md', 'nope/../conf/s.md', 'away/settings.json', join(place, 'conf', 's.md'), `/${join(place, 'conf').replace(':', '').replaceAll('\\', '/')}/s.md`, ' .mcp.json', ' conf/s.md']) {
+    assert.ok(await everyTime('fileChange', patch(path), place), path);
+    assert.ok(await everyTime('Edit', { file_path: path }, place), path);
+    assert.ok(await everyTime('fileChange', patch('a.md', { kind: { type: 'update', move_path: path } }), place), path);
+  }
+  for (const path of ['a.md', 'src/a.md', 'src/new/a.md', 'nope/../src/a.md']) assert.ok(!(await everyTime('fileChange', patch(path), place)), path);
+  assert.ok(await everyTime('Edit', { file_path: 'a.md' }, null), 'a name with no folder to count from');
+});
+
+test('a yes is only for where the files led when the card was drawn: a folder that became a link since is asked anew', { skip: process.platform !== 'win32' }, async () => {
+  for (const [to, then] of [['other', 'card'], ['.ssh', 'no'], [undefined, 'yes']] as const) {
+    const d = await desk();
+    const { id, turn } = await d.working('chat');
+    const place = await d.s.conversations.folder(id);
+    for (const name of ['conf', 'other', '.ssh']) mkdirSync(join(place, name), { recursive: true });
+    await d.asks(id, 'one', 'fileChange', patch('conf/a.md'));
+    await d.asks(id, 'two', 'fileChange', patch('conf/b.md'));
+    await d.asks(id, 'plain', 'fileChange', patch('c.md'));
+    if (to !== undefined) {
+      rmdirSync(join(place, 'conf'));
+      symlinkSync(join(place, to), join(place, 'conf'), 'junction');
+    }
+    assert.equal(await answer(d, id, turn.reply, 'one'), then === 'yes' ? 'ok' : STALE);
+    await until(() => (then === 'card' ? d.waiting(id).includes('one') : d.answers().length === 1));
+    assert.deepEqual(d.answers(), then === 'card' ? [] : [`one:${then}`], String(to));
+    // An Always on another card does not answer for it either.
+    assert.equal(await answer(d, id, turn.reply, 'plain', true, true), 'ok');
+    assert.equal(d.waiting(id).includes('two'), to !== undefined);
+    if (then === 'card') assert.ok(d.answers().includes('one:yes'), 'the new card is answered as any other');
+  }
+});
+
+test('a patch of many files, and an Always over many such cards, hold nothing else in Faber', async (t) => {
+  const project = temporaryFolder('approvals-many');
+  mkdirSync(join(project, 'src', 'deep', 'er'), { recursive: true });
+  const files = (name: string, count: number) => ({ changes: Array.from({ length: count }, (_, i) => ({ path: join(project, 'src', 'deep', 'er', `${name}${i}.ts`), kind: { type: 'update', move_path: null }, diff: '-a\n+b' })) });
+  const times: Record<string, number> = {};
+  const seen = await desk({ settings: { permissions: 'ask' } });
+  const one = await seen.working('chat', { allowAlways: ['fileChange'] });
+  times.asked = (await held(async () => {
+    await seen.asks(one.id, 'big', 'fileChange', files('a', 250));
+    await until(() => seen.answers().length === 1);
+  })).most;
+  assert.deepEqual(seen.answers(), ['big:yes']);
+  const d = await desk({ settings: { permissions: 'ask' } });
+  const { id, turn } = await d.working('project', covered);
+  for (let i = 0; i < 10; i++) await d.asks(id, String(i), 'fileChange', files(`b${i}`, 200));
+  await until(() => d.waiting(id).length === 10);
+  times.clicked = (await held(async () => assert.equal(await answer(d, id, turn.reply, '0', true, true), 'ok'))).most;
+  assert.equal(d.answers().length, 10);
+  t.diagnostic(JSON.stringify(times));
+  // Sixteen is the rule, which is also the step Windows counts in; a busy PC and the collector get more.
+  for (const [what, most] of Object.entries(times)) assert.ok(most < 100, `${what} held the main loop for ${most} ms`);
+});
+
 test('a CLI cannot draw a card under a name of Faber, nor mark its own', async () => {
   const d = await desk();
   const { id } = await d.working();
@@ -491,6 +591,20 @@ test('a stricter level ends the turn, forgets the grants and reaches what the co
   assert.equal(d.approvals.mode(child.id), 'ask');
   assert.equal(d.disk.get(id)?.access?.level, 'ask');
   assert.equal(await answer(d, id, turn.reply, 'q'), STALE);
+});
+
+test('a patch that names no file waits for the person in Full access and past an Always, and one that does goes on', async () => {
+  const named = { changes: [{ path: 'src/a.rs', kind: { type: 'update', move_path: null }, diff: '-a\n+b' }] };
+  const unnamed = [{}, { changes: [] }, { changes: null }, { changes: [{ kind: { type: 'add' } }] }, { reason: 'fix', grantRoot: 'src' }, { changes: { 'a.rs': { type: 'add' } } }];
+  for (const input of unnamed) assert.ok(await everyTime('fileChange', input, root), JSON.stringify(input));
+  for (const [settings, always] of [[{ permissions: 'dontAsk' }, []], [{ permissions: 'ask' }, ['fileChange']]] as const) {
+    const d = await desk({ settings });
+    const { id } = await d.working('chat', { allowAlways: [...always] });
+    await d.asks(id, 'named', 'fileChange', named);
+    assert.deepEqual(d.waiting(id), [], settings.permissions);
+    for (const [at, input] of unnamed.entries()) await d.asks(id, String(at), 'fileChange', input);
+    assert.deepEqual(d.waiting(id), unnamed.map((_, at) => String(at)), settings.permissions);
+  }
 });
 
 test('a level that cannot be saved is the old one again', async () => {
