@@ -9,7 +9,7 @@ import { cleanMessage, committing } from '../../../src/engine/commit.ts';
 import { workspaceInspector } from '../../../src/engine/commits/changes.ts';
 import { oneAtATime } from '../../../src/engine/commits/reads.ts';
 import { commits } from '../../../src/engine/commits.ts';
-import { copies } from '../../../src/engine/copies.ts';
+import { copiesWith } from '../../../src/engine/copies.ts';
 import { home } from '../../../src/projects/project/copy.ts';
 import { GitError } from '../../../src/projects/project/git.ts';
 import { Fail } from '../../../src/shared/failure.ts';
@@ -230,7 +230,7 @@ test('an agent sees only its live copy, with the work Faber observed', async () 
     return 'UU source.txt\0';
   });
   const w = world(data, git);
-  Object.assign(w.services, { copies: copies(w.services).port });
+  Object.assign(w.services, { copies: copiesWith(() => ({}))(w.services).port });
   const c = conversation(w, 'one', { copy });
   const inspect = workspaceInspector(w.services);
   const look = (): ReturnType<typeof inspect> => inspect({ conversation: 'one', reply: 'one-a', sid: 1 });

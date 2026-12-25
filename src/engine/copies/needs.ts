@@ -38,4 +38,5 @@ export const given = (s: Services): Partial<CopyNeeds> => ({
   startAt: (conversation) => (s.goals as GoalsPlus).startAt(conversation),
   goalRunning: () => (s.goals as GoalsPlus).goalRunning(),
   seed: (s.projects as ProjectsPlus).seeds,
+  storage: () => (s.projects as ProjectsPlus).storage(),
 });

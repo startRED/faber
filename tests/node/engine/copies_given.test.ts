@@ -1,15 +1,16 @@
 // The copies as the running engine has them: what the goals, the projects and the chosen drive give them. Git is a script.
 import assert from 'node:assert/strict';
-import { existsSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import type { ModuleFactory, Services } from '../../../src/contract/ports.ts';
 import { copies } from '../../../src/engine/copies.ts';
 import { given } from '../../../src/engine/copies/needs.ts';
 import type { ProjectsPlus } from '../../../src/engine/projects.ts';
 import type { Message } from '../../../src/shared/model.ts';
 import { type Repo, repository } from '../projects/repo.ts';
-import { type ProjectsBench, projectsBench } from './support/projects.ts';
+import { type ProjectsBench, projectsBench, refusal } from './support/projects.ts';
 
 const CRASHED = 'a'.repeat(40);
 const LOCK = '{"lockfileVersion": 3}\n';
@@ -71,4 +72,52 @@ test('the sweep of the copies hears of a goal at work, whichever was built first
   assert.equal(goalRunning?.(), false);
   b.goal.runs = true;
   assert.equal(goalRunning?.(), true);
+});
+
+/** A drive of the test's own with the folder the person chose. It may stand in no repository, so not under the checkout. */
+function drive(): { readonly chosen: string; readonly root: string } {
+  const outside = process.platform !== 'win32' ? homedir() : existsSync('F:/wt/ts-tmp') ? 'F:\\wt\\ts-tmp' : tmpdir();
+  const chosen = realpathSync.native(mkdtempSync(join(outside, '.faber-drive-')));
+  after(() => rmSync(chosen, { recursive: true, force: true, maxRetries: 5 }));
+  return { chosen, root: join(chosen, 'Faber-storage') };
+}
+/** The engine of a person who chose that drive in an earlier run. */
+const onDrive = ({ chosen, root }: ReturnType<typeof drive>): Promise<Bench> =>
+  bench({
+    test: false,
+    seed(data, base) {
+      mkdirSync(root);
+      writeFileSync(join(root, '.faber-owner'), data);
+      writeFileSync(join(base, 'Faber-storage.json'), JSON.stringify({ folder: chosen, roots: [root] }));
+    },
+  });
+
+test('new copies go to the drive the person chose, and a deleted conversation takes its copy from there', async () => {
+  const at = drive();
+  const b = await onDrive(at);
+  const id = b.sent();
+  const copy = await b.s.copies.ready(id, 'reply');
+  assert.equal(copy?.path, join(at.root, 'copies', id));
+  assert.equal(existsSync(join(b.data, 'copies', id)), false);
+  b.git.held = true;
+  b.s.conversations.message(id, 'reply', (m) => void (m.status = 'done'));
+  await b.s.conversations.remove(id);
+  for (const end = Date.now() + 5_000; existsSync(copy.path) && Date.now() < end; ) await new Promise((done) => setTimeout(done, 5));
+  assert.equal(existsSync(copy.path), false);
+});
+
+test('while the chosen drive is away, a conversation with a copy there gets no second one and says why', async () => {
+  const at = drive();
+  const b = await onDrive(at);
+  const id = b.sent();
+  const copy = await b.s.copies.ready(id, 'reply');
+  const adds = (): number => b.git.said().filter((line) => line.startsWith('worktree add')).length;
+  assert.equal(adds(), 1);
+  await (b.projects as ProjectsPlus).seeds.idle();
+  renameSync(at.root, `${at.root}-away`);
+  assert.equal(await refusal(b.s.copies.ready(id, 'reply')), 'error.storage.unreachable');
+  assert.deepEqual([adds(), existsSync(copy?.path ?? ''), existsSync(join(b.data, 'copies', id))], [1, false, false]);
+  assert.equal(b.s.conversations.get(id)?.copy?.path, copy?.path);
+  renameSync(`${at.root}-away`, at.root);
+  assert.equal((await b.s.copies.ready(id, 'reply'))?.path, copy?.path);
 });
