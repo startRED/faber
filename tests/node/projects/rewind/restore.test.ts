@@ -708,3 +708,19 @@ test('what a redo left is offered before what the person had in the file it gave
   await s.history.acknowledge(newer.id);
   assert.deepEqual(offers(8), [newer.id, id, second]);
 });
+
+test('a file the turn moved stays while a file the person edited is in the way of its return', async () => {
+  const s = await Desk.start();
+  s.write('data/a', 'text');
+  s.git.names = ['data/a'];
+  await s.capture('m1', 1);
+  renameSync(s.path('data'), s.path('real'));
+  s.write('data', 'a file of the turn');
+  s.git.names = ['data', 'data/a', 'real/a'];
+  await s.seal(2);
+  s.write('data', 'edited by the person');
+  const { files } = await s.history.previewRestore(s.request('m1', 'files'));
+  assert.deepEqual(files.map(({ path, conflict }) => [path, conflict]), [['data', true], ['data/a', true], ['real/a', true]]);
+  const { restored, kept, failed } = await s.restore('m1', 'files', 3);
+  assert.deepEqual([restored, kept, failed, s.read('real/a'), s.read('data')], [[], ['data', 'real/a'], ['data/a'], 'text', 'edited by the person']);
+});

@@ -325,7 +325,14 @@ export class Restorer extends Store {
     const changes = [...this.#changesFrom(first)].map(([path, change]) => ({ path, ...change }));
     const going = new Set(changes.flatMap(({ target, post }) => (target === null && post ? post.oid : [])));
     if (going.size === 0) return changes;
-    const gone = new Set(changes.filter(({ target }) => target === null).map(({ path }) => path));
+    // Only what goes without a question makes room; one that is in nobody's way need not be read.
+    const back = changes.filter(({ target }) => target !== null).map(({ path }) => path);
+    const gone = new Set<string>();
+    for (const { path, target, post, unknown } of foldersLast(first.root, changes)) {
+      if (target !== null || unknown || !back.some((other) => under(other, [path]) || under(path, [other]))) continue;
+      const now = allowed(first.root, path) ? await this.#found(root, first.root, path, gone) : undefined;
+      if (now !== undefined && !this.#differs(now, post)) gone.add(path);
+    }
     const lost = new Set<string>();
     // Where the names that have a version to bring back lead to now: the turn may have edited the file besides moving it.
     const led = new Set<string>();
