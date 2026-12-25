@@ -481,6 +481,28 @@ test('a lead stopped while its helper gets ready has none', async (t) => {
   assert.equal(d.tool(id, 'h0')?.team?.state, 'ended');
 });
 
+test('a helper waits for memory, and a Stop meanwhile ends the wait', async (t) => {
+  const d = await crewDesk(t);
+  const waits: { key: string; conversation: string; enter: () => void }[] = [];
+  const room = (key: string, conversation: string, stop: AbortSignal): Promise<void> =>
+    new Promise((enter, leave) => {
+      waits.push({ key, conversation, enter });
+      stop.addEventListener('abort', () => leave(new Error('no longer')));
+    });
+  const { id } = await d.crew(0);
+  Object.assign(d.s.sessions, { room });
+  d.asks(id, 'h0', d.piece(0));
+  d.asks(id, 'h1', d.piece(1));
+  await until(() => waits.length === 2);
+  assert.deepEqual(waits.map((w) => [w.key, w.conversation]), [['helper:h0', id], ['helper:h1', id]]);
+  assert.deepEqual([d.tools.asked.length, d.atWork(id)], [0, ['Piece 0', 'Piece 1']]);
+  waits[0]?.enter();
+  await until(() => d.opened.length === 1);
+  d.s.helpers.stop(id, 'an explicit stop request');
+  await until(() => d.tool(id, 'h1')?.ok === false);
+  assert.deepEqual([d.opened.length, d.tools.asked.length], [1, 1]);
+});
+
 test("the person's hooks reach a helper only while asking, and never where publishing waits for the person", async (t) => {
   const hooks = async (permissions: string, asksFirst: boolean): Promise<boolean | undefined> => {
     const d = await crewDesk(t, { settings: { permissions, userHooks: true } as Settings });
