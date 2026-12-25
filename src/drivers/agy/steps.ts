@@ -38,6 +38,19 @@ const drawn = (name: string, kind: string, call: unknown, raw: unknown): [string
   return [nameOr(name, call), raw];
 };
 
+/**
+ * A tool server's tool with its own name and arguments, whatever kind agy gives it. Up to 1.5.14 agy named the call
+ * `mcp_<server>_<tool>`; 1.6.3 names it `call_mcp_tool` and says the rest in its input. Only a server given at the start.
+ */
+const served = (own: string, raw: unknown, servers: readonly string[]): readonly [string, unknown] | undefined => {
+  if (own === 'call_mcp_tool') {
+    const [server, tool] = [text(at(raw, 'ServerName')), text(at(raw, 'ToolName'))];
+    return servers.includes(server) && tool !== '' ? [`mcp__${server}__${tool}`, at(raw, 'Arguments')] : undefined;
+  }
+  const server = servers.find((name) => own.startsWith(`mcp_${name}_`));
+  return server === undefined ? undefined : [`mcp__${server}__${own.slice(`mcp_${server}_`.length)}`, raw];
+};
+
 const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'read_file', 'write_file']);
 
 /**
@@ -48,9 +61,8 @@ const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'read_file', 'write_file'])
 export const stepOf = (call: unknown, servers: readonly string[]): readonly [name: string, input: unknown] => {
   const own = text(at(call, 'name'));
   const raw = at(call, 'rawInput');
-  // A tool server's tool keeps its own name and arguments, whatever kind agy gives it.
-  const server = servers.find((name) => own.startsWith(`mcp_${name}_`));
-  if (server !== undefined) return [`mcp__${server}__${own.slice(`mcp_${server}_`.length)}`, raw];
+  const ofServer = served(own, raw, servers);
+  if (ofServer) return ofServer;
   const kind = text(at(call, 'kind'));
   const [name, input] = drawn(own, kind, call, raw);
   const path = str(at(raw, 'Path'));

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
   absolute, administrativeShare, claudeRulePath, credentialPiece, inside, leavesFolder, normal, relocatedCredentials, relocatedSignIns, resolve, secret, unified,
 } from '../../../src/store/permissions/places.ts';
 import { deniesDataWrite, editsOwnCopy, namesProtected, namesRecord, storeEditRules, touchesCredentials, touchesSignIn } from '../../../src/store/permissions/names.ts';
+import { lander, landsAt } from '../../../src/store/permissions/links.ts';
 import { connectStoreRoots } from '../../../src/store/permissions/ports.ts';
 import { words } from '../../../src/store/permissions/words.ts';
 import { folder, link, make, put, stores, windows } from './permissions_support.ts';
@@ -62,6 +63,61 @@ test('a credential is known by its name wherever a request holds it', () => {
   assert.ok(touchesCredentials({ command: 'x' }, 'C:/data/faber-trust/a', none));
   assert.ok(touchesCredentials({ edits: [{ path: ['a', '.aws/credentials'] }] }, null, none));
   assert.ok(credentialPiece('.claude.json.bak') && credentialPiece('.npmrc. ') && !credentialPiece('.claudex'));
+});
+
+test('leave to write in a folder around a closed place is refused', windows, (t) => {
+  const root = folder(t);
+  const [data, work] = [make(root, 'data'), make(root, 'work')];
+  make(work, 'src');
+  link(root, path.join(work, 'up'));
+  stores(t, { profiles: [data] });
+  const tool = 'item/fileChange/requestApproval';
+  const asked = (grantRoot: unknown) => ({ changes: [{ path: path.join(work, 'a.txt'), kind: { type: 'update' } }], grantRoot });
+  const wide = [root, path.parse(root).root, path.join(work, 'up'), data, 'relative', 3];
+  for (const place of wide) assert.ok(deniesDataWrite('ask', tool, asked(place), work), String(place));
+  for (const place of [null, work, path.join(work, 'src')]) assert.ok(!deniesDataWrite('ask', tool, asked(place), work), String(place));
+  const disk = { path: { type: 'special', value: { kind: 'root' } }, access: 'write' };
+  const grant = (fileSystem: unknown) => deniesDataWrite('ask', 'item/permissions/requestApproval', { permissions: { fileSystem } }, work);
+  for (const place of wide) assert.ok(grant({ write: [place] }) && grant({ entries: [{ path: { type: 'path', path: place }, access: 'write' }] }), String(place));
+  assert.ok(grant({ entries: [disk] }), 'the whole disk by its name');
+  assert.ok(!grant({ entries: [{ ...disk, access: 'read' }], read: [root], write: [path.join(work, 'src')] }), 'reading, and a folder beside it');
+  const drive = `\\\\127.0.0.2\\${root.charAt(0)}$`;
+  for (const place of [drive, `${drive}${root.slice(2)}`, `${drive}${data.slice(2)}\\x`]) assert.ok(grant({ write: [place] }), place);
+  for (const place of ['\\\\nas\\share\\docs', '//nas/share']) {
+    assert.ok(!grant({ write: [place] }), `${place} is the person's to allow`);
+    assert.ok(namesProtected('item/permissions/requestApproval', { permissions: { fileSystem: { write: [place] } } }, work, [work]), 'a kept rule refuses what nobody can tell');
+  }
+  const never = [path.join(work, 'keep')];
+  for (const place of [work, root]) assert.ok(namesProtected(tool, asked(place), work, never), place);
+  for (const place of [null, path.join(work, 'src')]) assert.ok(!namesProtected(tool, asked(place), work, never), String(place));
+});
+
+test('a file field is a credential by where it leads too: a link, a stream, a file still to come', windows, (t) => {
+  const root = folder(t);
+  link(make(root, 'home/.ssh'), path.join(root, 'keys'));
+  link(make(root, 'home/plain'), path.join(root, 'notes'));
+  const share = `\\\\127.0.0.2\\${root.charAt(0)}$${root.slice(2)}`;
+  const slashed = root.replace(':', '').replaceAll('\\', '/');
+  const asks = (at: string): readonly unknown[] => [{ file_path: at }, [{ path: at, kind: { type: 'add' } }], [{ path: 'a.txt', kind: { type: 'update', move_path: at } }]];
+  for (const at of ['keys/id_new', 'keys/new/id', path.join(root, 'keys', 'id_new'), 'nope\\..\\keys\\id', 'nope/a/../../keys/new/id', `${root}\\nope\\..\\keys\\id`, `${share}\\keys\\id_new`, `/${slashed}/keys/id`, ' keys/id ', ' .npmrc', '.npmrc::$DATA', '.claude::$INDEX_ALLOCATION/settings.json']) {
+    for (const input of asks(at)) assert.ok(touchesCredentials(input, root, none), JSON.stringify(input));
+  }
+  for (const at of ['notes/a.txt', 'notes/new/a.txt', 'a.txt', 'a.txt::$DATA', 'nope/../notes/a.txt', 'keys/../a.txt', `${share}\\notes\\new.txt`, `/${slashed}/notes/a.txt`, ' a.txt']) for (const input of asks(at)) assert.ok(!touchesCredentials(input, root, none), JSON.stringify(input));
+});
+
+test('the files of one request lead where each leads alone, though a folder is followed once', windows, (t) => {
+  const root = folder(t);
+  link(make(root, 'home/.ssh'), path.join(root, 'keys'));
+  link(path.join(root, 'nowhere'), path.join(root, 'dangling'));
+  make(root, 'src/in');
+  writeFileSync(path.join(root, 'src/a.txt'), '');
+  const names = ['a.txt', 'src/a.txt', 'src/A.TXT', 'src/new.txt', 'src/in', 'src/in/', 'src/in/.', 'src/in/..', 'keys/id', 'keys', 'src/../keys/new/id', 'nope/../keys/id', 'nope/b', 'src/a.txt.', 'src/a.txt::$DATA', 'src/nul', 'src/a b.txt',
+    'src/ a.txt', 'src/caf\u00e9.txt', 'src/a.txt/b', 'dangling', 'dangling/x', 'C:', '/', '', '//host/share/a.txt', `\\\\127.0.0.2\\${root.charAt(0)}$${root.slice(2)}\\keys\\id`];
+  const place = (found: string | null): string | null => found && normal(found);
+  for (const cwd of [root, `${root}\\`, null]) {
+    const land = lander(cwd);
+    for (const name of [...names, ...names.map((at) => `${root}\\${at}`), ...names]) assert.equal(place(land(name)), place(landsAt(name, cwd)), `${cwd}: ${name}`);
+  }
 });
 
 test('full access keeps one refusal: the sign-in files themselves', () => {
@@ -230,6 +286,14 @@ test("a grant or a change keyed by its path is refused in Faber's data, by a dev
   for (const at of [file, ...deviceNames(file)]) {
     for (const [tool, input] of asks(at)) assert.ok(deniesDataWrite('ask', tool, input, work), `${tool} ${JSON.stringify(input)}`);
   }
+  // The same for a folder the person closed, whatever form the leave to write there has.
+  const closed = path.join(root, 'closed');
+  const leave = (at: string): unknown[] => [{ write: [at] }, { entries: [{ access: 'write', path: { type: 'path', path: at } }] }];
+  for (const at of [closed, ...deviceNames(closed)]) {
+    for (const fileSystem of leave(at)) assert.ok(namesProtected('item/permissions/requestApproval', { permissions: { fileSystem } }, work, [closed]), JSON.stringify(fileSystem));
+    assert.ok(namesProtected(change, { grantRoot: at }, work, [closed]), at);
+  }
+  for (const fileSystem of leave(work)) assert.ok(!namesProtected('item/permissions/requestApproval', { permissions: { fileSystem } }, work, [closed]));
   for (const [tool, input] of asks(path.join(work, 'src/a.txt'))) assert.ok(!deniesDataWrite('ask', tool, input, work), JSON.stringify(input));
 });
 

@@ -30,15 +30,23 @@ export interface ExportAsked {
   /** What the text calls by name: the folder the conversation works in and the person's own. */
   workingFolder: string;
   home: string;
+  /** What memory has of it, when its file could not be written: this is what is exported then. */
+  unsaved?: Conversation;
 }
 export interface Exported {
   title: string;
   markdown: string;
 }
 
+/** The steps stay behind but for the drawings: a long log would be copied to the worker for nothing. */
+export const withoutLog = (c: Conversation): Conversation => ({
+  ...c,
+  messages: c.messages.map((m) => (m.tools ? { ...m, tools: m.tools.map((tool) => (tool.name === 'ShowView' ? tool : { id: tool.id, name: tool.name, input: null })) } : m)),
+});
+
 /** The saved conversation as text. Runs in a worker: how long Markdown takes to read is up to who wrote it. */
-export const exportJob = async ({ directory, id, words, workingFolder, home }: ExportAsked): Promise<Exported> => {
-  const conversation = (await load(directory, id, paced()).catch(() => undefined))?.conversation;
+export const exportJob = async ({ directory, id, words, workingFolder, home, unsaved }: ExportAsked): Promise<Exported> => {
+  const conversation = unsaved ?? (await load(directory, id, paced()).catch(() => undefined))?.conversation;
   if (conversation?.id !== id) throw unreadable();
   return { title: conversation.title, markdown: await markdown(conversation, words, new Paths(workingFolder, home, process.platform === 'win32')) };
 };

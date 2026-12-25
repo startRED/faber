@@ -35,6 +35,8 @@ export interface ClaudeParts {
    * What sends an agent to the model on this PC (`Local.environment`). It throws when that server is not the one that runs now.
    */
   readonly localEnvironment: (run: LocalRun) => Readonly<Record<string, string | null>>;
+  /** A test brings its own time. */
+  readonly timers?: ClaudeOptions['timers'];
 }
 
 /** The first start of a CLI after an update can take this long: an antivirus reads the whole program. */
@@ -114,6 +116,7 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
       shorten: parts.shorten,
       ...(sandbox && { sandbox }),
       ...(identity && { identity }),
+      ...(parts.timers && { timers: parts.timers }),
     };
   };
   /**
