@@ -21,6 +21,7 @@ import { working } from './helpers/working.ts';
 import { unlessMissing } from './not_ported.ts';
 import { reviews } from './review.ts';
 import type { QuotaNews } from './routing/paid.ts';
+import { Takings } from './sessions/taken_back.ts';
 import { stages } from './stage.ts';
 
 const BY_PERSON = 'the person stopped this helper; go on without this piece and do not hand it out again unless they ask';
@@ -55,7 +56,7 @@ export interface WithClose {
 
 /** contract-request: `Helpers.serverGone` and `Helpers.neverTouch`: what the person took back ends the helpers that have it. */
 export interface WithTakenBackFromHelpers {
-  /** This tool server is off, gone or another one. In every project, without `project`. */
+  /** The person took this tool server back. In every project, without `project`. */
   serverGone(name: string, project?: string): void;
   /** What nobody may touch in this project may have changed. */
   neverTouch(project: string): Promise<void>;
@@ -67,7 +68,7 @@ interface StrictRules {
 
 export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking & WithClose & WithWorkers & WithTakenBackFromHelpers } => {
   const record = records(s);
-  const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), takenBack: 0, closing: false };
+  const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), takings: new Takings(), closing: false };
   const { runs, starting, ending } = crew;
   /** Written by the person before the helper had a session, by `keyOf`. */
   const early = new Map<string, (readonly [string, string])[]>();
@@ -272,13 +273,18 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
 
   const inProject = ({ conversation }: { readonly conversation: string }, project: string): boolean => s.conversations.get(conversation)?.projectId === project;
   const neverTouch = async (project: string): Promise<void> => {
-    crew.takenBack += 1;
+    crew.takings.notesChanged(project);
     const folders = [...runs.values()].filter((run) => inProject(run, project)).map((run) => run.folder);
     // One still getting ready reads the rules again by itself, but a read that fails would give it the last list seen.
-    for (const start of starting.values()) if (inProject(start, project)) folders.push(s.sessions.live(start.conversation)?.folder ?? '');
+    const startsIn = (start: Start): string | undefined => (inProject(start, project) ? s.sessions.live(start.conversation)?.folder : undefined);
+    for (const start of starting.values()) folders.push(startsIn(start) ?? '');
     await Promise.all([...new Set(folders)].filter((folder) => folder !== '').map(async (folder) => {
       const now = await (s.projects as StrictRules).neverTouch(project, folder, true).catch(() => undefined);
-      if (!now) for (const start of starting.values()) if (inProject(start, project)) start.refused = 'what nobody may touch in this project could not be read; tell the person';
+      for (const start of starting.values()) {
+        if (startsIn(start) !== folder) continue;
+        if (now) delete start.refused;
+        else start.refused = 'what nobody may touch in this project could not be read; tell the person';
+      }
       for (const run of runs.values()) {
         if (!inProject(run, project) || run.folder !== folder) continue;
         // Rules that cannot be read may forbid anything.
@@ -356,7 +362,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
         }
       },
       serverGone(name, project) {
-        crew.takenBack += 1;
+        crew.takings.serverGone(project);
         for (const run of runs.values()) {
           if (run.servers.includes(name) && (project === undefined || inProject(run, project))) work.end(run, false, `the person took back the tool server ${name}`);
         }

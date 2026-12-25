@@ -390,6 +390,62 @@ test('what is taken back in the last moment of a start is not in the session tha
   }
 });
 
+test('notes written while a session starts begin it again only when a rule of its own project is another one', async () => {
+  const { at, project, has } = await guarded();
+  at.services.sessions.retire('x', true);
+  const { tools } = at.services;
+  const { delivery } = tools;
+  const asked = { delivery: 0, standing: 0 };
+  Object.assign(tools, {
+    delivery: (...args: Parameters<typeof delivery>) => ((asked.delivery += 1), delivery(...args)),
+    // At the first look and at the last ones, more often than a start may begin again.
+    standing: async () => {
+      asked.standing += 1;
+      if (asked.standing > 8) return { all: '' };
+      takenBack(at).serverGone('files', 'other');
+      await Promise.all([takenBack(at).neverTouch('other', async () => {}), takenBack(at).neverTouch('p', async () => {})]);
+      if (asked.standing === 8) project.paths = ['F:/one', 'F:/two'];
+      return { all: '' };
+    },
+  });
+  await at.start();
+  assert.deepEqual([asked.delivery, has()], [2, ['F:/one', 'F:/two']], 'once for the rule, never for a note');
+});
+
+test('a server gone from every project begins the start of a project and of a chat again, one of a project only its own', async () => {
+  for (const [of, gone, times] of [['p', undefined, 2], ['p', 'p', 2], ['p', 'other', 1], [undefined, undefined, 2], [undefined, 'p', 1]] as const) {
+    const { at } = await guarded();
+    at.services.sessions.retire('x', true);
+    Object.assign(at.record, { projectId: of });
+    const { tools } = at.services;
+    const { delivery } = tools;
+    let asked = 0;
+    Object.assign(tools, { delivery: (...args: Parameters<typeof delivery>) => {
+      asked += 1;
+      if (asked === 1) takenBack(at).serverGone('files', gone);
+      return delivery(...args);
+    } });
+    await at.start();
+    assert.equal(asked, times, `${of} ${gone}`);
+  }
+});
+
+test('helpers hear of a changed rule while the open conversations are still being looked at, and nothing of a server that was only replaced', async () => {
+  const { at, project } = await guarded();
+  const told: unknown[][] = [];
+  Object.assign(at.services.helpers, { serverGone: (...what: unknown[]) => void told.push(what), neverTouch: async (...what: unknown[]) => void told.push(what) });
+  const look = holds(at.services.projects, 'neverTouch', 1, project.paths);
+  const taking = takenBack(at).neverTouch('p', async () => {});
+  await look.asked;
+  assert.deepEqual(told, [['p']]);
+  look.go();
+  await taking;
+  Object.assign(at.services.sessions.live('x') as object, { given: [{ kind: 'server', name: 'files' }] });
+  takenBack(at).serverGone('files', undefined, 'replaced');
+  assert.equal(told.length, 1);
+  assert.equal(at.services.sessions.live('x'), undefined, 'the conversation gets the new copy with its next turn');
+});
+
 test('a path added while a message is on its way to the open session has it go to another one', async () => {
   const { at, project, has } = await guarded();
   const last = holds(at.services.tools, 'own', 1, undefined);

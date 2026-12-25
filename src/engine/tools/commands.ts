@@ -13,7 +13,7 @@ import { Fail } from '../../shared/failure.ts';
 import type { InstallOrigin, OpenHit, ToolRow } from '../../shared/host.ts';
 import type { PluginDefinition, ToolInventoryRow, ToolItem } from '../../shared/projects.ts';
 import type { decisionLog } from '../approvals/decision_log.ts';
-import { type ComputerUse, serverLost } from '../kits.ts';
+import { type ComputerUse, serverLost, serverReplaced } from '../kits.ts';
 import type { Shop } from '../toolbox.ts';
 import { whileInstalling } from './install_hold.ts';
 import { saysPlugins } from './plugins.ts';
@@ -186,7 +186,7 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
           s.log(`the replacement of ${plan.item.id} failed`);
           throw installError(e);
         });
-        serverLost(s, plan.item);
+        serverReplaced(s, plan.item);
       }),
     async tools_remove({ id }, { checkRevoked }) {
       known(id);
