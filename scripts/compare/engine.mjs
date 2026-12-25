@@ -16,7 +16,7 @@ export function program(kind) {
 }
 
 /** Everything a child may write to is inside `world`; nothing of the person's is reachable from its environment. */
-export function environment(world, clis) {
+export function environment(world, clis, site) {
   const home = path.join(world, 'home');
   const windows = process.env.SystemRoot ?? 'C:\\Windows';
   const git = (process.env.PATH ?? '').split(path.delimiter).find((dir) => /git/i.test(dir) && /cmd$|bin$/i.test(dir)) ?? 'C:\\Program Files\\Git\\cmd';
@@ -27,8 +27,8 @@ export function environment(world, clis) {
     APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
     TEMP: path.join(world, 'tmp'), TMP: path.join(world, 'tmp'), TMPDIR: path.join(world, 'tmp'),
     FABER_DATA_DIR: path.join(world, 'data'), FABER_HIDDEN: '1',
-    // A loopback address nothing listens on: a download that slips through goes nowhere.
-    FABER_SETUP_SOURCE: 'http://127.0.0.1:1', HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1',
+    // The case's own site, or a loopback address nothing listens on: a download that slips through goes nowhere.
+    FABER_SETUP_SOURCE: site ?? 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1', HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1',
     GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z',
     PROCESSOR_ARCHITECTURE: process.env.PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS: '8',
   };
@@ -43,7 +43,7 @@ const matches = (value, part) => (part !== null && typeof part === 'object'
   : value === part);
 
 export class Engine {
-  constructor(kind, world, clis) {
+  constructor(kind, world, clis, site) {
     this.kind = kind;
     this.world = world;
     this.said = [];
@@ -57,7 +57,7 @@ export class Engine {
     const folder = path.join(world, 'fake', 'calls');
     this.before = new Set(existsSync(folder) ? readdirSync(folder) : []);
     const [command, args] = program(kind);
-    this.child = spawn(command, args, { env: environment(world, clis), cwd: world, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.child = spawn(command, args, { env: environment(world, clis, site), cwd: world, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stderr.on('data', (text) => { this.stderr = (this.stderr + text).slice(-20_000); });
     this.child.stdin.on('error', () => {});
     this.exited = new Promise((done) => {

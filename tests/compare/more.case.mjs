@@ -1,4 +1,5 @@
 // What is left: the app command, the terminal, waits, helpers, moves between projects and answers with values.
+import { createHash } from 'node:crypto';
 import { OLD_DATA, PROJECT, SITE } from './seeds.mjs';
 
 const SKY = 'In one sentence: why is the sky blue?';
@@ -11,6 +12,14 @@ const any = { use: { claude: { file: 'claude/chat.jsonl', any: true }, codex: { 
 const either = { either: true };
 const bad = { bad: true };
 const work = (cmd, args = {}, more = {}) => ({ cmd, args: { id: 'work', ...args }, ...more });
+const HELP = 'Call the helper tool once with title "Check" and brief "What is the answer?". Then tell me in one line what it said.';
+const helped = (view) => view.messages.flatMap((message) => message.tools ?? []).find((tool) => /helper/i.test(tool.name))?.id;
+/** A turn that stopped because the subscription had nothing left, saved by an earlier run. */
+const OUT = (id) => ({ id, title: 'Out of quota', area: 'chat', createdAt: 1700000000000, updatedAt: 1700000001000, choice: { vendor: 'claude' }, messages: [{ id: `${id}-q`, role: 'user', text: SKY, at: 1700000000000 }, { id: `${id}-a`, role: 'assistant', text: '', at: 1700000001000, status: 'error', error: 'error.quotaOut', vendor: 'claude', model: 'claude-haiku-5-5' }] });
+/** A task the AI left for later, with the mark of the file Faber wrote it to. */
+const LEFT = '# Say the price in the page\n\nDepends: none\n\nThe page shows the price.\n';
+const left = (title, file, text = LEFT) => ({ title, file: `.faber/tasks/${file}`, revision: createHash('sha256').update(text).digest('hex') });
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const SERVER = "require('node:http').createServer((_, answer) => answer.end('ok')).listen(0, '127.0.0.1', function () { console.log('http://127.0.0.1:' + this.address().port); });\n";
 
 export default [
@@ -30,8 +39,56 @@ export default [
     name: 'terminal', seed: known,
     steps: [work('terminal_status'), work('terminal_resize', { cols: 80, rows: 24 }, either), work('terminal_open', { cols: 80, rows: 24 }, { either: true, skip: 'what the shell printed so far' }), work('terminal_status'), work('terminal_write', { data: 'exit\r' }), work('terminal_resize', { cols: 100, rows: 30 }, either), work('terminal_detach'), work('terminal_close'), work('terminal_status'), work('open_terminal', {}, either)],
   },
+  ...['tell', 'stop'].map((what) => ({
+    name: `helper-${what}`, clis: both, seed: known,
+    steps: [...paid, { use: { claude: 'claude/helper-call.jsonl', codex: { file: 'codex/helper-told.jsonl', any: true, hold: what === 'stop' } } }, { cmd: 'send', args: { req: { area: 'project', projectId: 'bakery', text: HELP, choice: { vendor: 'claude' } } }, save: { c: '' } },
+      { cmd: 'open', args: { id: '$c' }, until: helped, save: { call: helped }, skip: 'read while the helper works' }, { cmd: 'child_words', args: { id: '$c', callId: '$call' }, skip: 'read while the helper works' }, { cmd: 'tell_helper', args: { id: '$c', callId: '$call', text: '' }, ...bad },
+      ...(what === 'stop' ? [{ held: true }, { cmd: 'stop_helper', args: { id: '$c', callId: '$call' } }, { release: true }] : [{ cmd: 'tell_helper', args: { id: '$c', callId: '$call', text: 'Also say whether retries above 5 would be risky.' }, ...either }]),
+      { idle: true }, { cmd: 'open', args: { id: '$c' } }, { cmd: 'child_transcript', args: { id: '$c', callId: '$call', page: 0 }, ...either }, { cmd: 'stop_helper', args: { id: '$c', callId: '$call' }, ...bad }, work('stop_helper', { callId: 't1' }, bad)],
+  })),
   {
-    name: 'helper-turn', clis: both, seed: known,
-    steps: [{ use: { claude: 'claude/subagent-background.jsonl' } }, { cmd: 'open', args: { id: 'work' } }, { cmd: 'child_transcript', args: { id: 'work', callId: 't1', page: 1 }, ...either }, work('tell_helper', { callId: 't1', text: 'Faster' }, either), work('stop_helper', { callId: 't1' }, either), { cmd: 'stop_background', args: { id: 'none' }, ...either }, { cmd: 'remove', args: { id: 'work' } }, { cmd: 'state' }],
+    name: 'background', clis: both, seed: known,
+    steps: [{ use: { claude: 'claude/background-command-own-turn.jsonl' } }, { cmd: 'send', args: { req: { area: 'project', projectId: 'bakery', text: 'Use the Bash tool with run_in_background true to run exactly: sleep 8 && echo finished. Then answer only "started" and end your turn. Do not wait for it.', choice: { vendor: 'claude' } } }, save: { c: '' } }, { held: true },
+      { cmd: 'background_commands', until: (list) => list.items.length, save: { job: 'items.0.id' } }, { cmd: 'conversation_command_results', by: '$c', args: { runningOnly: true }, ...either }, { cmd: 'stop_background', args: { id: '$job' }, ...either }, { release: true }, { idle: true }, { cmd: 'background_commands' }, { cmd: 'open', args: { id: '$c' } }],
+  },
+  {
+    name: 'quota-out', clis: both, seed: { files: { ...known.files, ...Object.fromEntries(['wait', 'move', 'pay'].map((id) => [`data/conversations/${id}.json`, OUT(id)])) }, repos: ['site', 'shop'] },
+    steps: [...paid, any, { cmd: 'open', args: { id: 'pay' } }, { cmd: 'approve_credits', args: { id: 'pay', turnId: 'pay-a', vendor: 'codex' }, ...bad }, { cmd: 'approve_credits', args: { id: 'pay', turnId: 'pay-a', vendor: 'claude' }, ...either }, { idle: true }, { cmd: 'open', args: { id: 'pay' } },
+      ...['wait', 'move'].flatMap((id) => [{ cmd: 'open', args: { id } }, { cmd: `${id}_turn`, args: { id, turnId: 'none' }, ...bad }, { cmd: `${id}_turn`, args: { id, turnId: `${id}-a` }, ...either }, { idle: true }, { cmd: 'open', args: { id } }]), { cmd: 'state' }],
+  },
+  {
+    name: 'follow-ups', clis: both,
+    seed: {
+      files: {
+        ...known.files, 'site/.faber/tasks/001-say-the-price.md': LEFT, 'site/.faber/tasks/002-not-now.md': LEFT, 'site/.faber/tasks/003-changed.md': `${LEFT}More.\n`,
+        'data/conversations/work.json': { ...OLD_DATA['data/conversations/work.json'], choice: { vendor: 'claude' }, followUps: [left('Say the price in the page', '001-say-the-price.md'), left('Not now', '002-not-now.md'), left('Changed', '003-changed.md')] },
+      },
+      repos: ['site', 'shop'],
+    },
+    steps: [...paid, any, work('open'), work('follow_up', { file: '.faber/tasks/009-none.md', dismiss: true }, bad), work('follow_up', { file: '.faber/tasks/003-changed.md', dismiss: true }, bad), work('follow_up', { file: '.faber/tasks/003-changed.md', dismiss: false }, bad),
+      work('follow_up', { file: '.faber/tasks/002-not-now.md', dismiss: true }), work('follow_up', { file: '.faber/tasks/001-say-the-price.md', dismiss: false }, either), { idle: true }, work('open'), { restart: true, engine: 'other' }, work('open')],
+  },
+  {
+    name: 'mcp-app', clis: both,
+    seed: { files: { ...known.files, 'data/conversations/map.json': { ...OLD_DATA['data/conversations/work.json'], id: 'map', title: 'A map', choice: { vendor: 'claude' }, messages: [{ id: 'm1', role: 'user', text: 'Show the map', at: 1700000000000 }, { id: 'm2', role: 'assistant', text: 'Here.', at: 1700000001000, status: 'done', vendor: 'claude', model: 'claude-haiku-5-5', tools: [{ id: 'c1', name: 'mcp__maps__show', input: { city: 'Lisbon' }, ok: true, app: { server: 'maps', tool: 'show', uri: 'ui://maps/view' } }] }] } }, repos: ['site', 'shop'] },
+    steps: [...paid, any, ...['mcp_app', 'mcp_app_check'].map((cmd) => ({ cmd, args: { id: 'map', callId: 'c1' }, ...bad })), { cmd: 'set_access', args: { id: 'map', level: 'dontAsk' } },
+      { cmd: 'send', args: { req: { conversationId: 'map', area: 'project', projectId: 'bakery', text: SKY, choice: { vendor: 'claude' } } } }, { idle: true }, { cmd: 'mcp_app', args: { id: 'map', callId: 'c1' }, ...either }, { cmd: 'mcp_app_check', args: { id: 'map', callId: 'c1' }, ...either },
+      ...[['show', false], ['add', false], ['add', true], ['inner', true], ['none', true]].map(([name, approved]) => ({ cmd: 'mcp_app_call', args: { id: 'map', callId: 'c1', name, arguments: { a: 1 }, approved }, ...either })), { cmd: 'open', args: { id: 'map' } },
+      { cmd: 'save_settings', args: { patch: { mcpApps: false } } }, { cmd: 'mcp_app_check', args: { id: 'map', callId: 'c1' }, ...bad }],
+  },
+  {
+    name: 'small-things', clis: both,
+    seed: {
+      files: {
+        ...known.files, 'models/tiny.gguf': 'GGUF not a model', 'site/pic.png': { $base64: PNG },
+        'data/global-memory.json': { version: 1, items: [], candidates: [{ id: 'one', category: 'taste', text: 'Short names.', projects: ['bakery', 'shop', 'garden'], firstSeen: 1700000000000 }, { id: 'two', category: 'stack', text: 'Use node.', projects: ['bakery'], firstSeen: 1700000000000 }] },
+        'data/conversations/parked.json': { ...OLD_DATA['data/conversations/work.json'], id: 'parked', title: 'Parked', messages: [{ id: 'p1', role: 'user', text: 'Go', at: 1700000000000 }, { id: 'p2', role: 'assistant', text: 'Could not.', at: 1700000001000, status: 'done', vendor: 'claude', parked: [{ toolUseId: 'u1', tool: 'Bash', kind: 'command', label: 'npm publish' }] }] },
+        'data/conversations/copied.json': { ...OLD_DATA['data/conversations/work.json'], id: 'copied', copy: { path: '$world\\data\\copies\\copied', branch: 'faber/copied', root: '$world\\site', base: 'refs/heads/main' } },
+      },
+      repos: ['site', 'shop'],
+    },
+    steps: [...paid, any, { cmd: 'global_memory_list' }, { cmd: 'global_memory_promote', args: { id: 'one' } }, { cmd: 'global_memory_dismiss', args: { id: 'two' } }, { cmd: 'parked_seen', args: { id: 'parked', turnId: 'p2' } }, { cmd: 'open', args: { id: 'parked' } },
+      { cmd: 'add_local_model', args: { path: '$world\\models\\tiny.gguf' }, save: { model: 'model' } }, { cmd: 'save_local_model', args: { model: (saved) => ({ ...saved.model, name: 'Tiny', context: 65536 }) }, ...either }, { cmd: 'test_local_model', args: (saved) => ({ id: saved.model.id }), ...either }, { cmd: 'media_enter', args: { id: 'work' }, skip: 'a random token', save: { lease: '' } }, { cmd: 'media_grant', args: { id: 'work', path: 'pic.png' }, either: true, skip: 'a random token' }, { cmd: 'media_leave', args: { lease: '$lease' } },
+      { git: ['worktree', 'add', '-q', '-b', 'faber/copied', '$world\\data\\copies\\copied'] }, { write: { 'data/copies/copied/src/price.js': 'export const price = () => 5;\n' } }, { cmd: 'commit_message', args: { id: 'copied', paths: ['src/price.js'] }, ...either }, { cmd: 'learn_from_answer', args: { id: 'work', messageId: 'w2' }, ...either }, { idle: true }, { cmd: 'project_lessons', args: { projectId: 'bakery' } }, { restart: true, engine: 'other' }, { cmd: 'global_memory_list' }, { cmd: 'local_models' }],
   },
 ];
