@@ -93,8 +93,8 @@ async function setup(file: string): Promise<number> {
       return say('Fake sign-in complete'), 0;
     }
     const folder = path.dirname(file);
-    return await session(entriesOf(path.join(folder, spec.chat)), {
-      ...(spec.models ? { models: path.join(folder, spec.models) } : {}), waits: !claude, connected: existsSync(marker), strict: true,
+    return await session(entriesOf(path.resolve(folder, spec.chat)), {
+      ...(spec.models ? { models: path.resolve(folder, spec.models) } : {}), waits: !claude, connected: existsSync(marker), strict: true,
     });
   } finally {
     note({ exited: process.pid, born });
