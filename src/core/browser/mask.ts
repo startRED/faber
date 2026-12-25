@@ -11,7 +11,7 @@ const SECRET = '[secret hidden]';
 const KEY_BLOCK = '[private key hidden]';
 
 /** The prefixes services give their tokens, with the fewest characters a whole token has. */
-const PREFIXES: readonly (readonly [string, number])[] = [
+export const PREFIXES: readonly (readonly [string, number])[] = [
   ['sk-', 20], ['sk_live_', 20], ['sk_test_', 20], ['pk_live_', 20], ['rk_live_', 20], ['ghp_', 20], ['gho_', 20], ['ghu_', 20],
   ['ghs_', 20], ['ghr_', 20], ['github_pat_', 30], ['glpat-', 20], ['xox', 20], ['xapp-', 20], ['npm_', 30], ['hf_', 30],
   ['shpat_', 30], ['SG.', 30], ['whsec_', 20], ['rk_test_', 20], ['ya29.', 20], ['dop_v1_', 30], ['pypi-', 30], ['ntn_', 30],
