@@ -9,7 +9,7 @@
 // Firefox keeps `cookies.sqlite` open and in WAL mode, so it is never opened in place: it is copied, with its `-wal` file, and
 // the copy is read. The screen never sends a path, only a profile id, which is found again here.
 import { createReadStream, createWriteStream } from 'node:fs';
-import { lstat, mkdtemp, readdir, readFile, readlink, rm, stat } from 'node:fs/promises';
+import { lstat, mkdtemp, readdir, readFile, readlink, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Transform } from 'node:stream';
@@ -18,6 +18,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { asciiLower, equalsIgnoringAsciiCase, lines, takeChars, trim } from '../../lib/text.ts';
 import { isRemoteDrive } from '../../native/index.ts';
 import { Fail } from '../../shared/failure.ts';
+import { removeFolder } from '../../store/removal.ts';
 import type { CookieSite } from '../../shared/screen.ts';
 
 const DB = 'cookies.sqlite';
@@ -331,7 +332,7 @@ async function withCopy<T>(profile: Profile, read: (db: DatabaseSync) => T): Pro
     throw error instanceof Fail ? error : new Fail('error.cookies.locked');
   } finally {
     db?.close();
-    if (dir !== null) await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+    if (dir !== null) await removeFolder(dir).catch(() => {});
   }
 }
 
@@ -342,7 +343,7 @@ async function sweepLeftCopies(): Promise<void> {
     if (!entry.isDirectory() || !entry.name.startsWith(COPY_PREFIX)) continue;
     const left = path.join(tmpdir(), entry.name);
     const meta = await lstat(left).catch(() => null);
-    if (meta && Date.now() - meta.mtimeMs > 60_000) await rm(left, { recursive: true, force: true }).catch(() => {});
+    if (meta && Date.now() - meta.mtimeMs > 60_000) await removeFolder(left).catch(() => {});
   }
 }
 

@@ -182,7 +182,8 @@ export class Store {
         if (one.kind === 'points') {
           const point = decode(records.point, text);
           const { before } = point;
-          checked(point, one, point.info.id, [...before.files.keys(), ...before.absent, ...before.skipped]);
+          // Nothing opens what was skipped: a link into a folder nobody may read is no reason to lose the point.
+          checked(point, one, point.info.id, [...before.files.keys(), ...before.absent]);
           this.points.set(one.id, point);
         } else {
           const journal = decode(records.journal, text);
@@ -727,8 +728,10 @@ export class Store {
     if (incomplete) throw storage();
   }
   async #clean(at: number): Promise<void> {
-    for (const { id, folder, conversation_done, expires } of this.journals.values()) {
+    for (const { id, folder, conversation_done, files_done, operations, expires } of this.journals.values()) {
       if (!conversation_done || expires > at) continue;
+      // Only this record tells whose the file is that a cut left under another name, in a folder that may come back.
+      if (!files_done && operations.some(({ displaced }) => displaced !== null)) continue;
       await this.#delete(`${folder}/journals/${id}.json`);
       this.journals.delete(id);
     }

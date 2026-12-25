@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { agentOverrides, instructions, resources } from '../../../src/projects/tools/kits.ts';
-import type { Area, PermissionMode, Vendor } from '../../../src/shared/model.ts';
+import type { Permissions } from '../../../src/contract/driver.ts';
+import type { Area, Vendor } from '../../../src/shared/model.ts';
 import { fresh, listening, open } from './support/tool_depot.ts';
 import { plugin } from './support/tool_files.ts';
 
@@ -15,7 +16,7 @@ const installed = async () => {
   await store.installFrom(store.items[0]!, { archive, packages });
   const kits = listening(store);
   await kits.changed(true);
-  return (vendor: Vendor, area: Area, permissions: PermissionMode) =>
+  return (vendor: Vendor, area: Area, permissions: Permissions) =>
     kits.kit({ vendor, area, permissions, request: 'Use @fixture--careful on the failing behavior', disabled: [], folder: undefined, stacks: [], wait: true });
 };
 

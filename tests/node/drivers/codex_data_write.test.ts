@@ -18,7 +18,7 @@ test('Codex asking to write into a Store, by command or by patch, is declined wi
   stores(t, { profiles: [data] });
   const targets = [data, alias, path.join(alias, 'missing folder')].flatMap((at) => ['settings.json', 'decisions-kept.json', 'faber-trust/learning-kept.json'].map((name) => path.join(at, name)));
   for (const mode of ['ask', 'acceptEdits', 'auto', 'plan'] as const) {
-    const { wire, open } = bench({ rules: { ...rules, access: { ...rules.access, deniesDataWrite } } });
+    const { wire, open } = bench({ rules: { ...rules, access: { ...rules.access, deniesDataWrite: (m, tool, input, cwd) => deniesDataWrite(m, tool, input, cwd ?? null) } } });
     await greet(wire);
     const { heard } = open({ ...threadOf(mode), cwd: project });
     await openAs(wire, 'thread');

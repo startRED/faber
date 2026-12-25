@@ -110,6 +110,6 @@ test('a memory search of a conversation whose project was removed says it is for
     store: { search: { queryProject: () => ((searched += 1), Promise.resolve([])) } },
   } as unknown as Services;
   const said: [boolean, string][] = [];
-  void memorySearch(s)({ conversation: 'c', reply: 'r' }, { type: 'toolboxCall', id: '1', tool: 'MemorySearch', input: { query: 'zebra' } }, (ok, text) => void said.push([ok, text]));
+  void memorySearch(s)({ conversation: 'c', reply: 'r', sid: 1 }, { type: 'toolboxCall', id: '1', tool: 'MemorySearch', input: { query: 'zebra' } }, (ok, text) => void said.push([ok, text]));
   assert.deepEqual([said, searched], [[[false, "Faber searches a memory only for a project's own agent."]], 0]);
 });

@@ -61,15 +61,15 @@ const busy = (e: unknown): boolean => BUSY.has(codeOf(e) ?? '') || held(e);
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 /**
  * Runs a file operation again while Windows reports the file busy: an antivirus or indexer may hold a file it has just seen
- * for a few milliseconds. Gives up after about 0.9 s with the last error, which is never hidden. `retryHeld` waits only for a
- * file another program has open, so that one nobody may read costs no wait.
+ * for a few milliseconds. Gives up after about 0.9 s with the last error, which is never hidden; 12 `waits` are about 2 s.
+ * `retryHeld` waits only for a file another program has open, so that one nobody may read costs no wait.
  */
-export const retryBusy = async <T>(work: () => Promise<T>, { windows = process.platform === 'win32', wait = sleep, when = busy } = {}): Promise<T> => {
+export const retryBusy = async <T>(work: () => Promise<T>, { windows = process.platform === 'win32', wait = sleep, when = busy, waits = 8 } = {}): Promise<T> => {
   for (let attempt = 0; ; attempt++) {
     try {
       return await work();
     } catch (e) {
-      if (!windows || attempt >= 8 || !when(e)) throw e;
+      if (!windows || attempt >= waits || !when(e)) throw e;
       await wait(25 * (attempt + 1));
     }
   }

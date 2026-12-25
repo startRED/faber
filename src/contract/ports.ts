@@ -165,6 +165,10 @@ export interface Dispatch {
   readonly images: readonly Image[];
   /** The person chose this model themselves. */
   readonly byHand: boolean;
+  /** The text already carries what was said before, as a turn that moved to another AI does: nothing goes in front of it. */
+  readonly whole?: true;
+  /** A try after the quota cut the first one. Its session lost, it is shown as lost: a third would repeat what the first did. */
+  readonly again?: true;
 }
 
 // ---- Sessions: the CLI processes behind conversations ----
@@ -173,7 +177,10 @@ export interface Dispatch {
 export interface LiveSession {
   readonly sid: number;
   readonly vendor: Vendor;
+  /** What the CLI said it runs, which may be spelled differently from what it was asked for. */
   readonly model?: string;
+  /** The model it was started with; null for the CLI's own. */
+  readonly asked?: string | null;
   readonly effort?: Effort;
   readonly permissions: Permissions;
   /** The mode the CLI really runs. */

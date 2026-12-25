@@ -1,0 +1,20 @@
+<div style="display:grid;gap:16px">
+  <label style="display:grid;gap:4px"><span>Price of one cake: <b id="p-v"></b></span><input id="p" type="range" min="20" max="80" step="1" value="45"></label>
+  <label style="display:grid;gap:4px"><span>Cakes sold per month: <b id="n-v"></b></span><input id="n" type="range" min="10" max="200" step="5" value="80"></label>
+  <div role="img" aria-labelledby="sum" style="display:flex;height:24px;border-radius:var(--r-xs);overflow:hidden">
+    <div id="c-bar" style="background:var(--ink-3)"></div><div id="g-bar" style="background:var(--good)"></div>
+  </div>
+  <div id="sum" style="display:flex;gap:24px;flex-wrap:wrap;font-variant-numeric:tabular-nums">
+    <span>Costs (grey): <b id="c-v"></b></span><span>Left for you (green): <b id="g-v"></b></span>
+  </div>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const draw = () => {
+    const price = +$('p').value, n = +$('n').value, income = price * n, cost = Math.min(income, 900 + 18 * n), left = income - cost;
+    $('p-v').textContent = 'R$ ' + price; $('n-v').textContent = n;
+    $('c-v').textContent = 'R$ ' + cost.toLocaleString(); $('g-v').textContent = 'R$ ' + left.toLocaleString();
+    $('c-bar').style.width = (income ? cost / income * 100 : 100) + '%'; $('g-bar').style.width = (income ? left / income * 100 : 0) + '%';
+  };
+  $('p').addEventListener('input', draw); $('n').addEventListener('input', draw); draw();
+</script>

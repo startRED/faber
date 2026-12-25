@@ -10,6 +10,7 @@ import { candidates, type FactorOf, type Profile, PROFILES } from '../../core/ro
 import { LOCAL_CALLS, mayHelp, named, NO_ADVISER, other, type Piece, profile, readOnly, select } from '../../drivers/helper.ts';
 import { isBlank, trim } from '../../lib/text.ts';
 import type { Conversation, Effort, PermissionMode, Vendor } from '../../shared/model.ts';
+import { askedOf } from '../auto/held.ts';
 import { NoHelper } from './run.ts';
 
 export interface Work {
@@ -74,7 +75,7 @@ export const strongestOf = (rows: readonly Profile[]): Profile | null =>
 
 export const choose = (s: Services, { conversation, live, input, piece, review }: Work, permissions: PermissionMode, asked: string | undefined): Chosen => {
   const { job } = piece;
-  const lead = strongestOf(PROFILES.filter((p) => p.vendor === live.vendor && p.model === live.model));
+  const lead = strongestOf(PROFILES.filter((p) => p.vendor === live.vendor && p.model === askedOf(live)));
   const economy = s.plans.economy(conversation);
   const project = s.conversations.get(conversation)?.projectId;
   // Its default mode does not promise a request for every command: where publishing waits for the person it does not start.

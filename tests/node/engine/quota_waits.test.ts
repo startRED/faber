@@ -23,7 +23,7 @@ type World = Desk & { readonly routing: RoutingPlus; readonly asked: SideQuestio
 const world = async (folder: string, disk = new Map<string, Conversation>(), start = NOW * 1000): Promise<World> => {
   const kept = <T>(first: T) => {
     let now = first;
-    return { now: () => now, change: async (change: (now: T) => T) => (now = change(now)) };
+    return { now: () => now, forSpending: async () => now, change: async (change: (now: T) => T) => (now = change(now)) };
   };
   const asked: SideQuestion[] = [];
   const answers: ((said: string | null) => void)[] = [];

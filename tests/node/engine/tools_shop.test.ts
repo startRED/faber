@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Handler } from '../../../src/contract/handlers.ts';
 import type { Services } from '../../../src/contract/ports.ts';
+import type { WithInstalled } from '../../../src/engine/plans/batch.ts';
 import { tools } from '../../../src/engine/tools.ts';
-import { ownShop, type WithRuntime } from '../../../src/engine/tools/shop.ts';
+import { type OwnShop, ownShop, type WithRuntime } from '../../../src/engine/tools/shop.ts';
 import type { ToolRow } from '../../../src/shared/host.ts';
 import { net, SKILL, still } from '../projects/support/tool_files.ts';
 import { skill } from '../projects/support/tool_depot.ts';
@@ -70,6 +71,18 @@ test('what is installed goes to the drive chosen last, and the kits hear of it i
   const kit = await shop.kits.kit({ vendor: 'codex', area: 'project', permissions: 'ask', request: 'hello', disabled: [], folder: undefined, stacks: [], wait: true });
   kit.release();
   assert.deepEqual(kit.choice.ready?.items.map(({ id }) => id), ['careful'], 'what is off is not in the copy a session reads');
+});
+
+test('a plan hears which tools are installed by the ids of the catalog', async () => {
+  const made = await skill(realpathSync(temporaryFolder('planned')));
+  let shop: OwnShop | undefined;
+  const { tools: port } = await toolsBench({ shop: (s) => (shop = ownShop(s, { items: [made.item], plugins: [], reach: net({}, null), node: () => NODE, runtimes: still }, async () => undefined)) });
+  after(() => shop?.kits.close());
+  const { installed } = port as unknown as WithInstalled;
+  await shop!.open();
+  assert.deepEqual(await installed(), []);
+  await shop!.installer.installFrom(made.item, made.sources);
+  assert.deepEqual(await installed(), ['careful']);
 });
 
 test('Catalog opening keeps the Undo of what an agent removed; the next start drops it', async () => {

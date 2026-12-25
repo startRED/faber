@@ -1,7 +1,7 @@
 // Claude Code and Antigravity behind the engine's one driver shape: what a launch becomes, and the conversation's token, which
 // goes to its own process alone and never shows.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { antigravityDriver, type AntigravityParts, toolsOf } from '../../../src/drivers/agy/open.ts';
@@ -10,9 +10,11 @@ import type { Launch, SessionOpen } from '../../../src/drivers/contract.ts';
 import { drivers, type DriverParts } from '../../../src/drivers/index.ts';
 import { WORDS } from '../../../src/drivers/persona.ts';
 import type { EnvChanges } from '../../../src/native/types.ts';
+import { home } from '../../../src/projects/project/copy.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { agentEnvironment, modelOf } from '../../../src/store/local_models.ts';
-import { connectStoreRoots } from '../../../src/store/permissions.ts';
+import { claudeRulePath, connectStoreRoots } from '../../../src/store/permissions.ts';
+import { temporaryFolder } from '../temp.ts';
 import { folder, recording, server } from './agy_support.ts';
 import { identityOf, launcherOf, launchOf, NOTHING, type PlayedLauncher, TOKEN, toolServer } from './open_support.ts';
 import { FakeProcess, Heard, heldClock, type Loose, settle } from './replay.ts';
@@ -135,6 +137,81 @@ const claudeParts = (process: FakeProcess): DriverParts & { readonly launcher: R
   dataDir: 'data',
   originalSkills: [],
   localEnvironment: () => assert.fail('no model of this PC was asked for'),
+});
+
+test("a guarded session writes in its conversation's own copy, asked each time, and nowhere else in Faber's data", { skip: process.platform !== 'win32' }, async (t) => {
+  const dataDir = temporaryFolder('driver-copy');
+  connectStoreRoots({ dataRoots: () => [dataDir], profileDataRoots: () => [dataDir], externalDataRoots: () => [] });
+  t.after(() => connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] }));
+  const [own, other] = ['one', 'two'].map((id) => join(home(dataDir), id)) as [string, string];
+  for (const path of [own, other]) mkdirSync(path, { recursive: true });
+  const [agent, heard] = [new FakeProcess(), new Heard()];
+  const driver = claudeDriver('claude', { ...claudeParts(agent), dataRoots: () => [dataDir] });
+  const copy = { dataDir, conversation: 'one', copy: { path: own, branch: 'faber/one', root: join(dataDir, 'source') } };
+  const session = driver.open({ launch: launchOf({ cwd: own, permissions: 'ask' }), sink: heard.sink, copy });
+  session.send({ text: 'Hi' });
+  for (let i = 0; i < 2; i += 1) await agent.read();
+  const write = (id: string, file: string): void => agent.say({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: file, content: 'x' } } });
+  const answer = async (): Promise<string> => (await agent.read()).response.response.behavior;
+  write('other', join(other, 'a.txt'));
+  assert.equal(await answer(), 'deny');
+  write('own', join(own, 'a.txt'));
+  await heard.until('permission');
+  const allowed = session.answer('own', true);
+  assert.equal(await answer(), 'allow');
+  assert.equal(await allowed.value, 'delivered');
+  write('gone', join(own, 'a.txt'));
+  await heard.until('permission', (e) => e.requestId === 'gone');
+  rmSync(own, { recursive: true });
+  session.answer('gone', true);
+  assert.equal(await answer(), 'deny', 'the copy left while its card waited');
+  session.close();
+  agent.exit();
+});
+
+/** What a deny rule of Claude Code's settings closes, by the CLI's own meaning of its signs (checked with 2.1.335). */
+const closes = (rules: readonly string[], file: string): boolean =>
+  rules.some((rule) => {
+    const [, place] = /^Edit\((.*)\)$/.exec(rule) ?? [];
+    if (place === undefined) return false;
+    const pattern = place.replace(/\*\*\/|\*\*|\*|\?|\[[^\]]+\]|[^*?[]/g, (part) =>
+      part === '**/' ? '(?:.*/)?' : part === '**' ? '.*' : part === '*' ? '[^/]*' : part === '?' ? '[^/]' : part.length > 1 ? part : part.replace(/[.+^${}()|\\]/, '\\$&'));
+    return new RegExp(`^${pattern}(?:/|$)`, 'i').test(claudeRulePath(file));
+  });
+
+test('Claude Code starts with the rules that open its own copy and nothing else of the data, whoever asks and in every guarded mode', { skip: process.platform !== 'win32' }, async (t) => {
+  // The second holds the copies when the person chose another drive for them.
+  const [data, chosen] = [temporaryFolder('copy-rules'), temporaryFolder('copy-rules-chosen')];
+  connectStoreRoots({ dataRoots: () => [data, chosen], profileDataRoots: () => [data], externalDataRoots: () => [chosen] });
+  t.after(() => connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] }));
+  const [id, other] = ['5f1d0000-0000-4000-8000-000000000001', '5f1d0000-0000-4000-8000-000000000002'];
+  for (const root of [data, chosen]) {
+    const own = join(home(root), id);
+    for (const path of [join(own, 'src'), join(home(root), other)]) mkdirSync(path, { recursive: true });
+    const rulesOf = async (launch: Partial<Launch>, copy: SessionOpen['copy'] | null = { dataDir: root, conversation: id, copy: { path: own, branch: 'faber/one', root: join(data, 'source') } }): Promise<string[]> => {
+      const parts = claudeParts(new FakeProcess());
+      const session = claudeDriver('claude', { ...parts, dataRoots: () => [data, chosen] }).open({ launch: launchOf({ cwd: own, ...launch }), sink: () => {}, ...(copy ? { copy } : {}) });
+      for (const until = performance.now() + 5000; parts.launcher.starts.length === 0 && performance.now() < until; ) await new Promise((done) => setTimeout(done, 2));
+      session.close();
+      const args = parts.launcher.starts[0]?.args ?? assert.fail('nothing started');
+      return JSON.parse(args[args.indexOf('--settings') + 1] ?? '').permissions.deny;
+    };
+    for (const permissions of ['ask', 'acceptEdits', 'plan', 'auto'] as const) {
+      for (const [who, launch] of [['lead', {}], ['helper', { helper: 'is' }], ['resumed', { resume: 'session' }]] as const) {
+        const rules = await rulesOf({ permissions, ...launch });
+        const at = `${who} ${permissions} ${root === data ? 'beside the data' : 'on a chosen drive'}`;
+        assert.ok(!rules.includes(`Edit(${claudeRulePath(root)}/**)`), `${at}: the whole store is not closed`);
+        for (const file of [join(own, 'a.txt'), join(own, 'src', 'deep', 'b.ts')]) assert.ok(!closes(rules, file), `${at}: ${file}`);
+        const others = [join(own, '.git'), join(own, 'src', '.git'), join(home(root), other, 'a.txt'), join(home(root), `${id}2`, 'a.txt'), join(root, 'settings.json'), join(root, 'conversations', 'x.json'), join(root === data ? chosen : data, 'copies', id, 'a.txt')];
+        for (const file of others) assert.ok(closes(rules, file), `${at}: ${file}`);
+      }
+    }
+    // Nothing says which copy it works in, or the folder is not that one.
+    for (const [launch, copy] of [[{}, null], [{ cwd: join(home(root), other) }, undefined]] as const) {
+      const rules = await rulesOf({ permissions: 'ask', ...launch }, copy);
+      assert.ok(closes(rules, join(own, 'a.txt')) && closes(rules, join(home(root), other, 'a.txt')));
+    }
+  }
 });
 
 test('Claude Code gets the same token, hidden and ended the same way', async () => {
@@ -285,6 +362,26 @@ test('Claude Code takes a plugin folder only when its own help says so, and noth
   broken = true;
   assert.equal(await passed(), 0, 'a version that did not load the guide gets none');
   assert.equal(driver.takesPlugins(), true, 'its help still says so');
+});
+
+test('the help of Claude Code has 20 seconds, as a slow first start needs', async () => {
+  const waits: (number | undefined)[] = [];
+  const run: DriverParts['programs']['run'] = async ({ withinMs }) => {
+    waits.push(withinMs);
+    return { code: 0, stdout: new Uint8Array(), stderr: new Uint8Array(), cut: false };
+  };
+  await claudeDriver('claude', { ...claudeParts(new FakeProcess()), programs: { run } }).probe();
+  assert.deepEqual(waits, [20_000]);
+});
+
+test('only a help that ended well and came whole says what Claude Code takes', async () => {
+  const text = 'Options:\n  --plugin-dir <path>                    Load a plugin from a folder\n  --fork-session                         Fork\n';
+  for (const [code, cut, takes] of [[0, false, true], [1, false, undefined], [null, false, undefined], [0, true, undefined]] as const) {
+    const parts = { ...claudeParts(new FakeProcess()), programs: { run: async () => ({ code, stdout: new TextEncoder().encode(text), stderr: new Uint8Array(), cut }) } };
+    const driver = claudeDriver('claude', parts as never);
+    await driver.probe();
+    assert.deepEqual([driver.takesPlugins(), driver.canFork()], [takes, takes ?? false], `${code} ${cut}`);
+  }
 });
 
 test('a temporary chat of Antigravity is kept in a profile of its own, gone when the chat is left', async (t) => {

@@ -28,7 +28,7 @@ const world = async (project?: string, vendor: Vendor = 'claude') => {
   const source = { messages: [asked('first'), answer('answer', vendor), asked('later'), answer('later-answer', vendor)] } as unknown as Conversation;
   assert.equal(saveValue(source, 'answer', 0, [true, false]), null);
   assert.equal(saveValue(source, 'later-answer', 0, [false, true]), null);
-  s.conversations.create({ id: 'c', area: 'chat', title: 'Trip', ...source });
+  s.conversations.create({ id: 'c', area: 'chat', title: 'Trip', ...(source as object) });
   await s.conversations.saved('c');
   return { w, s, values: source.pieceValues! };
 };

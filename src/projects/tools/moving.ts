@@ -331,9 +331,12 @@ export async function removeOld(data: string): Promise<void> {
   if (!(await exists(folder))) return;
   if (await exists(join(folder, JOURNAL))) throw new Error('A storage move is not finished');
   // While a tool's drive is away, what is kept here may be the only copy in reach.
+  // A record left by a tool that is gone from the list holds nothing back. With no list, every record counts.
   const place = placeIn(data);
+  const listedNow = (await exists(join(place.root, 'installed.json'))) ? await writtenLedger(place) : undefined;
   for (const name of (await listed(join(place.root, 'locations'))) ?? []) {
-    if (name.endsWith('.json') && (await locationUnavailable(place, name.slice(0, -'.json'.length)))) throw new Error('A tool is on a drive that is away');
+    const id = name.endsWith('.json') ? name.slice(0, -'.json'.length) : undefined;
+    if (id !== undefined && (!listedNow || Object.hasOwn(listedNow, id)) && (await locationUnavailable(place, id))) throw new Error('A tool is on a drive that is away');
   }
   const old = join(folder, OLD);
   if (await exists(old)) {

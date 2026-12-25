@@ -9,7 +9,7 @@ import { utf8 } from './fault.ts';
 import { extractTarGz, extractZip } from './install/archive.ts';
 import { DownloadError, digestOf } from './install/download.ts';
 import { AGY_MANIFEST_HOST, AGY_PAYLOAD_PATH, allowedUrl, loopbackOrigin, validVersion } from './install/hosts.ts';
-import { place } from './install/place.ts';
+import { place, putBackCut } from './install/place.ts';
 
 export { extractTarGz, extractZip, sanitizeArchivePath } from './install/archive.ts';
 export {
@@ -55,6 +55,8 @@ export interface InstallPorts {
 
 /** How long `agy install` (which only sets PATH and shell settings) may run before it is ended. */
 export const AGY_SETUP_LIMIT = 60_000;
+/** The same for `agy --version`, on a PC that is busy. */
+const AGY_VERSION_LIMIT = 20_000;
 
 const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const REASONS = { write: 'reason.setup.write', timeout: 'reason.setup.timeout', connection: 'reason.setup.connection', refused: 'reason.setup.blocked' } as const;
@@ -228,6 +230,8 @@ async function installCodex(work: Work): Promise<string> {
   const { request, tmp, downloads } = work;
   const source = request.sources?.codexRelease ?? 'https://api.github.com/repos/openai/codex/releases/latest';
   work.check(source);
+  // Before the download, which may fail: a Codex an earlier Faber was killed over is there again either way.
+  await putBackCut(request.destination);
   await makeFolders(work);
   work.stage('download');
   const release = await json(await fetched(work, source, 'Codex release metadata'), 'Codex release metadata');
@@ -274,7 +278,7 @@ async function promote(staging: string, triple: string): Promise<string> {
 async function publish(from: string, to: string): Promise<void> {
   const entries = await readdir(from, { recursive: true, withFileTypes: true });
   const files = entries.filter((entry) => !entry.isDirectory()).map((entry) => join(entry.parentPath, entry.name));
-  await place(files.map((file) => ({ from: file, to: join(to, relative(from, file)) })), { replace: true });
+  await place(files.map((file) => ({ from: file, to: join(to, relative(from, file)) })), { root: to, replace: true });
 }
 
 /** Antigravity's CLI, as its official installer does: the manifest of this platform, the program it names checked against the
@@ -287,8 +291,10 @@ async function installAgy(work: Work): Promise<string> {
   const source = `${base}/manifests/${platform}.json`;
   work.check(source);
   const program = join(request.destination, 'agy.exe');
-  // An agy.exe already there updates itself, and may be running, so it is left alone.
-  if (await isFile(program)) return program;
+  // An agy.exe already there updates itself, and may be running, so it is left alone, unless it is one an earlier Faber was cut
+  // copying: that one has the name and does not start.
+  const there = await isFile(program);
+  if (there && (await starts(ports, program, request.destination))) return program;
   await makeFolders(work);
   work.stage('download');
   const manifest = await json(await fetched(work, source, 'the Antigravity manifest'), 'the Antigravity manifest');
@@ -302,23 +308,26 @@ async function installAgy(work: Work): Promise<string> {
   const part = join(downloads, `agy-${version}-${platform}.exe.part`);
   await verified(work, url, part, sha512, 'Antigravity CLI', 'sha512');
   work.stage('install');
-  // Never over an agy.exe that appeared meanwhile: it may be running.
-  await or('error.setup.install', 'Failed to place agy.exe', () => place([{ from: part, to: program }], { replace: false }));
-  await setUp(ports, program, request.destination);
+  // Never over a good agy.exe that appeared meanwhile: it may be running.
+  await or('error.setup.install', 'Failed to place agy.exe', () => place([{ from: part, to: program }], { root: request.destination, replace: there }));
+  await runWithin(AGY_SETUP_LIMIT, ports, program, ['install'], request.destination).catch(() => {});
   if (!(await isFile(program))) throw new Fail('error.setup.install', `agy.exe was not found at ${program}`);
   return program;
 }
-async function setUp(ports: InstallPorts, program: string, cwd: string): Promise<void> {
+/** Runs the program for `limit` at most; undefined when it takes longer, and it is ended. Rejects when it does not start. */
+async function runWithin(limit: number, ports: InstallPorts, program: string, args: readonly string[], cwd: string): Promise<{ code: number | null } | undefined> {
   const stop = new AbortController();
   let timer: NodeJS.Timeout | undefined;
-  const limit = new Promise<void>((done) => {
+  const over = new Promise<undefined>((done) => {
     timer = setTimeout(() => {
       stop.abort();
-      done();
-    }, AGY_SETUP_LIMIT);
+      done(undefined);
+    }, limit);
   });
-  await Promise.race([ports.run(program, ['install'], cwd, stop.signal).catch(() => {}), limit]);
-  clearTimeout(timer);
+  return Promise.race([ports.run(program, args, cwd, stop.signal), over]).finally(() => clearTimeout(timer));
 }
+/** Whether it says its version. One that takes its time is not a broken one. */
+const starts = (ports: InstallPorts, program: string, cwd: string): Promise<boolean> =>
+  runWithin(AGY_VERSION_LIMIT, ports, program, ['--version'], cwd).then((ran) => ran === undefined || ran.code === 0, () => false);
 
 const INSTALL: Record<Installable, (work: Work) => Promise<string>> = { claude: installClaude, codex: installCodex, gemini: installAgy };

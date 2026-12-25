@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { find } from '../../../src/projects/tools/catalog.ts';
 import { eligible } from '../../../src/projects/tools/kits/choose.ts';
-import type { Permissions } from '../../../src/shared/model.ts';
+import type { Permissions } from '../../../src/contract/driver.ts';
 
 const LEVELS: readonly Permissions[] = ['dontAsk', 'ask', 'acceptEdits', 'plan', 'auto', 'isolated'];
 

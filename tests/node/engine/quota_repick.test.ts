@@ -5,6 +5,7 @@ import test from 'node:test';
 import { PROFILES } from '../../../src/core/route.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
+import { until } from './support/desk.ts';
 import { DAY, NOW, type RoutingDesk, routingDesk, settle } from './support/routing_desk.ts';
 
 const TEXT = 'Please rework how the queue of the engine recovers after a crash.';
@@ -78,7 +79,8 @@ test('a move goes by the access of the conversation, not by the one new conversa
     d.sent('c', TEXT, { area: 'chat' });
     await d.out('c', 'claude', { reason: 'reason.chosen' });
     await d.module.handlers!.move_turn!({ id: 'c', turnId: d.last('c').id }, { outside: false, checkRevoked: () => {} });
-    await settle();
+    // The folder is read from the disk before the move: the wait is for what it decides, a dispatch or a reply left waiting.
+    await until(() => d.dispatched.length > 0 || d.last('c').reason === 'reason.waiting' || d.last('c').error === 'error.quotaWait');
     assert.equal(d.dispatched.at(-1)?.pick.vendor, goes, `the conversation asks for ${own}`);
   }
 });

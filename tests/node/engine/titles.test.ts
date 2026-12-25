@@ -68,7 +68,7 @@ test('the title is asked once, after the first answer and not before, in the mes
 test('the title reads the first exchange only, and a branch, a started or a picked up conversation is not named', async () => {
   const t = await desk();
   const id = await t.send('Primeira mensagem');
-  t.d.s.conversations.edit(id, 'turns', (c) => void c.messages.push({ id: 'next', role: 'user', text: 'Newer message', at: 9 }));
+  t.d.s.conversations.edit(id, 'turns', (c) => void (c.messages as object[]).push({ id: 'next', role: 'user', text: 'Newer message', at: 9 }));
   await t.answered(id);
   assert.equal(t.asked.length, 1);
   assert.doesNotMatch(t.asked[0]?.text ?? '', /Newer message/);
