@@ -28,21 +28,35 @@ const killedAfter = async (...commands) => {
   engine = new Engine('ts', world, []);
   await engine.started();
   assert.ok((await engine.call('open', { id: 'one' })).ok);
+  const asked = performance.now();
   const answers = await Promise.all(commands.map(([command, args]) => engine.call(command, { id: 'one', ...args })));
+  const took = performance.now() - asked;
   engine.child.kill('SIGKILL');
   await engine.exited;
   for (const answer of answers) assert.equal(answer.error, undefined);
-  return saved();
+  return { chat: saved(), took };
+};
+
+/** Stop waits for a slow disk no longer than this (`AT_MOST` in src/host/access.ts); one answered that late promises nothing. */
+const LIMIT = 250;
+/** Four answers of `commands` that came before the limit. A busy PC may need more tries. */
+const early = async (...commands) => {
+  const found = [];
+  for (let tries = 0; found.length < 4; tries += 1) {
+    assert.ok(tries < 40, 'the disk of this PC is too slow to tell');
+    const { chat, took } = await killedAfter(...commands);
+    if (took < LIMIT - 10) found.push(chat);
+  }
+  return found;
 };
 
 try {
-  for (let i = 0; i < 4; i += 1) assert.equal((await killedAfter(['rename', { title: `T${i}` }])).title, `T${i}`);
-  console.log('ok  four renames');
-  for (let i = 0; i < 4; i += 1) assert.equal((await killedAfter(['interrupt'])).keepGoing, undefined, 'the chat would go on by itself');
+  for (let i = 0; i < 4; i += 1) assert.equal((await killedAfter(['rename', { title: `T${i}` }])).chat.title, `T${i}`);
+  console.log('ok  four renames, however long the disk took');
+  for (const chat of await early(['interrupt'])) assert.equal(chat.keepGoing, undefined, 'the chat would go on by itself');
   console.log('ok  four Stops of a chat that was to go on by itself');
-  const both = await killedAfter(['rename', { title: 'Both' }], ['interrupt']);
-  assert.deepEqual([both.title, both.keepGoing], ['Both', undefined]);
-  console.log('ok  both at once');
+  for (const chat of await early(['rename', { title: 'Both' }], ['interrupt'])) assert.deepEqual([chat.title, chat.keepGoing], ['Both', undefined]);
+  console.log('ok  both at once, four times');
 } finally {
   engine?.child.kill('SIGKILL');
   await engine?.exited;
