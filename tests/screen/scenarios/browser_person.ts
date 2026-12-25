@@ -111,6 +111,8 @@ async function signIns(app: Opened, site: Site): Promise<void> {
   await eventually('the sign-in gone from the page', 10_000, async () => (await cookies()).length === 0);
 }
 
+const developerProfile = (ctx: Ctx): string => path.join(ctx.sandbox.data, 'browser-developer-profile');
+
 async function extension(ctx: Ctx, app: Opened, site: Site): Promise<void> {
   const { page } = app;
   const marked = (): Promise<boolean> => inPage(app, async (one) => {
@@ -138,18 +140,18 @@ async function extension(ctx: Ctx, app: Opened, site: Site): Promise<void> {
   equal(JSON.stringify(kept()), '[]', 'the extensions kept');
   await visit('two', false);
 
-  const profile = path.join(ctx.sandbox.data, 'browser-developer-profile');
-  ensure(existsSync(profile), 'the developer profile is on disk');
+  ensure(existsSync(developerProfile(ctx)), 'the developer profile is on disk');
   await page.click(css('.site-extensions-mode .sw2'));
   // The browser took the sidebar's place.
   await page.click(await page.named('button', 'side.show'));
   await openSettings(page);
   await openSection(page, 'set.nav.browser');
+  const left = path.join(developerProfile(ctx), '!left.txt');
+  writeFileSync(left, 'left');
   await page.click(await page.named('button', 'set.extensionProfileDelete'));
   await page.click(await page.named('button', 'set.extensionProfileDeleteConfirm'));
   await page.waitVisible(css('body').hasText(await page.textOf('set.extensionProfileDeleted')));
-  // Chromium lets go of the files a moment after its session ends.
-  await eventually('the developer profile gone', 15_000, () => !existsSync(profile));
+  ensure(!existsSync(left), 'what the profile held is gone');
 }
 
 export const scenarios: Scenario[] = [
@@ -167,6 +169,10 @@ export const scenarios: Scenario[] = [
       const folder = path.join(ctx.sandbox.dir, 'extension');
       cpSync(path.join(root, 'tests/node/desktop/fixture-extension'), folder, { recursive: true });
       await withBrowser(ctx, { extensionDevMode: true, browserExtensions: [{ folder, enabled: true }] }, (app, site) => extension(ctx, app, site));
+      // Chromium holds the emptied folder until Faber ends: it goes at the next start.
+      const again = await ctx.launch(noCli());
+      await eventually('the developer profile gone', 15_000, () => !existsSync(developerProfile(ctx)));
+      await ctx.close(again);
     },
   },
 ];
