@@ -3,6 +3,8 @@
 import { createHash, type Hash } from 'node:crypto';
 import { type FileHandle, open, rm, stat } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { isMainThread } from 'node:worker_threads';
+import { type Workers, workers } from '../../lib/workers.ts';
 import { allowedUrl } from './hosts.ts';
 
 /** The most a metadata document may hold. A server that sends more is refused, so it cannot fill memory. */
@@ -209,8 +211,8 @@ export async function downloadWith(url: string, dest: string, reach: Reach, crea
 }
 export const defaultDownload = (url: string, dest: string, reach: Reach): Promise<string> => downloadWith(url, dest, reach);
 
-/** Hashes a file on the disk, only reading it, a megabyte at a time so that nothing else waits. */
-async function hashFile(path: string, algorithm: string, signal?: AbortSignal): Promise<Hash> {
+/** The digest of a file on the disk, only reading it, a megabyte at a time. */
+export async function hashWhole(path: string, algorithm: string, signal?: AbortSignal): Promise<string> {
   const hash = createHash(algorithm);
   const file: FileHandle = await open(path, 'r');
   try {
@@ -218,19 +220,38 @@ async function hashFile(path: string, algorithm: string, signal?: AbortSignal): 
     for (;;) {
       signal?.throwIfAborted();
       const { bytesRead } = await file.read(buffer, 0, buffer.length, null);
-      if (bytesRead === 0) return hash;
+      if (bytesRead === 0) return hash.digest('hex');
       hash.update(buffer.subarray(0, bytesRead));
     }
   } finally {
     await file.close();
   }
 }
-export const digestOf = async (path: string, signal?: AbortSignal, algorithm = 'sha256'): Promise<string> => (await hashFile(path, algorithm, signal)).digest('hex');
+/** Below this a digest takes a few milliseconds, less than a thread takes to start. */
+const SMALL = 8 * 1024 * 1024;
+/** The digest of a file. A large one, of gigabytes at times, is read in a thread of its own that ends with it or with `signal`:
+ * the shared one would keep every other job waiting for a minute. */
+export async function digestOf(path: string, signal?: AbortSignal, algorithm = 'sha256', thread: () => Workers = workers): Promise<string> {
+  signal?.throwIfAborted();
+  if (!isMainThread || (await stat(path)).size <= SMALL) return hashWhole(path, algorithm, signal);
+  const own = thread();
+  const stop = (): void => void own.close();
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    return await own.run('hashWhole', path, algorithm);
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', stop);
+    await own.close();
+  }
+}
 
 /**
  * Brings a long file of `size` bytes to `dest`, going on from what an earlier try left there, and answers the SHA-256 of the
- * whole. A failure keeps what came. `heard` gets the length on the disk while it grows; the first call, while what was there is
- * read again, says `false`.
+ * whole. A failure keeps what came. `heard` gets the length on the disk while it grows; the last call, when the whole is read
+ * again because a part of it was there before, says `false`.
  */
 export async function continueDownload(url: string, dest: string, size: number, reach: Reach, heard: (length: number, growing: boolean) => void): Promise<string> {
   const lengthOf = async (): Promise<number> => (await stat(dest)).size;
@@ -239,21 +260,15 @@ export async function continueDownload(url: string, dest: string, size: number, 
     await wrote(rm(dest));
     have = 0;
   }
-  let hash = createHash('sha256');
-  if (have > 0) {
-    heard(0, false);
-    hash = await hashFile(dest, 'sha256', reach.signal).catch((error: unknown) => {
-      throw reach.signal?.aborted ? error : writeFailure(error);
-    });
-  }
+  // What comes from the first byte on is hashed on its way.
+  const hash = createHash('sha256');
+  let from = have;
   if (have < size) {
     const answer = await get(url, reach, `${have}-`);
     if (answer.status !== 206 && have > 0) {
       // This server sends it all again.
-      hash = createHash('sha256');
-      have = 0;
+      from = have = 0;
     }
-    const from = have;
     const came = (piece: Uint8Array): void => {
       if (have + piece.length > size) throw refused(`more than the ${size} bytes the page says: ${url}`);
       have += piece.length;
@@ -263,5 +278,9 @@ export async function continueDownload(url: string, dest: string, size: number, 
   }
   // What was hashed came over the network: the disk has to hold as much.
   if ((await wrote(lengthOf())) !== size) throw refused(`another program changed ${dest}`);
-  return hash.digest('hex');
+  if (from === 0) return hash.digest('hex');
+  heard(have, false);
+  return digestOf(dest, reach.signal).catch((error: unknown) => {
+    throw reach.signal?.aborted ? error : writeFailure(error);
+  });
 }

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
+import type { Workers } from '../../../src/lib/workers.ts';
 import type { Fail } from '../../../src/shared/failure.ts';
 import { resolveCli } from '../../../src/store/cli.ts';
 import {
@@ -763,7 +764,7 @@ test('a long download goes on from what is there, and starts again when the serv
   const go = (page: string) => continueDownload(origin + page, dest, 10, reach, (length, growing) => heard.push([length, growing]));
   writeFileSync(dest, '0123');
   assert.equal(await go('/part'), sha(whole));
-  assert.deepEqual([ranges, heard, readFileSync(dest, 'utf8')], [['bytes=4-'], [[0, false], [10, true]], '0123456789']);
+  assert.deepEqual([ranges, heard, readFileSync(dest, 'utf8')], [['bytes=4-'], [[10, true], [10, false]], '0123456789']);
   assert.equal(await go('/part'), sha(whole), 'nothing is asked when it is all there');
   assert.equal(ranges.length, 1);
   for (const before of ['01', 'longer than the whole']) {
@@ -777,6 +778,27 @@ test('a long download goes on from what is there, and starts again when the serv
   assert.equal(await faultOf(go('/more')), 'refused');
   assert.equal((await fetchHead(`${origin}/whole`, 4, reach)).toString(), '0123');
   await assert.rejects(continueDownload(`${origin}/part`, dest, 10, { ...reach, signal: AbortSignal.abort() }, () => {}));
+});
+
+test('a file of many megabytes is hashed in a thread of its own, which ends with it or when it is given up', async (t) => {
+  const [small, large] = [path.join(folder(t), 'small'), path.join(folder(t), 'large')];
+  const bytes = Buffer.alloc(8 * 1024 * 1024 + 1, 7);
+  writeFileSync(small, 'abc');
+  writeFileSync(large, bytes);
+  assert.equal(await digestOf(large), sha(bytes));
+  const seen: string[] = [];
+  const thread = () => {
+    const { promise, reject } = Promise.withResolvers<never>();
+    return { run: (name: string) => (seen.push(name), promise), close: async () => void (seen.push('closed'), reject(new Error('closing'))) } as unknown as Workers;
+  };
+  assert.equal(await digestOf(small, undefined, 'sha256', thread), BINARY_SHA);
+  assert.deepEqual(seen, []);
+  const over = new AbortController();
+  const work = digestOf(large, over.signal, 'sha256', thread);
+  while (seen.length === 0) await new Promise((next) => setImmediate(next));
+  over.abort(new Error('given up'));
+  await assert.rejects(work, /given up/);
+  assert.deepEqual([seen[0], seen.includes('closed')], ['hashWhole', true]);
 });
 
 test('a whole install goes through the real download', async (t) => {

@@ -6,7 +6,7 @@ import type { Services } from '../../contract/ports.ts';
 import type { LocalTested } from '../../shared/engine.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { LocalMeasured, LocalModel } from '../../shared/store.ts';
-import { MIN_CONTEXT, of as headerOf } from '../../store/local_models/gguf.ts';
+import { MIN_CONTEXT } from '../../store/local_models/gguf.ts';
 import type { Runner } from '../../store/local_models/pc.ts';
 import { argumentsOf, stepOf } from '../../store/local_models.ts';
 import { type LocalList, valid } from './list.ts';
@@ -133,7 +133,7 @@ export const localTrial = (s: Services, parts: Pick<ServerParts, 'ask'>, models:
       }
     }
     const measured = { ...first.speed, tools: await usesTools(trial, first.served) };
-    if (model.expertCache || !hasExperts(model.file)) return { model, measured };
+    if (model.expertCache || !(await models.look(model.file)).header?.experts) return { model, measured };
     const other = { ...model, expertCache: true };
     try {
       const { speed } = await measure(trial, other, runner);
@@ -205,12 +205,4 @@ export const localTrial = (s: Services, parts: Pick<ServerParts, 'ask'>, models:
       return { model, faster: Boolean(model.expertCache) !== Boolean(base.expertCache), smaller: model.context !== base.context, plain: (model.draft ?? null) !== (base.draft ?? null) };
     },
   };
-};
-
-const hasExperts = (file: string): boolean => {
-  try {
-    return headerOf(file).experts;
-  } catch {
-    return false;
-  }
 };

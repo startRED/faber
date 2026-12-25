@@ -14,6 +14,7 @@ import { testClock } from '../../../../src/lib/clock.ts';
 import type { SpawnOptions } from '../../../../src/native/types.ts';
 import type { AppEvent } from '../../../../src/shared/screen.ts';
 import type { LocalModel, LocalModels } from '../../../../src/shared/store.ts';
+import { JOBS } from '../../../../src/worker/jobs.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
 import { SERVER } from '../../../../src/store/local_models/pc.ts';
 import { modelOf } from '../../../../src/store/local_models.ts';
@@ -85,7 +86,10 @@ export const localDesk = async (options: DeskOptions = {}) => {
   let kept: LocalModels = { models: [] };
   const news = eventBus<EngineNews>((name, e) => said.push(`${name}: ${String(e)}`));
   news.on('clis', ({ vendors }) => void said.push(`clis ${vendors.join()}`));
+  /** What went to the worker, by name. */
+  const jobs: string[] = [];
   const services = {
+    workers: { run: async (name: keyof typeof JOBS, ...args: never[]) => (jobs.push(name), (JOBS[name] as (...args: never[]) => unknown)(...args)), close: async () => {} } as unknown as Services['workers'],
     dataDir: path.join(dir, 'data'), installedDataDir: null, version: '9.9.9', clock, news,
     newId: () => `id-${Math.random().toString(36).slice(2)}`,
     log: (line: string) => void said.push(line),
@@ -161,7 +165,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
   const run = handlers as Required<NonNullable<typeof handlers>>;
   const program = write(SERVER);
   const desk = {
-    dir, write, clock, told, said, starts, heard, retired, records, working, helped, sessions, dialogs, installed, script, port, services, program,
+    dir, write, clock, told, said, starts, heard, retired, records, working, helped, sessions, dialogs, installed, script, port, services, program, jobs,
     saved: () => kept,
     keep: (change: Partial<LocalModels>) => void (kept = { ...kept, ...change }),
     /** The command, as the screen calls it. */
