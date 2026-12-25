@@ -43,6 +43,8 @@ pub(super) fn item_capability(id: &str) -> &'static str {
         "design-taste-frontend" => "Design frontend layout and visual direction",
         "improve-codebase-architecture" => "Improve software module boundaries",
         "grill-me" => "Clarify a proposal through focused questions",
+        "writing-plans" => "Write an implementation plan before a multi-step change",
+        "receiving-code-review" => "Check code review feedback before applying it",
         "mcp-builder" => "Build an MCP tool server",
         "skill-creator" => "Create or improve an agent instruction skill",
         "emil-design-eng" => "Polish interface interactions and visual details",

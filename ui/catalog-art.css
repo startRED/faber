@@ -1,0 +1,29 @@
+/* Catalog illustrations (CatalogArt.tsx). --h/--h2/--h3 are each drawing's hues; grounds and faces mix into the theme's
+   --bg and --ink, so one drawing reads on dark and light looks. */
+.cart, .tart { --h: #6d8df0; --h2: #e7a646; --h3: #4fb598; display: block; stroke-linejoin: round; stroke-linecap: round; }
+.cart { width: 100%; height: 100%; }
+.tart { width: 40px; height: 40px; flex: none; }
+.cart :is(path, rect, circle, ellipse), .tart :is(path, rect, circle, ellipse) { stroke: color-mix(in srgb, var(--h) 35%, var(--ink)); stroke-width: 1; }
+.cart .bg, .tart .bg { fill: color-mix(in srgb, var(--h) 16%, var(--bg)); stroke: none; }
+.cart .bg2 { fill: color-mix(in srgb, var(--h2) 22%, var(--bg)); stroke: none; }
+.cart .a, .tart .a { fill: var(--h); }
+.cart .ad, .tart .ad { fill: color-mix(in srgb, var(--h) 65%, #101018); }
+.cart .al, .tart .al { fill: color-mix(in srgb, var(--h) 42%, var(--bg)); }
+.cart .b, .tart .b { fill: var(--h2); }
+.cart .bd, .tart .bd { fill: color-mix(in srgb, var(--h2) 65%, #101018); }
+.cart .c, .tart .c { fill: var(--h3); }
+.cart .cd, .tart .cd { fill: color-mix(in srgb, var(--h3) 65%, #101018); }
+.cart .p, .tart .p { fill: color-mix(in srgb, var(--bg) 82%, var(--ink)); }
+.cart .n, .tart .n { fill: none; }
+.cart .guide { fill: none; stroke: color-mix(in srgb, var(--h) 55%, var(--bg)); stroke-width: .7; }
+.cart .shade { fill: #000; fill-opacity: .18; stroke: none; }
+.tart .m { fill: var(--h2); stroke: none; }
+
+.cart[data-pack='everyday'] { --h: #e89a3c; --h2: #5b8fd9; --h3: #d9677e; }
+.cart[data-pack='develop'] { --h: #5f7fe8; --h2: #46b58c; --h3: #e8b04a; }
+.cart[data-pack='interface'] { --h: #b568d6; --h2: #ef7d68; --h3: #4bb3c4; }
+.cart[data-pack='site'] { --h: #2fa79b; --h2: #e8a23d; --h3: #7b86e0; }
+.cart[data-pack='games'] { --h: #7a62d9; --h2: #e2607a; --h3: #63b866; }
+.cart[data-pack='roblox'] { --h: #e0584f; --h2: #4f9fe0; --h3: #eab63f; }
+.cart[data-pack='media'] { --h: #d65a9e; --h2: #6a74e0; --h3: #efac45; }
+.cart[data-pack='product'] { --h: #63a85a; --h2: #dc8c46; --h3: #5a93cf; }
