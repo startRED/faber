@@ -21,7 +21,7 @@ const server = createServer((request, response) => {
 await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-const app = await open({ name: 'pane', env: { FABER_TEST_DIST: path.join(root, 'tests/node/desktop/fixture-screen') } });
+const app = await open({ name: 'pane', args: ['--use-fake-device-for-media-stream'], env: { FABER_TEST_DIST: path.join(root, 'tests/node/desktop/fixture-screen') } });
 const until = async (what, look, ms = 30_000) => {
   const over = performance.now() + ms;
   for (;;) {

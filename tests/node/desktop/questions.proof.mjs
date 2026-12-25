@@ -216,12 +216,16 @@ async function proof() {
 
   // What a page asks the person for.
   const now = () => { const page = here(); return (source) => page.executeJavaScript(source, true); };
-  assert.equal(await now()('Notification.permission'), 'default');
-  const notices = now()('Notification.requestPermission()');
-  assert.match((await asked('notifications')).text, new RegExp(`${own} wants to show you notifications`));
-  await press('allow');
-  assert.equal(await notices, 'granted');
-  assert.equal(await now()('Notification.permission'), 'granted');
+  assert.equal(await now()('Notification.requestPermission()'), 'denied', 'a site never speaks under Faber\'s name');
+  const place = 'new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))';
+  for (let times = 0; times < 3; times += 1) {
+    const told = now()(place);
+    await asked('location');
+    await press('');
+    assert.equal(await told, 1);
+  }
+  assert.equal(await now()(place), 1, 'closed three times, it is asked no more');
+  await load('main', `https://${own}/d`);
   const where = now()('new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))');
   assert.match((await asked('location')).text, new RegExp(`${own} wants to know where you are`));
   await press('block');

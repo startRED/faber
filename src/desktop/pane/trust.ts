@@ -1,5 +1,5 @@
 // What the person allowed a site in one profile of the browser: a certificate this computer does not trust, their place on
-// the map, notifications. It is kept with the profile and goes when the profile is cleared.
+// the map. It is kept with the profile and goes when the profile is cleared.
 export interface Trust {
   /** Whether the person went on past this certificate of `host`; another certificate is asked about again. */
   passes(host: string, fingerprint: string): boolean;
