@@ -135,8 +135,11 @@ test('the preview of an undo finds the conflicts the undo itself finds', async (
   assert.deepEqual(s.history.redos(s.conversation, 6).map((one) => [one.id, one.recovery]), [[id, true]], 'until the conversation is saved it is not done');
   await assert.rejects(s.redo(id, 6), key('unavailable'));
   await s.history.acknowledge(id);
-  assert.deepEqual(s.history.redos(s.conversation, 6), [], 'nothing is undone twice');
-  await assert.rejects(s.history.previewRedo(request, s.conversation, 6), key('unavailable'));
+  assert.deepEqual((await s.history.previewRedo(request, s.conversation, 6)).files.map(({ path, conflict }) => [path, conflict]), [['remove', true], ['replace', true]], 'only what was kept is still offered');
+  assert.deepEqual((await s.redo(id, 6, ['replace', 'remove'])).kept, []);
+  await s.history.acknowledge(id);
+  assert.deepEqual(s.history.redos(s.conversation, 7), [], 'nothing is undone twice');
+  await assert.rejects(s.history.previewRedo(request, s.conversation, 7), key('unavailable'));
 });
 
 test('without a point of the files the messages still go back, and it says so', async () => {
