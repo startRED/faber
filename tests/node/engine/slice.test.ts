@@ -109,6 +109,19 @@ test('a reply that is stopped keeps its words, and the conversation goes on', as
   assert.equal(talks(world).length, 1, 'the same process answered');
 });
 
+test('a reply that closing Faber cut says so in the list from the next start', async (t) => {
+  const world = worldOf('cut');
+  use(world, 'claude/interrupt.jsonl');
+  const engine = await started(world, t.after.bind(t));
+  const id = await send(engine, 'Write a 600-word essay about the history of bread.');
+  await streaming(engine, id);
+  await engine.stop();
+  const again = await started(world, t.after.bind(t));
+  const [row] = (await again.call('conversations', {})).ok;
+  assert.deepEqual([row.id, row.ended], [id, 'interrupted']);
+  assert.equal((await again.call('open', { id })).ok.ended?.kind, 'interrupted');
+});
+
 test('a CLI that dies in the middle of a reply ends that reply alone', async (t) => {
   const world = worldOf('died');
   slowly(world, 60);
