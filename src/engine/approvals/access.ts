@@ -36,8 +36,8 @@ export interface Levels {
   takeBeforePlan(id: string): PermissionMode | undefined;
   /** `undefined` follows the default again. It only changes the record. */
   put(id: string, own: PermissionMode | undefined): Change;
-  /** What a stricter level ends, once it is on the disk: the turn under way, helpers, and what the conversation started. */
-  applied(id: string, change: Change): Promise<void>;
+  /** What a stricter level ends, once it is on the disk: the turn under way (unless `keepTurn`), helpers, and what the conversation started. */
+  applied(id: string, change: Change, keepTurn?: boolean): Promise<void>;
   set(id: string, own: PermissionMode): Promise<PermissionMode>;
   /** The default became stricter, or the web did. */
   settingsChanged(before: Settings, after: Settings): void;
@@ -97,9 +97,9 @@ export const levels = (s: Services): Levels => {
     });
     return { level: next, stricter, undo: () => restore(id, before, access) };
   };
-  const applied: Levels['applied'] = async (id, { level: now, stricter }) => {
+  const applied: Levels['applied'] = async (id, { level: now, stricter }, keepTurn = false) => {
     if (stricter) {
-      stopTurn(s, id);
+      if (!keepTurn) stopTurn(s, id);
       s.helpers.stopLooser(s.store.settings.now().webSearch ?? 'live');
     }
     tell(id);
@@ -168,7 +168,7 @@ export const levels = (s: Services): Levels => {
       const saved = access ? access.beforePlan : s.store.settings.now().beforePlan;
       if (saved === undefined) return undefined;
       if (access) s.conversations.edit(id, 'approvals', (c) => void (c.access = without(c.access as Access)));
-      else void s.store.settings.change(({ beforePlan: _, ...others }) => others).catch(() => s.log('the mode before Plan could not be cleared'));
+      else void s.store.settings.change(without).catch(() => s.log('the mode before Plan could not be cleared'));
       return saved === 'plan' ? undefined : saved;
     },
     put,
@@ -179,7 +179,7 @@ export const levels = (s: Services): Levels => {
       const web = after.webSearch ?? 'live';
       const lessWeb = webStrictness(web) > webStrictness(before.webSearch ?? 'live');
       if (!stricter && !lessWeb) return;
-      for (const c of [...s.conversations.loaded()]) {
+      for (const c of s.conversations.loaded()) {
         const follows = c.access === undefined;
         // A stricter mode never inherits what a looser one was told. The new epoch already voids the ones not in memory.
         if (stricter && follows && c.allowAlways) {
@@ -194,4 +194,9 @@ export const levels = (s: Services): Levels => {
     },
   };
 };
-const without = ({ beforePlan: _, ...access }: Access): Access => access;
+/** The mode before Plan was used: it is offered once. */
+const without = <T extends { beforePlan?: PermissionMode }>(kept: T): T => {
+  const next = { ...kept };
+  delete next.beforePlan;
+  return next;
+};

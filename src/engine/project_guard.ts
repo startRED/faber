@@ -45,6 +45,7 @@ export const childProposals = (s: Services, own: (turn: TurnRef, card: OwnCard) 
         tool: CHILD_PROPOSAL,
         input: { title, brief },
         outlives: true,
+        dropped: () => void (asked.get(by) === mine && asked.delete(by)),
         async answered({ allow }) {
           if (asked.get(by) === mine) asked.delete(by);
           const c = s.conversations.get(by);
@@ -90,7 +91,11 @@ export const projectLimits = (s: Services) => {
   };
   return {
     async setPaused(project: string, paused: boolean): Promise<Project> {
-      const updated = await edit(project, ({ paused: _, ...p }) => (paused ? { ...p, paused } : p));
+      const updated = await edit(project, (p) => {
+        const next = { ...p, paused };
+        if (!paused) delete (next as Project).paused;
+        return next;
+      });
       if (paused) for (const { id } of inProject(project)) if (s.turns.busy(id)) s.turns.interrupt(id, true);
       return updated;
     },

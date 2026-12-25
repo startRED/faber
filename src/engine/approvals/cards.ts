@@ -27,6 +27,8 @@ export interface OwnCard {
   readonly outlives?: boolean;
   /** Called once, when the card is already off the reply. A thrown `Fail` is what the person hears. Never called for a stale one. */
   answered(answer: OwnAnswer): void | Promise<void>;
+  /** It went away with no answer: the turn ended, or another one began. */
+  dropped?(): void;
 }
 interface Known {
   readonly reply: string;
@@ -48,6 +50,8 @@ export interface Cards {
   waiting(id: string, reply: string): readonly Permission[];
   /** Takes cards off the reply. Answers whether any was there. */
   drop(id: string, reply: string, requests: readonly string[]): boolean;
+  /** Takes one off the reply to answer it: nobody hears that it was dropped. */
+  take(id: string, reply: string, request: string): void;
   /** The turn ended: nothing of it waits any more, but for what outlives it. */
   over(id: string): void;
   /** Another turn starts: what outlived an earlier one goes too. */
@@ -63,14 +67,12 @@ export const cards = (s: Services): Cards => {
   const waiting = (id: string, reply: string): readonly Permission[] => messageOf(id, reply)?.permissions ?? [];
   const forget = (id: string, request: string): void => {
     const desk = desks.get(id);
+    const known = desk?.get(request);
     desk?.delete(request);
     if (desk?.size === 0) desks.delete(id);
+    known?.own?.dropped?.();
   };
-  const add = (id: string, reply: string, card: Permission): void => {
-    s.conversations.message(id, reply, (m) => void (m.permissions = [...(m.permissions ?? []).filter((p) => p.requestId !== card.requestId), card]));
-    s.turns.show(id, reply, true);
-  };
-  const drop = (id: string, reply: string, requests: readonly string[]): boolean => {
+  const clear = (id: string, reply: string, requests: readonly string[]): boolean => {
     const left = waiting(id, reply).filter((p) => !requests.includes(p.requestId));
     const found = left.length < waiting(id, reply).length;
     if (found) {
@@ -80,6 +82,14 @@ export const cards = (s: Services): Cards => {
       });
       s.turns.show(id, reply, true);
     }
+    return found;
+  };
+  const add = (id: string, reply: string, card: Permission): void => {
+    s.conversations.message(id, reply, (m) => void (m.permissions = [...(m.permissions ?? []).filter((p) => p.requestId !== card.requestId), card]));
+    s.turns.show(id, reply, true);
+  };
+  const drop = (id: string, reply: string, requests: readonly string[]): boolean => {
+    const found = clear(id, reply, requests);
     for (const request of requests) if (desks.get(id)?.get(request)?.reply === reply) forget(id, request);
     return found;
   };
@@ -101,7 +111,7 @@ export const cards = (s: Services): Cards => {
     waiting,
     drop,
     over(id) {
-      for (const [request, known] of [...(desks.get(id) ?? [])]) {
+      for (const [request, known] of desks.get(id) ?? []) {
         const message = messageOf(id, known.reply);
         const stays = known.own?.outlives && message?.status !== 'error' && !s.conversations.get(id)?.stopped;
         if (!stays) forget(id, request);
@@ -110,9 +120,15 @@ export const cards = (s: Services): Cards => {
       }
     },
     clearOlder(id, reply) {
-      for (const [request, known] of [...(desks.get(id) ?? [])]) if (known.reply !== reply) drop(id, known.reply, [request]);
+      for (const [request, known] of desks.get(id) ?? []) if (known.reply !== reply) drop(id, known.reply, [request]);
+    },
+    take(id, reply, request) {
+      desks.get(id)?.delete(request);
+      clear(id, reply, [request]);
     },
     withdrawn: forget,
-    gone: (id) => void desks.delete(id),
+    gone(id) {
+      for (const request of desks.get(id)?.keys() ?? []) forget(id, request);
+    },
   };
 };
