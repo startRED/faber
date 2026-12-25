@@ -10,7 +10,7 @@
 //   --no-build        use the test screen already in dist-test/
 //   --out <folder>    where report.json and each window's log go (default .faber/verify/ui-suite)
 //
-// It exits 0 only when every check that ran passed or is in testkit/quarantine.txt under the rule `testkit` has: inside
+// It exits 0 only when every check that ran passed or is in tests/quarantine.txt under the rule `testkit` has: inside
 // GitHub Actions and not on the nightly run.
 
 import { execFile, spawn } from 'node:child_process';
@@ -178,7 +178,7 @@ async function main(argv) {
     for (let part = queue.shift(); part !== undefined; part = queue.shift()) results.push(...await runPart(program, part, run));
   };
   await Promise.all(Array.from({ length: Math.min(run.jobs, queue.length) }, worker));
-  const listed = tolerated(process.env) ? quarantine(readFileSync(join(root, 'testkit/quarantine.txt'), 'utf8')) : new Set();
+  const listed = tolerated(process.env) ? quarantine(readFileSync(join(root, 'tests/quarantine.txt'), 'utf8')) : new Set();
   // A part with no check of its own (a narrow filter) is no failure; the whole run having none is.
   const verdict = judge(results, { filter: run.filter, listed });
   writeFileSync(join(run.out, 'report.json'), JSON.stringify(results, null, 1));

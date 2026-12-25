@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-const source = readFileSync(new URL('../src-tauri/src/visual.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src/desktop/visual-guard.cjs', import.meta.url), 'utf8');
 const section = (from, to) => {
   const start = source.indexOf(from), end = source.indexOf(to, start);
   assert.ok(start >= 0 && end > start, `exercise the production guard: ${from}`);

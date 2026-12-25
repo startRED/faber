@@ -121,7 +121,7 @@ Each with its reason; a row moves back up only with the owner's word.
 - **Every CLI update.** When a new Claude Code or Codex version is installed, its new commands and flags (its
   `--help`, its slash list, its changelog) are compared with this page; a new one is a new row or a line under "Not to
   be closed". The nightly CLI version tests of phase 4 make this automatic; until then the weekly coherence pass
-  (`testkit/coherence/weekly.md`) does it.
+  (`tests/coherence/weekly.md`) does it.
 - **Every app update.** A new inventory of the Claude and ChatGPT desktop apps in the corpus adds its new features
   here the same way.
 - **The direction check** (`scripts/direction.mjs`, R243) reads this page with the other product pages, so a gap with

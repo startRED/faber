@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { at } from '../../../src/core/at.ts';
-import { readFileSync } from 'node:fs';
 import * as r from '../../../src/core/route.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
 import { LOW_M } from '../../../src/core/budget.ts';
@@ -230,11 +229,7 @@ test('reading a long request costs by the token, cached on the model that holds 
   assert.equal(r.usual(true).difficulty, 'hard');
 });
 
-test('the profile table and the instructions match the Rust source', () => {
-  const rust = readFileSync(new URL('../../../engine-core/src/route.rs', import.meta.url), 'utf8');
-  const rows = [...rust.matchAll(/^    p\(Vendor::(\w+), "([^"]+)", "(\w+)", (\d+), (\d+), ([\d.]+), ([\d.]+)\),/gm)];
-  assert.deepEqual(r.PROFILES.map((p) => [p.vendor, p.model, p.effort, p.iq, p.agent, p.secs, p.cost]),
-    rows.map((m) => [at(m, 1).toLowerCase(), m[2], m[3], Number(m[4]), Number(m[5]), Number(m[6]), Number(m[7])]));
+test('the router is told what it judges', () => {
   assert.ok(r.INSTRUCTIONS.startsWith("You classify a user's request for a router.") && r.INSTRUCTIONS.includes('one file or function'));
 });
 

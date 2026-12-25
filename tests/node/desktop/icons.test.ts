@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const icon = (name: string): Buffer => readFileSync(new URL(`../../../src-tauri/icons/${name}`, import.meta.url));
+const icon = (name: string): Buffer => readFileSync(new URL(`../../../installer/icons/${name}`, import.meta.url));
 const tray = (side: number): Buffer => readFileSync(new URL(`../../../assets/tray-${side}.png`, import.meta.url));
 
 /** The frames of an ICO file: the side in pixels and the bytes of its picture, from the directory at the top of the file. */

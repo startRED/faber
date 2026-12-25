@@ -158,7 +158,7 @@ export function problems(files, read, exists) {
 
   // Links in the living pages and the agents' own guides.
   const guides = files.filter(
-    (f) => isLiving(f) || f === 'AGENTS.md' || f === 'README.md' || /^\.claude\/skills\/.+\.md$/.test(f) || f === 'testkit/coherence/weekly.md',
+    (f) => isLiving(f) || f === 'AGENTS.md' || f === 'README.md' || /^\.claude\/skills\/.+\.md$/.test(f) || f === 'tests/coherence/weekly.md',
   );
   for (const file of guides) {
     for (const href of links(read(file))) {

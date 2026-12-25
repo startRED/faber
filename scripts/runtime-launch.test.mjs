@@ -140,13 +140,6 @@ runpy.run_path(sys.argv[0], run_name='__main__')
   assert.doesNotMatch(result.stderr, /ModuleNotFoundError/);
 });
 
-test('uv launch explicitly clears inherited Python and uv overrides before allowing host variables', () => {
-  const source = readFileSync(path.resolve(import.meta.dirname, '../engine-projects/src/tools/runtime.rs'), 'utf8');
-  const builder = source.slice(source.indexOf('fn uv_command('), source.indexOf('fn wait_uv('));
-  assert.match(builder, /\.env_clear\(\)/);
-  assert.ok(builder.indexOf('.env_clear()') < builder.indexOf('process.env('), 'clear before applying the host allow-list');
-});
-
 test('the screen says it painted before it waits for the host', () => {
   const main = readFileSync(new URL('../ui/main.tsx', import.meta.url), 'utf8');
   const told = main.indexOf('api.screenReady()');

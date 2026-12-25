@@ -635,7 +635,7 @@ Lighter builds on one PC (`builds/`, `faber-builds`): one processor budget every
 | Illustrated product demos | Stageshow installs on demand from its pinned original source through Catalog and is listed in the Projects index, where the model picks it for product demos. The original Faber scene runs separately with a narrow layout, localized controls and a reduced-motion still. No third-party kit is bundled. | `src/projects/tools/tools.json`, `engine/tests/tools.rs` (`stageshow_is_pinned_on_demand_with_its_complete_source`), `engine-projects/src/tools/kits.rs` (`stageshow_is_indexed_for_projects_and_loads_when_named`), `scripts/stageshow.mjs`, `scripts/stageshow.test.mjs`, [demo](../demos/faber/README.md) |
 | Attachment file reselection | Removed files can be selected again in the composer. | `tests/ui/composer.check.ts` |
 | The `faber` command line and local channel | The `faber` binary and local channel provide `export`, `search`, `open`, `watch`, `wait` and `asks`. See [command line](product/cli.md). | `engine-drivers/src/codex.rs`, `host/src/reach.rs`, `host/src/ask.rs`, `host/src/views.rs`, `channel/tests/host.rs`, `cli/` |
-| This map | Done. | `engine/tests/product_map.rs`, `testkit/coherence/` |
+| This map | Done. | `engine/tests/product_map.rs`, `tests/coherence/` |
 
 Not built yet: command-line tools and the live manifest; the remaining toolbox safeguards and tools; the autonomous mode switch and unattended fence; on-screen git modes; remaining visual answers; and the full benchmark. The [toolbox inventory](product/areas.md#toolbox) lists built tools, and `docs/dev/benchmark.md` describes the sample benchmark.
 
@@ -770,7 +770,7 @@ Docs, byte guards and the opt-in definition export add no resident process, time
 
 Found by the 2026-10-16 audit and not fixed yet. Touching one of these parts means fixing it or leaving it as it is,
 never copying it. "Owner" marks a choice of taste or direction that needs the owner first; every item left waits for
-one. Delete a line in the commit that fixes it. The weekly coherence pass (`testkit/coherence/weekly.md`) proposes new
+one. Delete a line in the commit that fixes it. The weekly coherence pass (`tests/coherence/weekly.md`) proposes new
 lines and the removal of fixed ones.
 
 - Page in Faber’s browser: Blocked sites are checked for each navigation callback the platform reports. The platform can omit redirect hops.

@@ -11,8 +11,8 @@ const limit = (path, name) => {
 
 test('attachment budget agrees across the screen and engine and fits the smallest transport', () => {
   const bytes = limit('ui/Composer.tsx', 'MAX_ATTACHMENTS_BYTES');
-  assert.equal(bytes, limit('engine-store/src/workspace.rs', 'MAX_ATTACHMENTS_BYTES'));
-  const wire = limit('channel/src/wire.rs', 'MAX_LINE');
+  assert.equal(bytes, limit('src/store/workspace.ts', 'MAX_ATTACHMENTS_BYTES'));
+  const wire = limit('src/channel/wire.ts', 'MAX_LINE');
   const frame = JSON.stringify({ id: 1, cmd: 'send', args: { req: {
     area: 'chat', text: 'A message with an attachment.', choice: { vendor: 'auto' }, images: [],
     files: [1, 2].map((part) => ({ name: `Quarterly financial report part ${part}.pdf`, base64: Buffer.alloc(bytes / 2).toString('base64') })),

@@ -8,9 +8,9 @@ import { localeNeeded, proof, proofEnvironment, proofsFor, prove, stages, tempor
 test('proofs follow the changed files', () => {
   assert.deepEqual(proofsFor(['docs/a.json', 'README.md']), [['npm', 'run', 'docs']]);
   const all = proofsFor(['ui/a.ts', 'scripts/a.mjs', 'engine/a.rs']);
-  assert.equal(all.length, 9);
-  assert.deepEqual(all.at(-1), ['node', 'scripts/cargo.mjs', 'clippy', '--workspace', '--all-targets', '--', '-D', 'warnings']);
-  assert.equal(proofsFor(['Cargo.lock']).length, 8);
+  assert.equal(all.length, 8);
+  assert.deepEqual(all.at(-1), ['cargo', 'fmt', '--all', '--check']);
+  assert.equal(proofsFor(['Cargo.lock']).length, 7);
   assert.equal(proofsFor(['ui/a.ts']).length, 6);
   // An everyday change compiles no Rust, and its tests are compared with the base it lands on.
   assert.ok(!proofsFor(['ui/a.ts', 'src/a.ts']).flat().some((word) => /cargo/.test(word)));
@@ -19,14 +19,13 @@ test('proofs follow the changed files', () => {
   for (const file of ['.github/workflows/ci.yml', '.github/dependabot.yml'])
     assert.ok(proofsFor([file]).some((p) => p.join(' ') === 'npm run test:scripts'), file);
 });
-test('independent proofs run side by side, the script tests and the Cargo proofs alone after them', async () => {
-  const proofs = proofsFor(['ui/a.ts', 'scripts/a.mjs', 'engine/a.rs', 'host/src/table.rs'], true);
+test('independent proofs run side by side, the tests alone after them', async () => {
+  const proofs = proofsFor(['ui/a.ts', 'scripts/a.mjs', 'native/src/a.rs'], true);
   const plan = stages(proofs);
-  assert.deepEqual(plan.map((stage) => stage.length), [7, 1, 1, 1, 1]);
+  assert.deepEqual(plan.map((stage) => stage.length), [7, 1, 1]);
   assert.deepEqual(plan.flat().map(String).sort(), proofs.map(String).sort(), 'every proof runs exactly once');
   assert.equal(plan[1][0].at(-1), 'test:scripts');
   assert.equal(plan[2][0][1], 'test');
-  assert.ok(plan.slice(3).every(([args]) => args[1] === 'scripts/cargo.mjs'));
   let running = 0, most = 0;
   const seen = [];
   const check = async (args) => {
@@ -41,18 +40,11 @@ test('independent proofs run side by side, the script tests and the Cargo proofs
   assert.equal(seen.length, 7, 'a failure ends its stage and starts no later one');
   assert.equal(await prove(proofs.filter((p) => p[2] !== 'typecheck'), check), true);
 });
-test('the command list proof follows the files its CI test reads', () => {
-  const commands = ['node', 'scripts/cargo.mjs', 'test', '-p', 'faber-host', '--lib', 'the_command_line_lists_every_command'];
-  const has = (files, args) => proofsFor(files).some((proof) => proof.join(' ') === args.join(' '));
-  for (const file of ['host/src/table.rs', 'host/src/reach.rs', 'host/src/agent_commands.rs', 'engine-core/src/commands.rs', 'cli/commands.json'])
-    assert.ok(has([file], commands), file);
-  assert.ok(!has(['host/src/lib.rs', 'ui/a.ts'], commands));
-});
 test('a stale native addon stops a landing and turns CI red', () => {
   const check = 'node scripts/native-build.mjs --check';
   for (const file of ['winproc/src/rewind/windows.rs', 'native/src/pty.rs', 'native/prebuilt/win32-x64/faber-native.node', 'src/native/index.ts'])
     assert.ok(proofsFor([file]).some((proof) => proof.join(' ') === check), file);
-  const lints = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').split("contains(matrix.part, 'lints')")[1].split('\n      - ')[0];
+  const lints = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n').split('\n  checks:\n')[1].split('\n  node:\n')[0];
   assert.ok(lints.includes(check));
 });
 test('locale proof follows English changes and removed key uses', () => {

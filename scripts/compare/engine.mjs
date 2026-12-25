@@ -10,10 +10,9 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const FAKE = path.join(ROOT, 'scripts/compare/fake-cli.mjs');
 const VENDORS = ['claude', 'codex', 'gemini'];
 
-/** How each engine starts. `FABER_REFERENCE` names the Rust program (`channel/examples/reference.rs`), `FABER_TS_HOST` another `src/host/main.ts`. */
-export function program(kind) {
-  if (kind === 'ts') return [process.execPath, [process.env.FABER_TS_HOST ?? path.join(ROOT, 'src/host/main.ts')]];
-  return [process.env.FABER_REFERENCE ?? path.resolve(ROOT, '../ts-refbin/reference.exe'), []];
+/** How the engine starts. `FABER_TS_HOST` names another `src/host/main.ts`. */
+export function program() {
+  return [process.execPath, [process.env.FABER_TS_HOST ?? path.join(ROOT, 'src/host/main.ts')]];
 }
 
 /** Everything a child may write to is inside `world`; nothing of the person's is reachable from its environment. */
@@ -59,7 +58,7 @@ export class Engine {
     /** The CLIs of the engine before this one ended with it. */
     const folder = path.join(world, 'fake', 'calls');
     this.before = new Set(existsSync(folder) ? readdirSync(folder) : []);
-    const [command, args] = program(kind);
+    const [command, args] = program();
     this.child = spawn(command, args, { env: environment(world, clis, site), cwd: world, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stderr.on('data', (text) => { this.stderr = (this.stderr + text).slice(-20_000); });
     this.child.stdin.on('error', () => {});

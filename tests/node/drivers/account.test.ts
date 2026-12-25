@@ -160,10 +160,6 @@ test('the control session starts with no tool, no server and the sign-in folders
   assert.equal(settings.disableAllHooks, true);
   for (const rule of ['Read(~/.claude/**)', 'Read(~/.codex/**)', 'Read(~/.gemini/**)', 'Read(~/.ssh/**)', 'Edit(//**/faber-trust/**)', 'Read(//**/faber-trust/own-mcp/**)']) assert.ok(settings.permissions.deny.includes(rule), rule);
   assert.equal(settings.env.CLAUDE_CODE_MAX_RETRIES, '0');
-  // The very words the Rust engine starts it with.
-  const rust = readFileSync(join(import.meta.dirname, '../../../engine-drivers/src/account.rs'), 'utf8');
-  assert.ok(rust.includes(`"${after('--system-prompt')}"`));
-  assert.ok(rust.includes(`"${after('--disallowedTools')}"`));
 });
 
 const EVENT = { type: 'rate_limit_event', rate_limit_info: { overageStatus: 'rejected', isUsingOverage: false, unifiedWindows: { five_hour: { utilization: 0, resetsAt: 1_793_233_200 }, seven_day: { utilization: 0.15, resetsAt: 1_793_692_800 } } } };

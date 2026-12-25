@@ -70,7 +70,7 @@ test('only content conflicts in files of words are settled; any other record ref
 });
 
 test('before it queues, the PC checks the suites CI would run, and nothing where it cannot or need not (R190 V2)', () => {
-  assert.deepEqual(toCheck(['engine/src/x.rs', 'ui/App.tsx']), ['rust', 'ui', 'screen']);
+  assert.deepEqual(toCheck(['engine/src/x.rs', 'ui/App.tsx']), ['node', 'ui', 'screen']);
   assert.deepEqual(toCheck(['tests/ui/a.check.ts']), ['ui'], 'the lints aside: CI runs them');
   assert.deepEqual(toCheck(['docs/roadmap.md']), [], 'words need no suite');
   assert.equal(noCheck({}, ['63'], 'win32'), '');
@@ -82,19 +82,19 @@ test('before it queues, the PC checks the suites CI would run, and nothing where
 
 test('a green faber/verify of the very tree leaves out the suites it covers, and nothing else does (R190 V2)', () => {
   const tree = 'a'.repeat(40);
-  assert.equal(statusText(tree, ['rust', 'screen']), `tree ${tree} covers rust screen`);
-  assert.deepEqual(covered(statusText(tree, ['rust', 'ui', 'screen']), tree), ['rust', 'ui', 'screen']);
-  assert.deepEqual(covered(statusText(tree, ['rust']), 'b'.repeat(40)), [], 'another tree: the squash moved');
-  for (const odd of [undefined, '', `tree ${tree} covers`, `tree ${tree} covers lints`, `tree ${tree} covers rust gpu`, ` tree ${tree} covers rust`, `tree ${tree.toUpperCase()} covers rust`]) {
+  assert.equal(statusText(tree, ['node', 'screen']), `tree ${tree} covers node screen`);
+  assert.deepEqual(covered(statusText(tree, ['node', 'ui', 'screen']), tree), ['node', 'ui', 'screen']);
+  assert.deepEqual(covered(statusText(tree, ['node']), 'b'.repeat(40)), [], 'another tree: the squash moved');
+  for (const odd of [undefined, '', `tree ${tree} covers`, `tree ${tree} covers lints`, `tree ${tree} covers node gpu`, ` tree ${tree} covers node`, `tree ${tree.toUpperCase()} covers node`]) {
     assert.deepEqual(covered(odd, tree), [], String(odd));
   }
   const script = fileURLToPath(new URL('./ci-scope.mjs', import.meta.url));
   const run = (input, env) => spawnSync(process.execPath, [script], { input, encoding: 'utf8', env: { ...process.env, ...env } }).stdout;
   const all = 'engine/src/x.rs\nui/App.tsx\n';
-  assert.equal(run(all, {}), 'lints=true\nrust=true\nui=true\nscreen=true\n', 'a tree without it runs as today');
-  assert.equal(run(all, { FABER_VERIFY: statusText(tree, ['rust', 'ui', 'screen']), TREE: tree }), 'lints=true\nrust=false\nui=false\nscreen=false\n', 'only the lints');
-  assert.equal(run(all, { FABER_VERIFY: statusText(tree, ['rust']), TREE: tree }), 'lints=true\nrust=false\nui=true\nscreen=true\n');
-  assert.equal(run(all, { FABER_VERIFY: statusText(tree, ['rust', 'ui', 'screen']), TREE: 'c'.repeat(40) }), 'lints=true\nrust=true\nui=true\nscreen=true\n');
+  assert.equal(run(all, {}), 'lints=true\nnode=true\nui=true\nscreen=true\n', 'a tree without it runs as today');
+  assert.equal(run(all, { FABER_VERIFY: statusText(tree, ['node', 'ui', 'screen']), TREE: tree }), 'lints=true\nnode=false\nui=false\nscreen=false\n', 'only the lints');
+  assert.equal(run(all, { FABER_VERIFY: statusText(tree, ['node']), TREE: tree }), 'lints=true\nnode=false\nui=true\nscreen=true\n');
+  assert.equal(run(all, { FABER_VERIFY: statusText(tree, ['node', 'ui', 'screen']), TREE: 'c'.repeat(40) }), 'lints=true\nnode=true\nui=true\nscreen=true\n');
   // The changes job counts only a success the repository's owner posted on the queued commit, and only on a queue branch.
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(ci, /\[\.\[\] \| select\(\.context == \\"faber\/verify\\" and \.creator\.login == \\"\$OWNER\\"\)\]\[0\] \| select\(\.state == \\"success\\"\)/, "the owner's newest, and only if it is a success");
@@ -203,8 +203,7 @@ test('a green batch lands on a base moved by words only, and anything else sends
   // Code moved the base, or code differs from the tree checked: checked again.
   assert.equal(wordsOnly([task, 'engine/src/engine.rs'], [task], isWords), false);
   assert.equal(wordsOnly([task], [task, 'ui/App.tsx'], isWords), false);
-  // A page a test reads is code here, and a locale line moved by the numbering is too.
-  assert.equal(wordsOnly(['docs/product-map.md'], ['docs/product-map.md'], isWords), false);
+  // A locale line moved by the numbering is code.
   assert.equal(wordsOnly([task], [task, 'ui/locales/en.ts'], isWords), false);
   // Numbers taken on the base meanwhile could collide with the batch's own.
   assert.equal(wordsOnly(['docs/decisions.md'], ['docs/decisions.md'], isWords), false);
@@ -213,8 +212,7 @@ test('a green batch lands on a base moved by words only, and anything else sends
 });
 
 test('the PC runs the cheap lints a change needs before it queues', () => {
-  assert.deepEqual(lintsFor(['engine/src/x.rs']), ['fmt', 'clippy', 'docs']);
-  assert.deepEqual(lintsFor(['engine/Cargo.toml']), ['fmt', 'clippy', 'docs'], 'a manifest can turn on a Clippy warning');
+  assert.deepEqual(lintsFor(['winproc/src/lib.rs']), ['fmt', 'docs']);
   assert.deepEqual(lintsFor(['ui/App.tsx', 'tests/ui/system-motion.js']), ['lint', 'typecheck', 'docs']);
   assert.deepEqual(lintsFor(['vite.config.ts']), ['typecheck', 'docs']);
   assert.deepEqual(lintsFor(['docs/dev/workflow.md']), ['docs'], 'a page over its limit fails in CI too');
@@ -242,7 +240,7 @@ test('a green batch lands as checked when the base moved in independent files', 
 test('main accepts a full dev dispatch after its gate passes', () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const main = ci.split('\n  main:\n')[1].split('\n  land:\n')[0];
-  assert.match(main, /github\.event_name == 'workflow_dispatch' && !inputs\.warm/);
+  assert.match(main, /github\.event_name == 'workflow_dispatch'/);
   assert.match(main, /github\.ref == 'refs\/heads\/dev'/);
   assert.match(main, /needs\.gate\.result == 'success'/);
   assert.match(main, /git push origin "\$GITHUB_SHA:refs\/heads\/main"/);
