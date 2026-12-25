@@ -151,16 +151,14 @@ pub fn hold(pid: u32, #[cfg(windows)] handle: isize) -> io::Result<Arc<TreeState
         tree
     };
     #[cfg(unix)]
-    let tree = TreeState {
-        pgid: pid,
-        root: Mutex::new(process_tree::group_process_identity(pid, pid).ok()),
-        retired: AtomicBool::new(false),
-    };
+    let tree =
+        TreeState { pgid: pid, root: Mutex::new(process_tree::group_process_identity(pid, pid).ok()), retired: AtomicBool::new(false) };
     let tree = Arc::new(tree);
     known(&tree);
     Ok(tree)
 }
 
+#[cfg(windows)]
 #[napi(object)]
 pub struct Accounting {
     pub processes: u32,
@@ -246,16 +244,25 @@ pub fn executable(file: &str) -> io::Result<&Path> {
 /// Changes to the inherited environment; an empty Option removes the variable.
 type Changes = HashMap<String, Option<String>>;
 
+/// Refuses what would change meaning on the way to the system: a zero byte ends an argument, and starts another variable.
+pub fn plain(args: &[String], env: &Changes) -> io::Result<()> {
+    if args.iter().chain(env.values().flatten()).any(|text| text.contains('\0')) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "a zero byte in process input"));
+    }
+    if env.keys().any(|name| name.is_empty() || name.contains(['=', '\0'])) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not the name of an environment variable"));
+    }
+    Ok(())
+}
+
 fn command(file: &str, args: &[String], cwd: Option<&str>, env: &Changes) -> io::Result<Command> {
+    plain(args, env)?;
     let mut command = Command::new(executable(file)?);
     command.args(args);
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
     for (name, value) in env {
-        if name.is_empty() || name.contains(['=', '\0']) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "not the name of an environment variable"));
-        }
         match value {
             Some(value) => command.env(name, value),
             None => command.env_remove(name),
@@ -450,13 +457,14 @@ impl RawChild {
 #[napi]
 pub fn spawn_detached(file: String, args: Vec<String>, cwd: Option<String>, env: HashMap<String, Option<String>>) -> Later<()> {
     later(move || {
-        let mut command = command(&file, &args, cwd.as_deref(), &env)?;
+        let command = command(&file, &args, cwd.as_deref(), &env)?;
         #[cfg(windows)]
-        return faber_winproc::spawn_detached(&mut command);
+        return faber_winproc::spawn_detached(&command);
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
             use std::process::Stdio;
+            let mut command = command;
             command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().map(drop)
         }
     })

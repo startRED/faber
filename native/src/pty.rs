@@ -2,7 +2,7 @@
 //! output and input cross to Node over private pipes, so a terminal nobody reads slows its own program and nothing else.
 
 use crate::pipe::RawEnd;
-use crate::process::{RawTree, Stream, TreeState, executable, hold};
+use crate::process::{RawTree, Stream, TreeState, executable, hold, plain};
 use crate::{Later, Notify, closed, fail, later, lock};
 use napi::bindgen_prelude::*;
 use napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking;
@@ -66,6 +66,7 @@ fn worker(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<()> {
 }
 
 fn open(options: RawPtyOptions) -> io::Result<RawPty> {
+    plain(&options.args, &options.env)?;
     let (output, mut to_node) = pair(false)?;
     let (input, mut from_node) = pair(true)?;
     let mut command = CommandBuilder::new(executable(&options.file)?);
