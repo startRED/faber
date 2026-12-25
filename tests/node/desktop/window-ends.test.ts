@@ -60,7 +60,7 @@ test('Faber still hears the end of Windows after another program closed what hea
 function windowOf(t: { after: (done: () => void) => void }): { window: FaberWindow; now: { quitting: boolean; later: number; failed: number } } {
   const now = { quitting: false, later: 0, failed: 0 };
   const host: WindowHost = {
-    root: '.', dataDir: temporaryFolder('window-ends'), frame: () => '#000', seen() {}, left() {}, closed: () => false, made() {},
+    root: '.', dataDir: temporaryFolder('window-ends'), frame: () => '#000', seen() {}, left() {}, closed: () => false,
     failed: () => (now.failed += 1), quitting: () => now.quitting, later: () => (now.later += 1),
   };
   const window = createFaberWindow(host);
