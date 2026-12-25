@@ -51,6 +51,36 @@ for (const [how, end] of Object.entries(ends)) {
   }));
 }
 
+test('"Interrupt and send" stops the reply, sends that message next and leaves the others waiting as they were', both(async (w, desk) => {
+  await w.send('Fix the login page');
+  desk.starts.at(-1)?.log(LOADED);
+  await until('the agent is asked', () => w.asked().flat().length === 1);
+  for (const text of ['FREE', 'KEPT', 'MINE']) await w.send(text);
+  const idOf = (text: string): string => queued(w).find((q) => q.text === text)?.id ?? '';
+  w.d.s.conversations.edit(w.id, 'turns', (c) => void (c.queued = (c.queued ?? []).map((q) => (q.text === 'KEPT' ? { ...q, held: true } : q))));
+  const cut = (turnId: string) => w.d.call('send_queued', { id: w.id, turnId, cut: true });
+  assert.equal(await keyOf(cut('gone')), 'error.messageGone');
+  assert.ok(!w.d.s.conversations.get(w.id)?.stopped, 'a message that already went out stops nothing');
+  await cut(idOf('MINE'));
+  assert.deepEqual([w.d.s.conversations.get(w.id)?.stopped, w.asked().flat().length], [true, 1], 'the stopped agent gets no more');
+  assert.deepEqual(queued(w).map((q) => [q.text, q.held ?? false]), [['MINE', false], ['FREE', false], ['KEPT', true]]);
+  w.agents[0]?.exit();
+  await until('it is the next turn', () => w.asked()[1]?.length === 1);
+  assert.ok(w.asked()[1]?.[0]?.includes('MINE'));
+  assert.deepEqual(queued(w).map((q) => [q.text, q.held ?? false]), [['FREE', false], ['KEPT', true]]);
+}, ['claude']));
+
+test('with the message that was to go after a Stop removed, nothing sends the others: they wait for the person', both(async (w, desk) => {
+  await w.send('Fix the login page');
+  desk.starts.at(-1)?.log(LOADED);
+  await until('the agent is asked', () => w.asked().flat().length === 1);
+  for (const text of ['FREE', 'MINE']) await w.send(text);
+  const mine = queued(w).find((q) => q.text === 'MINE')?.id ?? '';
+  await w.d.call('send_queued', { id: w.id, turnId: mine, cut: true });
+  await w.d.call('remove_queued', { id: w.id, turnId: mine });
+  assert.deepEqual([w.d.s.conversations.get(w.id)?.sendAfterStop, queued(w).map((q) => [q.text, q.held])], [undefined, [['FREE', true]]]);
+}, ['claude']));
+
 const CODEX = ['codex'] as const;
 const wire = async (w: World, at = 0): Promise<FakeServer> => {
   await until('a server starts', () => w.wires.length > at);
@@ -88,6 +118,14 @@ for (const resumed of [false, true]) {
     server.reply(opening, { thread: { id: 'thread', model: 'test' } });
     await flush();
     void w.send('what is the weather?');
+    if (resumed) {
+      // A goal of the saved thread must not go on by itself after the Stop: it is asked for before the thread opens again.
+      server.reply(await server.expect('thread/unsubscribe'), { status: 'unsubscribed' });
+      server.reply(await server.expect('thread/goal/get'), { goal: { status: 'active' } });
+      const again = await server.expect('thread/resume');
+      assert.equal(again['params'].config['features.goals'], false);
+      server.reply(again, { thread: { id: 'thread', model: 'test' } });
+    }
     const words = wordsOf(await server.expect('turn/start'));
     const count = (part: string): number => words.split(JSON.stringify(part).slice(1, -1)).length - 1;
     assert.deepEqual(['my name is Ana', 'DELETE THE OLD FOLDER', STOPPED_REQUEST, 'what is the weather?'].map(count), [resumed ? 0 : 1, 1, 1, 1], words);
@@ -256,7 +294,7 @@ test('two conversations stopped, cut, lowered and left idle at any moment mix no
           void keyOf(d.s.turns.send({ conversationId: id, area: 'chat', text: word, images: [], files: [], choice: { vendor: 'claude' } } as never)).then((how) => void (how === 'ok' && sent[which]?.push(word)));
         } else if (doing < 7) step(agentOf(id), doing > 4);
         else if (doing === 7) await d.call('interrupt', { id });
-        else if (doing === 8 && queue[0]) void keyOf(d.call('send_queued', { id, turnId: queue[next(queue.length)]?.id ?? '', cut: false }));
+        else if (doing === 8 && queue[0]) void keyOf(d.call('send_queued', { id, turnId: queue[next(queue.length)]?.id ?? '', cut: next(2) === 0 }));
         else if (doing === 9) w.agents[agentOf(id)]?.exit();
         else if (doing === 10) stopTurn(d.s, id);
         else if (doing === 11) d.clock.tick(130_000);
