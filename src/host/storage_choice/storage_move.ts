@@ -6,7 +6,6 @@ import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { realDisk, replaceFile } from '../../lib/files.ts';
 import { keyedMutex } from '../../lib/mutex.ts';
-import { background } from '../../lib/background.ts';
 import { realPath } from '../../projects/project/lease.ts';
 import { claimFolder } from '../../store/budget.ts';
 import { heldBytes, type OnStep, oldBytes, plan, type PlannedMove, recover, removeOld as removeOriginals, run, Stopped } from '../../projects/tools/moving.ts';
@@ -29,7 +28,6 @@ const LIMIT = 64 * 1024;
 const PROJECTS_LIMIT = 16 * 1024 * 1024;
 /** The chosen folder is not the one asked for, or no longer passes the checks a choice must pass. */
 const TARGET = 'error.storage.moveTarget';
-const INTERRUPTED = 'error.storage.moveInterrupted';
 /** Recovery itself could not finish: nothing may be said to be back in place. */
 const UNRECOVERED = 'error.storage.moveUnrecovered';
 /** The move failed and left nothing half done: nothing was interrupted, and nothing waits for a later start. */
@@ -48,14 +46,6 @@ export interface Mover {
 }
 /** The first engine's own steps (src/projects/tools/moving.ts). */
 export const realMover: Mover = { plan, recover, run, oldBytes, heldBytes, removeOld: removeOriginals };
-/** The same, with what only looks and what deletes old copies in the background. The move itself has the person waiting. */
-const quietMover: Mover = {
-  ...realMover,
-  plan: (data, target) => background('storage').run('plannedMove', data, target),
-  oldBytes: (data) => background('storage').run('oldToolBytes', data),
-  heldBytes: (data) => background('storage').run('heldToolBytes', data),
-  removeOld: (data) => background('storage').run('removeOldTools', data),
-};
 
 /** What shows a move as it happens. */
 export interface MoveShell {
@@ -238,7 +228,7 @@ const targetNow = (data: string, choice: Choice): string | undefined => {
 };
 
 /** `moves`: whether this shell moves tools; without it nothing is offered. */
-export async function moveStatus(data: string, choice: Choice, moves: boolean, mover: Mover = quietMover): Promise<StorageMove> {
+export async function moveStatus(data: string, choice: Choice, moves: boolean, mover: Mover = realMover): Promise<StorageMove> {
   const target = moves ? targetNow(data, choice) : undefined;
   const planned = target !== undefined ? await mover.plan(data, target).catch(() => []) : [];
   const held = await mover.heldBytes(data).catch(() => undefined);
@@ -285,7 +275,7 @@ export const cancelMove = (data: string): Promise<void> =>
   );
 
 /** "Remove old copies": deletes the originals moves kept. No tool resolves to them. */
-export async function removeOld(data: string, mover: Mover = quietMover): Promise<void> {
+export async function removeOld(data: string, mover: Mover = realMover): Promise<void> {
   await mover.removeOld(data).catch(() => {
     throw new Fail('error.storage.moveRemove');
   });

@@ -8,7 +8,7 @@ import type { LocalPlus } from './local.ts';
 import { installing } from './tools/install_hold.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { Fail } from '../shared/failure.ts';
-import { background } from '../lib/background.ts';
+import { measure } from '../store/storage.ts';
 
 /** Rust's `is_working`: what a restart would cut. */
 const working = (s: Services): boolean =>
@@ -23,14 +23,12 @@ const working = (s: Services): boolean =>
   // A conversation that goes on by itself works between its turns too.
   [...s.conversations.loaded()].some((c) => c.keepGoing);
 
-const projectsNow = (s: Services): Map<string, string> => new Map([...s.conversations.loaded()].flatMap(({ id, projectId }) => (projectId === undefined ? [] : [[id, projectId]])));
-
 /** `moves`: whether the shell shows a move, so one can be offered. */
 export const storageWith = (moves: () => boolean): LeafFactory<'storage'> => (s) => {
   const scans = keyedMutex();
   return {
     handlers: {
-      storage_usage: () => scans.run('scan', () => background('storage').run('measureStorage', s.dataDir, projectsNow(s))),
+      storage_usage: () => scans.run('scan', () => measure(s.dataDir, (id) => s.conversations.get(id)?.projectId)),
       async storage_choice() {
         return (await choiceOf(s)).status();
       },
