@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { ROUTER } from '../../../src/core/route.ts';
 import { routerInstructions } from '../../../src/engine/auto/guess.ts';
 import type { WithDraft } from '../../../src/engine/sessions/warm.ts';
-import type { Routing } from '../../../src/contract/ports.ts';
+import type { Routing, Services } from '../../../src/contract/ports.ts';
 import type { Choice, Pick, Settings, Vendor } from '../../../src/shared/model.ts';
 import { settled } from './support/desk.ts';
 import { until } from './support/local_desk.ts';
@@ -112,6 +112,45 @@ test('a blank chat given up while its process starts opens none, and one already
   w.d.s.news.say('settings', { before: {}, after: { userName: 'Ana' }, picked: ['userName'] });
   await until('it closes', () => open(w) === 0);
   assert.deepEqual(blanks(w), []);
+}, CLAUDE));
+
+const SID = '0f0f0f0f-1111-4222-8333-444444444444';
+const OPUS = { model: 'claude-opus-5-6' };
+test('typing never replaces the process that is answering, however late the disk is', both(async (w) => {
+  const conversations = w.d.s.conversations as { -readonly [K in keyof Services['conversations']]: Services['conversations'][K] };
+  const read = conversations.open;
+  let [go, reached] = [(): void => {}, false];
+  const slow = new Promise<void>((resolve) => void (go = resolve));
+  conversations.open = async (id) => ((reached = true), await slow, read(id));
+  const typing = type(w, { vendor: 'claude' }, { conversationId: w.id });
+  await until('the record is asked of the disk', () => reached);
+  conversations.open = read;
+  await w.send('Hello there');
+  await until('the reply is under way', () => w.asked()[0]?.length === 1);
+  picks(w, OPUS);
+  go();
+  await typing;
+  await settled();
+  assert.deepEqual([w.agents.length, w.agents[0]?.killed, w.last()?.status], [1, false, 'streaming']);
+  w.agents[0]?.say({ type: 'system', subtype: 'init', session_id: SID, model: 'm', tools: [] }, { type: 'result', subtype: 'success', is_error: false, result: 'Hi', session_id: SID });
+  await until('its end is heard', () => w.last()?.status === 'done');
+}, CLAUDE));
+
+test('a prepared start gives way to what began on the open process while it waited', both(async (w) => {
+  await w.send('Hello there');
+  await until('it is asked', () => w.asked()[0]?.length === 1);
+  w.agents[0]?.say({ type: 'system', subtype: 'init', session_id: SID, model: 'm', tools: [] }, { type: 'result', subtype: 'success', is_error: false, result: 'Hi', session_id: SID });
+  await until('it ends', () => w.last()?.status === 'done' && !w.d.s.turns.busy(w.id));
+  picks(w, OPUS);
+  const settings = held(w, 'settings');
+  const typing = type(w, { vendor: 'claude' }, { conversationId: w.id });
+  await until('the start waits', settings.reached);
+  await w.d.call('compact_now', { id: w.id });
+  assert.equal(w.d.s.conversations.get(w.id)?.compacting, true);
+  settings.go();
+  await typing;
+  await settled();
+  assert.deepEqual([w.agents.length, w.agents[0]?.killed], [1, false], 'the compaction goes on where it runs');
 }, CLAUDE));
 
 test('nothing starts for a project, a folder the person chose, a temporary chat, one at work, or an update about to install', both(async (w) => {

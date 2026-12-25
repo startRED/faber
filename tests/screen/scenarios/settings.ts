@@ -1,5 +1,5 @@
 // Ported from testkit/src/screen/app.rs: a setting the disk refuses to keep.
-import { mkdirSync, readFileSync, rmdirSync } from 'node:fs';
+import { chmodSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { css } from '../driver/page.ts';
 import { claudeChat, ensure, equal, openAppearance, pause, type Scenario, startSettings, useLook } from '../driver/helpers.ts';
@@ -14,9 +14,10 @@ export const scenarios: Scenario[] = [
       await openAppearance(page);
       const base = 'document.documentElement.dataset.base';
       equal(await page.eval(base), 'sala', 'the first look');
-      // A folder where the temporary file goes makes every write of settings.json fail while the old file stays valid.
-      const blocker = path.join(ctx.sandbox.data, 'settings.json.tmp');
-      mkdirSync(blocker);
+      // Windows refuses a rename over a read-only file, so every save of settings.json fails while the old file stays valid,
+      // whatever the engine calls its temporary file.
+      const file = path.join(ctx.sandbox.data, 'settings.json');
+      chmodSync(file, 0o444);
       const morning = await page.named('button', 'look.manha.name');
       await page.click(morning);
       // Choosing a look saves nothing, so there is nothing to refuse yet: the alert comes with "Use this look".
@@ -37,10 +38,10 @@ export const scenarios: Scenario[] = [
       const before = await page.isChecked(notify);
       await page.click(notify);
       await page.waitFor('the switch to be put back', `document.querySelector('#set-notify-switch').checked === ${before}`);
-      const written = readFileSync(path.join(ctx.sandbox.data, 'settings.json'), 'utf8');
+      const written = readFileSync(file, 'utf8');
       ensure(!written.includes('manha') && !written.includes(`"notifications": ${!before}`), `settings.json should be as it was: ${written}`);
       // Once the disk works again the same draft saves, and the alert goes away.
-      rmdirSync(blocker);
+      chmodSync(file, 0o666);
       await page.click(await page.named('button', 'set.appearance'));
       equal(await page.attr(morning, 'aria-pressed'), 'true', 'the draft after a visit to another section');
       await useLook(page);

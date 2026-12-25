@@ -96,7 +96,8 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/request-map.md](design/request-map.md) | The map below a project reply, its proof, and how saved captures compare |
 | [design/show-view.md](design/show-view.md) | The views the AI draws in a reply: the `show_view` and `view_guide` tools, where they show, the isolated frame, the three-frame cap |
 | [design/test-runs.md](design/test-runs.md) | What the AI reads after a test run, and which AI can get the short form of its own runs |
-| [dev/testing.md](dev/testing.md) | Tests: `cargo t`, screen tests, build folder and slots, what a run prints |
+| [dev/testing.md](dev/testing.md) | How a change is proven: the test commands, what each kind of test covers and CI |
+| [dev/testing-rust.md](dev/testing-rust.md) | Only for the Rust reference crates: `cargo t`, its screen tests, quarantine, build slots and output |
 | [dev/mirror.md](dev/mirror.md) | The real app in a browser: seeds, the loopback API and board comparison |
 | [dev/update-proof.md](dev/update-proof.md) | The real install on a throwaway Windows runner that updates itself and must come back, and its reopen scenarios |
 | [dev/windows-installer.md](dev/windows-installer.md) | Before changing how the Electron Faber is packed, installed, updated or removed on Windows, or how it takes over from 2.0 |
