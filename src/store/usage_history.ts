@@ -8,7 +8,7 @@ import { actKind, actor, role, vendor } from '../shared/codec/model.ts';
 import type { Summary } from '../shared/model.ts';
 import { fault, plainId, utf8 } from './fault.ts';
 import { recordBytes } from './records.ts';
-import { CONVERSATIONS_DIR } from './store.ts';
+import { CONVERSATIONS_DIR } from './archive.ts';
 
 type Act = NonNullable<ReplyUsage['acts']>[number];
 const act: Codec<Act> = struct<Act>({ kind: req(actKind), actor: req(actor) });
