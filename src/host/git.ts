@@ -94,6 +94,7 @@ function tailOf(stream: NodeJS.ReadableStream): () => Buffer {
 }
 
 interface Run {
+  readonly stdin?: string | undefined;
   readonly options: SpawnOptions;
   /** On `performance.now()`'s clock; none means as long as it takes. */
   readonly deadline: number | undefined;
@@ -105,7 +106,7 @@ interface Run {
 type Ending = { readonly how: 'ended'; readonly code: number } | { readonly how: 'enough' } | { readonly how: 'late' };
 
 /** Runs one program to its end, or ends its whole tree. */
-async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>, { options, deadline, read, whole }: Run): Promise<Ending> {
+async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>, { options, deadline, read, whole, stdin }: Run): Promise<Ending> {
   if (past(deadline)) return { how: 'late' };
   const child = await spawn(options).catch(() => {
     throw new GitError('process');
@@ -121,7 +122,11 @@ async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>
     const over = Promise.all([child.stdout, child.stderr].map((stream) => new Promise<void>((done) => stream.once('close', done))));
     for (const stream of [child.stdout, child.stderr]) stream.on('error', () => {});
     read(child, () => stop('enough'));
-    child.stdin.end();
+    if (stdin === undefined) child.stdin.end();
+    else {
+      child.stdin.on('error', () => stop('enough'));
+      child.stdin.end(stdin);
+    }
     const code = await child.exited;
     if (!stopped) await over;
     if (whole) await confirmTree(child.tree, clock);
@@ -192,10 +197,10 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
       const args = [...(await overrides(call, soon())), ...call.args];
       let said: (() => Buffer)[] = [];
       const ending = await run(pc, {
-        options: { file: program(), args, cwd: call.cwd, env: person }, deadline: call.deadline, whole: true,
+        options: { file: program(), args, cwd: call.cwd, env: person }, deadline: call.deadline, whole: true, stdin: call.stdin,
         read: (child) => { said = [tailOf(child.stdout), tailOf(child.stderr)]; },
       });
-      if (ending.how !== 'ended') throw new GitError('timeout');
+      if (ending.how !== 'ended') throw new GitError(ending.how === 'late' ? 'timeout' : 'process');
       return { success: ending.code === 0, stdout: Buffer.concat(said.map((tail) => tail())) };
     },
     async maintain(root) {

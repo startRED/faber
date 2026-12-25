@@ -107,6 +107,7 @@ test('nothing Faber was started with reaches git but the names on the list', () 
 // ---- the service, over programs that never start ----
 
 interface Fake {
+  readonly stdin: PassThrough;
   readonly options: SpawnOptions;
   readonly out: PassThrough;
   readonly err: PassThrough;
@@ -120,7 +121,7 @@ const computer = (says: (args: readonly string[], program: Fake) => void) => {
     const { promise: exited, resolve } = Promise.withResolvers<number>();
     const [out, err] = [new PassThrough(), new PassThrough()];
     const fake: Fake = {
-      options, out, err, ended: false,
+      options, out, err, stdin: new PassThrough(), ended: false,
       exit(code) {
         out.end();
         err.end();
@@ -134,7 +135,7 @@ const computer = (says: (args: readonly string[], program: Fake) => void) => {
     started.push(fake);
     setImmediate(() => says(options.args ?? [], fake));
     return {
-      pid: 1, stdin: new PassThrough(), stdout: out, stderr: err, exited, kill: terminate, close: () => {}, [Symbol.dispose]: () => {},
+      pid: 1, stdin: fake.stdin, stdout: out, stderr: err, exited, kill: terminate, close: () => {}, [Symbol.dispose]: () => {},
       tree: { terminate, finish: async () => (terminate(), true) },
     } as unknown as NativeChild;
   };
@@ -188,6 +189,13 @@ test('a command that says nothing is ended at its deadline', async () => {
   const { git, started } = service(() => {});
   await assert.rejects(git.execute(invocation('w', ['status'], performance.now() + 60)), failsAs('command'));
   assert.ok(started.at(-1)?.ended);
+});
+
+test('only the save receives the literal path list on stdin', async () => {
+  const { git, started } = service((_args, program) => program.exit(0));
+  const stdin = ':(top,literal)a b\0:(top,literal)c\0';
+  await git.executePerson({ ...personInvocation('w', ['add', '--pathspec-from-file=-', '--pathspec-file-nul'], performance.now() + 5000), stdin });
+  assert.deepEqual(started.map((program) => program.stdin.read()), [null, Buffer.from(stdin)]);
 });
 
 test("the person's save has their environment, its last words and an end", async () => {

@@ -108,6 +108,21 @@ test('one path not on the list refuses the whole save before anything is staged'
   assert.equal(git.calls.length, 0);
 });
 
+test('a thousand short paths fit a draft, commit and rollback', async () => {
+  const folder = temporaryFolder('commit-many');
+  const copy = { ...COPY, path: folder, root: folder };
+  const paths = Array.from({ length: 1000 }, (_, i) => 'a' + String(i).padStart(3, '0') + '.ts');
+  const git = fake({ status: paths.map((path) => ' D ' + path + '\0').join(''), commit: 'hook refused' });
+  assert.ok((await draftInput(git, copy, paths)).stat.includes('a999.ts'));
+  await assert.rejects(save(git, copy, paths, 'Remove files'), { key: 'error.commit.hook' });
+  const sent = git.calls.filter(({ whole }) => whole.stdin !== undefined);
+  assert.deepEqual(sent.map(({ args }) => args[0]), ['add', 'commit', 'reset']);
+  for (const { args, whole } of sent) {
+    assert.deepEqual(args.slice(-2), ['--pathspec-from-file=-', '--pathspec-file-nul']);
+    assert.equal(whole.stdin, paths.map((path) => ':(top,literal)' + path + '\0').join(''));
+  }
+});
+
 test('a message that is empty, too long or has a NUL never reaches git', async () => {
   for (const message of ['', '  \n ', 'a\0b', 'x'.repeat(8 * 1024 + 1)]) {
     const git = fake();

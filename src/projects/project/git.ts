@@ -33,6 +33,7 @@ export const pathWithin = (path: string, folder: string): boolean => {
 };
 
 export interface Invocation {
+  readonly stdin?: string;
   readonly cwd: string;
   readonly args: readonly string[];
   /** When it must have ended, on `performance.now()`'s clock. */
