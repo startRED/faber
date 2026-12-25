@@ -255,6 +255,34 @@ for (const when of ['only its helpers are left at work', 'a step ends meanwhile'
   }
 }
 
+for (const [name, change] of Object.entries({
+  'the person stops the turn': (w: World, id: string) => w.d.call('interrupt', { id }),
+  'the person has it wait for the end': (w: World, id: string) => w.d.call('time_queued', { id, turnId: w.d.s.conversations.get(id)?.queued?.[0]?.id as string, after: true } as never),
+})) {
+  test(`a message sent now while the notes are looked at stays out of the turn when, before the look ends, ${name}`, both(async (w) => {
+    const { d } = w;
+    Object.assign(d.s.routing, { snap: () => snap({ billing: 'subscription' }) });
+    const choice = { vendor: 'claude', model: w.model } as const;
+    const { id } = d.s.conversations.create({ area: 'project', projectId: 'p', choice });
+    const type = (text: string) => keyOf(d.s.turns.send({ conversationId: id, area: 'project', projectId: 'p', text, images: [], files: [], choice } as never));
+    void type('Build it');
+    await until('the agent is asked', () => w.asked().flat().length === 1);
+    w.agents[0]?.say({ type: 'system', subtype: 'init', session_id: SESSION, model: w.model, tools: [] }, begins, { type: 'assistant', session_id: SESSION, message: { id: 'm', content: [{ type: 'tool_use', id: 'step', name: 'Read', input: { file_path: 'a.txt' } }] } });
+    await until('it works', () => d.s.turns.current(id) !== undefined);
+    await settled();
+    const read = Promise.withResolvers<string[]>();
+    const taking = forbids(w, () => read.promise);
+    await type('Now do the other thing');
+    await d.call('send_queued', { id, turnId: d.s.conversations.get(id)?.queued?.[0]?.id as string, cut: false });
+    await change(w, id);
+    read.resolve([]);
+    await taking;
+    await settled();
+    assert.equal(w.asked()[0]?.length, 1);
+    assert.equal(d.s.conversations.get(id)?.queued?.length, 1, 'it still waits');
+  }, ['claude']));
+}
+
 for (const shared of [false, true]) {
   test(`a Codex goal cut for its wider level costs that once: ${shared ? 'its thread is let go of while the server works for another chat' : 'its server ends'}`, both(async (w) => {
     const { id } = await rested(w, 'codex', NARROWS['the level of the conversation']!);

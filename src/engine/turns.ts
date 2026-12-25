@@ -1228,7 +1228,6 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const handOver = (turn: Turn, onlyAgents = false): void => {
     const { conversation } = turn;
     let handed = false;
-    const { passed } = turn;
     delete turn.passed;
     for (;;) {
       const c = s.conversations.get(conversation);
@@ -1237,7 +1236,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (!c || !live || !next || turn.openTools.size > 0 || live.sid !== turn.sid || c.stopped || replyOf(turn)?.finishedAt !== undefined) break;
       // The turn may go on for hours with what the person took back. When it is only being looked at, `looked` asks again.
       if (hasTakenBack(live)) {
-        if (passed || !onlyAgents) turn.passed = true;
+        turn.passed = true;
         break;
       }
       if (!joins(c, next, live) || (onlyAgents && !next.wake)) break;

@@ -33,7 +33,7 @@ import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit,
 import { asker } from './sessions/ask.ts';
 import type { WithTakenBackFromHelpers } from './helpers.ts';
 import type { WithFreshRules } from './projects/card.ts';
-import { hasTakenBack, type Level, levelOf, looking } from './sessions/level.ts';
+import { type Level, levelOf, looking } from './sessions/level.ts';
 import { Takings } from './sessions/taken_back.ts';
 import { available } from './turns/pick.ts';
 import { EVERY_SERVER, serversIn, staleAreas } from './sessions/shared.ts';
@@ -165,7 +165,7 @@ export interface WithReset {
 export interface WithAgain {
   /** The reply under way holds nothing yet and starts again on a new session. False when it cannot. */
   startAgain(conversation: string): boolean;
-  /** A look at what the person may have taken back from its session is over, and nothing was. */
+  /** A look at what the person may have taken back from its session is over. */
   looked(conversation: string): void;
 }
 
@@ -346,7 +346,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
           const more = paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
           if (more) narrow(id, held);
           unmark(held);
-          if (open.get(id) === held && !hasTakenBack(held)) (s.turns as Partial<WithAgain>).looked?.(id);
+          (s.turns as Partial<WithAgain>).looked?.(id);
         }));
         await heard;
         await told;
