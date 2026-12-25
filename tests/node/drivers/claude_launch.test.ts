@@ -431,7 +431,7 @@ test('a guarded session on Windows is offered the shell its sandbox can start', 
 });
 
 test('a model on this PC gets only what Faber hands over', () => {
-  const tuning = { local: { port: 1, context: 1, name: 'own' }, web: 'live' as const };
+  const tuning = { local: { server: 1, port: 1, context: 1, name: 'own' }, web: 'live' as const };
   for (const area of AREAS) {
     for (const permissions of MODES) {
       const args = argsOf(launch(area, { permissions, tuning, flags: NEWER, model: 'claude-opus-5-6' }));
@@ -453,7 +453,7 @@ test('each role starts without the text it never uses, and a value the person se
   assert.deepEqual(names({ helper: 'off' }), [flows]);
   assert.deepEqual(names({ helper: 'is' }), [flows, cache]);
   assert.deepEqual(names({ helper: 'reviewer' }), [flows, cache, skills]);
-  for (const other of [{ instructions: 'route' }, { helper: 'aside' }, { tuning: { local: { port: 1, context: 1, name: 'own' } } }]) assert.deepEqual(names(other), []);
+  for (const other of [{ instructions: 'route' }, { helper: 'aside' }, { tuning: { local: { server: 1, port: 1, context: 1, name: 'own' } } }]) assert.deepEqual(names(other), []);
   assert.deepEqual(names({}, [], 'chat'), []);
   const reviewer = { helper: 'reviewer' };
   assert.deepEqual(names(reviewer, [flows as string]), [cache, skills]);

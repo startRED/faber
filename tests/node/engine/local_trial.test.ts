@@ -121,7 +121,11 @@ test('a test waits for no reply, holds messages off, and stops when the person o
   await desk.port.stop();
   assert.equal(await again, 'error.localModel.testStopped');
   assert.deepEqual(desk.starts.map((s) => s.ended), [true, true], 'closing starts no other server');
+  assert.equal(await keyOf(desk.port.serve('a', model.id)), 'error.localModel.stopped', 'nor does a message after it');
+}));
 
+test('a test never takes the model from a reply', withDesk({}, async (desk) => {
+  const model = desk.model('first');
   await desk.port.serve('a', model.id);
   desk.conversation('busy', true);
   assert.equal(await failing(desk.call('test_local_model', { id: model.id })), 'error.localModel.busy');
