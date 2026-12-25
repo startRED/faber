@@ -18,6 +18,9 @@ export const trimEnd = (s: string): string => {
   while (end > 0 && END.test(s[end - 1]!)) end--;
   return s.slice(0, end);
 };
+/** Controls and marks nobody sees. The joiners U+200C and U+200D stay: they decide how Persian, Indic and emoji text is spelled. */
+const UNSEEN = /\p{Cc}|[\u00AD\u061C\u180E\u200B\u200E\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]/gu;
+export const visible = (s: string): string => s.replace(UNSEEN, '');
 /** Without the characters of `drop` it ends with. A pattern such as `/ +$/` would try every run in the middle of the text again,
  * which takes quadratic time: 85 s were measured for 256 KB of quotes. `tests/node/slow_patterns.test.ts` refuses one in `src`. */
 export const withoutLast = (s: string, drop: string): string => {

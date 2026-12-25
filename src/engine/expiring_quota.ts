@@ -61,7 +61,7 @@ export const expiringQuota = (s: Services, { accounts, vendors, map = renderCach
     if (!profile || !known) return;
     const seen = (await map(await s.projects.folder(project))) ?? '';
     // The person may have come back while the folder was read.
-    if (stop.signal.aborted || watched() !== project) return;
+    if (stop.signal.aborted || !accounts.mayWorkAlone() || watched() !== project) return;
     used.set(`${vendor} ${found.window}`, found.resetsAt);
     const said = await s.sessions.ask({
       vendor, model: profile.model, effort: profile.effort, instructions: INSTRUCTIONS, part: 'watcher', withinMs: WITHIN, stop: stop.signal,
@@ -71,7 +71,7 @@ export const expiringQuota = (s: Services, { accounts, vendors, map = renderCach
   };
   return {
     tick() {
-      if (running || stop.signal.aborted) return;
+      if (running || stop.signal.aborted || !accounts.mayWorkAlone()) return;
       const now = accounts.now();
       const since = now - (checked ?? now);
       if (checked !== undefined && since >= 0 && since < EVERY) return;

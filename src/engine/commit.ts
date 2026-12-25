@@ -4,7 +4,7 @@ import type { Services } from '../contract/ports.ts';
 import { committed } from '../core/act.ts';
 import { onThisPc } from '../core/model.ts';
 import { candidates } from '../core/route.ts';
-import { lines, takeChars, trim, trimEnd, trimStart, withoutEnds } from '../lib/text.ts';
+import { lines, takeChars, trim, trimEnd, trimStart, visible, withoutEnds } from '../lib/text.ts';
 import { draftInput, pending, save } from '../projects/changes.ts';
 import type { Executor } from '../projects/project/git.ts';
 import { Fail } from '../shared/failure.ts';
@@ -18,11 +18,9 @@ const INSTRUCTIONS =
 const WITHIN = 30_000;
 const LONGEST = 2_000;
 
-/** Controls and marks nobody sees. The joiners U+200C and U+200D stay: they decide how Persian, Indic and emoji text is spelled. */
-const UNSEEN = /\p{Cc}|[\u00AD\u061C\u180E\u200B\u200E\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]/gu;
 /** What a drafted message may keep: no hidden marks, no code fences, no quotes around it, and a bounded size. */
 export const cleanMessage = (text: string): string => {
-  const kept = lines(text).filter((line) => !trimStart(line).startsWith('```')).map((line) => trimEnd(line.replace(UNSEEN, '')));
+  const kept = lines(text).filter((line) => !trimStart(line).startsWith('```')).map((line) => trimEnd(visible(line)));
   return takeChars(trim(withoutEnds(trim(kept.join('\n')), "\"'`“”")), LONGEST);
 };
 
