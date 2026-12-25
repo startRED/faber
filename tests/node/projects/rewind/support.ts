@@ -67,8 +67,6 @@ export class Desk {
   readonly data = newFolder('data');
   readonly git = new Listing();
   history!: History;
-  /** Puts back what a test took from the disk's calls. */
-  onEnd: () => void = () => {};
   saved: RewindSavedConversation = emptySaved();
 
   static async start(): Promise<Desk> {

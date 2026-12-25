@@ -2,15 +2,14 @@
 // a program that holds a file or a link in the middle, and conversations that are deleted before a cut is put right. The same
 // seeds every time; for others: FABER_WALK=<first seed>:<how many>. A failure names its seed and what was done.
 import assert from 'node:assert/strict';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { type ProtectedRoot, openRoot } from '../../../../src/native/index.ts';
 import type { RewindResult } from '../../../../src/shared/projects.ts';
 import { RETENTION } from '../../../../src/projects/rewind/budget.ts';
-import { CONVERSATION, Desk, newFolder } from './support.ts';
+import { type Between, during, isWrite, quickly } from './cuts.ts';
+import { CONVERSATION, Desk } from './support.ts';
 
 const [FIRST = 1, COUNT = 48] = (process.env.FABER_WALK ?? '1:48').split(':').map(Number);
 const AT_ONCE = 4;
@@ -33,8 +32,20 @@ const filesOf = (folder: string, above = ''): Files => new Map(readdirSync(join(
   return entry.isDirectory() ? [...filesOf(folder, `${name}/`)] : entry.isFile() ? [[name, readFileSync(join(folder, name), 'utf8')]] : [];
 }).sort(([a], [b]) => (a < b ? -1 : 1)));
 
-/** Every write of the case after this many fails, as if its process had ended. */
-const cut = new AsyncLocalStorage<{ left: number; swaps: number; readonly swapped: (swaps: number) => void; held: string | undefined }>();
+/** Every write after so many fails, as if the process had ended. */
+interface Middle {
+  left: number;
+  swaps: number;
+  readonly swapped: (swaps: number) => void;
+  held: string | undefined;
+}
+const middle = (now: Middle): Between => async (name, real, asked) => {
+  if (isWrite(name) && --now.left < 0) throw new Error('the process ended');
+  if (now.held !== undefined && asked[0] === now.held && name !== 'openCaptured' && name !== 'finishSwap') throw Object.assign(new Error('held by another program'), { code: 'WouldBlock' });
+  const done = await real(...asked);
+  if (name === 'mutate') now.swapped(++now.swaps);
+  return done;
+};
 
 class Walk {
   readonly #next: () => number;
@@ -151,8 +162,8 @@ class Walk {
     const own = new Set(ownNames.filter((name) => before.has(name) && !chosen.includes(name)));
     const when = this.#chance(0.4) ? 1 + Math.floor(this.#next() * 3) : 0;
     const [hold, pick] = [this.#chance(0.4), this.#next()];
-    const store = {
-      left: this.#chance(0.5) ? Math.floor(this.#next() * 40) : Infinity, swaps: 0, held: undefined as string | undefined,
+    const store: Middle = {
+      left: this.#chance(0.5) ? Math.floor(this.#next() * 40) : Infinity, swaps: 0, held: undefined,
       // An editor saves over a file, or a program holds one, while the others still go back.
       swapped: (swaps: number): void => {
         if (swaps !== when) return;
@@ -173,7 +184,7 @@ class Walk {
     };
     this.#meanwhile.clear();
     this.done.push(`${what}, chosen ${chosen.join(' ') || 'nothing'}, ${store.left} writes`);
-    const result = await cut.run(store, run).catch((error: unknown) => {
+    const result = await during(middle(store), run).catch((error: unknown) => {
       if (store.left >= 0) throw error;
       return null;
     });
@@ -241,31 +252,14 @@ class Walk {
 }
 
 test('random turns, edits, cuts, restores and redos lose nothing, leave nothing behind and end', { timeout: 300_000 }, async (t) => {
-  const probe = await openRoot(newFolder('kind'));
-  probe.close();
-  const kind = Object.getPrototypeOf(probe) as ProtectedRoot;
-  const writes = new Set<string>(['mutate', 'openRemovable', 'renameNew', 'removePreserved', 'privateCreate', 'removeOwned', 'replaceOwned']);
-  for (const name of ['mutate', 'openRemovable', 'renameNew', 'removePreserved', 'privateCreate', 'removeOwned', 'replaceOwned', 'openFile'] as const) {
-    const real = kind[name] as (...args: unknown[]) => Promise<unknown>;
-    t.mock.method(kind, name, function (this: ProtectedRoot, ...args: unknown[]) {
-      const now = cut.getStore();
-      if (now && writes.has(name) && --now.left < 0) return Promise.reject(new Error('the process ended'));
-      if (now?.held !== undefined && args[0] === now.held) return Promise.reject(Object.assign(new Error('held by another program'), { code: 'WouldBlock' }));
-      if (now && name === 'mutate') return real.apply(this, args).then(() => now.swapped(++now.swaps));
-      if (name !== 'replaceOwned') return real.apply(this, args);
-      // The history's own records, without the wait until the disk has them.
-      const [path, , { bytes }] = args as Parameters<ProtectedRoot['replaceOwned']>;
-      mkdirSync(dirname(join(this.path, path)), { recursive: true });
-      return Promise.resolve(writeFileSync(join(this.path, path), bytes));
-    } as never);
-  }
   const failed: string[] = [];
   let seed = FIRST;
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     while (seed < FIRST + COUNT) {
+      t.signal.throwIfAborted();
       const mine = seed++;
       const walk = new Walk(mine, await Desk.start());
-      await walk.run().catch((error: unknown) => failed.push(`seed ${mine}: ${error instanceof Error ? error.message : String(error)}\n  ${walk.done.join('\n  ')}`));
+      await during(quickly, () => walk.run()).catch((error: unknown) => failed.push(`seed ${mine}: ${error instanceof Error ? error.message : String(error)}\n  ${walk.done.join('\n  ')}`));
     }
   }));
   assert.equal(failed.length, 0, `${failed.length} of ${COUNT}\n${failed.slice(0, 5).join('\n')}`);
