@@ -26,7 +26,7 @@ import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
 import { around, sentTexts } from './sent.ts';
 import { TURN_START_FAILURE } from '../drivers/codex.ts';
-import { interrupted } from './agy.ts';
+import { interrupted, reasonHeard } from './agy.ts';
 import { SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
@@ -937,7 +937,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return void change(turn, (m) => delete m.sent);
       case 'reason':
         turn.why = event.key;
-        return;
+        return soft('routing.limited', () => reasonHeard(s, replyOf(turn)?.vendor ?? live?.vendor ?? 'claude', event.key), undefined);
       case 'parked':
         return soft('approvals.parked', () => s.approvals.parked(refOf(turn), event), undefined);
       case 'injected':
