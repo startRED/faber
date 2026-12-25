@@ -1,7 +1,7 @@
 // The plan with its parts, its status line and its closing box, against real conversations, turns and approvals.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { describe, test } from 'node:test';
 import type { CallEvent } from '../../../src/contract/driver.ts';
 import { REFUSED } from '../../../src/core/proof.ts';
@@ -384,7 +384,7 @@ describe('the tasks left for later', () => {
     assert.equal(await keyOf(d.port.followUp(id, 'other.md', false)), 'error.followUp.changed');
     assert.equal(await keyOf(d.port.followUp(id, left.file, false)), 'ok');
     const asked = d.s.conversations.get(id)?.messages.findLast((m) => m.role === 'user');
-    assert.ok(asked?.text.startsWith('Fix export\n\n'));
+    assert.equal(asked?.text, `Fix export\n\n${d.project}${sep}${left.file}`);
     assert.deepEqual(d.s.conversations.get(id)?.followUps, [{ ...left, sent: true, message: asked?.id }]);
   });
 

@@ -15,6 +15,8 @@ const plain = (text) => text.replaceAll('\r\n', '\n');
 
 export function differences(a, b, where = '', out = []) {
   if (out.length > 400 || Object.is(a, b)) return out;
+  // The same amounts added in another order part at the last digits.
+  if (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1e-12 * Math.max(Math.abs(a), Math.abs(b)) && !Number.isInteger(a)) return out;
   if (typeof a === 'string' && typeof b === 'string' && GUIDES.test(where) && plain(a) === plain(b)) return out;
   if (typeof a === 'string' && typeof b === 'string') {
     const [left, right] = parted(a, b);

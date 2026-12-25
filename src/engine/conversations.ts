@@ -407,7 +407,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const needsYou = (id: string): boolean => s.turns.needsYou(id);
   const show = async (id: string): Promise<Conversation | null> => {
     const record = await port.open(id).catch((e: unknown) => {
-      if (isGone(e)) return undefined;
+      // One that cannot be read has a row of its own in the list, which says so and offers what to do.
+      if (isGone(e) || (e instanceof Fail && e.key === 'error.conversationDamaged')) return undefined;
       throw e;
     });
     if (!record) return null;

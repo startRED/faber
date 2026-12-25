@@ -81,6 +81,8 @@ test('what each engine writes in its own way is one form, and any other differen
   const row = (title, count) => ({ file: 'c.json', index: { message_count: count, row: { title } } });
   assert.ok(same('data/conversation-list.json', { build: 'a', rows: [row('Bread', 1), row('', 0)] }, { build: 'b', rows: [row('Bread', 1)] }));
   assert.ok(!same('data/conversation-list.json', { build: 'a', rows: [row('Bread', 1)] }, { build: 'a', rows: [] }));
+  assert.ok(same('data/budget.json', { claude: { spent: 0.0011172999999999999 } }, { claude: { spent: 0.0011173 } }));
+  assert.ok(!same('data/budget.json', { claude: { spent: 0.0011173 } }, { claude: { spent: 0.0011174 } }));
   assert.ok(!same('data/settings.json', { userName: 'Ana' }, { userName: 'Bia' }));
 });
 
@@ -92,6 +94,9 @@ test('the settings are what the last event says, and only sizes that depend on t
   assert.equal(differences(usage(3395), usage(3677)).length, 0);
   assert.equal(differences(usage(3395), usage(0)).length, 1);
   assert.equal(differences(usage(3395, 1), usage(3395)).length, 1);
+  const typed = (...ok) => alike({ steps: [{ command: 'prompt_history', ok }] });
+  assert.equal(differences(typed('Hi', 'Go'), typed('Go', 'Hi')).length, 0);
+  assert.equal(differences(typed('Hi', 'Go'), typed('Go')).length, 1);
   const report = (system, shell) => alike({ steps: [{ command: 'problem_report', ok: { environment: `Operating system: windows ${system}\nShell: ${shell}`, url: `Operating+system%3A+windows+${system}%0AShell` } }] });
   assert.equal(differences(report(1126200, 'a'), report(1126100, 'a')).length, 0);
   assert.equal(differences(report(1126200, 'a'), report(1126200, 'b')).length, 1);
