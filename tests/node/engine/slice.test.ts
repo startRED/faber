@@ -1,14 +1,16 @@
 // The first end-to-end slice, with the engine as the desktop starts it: a process of its own, spoken to in lines, and the
 // comparator's fake CLI behind it.
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { calls, Engine, type Said } from '../../../scripts/compare/engine.mjs';
 
 const ROOT = resolve('F:/wt/ts-tmp/turn', `slice-${process.pid}`);
 process.env.FABER_TS_HOST = resolve(import.meta.dirname, 'support/entry.ts');
-after(() => rmSync(ROOT, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+// A program that just ended may keep its folder for a moment.
+after(() => rm(ROOT, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
 
 const CHAT = readFileSync(resolve(import.meta.dirname, '../../fixtures/claude/chat.jsonl'), 'utf8').trim().split('\n');
 /** The recorded chat, each word some milliseconds after the one before. */
@@ -154,4 +156,32 @@ test('a process started while the person types still hears what was said before'
   assert.equal(talks(world).length, 2, 'the warm process answered: one start for each engine');
   const told = talks(world).at(-1)?.sent.map((line) => JSON.stringify(line)).join('') ?? '';
   assert.ok(told.includes(ASKED) && told.includes('And at sunset?'), 'the history went along');
+});
+
+test('a session the CLI no longer has is said to be lost, and the next message starts another with the history', async (t) => {
+  const world = worldOf('lost');
+  use(world, { file: 'claude/chat.jsonl', any: true });
+  const first = await started(world, t.after.bind(t));
+  const id = await send(first, ASKED);
+  await first.idle();
+  assert.equal(await first.stop(), 0);
+
+  const gone = { faber_die: 'No conversation found with session ID: 0' };
+  const file = join(world, 'fake/gone.jsonl');
+  writeFileSync(file, [{ dir: 'in', msg: { type: 'user', message: { role: 'user', content: '' } } }, { dir: 'out', msg: gone }].map((line) => JSON.stringify(line)).join('\n'));
+  use(world, { file, any: true });
+  const engine = await started(world, t.after.bind(t));
+  await send(engine, 'And at sunset?', id);
+  await engine.idle();
+  const lost = (await engine.call('open', { id })).ok;
+  assert.ok(talks(world).at(-1)?.args.includes('--resume'));
+  assert.deepEqual([lost.messages.at(-1).status, lost.messages.at(-1).error, lost.sessions], ['error', 'error.sessionLost', {}]);
+
+  use(world, { file: 'claude/chat.jsonl', any: true });
+  await send(engine, 'Once more', id);
+  await engine.idle();
+  assert.equal((await lastOf(engine, id)).status, 'done');
+  const last = talks(world).at(-1);
+  assert.equal(last?.args.includes('--resume'), false);
+  assert.ok(JSON.stringify(last?.sent).includes(ASKED), 'the history went along');
 });

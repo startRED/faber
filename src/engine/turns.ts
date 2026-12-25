@@ -402,6 +402,8 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     );
   };
 
+  /** Its CLI no longer has the session this start went on from, in the words each says it. */
+  const sessionLost = (message: string): boolean => /no rollout found|no conversation found|already has an active writer/i.test(message);
   const nothingSaid = (m: Readonly<Message> | undefined): boolean => m !== undefined && isBlank(m.text) && !m.thinking && !m.tools?.length;
   const broke = (turn: Turn, event: Extract<EngineEvent, { type: 'error' }>): void => {
     const { conversation, work } = turn;
@@ -424,19 +426,26 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       });
       return finish(turn);
     }
-    // The saved session is gone: a turn that said nothing yet starts once more, on a new one with the history.
-    const c = s.conversations.get(conversation);
-    if (event.message === 'error.sessionLost' && work && !turn.retried && !stopped && nothingSaid(reply) && c && !c.temporary) {
-      const vendor = work.pick.vendor;
+    const vendor = work?.pick.vendor;
+    const lost = turn.resumed && vendor !== undefined && sessionLost(event.message);
+    if (lost) {
+      const c = s.conversations.get(conversation);
+      // Only a session that never took a turn is replaced in silence, and only for a reply that holds no work.
+      const silent = c?.tentative?.[vendor] === undefined && !turn.retried && !stopped && nothingSaid(reply) && !c?.messages.some((m) => m.role === 'assistant' && m.vendor === vendor && m.status !== 'error' && m.id !== turn.reply);
       s.sessions.forget(conversation, vendor);
-      change(turn, (m) => void (m.note = 'note.historyResent'));
-      turn.retried = true;
-      dispatch(work).catch((e: unknown) => void (open.get(conversation)?.reply === turn.reply && fail(turn, keyOf(e))));
-      return;
+      if (silent) {
+        change(turn, (m) => {
+          if (contextMessages(c as Conversation).findIndex((one) => one.id === turn.reply) > 1) m.note = 'note.historyResent';
+          else delete m.note;
+        });
+        turn.retried = true;
+        dispatch(work as Dispatch).catch((e: unknown) => void (open.get(conversation)?.reply === turn.reply && fail(turn, keyOf(e))));
+        return;
+      }
     }
     change(turn, (m) => {
       m.status = 'error';
-      m.error = event.message;
+      m.error = lost ? 'error.sessionLost' : event.message;
       delete m.permissions;
       delete m.openingSession;
       delete m.finishedAt;

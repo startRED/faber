@@ -35,6 +35,8 @@ interface Held extends LiveSession {
   unsaved?: string;
   /** The CLI has heard nothing of this conversation yet: the first turn brings the history along. */
   untold: boolean;
+  /** Something it started may still write: a background command, or a worker of its own. */
+  writing: boolean;
   used: number;
   cancelIdle?: () => void;
   readonly letGo: () => void;
@@ -69,20 +71,23 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     s.news.say('sessionEnded', { conversation, sid: held.sid, vendor: held.vendor });
     s.news.say('work', { conversation });
   };
+  /** Nothing of the conversation needs its process now. Closing it earlier would cut a background command. */
+  const atRest = (id: string, held: Held): boolean =>
+    !s.turns.busy(id) && !held.writing && !s.checks.running(id) && s.helpers.running(id).length === 0 && s.waits.waitingCommand(id) === null;
   /** An idle process closes after a while, and at once when it was only waiting to be replaced. */
   const rest = (conversation: string): void => {
     const held = open.get(conversation);
     if (!held) return;
     held.cancelIdle?.();
     delete held.cancelIdle;
-    if (s.turns.busy(conversation)) return;
+    if (!atRest(conversation, held)) return;
     if (held.retiring) return retire(conversation, true);
     held.cancelIdle = s.clock.after(IDLE, () => {
-      if (open.get(conversation) === held && !s.turns.busy(conversation)) retire(conversation, true);
+      if (open.get(conversation) === held && atRest(conversation, held)) retire(conversation, true);
     });
   };
   const makeRoom = (keep: string): void => {
-    const warm = [...open].filter(([id]) => id !== keep && !s.turns.busy(id)).sort(([, a], [, b]) => a.used - b.used);
+    const warm = [...open].filter(([id, held]) => id !== keep && atRest(id, held)).sort(([, a], [, b]) => a.used - b.used);
     for (const [id] of warm.slice(0, Math.max(0, open.size - MAX_WARM))) retire(id, false);
   };
 
@@ -167,7 +172,15 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     }
   };
   const hear = (conversation: string, sid: number, event: EngineEvent): void => {
-    if (event.type === 'writers') return s.changes.writers(conversation, sid, event.active, event.unknown);
+    if (event.type === 'writers') {
+      s.changes.writers(conversation, sid, event.active, event.unknown);
+      const live = open.get(conversation);
+      if (live?.sid !== sid) return;
+      const writing = event.unknown || event.active.length > 0;
+      if (writing === live.writing) return;
+      live.writing = writing;
+      return rest(conversation);
+    }
     if (event.type === 'writerExit') {
       if (event.confirmed) s.news.say('writersGone', { conversation, sid });
       return;
@@ -285,7 +298,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       letGo();
       throw e;
     }
-    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, retiring: false, resumed: resume !== null, untold: resume === null, used: s.clock.steady(), letGo };
+    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, retiring: false, resumed: resume !== null, untold: resume === null, writing: false, used: s.clock.steady(), letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
