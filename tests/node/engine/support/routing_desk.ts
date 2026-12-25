@@ -22,6 +22,8 @@ export const NOW = 1_791_620_000;
 export const CODEX: readonly ModelInfo[] = [...new Set(PROFILES.filter((p) => p.vendor === 'codex').map((p) => p.model))].map((id, i) => ({ id, label: id, isDefault: i === 0 }));
 
 export interface RoutingDeskOptions {
+  /** For a test where the routing writes a folder; else nothing does. */
+  readonly dataDir?: string;
   readonly installed?: readonly Vendor[];
   readonly settings?: Settings;
   readonly projects?: readonly Project[];
@@ -94,7 +96,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
     },
   });
   const services = {
-    dataDir: 'data', installedDataDir: null, clock, logged,
+    dataDir: options.dataDir ?? 'data', installedDataDir: null, clock, logged,
     log: (line: string) => void logged.push(line),
     tell: (event: AppEvent) => void told.push(event),
     news: eventBus<EngineNews>((name, e) => logged.push(`${name}: ${String(e)}`)),

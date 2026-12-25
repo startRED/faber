@@ -316,6 +316,9 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       // Nobody waits for the CLIs: until an account answered, Auto does not spend on it.
       readModelsAside();
       watch.start();
+      // The first-run cards check their own account. A person coming back gets one check in the background, so Antigravity
+      // and its models are in the picker without a visit to Settings.
+      if (s.launcher.cli('gemini') && s.store.settings.now().setup) void antigravity.check(SIGN_IN_LIMIT).catch((error: unknown) => s.log(`Antigravity was not checked: ${String(error)}`));
     },
     async stop() {
       closing = true;
