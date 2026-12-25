@@ -9,7 +9,7 @@ import { of as lookOf } from '../core/look.ts';
 import { contextMessages, holdQueue, newMessage, runsInBackground } from '../core/model.ts';
 import { of as offerOf } from '../core/nudge.ts';
 import { candidates } from '../core/route.ts';
-import { sameModel } from '../core/router.ts';
+import { resolved, sameModel } from '../core/router.ts';
 import { apiPriceForPrompt } from '../core/usage.ts';
 import { isBlank } from '../lib/text.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
@@ -138,9 +138,11 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     s.news.say('work', { conversation });
     show(turn, true);
   };
-  const named = (m: Message, pick: ModelPick, model: string): void => {
+  /** The model that answers, and the one it was started with when that is another. */
+  const named = (m: Message, pick: ModelPick | undefined, model: string): void => {
     m.model = model;
-    if (pick.model !== null && !sameModel(pick.model, model)) m.askedModel = pick.model;
+    const asked = pick === undefined ? null : resolved(pick, null, []).model;
+    if (asked !== null && !sameModel(asked, model)) m.askedModel = asked;
     delete m.openingSession;
   };
 
@@ -545,7 +547,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     if (!turn) return;
     switch (event.type) {
       case 'started':
-        change(turn, (m) => named(m, { model: turn.work?.pick.model ?? null } as ModelPick, event.model));
+        change(turn, (m) => named(m, turn.work?.pick, event.model));
         return show(turn, true);
       case 'text':
       case 'thinking':
