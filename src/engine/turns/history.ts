@@ -1,5 +1,5 @@
 // What the CLI is told for a turn: the person's words, with what it cannot know of the conversation before them.
-import { STOPPED_REQUEST, transcript } from '../../core/handover.ts';
+import { transcript, unanswered } from '../../core/handover.ts';
 import { contextMessages, resumable, vendorDriver } from '../../core/model.ts';
 import { isAlphanumeric, isBlank } from '../../lib/text.ts';
 import type { Read } from '../../contract/state.ts';
@@ -47,7 +47,7 @@ export const withMissed = (said: readonly Message[], text: string, vendor: Vendo
       const command = isCliCommand(vendor, said.slice(0, at).findLast((before) => before.role === 'user')?.text ?? '');
       if (!command && !neverSent(m, reached)) break;
       reply = command ? undefined : m;
-    } else if (reply) missed.unshift(`${transcript([m])}${attached(m, place)}${reply.status === 'stopped' ? `\n${STOPPED_REQUEST}` : ''}`);
+    } else if (reply) missed.unshift(`${transcript([m])}${attached(m, place)}${reply.status === 'stopped' ? `\n${unanswered(reply)}` : ''}`);
   }
   if (missed.length === 0) return text;
   return `Before this the user also wrote the following, which may not have reached you:\n\n${[...new Set(missed)].join('\n\n')}\n\nNow the user says:\n${text}`;

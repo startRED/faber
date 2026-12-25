@@ -1,6 +1,7 @@
 // What a conversation read from the disk becomes: no CLI runs it, so an answer cut off by a crash shows as stopped, never as
 // typing for ever, and what waited behind it goes only when the person sends it.
 import { foundCommits, holdQueue } from '../../core/model.ts';
+import { hasOpenPermission, holdReturns } from '../wait/rules.ts';
 import { editable } from '../../store/messages.ts';
 import type { Conversation, Message, ToolUse } from '../../shared/model.ts';
 
@@ -45,7 +46,11 @@ const sameList = (a: readonly string[], b: readonly string[]): boolean => a.leng
 
 export const afterReading = (c: Conversation, now: number, newId: () => string): Conversation => {
   const last = c.messages.at(-1);
-  if (last && (last.closed || last.status === 'streaming')) holdQueue(c.queued);
+  if (last && (last.closed || last.status === 'streaming')) {
+    // Losing the request with its process is no yes to what the wait brings: looked at before the cards go.
+    if (c.queued && hasOpenPermission(c)) c.queued = holdReturns(c.queued, last.id);
+    holdQueue(c.queued);
+  }
   c.messages.forEach((read, index) => {
     if (unsettled(read)) {
       const m = editable(c, index);
