@@ -252,6 +252,19 @@ async function proof() {
   goes = false;
   await paneLoad({ view: 'main', url: `http://${host}/next` });
   await until('the question', () => left.length === 1);
+  // They change their mind at once: Chromium drops that load while the page still hears the first answer.
+  for (let turn = 0; turn < 12; turn += 1) {
+    goes = true;
+    await load('main', `http://${host}/next`);
+    await load('main', `http://${host}/form`);
+    await now()(guarded);
+    goes = false;
+    const before = left.length;
+    await paneLoad({ view: 'main', url: `http://${host}/next` });
+    await until('the question again', () => left.length > before);
+    if (turn % 2) await wait(5);
+  }
+  left.splice(1);
   assert.match(left[0].text, new RegExp(host));
   await wait(200);
   assert.equal(here().getTitle(), '/form', 'they stayed');

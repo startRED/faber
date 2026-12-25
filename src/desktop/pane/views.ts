@@ -13,6 +13,7 @@ import { mayCall, mayCapture, mayNavigate, refusedLine, siteKey, whole } from '.
 import { createProfiles, type Held } from './profiles.ts';
 import { type FindBar, openCard, type Question } from './card.ts';
 import { createFind, type Find } from './find.ts';
+import { began } from './load.ts';
 import { type MenuItem, menuOf } from './menu.ts';
 import { openMessages, PROMPT } from './messages.ts';
 import {
@@ -53,6 +54,9 @@ type Entry = {
   open: boolean;
   /** A page started and has not finished, as far as the engine was told. */
   loading: string | null;
+  /** Counts the loads asked for, and the times the page started to go somewhere or asked whether it may. */
+  loads: number;
+  stirs: number;
   /** The bar that looks for words; the person's view only. */
   find: Find | null;
 };
@@ -196,7 +200,7 @@ export function createViews(host: ViewsHost): Views {
         disableHtmlFullscreenWindowResize: true,
       },
     });
-    const entry: Entry = { name, opening, held, view, contents: view.webContents, open: true, loading: null, find: null };
+    const entry: Entry = { name, opening, held, view, contents: view.webContents, open: true, loading: null, loads: 0, stirs: 0, find: null };
     if (name === 'main') entry.find = createFind(entry.contents, words, (over, bar) => draw(over, { find: bar }), pageAgain);
     views.set(name, entry);
     guard(entry);
@@ -268,6 +272,7 @@ export function createViews(host: ViewsHost): Views {
     });
     contents.on('will-attach-webview', (event) => event.preventDefault());
     contents.on('will-prevent-unload', (event) => {
+      entry.stirs += 1;
       if (staysOn(entry)) tell(entry, { kind: 'finished', url: contents.getURL() });
       else event.preventDefault();
     });
@@ -278,6 +283,7 @@ export function createViews(host: ViewsHost): Views {
     contents.on('will-redirect', refuse);
     contents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
       if (!isMainFrame || isSameDocument) return;
+      entry.stirs += 1;
       if (name === 'main') {
         questions.drop();
         asked = { closed: 0 };
@@ -397,10 +403,13 @@ export function createViews(host: ViewsHost): Views {
       paneClose: ({ view }) => close(view),
       panePlace: ({ view, place: at }) => place(need(view), at),
       paneLoad: ({ view, url }) => {
-        const { contents } = need(view);
+        const entry = need(view);
         if (view === 'capture' || !mayGo(url)) throw new Error("only web pages open in Faber's browser");
-        // Its end, or its failure, comes as news.
-        void contents.loadURL(url).catch(() => {});
+        const { contents } = entry;
+        const mine = ++entry.loads;
+        // Its end, or its failure, comes as news. One that never began is over where the page is.
+        void began({ load: () => contents.loadURL(url), stirs: () => entry.stirs, over: () => !entry.open || entry.loads !== mine })
+          .then((went) => { if (!went) tell(entry, { kind: 'finished', url: contents.getURL() }); });
       },
       paneLoadCapture: async ({ url, blockedHosts: blocked }) => {
         const { contents } = need('capture');
