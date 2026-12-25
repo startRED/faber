@@ -158,11 +158,13 @@ export const digestOf = ({ text, files }: Draft): string => createHash('sha256')
 
 /** What becomes of a field both may hold, or null to leave ours alone. `last` is the older one's draft at the last move: with
  * it unchanged there, whatever happened here since (sent, deleted, rewritten) stands. With both changed neither text is lost, and
- * our attachments stay. */
+ * our attachments stay. When the last move could only bring the words, just the files are new. */
 export function meet(theirs: Draft, ours: Draft, last?: string): Draft | null {
   const empty = ({ text, files }: Draft) => text === null && files === null;
   if (empty(theirs) || digestOf(theirs) === last) return null;
-  if (empty(ours) || digestOf(ours) === last) return theirs;
+  if (digestOf(ours) === last) return theirs;
+  if (digestOf({ text: theirs.text, files: null }) === last) return ours.files === null ? { text: ours.text, files: theirs.files } : null;
+  if (empty(ours)) return theirs;
   const [here, there] = [ours.text ?? '', theirs.text ?? ''];
   const text = here.startsWith(there) ? ours.text : there.startsWith(here) ? theirs.text : `${here}\n\n${there}`;
   const met = { text, files: ours.files ?? theirs.files };
@@ -318,6 +320,7 @@ const carry = (move: Move, source: Source, folder: string, drafts: Record<string
     const bring = async (key: string, draft: Draft, last?: string) => {
       const met = meet(draft, await draftIn(write, ours, key), last);
       if (!met) return;
+      over.throwIfAborted();
       await write(writeDraft(key, met));
       if (met.text !== null) moved.local += 1;
       if (met.files !== null) moved.attachments += 1;
@@ -329,9 +332,10 @@ const carry = (move: Move, source: Source, folder: string, drafts: Record<string
         await bring(key, draft, drafts[key]);
         drafts[key] = digestOf(draft);
       } catch {
-        // Its words at least. The next start tries the files again.
+        // Its words at least, and only once. The next start tries the files again.
         moved.failed += 1;
-        await bring(key, { text: theirs.get(KEPT + key) ?? null, files: null }).catch(() => {});
+        const words = { text: theirs.get(KEPT + key) ?? null, files: null };
+        await bring(key, words, drafts[key]).then(() => { drafts[key] = digestOf(words); }, () => {});
       }
     }
     over.throwIfAborted();
