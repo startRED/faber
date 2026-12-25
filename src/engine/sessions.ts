@@ -106,12 +106,9 @@ export interface WithAgain {
   startAgain(conversation: string): boolean;
 }
 
-/** The app measures its processes on Windows; elsewhere too, but never in a test, whose processes it does not own. */
-const measures = (test: boolean): boolean => process.platform === 'win32' || (!test && ['darwin', 'linux'].includes(process.platform));
-
-/** `parts`: a test puts its own reading of the memory in the place of the system's. */
+/** `parts`: a test brings its own reading of the memory. Without one it measures nothing: how full this PC is must not decide it. */
 export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'sessions'> => (s) => {
-  const memory = workerMemory(s, { measured: measures(s.test), ...parts });
+  const memory = workerMemory(s, { measured: !s.test, ...parts });
   const open = new Map<string, Held>();
   /** The two halves of how full a context is, as each was last reported. */
   const reported = new Map<string, { readonly used?: number; readonly window?: number }>();
