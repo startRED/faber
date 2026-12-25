@@ -9,6 +9,7 @@ export const eventBus = <Events extends object>(failed: (name: string, error: un
   const listeners = new Map<keyof Events, Set<(news: never) => void>>();
   return {
     say(name, news) {
+      // A copy: one that starts listening during the news waits for the next.
       for (const listener of [...(listeners.get(name) ?? [])]) {
         try {
           (listener as (news: Events[typeof name]) => void)(news);

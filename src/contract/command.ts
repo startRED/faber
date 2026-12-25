@@ -1,5 +1,5 @@
 // The words a row of the command table is written with (commands.ts), and what callers are told about a command.
-import { type Codec, type Field, bool, f64, int, list, oneOf, opt, req, str, uint } from '../shared/codec/codec.ts';
+import { type Codec, type Field, bool, f64, i64, list, oneOf, opt, req, str, u16, u32, u64, u8 } from '../shared/codec/codec.ts';
 
 /**
  * What a command does, for callers that decide by it: the command line refuses `startsTurn` past a set depth of agents
@@ -41,12 +41,12 @@ export interface CommandSpec {
 const arg = <T>(codec: Codec<T>, type: string): Arg<T, false> => ({ codec, type, optional: false, field: req(codec) as Field<T | undefined> });
 export const text = arg(str, 'String');
 export const flag = arg(bool, 'bool');
-export const count = arg(uint, 'usize');
-export const count8 = arg(uint, 'u8');
-export const count16 = arg(uint, 'u16');
-export const count32 = arg(uint, 'u32');
-export const count64 = arg(uint, 'u64');
-export const whole = arg(int, 'i64');
+export const count = arg(u64, 'usize');
+export const count8 = arg(u8, 'u8');
+export const count16 = arg(u16, 'u16');
+export const count32 = arg(u32, 'u32');
+export const count64 = arg(u64, 'u64');
+export const whole = arg(i64, 'i64');
 export const decimal = arg(f64, 'f64');
 /** The states `conversations` can select; `running` means working or waiting. */
 export const LIST_STATES = ['working', 'waiting', 'concluded', 'ended', 'interrupted', 'stopped', 'failed', 'new', 'idle', 'running'] as const;

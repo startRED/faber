@@ -1,5 +1,5 @@
 // How the shapes of ../host.ts are read and written, as serde did it. Order matters: it is the order of the file.
-import { type Codec, bool, def, f64, int, json, list, loose, map, nullable, oneOf, opt, req, set, some, str, struct, uint, word } from './codec.ts';
+import { type Codec, bool, def, f64, i32, json, list, loose, map, nullable, oneOf, opt, pathSet, req, some, str, struct, u64, word } from './codec.ts';
 import type { AgentAsk, AppState, Appearance, AskState, CheckResult, ConversationRead, ConversationRow, CookieSiteKind, DictationKit, DictationModel, DictationPiece, DictationStarted, DictationStatus, Effects, ExtensionManifest, InstallOrigin, Look, LookCheck, Motion, OpenHit, PageError, PluginPartRow, Plural, PreparedReplacement, ProblemReport, SavedSettings, SetupProgressEvent, ShellTexts, StorageChoice, StorageChoiceSaved, StorageMove, StorageMoveProgress, StorageMoveRequest, ThemeFile, ToolRow, ViewConclusion, ViewMessage, ViewStep, ViewWaitingOn } from '../host.ts';
 import { area, backgroundList, choice, modelProfile, project, quotaReading, role, runningList, settings, status, summary, toolBreak, vendor, vendorUsage } from './model.ts';
 import { chatGroup } from './store.ts';
@@ -20,13 +20,13 @@ export const dictationKit: Codec<DictationKit> = struct<DictationKit>({
   installed: req(bool),
   available: req(bool),
   uv: req(bool),
-  size: req(uint),
+  size: req(u64),
 });
 
 export const dictationModel: Codec<DictationModel> = struct<DictationModel>({
   id: req(str),
   installed: req(bool),
-  size: req(uint),
+  size: req(u64),
   recommended: req(bool),
 });
 
@@ -35,8 +35,8 @@ export const dictationStatus: Codec<DictationStatus> = struct<DictationStatus>({
   models: req(list(dictationModel)),
   chosen: nullable(str),
   loaded: nullable(str),
-  cores: req(uint),
-  freeMb: req(uint),
+  cores: req(u64),
+  freeMb: req(u64),
   device: nullable(str),
 });
 
@@ -48,7 +48,7 @@ export const dictationStarted: Codec<DictationStarted> = struct<DictationStarted
 });
 
 export const dictationPiece: Codec<DictationPiece> = struct<DictationPiece>({
-  seq: req(uint),
+  seq: req(u64),
   text: req(str),
   heard: req(bool),
   language: nullable(str),
@@ -147,24 +147,24 @@ export const storageMoveRequest: Codec<StorageMoveRequest> = struct<StorageMoveR
 });
 
 export const storageMove: Codec<StorageMove> = struct<StorageMove>({
-  movable: req(uint),
-  movableBytes: req(uint),
+  movable: req(u64),
+  movableBytes: req(u64),
   pending: req(bool),
-  oldBytes: nullable(uint),
+  oldBytes: nullable(u64),
   last: nullable(storageMoveOutcome),
 });
 
 export const storageMoveProgress: Codec<StorageMoveProgress> = struct<StorageMoveProgress>({
-  number: req(uint),
-  total: req(uint),
-  copied: req(uint),
-  bytes: req(uint),
+  number: req(u64),
+  total: req(u64),
+  copied: req(u64),
+  bytes: req(u64),
   done: req(bool),
 });
 
 export const storageChoiceSaved: Codec<StorageChoiceSaved> = struct<StorageChoiceSaved>({
   folder: nullable(str),
-  roots: req(set(str)),
+  roots: req(pathSet),
 });
 
 export const storageChoice: Codec<StorageChoice> = struct<StorageChoice>({
@@ -235,14 +235,14 @@ export const toolRow: Codec<ToolRow> = struct<ToolRow>({
   uvAvailable: loose(req(bool)),
   runtimeAvailable: loose(req(bool)),
   runtimeFits: opt(bool),
-  runtimeDownloadSize: loose(req(uint)),
+  runtimeDownloadSize: loose(req(u64)),
   installedBy: opt(installOrigin),
 });
 
 export const openHit: Codec<OpenHit> = struct<OpenHit>({
   id: req(str),
   source: req(str),
-  installs: req(uint),
+  installs: req(u64),
   server: req(bool),
 });
 
@@ -274,8 +274,8 @@ export const shellTexts: Codec<ShellTexts> = struct<ShellTexts>({
 export const viewWaitingOn: Codec<ViewWaitingOn> = struct<ViewWaitingOn>({
   ids: req(list(str)),
   note: req(str),
-  since: req(uint),
-  until: req(uint),
+  since: req(u64),
+  until: req(u64),
   problem: opt(str),
 });
 
@@ -294,13 +294,13 @@ export const conversationRow: Codec<ConversationRow> = struct<ConversationRow>({
   archived: req(bool),
   pinned: req(bool),
   keepGoing: req(bool),
-  updatedAt: req(uint),
+  updatedAt: req(u64),
 });
 
 export const viewStep: Codec<ViewStep> = struct<ViewStep>({
   name: req(str),
   ok: opt(bool),
-  exitCode: opt(int),
+  exitCode: opt(i32),
   declined: some(bool),
   interrupted: some(bool),
 });
@@ -309,7 +309,7 @@ export const viewMessage: Codec<ViewMessage> = struct<ViewMessage>({
   id: req(str),
   role: req(role),
   text: req(str),
-  at: req(uint),
+  at: req(u64),
   vendor: opt(vendor),
   model: opt(str),
   status: opt(status),
@@ -319,7 +319,7 @@ export const viewMessage: Codec<ViewMessage> = struct<ViewMessage>({
 
 export const viewConclusion: Codec<ViewConclusion> = struct<ViewConclusion>({
   messageId: req(str),
-  at: req(uint),
+  at: req(u64),
   recap: req(str),
   done: req(bool),
   ask: opt(str),
@@ -331,8 +331,8 @@ export const conversationRead: Codec<ConversationRead> = struct<ConversationRead
   state: req(word<'working' | 'waiting' | 'concluded' | 'ended' | 'interrupted' | 'stopped' | 'failed' | 'new'>()),
   waitingOn: opt(viewWaitingOn),
   projectId: opt(str),
-  count: req(uint),
-  first: opt(uint),
+  count: req(u64),
+  first: opt(u64),
   messages: req(list(viewMessage)),
   conclusion: opt(viewConclusion),
   interruptedTurn: opt(str),
