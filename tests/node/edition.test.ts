@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { CLI, EDITION_REMOVE, packedFor, stageApp } from '../../scripts/dist.mjs';
 import { bring } from '../../src/desktop/edition/bring.ts';
-import { dataOf, type Edition, editionAt, homeOf, InstalledData, installedPlaces } from '../../src/edition.ts';
+import { dataOf, type Edition, editionAt, homeOf, InstalledData, installedPlaces, namedData } from '../../src/edition.ts';
 import { removeHome } from '../../src/edition_remove.ts';
 import { keptApart, startHost } from '../../src/host/run.ts';
 import { RESUME_WAIT } from '../../src/engine/install_gate.ts';
@@ -101,6 +101,10 @@ test('whatever would lead the test edition to the installed data stops its start
   symlinkSync(path.join(moved.at, 'drive'), moved.real, 'junction');
   assert.throws(() => dataOf(EDITION, { ...moved.env, FABER_DATA_DIR: path.join(moved.at, 'drive') }, moved.config), InstalledData);
   assert.deepEqual(contents(config), before);
+});
+
+test('its command line looks at every folder it is told, however it is written', () => {
+  assert.deepEqual(namedData(['status', '--data', 'C:\\one', '--json', '--data=C:\\two', '--data']), ['C:\\one', 'C:\\two']);
 });
 
 test('its engine refuses the same folders, and closes them to every AI', () => {

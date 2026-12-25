@@ -63,13 +63,21 @@ const AUTOMATION = (pid) => `Add-Type -AssemblyName UIAutomationClient, UIAutoma
   $all = @($a::RootElement.FindAll('Children', $mine) | ForEach-Object { $_; $_.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) });`;
 const textOf = (pid) => powershell(`${AUTOMATION(pid)} $all | ForEach-Object { $_.Current.Name }`);
 const says = (pid, text, ms = 60_000) => eventually(`It did not say "${text}"`, () => textOf(pid).includes(text), ms).catch((error) => { throw new Error(`${error.message}; it says: ${textOf(pid)}`); });
-/** Presses a button as a person's click does. */
+/** Presses a button: by what Windows offers assistive programs, else by the click message its window takes. */
 const press = (pid, name) => powershell(`${AUTOMATION(pid)}
-  $button = $all | Where-Object { $_.Current.Name -eq '${name}' -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button } | Select-Object -First 1;
-  if (-not $button) { throw 'No such button' }
-  $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()`);
+  Add-Type -Namespace Own -Name Click -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr w, uint m, IntPtr a, IntPtr b);';
+  $named = @($all | Where-Object { $_.Current.Name -eq '${name}' });
+  foreach ($one in $named) { $how = $null; if ($one.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$how)) { $how.Invoke(); return } }
+  foreach ($one in $named) { $w = [IntPtr]$one.Current.NativeWindowHandle; if ($w -ne [IntPtr]::Zero) { [void][Own.Click]::SendMessage($w, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero); return } }
+  throw ('No such button among: ' + (($all | ForEach-Object { $_.Current.ControlType.ProgrammaticName + ' [' + $_.Current.Name + ']' }) -join '; '))`);
 const picture = (name) => powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.SystemInformation]::VirtualScreen;
   $p = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($p); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $p.Save('${path.join(work, `${name}.png`)}')`);
+// A run that fails says what the screen showed.
+process.on('uncaughtException', (error) => {
+  try { picture('failed'); } catch { /* the error itself is what matters */ }
+  console.error(error);
+  process.exit(1);
+});
 const main = (it) => it.processes().filter((row) => !row.line.includes('--type='));
 const quitTwo = async () => {
   const [{ pid }] = main(two);
@@ -181,6 +189,9 @@ for (const folder of [data2, path.join(data2, 'conversations'), `${data2}-chat-w
   const line = run(path.join(place3, 'bin', 'fabertest.exe'), ['status'], { env: { ...process.env, FABER_DATA_DIR: folder } });
   assert.notEqual(line.status, 0);
   assert.match(line.stderr, /never opens/);
+  const flag = run(path.join(place3, 'bin', 'fabertest.exe'), ['--data', folder, 'status']);
+  assert.notEqual(flag.status, 0);
+  assert.match(flag.stderr, /never opens/);
 }
 same(untouched, everything(), "2.0's data after the refusals");
 said("told to use 2.0's data by any of three names, the app and its command line stop, and nothing there changed");

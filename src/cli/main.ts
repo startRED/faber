@@ -4,7 +4,7 @@ import { createWriteStream } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
-import { dataOf, editionAt } from '../edition.ts';
+import { dataOf, editionAt, namedData } from '../edition.ts';
 import { REFUSED, STOPPED } from './out.ts';
 import { run } from './run.ts';
 import { FLAG, stdioMode } from '../drivers/agy/stdio.ts';
@@ -16,7 +16,9 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 const edition = editionAt(path.resolve(import.meta.dirname, '..', '..'));
 if (edition) {
   try {
-    process.env.FABER_DATA_DIR = dataOf(edition, process.env, process.env.APPDATA || path.join(homedir(), 'AppData', 'Roaming'));
+    const config = process.env.APPDATA || path.join(homedir(), 'AppData', 'Roaming');
+    process.env.FABER_DATA_DIR = dataOf(edition, process.env, config);
+    for (const told of namedData(process.argv)) dataOf(edition, { ...process.env, FABER_DATA_DIR: path.resolve(told) }, config);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(REFUSED);

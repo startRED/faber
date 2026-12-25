@@ -114,6 +114,9 @@ export function dataOf(edition: Edition, env: Env, config: string): string {
   }
   return data;
 }
+/** The folders a command line names with `--data`, in either way of writing it. */
+export const namedData = (args: readonly string[]): string[] =>
+  args.flatMap((arg, i) => (arg === '--data' ? [args[i + 1] ?? ''] : arg.startsWith('--data=') ? [arg.slice('--data='.length)] : [])).filter((folder) => folder !== '');
 function links(folder: string): string[] {
   try {
     return readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isSymbolicLink()).map((entry) => entry.name);
