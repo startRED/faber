@@ -11,7 +11,7 @@ import { decode, encode } from '../../shared/codec/json.ts';
 import { utf8 } from '../fault.ts';
 import { equalsIgnoringAsciiCase } from '../../lib/text.ts';
 
-const RECORD = 'chat-workspace.json';
+export const RECORD = 'chat-workspace.json';
 const MAX_RECORD = 4096;
 
 interface Record {
