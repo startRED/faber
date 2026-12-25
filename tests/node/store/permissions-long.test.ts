@@ -132,6 +132,15 @@ test('a long request gets the answers of a short one, and holds nothing up', win
   assert.ok(!full.answer && full.most < BRIEF, `Full access: ${full.most} ms`);
 });
 
+test('a short request that names many places holds nothing up', windows, async (t) => {
+  stores(t);
+  const root = folder(t);
+  const paths = Array.from({ length: 240 }, (_, n) => `${root.slice(0, 2)}q${n}`);
+  const { answer, most } = await held(() => touchesSignIn({ paths }, root, none));
+  assert.equal(answer, false);
+  assert.ok(most < BRIEF, `${most} ms`);
+});
+
 test('a request nobody can read whole is refused', windows, async (t) => {
   const root = folder(t);
   stores(t, { profiles: [make(root, 'Faber')] });

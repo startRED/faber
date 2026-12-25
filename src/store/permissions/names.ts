@@ -257,7 +257,6 @@ function plainPlaces(tool: string, input: unknown, here: string | null, moved: r
   for (const path of paths) {
     if (isDevice(path)) return null;
     for (const place of placesOf(path, here, read).map((at) => full(normal(at)))) {
-      if (searched(place)) return null;
       if (!absolute(place)) continue;
       // The folder is asked by itself too: a file that is not there has no real place of its own.
       const at = place.lastIndexOf('/');

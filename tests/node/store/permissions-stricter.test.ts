@@ -217,7 +217,7 @@ test('a search in the sign-in folder itself is refused in full access too, by an
   assert.ok(!touches('~/.codex', 'Glob') && !touches('~/.claude', 'LS') && touches('way/auth.json', 'Read'), 'only the sign-in files are closed (R564)');
   assert.ok(touches('\\\\?\\Volume{1}\\x', 'Read') && !touches('\\\\host\\share\\x', 'Read'), 'a device nobody can compare');
   assert.ok(!touchesSignIn({ command: 'ls ~/.codex' }, root, read), 'a command line stays best effort');
-  assert.ok(!touchesSignIn({ file: { diff: '~/.codex' }, edits: [{ path: 'a', content: { path: '~/.codex' } }] }, root, read), 'what is written opens nothing');
+  assert.ok(!touchesSignIn({ file: { diff: '~/.codex' }, edits: [{ path: 'a', content: { path: '~/.codex' } }] }, root, read, 'Grep'), 'what is written opens nothing');
   const many = (count: number): boolean => touches(Array.from({ length: count }, (_, n) => `f${n}`));
   assert.deepEqual([many(256), many(257)], [false, true]);
 });
