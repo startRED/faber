@@ -7,10 +7,13 @@ import type { Launcher, Programs } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
 import { findCli } from '../../store/cli.ts';
 import { childEnv, claudeRulePath, deniesDataWrite, editsOwnCopy, checkedInput, guardedCopyInput, guardedInput, namesProtected, namesRecord, relocatedCredentials, relocatedSignIns, storeEditRules } from '../../store/permissions.ts';
+import type { Launch } from '../../contract/driver.ts';
 import type { ConversationIdentity, Driver, Session, SessionOpen, Vendor } from '../contract.ts';
 import { identified } from '../identity.ts';
 import type { PermissionChecks } from './approvals.ts';
 import type { ServerParts } from './faber_server.ts';
+import { claudeArgs } from './args.ts';
+import { givenAtStart } from './given.ts';
 import { autocompactTokens, flagsFromHelp, modeForClaude, supportsFork } from './launch.ts';
 import { type ClaudeOptions, type Spawner, startClaude, startClaudeFork } from './session.ts';
 import type { ClaudeWords, PermissionPaths } from './world.ts';
@@ -102,6 +105,10 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
       const options = optionsOf(start);
       const sink = counted({ ...start, sink: identified(start.sink, start.identity) });
       return start.fork ? startClaudeFork(options, { point: start.fork, supported: forks, valid: (point) => valid(point, vendor) }, sink) : startClaude(options, sink);
+    },
+    async given(launch: Launch) {
+      const options = optionsOf({ launch, sink: () => {} });
+      return givenAtStart(claudeArgs(options.launch, options.world), launch);
     },
     canFork: () => forks,
     runs: (mode) => modeForClaude(mode, { ...flags, autoMode: flags.autoMode && vendor !== 'local' }),

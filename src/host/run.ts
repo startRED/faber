@@ -12,15 +12,18 @@ import * as persona from '../drivers/persona.ts';
 import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { notPorted } from '../engine/not_ported.ts';
 import { eventBus } from '../lib/bus.ts';
+import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
 import { workers } from '../lib/workers.ts';
 import * as native from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AppEvent } from '../shared/screen.ts';
+import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { askBook } from './asks.ts';
 import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
+import { gitService } from './git.ts';
 import { familyRoot } from './reach.ts';
 import { hostStore } from './store.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
@@ -35,7 +38,7 @@ export interface HostStart {
 /** What the engine needs from outside, and what a test puts in the place of a module. */
 export interface HostParts {
   /** The parts of the Claude driver that other modules bring: the words of its tools and the short form of a test run. */
-  readonly claude: Pick<ClaudeParts, 'shorten' | 'originalSkills'> & { readonly definitions: ClaudeParts['server']['definitions'] };
+  readonly claude: Pick<ClaudeParts, 'shorten'> & { readonly definitions: ClaudeParts['server']['definitions'] };
   readonly replaced?: { readonly [N in PortName]?: ModuleFactory<N> };
   readonly handlers?: (engine: Engine) => AllHandlers;
 }
@@ -95,7 +98,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     native,
     programs,
     launcher: clis,
-    git: notPorted('git'),
+    git: gitService(),
     net: notPorted('net'),
     shell: outside.shell,
     workers: pool,
@@ -110,9 +113,10 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       words,
       server: { definitions: parts.claude.definitions, version, freshId: newId },
       shorten: parts.claude.shorten,
-      dataRoots: () => [dataDir],
+      // Every open data folder and what was moved to another drive, not only this one.
+      dataRoots: () => storeRoots().dataRoots(),
       dataDir,
-      originalSkills: parts.claude.originalSkills,
+      originalSkills: ORIGINAL_SKILLS,
     }),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };

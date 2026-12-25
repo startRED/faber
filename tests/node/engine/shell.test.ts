@@ -98,6 +98,16 @@ test("show_file shows only what is in the conversation's folder", async (t) => {
   assert.deepEqual(callsOf(world, 'reveal'), [{ path: join(folder, 'a.txt') }]);
 });
 
+test("read_file_at reads around a line, from inside the conversation's folder only", async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  writeFileSync(join(folder, 'a.ts'), 'one\ntwo\nthree\n');
+  const read = (path: string, of = id) => world.ask('read_file_at', { id: of, path }) as Promise<{ text: string; error?: string | null }>;
+  assert.match((await read('a.ts:2')).text, /two/);
+  assert.ok((await read('../a.ts')).error);
+  assert.equal((await read('a.ts', 'gone')).error, 'error.file.missing');
+});
+
 test('read_image gives a picture as a data URL and never what a link points at', async (t) => {
   const world = await opened(t);
   const { id, folder } = await chat(world);

@@ -1,0 +1,357 @@
+// The proof with the real git, outside the unit suite: throwaway repositories, no network and nothing of the person's.
+//
+//   node tests/node/projects/git.proof.mjs [folder] [--alone]
+//
+// The folder (`../ts-tmp/git/proof` beside the checkout) is emptied at the start and at the end. Every step first runs
+// here; those a command of the Rust engine reaches run there too (`../ts-refbin/reference.exe` or `FABER_REFERENCE`), on a
+// second world made the same way, and the answers and both repositories must be equal. `--alone` leaves that engine out.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { Engine, ROOT, environment } from '../../../scripts/compare/engine.mjs';
+import { commits } from '../../../src/engine/commits.ts';
+import { copies } from '../../../src/engine/copies.ts';
+import { gitService } from '../../../src/host/git.ts';
+import { pending, recoverySnapshot, save } from '../../../src/projects/changes.ts';
+import { cleanup, make, merged, remove, setAside, unsaved } from '../../../src/projects/project/copy.ts';
+import { tidy } from '../../../src/projects/project/maintenance.ts';
+import { failureOnWire } from '../../../src/shared/failure.ts';
+import { PROJECT, SITE } from '../../compare/seeds.mjs';
+import { conversation, rest, world } from '../engine/git_support.ts';
+
+const alone = process.argv.includes('--alone');
+const base = path.resolve(process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? path.join(ROOT, '../ts-tmp/git/proof'));
+const clear = () => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+const DATES = { GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' };
+const HOOK = "#!/bin/sh\necho 'lint says no' >&2\nexit 1\n";
+let done = 0;
+const step = async (name, work) => {
+  await work();
+  done++;
+  console.log(`ok  ${name}`);
+};
+
+// ---- Worlds ----
+
+/** Git as Faber starts it, in a process whose home is this world's: the values of the names it keeps are inherited. */
+const serviceIn = (real) => {
+  const { HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP } = environment(real, []);
+  Object.assign(process.env, { HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP });
+  for (const name of ['HOMEDRIVE', 'HOMEPATH', 'XDG_CONFIG_HOME']) delete process.env[name];
+  return gitService();
+};
+const git = (home, cwd, ...args) => execFileSync('git', args, { cwd, env: { ...process.env, ...DATES, GIT_CONFIG_NOSYSTEM: '1', HOME: home, USERPROFILE: home }, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+const put = (file, text) => {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, typeof text === 'string' ? text : JSON.stringify(text));
+};
+/** A home, a data folder and the small project as a repository with one commit: the same in every world but for its place. */
+const worldAt = (name, projectMore = {}) => {
+  const at = path.join(base, name);
+  for (const dir of ['home/AppData/Local', 'home/AppData/Roaming', 'home/.codex', 'tmp', 'data', 'fake']) mkdirSync(path.join(at, dir), { recursive: true });
+  const [real, site] = [realpathSync.native(at), path.join(realpathSync.native(at), 'site')];
+  const home = path.join(real, 'home');
+  put(path.join(home, '.gitconfig'), '[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n');
+  for (const [file, text] of Object.entries(SITE)) put(path.join(real, file), text);
+  put(path.join(site, '.gitignore'), 'node_modules/\n.env\ntarget/\nbuild-notes/\n');
+  const run = (cwd, ...args) => git(home, cwd, ...args);
+  run(site, 'init', '-q');
+  run(site, 'add', '-A');
+  run(site, 'commit', '-q', '-m', 'first');
+  put(path.join(real, 'data/projects.json'), [{ ...PROJECT, path: site, ...projectMore }]);
+  const data = path.join(real, 'data');
+  /** A conversation of the past with a copy, both as the first engine left them. */
+  const past = (id, branch, withRecord = true) => {
+    const copy = { path: path.join(data, 'copies', id), branch, root: site, base: 'refs/heads/main' };
+    run(site, 'worktree', 'add', '-q', '-b', branch, copy.path);
+    if (withRecord) put(path.join(data, 'conversations', `${id}.json`), {
+      id, title: 'Dearer bread', area: 'project', projectId: 'bakery', createdAt: 1700000100000, updatedAt: 1700000200000, sessions: {}, copy,
+      messages: [{ id: 'w1', role: 'user', text: 'Dearer bread', at: 1700000100000 }, { id: 'w2', role: 'assistant', text: 'Done.', at: 1700000101000, vendor: 'claude', status: 'done' }],
+    });
+    return copy;
+  };
+  return { real, home, site, data, run, past };
+};
+/** Everything a person could find in the repository, but for where it lies and the ids of commits made just now. */
+const stateOf = ({ real, site, run }) => {
+  const refs = run(site, 'for-each-ref', '--format=%(refname) %(contents:subject)');
+  const logs = refs.trim().split('\n').map((line) => run(site, 'log', '--format=%an <%ae> %B', '--name-status', line.split(' ')[0]));
+  const trees = run(site, 'worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('worktree ')).map((line) => path.resolve(line.slice(9)));
+  const status = trees.filter((tree) => existsSync(tree)).map((tree) => [tree, run(tree, 'status', '--porcelain=v1', '--untracked-files=all', '--ignored')]);
+  return placed(real, { refs, logs, status, trees, config: run(site, 'config', '--local', '--list') });
+};
+const placed = (real, value) => {
+  const text = JSON.stringify(value) ?? 'null';
+  const spellings = [real, real.replaceAll('\\', '/')].map((one) => JSON.stringify(one).slice(1, -1));
+  return JSON.parse(spellings.reduce((all, one) => all.replaceAll(one, '$world'), text).replace(/"commit":"[0-9a-f]+"/g, '"commit":"<id>"'));
+};
+
+// ---- The two engines ----
+
+const here = (w) => {
+  const s = world(w.data, serviceIn(w.real));
+  for (const project of JSON.parse(readFileSync(path.join(w.data, 'projects.json'), 'utf8'))) s.projects.set(project.id, project);
+  const built = copies(s.services);
+  const { handlers } = commits(s.services);
+  const load = (id) => s.records.get(id) ?? s.records.set(id, JSON.parse(readFileSync(path.join(w.data, 'conversations', `${id}.json`), 'utf8'))).get(id);
+  return {
+    s, port: built.port,
+    async call(command, args) {
+      if (existsSync(path.join(w.data, 'conversations', `${args.id}.json`))) load(args.id);
+      try {
+        if (command !== 'remove') return { ok: await handlers[command](args, {}) };
+        const release = await built.port.release(args.id, args.discard === true);
+        assert.ok(release.stands());
+        s.records.delete(args.id);
+        rmSync(path.join(w.data, 'conversations', `${args.id}.json`));
+        release.drop();
+        return { ok: null };
+      } catch (e) {
+        if (e.key === undefined) throw e;
+        return { error: failureOnWire(e) };
+      }
+    },
+    /** One sweep, to its end. */
+    async sweep() {
+      for (const id of ['merged', 'work', 'dirty', 'kept', 'loose']) s.asleep.set(id, JSON.parse(readFileSync(path.join(w.data, 'conversations', `${id}.json`), 'utf8')));
+      built.port.sweep();
+      await until(() => s.logged.some((line) => line.startsWith('copy sweep')), 'the sweep');
+    },
+  };
+};
+const until = async (what, name, within = 60_000) => {
+  for (const end = Date.now() + within; !(await what());) {
+    assert.ok(Date.now() < end, `waited too long for ${name}`);
+    await new Promise((done) => setTimeout(done, 50));
+  }
+};
+/** Does the same in two equal worlds and compares what each engine answered and left. */
+const both = async (name, projectMore, prepare, play) => {
+  const mine = worldAt(`${name}-ts`, projectMore);
+  prepare(mine);
+  const answered = await play(mine, here(mine));
+  if (alone) return;
+  const theirs = worldAt(`${name}-rust`, projectMore);
+  prepare(theirs);
+  const engine = new Engine('rust', theirs.real, ['claude']);
+  try {
+    await engine.started();
+    const expected = await play(theirs, { engine, call: (command, args) => engine.call(command, args), sweep: async () => {} });
+    assert.deepEqual(placed(mine.real, answered), placed(theirs.real, expected), 'the answers');
+    assert.deepEqual(stateOf(mine), stateOf(theirs), 'the repositories');
+  } finally {
+    await engine.stop();
+  }
+};
+
+// ---- Steps on this engine alone ----
+
+async function savesOnlyTheChosen() {
+  const { site, home, run, real } = worldAt('commit');
+  const service = serviceIn(real);
+  const copy = { path: site, branch: 'main', root: site };
+  for (const name of ['a.txt', 'b.txt', 'c.txt', '.env']) put(path.join(site, name), 'new\n');
+  // The person had already staged c.txt: a commit of a and b must leave it staged and out of the commit.
+  run(site, 'add', '--', 'c.txt');
+  assert.deepEqual(await pending(service, copy), ['a.txt', 'b.txt', 'c.txt'], '.env is never offered');
+  const hook = path.join(site, '.git/hooks/pre-commit');
+  writeFileSync(hook, HOOK, { mode: 0o755 });
+  await assert.rejects(save(service, copy, ['a.txt', 'b.txt'], 'feat: a and b'), (e) => e.detail.includes('lint says no'));
+  assert.equal(run(site, 'log', '-1', '--format=%s').trim(), 'first', 'a refused hook makes no commit');
+  const status = () => run(site, 'status', '--porcelain=v1', '--untracked-files=all');
+  assert.equal(status(), 'A  c.txt\n?? a.txt\n?? b.txt\n');
+  rmSync(hook);
+  await assert.rejects(save(service, copy, ['README.md'], 'feat: nothing'), { key: 'error.commit.changed' });
+  // Settings of the repository that would start a program: neither runs on a click.
+  const trap = path.join(home, 'trapped');
+  const start = `sh -c 'echo ran >> "${trap.replaceAll('\\', '/')}"; cat'`;
+  run(site, 'config', 'filter.trap.clean', start);
+  run(site, 'config', 'core.fsmonitor', start);
+  put(path.join(site, '.git/info/attributes'), '* filter=trap\n');
+  assert.equal((await save(service, copy, ['b.txt', 'a.txt'], 'feat: a and b\n\nBecause.')).files, 2);
+  assert.ok(!existsSync(trap), 'a filter of the repository never starts');
+  rmSync(path.join(site, '.git/info/attributes'));
+  assert.equal(run(site, 'log', '-1', '--format=%an %B').trim(), 'Ana feat: a and b\n\nBecause.');
+  assert.equal(run(site, 'show', '--name-only', '--format=', 'HEAD').trim(), 'a.txt\nb.txt');
+  assert.equal(status(), 'A  c.txt\n');
+  assert.deepEqual(await pending(service, copy), ['c.txt'], 'committed files leave the list');
+}
+
+async function seesAnInterruptedMerge() {
+  const { site, home, real, run } = worldAt('recovery');
+  const service = serviceIn(real);
+  const [scope, file] = ['app[1]', 'ação.txt'];
+  const copy = { path: path.join(real, 'copy'), branch: 'faber/recovery', root: site, sub: scope };
+  const commit = (root, text) => {
+    put(path.join(root, scope, file), `${text}\n`);
+    put(path.join(root, 'outside-scope.txt'), `${text}\n`);
+    run(root, 'add', '--all');
+    run(root, 'commit', '-q', '-m', text);
+  };
+  const read = () => recoverySnapshot(service, copy);
+  commit(site, 'common');
+  run(site, 'worktree', 'add', '-q', '-b', copy.branch, copy.path);
+  put(path.join(copy.path, 'outside.txt'), 'out of scope');
+  assert.equal((await read()).state, 'clean');
+  rmSync(path.join(copy.path, 'outside.txt'));
+  commit(copy.path, 'copy version');
+  commit(site, 'main version');
+  const { state, conflicts, ...rest } = { state: 'changed', conflicts: [`${scope}/${file}`] };
+  assert.deepEqual(rest, {});
+  assert.throws(() => run(copy.path, 'merge', '--no-edit', 'main'));
+  const merge = await read();
+  assert.deepEqual([merge.state, merge.conflicts, merge.mergeInProgress, merge.rebaseInProgress, merge.scope, merge.conflictsIncomplete], [state, conflicts, true, false, scope, true]);
+  run(copy.path, 'merge', '--abort');
+  assert.throws(() => git(home, copy.path, 'rebase', 'main'));
+  const rebase = await read();
+  assert.deepEqual([rebase.state, rebase.conflicts, rebase.mergeInProgress, rebase.rebaseInProgress], [state, conflicts, false, true]);
+  run(copy.path, 'rebase', '--abort');
+  assert.equal((await read()).state, 'clean');
+}
+
+async function keepsWhatOnlyACopyHas() {
+  const { site, data, real, run } = worldAt('copy');
+  const service = serviceIn(real);
+  const makeIt = (id, more = {}) => make(service, { folder: path.join(site, 'src'), data, id, branch: `faber/work-${id}`, ...more });
+  const copy = await makeIt('one');
+  assert.deepEqual(copy, { path: path.join(data, 'copies', 'one'), branch: 'faber/work-one', root: site.replaceAll('\\', '/'), sub: 'src', base: 'refs/heads/main' });
+  assert.deepEqual(await makeIt('one'), copy, 'one that is there is used as it is');
+  assert.equal(await merged(service, copy), true, 'nothing was done in it');
+  // Only here: a new file, then a commit on its own branch, then one on no branch.
+  put(path.join(copy.path, 'src/new.js'), 'new\n');
+  assert.equal(await merged(service, copy), false);
+  assert.deepEqual((await unsaved(service, copy)).changed, ['src/new.js']);
+  run(copy.path, 'add', '-A');
+  run(copy.path, 'commit', '-q', '-m', 'only here');
+  const branched = await makeIt('two', { from: copy.branch });
+  assert.ok(existsSync(path.join(branched.path, 'src/new.js')), 'a branched conversation starts from the work of its source');
+  await remove(service, data, 'two', branched);
+  assert.equal(await merged(service, copy), false);
+  run(copy.path, 'checkout', '-q', '--detach');
+  put(path.join(copy.path, 'src/loose.js'), 'loose\n');
+  run(copy.path, 'add', '-A');
+  run(copy.path, 'commit', '-q', '-m', 'on no branch');
+  assert.equal(await merged(service, copy), false);
+  run(copy.path, 'checkout', '-q', copy.branch);
+  // Merged into the person's branch: it may go. A squash brings the same files under another commit.
+  run(site, 'merge', '-q', '--squash', copy.branch);
+  run(site, 'commit', '-q', '-m', 'squashed');
+  assert.equal(await merged(service, copy), true);
+  put(path.join(copy.path, 'build-notes/mine.txt'), 'ignored, and nowhere else\n');
+  assert.equal(await merged(service, copy), false, 'an ignored file that is nobody else’s keeps it');
+  rmSync(path.join(copy.path, 'build-notes'), { recursive: true });
+  put(path.join(copy.path, 'target/out.bin'), 'x'.repeat(1000));
+  // An old defect, kept as it was: `check-ignore` refuses the literal pathspecs every call of Faber asks for, so with the real
+  // git no build folder is ever cleared. When that is mended, this line and the sweep's `workTarget` turn round.
+  const freed = await cleanup(service, { data, id: 'one', copy, idle: 9 * 86_400_000, wait: 7 * 86_400_000, running: false, whileIdle: (act) => act() });
+  assert.deepEqual([freed.bytes, existsSync(path.join(copy.path, 'target/out.bin'))], [0, true]);
+  await setAside(data, 'one', copy).finish(service);
+  assert.ok(!existsSync(copy.path));
+  assert.equal(run(site, 'for-each-ref', '--format=%(refname)').trim(), 'refs/heads/main');
+  assert.deepEqual(run(site, 'worktree', 'list', '--porcelain').match(/^worktree /gm)?.length, 1);
+  assert.equal(await tidy(service, [site], () => true), 1, 'git’s own housekeeping runs');
+  assert.equal(run(site, 'status', '--porcelain'), '', 'the person’s checkout never moved');
+}
+
+// ---- Steps compared with the first engine ----
+
+const COPIED = 'copied';
+const readsAndSaves = () => both('files', {}, (w) => {
+  const copy = w.past(COPIED, 'faber/dearer-copi');
+  put(path.join(copy.path, 'src/price.js'), 'export const price = (loaves) => loaves * 5;\r\n');
+  for (const [name, text] of [['new file.txt', 'new\n'], ['pão.txt', 'pão\n'], ['logo.png', 'PNG\0\x01'], ['long.txt', 'line\n'.repeat(9000)], ['target/out.bin', 'x']]) put(path.join(copy.path, name), text);
+  rmSync(path.join(copy.path, 'README.md'));
+  put(path.join(w.site, 'index.html'), 'the person’s own change\n');
+}, async (w, engine) => {
+  const answers = [];
+  const ask = async (command, args = {}) => void answers.push([command, args, await engine.call(command, { id: COPIED, ...args })]);
+  const commit = (paths, message) => ask('commit_local', { paths, message });
+  await ask('changes');
+  for (const file of ['src/price.js', 'new file.txt', 'pão.txt', 'README.md', 'logo.png', 'long.txt', 'test/price.test.js', '..\\x', '.env', 'target/out.bin']) await ask('change_patch', { path: file });
+  await ask('commit_files');
+  await commit([], 'nothing');
+  await commit(['src/price.js'], '  ');
+  await commit(['index.html'], 'not changed there');
+  const hook = path.join(w.site, '.git/hooks/pre-commit');
+  writeFileSync(hook, HOOK, { mode: 0o755 });
+  await commit(['src/price.js', 'pão.txt'], 'feat: dearer bread');
+  answers.push(['after the hook', w.run(path.join(w.data, 'copies', COPIED), 'status', '--porcelain=v1', '-z')]);
+  rmSync(hook);
+  await commit(['src/price.js', 'README.md', 'pão.txt'], 'feat: dearer bread\n\nFlour costs more.');
+  await ask('commit_files');
+  await ask('changes');
+  await ask('change_patch', { path: 'src/price.js' });
+  answers.push(['saved', stateOf(w)]);
+  await ask('remove');
+  assert.ok(existsSync(path.join(w.data, 'copies', COPIED)), 'the refused deletion took nothing');
+  await ask('remove', { discard: true });
+  await until(() => !existsSync(path.join(w.data, 'copies', COPIED)) && !w.run(w.site, 'for-each-ref').includes('dearer'), 'the copy and its branch to go');
+  return answers;
+});
+
+/** The first engine sweeps once as it starts. What stays is as telling as what goes. */
+const sweeps = () => both('sweep', {}, (w) => {
+  w.past('merged', 'faber/merged-merg');
+  const work = w.past('work', 'faber/work-work');
+  put(path.join(work.path, 'src/price.js'), 'export const price = 5;\n');
+  w.run(work.path, 'commit', '-q', '-am', 'only here');
+  put(path.join(work.path, 'target/out.bin'), 'x'.repeat(1000));
+  put(path.join(w.past('dirty', 'faber/dirty-dirt').path, 'new.txt'), 'not saved\n');
+  put(path.join(w.past('kept', 'faber/kept-kept').path, 'build-notes/mine.txt'), 'ignored, and nowhere else\n');
+  const loose = w.past('loose', 'faber/loose-loos');
+  w.run(loose.path, 'checkout', '-q', '--detach');
+  put(path.join(loose.path, 'loose.txt'), 'x\n');
+  w.run(loose.path, 'add', '-A');
+  w.run(loose.path, 'commit', '-q', '-m', 'on no branch');
+  w.past('orphan', 'faber/orphan-orph', false);
+  put(path.join(w.data, 'copies/theirs/notes.txt'), 'nobody knows whose\n');
+}, async (w, engine) => {
+  await engine.sweep();
+  const there = (...names) => existsSync(path.join(w.data, 'copies', ...names));
+  await until(() => !there('merged') && !there('orphan') && !w.run(w.site, 'for-each-ref').includes('merged-merg'), 'the sweep to end');
+  await new Promise((soon) => setTimeout(soon, 1500));
+  const left = Object.fromEntries(['merged', 'work', 'dirty', 'kept', 'loose', 'orphan', 'theirs'].map((id) => [id, there(id)]));
+  left.workTarget = there('work', 'target');
+  assert.deepEqual(left, { merged: false, work: true, dirty: true, kept: true, loose: true, orphan: false, theirs: true, workTarget: true });
+  return left;
+});
+
+/** The copy a first message makes. The first engine gives the conversation its id, which names the branch. */
+async function firstMessage() {
+  const mine = worldAt('first-ts', { separateCopies: true });
+  const theirs = worldAt('first-rust', { separateCopies: true });
+  const text = 'Fix the price of açaí bread, please';
+  const engine = new Engine('rust', theirs.real, ['claude']);
+  try {
+    await engine.started();
+    put(path.join(theirs.real, 'fake/use.json'), { claude: { file: 'claude/chat.jsonl', any: true } });
+    const { ok: id, error } = await engine.call('send', { req: { area: 'project', projectId: 'bakery', text, choice: { vendor: 'claude' } } });
+    assert.ok(id, JSON.stringify(error));
+    await until(async () => (await engine.call('open', { id })).ok?.copy?.root, 'the copy of the first engine');
+    await engine.idle();
+    const expected = (await engine.call('open', { id })).ok.copy;
+    const { s, port } = here(mine);
+    const record = conversation(s, id, { title: '', projectId: 'bakery' });
+    record.messages[0].text = text;
+    const made = await port.ready(id, record.messages[1].id);
+    rest(record);
+    assert.deepEqual(placed(mine.real, made), placed(theirs.real, expected));
+    assert.deepEqual(stateOf(mine), stateOf(theirs));
+  } finally {
+    await engine.stop();
+  }
+}
+
+clear();
+try {
+  await step('a commit takes only the chosen files, after the repository’s own hook', savesOnlyTheChosen);
+  await step('an interrupted merge and rebase are seen in a linked worktree', seesAnInterruptedMerge);
+  await step('a copy goes only when nothing is found in it alone', keepsWhatOnlyACopyHas);
+  await step('the Changes tab, the commit box and a deletion', readsAndSaves);
+  await step('the sweep', sweeps);
+  if (!alone) await step('the copy of a first message', firstMessage);
+  console.log(`${done} steps${alone ? ', without the Rust engine' : ', equal to the Rust engine where it has a command'}`);
+} finally {
+  if (!process.argv.includes('--keep')) clear();
+}

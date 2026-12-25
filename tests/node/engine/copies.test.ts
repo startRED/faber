@@ -487,6 +487,14 @@ test('a sweep starts with the engine and after a turn, and none once Faber close
   assert.equal(s.logged.length, 2);
 });
 
+test('a sweep that cannot ask leaves the engine running and says so in the log', async () => {
+  const s = setup();
+  Object.assign(s.services.git, { missing: () => { throw new Fail('error.host.notPorted'); } });
+  await s.start();
+  s.clock.tick(0);
+  assert.deepEqual(s.logged, ['the copy sweep stopped: error.host.notPorted']);
+});
+
 test('the setting of a project decides for its next conversations', async () => {
   const s = setup();
   const { handlers } = copies(s.services);
