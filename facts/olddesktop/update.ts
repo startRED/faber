@@ -1,0 +1,310 @@
+// Keeps an installed Faber on the latest release without the owner doing anything.
+//
+// Faber checks on opening and every six hours, in the background (R551). A downloaded update waits until the window is
+// closed to the tray or minimized and no work, setup install or unsent draft is active. The person can also choose "Update
+// ready, restart" (`restartNow`).
+//
+// The install is handed to the installer itself (installer/windows/faber.nsi), which waits until this process
+// has ended, puts the new files in place whole or not at all, writes the outcome into the data folder and opens
+// Faber again: with its window for the person's own restart, in the tray for the idle install. Faber 2.0 needed a copy of
+// itself for that; an Electron program does not run from a copy of its one file.
+//
+// The download is written to a new temporary folder as it arrives and never sits in memory. Its signature is checked before
+// it is kept (`release.ts`) and its hash again right before it runs.
+import { spawn } from 'node:child_process';
+import { mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
+import { decodePublicKey, type PublicKey } from './update/minisign.ts';
+import {
+  type Failed, type Reason, failedInstall, forgetFailed, forgetTried, installFailed, log, noteFailed, noteTried, reasonOf, wasTried,
+} from './update/notes.ts';
+import { type Fetch, type Release, RELEASE_KEY, download, feedOf, readFeed, unchanged } from './update/release.ts';
+import {
+  CHECK_EVERY, type Gate, LATER_DOWNLOAD, LOOK_EVERY, RETRY_AFTER, START_CHECK, type Status, type Who, admit, beginSetup, createMeter,
+  eligibleForUpdates, installerLine,
+} from './update/rules.ts';
+import { isUpgrade } from './update/version.ts';
+
+/** The temporary folders of installs start with this, those of Faber 2.0 too. */
+const FOLDER = 'faber-update-';
+const INSTALLER = 'Faber-setup.exe';
+
+/** The update as the screen reads it: where it is now, and the last install that failed. */
+export interface Shown extends Status { failed?: Failed }
+
+/** What the updater asks of the rest of the desktop. */
+export interface UpdateHost {
+  version: string;
+  /** The installed `faber.exe`. */
+  exe: string;
+  dataDir: string;
+  packaged: boolean;
+  hidden: boolean;
+  /** `FABER_DATA_DIR` was set: a test. */
+  customData: boolean;
+  /** Electron's `net.fetch`: it uses the system's proxy and certificates, as the 2.0 updater did. */
+  fetch: Fetch;
+  previews: () => boolean;
+  /** `countsAsVisible` of the main window. */
+  windowVisible: () => boolean;
+  draftDirty: () => boolean;
+  /** Closes the engine to new work and answers how to open it again; null when an answer runs. With `stopping`, the
+   * person's own restart, only an install the agent makes holds it back. */
+  closeAdmission: (stopping: boolean) => Promise<(() => void) | null>;
+  /** Notes the work that is cut, so it goes on after the restart. */
+  noteResume: () => Promise<void>;
+  /** The cleanup Quit does; the process ends right after. */
+  shutDown: () => Promise<void>;
+  /** Ends every process of this Faber now. */
+  exit: () => void;
+  /** Starts Faber again and ends this one. */
+  relaunch: (tray: boolean) => void;
+  announce: (shown: Shown) => void;
+  /** For the proofs, which sign with a key of their own. */
+  key?: string;
+  feed?: (previews: boolean) => string;
+}
+
+interface Kept { release: Release; folder: string; sha256: string }
+
+export interface Updater {
+  status: () => Shown;
+  /** "Check for updates now": one look outside the six-hour clock. Throws the screen's `error.update.*` keys. */
+  checkNow: () => Promise<Shown>;
+  restartNow: () => Promise<void>;
+  /** A CLI install of the setup screen begins: refused once an update install is decided. The answer ends it. */
+  setupRunning: () => () => void;
+  /** Drops a kept preview once previews are turned off. */
+  discardDisallowed: () => void;
+  /** The six-hour loop, until the signal. */
+  keepUpdated: (signal: AbortSignal) => Promise<void>;
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** No process runs `file`: Windows refuses to open a running program for writing. */
+async function free(file: string): Promise<boolean> {
+  try {
+    await (await open(file, 'r+')).close();
+    return true;
+  } catch (error) {
+    // A file that is not there, or may not be written for another reason, says nothing of a running one.
+    return (error as NodeJS.ErrnoException).code !== 'EBUSY';
+  }
+}
+
+/** Removes what earlier installs left in the temporary folder, 2.0's too. A folder whose installer still runs is left whole. */
+export async function sweep(temp: string = tmpdir()): Promise<void> {
+  for (const name of await readdir(temp).catch(() => [] as string[])) {
+    if (!name.startsWith(FOLDER)) continue;
+    const folder = path.join(temp, name);
+    if (await free(path.join(folder, INSTALLER)) && await free(path.join(folder, 'faber-update.exe'))) {
+      await rm(folder, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}
+
+/** Starts the installer on its own: it outlives this process. Answers once Windows has started it. No shell runs. */
+function launch(file: string, line: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, [line], { cwd: path.dirname(file), detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+export function createUpdater(host: UpdateHost): Updater {
+  const gate: Gate = { setups: 0, installing: false };
+  const eligible = process.platform === 'win32' && eligibleForUpdates(host.packaged, host.hidden, host.customData);
+  const key: PublicKey = decodePublicKey(host.key ?? RELEASE_KEY);
+  const feed = host.feed ?? feedOf;
+  const note = (stage: string, detail: string) => log(host.dataDir, stage, detail);
+  const allowed = (version: string) => isUpgrade(host.version, version, host.previews());
+  let kept: Kept | null = null;
+  let stage: Status = { phase: 'none' };
+  let looking = false;
+
+  const status = (): Shown => {
+    const failed = failedInstall(host.dataDir, host.version);
+    const now: Status = stage.phase === 'none' && kept ? { phase: 'ready' } : stage;
+    return failed ? { ...now, failed } : { ...now };
+  };
+  const show = (next: Status) => {
+    stage = next;
+    host.announce(status());
+  };
+  const drop = (gone: Kept | null) => {
+    if (gone) void rm(gone.folder, { recursive: true, force: true }).catch(() => {});
+  };
+  const discardDisallowed = () => {
+    if (!kept || gate.installing || allowed(kept.release.version)) return;
+    drop(kept);
+    kept = null;
+    host.announce(status());
+  };
+
+  /** Both folders are resolved first, so a junction, a short name or a `..` cannot hide that they are the same place. */
+  const line = async (reopen: 'window' | 'tray'): Promise<string | null> => {
+    try {
+      return installerLine(await realpath(path.dirname(host.exe)), await realpath(host.dataDir), reopen, process.pid);
+    } catch {
+      return null;
+    }
+  };
+
+  const fetchRelease = async (release: Release): Promise<void> => {
+    const folder = await mkdtemp(path.join(tmpdir(), `${FOLDER}${release.version.replace(/[^A-Za-z0-9.-]/g, '_')}-`));
+    try {
+      const meter = createMeter();
+      show({ phase: 'downloading' });
+      const sha256 = await download(host.fetch, release, key, path.join(folder, INSTALLER), AbortSignal.timeout(LATER_DOWNLOAD), (chunk, total) => {
+        const next = meter(chunk, total, performance.now());
+        if (next && stage.phase === 'downloading') show(next);
+      });
+      // The person may have turned previews off, or restarted into the kept update, meanwhile.
+      if (gate.installing || !allowed(release.version)) {
+        drop({ release, folder, sha256 });
+        return;
+      }
+      drop(kept);
+      kept = { release, folder, sha256 };
+      host.announce(status());
+    } catch (error) {
+      await rm(folder, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
+  };
+
+  /** One look for a release: whether it worked, or null when a good kept update is installed first. One whose install
+   * failed may never work, and the release after it may be the one that does. */
+  const look = async (): Promise<boolean | null> => {
+    const before = kept?.release.version;
+    if (before !== undefined && !installFailed(host.dataDir, before)) return null;
+    if (before === undefined) show({ phase: 'checking' });
+    let step = 'check-failed';
+    try {
+      const found = await readFeed(host.fetch, feed(host.previews()), 'windows-x86_64', AbortSignal.timeout(START_CHECK));
+      // The person restarted into the kept update meanwhile: it is not taken from under its own install.
+      if (gate.installing) return false;
+      if (!found || !allowed(found.version)) {
+        // Nothing newer is offered any more: there is nothing to keep or try again.
+        forgetFailed(host.dataDir);
+        drop(kept);
+        kept = null;
+        return true;
+      }
+      // Already here: the whole installer is not downloaded again at every look.
+      if (found.version === before) return true;
+      step = 'download-failed';
+      await fetchRelease(found);
+      return true;
+    } catch (error) {
+      note(step, messageOf(error));
+      return false;
+    } finally {
+      if (stage.phase !== 'installing') show({ phase: 'none' });
+    }
+  };
+
+  /** False when nothing was touched. Otherwise this process ends, whatever happened: the engine was shut down for the install. */
+  const install = async (who: Who): Promise<boolean> => {
+    discardDisallowed();
+    const chosen = kept;
+    const command = await line(who === 'owner' ? 'window' : 'tray');
+    if (!chosen || !command) return false;
+    const { version } = chosen.release;
+    const admitted = await admit(gate, who, {
+      close: () => host.closeAdmission(who === 'owner'),
+      editing: host.draftDirty,
+      mark: () => noteTried(host.dataDir, version),
+      unmark: () => forgetTried(host.dataDir),
+    });
+    if (!admitted) return false;
+    try {
+      if (who === 'owner') await host.noteResume();
+      await host.shutDown();
+      const file = path.join(chosen.folder, INSTALLER);
+      if (!(await unchanged(file, chosen.sha256))) throw new Error('installer changed after download');
+      await launch(file, command);
+      note('handed-over', version);
+      host.exit();
+    } catch (error) {
+      const reason: Reason = reasonOf(error);
+      note('install-failed', messageOf(error));
+      noteFailed(host.dataDir, version, reason);
+      host.relaunch(who === 'later');
+    }
+    return true;
+  };
+
+  /** A version tried less than a day ago waits, so an installer that keeps failing never closes and opens Faber again and
+   * again; the person can still install it. */
+  const installWhenIdle = async (): Promise<void> => {
+    if (kept && !host.windowVisible() && !wasTried(host.dataDir, kept.release.version)) await install('later');
+  };
+
+  const guarded = async (): Promise<boolean | null | 'busy'> => {
+    if (looking) return 'busy';
+    looking = true;
+    try { return await look(); } finally { looking = false; }
+  };
+
+  return {
+    status,
+    discardDisallowed,
+    setupRunning: () => {
+      if (!beginSetup(gate)) throw new Error('error.update.closing');
+      let ended = false;
+      return () => {
+        if (!ended) gate.setups -= 1;
+        ended = true;
+      };
+    },
+    checkNow: async () => {
+      if (!eligible) throw new Error('error.update.checkFailed');
+      if (!(await line('tray'))) throw new Error('error.update.none');
+      if (stage.phase !== 'installing') {
+        const worked = await guarded();
+        if (worked === false || worked === 'busy') throw new Error('error.update.checkFailed');
+      }
+      return status();
+    },
+    restartNow: async () => {
+      if (!eligible || !kept) throw new Error('error.update.none');
+      if (!(await line('window'))) throw new Error('error.update.failed');
+      show({ phase: 'installing' });
+      if (!(await install('owner'))) {
+        show({ phase: 'none' });
+        throw new Error('error.update.busy');
+      }
+    },
+    keepUpdated: async (signal) => {
+      if (!eligible) return;
+      if (!(await line('tray'))) {
+        note('no-safe-folder', 'Faber stays on this version');
+        return;
+      }
+      await sweep();
+      let next = 0;
+      let previews = host.previews();
+      while (!signal.aborted) {
+        if (host.previews() !== previews) {
+          previews = host.previews();
+          discardDisallowed();
+          next = 0;
+        }
+        if (performance.now() >= next) {
+          const worked = await guarded();
+          if (typeof worked === 'boolean') next = performance.now() + (worked ? CHECK_EVERY : RETRY_AFTER);
+        }
+        await installWhenIdle();
+        await pause(LOOK_EVERY, undefined, { signal }).catch(() => {});
+      }
+    },
+  };
+}
