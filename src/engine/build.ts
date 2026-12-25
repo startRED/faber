@@ -33,8 +33,8 @@ import { terminals } from './terminals.ts';
 import { testing } from './testing.ts';
 
 type Ports = { readonly [N in PortName]: ModuleFactory<N> };
-const PORTS: Ports = { conversations, turns, sessions, approvals, waits, routing, helpers, siblings, plans, checks, changes, projects, copies, goals, pulls, tools, browser, local };
-const LEAVES = { app, apps, commits, dictation, library, memory, shell, storage, terminals, testing };
+export const PORTS: Ports = { conversations, turns, sessions, approvals, waits, routing, helpers, siblings, plans, checks, changes, projects, copies, goals, pulls, tools, browser, local };
+export const LEAVES = { app, apps, commits, dictation, library, memory, shell, storage, terminals, testing };
 
 /** What the host gives the engine: `Services` without the engine's own modules. */
 export type World = Omit<Services, PortName>;

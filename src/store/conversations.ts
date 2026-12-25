@@ -1,21 +1,22 @@
 // Saving, opening and removing conversations. Each keeps its own small state here (what of it is on the disk); none is held
 // in memory.
 import { mkdirSync } from 'node:fs';
-import { readFile, readdir, rm } from 'node:fs/promises';
+import { open as openFile, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Disk, missing, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import type { KeyedMutex } from '../lib/mutex.ts';
 import { fromWire } from '../shared/codec/json.ts';
-import { type Codec, bool, def, parseJson, req, str, struct } from '../shared/codec/codec.ts';
+import { bool, def, parseJson, req, str, struct } from '../shared/codec/codec.ts';
 import type { Conversation, Message, Role, RunStateName, Summary } from '../shared/model.ts';
 import type { ChildOnStart, ConversationHeaders } from '../shared/store.ts';
-import { savedState } from './core_pending.ts';
+import { savedState } from '../core/conversation_state.ts';
 import { fault, plainId, utf8 } from './fault.ts';
 import { type Row, type Rows, stampOf } from './list.ts';
 import { type Page, type ProjectHistory, type Selection, inProject, readHeaders, readLatest, readPage } from './history.ts';
 import { type Rest, paced } from './pace.ts';
 import type { Stamp } from './plain.ts';
-import { type Frozen, type Known, type Loaded, type Opened, freezeRecord, load, loadMain, nothingKnown, prepare, recordBytes, sweep, tidy, withRecord } from './records.ts';
+import { fieldBefore } from './scan.ts';
+import { type Frozen, type Known, type Loaded, type Opened, exists, freezeRecord, load, loadMain, nothingKnown, prepare, recordBytes, sweep, tidy, withRecord } from './records.ts';
 import { type Indexed, childOnStartOf, indexOf } from './row.ts';
 import type { TranscriptStore } from './transcript.ts';
 
@@ -24,8 +25,10 @@ export interface Snapshot {
   readonly id: string;
   readonly record: Frozen;
   readonly row: Indexed;
+  /** The conversation it branched from. */
+  readonly parent?: string;
 }
-export const snapshotOf = (c: Conversation): Snapshot => ({ id: c.id, record: freezeRecord(c), row: indexOf(c) });
+export const snapshotOf = (c: Conversation): Snapshot => ({ id: c.id, record: freezeRecord(c), row: indexOf(c), ...(c.branchOf ? { parent: c.branchOf.conversationId } : {}) });
 
 /** The version of a conversation's file that was read. */
 export type Version = Stamp;
@@ -68,6 +71,8 @@ export interface Conversations {
   projectHistoryRecord(id: string, project: string): Promise<{ history: ProjectHistory; version: Version } | undefined>;
   /** Messages of a saved conversation, as it is on the disk. With `project`, only of that project's own. */
   historyPage(id: string, start: number, limit: number, project?: string): Promise<Page | undefined>;
+  /** The same for a page chosen by how many messages there are. */
+  historySelected(id: string, select: Selection, project?: string): Promise<Page | undefined>;
   /** Its newest `last` messages. */
   historyTail(id: string, last: number): Promise<Page | undefined>;
   historyHeaders(id: string, start: number, limit: number, role?: Role, project?: string): Promise<{ headers: ConversationHeaders; version: Version } | undefined>;
@@ -78,8 +83,12 @@ export interface Conversations {
   removeTemporaryChecked(id: string): Promise<void>;
 
   temporaryIds(): Promise<string[]>;
-  /** Which conversation branched from which: child, then parent. */
+  /** Which conversation branched from which: child, then parent. Looks at the start of every file. */
   branchLinks(): Promise<[string, string][]>;
+  /** The same from memory, once `branchLinks` looked. */
+  branches(): [string, string][];
+  /** Takes the "always allow" back from every saved conversation without a level of its own, but the ones `loaded` names. */
+  clearGrants(loaded: (id: string) => boolean): Promise<void>;
   keepGoingIds(): Promise<string[]>;
   /** The ids of the conversations whose files mention `text`, read without parsing. */
   mentioning(text: string): Promise<string[]>;
@@ -119,30 +128,29 @@ export interface Saves {
   next: number;
   written: number;
   readonly known: Known;
+  /** The save that waits for the one under way. A later one takes its place, and who asked for either hears of that one. */
+  waiting?: { snapshot: Snapshot; generation: number; patient: boolean; done: Promise<void> };
 }
 
-const branchLink: Codec<{ id: string; branchOf?: { conversationId: string } }> = {
-  read: (v, at) => {
-    const { id } = struct<{ id: string }>({ id: req(str) }).read(v, at);
-    const { branchOf } = v as { branchOf?: unknown };
-    if (branchOf === undefined || branchOf === null) return { id };
-    return { id, branchOf: struct<{ conversationId: string }>({ conversationId: req(str) }).read(branchOf, at) };
-  },
-  write: (v) => v,
-};
+/** How much of a file is read to tell where its conversation branched from. */
+const START = 65_536;
+const branchOf = struct<{ conversationId: string }>({ conversationId: req(str) });
 const temporaryFlag = struct<{ id: string; temporary: boolean }>({ id: req(str), temporary: def(bool, () => false) });
 
 /** The internals the group move needs beside the public calls. */
 export interface ConversationsInside extends Conversations {
   saves(id: string): Saves;
-  /** Writes a snapshot with both locks held by the caller. `between` runs after the parts and before the main file. */
-  write(snapshot: Snapshot, generation: number, patient: boolean, between: () => Promise<void>): Promise<void>;
+  /** Writes a snapshot, its lock held by the caller. `publish` is given the last step, the one that makes the save count. */
+  write(snapshot: Snapshot, generation: number, patient: boolean, publish: (replace: () => Promise<void>) => Promise<void>): Promise<void>;
+  exists(id: string): Promise<boolean>;
 }
 
 export const conversations = ({ directory, disk, locks, rows, transcripts, around }: ConversationsOptions): ConversationsInside => {
   mkdirSync(directory, { recursive: true });
   const all = new Map<string, Saves>();
   let writes = 0;
+  /** Which conversation each branch came from, as far as `branchLinks` looked and saves said since. */
+  const links = new Map<string, string>();
   const path = (id: string): string => join(directory, `${id}.json`);
   const saves = (id: string): Saves => {
     let mine = all.get(id);
@@ -150,14 +158,13 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     return mine;
   };
 
-  const write = async (snapshot: Snapshot, generation: number, patient: boolean, between: () => Promise<void>): Promise<void> => {
+  const write: ConversationsInside['write'] = async (snapshot, generation, patient, publish) => {
     const { id, record, row } = snapshot;
     const mine = saves(id);
     // Everything slow happens before the lock that other conversations also take.
     const prepared = await prepare(disk, directory, record, mine.known, paced());
     try {
-      await between();
-      await replaceFile(disk, path(id), prepared.main, patient);
+      await publish(() => replaceFile(disk, path(id), prepared.main, patient));
     } catch (e) {
       await prepared.undo();
       throw e;
@@ -165,29 +172,36 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     prepared.done();
     mine.written = generation;
     writes++;
+    if (snapshot.parent === undefined) links.delete(id);
+    else links.set(id, snapshot.parent);
     around.saved(row.index.row, row.temporary);
     // The file just written is the one in hand, so the next list need not read it back.
     rows.readable(id);
     const stamp = await stampOf(path(id));
     if (stamp !== undefined) rows.set(id, { stamp, ...row });
+    await tidy(directory, id, mine.known.parts);
   };
   const save = (snapshot: Snapshot, generation: number, patient: boolean): Promise<void> => {
     const { id } = snapshot;
     const mine = saves(id);
     mine.next = Math.max(mine.next, generation);
-    return locks.run(conversationLock(id), async () => {
-      if (mine.written >= generation) return;
-      let release = (): void => {};
-      try {
-        await write(snapshot, generation, patient, async () => {
-          release = await held(locks, MOVE_LOCK);
-          await around.before(id, snapshot.row.index.row.area);
-        });
-      } finally {
-        release();
-      }
-      await tidy(directory, id, mine.known.parts);
+    if (mine.waiting) {
+      if (generation > mine.waiting.generation) Object.assign(mine.waiting, { snapshot, generation, patient });
+      return mine.waiting.done;
+    }
+    const waiting = { snapshot, generation, patient, done: Promise.resolve() };
+    mine.waiting = waiting;
+    waiting.done = locks.run(conversationLock(id), async () => {
+      delete mine.waiting;
+      if (mine.written >= waiting.generation) return;
+      await write(waiting.snapshot, waiting.generation, waiting.patient, (replace) =>
+        locks.run(MOVE_LOCK, async () => {
+          await around.before(id, waiting.snapshot.row.index.row.area);
+          await replace();
+        }),
+      );
     });
+    return waiting.done;
   };
   const nextGeneration = (id: string): number => ++saves(id).next;
 
@@ -233,10 +247,12 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
         }
         try {
           await retryBusy(() => rm(path(id)));
-          around.removed(id);
         } catch (e) {
           if (!missing(e)) throw writeFault(e);
         }
+        around.removed(id);
+        rows.forget(id);
+        links.delete(id);
         mine.known.parts = [];
         // A snapshot still on its way never makes it again.
         mine.written = Infinity;
@@ -264,6 +280,22 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
       return words.map((w) => bytes.includes(w));
     } catch {
       return undefined;
+    }
+  };
+
+  /** `branchOf` is written before the messages, so for most files their start is enough. */
+  const parentOf = async (id: string): Promise<string | undefined> => {
+    const file = await openFile(path(id)).catch(() => undefined);
+    if (!file) return undefined;
+    try {
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(START), 0, START, 0);
+      const start = buffer.subarray(0, bytesRead);
+      const found = fieldBefore(start, 'branchOf', 'messages') ?? (bytesRead < START ? undefined : fieldBefore(await readFile(path(id)), 'branchOf', 'messages'));
+      return found?.length ? fromWire(branchOf, parseJson(utf8(found))).conversationId : undefined;
+    } catch {
+      return undefined;
+    } finally {
+      await file.close();
     }
   };
 
@@ -333,6 +365,7 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
   return {
     saves,
     write,
+    exists: (id) => exists(path(id)),
     saveChecked(c, patient = true) {
       if (!plainId(c.id)) return Promise.reject(fault('corrupt'));
       return save(snapshotOf(c), nextGeneration(c.id), patient);
@@ -349,6 +382,7 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     still: async (id, version) => (await stampOf(path(id))) === version,
     unchanged: async (id) => (await rows.current(id)) !== undefined,
     projectHistoryRecord,
+    historySelected: pageFrom,
     historyPage: (id, start, limit, project) => pageFrom(id, () => ({ start, limit }), project),
     historyTail: (id, last) => pageFrom(id, (count) => ({ start: Math.max(0, count - last), limit: last })),
     historyHeaders: (id, start, limit, role, project) =>
@@ -370,17 +404,29 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
       return found;
     },
     async branchLinks() {
-      const links: [string, string][] = [];
-      for (const id of await rows.ids()) {
-        if (!(await mainMentions(id, ['"branchOf"']))?.[0]) continue;
-        try {
-          const link = fromWire(branchLink, parseJson(utf8(await readFile(path(id)))));
-          if (link.branchOf) links.push([link.id, link.branchOf.conversationId]);
-        } catch {
-          // A damaged file has no link to tell.
-        }
+      const ids = await rows.ids();
+      for (let from = 0; from < ids.length; from += 16) {
+        await Promise.all(
+          ids.slice(from, from + 16).map(async (id) => {
+            const parent = await parentOf(id);
+            // A save meanwhile knows better.
+            if (parent !== undefined && !all.get(id)?.written) links.set(id, parent);
+          }),
+        );
       }
-      return links;
+      return [...links];
+    },
+    branches: () => [...links],
+    async clearGrants(loaded) {
+      for (const id of await rows.ids()) {
+        if (!plainId(id) || !(await mainMentions(id, ['"allowAlways"']))?.[0]) continue;
+        const c = (await getAsOf(id))?.conversation;
+        if (!c || c.id !== id || c.allowAlways === undefined || c.access !== undefined || loaded(id)) continue;
+        delete c.allowAlways;
+        delete c.allowAlwaysEpochs;
+        // Silent on purpose: the new epoch of the settings already voids these grants, so a file that stays old costs nothing.
+        await save(snapshotOf(c), nextGeneration(id), true).catch(() => {});
+      }
     },
     async keepGoingIds() {
       const found: string[] = [];
@@ -427,12 +473,6 @@ const flagged = async (path: string): Promise<{ id: string; temporary: boolean }
     return undefined;
   }
 };
-
-/** Takes a lock and answers what gives it back. */
-const held = (locks: KeyedMutex, key: string): Promise<() => void> =>
-  new Promise((taken) => {
-    void locks.run(key, () => new Promise<void>((release) => taken(release)));
-  });
 
 // ---- What the screen shows of an open conversation ----
 

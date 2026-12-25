@@ -355,7 +355,7 @@ const again = async <T>(read: () => Promise<T>): Promise<T> => {
   }
 };
 
-const exists = (path: string): Promise<boolean> => stat(path).then(() => true, (e: unknown) => !missing(e));
+export const exists = (path: string): Promise<boolean> => stat(path).then(() => true, (e: unknown) => !missing(e));
 
 export interface Loaded {
   conversation: Conversation;

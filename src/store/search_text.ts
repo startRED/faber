@@ -104,8 +104,10 @@ export const searchHead: Codec<SearchHead> = struct<SearchHead>({
   startedBy: opt(str),
 });
 
-export type SearchMessage = Pick<Message, 'role' | 'vendor' | 'text' | 'status' | 'finishedAt' | 'activityEnd'> & { wake?: unknown };
+export type SearchMessage = Pick<Message, 'id' | 'at' | 'role' | 'vendor' | 'text' | 'status' | 'finishedAt' | 'activityEnd'> & { wake?: unknown };
 export const searchMessage: Codec<SearchMessage> = struct<SearchMessage>({
+  id: def(str, () => ''),
+  at: def(u64, () => 0),
   role: req(role),
   vendor: opt(vendor),
   text: req(str),
