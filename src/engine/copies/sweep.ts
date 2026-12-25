@@ -165,6 +165,6 @@ export async function sweepAll(sweeping: Sweeping): Promise<void> {
   }
   if (!(await needs.playing())) await makeRoom(sweeping, stopped);
   const idle = (): boolean => allowed() && !needs.goalRunning() && [...s.conversations.loaded()].every(({ id }) => !s.turns.busy(id));
-  if (idle()) await tidy(git, s.store.projects.now().map(({ path }) => path), idle);
+  if (idle()) await tidy(git, s.store.projects.now().map(({ path }) => path), async () => !(await needs.playing()) && idle());
   s.log(`copy sweep retired ${counts.retired}, kept ${counts.unmerged} without a confirmed merge, kept ${counts.busy} busy`);
 }

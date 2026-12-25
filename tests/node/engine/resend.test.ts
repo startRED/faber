@@ -48,7 +48,10 @@ test('an edited resend sends the pictures and the files of the old message again
 test('a chat does not move to a project while anything of it is still to happen', async () => {
   const { s, now } = await world();
   s.conversations.create({ id: 'c', area: 'chat', title: 'Trip', messages: [said('q', 'user')] });
+  let asking = false;
+  Object.assign(s, { helpers: { ...s.helpers, asking: (id: string) => asking && id === 'c' } });
   const held: [string, () => void, () => void][] = [
+    ['a side question', () => void (asking = true), () => void (asking = false)],
     ['a reply running or waiting for its quota', () => void now.running.push({ conversationId: 'c' }), () => void now.running.pop()],
     ['a turn opening', () => void (now.busy = true), () => void (now.busy = false)],
     ['a turn open', () => void (now.current = true), () => void (now.current = false)],

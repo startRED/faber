@@ -201,7 +201,9 @@ export function verifier(options: VerifierOptions): Verifier {
   const proof = async ({ project, vars }: Turn, check: Planned, content: string): Promise<string> => {
     const { command, tokens } = check;
     const variables = Object.entries(process.env).flatMap(([name, value]) => (value !== undefined && resultVariable(name) ? [[name, value] as const] : []));
-    return proofKey({ content, command, toolchain: `${await toolchain(tokens[0] ?? '', vars)}${onNode(check) ? await toolchain('node', vars) : ''}`, variables: [...variables, ['project', project]] });
+    const program = tokens[0] ?? '';
+    const node = onNode(check) && program !== 'node' ? await toolchain('node', vars) : '';
+    return proofKey({ content, command, toolchain: (await toolchain(program, vars)) + node, variables: [...variables, ['project', project]] });
   };
   const passedBefore = async (turn: Turn, check: Planned, key: string | undefined): Promise<boolean> =>
     key !== undefined && ledger.has(await proof(turn, check, key));

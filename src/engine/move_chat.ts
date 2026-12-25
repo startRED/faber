@@ -60,7 +60,7 @@ export async function moveToProject(s: Services, id: string, projectId: string):
   const record = await s.conversations.open(id);
   if (record.temporary || record.area !== 'chat' || record.archivedAt !== undefined) throw new Fail('error.moveChat.unavailable');
   if (s.changes.blocked(id)) throw new Fail('error.rewind.busy');
-  if (busy(s, record)) throw new Fail('error.moveChat.busy');
+  if (busy(s, record) || s.helpers.asking(id)) throw new Fail('error.moveChat.busy');
   // No turn starts while its files are copied: what is said meanwhile waits, and goes out in the project.
   const over = s.turns.moving(id);
   try {

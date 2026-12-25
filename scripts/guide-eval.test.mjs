@@ -9,6 +9,9 @@ import {
 } from './guide-eval.mjs';
 
 const guides = loadGuides();
+test('a limited budget visits guides in group order', () => {
+  assert.deepEqual(guides.map((g) => g.name), ['frontend-craft', 'frontend-proof', 'media-craft', 'media-proof', 'workflow-proof', 'roblox-game-dev', 'project-notes']);
+});
 const run = (over = {}) => ({ text: '', files: [], read: () => undefined, trace: '', tools: [], ...over });
 
 test('every first-party guide carries three to five cases whose graders pass their own tests', () => {
