@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { end, memory, open, page, root } from './window.proof.mjs';
+import { end, endSession, memory, open, page, root } from './window.proof.mjs';
 
 const place = path.resolve(process.env.FABER_PROOF_DIR ?? 'F:/wt/ts-tmp/desktop');
 const home = path.join(place, 'home');
@@ -25,11 +25,16 @@ const server = createServer((_request, response) => response.writeHead(200, { 'C
 await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
 const site = `http://127.0.0.1:${server.address().port}/`;
 
+const joined = async (of, screen) => {
+  for (const over = performance.now() + 120_000; !(await screen.run('typeof ask === "function" && !!document.querySelector("button")').catch(() => false)); await wait(50)) {
+    if (!of.running() || performance.now() > over) throw new Error(`the screen never joined the engine\n${of.output()}`);
+  }
+};
 const app = await open({ name: 'engine', env });
-const overdue = setTimeout(() => app.child.kill(), 90_000);
+const overdue = setTimeout(() => app.child.kill(), 240_000);
 try {
   const screen = await page(app, 'faber://app/index.html', 60_000);
-  while (!(await screen.run('typeof ask === "function" && !!document.querySelector("button")').catch(() => false))) await wait(50);
+  await joined(app, screen);
   const ask = async (command, args = {}) => {
     const { ok, err } = await screen.run(`ask(${JSON.stringify(command)}, ${JSON.stringify(args)})`);
     if (err !== undefined) throw new Error(`${command}: ${JSON.stringify(err)}`);
@@ -71,6 +76,21 @@ try {
   void screen.run('faberShell.window.close()').catch(() => {});
   assert.equal(await end(app), 0);
   console.log('engine: ok');
+
+  // Windows signs out with a page open: the engine still ends by itself, though this process answers it nothing meanwhile.
+  const signing = await open({ name: 'engine', env, keep: true });
+  try {
+    const again = await page(signing, 'faber://app/index.html', 60_000);
+    await joined(signing, again);
+    await again.run(`ask('site_park', { load: 1, boxId: 0 }).then(() => ask('site_open', ${JSON.stringify({ id, url: site })})).then(() => ask('site_place', { load: 1, boxId: 1, x: 100, y: 80, width: 600, height: 500 }))`);
+    console.log(await endSession(signing));
+    assert.equal(await end(signing), 0);
+    const [said] = readFileSync(path.join(data, 'startup.log'), 'utf8').match(/session-end .*/) ?? [];
+    console.log(said);
+    assert.match(said, /saved/);
+  } finally {
+    if (signing.running()) signing.child.kill();
+  }
 
   // The chats' folder without the data folder that names it: Faber never takes it for its own.
   const refused = await open({ name: 'engine', env });
