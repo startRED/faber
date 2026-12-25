@@ -54,6 +54,13 @@ test('an ended reply and the first update after an open go whole', () => {
   assert.equal(screen.size, 0);
 });
 
+test('a reply without steps does not name them, as on the disk', () => {
+  const { shrink } = feed();
+  assert(!('tools' in messageOf(shrink(reply('streaming', { tools: [] })))));
+  assert.deepEqual(messageOf(shrink(reply('streaming', { tools: [], text: 'a' }))).tools, [], 'an update says from which step on');
+  assert(!('tools' in messageOf(shrink(reply('done', { tools: [] })))));
+});
+
 test('other events pass as they are and old records are dropped', () => {
   const screen = feed();
   const list: AppEvent = { type: 'list' };
