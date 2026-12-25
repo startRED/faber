@@ -33,7 +33,7 @@ export interface ToolsBench {
 }
 
 /** A project `p` in its own folder, its conversation `c` and a Chat `chat`. */
-export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Projects> = {}): Promise<ToolsBench> {
+export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Projects> = {}, around: Partial<Services> = {}): Promise<ToolsBench> {
   const base = realpathSync(temporaryFolder('tools'));
   const [data, project] = [join(base, 'data'), join(base, 'project')];
   mkdirSync(data);
@@ -88,6 +88,7 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
     log: () => {},
     switches: { automatic: () => true, off: () => false },
     launcher: { cli: (vendor: Vendor) => (vendor === 'gemini' ? undefined : { command: vendor, prefix: [] }) },
+    ...around,
   } as unknown as Partial<Services>;
   const standIn = <N extends 'conversations' | 'projects' | 'sessions' | 'turns'>(made: object): ModuleFactory<N> => (() => ({ port: made })) as unknown as ModuleFactory<N>;
   const engine = buildModules(world, {
