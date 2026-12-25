@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -25,6 +25,7 @@ const put = (path: string, text = 'x'): void => {
   writeFileSync(path, text);
 };
 const failsWith = (key: string) => (e: unknown): boolean => e instanceof Fail && e.key === key;
+const goes = async (...asked: Parameters<typeof merged>): Promise<boolean> => (await merged(...asked)) !== null;
 const DAY = 86_400_000;
 const ID = '11111111-2222-3333-4444-555555555555';
 
@@ -51,7 +52,7 @@ test("only a build's own folder counts as rebuilt", () => {
 });
 
 test("a copy's own files are named once, and an answer cut short is no answer", async () => {
-  const look = (text: string) => onlyHere(scripted(() => text), { path: '/c', branch: 'faber/x', root: '/r' });
+  const look = (text: string) => onlyHere(scripted((args) => (args[0] === 'status' ? text : '')), { path: '/c', branch: 'faber/x', root: '/r' });
   assert.deepEqual(await look('R  new name.txt\0old name.txt\0?? a b.txt\0!! .env\0!! node_modules/\0'), { changed: ['new name.txt', 'a b.txt'], ignored: ['.env'] });
   assert.deepEqual(await look(''), { changed: [], ignored: [] });
   assert.equal(await look('!!'), null);
@@ -212,7 +213,33 @@ test('what only the copy holds is told apart from what a branch, the project or 
   assert.deepEqual((await ask())[0], true, 'no answer is not a clean copy');
   rmSync(copy.path, { recursive: true });
   assert.equal((await ask())[0], false, 'the folder is gone and its commits are on another branch');
+  git.detached = true;
+  assert.equal((await ask())[0], true, 'deleted by hand while on a commit no branch has');
+  git.trees.clear();
+  assert.equal((await ask())[0], false);
   assert.equal((await unsaved(scripted(() => false), { ...copy, root: join(root, 'gone') })).other, true, 'the repository cannot be read');
+});
+
+test('work on the branch itself counts wherever HEAD is, and so does a HEAD git says nothing of', async () => {
+  const { git, copy } = await setup();
+  git.held = true;
+  assert.equal(hasAny(await unsaved(git, copy)), false);
+  git.tip = LOOSE;
+  assert.equal((await unsaved(git, copy)).other, true, "HEAD is at saved work, and the branch has more");
+  Object.assign(git, { tip: HEAD, head: false });
+  assert.equal((await unsaved(git, copy)).other, true, 'no answer about HEAD');
+  assert.ok(git.said().includes('status --porcelain -z --untracked-files=all --ignored=matching --ignore-submodules=none'), 'a setting of the repository hides no submodule');
+});
+
+test('a file git was told not to look at counts as changed when it is on the disk', async () => {
+  const { git, copy } = await setup();
+  Object.assign(git, { held: true, merged: true, marked: 'H src/app.js\0S left-out.txt\0S local.conf\0h assumed.txt\0' });
+  assert.deepEqual((await unsaved(git, copy)).changed, [], 'a partial checkout leaves files out');
+  assert.equal(await goes(git, copy), true);
+  put(join(copy.path, 'local.conf'));
+  put(join(copy.path, 'assumed.txt'));
+  assert.deepEqual((await unsaved(git, copy)).changed, ['local.conf', 'assumed.txt']);
+  assert.equal(await goes(git, copy), false);
 });
 
 test('commits only a submodule of the copy has are kept, wherever its git folder is', async () => {
@@ -223,35 +250,35 @@ test('commits only a submodule of the copy has are kept, wherever its git folder
   const wrapped = { ...git, execute: async (call: Parameters<Repo['execute']>[0]) => {
     const args = bare(call.args);
     if (!args[0]?.startsWith('--git-dir=')) return git.execute(call);
-    assert.equal(args.slice(1).join(' '), 'rev-list --max-count=1 HEAD --branches --glob=refs/stas[h] --not --remotes');
+    assert.equal(args.slice(2).join(' '), 'rev-list --max-count=1 HEAD --branches --glob=refs/stas[h] --not --remotes');
     asked.push(args[0].slice('--git-dir='.length));
     return { success: only !== false, stdout: Buffer.from(only || '') };
   } };
   const own = join(root, '.git/worktrees', ID, 'modules');
   for (const place of [join(own, 'libs/a'), join(own, 'libs/a/modules/deep'), join(copy.path, 'vendor/b/.git')]) put(join(place, 'HEAD'));
   git.tracked = `100644 ${HEAD} 0\tsrc/a\x00160000 ${HEAD} 0\tvendor/b\x00160000 ${HEAD} 0\tnot/there\0`;
-  assert.deepEqual([(await unsaved(wrapped, copy)).other, await merged(wrapped, copy)], [false, true]);
+  assert.deepEqual([(await unsaved(wrapped, copy)).other, await goes(wrapped, copy)], [false, true]);
   assert.deepEqual(asked.slice(0, 3), [join(own, 'libs', 'a'), join(own, 'libs', 'a', 'modules', 'deep'), join(copy.path, 'vendor/b/.git')]);
   for (const answer of [`${LOOSE}\n`, false] as const) {
     only = answer;
-    assert.deepEqual([(await unsaved(wrapped, copy)).other, await merged(wrapped, copy)], [true, false], String(answer));
+    assert.deepEqual([(await unsaved(wrapped, copy)).other, await goes(wrapped, copy)], [true, false], String(answer));
   }
 });
 
 test('a copy has landed only when nothing of it is anywhere else', async () => {
   const { git, copy } = await setup();
-  assert.equal(await merged(git, copy), false);
+  assert.equal(await goes(git, copy), false);
   git.merged = true;
-  assert.equal(await merged(git, copy), true);
+  assert.equal(await goes(git, copy), true);
   for (const [field, value] of [['dirty', true], ['hidden', '?? notes.txt\0'], ['left', '!! out/\0'], ['unreadable', true], ['detached', true]] as const) {
     const before = git[field];
     Object.assign(git, { [field]: value });
-    assert.equal(await merged(git, copy), false, field);
+    assert.equal(await goes(git, copy), false, field);
     Object.assign(git, { [field]: before });
   }
   const { base: _, ...unmeasured } = copy;
-  assert.equal(await merged(git, unmeasured), false);
-  assert.equal(await merged(git, { ...copy, path: join(copy.path, 'gone') }), false);
+  assert.equal(await goes(git, unmeasured), false);
+  assert.equal(await goes(git, { ...copy, path: join(copy.path, 'gone') }), false);
 });
 
 test('a squash lands when each file the branch changed is the same in the person\'s branch or its upstream', async () => {
@@ -267,10 +294,11 @@ test('a squash lands when each file the branch changed is the same in the person
     if (line.startsWith(`diff --quiet ${full}`)) return args[6] === same && args.slice(8).join() === '--,a,b' ? '' : false;
     return line.startsWith('status') ? '' : HEAD;
   });
-  assert.equal(await merged(git('refs/heads/main', 'a\0b\0'), copy), true);
-  assert.equal(await merged(git('refs/remotes/origin/main', 'a\0b\0'), copy), true);
-  assert.equal(await merged(git('neither', 'a\0b\0'), copy), false);
-  assert.equal(await merged(git('refs/heads/main', 'a\0'.repeat(201)), copy), false, 'too many files to be sure cheaply');
+  assert.equal(await goes(git('refs/heads/main', 'a\0b\0'), copy), true);
+  assert.equal(await goes(git('refs/remotes/origin/main', 'a\0b\0'), copy), true);
+  assert.equal(await goes(git('neither', 'a\0b\0'), copy), false);
+  assert.equal(await goes(git('refs/heads/main', 'a\0'.repeat(201)), copy), false, 'too many files to be sure cheaply');
+  assert.equal(await goes(git('refs/heads/main', ''), copy), false, 'commits that undo one another are nowhere else');
 });
 
 test('a removal takes the copy and its branch, and only from Faber\'s own folder', async () => {
@@ -282,7 +310,7 @@ test('a removal takes the copy and its branch, and only from Faber\'s own folder
   assert.ok(existsSync(join(root, 'keep')) && existsSync(copy.path));
   await remove(git, data, ID, copy);
   assert.equal(existsSync(copy.path), false);
-  assert.deepEqual(git.said().slice(-3), ['worktree list --porcelain -z', `worktree remove --force --force -- ${copy.path}`, `branch -D ${copy.branch}`]);
+  assert.deepEqual(git.said().slice(-4), ['worktree list --porcelain -z', `worktree remove --force --force -- ${copy.path}`, `rev-parse --verify --quiet refs/heads/${copy.branch}`, `branch -D ${copy.branch}`]);
   assert.equal(await accepted(data, ID), null, 'nothing is left to finish');
 });
 
@@ -300,7 +328,7 @@ test('a removal a program is in the way of ends later, and one that is cut short
   put(join(home(data), '.removing-two'), '{');
   assert.equal(await accepted(data, 'two'), null);
   put(join(home(data), 'three', 'file'));
-  assert.deepEqual(await found(data, () => true), ['one', 'three', 'two']);
+  assert.deepEqual(await found(git, data, () => true), ['one', 'three', 'two']);
 });
 
 test('a copy git was stopped in the middle of is made again, whole', async () => {
@@ -337,6 +365,7 @@ test('git forgets only this copy, and an older place of its branch that is gone'
 
 test('a retired copy is made again only after its branch is gone', async () => {
   const { data, root, git, copy } = await setup();
+  git.merged = true;
   const going = setAside(data, ID, copy);
   assert.ok(going);
   assert.equal(existsSync(copy.path), false, 'it is away at once');
@@ -351,17 +380,104 @@ test('a retired copy is made again only after its branch is gone', async () => {
 });
 
 test('a copy is not set aside when a link, another folder or an unfinished one is in the way', async () => {
-  const { data, root, copy } = await setup();
+  const { data, root, git, copy } = await setup();
   assert.equal(setAside(data, ID, { ...copy, path: root }), null);
   assert.equal(setAside(data, ID, { ...copy, branch: 'main' }), null);
-  put(join(home(data), `.gone-${ID}`));
-  assert.equal(setAside(data, ID, copy), null);
+  for (const left of ['.gone-', '.going-']) {
+    put(join(home(data), `${left}${ID}`));
+    assert.equal(setAside(data, ID, copy), null);
+    rmSync(join(home(data), `${left}${ID}`));
+  }
   assert.ok(existsSync(copy.path));
   if (windows) {
-    rmSync(join(home(data), `.gone-${ID}`));
     const going = setAside(data, ID, { ...copy, path: copy.path.toUpperCase() });
     assert.ok(going, 'a record in other letters names the same folder');
-    await going.finish(repository(root));
+    git.merged = true;
+    await going.finish(git);
+  }
+});
+
+test('what arrives after the last look at a copy puts it back, and a commit that comes later keeps the branch', async () => {
+  const late: [string, Partial<Repo>][] = [['a file', { dirty: true }], ['a commit', { merged: false }], ['no answer', { unreadable: true }]];
+  for (const [why, change] of late) {
+    const { data, git, copy } = await setup();
+    git.merged = true;
+    const going = setAside(data, ID, copy);
+    assert.ok(going);
+    Object.assign(git, change);
+    await assert.rejects(going.finish(git), failsWith('error.copy.busy'), why);
+    assert.deepEqual(readdirSync(home(data)), [ID], why);
+    assert.equal(git.said().some((line) => line.startsWith('branch -D')), false, why);
+  }
+  const { data, git, copy } = await setup();
+  put(join(copy.path, 'file'));
+  const { execute } = git;
+  const removal = remove({ ...git, execute: async (call) => {
+    if (bare(call.args)[1] === 'list') git.tip = LOOSE;
+    return execute(call);
+  } }, data, ID, copy);
+  await removal;
+  assert.ok(!existsSync(copy.path));
+  assert.equal(git.said().some((line) => line.startsWith('branch -D')), false, 'a commit nobody looked at stays on its branch');
+});
+
+test('a retirement Faber ended in is undone before the last look, and finished after it', async () => {
+  const again = async (git: Repo, root: string, data: string, branch: string) => {
+    const asked = git.calls.length;
+    assert.ok(await make(git, { folder: root, data, id: ID, branch }));
+    return git.said().slice(asked).filter((line) => /^(worktree (add|remove)|branch)/.test(line)).map((line) => line.split(' ').slice(0, 3).join(' '));
+  };
+  for (const by of ['a sweep', 'the next message'] as const) {
+    const looking = await setup();
+    put(join(looking.copy.path, 'mine.txt'));
+    const at = (data: string, what: string) => join(home(data), `${what}${ID}`);
+    renameSync(looking.copy.path, at(looking.data, '.going-'));
+    if (by === 'a sweep') assert.deepEqual(await found(looking.git, looking.data, () => true), [ID]);
+    else assert.deepEqual(await again(looking.git, looking.root, looking.data, looking.copy.branch), []);
+    assert.ok(existsSync(join(looking.copy.path, 'mine.txt')), by);
+
+    const seen = await setup();
+    renameSync(seen.copy.path, at(seen.data, '.gone-'));
+    if (by === 'a sweep') {
+      assert.deepEqual(await found(seen.git, seen.data, () => true), []);
+      assert.deepEqual(readdirSync(home(seen.data)), []);
+      assert.ok(seen.git.said().includes(`branch -D ${seen.copy.branch}`));
+    }
+    const made = ['worktree add -b'];
+    assert.deepEqual(await again(seen.git, seen.root, seen.data, seen.copy.branch), by === 'a sweep' ? made : ['worktree remove --force', 'branch -D faber/work-1111', ...made], 'it starts from where the person is');
+  }
+  // A copy that is there again is not touched by what is left of the old one.
+  const { data, git, copy } = await setup();
+  put(join(home(data), `.gone-${ID}`, '.branch'), copy.branch);
+  assert.deepEqual(await found(git, data, () => true), [ID]);
+  assert.equal(git.said().some((line) => line.startsWith('branch -D')), false);
+});
+
+test('a copy that is going is its own retirement’s to end', async () => {
+  const { data, git, copy } = await setup();
+  git.merged = true;
+  const going = setAside(data, ID, copy);
+  assert.ok(going);
+  assert.deepEqual(await found(git, data, () => true), []);
+  assert.deepEqual(readdirSync(home(data)), [`.going-${ID}`]);
+  await going.finish(git);
+  assert.deepEqual(readdirSync(home(data)), []);
+});
+
+test('no link on the way leads a removal or a retirement anywhere else', async () => {
+  for (const act of ['remove', 'setAside', 'finish'] as const) {
+    const { data, git, copy } = await setup();
+    git.merged = true;
+    const going = act === 'finish' ? setAside(data, ID, copy) : null;
+    const elsewhere = fresh();
+    for (const name of [ID, `.going-${ID}`]) put(join(elsewhere, name, 'theirs.txt'));
+    renameSync(home(data), join(data, 'before'));
+    symlinkSync(elsewhere, home(data), 'junction');
+    if (act === 'remove') await assert.rejects(remove(git, data, ID, copy), failsWith('error.copy.failed'));
+    else if (act === 'setAside') assert.equal(setAside(data, ID, copy), null);
+    else await assert.rejects(going?.finish(git) ?? assert.fail(), failsWith('error.copy.failed'));
+    assert.deepEqual(readdirSync(elsewhere).sort(), [ID, `.going-${ID}`].sort(), act);
+    for (const name of [ID, `.going-${ID}`]) assert.ok(existsSync(join(elsewhere, name, 'theirs.txt')), act);
   }
 });
 
@@ -369,7 +485,7 @@ test('what an earlier sweep left aside goes while there is room for it, and noth
   const data = fresh();
   for (const name of ['.gone-one', '.gone-two', '.gone-a b', 'kept']) put(join(home(data), name, 'file'));
   let calls = 0;
-  assert.deepEqual(await found(data, () => ++calls === 1), ['kept']);
+  assert.deepEqual(await found(scripted(() => false), data, () => ++calls === 1), ['kept']);
   assert.deepEqual(['.gone-one', '.gone-two', '.gone-a b', 'kept'].map((name) => existsSync(join(home(data), name))), [false, true, true, true]);
 });
 

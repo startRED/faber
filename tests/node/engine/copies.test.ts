@@ -309,13 +309,15 @@ test('a copy a program still holds is tried again a few times', { skip: !WINDOWS
   const s = setup();
   const copy = await idle(s, 'one');
   const free = workIn(copy.path);
+  const waits: number[] = [];
+  const { after } = s.clock;
+  Object.assign(s.clock, { after: (ms: number, run: () => void) => (waits.push(ms), after(ms, run)) });
   const release = await s.port.release('one', true);
   s.records.delete('one');
   release.drop();
-  await new Promise((done) => setTimeout(done, 100));
-  assert.ok(existsSync(copy.path));
+  await until(() => waits.length > 0);
+  assert.deepEqual(waits, [500]);
   free();
-  await new Promise((done) => setTimeout(done, 20));
   assert.ok(existsSync(copy.path), 'not before a moment passed');
   s.clock.tick(500);
   await until(() => s.git.said().includes(`branch -D ${copy.branch}`));
@@ -452,6 +454,12 @@ test('the copy of a deleted conversation goes, but never one whose conversation 
   await s.swept();
   assert.ok(existsSync(join(home(s.data), 'orphan')), 'a file not saved');
   s.git.dirty = false;
+  // Its file comes back (a sync tool) while git looks.
+  const saved = join(s.data, 'conversations', 'orphan.json');
+  s.git.onStatus = () => writeFileSync(saved, '{}');
+  await s.swept();
+  assert.ok(existsSync(join(home(s.data), 'orphan')), 'it is a conversation again');
+  rmSync(saved);
   await s.swept();
   assert.deepEqual(ids.filter((id) => existsSync(join(home(s.data), id))), ['asleep', 'unreadable', 'anybodys']);
 });
