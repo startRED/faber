@@ -172,3 +172,26 @@ test('a file that cannot be written leaves the server refusing', async () => {
   w.computer.turn(w.id, w.reply, false);
   assert.ok(!existsSync(w.file));
 });
+
+test('a turn and a start ask the whole rule themselves, also when nothing ended the session yet', async () => {
+  const { d, id, computer, reply, file } = await world();
+  const server: ServerLaunch = { name: SERVER, command: 'python.exe', args: [], env: {} };
+  const may = (): [boolean, boolean] => {
+    computer.turn(id, reply, false);
+    return [existsSync(file), computer.launch(id, server, 'claude') !== undefined];
+  };
+  assert.deepEqual(may(), [true, true]);
+  assert.equal(computer.launch(id, server, 'codex'), undefined);
+  // No news is said here: only the rule itself can refuse.
+  const off = (disabledMcpServers: string[]) => d.s.store.projects.change((all) => all.map((p) => ({ ...p, disabledMcpServers })));
+  await off([SERVER]);
+  assert.deepEqual(may(), [false, false], 'the project switched it off');
+  await off([]);
+  await d.s.store.settings.change((now) => ({ ...now, seeOtherWindows: false }));
+  assert.deepEqual(may(), [false, false], 'the other windows are not to be seen');
+  await d.s.store.settings.change((now) => ({ ...now, seeOtherWindows: true }));
+  assert.deepEqual(may(), [true, true]);
+  d.live.set(id, { ...(d.live.get(id) as LiveSession), permissions: 'ask' });
+  computer.turn(id, reply, false);
+  assert.ok(!existsSync(file), 'a session that asks');
+});

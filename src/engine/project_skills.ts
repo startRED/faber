@@ -11,6 +11,7 @@ import { Fail } from '../shared/failure.ts';
 import { skillName } from '../store/lessons.ts';
 import type { Store } from '../store/store.ts';
 import type { SkillRecords } from '../store/trust.ts';
+import { lessonsOf } from './lessons.ts';
 import { projectOf } from './project_settings.ts';
 
 /** The records of the skills a person approved. */
@@ -18,20 +19,12 @@ import { projectOf } from './project_settings.ts';
 export const approvals = ({ store }: Pick<Services, 'store'>): Pick<Store, 'keptSkills' | 'keepSkill' | 'revokeSkill'> => store as Store;
 
 /** The lessons a skill is written from (`engine/lessons.ts` of the lane memory), whose writer works one project at a time. */
-// contract-request: the port `memory`; until then a lesson's skill cannot be switched or removed here, and says so.
 export interface LessonSkills {
   skillTurn<T>(project: string, work: () => Promise<T>): Promise<T>;
   offWithSkill(project: string, name: string): Promise<void>;
   skillStaysOff(project: string, name: string, revision?: string): Promise<boolean>;
 }
 const isLesson = (name: string): boolean => name.startsWith(skillName(''));
-const NO_LESSONS: LessonSkills = {
-  skillTurn: (_, work) => work(),
-  async offWithSkill(_, name) {
-    if (isLesson(name)) throw new Fail('error.host.notPorted', 'lessons.offWithSkill');
-  },
-  skillStaysOff: async (_, name) => isLesson(name),
-};
 
 const refused = (): Fail => new Fail('error.skills.refused');
 /** A name the record can hold: the folder of a listed skill, or one already gone. Never a path. */
@@ -47,7 +40,7 @@ export interface ProjectSkills {
   readonly handlers: Pick<HandlersOf<'tools'>, 'project_skills' | 'set_project_skill' | 'remove_project_skill'>;
 }
 
-export function projectSkills(s: Services, lessons: LessonSkills = NO_LESSONS): ProjectSkills {
+export function projectSkills(s: Services, lessons: LessonSkills = lessonsOf(s)): ProjectSkills {
   const store = approvals(s);
   const kept = async (project: string | undefined): Promise<SkillRecords> => (project === undefined ? {} : store.keptSkills(project));
 
