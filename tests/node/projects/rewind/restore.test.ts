@@ -347,12 +347,17 @@ test('a link, a hard link, a locked file and a folder in the file\'s place are l
   assert.deepEqual(readdirSync(s.folder).filter((name) => name.startsWith('.faber-rewind-')), []);
 });
 
-test('a read-only file goes back and leaves nothing to finish', async () => {
+test('a read-only file goes back, stays read-only and leaves nothing to finish', async () => {
   const s = await changed();
   chmodSync(s.path('file'), 0o444);
-  const { restored, recovery } = await s.restore('m1', 'files', 3);
+  const { id, restored, recovery } = await s.restore('m1', 'files', 3);
   assert.deepEqual([restored, recovery, s.read('file')], [['file'], false, 'before']);
   assert.deepEqual(readdirSync(s.folder), ['file']);
+  // It stays read-only, and undoing does not take that for a change of the person's.
+  assert.equal(lstatSync(s.path('file')).mode & 0o222, 0);
+  await s.history.acknowledge(id);
+  assert.deepEqual((await s.redo(id, 4)).kept, []);
+  assert.deepEqual([s.read('file'), lstatSync(s.path('file')).mode & 0o222], ['after', 0]);
 });
 
 test('a file whose name changed only in its case is one file, which is never removed for its new name', { skip: process.platform !== 'win32' }, async () => {

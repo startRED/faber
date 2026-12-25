@@ -45,6 +45,7 @@ interface Current {
   readonly identity: Bytes;
   readonly bytes: Buffer;
   readonly protection: Bytes;
+  readonly readOnly: boolean;
 }
 interface Change {
   /** What the file was before the message; null: nothing was there. */
@@ -199,11 +200,11 @@ export class Restorer extends Store {
   }
   async #readCurrent(root: ProtectedRoot, path: string, file: HeldFile): Promise<Current> {
     if (!(await new CapturePolicy(root.path).allowsFile(path, file))) throw new Fail('error.rewind.path');
-    const [fingerprint, protection, { size }] = [await file.fingerprint(), await file.protection(), await file.metadata()];
+    const [fingerprint, protection, { size, readOnly }] = [await file.fingerprint(), await file.protection(), await file.metadata()];
     if (size > FILE_LIMIT) throw new Fail('error.rewind.tooLarge');
     const bytes = await file.readStable(fingerprint, FILE_LIMIT + 1);
     if (bytes.length > FILE_LIMIT || !fingerprint.equals(await file.fingerprint())) throw new Fail('error.rewind.changed');
-    return { identity: bytesOf(fingerprint), bytes, protection: bytesOf(protection) };
+    return { identity: bytesOf(fingerprint), bytes, protection: bytesOf(protection), readOnly };
   }
   /** The file as it will be found once `gone`, removed before it, is: a folder can have taken its place, or a file that of its
    * folder. Undefined: it cannot be read. */
@@ -500,6 +501,7 @@ export class Restorer extends Store {
       }
       const desired = await this.#desired(journal.folder, target);
       await root.mutate(asOnDisk(root, path), expectedOf(now), desired, name, (stage, file) => this.#recordSwap(journal, index, name, stage, file));
+      if (now?.readOnly && desired) await this.#lock(root, path);
     } catch {
       return void result.failed.push(path);
     }
@@ -508,6 +510,12 @@ export class Restorer extends Store {
     operation.after_identity = (await this.current(root, path).catch(() => null))?.identity ?? null;
     await this.#acknowledged(journal, result);
     result.restored.push(path);
+  }
+  /** A read-only file is replaced by one that is not. History has no word for it, so it stays as the replaced one was. */
+  async #lock(root: ProtectedRoot, path: string): Promise<void> {
+    // Elsewhere it is part of the protection, which goes back with the file.
+    if (process.platform !== 'win32') return;
+    await using(root.openFile(path), async (file) => chmod(await file.resolvedPath(), 0o400)).catch(() => {});
   }
   async #desired(folder: string, image: Image | null): Promise<DesiredFile | null> {
     return image && { bytes: await this.blob(folder, image), protection: rawOf(image.protection) };
@@ -580,6 +588,7 @@ export class Restorer extends Store {
       Object.assign(operation, { temporary: before && { path: swapPaths(path, name).prepared, identity: null }, displaced: null, installing: false });
       await this.#commit(journal);
       await root.mutate(asOnDisk(root, path), expectedOf(now), desired, name, (stage, file) => this.#recordSwap(journal, index, name, stage, file));
+      if (now?.readOnly && desired) await this.#lock(root, path);
     } catch {
       return void result.failed.push(path);
     }
