@@ -121,7 +121,11 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
     waits: { anotherMove: () => (moves.left -= 1) >= 0, switched: () => void (moves.switched += 1) },
     goals: { outOfMoney: () => moves.outOfMoney, watched: () => watching.project, reviewed: (id: string) => void watching.reviewed.push(id) },
     conversations: {
-      open: async (id: string) => records.get(id),
+      async open(id: string) {
+        const found = records.get(id);
+        if (!found) throw new Fail('error.conversationGone');
+        return found;
+      },
       folder: async () => { throw new Error('no folder in this test'); },
       get: (id: string) => records.get(id),
       loaded: () => records.values(),
