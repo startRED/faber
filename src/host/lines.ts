@@ -67,7 +67,7 @@ export const serveLines = async (start: HostStart, parts: HostParts): Promise<vo
   const say = (line: unknown): void => void process.stdout.write(`${JSON.stringify(line)}\n`);
   // A reader that went away takes no answer, and the input's end follows.
   process.stdout.on('error', () => {});
-  const host: Host = await startHost(start, parts, { shell: shellOf((order) => say({ order })), tell: (event) => say({ event }) });
+  const host: Host = await startHost(start, parts, { shell: shellOf((order) => say({ order })), tell: (event) => say({ event }), show: () => {} });
   say({ ready: true });
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const answer = async (line: string): Promise<void> => {

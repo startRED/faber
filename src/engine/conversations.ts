@@ -197,7 +197,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
   /** A conversation holds every step it ever took, so one nobody uses goes back to its file. */
   const letGo = async (): Promise<void> => {
-    const idle = () => new Set(s.turns.running().map((item) => item.conversationId));
+    const idle = () => new Set(s.turns.running().items.map((item) => item.conversationId));
     for (const entry of [...memory.values()].filter((e) => unused(e, idle()))) {
       const { id } = entry.record;
       if (!(await saves.flush(id).then(() => true, () => false))) continue;
@@ -318,7 +318,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       });
       listed(id);
     },
-    state: (id): RunState | null => s.turns.running().find((item) => item.conversationId === id)?.state ?? null,
+    state: (id): RunState | null => s.turns.running().items.find((item) => item.conversationId === id)?.state ?? null,
   };
 
   const show = async (id: string): Promise<Conversation | null> => {
@@ -340,7 +340,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       const at = record?.messages.findIndex((m) => m.id === messageId) ?? -1;
       return at < 0 ? null : (record?.messages.slice(Math.max(0, at - PAGE), at).map(shownMessage) ?? null);
     },
-    conversations: (filter) => rowsOf(list(), new Map(s.turns.running().map((item) => [item.conversationId, item.state])), filter),
+    conversations: (filter) => rowsOf(list(), new Map(s.turns.running().items.map((item) => [item.conversationId, item.state])), filter),
     async start_temporary_chat() {
       const { id } = port.create({ area: 'chat', temporary: true });
       try {

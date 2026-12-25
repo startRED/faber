@@ -58,6 +58,13 @@ export interface EngineStart {
 export interface EngineScreen {
   k: 'screen';
 }
+/**
+ * One more that hears the events, on `ports[0]`, and nothing else: it never replaces the screen, and what it posts is never
+ * read. It hears every conversation: the main process passes on only what its agent may see.
+ */
+export interface EngineWatch {
+  k: 'watch';
+}
 
 /** The kind of file a dialog offers: its name and the extensions, without the dot. */
 export interface PickFilter {
