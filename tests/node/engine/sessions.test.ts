@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type EngineEvent, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
+import { type EngineEvent, type IdleThreadRelease, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
@@ -21,7 +21,7 @@ test('forgetting a session drops its saved and its unproven id, and leaves the o
 });
 
 /** A conversation with one session open, a clock moved by hand and the session's own sink. */
-const withSession = async (ceiled = false, turns: object = {}) => {
+const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' | 'codex' = 'claude') => {
   let now = 0;
   const timers = new Set<{ at: number; then: () => void }>();
   const clock = { now: () => now, steady: () => now, after: (ms: number, then: () => void) => (timers.add({ at: now + ms, then }), () => [...timers].forEach((one) => one.then === then && timers.delete(one))) };
@@ -30,6 +30,7 @@ const withSession = async (ceiled = false, turns: object = {}) => {
     for (const one of [...timers]) if (one.at <= now && timers.delete(one)) one.then();
   };
   const done: string[] = [];
+  const releases: IdleThreadRelease[] = [];
   let sink: (event: EngineEvent) => void = () => {};
   const sinks: ((event: EngineEvent) => void)[] = [];
   let opened = 0;
@@ -38,6 +39,7 @@ const withSession = async (ceiled = false, turns: object = {}) => {
     sinks.push((sink = start.sink));
     return sessionFrom((command) => {
       if (command.kind === 'stopBackground') command.ack.send('delivered');
+      if (command.kind === 'releaseIdle') releases.push(command.release);
       if (command.kind !== 'contextUsage') done.push(`${command.kind}${of}`);
     });
   }, close: async () => {} };
@@ -46,7 +48,7 @@ const withSession = async (ceiled = false, turns: object = {}) => {
   const record = { id: 'x', area: 'chat', title: '', messages: [{ id: 'r', role: 'assistant', text: '', at: 0, status: 'done' }], sessions: {} };
   const port = (made: object) => (() => ({ port: made })) as never;
   const { services, handlers } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
+    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver, codex: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
     {
       sessions,
       routing: port({ codexModels: () => [] }),
@@ -60,8 +62,8 @@ const withSession = async (ceiled = false, turns: object = {}) => {
       changes: port({ writers: () => {}, blocked: () => false }),
     },
   );
-  await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');
-  return { record, done, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
+  await services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');
+  return { record, done, releases, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
 };
 
 test('an idle process closes after two minutes', async () => {
@@ -71,6 +73,77 @@ test('an idle process closes after two minutes', async () => {
   pass(1_000);
   assert.deepEqual(done, ['close']);
   assert.equal(services.sessions.live('x'), undefined);
+});
+
+/** An idle Codex session whose thread is saved, two minutes later. */
+const idleCodex = async (record: object = {}) => {
+  let busy = false;
+  const at = await withSession(false, { current: () => undefined, busy: () => busy }, 'codex');
+  Object.assign(at.record, { sessions: { codex: 'thread' } }, record);
+  const work = (): void => at.services.news.say('work', { conversation: 'x' });
+  work();
+  at.pass(120_000);
+  return { ...at, work, open: () => at.services.sessions.live('x') !== undefined, turn: (on: boolean) => ((busy = on), work()) };
+};
+
+test('an idle Codex thread closes only once Codex says that nothing of it goes on, and its driver lets go of it', async () => {
+  const at = await idleCodex();
+  assert.deepEqual([at.done, at.releases[0]?.thread, at.open()], [['releaseIdle'], 'thread', true]);
+  assert.equal(at.releases[0]?.accept(), true);
+  assert.deepEqual([at.done, at.open()], [['releaseIdle'], false], 'closing would interrupt what the driver watches');
+});
+
+test('a Codex thread that Codex says nothing sure about is asked for once more, and then left open', async () => {
+  const at = await idleCodex();
+  at.releases[0]?.retry();
+  at.pass(9_000);
+  assert.equal(at.releases.length, 1);
+  at.pass(1_000);
+  assert.equal(at.releases.length, 2);
+  at.releases[1]?.retry();
+  at.pass(600_000);
+  assert.deepEqual([at.releases.length, at.done, at.open()], [2, ['releaseIdle', 'releaseIdle'], true]);
+  at.work();
+  at.pass(120_000);
+  assert.equal(at.releases.length, 3, 'work that ends begins it again');
+});
+
+test('a Codex thread used again before the answer stays, whatever the answer is', async () => {
+  const at = await idleCodex();
+  at.turn(true);
+  assert.equal(at.releases[0]?.accept(), false);
+  assert.ok(at.open());
+  at.turn(false);
+  assert.equal(at.open(), true);
+  at.pass(120_000);
+  assert.equal(at.releases[1]?.accept(), true);
+});
+
+test('a Codex thread that cannot be taken up again is never asked to rest', async () => {
+  for (const record of [{ temporary: true }, { sessions: {} }]) {
+    const at = await idleCodex(record);
+    at.pass(600_000);
+    assert.deepEqual([at.done, at.open()], [[], true], JSON.stringify(record));
+  }
+});
+
+test("the process its peers share does not keep an idle Codex thread, a writer of its own does", async () => {
+  const at = await idleCodex();
+  at.say({ type: 'writers', active: ['native-command:1', 'process-tree'], unknown: true });
+  at.pass(120_000);
+  assert.equal(at.releases.length, 1);
+  at.say({ type: 'writers', active: ['process-tree'], unknown: true });
+  at.pass(120_000);
+  assert.equal(at.releases.length, 2);
+});
+
+test('only three idle processes stay warm; the threads of Codex, which share theirs, are not counted', async () => {
+  const left = async (vendor: 'claude' | 'codex'): Promise<number> => {
+    const at = await withSession(false, { current: () => undefined }, vendor);
+    for (const id of ['a', 'b', 'c', 'd']) await at.services.sessions.start(id, { vendor, model: null, effort: null, reason: '' } as never, 'turn');
+    return ['x', 'a', 'b', 'c', 'd'].filter((id) => at.services.sessions.live(id)).length;
+  };
+  assert.deepEqual([await left('claude'), await left('codex')], [3, 5]);
 });
 
 test('a background command keeps its process, and the two minutes start when it ends', async () => {
