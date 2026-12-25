@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { atOnce, closure, DURABILITY, importsOf, leftOut, ordered, PARTIAL, pool, READERS, select } from './test-changed.mjs';
+import { atOnce, closure, DURABILITY, importsOf, leftOut, LOCALE_RULES, ordered, PARTIAL, planScreen, pool, READERS, screenChecks, select } from './test-changed.mjs';
 
 const files = {
   'tests/node/a.test.ts': "import { a } from '../../src/a.ts';",
@@ -60,11 +60,12 @@ test('files at once follow the free memory, within the processors', () => {
   assert.equal(atOnce(0, 16), 2);
 });
 
-test('the nearest tests come first, the fastest first among them', () => {
+test('the tests never left out come first, then the nearest, the slowest first among them', () => {
   const near = select(['src/deep.ts'], graph);
   assert.equal(near.distance.get('tests/node/a.test.ts'), 2);
   const distance = new Map([['far', 3], ['slow', 1], ['quick', 1]]);
-  assert.deepEqual(ordered(['read-by-path', 'far', 'slow', 'quick'], distance, { slow: 9, quick: 1 }), ['quick', 'slow', 'far', 'read-by-path']);
+  assert.deepEqual(ordered(['read-by-path', 'far', 'quick', 'slow'], distance, { slow: 9, quick: 1 }), ['slow', 'quick', 'far', 'read-by-path']);
+  assert.deepEqual(ordered(['far', 'slow', 'kept'], distance, { slow: 9 }, new Set(['kept'])), ['kept', 'slow', 'far']);
 });
 
 test('past the budget nothing starts, and a run that left files out never reads as passed', async () => {
@@ -77,9 +78,63 @@ test('past the budget nothing starts, and a run that left files out never reads 
   const done = await pool(['a', 'b', 'c', 'd'], { width: 1, budget: 20, times, run, clock: () => now });
   assert.deepEqual(done, { ran: ['a', 'b', 'd'], failed: ['d'], left: ['c'] });
   const said = leftOut(done.left, 4);
-  assert.ok(said.startsWith(`${PARTIAL}: 1 of 4`) && said.endsWith('\n  c'), said);
+  assert.ok(said.startsWith(`${PARTIAL}: this run is partial`) && said.includes('1 of 4 test files were left out:\n  c\n') && said.includes('npm run test:all'), said);
+  const screen = leftOut([], 4, ['tests/ui/pin.check.ts'], 9);
+  assert.ok(screen.startsWith(PARTIAL) && screen.includes('1 of 9 screen check files were left out:\n  tests/ui/pin.check.ts\n'), screen);
   assert.equal(leftOut([], 4), '');
   assert.deepEqual((await pool(['a', 'b'], { width: 2, run: async () => true, clock: () => 0 })).left, []);
+});
+
+test('a file that is never left out runs past the budget, and one that runs too long is cut and counts as left out', async () => {
+  let now = 0;
+  const limits = [];
+  const run = async (file, limit) => {
+    limits.push([file, limit]);
+    now += 30;
+    return file === 'slow' ? 'cut' : true;
+  };
+  const done = await pool(['slow', 'kept', 'late'], { width: 1, budget: 40, cut: 48, must: new Set(['kept']), times: {}, run, clock: () => now });
+  assert.deepEqual(done, { ran: ['kept'], failed: [], left: ['late', 'slow'] });
+  assert.deepEqual(limits, [['slow', 48], ['kept', undefined]]);
+});
+
+const screens = {
+  'tests/ui/pin.check.ts': "import { check } from './check.ts';\nimport '../../ui/Pin.tsx';\ncheck(1); check(2);",
+  'tests/ui/app.check.ts': "import '../../ui/App.tsx';\ncheck(1);",
+  'tests/ui/i18n.check.ts': "check(1);",
+  'tests/ui/mojibake.check.ts': "check(1);",
+  'tests/ui/words.check.ts': "check(t('a.said'));",
+  'tests/ui/check.ts': '',
+  'ui/Pin.tsx': "import './pin.css';\nt('pin.title');",
+  'ui/pin.css': '',
+  'ui/App.tsx': "import './Pin.tsx';\nt('app.title');",
+};
+const checks = new Map(Object.keys(screens).filter((f) => f.endsWith('.check.ts')).map((f) => [f, closure(f, (file) => screens[file] ?? null)]));
+const sources = new Map(Object.entries(screens).filter(([f]) => f.endsWith('.ts') || f.endsWith('.tsx')));
+const asked = (changed, keys) => {
+  const { must, distance } = screenChecks(changed, checks, sources, keys);
+  return [must, Object.fromEntries(distance)];
+};
+
+test('a change on screen asks for the checks that import it, the direct ones nearest', () => {
+  assert.deepEqual(asked(['ui/Pin.tsx']), [[], { 'tests/ui/pin.check.ts': 1, 'tests/ui/app.check.ts': 2 }]);
+  assert.deepEqual(asked(['ui/pin.css']), [[], { 'tests/ui/pin.check.ts': 2, 'tests/ui/app.check.ts': 3 }]);
+  assert.deepEqual(asked(['tests/ui/words.check.ts']), [['tests/ui/words.check.ts'], {}]);
+  // What no check reaches by imports may be anywhere: all of them, as far.
+  assert.equal(Object.keys(asked(['ui/main.tsx'])[1]).length, checks.size);
+});
+
+test('a change of words asks for the rules of the languages and the checks that say or draw those words', () => {
+  assert.deepEqual(asked(['ui/locales/en.ts'], ['pin.title']), [LOCALE_RULES, { 'tests/ui/pin.check.ts': 1, 'tests/ui/app.check.ts': 2 }]);
+  assert.deepEqual(asked(['ui/locales/en.ts'], ['a.said']), [LOCALE_RULES, { 'tests/ui/words.check.ts': 0 }]);
+});
+
+test('the screen checks fit the time: what may not be skipped, then the nearest, and the rest is named', () => {
+  const selected = { must: ['m'], distance: new Map([['far', 2], ['small', 1], ['big', 1]]) };
+  const cost = (file) => ({ m: 1, big: 3, small: 1, far: 2 })[file];
+  assert.deepEqual(planScreen(selected, cost, 5), { files: ['big', 'm', 'small'], left: ['far'] });
+  // The nearest runs even when it alone is longer than the time.
+  assert.deepEqual(planScreen({ must: [], distance: new Map([['big', 1], ['far', 2]]) }, cost, 1), { files: ['big'], left: ['far'] });
 });
 
 test('only the tests run without the flush to disk: the app never loads that file, the durability tests keep the flush', () => {
