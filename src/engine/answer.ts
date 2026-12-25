@@ -365,10 +365,12 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
       cards.drop(id, reply, [requestId]);
       return deny();
     }
+    // Nothing on the disk decides a question. Its card comes at once: Codex ends the turn in the same breath as its plan.
+    if (isQuestion(tool)) return decide(turn, live, request, null, false);
     deciding.set(id, open.set(requestId, request));
     const folder = await folderOf(s, id);
     // A check that fails refuses, never allows.
-    const refused = !isQuestion(tool) && (await forbidden(tool, withoutMarks(tool, request.input), folder, live.permissions === 'dontAsk').catch(() => true));
+    const refused = await forbidden(tool, withoutMarks(tool, request.input), folder, live.permissions === 'dontAsk').catch(() => true);
     const stillAsked = open.get(requestId) === request && open.delete(requestId);
     if (open.size === 0 && deciding.get(id) === open) deciding.delete(id);
     if (!stillAsked) return;

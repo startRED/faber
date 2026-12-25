@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { Delivery } from '../../../src/contract/driver.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { askedEveryTime, outsideSandbox } from '../../../src/engine/approvals/every_time.ts';
+import { snap } from '../../../src/core/budget.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { PermissionMode, Settings, Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -677,14 +678,80 @@ test('a plan is not approved while the queue is full or an update holds new work
   assert.equal(d.approvals.mode(id), 'plan');
 });
 
-test('an approval whose message cannot be saved leaves the conversation in Plan', async () => {
-  const d = await desk({ settings: { permissions: 'plan' } });
+test('an approval that cannot be saved leaves the conversation in Plan, says so on the reply, and is not clicked twice', async () => {
+  for (const vendor of ['claude', 'codex'] as const) {
+    const d = await desk({ vendor, settings: { permissions: 'plan' } });
+    const { id, turn } = await d.working();
+    await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+    if (vendor === 'codex') d.done(id);
+    d.failing.saves = true;
+    assert.equal(await approve(d, id, turn.reply, 'plan', 'dontAsk'), 'error.settings.saveFailed');
+    const c = d.s.conversations.get(id);
+    assert.deepEqual([d.approvals.mode(id), c?.access, c?.queued ?? [], c?.messages.length], ['plan', undefined, [], 2]);
+    assert.deepEqual([d.waiting(id, turn.reply), c?.messages.at(-1)?.error], [[], 'error.settings.saveFailed']);
+    assert.equal(d.commands.filter(({ command }) => command.kind === 'send').length, 1, 'no work began');
+    d.failing.saves = false;
+    assert.equal(await approve(d, id, turn.reply, 'plan', null), STALE);
+  }
+});
+
+/** No quota left for hours. */
+const OUT = snap({ billing: 'subscription', windows: [['five_hour', { used: 1, resetsAt: 1_000_000, length: 18_000 } as never]] });
+/** Codex says its plan and the end of the turn in one breath. */
+const planOfCodex = async (d: D): Promise<{ id: string; reply: string }> => {
   const { id, turn } = await d.working();
-  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
-  d.failing.saves = true;
-  assert.equal(await approve(d, id, turn.reply, 'plan', 'dontAsk'), 'error.chat.saveFailed');
-  assert.equal(d.approvals.mode(id), 'plan');
-  assert.deepEqual(d.s.conversations.get(id)?.queued, []);
+  d.says(id, { type: 'permission', requestId: 'plan', tool: 'ExitPlanMode', input: { plan: 'x' } });
+  d.done(id);
+  await settled();
+  assert.deepEqual(d.waiting(id, turn.reply), ['plan'], 'the end of the turn never takes the plan along');
+  return { id, reply: turn.reply };
+};
+
+test('a plan is not approved without quota, and its card can be clicked again', async () => {
+  const d = await desk({ vendor: 'codex', settings: { permissions: 'plan' } });
+  const { id, reply } = await planOfCodex(d);
+  await until(() => d.lastOf(id).sent);
+  const before = structuredClone(d.s.conversations.get(id)?.messages);
+  d.around.snaps = { codex: OUT };
+  for (let i = 0; i < 2; i += 1) {
+    assert.equal(await approve(d, id, reply, 'plan', 'dontAsk'), 'error.quotaOut');
+    assert.deepEqual([d.approvals.mode(id), d.s.conversations.get(id)?.messages], ['plan', before]);
+  }
+  assert.equal(d.commands.filter(({ command }) => command.kind === 'send').length, 1);
+  d.around.snaps = {};
+  assert.equal(await approve(d, id, reply, 'plan', 'ask'), 'ok');
+});
+
+test('a new message of the person takes an older plan of Codex away, also one that no quota can answer', async () => {
+  const d = await desk({ vendor: 'codex', settings: { permissions: 'plan' } });
+  const { id, reply } = await planOfCodex(d);
+  d.around.snaps = { codex: OUT };
+  const req = { conversationId: id, area: 'chat' as const, text: 'Revise the second step.', images: [], files: [], choice: { vendor: 'codex' as const } };
+  // The stand-in of routing finds nobody else for it.
+  assert.equal(await keyOf(d.call('send', { req, access: null })), 'error.quotaOut');
+  const c = d.s.conversations.get(id);
+  assert.deepEqual([c?.messages.length, c?.messages.at(-1)?.error], [4, 'error.quotaOut']);
+  assert.equal(d.commands.filter(({ command }) => command.kind === 'send').length, 1, 'no second turn');
+  assert.deepEqual(d.waiting(id, reply), []);
+  assert.equal(await approve(d, id, reply, 'plan', 'ask'), STALE);
+  await d.s.conversations.saved(id);
+  assert.ok(d.disk.get(id)?.messages.every((m) => !m.permissions?.length), 'nor after a restart');
+});
+
+test('going on planning hands over the message that waited behind the card, still in Plan', async () => {
+  const d = await desk({ vendor: 'codex', settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  const req = { conversationId: id, area: 'chat' as const, text: 'Explain the second step.', images: [], files: [], choice: { vendor: 'codex' as const } };
+  await d.call('send', { req, access: null });
+  await d.call('time_queued', { id, turnId: d.s.conversations.get(id)?.queued?.[0]?.id ?? '', after: true });
+  d.says(id, { type: 'permission', requestId: 'plan', tool: 'ExitPlanMode', input: { plan: 'x' } });
+  d.done(id);
+  await settled();
+  assert.deepEqual([d.waiting(id, turn.reply), d.s.conversations.get(id)?.queued?.length], [['plan'], 1], 'it waits for the decision');
+  assert.equal(await approve(d, id, turn.reply, 'plan', null), 'ok');
+  await until(() => d.s.turns.current(id));
+  const c = d.s.conversations.get(id);
+  assert.deepEqual([c?.queued ?? [], c?.messages[2]?.text, d.approvals.mode(id), d.live.get(id)?.permissions], [[], 'Explain the second step.', 'plan', 'plan']);
 });
 
 test("Codex's finished plan waits after its turn and a restart, and goes once another turn starts", async () => {

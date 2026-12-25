@@ -93,6 +93,7 @@ export const crewDesk = async (t: TestContext, { on = 'codex', ...options }: Cre
   // The store's files of these modules, in memory.
   const files = { side: new Map<string, unknown>(), creative: [] as Record<string, unknown>[] };
   Object.assign(desk.s.store, {
+    archive: { transcripts: { appendCall: async () => {}, appendTool: async () => {}, appendPage: async () => {}, removeConversation: async () => {} } },
     sideChat: async (id: string) => structuredClone(files.side.get(id) ?? []),
     saveSideChat: async (id: string, _codec: unknown, thread: unknown) => void files.side.set(id, structuredClone(thread)),
     saveCreativeReview: async (review: Record<string, unknown>) => `receipt-${files.creative.push(review)}`,
