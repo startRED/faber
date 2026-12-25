@@ -1,0 +1,1258 @@
+[
+ {
+  "name": "i7 beginBy deadline",
+  "file": "drivers/claude/driver.ts",
+  "old": "?? this.#watch.deadline ?? this.#beginBy]",
+  "new": "?? this.#watch.deadline]",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 again",
+  "file": "drivers/claude/driver.ts",
+  "old": "{ type: 'unsent', again: true }",
+  "new": "{ type: 'unsent' }",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 beginBy tick",
+  "file": "drivers/claude/driver.ts",
+  "old": "if (deadline === undefined && this.#beginBy !== undefined && this.#beginBy <= now) return yield* this.#cutUnwanted();",
+  "new": "",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 begins",
+  "file": "drivers/claude/driver.ts",
+  "old": "if (this.#unwanted && messageStarts(msg)) yield* this.#unwantedBegins();",
+  "new": "",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 send queued",
+  "file": "drivers/claude/driver.ts",
+  "old": "if (this.#stopping) this.#queued.push(command.turn);",
+  "new": "if (this.#watch.stopping) this.#queued.push(command.turn);",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 compact queued",
+  "file": "drivers/claude/driver.ts",
+  "old": "if (this.#unwanted) this.#queued.push({ text: `/compact ${COMPACT_FOCUS}` });\n        else if",
+  "new": "if",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 drop queued",
+  "file": "drivers/claude/driver.ts",
+  "old": "if (this.#unwanted && this.#queued.length > 0) return this.#dropQueued();",
+  "new": "",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 stop once",
+  "file": "drivers/claude/driver.ts",
+  "old": "if (!this.#stopping && (this.#watch.active",
+  "new": "if (!this.#watch.stopping && (this.#watch.active",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 steer",
+  "file": "drivers/claude/driver.ts",
+  "old": "this.#replays && this.#watch.active && !this.#stopping;",
+  "new": "this.#replays && this.#watch.active && !this.#watch.stopping;",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 time anew",
+  "file": "drivers/claude/driver.ts",
+  "old": "    if (this.#unwanted === 'waits') {\n      this.#watch.finish();\n      this.#watch.begin();\n    }\n",
+  "new": "",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 begun",
+  "file": "drivers/claude/driver.ts",
+  "old": "this.#unwanted = 'begun';",
+  "new": "",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 cut clears",
+  "file": "drivers/claude/driver.ts",
+  "old": "  *#cutUnwanted(): Steps {\n    this.#beginBy = undefined;",
+  "new": "  *#cutUnwanted(): Steps {",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 cut watch",
+  "file": "drivers/claude/driver.ts",
+  "old": "    this.#beginBy = undefined;\n    this.#watch.interrupt(this.#clock.now());",
+  "new": "    this.#beginBy = undefined;",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 drop unsent",
+  "file": "drivers/claude/driver.ts",
+  "old": "    this.#queued = [];\n    this.#emit({ type: 'unsent' });",
+  "new": "    this.#queued = [];",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 drop empties",
+  "file": "drivers/claude/driver.ts",
+  "old": "    this.#queued = [];\n    this.#emit({ type: 'unsent' });",
+  "new": "    this.#emit({ type: 'unsent' });",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 finished clears",
+  "file": "drivers/claude/driver.ts",
+  "old": "    this.#unwanted = undefined;\n    this.#beginBy = undefined;",
+  "new": "    this.#beginBy = undefined;",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 answers",
+  "file": "drivers/claude/driver.ts",
+  "old": "this.#watch.active && !this.#stopping && !this.#retiring && !this.#closed",
+  "new": "this.#watch.active && !this.#watch.stopping && !this.#retiring && !this.#closed",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i7 search",
+  "file": "drivers/claude/driver.ts",
+  "old": "!working && this.#watch.active && !this.#stopping &&",
+  "new": "!working && this.#watch.active && !this.#watch.stopping &&",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "i10 narrowed level",
+  "file": "engine/sessions/level.ts",
+  "old": "live.narrowed === true || ",
+  "new": "",
+  "tests": [
+   "engine/narrowed"
+  ]
+ },
+ {
+  "name": "i10 looks level",
+  "file": "engine/sessions/level.ts",
+  "old": " || (live.looks ?? 0) > 0",
+  "new": "",
+  "tests": [
+   "engine/narrowed"
+  ]
+ },
+ {
+  "name": "i10 mcp",
+  "file": "engine/mcp_servers.ts",
+  "old": "if (!enabled) (s.sessions as Partial<WithTakenBack>).serverGone?.(name, projectId);",
+  "new": "",
+  "tests": [
+   "engine/tools"
+  ]
+ },
+ {
+  "name": "i10 mcp on",
+  "file": "engine/mcp_servers.ts",
+  "old": "if (!enabled) (s.sessions",
+  "new": "(s.sessions",
+  "tests": [
+   "engine/tools"
+  ]
+ },
+ {
+  "name": "i10 notes",
+  "file": "engine/memory/notes.ts",
+  "old": "await (s.sessions as Partial<WithTakenBack>).neverTouch?.(id);",
+  "new": "",
+  "tests": [
+   "engine/memory"
+  ]
+ },
+ {
+  "name": "i10 own edit",
+  "file": "engine/own_servers.ts",
+  "old": "if (edit) gone(s, `${PREFIX}${trim(server.name)}`);",
+  "new": "",
+  "tests": [
+   "engine/tools"
+  ]
+ },
+ {
+  "name": "i10 own removed",
+  "file": "engine/own_servers.ts",
+  "old": "    gone(s, switched);\n",
+  "new": "",
+  "tests": [
+   "engine/tools"
+  ]
+ },
+ {
+  "name": "i10 kit removed",
+  "file": "engine/tools/commands.ts",
+  "old": "      computer?.revoke();\n      gone(id);",
+  "new": "      computer?.revoke();",
+  "tests": [
+   "engine/tools_commands"
+  ]
+ },
+ {
+  "name": "i10 kit off",
+  "file": "engine/tools/commands.ts",
+  "old": "if (!enabled) gone(id);",
+  "new": "",
+  "tests": [
+   "engine/tools_commands"
+  ]
+ },
+ {
+  "name": "i10 kit on",
+  "file": "engine/tools/commands.ts",
+  "old": "if (!enabled) gone(id);",
+  "new": "gone(id);",
+  "tests": [
+   "engine/tools_commands"
+  ]
+ },
+ {
+  "name": "mem quick",
+  "file": "engine/local.ts",
+  "old": "list.find(true)",
+  "new": "list.find()",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "mem nothing new",
+  "file": "engine/local/list.ts",
+  "old": "if (others?.every((one) => passed.some((old) => isDeepStrictEqual(old, one)))) return;",
+  "new": "",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "mem passed all",
+  "file": "engine/local/list.ts",
+  "old": "passed.some((old) => isDeepStrictEqual(old, one))",
+  "new": "passed.some((old) => old.file === one.file)",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "mem page looks",
+  "file": "engine/local/list.ts",
+  "old": "quick ? (saved.passed ?? []) : []",
+  "new": "saved.passed ?? []",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "mem left out",
+  "file": "engine/local/list.ts",
+  "old": "!fresh.some((model) => model.file === file)",
+  "new": "true",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "mem writes once",
+  "file": "engine/local/list.ts",
+  "old": "if (!isDeepStrictEqual(left, now().passed ?? [])) await",
+  "new": "await",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "mem big disk",
+  "file": "engine/local/found.ts",
+  "old": "return left < 0 ? undefined : out;",
+  "new": "return out;",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "mem stops",
+  "file": "engine/local/found.ts",
+  "old": "      if (left < 0) return;\n",
+  "new": "",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "mem links",
+  "file": "engine/local/found.ts",
+  "old": "if ((await behind).has(await real(at))) continue;",
+  "new": "",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "mem model",
+  "file": "engine/local/found.ts",
+  "old": "if (listed.has(at) || !isModel(at)) continue;",
+  "new": "if (listed.has(at)) continue;",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "mem depth",
+  "file": "engine/local/found.ts",
+  "old": "deep > 0 && !entry.isFile()",
+  "new": "!entry.isFile()",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "mem listed",
+  "file": "engine/local/found.ts",
+  "old": "if (listed.has(at) || !isModel(at)) continue;",
+  "new": "if (!isModel(at)) continue;",
+  "tests": [
+   "engine/local"
+  ]
+ },
+ {
+  "name": "local about",
+  "file": "engine/local/look.ts",
+  "old": "if (first == null) return [];",
+  "new": "if (first == null) return [[id, { size: 0, context: null, experts: false }]];",
+  "tests": [
+   "engine/local",
+   "engine/local_fetch",
+   "engine/local_trial"
+  ]
+ },
+ {
+  "name": "local known",
+  "file": "engine/local/look.ts",
+  "old": "if (had.has(at)) return [];",
+  "new": "",
+  "tests": [
+   "engine/local",
+   "engine/local_fetch",
+   "engine/local_trial"
+  ]
+ },
+ {
+  "name": "local twice",
+  "file": "engine/local/look.ts",
+  "old": "had.add(at);",
+  "new": "",
+  "tests": [
+   "engine/local",
+   "engine/local_fetch",
+   "engine/local_trial"
+  ]
+ },
+ {
+  "name": "local answers",
+  "file": "engine/local/look.ts",
+  "old": "header && answers(header) ?",
+  "new": "header ?",
+  "tests": [
+   "engine/local",
+   "engine/local_fetch",
+   "engine/local_trial"
+  ]
+ },
+ {
+  "name": "local twins size",
+  "file": "engine/local/look.ts",
+  "old": ".filter((at) => sizeOf(at) === size)",
+  "new": "",
+  "tests": [
+   "engine/local",
+   "engine/local_fetch",
+   "engine/local_trial"
+  ]
+ },
+ {
+  "name": "local header refused",
+  "file": "engine/local/fetch.ts",
+  "old": "if (!seen.header) throw new Fail('error.localModel.file');",
+  "new": "",
+  "tests": [
+   "engine/local",
+   "engine/local_fetch",
+   "engine/local_trial"
+  ]
+ },
+ {
+  "name": "local kept id",
+  "file": "engine/local/list.ts",
+  "old": "{ ...kept, id }",
+  "new": "kept",
+  "tests": [
+   "engine/local",
+   "engine/local_fetch",
+   "engine/local_trial"
+  ]
+ },
+ {
+  "name": "local experts",
+  "file": "engine/local/trial.ts",
+  "old": "!(await models.look(model.file)).header?.experts",
+  "new": "false",
+  "tests": [
+   "engine/local",
+   "engine/local_fetch",
+   "engine/local_trial"
+  ]
+ },
+ {
+  "name": "digest main thread",
+  "file": "store/install/download.ts",
+  "old": "!isMainThread || (await stat(path)).size <= SMALL",
+  "new": "true",
+  "tests": [
+   "store/install"
+  ]
+ },
+ {
+  "name": "digest small",
+  "file": "store/install/download.ts",
+  "old": "(await stat(path)).size <= SMALL",
+  "new": "false",
+  "tests": [
+   "store/install"
+  ]
+ },
+ {
+  "name": "digest closes",
+  "file": "store/install/download.ts",
+  "old": "    signal?.removeEventListener('abort', stop);\n    await own.close();",
+  "new": "    signal?.removeEventListener('abort', stop);",
+  "tests": [
+   "store/install"
+  ]
+ },
+ {
+  "name": "digest abort",
+  "file": "store/install/download.ts",
+  "old": "  signal?.addEventListener('abort', stop, { once: true });\n  try {\n    return await own.run",
+  "new": "  try {\n    return await own.run",
+  "tests": [
+   "store/install"
+  ]
+ },
+ {
+  "name": "download again whole",
+  "file": "store/install/download.ts",
+  "old": "from = have = 0;",
+  "new": "have = 0;",
+  "tests": [
+   "store/install"
+  ]
+ },
+ {
+  "name": "download hashes all",
+  "file": "store/install/download.ts",
+  "old": "if (from === 0) return hash.digest('hex');",
+  "new": "return hash.digest('hex');",
+  "tests": [
+   "store/install"
+  ]
+ },
+ {
+  "name": "gguf steps",
+  "file": "store/local_models/gguf.ts",
+  "old": "if (++this.#steps > STEPS)",
+  "new": "if (false)",
+  "tests": [
+   "store/local_gguf"
+  ]
+ },
+ {
+  "name": "computer private write",
+  "file": "engine/computer.ts",
+  "old": "for (const id of [...standing.keys()]) write(id);",
+  "new": "",
+  "tests": [
+   "engine/computer_turn"
+  ]
+ },
+ {
+  "name": "computer holders only standing",
+  "file": "engine/computer.ts",
+  "old": "for (const id of [...standing.keys()]) write(id);",
+  "new": "for (const id of holders()) write(id);",
+  "tests": [
+   "engine/computer_turn"
+  ]
+ },
+ {
+  "name": "computer due mayHold",
+  "file": "engine/computer.ts",
+  "old": "mayHold(id, session) && (await on()",
+  "new": "true && (await on()",
+  "tests": [
+   "engine/computer_turn"
+  ]
+ },
+ {
+  "name": "computer due on",
+  "file": "engine/computer.ts",
+  "old": "mayHold(id, session) && (await on().catch(() => false))",
+  "new": "mayHold(id, session)",
+  "tests": [
+   "engine/computer_turn"
+  ]
+ },
+ {
+  "name": "approvals follow",
+  "file": "engine/approvals.ts",
+  "old": "    cards.follow(turn);\n",
+  "new": "",
+  "tests": [
+   "engine/approvals_orders",
+   "engine/approvals"
+  ]
+ },
+ {
+  "name": "approvals clearOlder",
+  "file": "engine/approvals.ts",
+  "old": "    clearOlder(id, turn.reply);\n  });",
+  "new": "  });",
+  "tests": [
+   "engine/approvals_orders",
+   "engine/approvals"
+  ]
+ },
+ {
+  "name": "stale permissions",
+  "file": "engine/sessions/shared.ts",
+  "old": "before.permissions !== after.permissions || ",
+  "new": "",
+  "tests": [
+   "engine/sessions"
+  ]
+ },
+ {
+  "name": "stale tuning",
+  "file": "engine/sessions/shared.ts",
+  "old": " || !isDeepStrictEqual(tuningOf(before), tuningOf(after))",
+  "new": "",
+  "tests": [
+   "engine/sessions"
+  ]
+ },
+ {
+  "name": "stale hooks",
+  "file": "engine/sessions/shared.ts",
+  "old": "? [] : ['project']",
+  "new": "? [] : ['chat', 'project']",
+  "tests": [
+   "engine/sessions"
+  ]
+ },
+ {
+  "name": "stale hooks none",
+  "file": "engine/sessions/shared.ts",
+  "old": "? [] : ['project']",
+  "new": "? [] : []",
+  "tests": [
+   "engine/sessions"
+  ]
+ },
+ {
+  "name": "notStarted key",
+  "file": "drivers/process.ts",
+  "old": "error instanceof Fail ? error.key : ",
+  "new": "",
+  "tests": [
+   "drivers/claude_session",
+   "drivers/codex-opening"
+  ]
+ },
+ {
+  "name": "notStarted claude",
+  "file": "drivers/claude/session.ts",
+  "old": "fail(notStarted('Claude Code', error), true)",
+  "new": "fail(`Claude Code could not start: ${String(error)}`, true)",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "notStarted codex",
+  "file": "drivers/codex/server.ts",
+  "old": "inbox.close(notStarted('Codex', error));",
+  "new": "inbox.close(`Codex could not start: ${String(error)}`);",
+  "tests": [
+   "drivers/codex-opening"
+  ]
+ },
+ {
+  "name": "unsure halt",
+  "file": "engine/keep_going.ts",
+  "old": "      case DELIVERY_UNKNOWN:\n        return halt(id, reply, HALT_DELIVERY_UNKNOWN);\n",
+  "new": "",
+  "tests": [
+   "engine/keep_going"
+  ]
+ },
+ {
+  "name": "unsure queue",
+  "file": "engine/turns/queue.ts",
+  "old": " && last.error !== DELIVERY_UNKNOWN",
+  "new": "",
+  "tests": [
+   "engine/keep_going",
+   "engine/turns"
+  ]
+ },
+ {
+  "name": "late price",
+  "file": "engine/sessions/ask.ts",
+  "old": ", late: true });",
+  "new": "});",
+  "tests": [
+   "engine/routing",
+   "engine/warm"
+  ]
+ },
+ {
+  "name": "late price none",
+  "file": "engine/sessions/ask.ts",
+  "old": "else if (cost !== null) s.routing.spent",
+  "new": "else if (false) s.routing.spent",
+  "tests": [
+   "engine/routing",
+   "engine/warm"
+  ]
+ },
+ {
+  "name": "late books",
+  "file": "engine/routing/books.ts",
+  "old": "if (late) {",
+  "new": "if (false) {",
+  "tests": [
+   "engine/routing",
+   "engine/warm"
+  ]
+ },
+ {
+  "name": "late books saved",
+  "file": "engine/routing/books.ts",
+  "old": "offset(s.clock.now()));\n        return save(true);",
+  "new": "offset(s.clock.now()));\n        return;",
+  "tests": [
+   "engine/routing",
+   "engine/warm"
+  ]
+ },
+ {
+  "name": "aside paid",
+  "file": "engine/aside.ts",
+  "old": "    paid();\n",
+  "new": "",
+  "tests": [
+   "engine/routing",
+   "engine/warm",
+   "engine/helpers",
+   "engine/helpers_side"
+  ]
+ },
+ {
+  "name": "aside paying",
+  "file": "engine/aside.ts",
+  "old": "paid: s.routing.paying?.(vendor) ?? (() => {})",
+  "new": "paid: () => {}",
+  "tests": [
+   "engine/routing",
+   "engine/warm",
+   "engine/helpers",
+   "engine/helpers_side"
+  ]
+ },
+ {
+  "name": "helper paying",
+  "file": "engine/helpers.ts",
+  "old": "paid: s.routing.paying?.(vendor) ?? (() => {})",
+  "new": "paid: () => {}",
+  "tests": [
+   "engine/helpers",
+   "engine/helpers_side"
+  ]
+ },
+ {
+  "name": "helper paid",
+  "file": "engine/helpers/working.ts",
+  "old": "    run.paid();\n",
+  "new": "",
+  "tests": [
+   "engine/helpers",
+   "engine/helpers_side"
+  ]
+ },
+ {
+  "name": "ask paying",
+  "file": "engine/sessions/ask.ts",
+  "old": "    paid = s.routing.paying?.(vendor) ?? paid;\n",
+  "new": "",
+  "tests": [
+   "engine/warm",
+   "engine/routing"
+  ]
+ },
+ {
+  "name": "ask paid",
+  "file": "engine/sessions/ask.ts",
+  "old": "        paid();\n",
+  "new": "",
+  "tests": [
+   "engine/warm",
+   "engine/routing"
+  ]
+ },
+ {
+  "name": "flight aside",
+  "file": "engine/unbounded.ts",
+  "old": "      finish(vendor);\n      accounts.save(true);\n    };",
+  "new": "      accounts.save(true);\n    };",
+  "tests": [
+   "engine/routing"
+  ]
+ },
+ {
+  "name": "flight once",
+  "file": "engine/unbounded.ts",
+  "old": "      if (!open) return;\n",
+  "new": "",
+  "tests": [
+   "engine/routing"
+  ]
+ },
+ {
+  "name": "flight count",
+  "file": "engine/unbounded.ts",
+  "old": "    let open = true;\n    count(vendor);\n",
+  "new": "    let open = true;\n",
+  "tests": [
+   "engine/routing"
+  ]
+ },
+ {
+  "name": "view recovery",
+  "file": "engine/conversations/view.ts",
+  "old": "tools, recovery: _recovery, ...rest",
+  "new": "tools, ...rest",
+  "tests": [
+   "engine/quota_end"
+  ]
+ },
+ {
+  "name": "transfer saved",
+  "file": "engine/recovery.ts",
+  "old": "(saved || chosen({ conversation: id, reply }))",
+  "new": "chosen({ conversation: id, reply })",
+  "tests": [
+   "engine/quota_end"
+  ]
+ },
+ {
+  "name": "move reason",
+  "file": "engine/recovery.ts",
+  "old": "      m.reason = reason;\n",
+  "new": "",
+  "tests": [
+   "engine/quota_end"
+  ]
+ },
+ {
+  "name": "unchanged status",
+  "file": "engine/recovery.ts",
+  "old": " && lastOf(id)?.status === status;",
+  "new": ";",
+  "tests": [
+   "engine/quota_end"
+  ]
+ },
+ {
+  "name": "queue same",
+  "file": "engine/recovery.ts",
+  "old": "    if (!same()) return;\n",
+  "new": "",
+  "tests": [
+   "engine/quota_end"
+  ]
+ },
+ {
+  "name": "over",
+  "file": "engine/recovery.ts",
+  "old": "const over = !queued && lastOf(id)?.status === 'error' && !keepsGoing(id);",
+  "new": "const over = false;",
+  "tests": [
+   "engine/quota_end"
+  ]
+ },
+ {
+  "name": "over keeps",
+  "file": "engine/recovery.ts",
+  "old": "=== 'error' && !keepsGoing(id);",
+  "new": "=== 'error';",
+  "tests": [
+   "engine/quota_end"
+  ]
+ },
+ {
+  "name": "over recovery",
+  "file": "engine/recovery.ts",
+  "old": "if (over) m.recovery = kept(t);\n      else delete m.recovery;",
+  "new": "delete m.recovery;",
+  "tests": [
+   "engine/quota_end"
+  ]
+ },
+ {
+  "name": "again same",
+  "file": "engine/recovery.ts",
+  "old": "    if (!same()) return true;\n",
+  "new": "",
+  "tests": [
+   "engine/quota_end"
+  ]
+ },
+ {
+  "name": "began",
+  "file": "engine/routing.ts",
+  "old": "startedAt: began ?? work.startedAt",
+  "new": "startedAt: work.startedAt",
+  "tests": [
+   "engine/routing"
+  ]
+ },
+ {
+  "name": "began vendor",
+  "file": "engine/unbounded.ts",
+  "old": "if (was?.vendor !== vendor) return undefined;",
+  "new": "if (!was) return undefined;",
+  "tests": [
+   "engine/routing"
+  ]
+ },
+ {
+  "name": "one codex process",
+  "file": "drivers/codex/open.ts",
+  "old": ": account ? await readCodexAccountModels(control, account) :",
+  "new": ":",
+  "tests": [
+   "drivers/codex-open"
+  ]
+ },
+ {
+  "name": "codexSaid wired",
+  "file": "engine/routing.ts",
+  "old": "models?.(watch.codexSaid)",
+  "new": "models?.()",
+  "tests": [
+   "engine/quota_watch",
+   "engine/routing"
+  ]
+ },
+ {
+  "name": "codexSaid empty",
+  "file": "engine/quota_watch.ts",
+  "old": "if (closed || events.length === 0) return;",
+  "new": "if (closed) return;",
+  "tests": [
+   "engine/quota_watch"
+  ]
+ },
+ {
+  "name": "codexSaid changed",
+  "file": "engine/quota_watch.ts",
+  "old": "events.length === 0) return;\n      codexPlan(events);\n      changed('codex');",
+  "new": "events.length === 0) return;\n      codexPlan(events);",
+  "tests": [
+   "engine/quota_watch"
+  ]
+ },
+ {
+  "name": "late drops",
+  "file": "drivers/late_session.ts",
+  "old": "filter(({ kind }) => kind !== 'send' && kind !== 'steer')",
+  "new": "filter(() => true)",
+  "tests": [
+   "drivers/open"
+  ]
+ },
+ {
+  "name": "late steer",
+  "file": "drivers/late_session.ts",
+  "old": "kind !== 'send' && kind !== 'steer'",
+  "new": "kind !== 'send'",
+  "tests": [
+   "drivers/open"
+  ]
+ },
+ {
+  "name": "compact stop",
+  "file": "engine/compact.ts",
+  "old": "if (h?.run && h.run.sid === undefined) ended(id, false);",
+  "new": "",
+  "tests": [
+   "engine/stopped_start"
+  ]
+ },
+ {
+  "name": "compact ownTurn",
+  "file": "engine/compact.ts",
+  "old": "case 'ownTurn'",
+  "new": "case 'ownTurnX' as 'ownTurn'",
+  "tests": [
+   "engine/compact",
+   "engine/compact_turn",
+   "engine/own_turn"
+  ]
+ },
+ {
+  "name": "cards own",
+  "file": "engine/approvals/cards.ts",
+  "old": " || known.own || known.card.tool",
+  "new": " || known.card.tool",
+  "tests": [
+   "engine/approvals_orders",
+   "engine/approvals"
+  ]
+ },
+ {
+  "name": "cards answering",
+  "file": "engine/approvals/cards.ts",
+  "old": " || known.own || known.card.tool",
+  "new": " || known.own || known.answering || known.card.tool",
+  "tests": [
+   "engine/approvals_orders",
+   "engine/approvals"
+  ]
+ },
+ {
+  "name": "cards sid",
+  "file": "engine/approvals/cards.ts",
+  "old": " || known.sid !== sid",
+  "new": "",
+  "tests": [
+   "engine/approvals_orders",
+   "engine/approvals"
+  ]
+ },
+ {
+  "name": "cards plan",
+  "file": "engine/approvals/cards.ts",
+  "old": " || known.card.tool === 'ExitPlanMode'",
+  "new": "",
+  "tests": [
+   "engine/approvals_orders",
+   "engine/approvals"
+  ]
+ },
+ {
+  "name": "cards move",
+  "file": "engine/approvals/cards.ts",
+  "old": "        known.reply = reply;\n",
+  "new": "        desks.get(id)?.set(request, { ...known, reply });\n",
+  "tests": [
+   "engine/approvals_orders",
+   "engine/approvals"
+  ]
+ },
+ {
+  "name": "wider level",
+  "file": "engine/sessions/level.ts",
+  "old": "strictness(live.permissions) < strictness(now.permissions) || ",
+  "new": "",
+  "tests": [
+   "engine/narrowed",
+   "engine/own_turn",
+   "engine/own_turn_cut"
+  ]
+ },
+ {
+  "name": "wider level any",
+  "file": "engine/sessions/level.ts",
+  "old": "strictness(live.permissions) < strictness(now.permissions)",
+  "new": "live.permissions !== now.permissions",
+  "tests": [
+   "engine/narrowed",
+   "engine/own_turn",
+   "engine/own_turn_cut"
+  ]
+ },
+ {
+  "name": "wider hooks",
+  "file": "engine/sessions/level.ts",
+  "old": "return hooks || ",
+  "new": "return ",
+  "tests": [
+   "engine/narrowed",
+   "engine/own_turn",
+   "engine/own_turn_cut"
+  ]
+ },
+ {
+  "name": "wider hooks guarded",
+  "file": "engine/sessions/level.ts",
+  "old": "!now.userHooks && guarded(now.permissions);",
+  "new": "!now.userHooks;",
+  "tests": [
+   "engine/narrowed",
+   "engine/own_turn",
+   "engine/own_turn_cut"
+  ]
+ },
+ {
+  "name": "wider web",
+  "file": "engine/sessions/level.ts",
+  "old": "webStrictness(live.tuning?.web ?? 'live') < webStrictness(s.store.settings.now().webSearch ?? 'live')",
+  "new": "false",
+  "tests": [
+   "engine/narrowed",
+   "engine/own_turn",
+   "engine/own_turn_cut"
+  ]
+ },
+ {
+  "name": "wider web any",
+  "file": "engine/sessions/level.ts",
+  "old": "webStrictness(live.tuning?.web ?? 'live') < webStrictness(",
+  "new": "webStrictness(live.tuning?.web ?? 'live') !== webStrictness(",
+  "tests": [
+   "engine/narrowed",
+   "engine/own_turn",
+   "engine/own_turn_cut"
+  ]
+ },
+ {
+  "name": "wider paused",
+  "file": "engine/sessions/level.ts",
+  "old": "    // Nothing may start in it at all now.\n    return true;",
+  "new": "    return false;",
+  "tests": [
+   "engine/narrowed",
+   "engine/own_turn",
+   "engine/own_turn_cut"
+  ]
+ },
+ {
+  "name": "claude crossed",
+  "file": "drivers/claude/driver.ts",
+  "old": "(this.#stopping || !this.#crossed(msg))",
+  "new": "true",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "claude crossed stop",
+  "file": "drivers/claude/driver.ts",
+  "old": "(this.#stopping || !this.#crossed(msg))",
+  "new": "!this.#crossed(msg)",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "claude settled ahead",
+  "file": "drivers/claude/driver.ts",
+  "old": "this.#background.owes || this.#ahead ?",
+  "new": "this.#background.owes ?",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "claude unwanted tools",
+  "file": "drivers/claude/driver.ts",
+  "old": "this.#unwanted ? noSuchServer(at(request, 'message')) : ",
+  "new": "",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "claude unwanted asks",
+  "file": "drivers/claude/driver.ts",
+  "old": "      if (event.type === 'permission') yield* this.#decide(event.requestId, deny('The person stopped this.'));\n",
+  "new": "",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "claude unwanted done",
+  "file": "drivers/claude/driver.ts",
+  "old": "      if (event.type === 'done') this.#background.hold(event);\n      return;\n",
+  "new": "      return;\n",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "claude unwanted begin",
+  "file": "drivers/claude/driver.ts",
+  "old": "      return this.#watch.begin();\n    }\n    this.#unwanted",
+  "new": "      return;\n    }\n    this.#unwanted",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "claude crossed kind",
+  "file": "drivers/claude/driver.ts",
+  "old": " && ofCommand(msg) && this.#ahead;",
+  "new": " && this.#ahead;",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "claude crossed ahead",
+  "file": "drivers/claude/driver.ts",
+  "old": " && ofCommand(msg) && this.#ahead;",
+  "new": " && ofCommand(msg);",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "claude echoes",
+  "file": "drivers/claude/driver.ts",
+  "old": "return this.#echoes && this",
+  "new": "return this",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "claude own read",
+  "file": "drivers/claude/driver.ts",
+  "old": "    if (type === 'result' && !ofCommand(msg)) this.#ownRead();\n",
+  "new": "",
+  "tests": [
+   "drivers/claude_session"
+  ]
+ },
+ {
+  "name": "again set",
+  "file": "engine/recovery.ts",
+  "old": "...(t.retried || t.moving ? { again: true } : {})",
+  "new": "",
+  "tests": [
+   "engine/quota_end"
+  ]
+ },
+ {
+  "name": "again retried only",
+  "file": "engine/recovery.ts",
+  "old": "t.retried || t.moving ?",
+  "new": "t.moving ?",
+  "tests": [
+   "engine/quota_end"
+  ]
+ },
+ {
+  "name": "asked held",
+  "file": "engine/auto/held.ts",
+  "old": "own ? askedOf(own) : last.model",
+  "new": "own ? own.model : last.model",
+  "tests": [
+   "engine/sessions",
+   "engine/helpers"
+  ]
+ },
+ {
+  "name": "asked lead",
+  "file": "engine/helpers/choice.ts",
+  "old": "p.model === askedOf(live)",
+  "new": "p.model === live.model",
+  "tests": [
+   "engine/sessions",
+   "engine/helpers"
+  ]
+ },
+ {
+  "name": "late tells",
+  "file": "drivers/late_session.ts",
+  "old": "void (closing.signal.aborted || stopped())",
+  "new": "undefined",
+  "tests": [
+   "drivers/open"
+  ]
+ },
+ {
+  "name": "late closed tells",
+  "file": "drivers/late_session.ts",
+  "old": "void (closing.signal.aborted || stopped())",
+  "new": "void stopped()",
+  "tests": [
+   "drivers/open"
+  ]
+ },
+ {
+  "name": "late closed",
+  "file": "drivers/late_session.ts",
+  "old": "if (command.kind === 'close') closing.abort();",
+  "new": "",
+  "tests": [
+   "drivers/open"
+  ]
+ },
+ {
+  "name": "claude closed",
+  "file": "drivers/claude/session.ts",
+  "old": "if (late.closing.aborted) {",
+  "new": "if (false) {",
+  "tests": [
+   "drivers/open",
+   "drivers/claude_session"
+  ]
+ }
+]
