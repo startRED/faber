@@ -15,6 +15,7 @@ import { wrapUp } from '../../drivers/progress.ts';
 import { takeChars, trimEnd } from '../../lib/text.ts';
 import { commandTokens } from '../../projects/project/checks.ts';
 import { ok, text } from '../../projects/verify.ts';
+import { neverRan } from '../../projects/verify/outcome.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Conversation, FailedCheck, Message, QueuedTurn, ToolUse } from '../../shared/model.ts';
 import type { VerifyLevel, VerifyOutcome } from '../../shared/projects.ts';
@@ -28,6 +29,7 @@ const failuresOf = (outcome: VerifyOutcome): FailedCheck[] =>
   outcome.checks
     .filter((c) => c.verdict === 'failed' || c.verdict === 'notFinished')
     .map(({ command, summary, failures = [] }) => ({ command, lines: [...(summary ? [summary] : []), ...failures.slice(0, SHOWN).map((f) => trimEnd(f))] }));
+/** What the agent is asked to fix; a check that cannot start here is nothing it can. */
 const repairText = (outcome: VerifyOutcome): string =>
   `${REFUSED}: Faber ran the project's checks and they failed.\n\n${text(outcome)}\n\nFix these failures, re-run the checks until they exit 0, then conclude again with the <|faber-wrap-up|> JSON block. After ${MAX_ASKS} failed attempts, Faber stops the task as needs_you (never done).`;
 /** A message of the person's, or a report, that goes out by itself once the turn is over. */
@@ -132,11 +134,13 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
     }
     const passed = verdictsOf(outcome).passed.length;
     if (ok(outcome)) return passed === 0 ? doubt(turn) : change(turn, (m) => void (m.checks = { state: 'passed', passed, failed: [] }));
-    const failed = failuresOf(outcome);
-    if (await repair(turn, outcome, passed, failed)) return;
+    // What never started stays out of what goes back to the agent: it would be sent to fix the same thing at every task.
+    const ran = { ...outcome, checks: outcome.checks.filter((c) => !neverRan(c)) };
+    const broken = !ok(ran);
+    if (broken && (await repair(turn, ran, passed, failuresOf(ran)))) return;
     change(turn, (m) => {
-      m.checks = { state: 'needsYou', passed, failed };
-      needsYou(m, { failed: true });
+      m.checks = { state: 'needsYou', passed, failed: failuresOf(outcome) };
+      needsYou(m, broken ? { failed: true } : {});
     });
     halt(turn);
   };

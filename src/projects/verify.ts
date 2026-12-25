@@ -15,7 +15,7 @@ import { type Journal, journal as journalIn, type Known } from './verify/journal
 import { ledger as ledgerIn, proofKey, type Ledger } from './verify/ledger.ts';
 import { type Log, noLog, openLog } from './verify/log.ts';
 import { type RunJobs, SMALL } from './verify/clean.ts';
-import { DEADLINE, nothing, result } from './verify/outcome.ts';
+import { DEADLINE, MOVED, nothing, result } from './verify/outcome.ts';
 import { inputKey, type Local, localVars, NO_LOCAL, onNode, plan, type Planned, resultVariable, rustChecks, toolchain, type Vars } from './verify/plan.ts';
 import { check as runCheck, type Guard, GUARD_EVERY, type Ran, type Runner, type Spec } from './verify/run.ts';
 import { type Manifest, reads, rustDependents, rustManifests } from './verify/select.ts';
@@ -173,10 +173,21 @@ export function verifier(options: VerifierOptions): Verifier {
   let unknown: Set<string> | undefined = new Set();
 
   const place = (folder: string, command: string): string => JSON.stringify([folder, command]);
-  const inFront = async (): Promise<boolean> => (await guard?.()) ?? false;
+  /** A guard that does not answer in time counts as no game, and a stop never waits for it. */
+  const inFront = async (stop: AbortSignal = new AbortController().signal): Promise<boolean> => {
+    if (!guard) return false;
+    const done = new AbortController();
+    const late = pause(clock, GUARD_EVERY, AbortSignal.any([stop, done.signal])).then(() => false);
+    late.catch(() => {});
+    try {
+      return await until(Promise.race([Promise.resolve(guard()), late]), stop);
+    } finally {
+      done.abort();
+    }
+  };
   /** While a game is in front, no new check starts: the run waits, reading the guard now and then. */
   const gameOver = async (stop: AbortSignal): Promise<void> => {
-    while (await inFront()) await pause(clock, GUARD_EVERY, stop);
+    while (await inFront(stop)) await pause(clock, GUARD_EVERY, stop);
   };
 
   /** The ledger key of a check on `content`: its pass serves any copy of the project. */
@@ -282,7 +293,7 @@ export function verifier(options: VerifierOptions): Verifier {
       await gameOver(stop);
       const release = check.heavy ? await gate.admit(known.peak, free, stop) : () => {};
       // Read again: a game may have started while the build waited.
-      const game = await inFront().catch((e: unknown) => {
+      const game = await inFront(stop).catch((e: unknown) => {
         release();
         throw e;
       });
@@ -349,34 +360,49 @@ export function verifier(options: VerifierOptions): Verifier {
     todo.sort((a, b) => Number(a.check.heavy) - Number(b.check.heavy) || Number(b.known.failed) - Number(a.known.failed) || cost(a) - cost(b));
     stop.throwIfAborted();
     const { log, at } = todo.length === 0 ? { log: noLog } : await openLog(folder, `${clock.now()}-${level}.log`);
-    const passes: Todo[] = [];
+    let passes: { todo: Todo; out: VerifyCheck }[] = [];
+    const one = async (next: Todo): Promise<VerifyCheck> => {
+      const { check, key } = next;
+      const release = await admitted(turn, next);
+      try {
+        // Another copy may have passed the same check on the same content while this one waited for its turn.
+        if (level === 'fast' && (await passedBefore(turn, check, key))) return without(check.command, 'unchanged');
+        await log.line(`== ${check.command} ==`);
+        const out = await attempt(turn, next, log);
+        if (out.verdict === 'passed') passes.push({ todo: next, out });
+        else await forget(turn, next, out.verdict === 'failed');
+        return out;
+      } finally {
+        release();
+      }
+    };
+    /** What each pass would be of now; undefined when git cannot tell. */
+    const contentNow = async (): Promise<(pass: Todo) => string | undefined> => {
+      const now = passes.length > 0 && request.again ? await until(request.again().catch(() => undefined), stop) : changed;
+      return ({ check }) => now && inputKey(check, local, now);
+    };
+    const moved = ({ key }: Todo, now: string | undefined): boolean => key !== undefined && now !== undefined && now !== key;
     try {
       const installed = await install(turn, todo, log);
       if (installed) results.push(installed);
-      for (const next of todo) {
-        const { check, key } = next;
-        const release = await admitted(turn, next);
-        try {
-          // Another copy may have passed the same check on the same content while this one waited for its turn.
-          if (level === 'fast' && (await passedBefore(turn, check, key))) {
-            results.push(without(check.command, 'unchanged'));
-            continue;
-          }
-          await log.line(`== ${check.command} ==`);
-          const out = await attempt(turn, next, log);
-          results.push(out);
-          if (out.verdict === 'passed') passes.push(next);
-          else await forget(turn, next, out.verdict === 'failed');
-        } finally {
-          release();
-        }
+      for (const next of todo) results.push(await one(next));
+      // A pass counts only for the content it was read from. What changed meanwhile is checked once more; when that changes
+      // too (a check that writes the files it reads), the pass stands, says so and is not remembered.
+      let keyNow = await contentNow();
+      const again = passes.filter(({ todo }) => moved(todo, keyNow(todo)));
+      if (again.length > 0) {
+        passes = passes.filter((pass) => !again.includes(pass));
+        for (const { todo, out } of again) results[results.indexOf(out)] = await one({ ...todo, key: keyNow(todo) });
+        keyNow = await contentNow();
+      }
+      for (const { todo, out } of passes) {
+        const now = keyNow(todo);
+        if (moved(todo, now)) out.summary = `${out.summary ?? ''}; ${MOVED}`;
+        else if (now !== undefined) await remember(turn, todo);
       }
     } finally {
       await log.close();
     }
-    // A pass counts for the content it was read from only when that content stayed as it was until the end.
-    const after = passes.length > 0 && request.again ? await request.again().catch(() => undefined) : changed;
-    for (const pass of passes) if (after && inputKey(pass.check, local, after) === pass.key) await remember(turn, pass);
     // The screen and the agent read the checks in the order the project declares them.
     const order = ({ command }: VerifyCheck): number => (commands.includes(command) ? commands.indexOf(command) : commands.length);
     results.sort((a, b) => order(a) - order(b));
@@ -391,7 +417,7 @@ export function verifier(options: VerifierOptions): Verifier {
   const unknownIn = (folder: string): boolean => !unknown || [...unknown].some((other) => overlaps(other, folder));
   return {
     unknownIn,
-    gameInFront: inFront,
+    gameInFront: () => inFront(),
     idle: () => running.size === 0,
     busy: (folder) => [...running.values()].some((r) => r.folder === folder),
     activeIn: (folder) => [...running.values()].some((r) => overlaps(r.folder, folder)) || unknownIn(folder),
