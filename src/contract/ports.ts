@@ -642,7 +642,7 @@ export interface Plans {
    * The closing block of a reply, taken off its text: `turns` hands it over when the CLI says the turn is done, before anything
    * reads how the reply ended. The box is on the reply when this returns, or why it was refused.
    */
-  closed(turn: TurnRef, block: ClosingBlock): void | Promise<void>;
+  closed(turn: TurnRef, block: ClosingBlock, signal?: AbortSignal): void | Promise<void>;
   /** Weighs a closing block again, as when it came with the reply. */
   conclude(turn: TurnRef, input: unknown): void;
   /** The done Faber refused on this reply, taken once: what the block said and how many calls the reply had by then. */

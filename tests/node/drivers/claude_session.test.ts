@@ -660,6 +660,19 @@ test('while a stopped message is still to begin, a stop of the next one keeps it
   assert.equal(process.unread, 0, 'what was stopped never goes');
 });
 
+test('a queued exit beats an overdue Stop', async () => {
+  let now = 1000;
+  const { process, session, heard } = play(launch('chat'), undefined, { timers: { ...heldClock(), now: () => now } });
+  session.send({ text: 'work' });
+  await settle();
+  session.interrupt();
+  process.ending = { code: '7', stderr: 'already exited' };
+  process.exit();
+  now += 5001;
+  await settle();
+  assert.match(heard.of('error')[0]?.message ?? '', /exit 7.*already exited/);
+});
+
 test('an overdue Stop runs before the next queued line', async () => {
   let now = 1000;
   const { process, session, heard } = play(launch('chat'), undefined, { timers: { ...heldClock(), now: () => now } });

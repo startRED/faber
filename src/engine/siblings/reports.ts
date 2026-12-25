@@ -246,10 +246,10 @@ export const reports = (s: Services) => {
   /** A report that a refused start left waiting goes out: only where one is next, so nothing the person queued goes by itself. */
   const retry = (): void => {
     if (closing || !ready) return;
-    for (const c of [...s.conversations.loaded()]) if (c.queued?.[nextQueued(c)]?.wake?.why === 'wake.childDone') s.turns.drain(c.id);
+    for (const c of [...s.conversations.loaded()]) if (!waitingDisk.has(c.id) && c.queued?.[nextQueued(c)]?.wake?.why === 'wake.childDone') s.turns.drain(c.id);
   };
   const freed = ({ conversation }: { readonly conversation: string }): void => {
-    if (owed.has(conversation)) refill(conversation).catch(lost);
+    if ((ready || opening) && !waitingDisk.has(conversation) && owed.has(conversation)) refill(conversation).catch(lost);
   };
   s.news.on('turnStarted', freed);
   s.news.on('queueChanged', freed);
@@ -273,6 +273,7 @@ export const reports = (s: Services) => {
       // Before the work the close cut goes on, and after the accounts were read.
       s.clock.after(RESUME_WAIT - 1000, () => {
         ready = true;
+        for (const conversation of owed.keys()) freed({ conversation });
         retry();
       });
     },

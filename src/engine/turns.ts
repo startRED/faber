@@ -73,7 +73,7 @@ interface Turn extends Stream {
   /** 0 until its CLI has it. */
   sid: number;
   work?: Dispatch;
-  conclusion?: Promise<boolean>;
+  conclusion?: { saved: Promise<boolean>; controller: AbortController; cancel?: () => void };
   /** It was started again once on a new session, after the old one could not be found. */
   retried: boolean;
   resumed: boolean;
@@ -569,23 +569,28 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
     return true;
   };
-  const finish = (turn: Turn): void => {
+  const finish = (turn: Turn, completed = false): void => {
     const { conversation, conclusion } = turn;
-    if (conclusion && replyOf(turn)?.status === 'done') {
-      const late = Promise.withResolvers<boolean>();
-      const cancel = s.clock.after(30_000, () => late.resolve(false));
-      void Promise.race([conclusion, late.promise]).then((saved) => {
-        cancel();
+    if (conclusion && completed) {
+      const close = (saved: boolean): void => {
         if (open.get(conversation) !== turn || turn.conclusion !== conclusion) return;
+        conclusion.cancel?.();
         delete turn.conclusion;
-        if (!saved) change(turn, (m) => {
-          delete m.wrapUp;
-          m.status = 'error';
-          m.error = 'error.chat.saveFailed';
+        if (!saved) conclusion.controller.abort();
+        change(turn, (m) => {
+          m.status = saved ? 'done' : 'error';
+          if (!saved) m.error = 'error.chat.saveFailed';
         });
         finish(turn);
-      });
+      };
+      conclusion.cancel = s.clock.after(30_000, () => close(false));
+      void conclusion.saved.then(close);
       return;
+    }
+    if (conclusion) {
+      delete turn.conclusion;
+      conclusion.cancel?.();
+      conclusion.controller.abort();
     }
     turn.stopWaiting?.();
     written.letGo(conversation);
@@ -760,7 +765,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const now = s.clock.now();
     const cost = counted(conversation, vendor, model, reply.at, event);
     change(turn, (m) => {
-      m.status = ok ? 'done' : 'stopped';
+      m.status = !ok ? 'stopped' : turn.conclusion ? 'streaming' : 'done';
       if (why !== undefined) m.error = why;
       if (ok) {
         m.took = Math.max(0, now - m.at);
@@ -792,7 +797,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!ok && !byPerson && moveBroke(turn, limit)) return;
     if (limit) return limited(turn, event.reason);
     if (ended) s.sessions.retire(conversation, true);
-    finish(turn);
+    finish(turn, ok);
   };
   /** It had moved here from another AI, and its reply is ended as it was there. */
   const moveBroke = (turn: Turn, limit: boolean): boolean => soft('routing.moveBroke', () => s.routing.moveBroke(turn, limit), false);
@@ -898,7 +903,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const refuse = (live: LiveSession | undefined, event: { readonly id: string }): void => live?.session.helperReply(event.id, false, 'The turn has ended.');
   const permission = (turn: Turn | undefined, live: LiveSession | undefined, event: Extract<EngineEvent, { type: 'permission' }>): void => {
     const deny = (): void => void live?.session.answer(event.requestId, false);
-    if (!turn || replyOf(turn)?.status !== 'streaming') return deny();
+    if (!turn || turn.conclusion?.cancel || replyOf(turn)?.status !== 'streaming') return deny();
     // At once, since the CLI may take it back in the same breath. Whatever breaks while it is decided, the answer is no.
     const decided = async (): Promise<void> => {
       await s.approvals.asked(refOf(turn), { requestId: event.requestId, tool: event.tool, input: event.input, askedAt: s.clock.now() });
@@ -975,8 +980,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     change(turn, (m) => void (payload = release(m, turn)));
     const closing = payload;
     if (kept && closing) {
-      const saved = soft('plans.closed', () => s.plans.closed(refOf(turn), closing), undefined);
-      if (saved) turn.conclusion = saved.then(() => true, () => false);
+      const controller = new AbortController();
+      const saved = soft('plans.closed', () => s.plans.closed(refOf(turn), closing, controller.signal), undefined);
+      if (saved) turn.conclusion = { controller, saved: saved.then(() => true, () => false) };
     }
   };
   /** A project's reply may end with a block for Faber alone: its words wait until it is known that they are none. */
@@ -1039,8 +1045,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const under = open.get(conversation);
     const turn = under?.sid === sid ? under : undefined;
     const live = s.sessions.live(conversation);
+    if (turn?.conclusion?.cancel && (event.type === 'done' || event.type === 'error')) return;
     // An approved plan ends its reply while the process still closes: it may tell what it used, and starts no more work.
-    const over = turn !== undefined && replyOf(turn)?.status === 'done';
+    const over = turn !== undefined && (turn.conclusion?.cancel !== undefined || replyOf(turn)?.status === 'done');
     if (over && LATE.has(event.type)) return;
     // The end of a step of the main agent is saved at once by what the step itself keeps.
     if (turn && ENDS.has(event.type)) messageLater(s, turn.conversation, turn.reply, (m) => movesOn(m, event));
@@ -1618,7 +1625,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     soft('helpers.stop', () => s.helpers.stop(id, `${byPerson ? 'an explicit stop request' : turn && watch.silenced(id, turn.reply) ? 'the silence watchdog' : 'the engine'} interrupted the calling conversation`), undefined);
     soft('sessions.stopReplaced', () => s.sessions.stopReplaced(id), undefined);
     const live = s.sessions.live(id);
-    if (turn && (rested || live?.sid !== turn.sid)) {
+    if (turn && (turn.conclusion?.cancel || rested || live?.sid !== turn.sid)) {
       // Its CLI never had it, is gone, or rests after a cut: there is nothing to wait for. What runs beside the turn still stops.
       if (rested) live?.session.interrupt();
       stopWaiting(id);
