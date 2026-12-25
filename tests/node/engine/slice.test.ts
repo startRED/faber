@@ -6,8 +6,9 @@ import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { calls, Engine, type Said } from '../../../scripts/compare/engine.mjs';
+import { temporaryFolder } from '../temp.ts';
 
-const ROOT = resolve('F:/wt/ts-tmp/turn', `slice-${process.pid}`);
+const ROOT = temporaryFolder('slice');
 process.env.FABER_TS_HOST = resolve(import.meta.dirname, 'support/entry.ts');
 // A program that just ended may keep its folder for a moment.
 after(() => rm(ROOT, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
