@@ -14,7 +14,7 @@ import type { Aside } from '../../../src/shared/engine.ts';
 import type { Message, Vendor, WrapUp } from '../../../src/shared/model.ts';
 import type { ChangePatch, FileChange } from '../../../src/shared/projects.ts';
 import { keyOf, settled, until } from './support/desk.ts';
-import { type CrewDesk, crewDesk, type CrewOptions } from './support/helpers.ts';
+import { type CrewDesk, crewDesk, type CrewOptions, realRouting } from './support/helpers.ts';
 
 // ---- What a reviewer reads ----
 
@@ -244,6 +244,18 @@ test('a question stops when the person, the account or its process says so', asy
   await ask(id, 'Four?');
   await d.call('clear_asides', { id });
   assert.deepEqual([await thread(id), d.opened[3]?.closed, d.kept.side.get(id)], [[], true, []]);
+});
+
+test('paid credit that goes away ends a question of that AI, and only of it', async (t) => {
+  const { d, talk, ask, thread } = await sideDesk(t, { replaced: { routing: realRouting } });
+  for (const vendor of ['claude', 'codex'] as const) d.s.routing.signals(vendor, { billing: 'subscription', creditBalance: 100 });
+  const id = talk('codex');
+  await ask(id, 'One?');
+  d.s.routing.signals('claude', { creditBalance: 90 });
+  assert.equal((await thread(id))[0]?.state, 'running');
+  d.s.routing.signals('codex', { creditBalance: 90 });
+  assert.deepEqual((await thread(id)).map((a) => [a.state, a.error]), [['failed', 'error.quotaOut']]);
+  assert.equal(d.opened[0]?.closed, true);
 });
 
 test('the side thread carries its last answered turns, and the record its end', () => {

@@ -10,7 +10,7 @@ import { snap } from '../../../src/core/budget.ts';
 import type { Settings, Vendor } from '../../../src/shared/model.ts';
 import { transcriptStore } from '../../../src/store/transcript.ts';
 import { keyOf, settled, until } from './support/desk.ts';
-import { type CrewDesk, crewDesk, type CrewOptions, type Helper } from './support/helpers.ts';
+import { type CrewDesk, crewDesk, type CrewOptions, type Helper, realRouting } from './support/helpers.ts';
 
 const LEADS: readonly (readonly [lead: Vendor, helper: Vendor])[] = [['claude', 'codex'], ['codex', 'claude']];
 const forBoth = (name: string, count: number, story: (d: CrewDesk, id: string, ...team: Helper[]) => Promise<void>, options: CrewOptions = {}): void => {
@@ -393,6 +393,18 @@ test('a helper ends as soon as its AI may bill beyond the plan', async (t) => {
   d.s.news.say('quota', { vendor: 'claude' } as never);
   assert.deepEqual(d.atWork(id), ['Piece 0'], 'the account of another AI says nothing of it');
   d.s.news.say('quota', { vendor: 'codex' } as never);
+  assert.equal(h0?.closed, true);
+  assert.match(d.replies()[0]?.[2] ?? '', /would be billed beyond its subscription/);
+});
+
+test('paid credit of its AI that goes away ends a helper', async (t) => {
+  const d = await crewDesk(t, { replaced: { routing: realRouting } });
+  for (const vendor of ['claude', 'codex'] as const) d.s.routing.signals(vendor, { billing: 'subscription', creditBalance: 100 });
+  const { id, team: [h0] } = await d.crew(1);
+  assert.equal(h0?.vendor, 'codex');
+  d.s.routing.signals('codex', { creditBalance: 100 });
+  assert.deepEqual(d.atWork(id), ['Piece 0'], 'the same credit was not spent');
+  d.s.routing.signals('codex', { creditBalance: 90 });
   assert.equal(h0?.closed, true);
   assert.match(d.replies()[0]?.[2] ?? '', /would be billed beyond its subscription/);
 });

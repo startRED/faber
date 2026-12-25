@@ -11,7 +11,6 @@ import { localCall, NO_ANSWER, report } from '../drivers/helper.ts';
 import { field, isRecord } from '../lib/json.ts';
 import { byCodePoint, takeChars, trim } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Vendor } from '../shared/model.ts';
 import { asides } from './aside.ts';
 import { creativeJudges } from './creative_judges.ts';
 import { type Asking, Gone, opening, type Opened } from './helpers/opening.ts';
@@ -21,6 +20,7 @@ import { team } from './helpers/team.ts';
 import { working } from './helpers/working.ts';
 import { unlessMissing } from './not_ported.ts';
 import { reviews } from './review.ts';
+import type { QuotaNews } from './routing/paid.ts';
 import { stages } from './stage.ts';
 
 const BY_PERSON = 'the person stopped this helper; go on without this piece and do not hand it out again unless they ask';
@@ -227,16 +227,16 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     Promise.resolve(s.waits.wait(conversation, { until }, note) as unknown).catch(() => s.log('the wait for a helper was not saved'));
   };
   /** Nobody approved paid use for a helper: it ends as soon as its AI may bill beyond the plan. */
-  const stopPaid = (vendor: Vendor): void => {
+  const stopPaid = ({ vendor, spent = false }: QuotaNews): void => {
     const mine = [...runs.values()].filter((run) => run.vendor === vendor);
     if (mine.length === 0) return;
     const its = s.routing.snap(vendor);
     const paid = its.billing !== 'subscription' && vendor !== 'gemini';
-    if (!paid && !its.overageActive && !(its.paidFallback && exhausted(its, s.clock.now() / 1000))) return;
+    if (!spent && !paid && !its.overageActive && !(its.paidFallback && exhausted(its, s.clock.now() / 1000))) return;
     for (const run of mine) work.end(run, false, 'the other AI would be billed beyond its subscription');
   };
 
-  s.news.on('quota', ({ vendor }) => stopPaid(vendor));
+  s.news.on('quota', stopPaid);
   s.news.on('toolEnded', ({ conversation, call }) => {
     if (record.tool(conversation, call)?.name === 'Helper') record.echoed(conversation, call, runs.has(call) || starting.has(call));
     talk.startTimers(conversation);
