@@ -61,6 +61,8 @@ test('a line too long for one scan is never cut inside a secret', async () => {
 test('a long line is read once, not again from each of its letters', () => {
   const began = performance.now();
   for (const line of ['x', 'x-', 'key', 'a.b:', '://a:', 'bearer ']) assert.ok(!hasSecret(line.repeat(65_536 / line.length)), line);
+  for (const line of ['password=', 'password: ab ', 'eyJ', 'sk-', 'npm_a', 'cookie: a', 'AKIA', '://a:b', '://', 'authorization: bearer ', '-----BEGIN ', 'xox', 'token:"', '=a.'])
+    hasSecret(line.repeat(65_536 / line.length));
   // Milliseconds; from every letter it took more than 15 seconds.
   assert.ok(performance.now() - began < 5000);
 });
@@ -90,6 +92,40 @@ test('a password in an address and what a request signs in with are secrets, and
     assert.ok(hasSecret(said), said);
   for (const said of ['http://localhost:5173/@vite/client', 'https://user@host/path', 'git@github.com:a/b.git', 'Bearer authentication is on', 'https://example.org:8080/a?b=c@d', 'Authorization: missing'])
     assert.ok(!hasSecret(said), said);
+});
+
+test('the tokens of services, and a value whose name says it is a secret, are withheld', () => {
+  const x = (n: number): string => 'aB3dE5fG7h'.repeat(9).slice(0, n);
+  for (const said of [
+    `sk-ant-api03-${x(40)}`, `sk-${x(40)}`, `sk_live_${x(24)}`, `AIza${x(35)}`, `xoxb-1234567890-${x(20)}`, `npm_${x(36)}`, `pypi-${x(40)}`, `hf_${x(34)}`, `ghu_${x(36)}`,
+    `ghr_${x(36)}`, `got eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.${x(20)}`, `x-api-key: ${x(20)}`, `Set-Cookie: sid=${x(20)}; Path=/`, `https://${x(30)}@example.org/a.git`,
+    `GET /a?access_token=${x(20)}`, 'DB_PASSWORD=correcthorse', `aws_secret_access_key=${x(40)}`, 'postgres://user:pa/ss@host/db', `Authorization: Bearer ${'abcdefgh'.repeat(3)}`,
+    '-----BEGIN PGP PRIVATE KEY BLOCK-----', '-----BEGIN EC PRIVATE KEY-----', 'PuTTY-User-Key-File-3: ssh-ed25519', `AKIA is the prefix of AKIA${'A1B2'.repeat(4)}`, '{"password": "hunter22"}',
+    'secret = "s3cr3t-value"',
+  ])
+    assert.ok(hasSecret(said), said);
+  for (const said of [
+    "src/a.ts(3,5): error TS2322: Type 'string' is not assignable to type 'Token'.", 'const password = req.body.password;', 'password: string', 'token=$TOKEN', 'GITHUB_TOKEN=${{ secrets.TOKEN }}',
+    'error: unexpected token: Identifier', 'Unexpected token (12:34)', 'tokens: 123456789', 'npm_config_registry_and_a_long_name_here', 'sk-learn-something-long-enough-here', 'a task-3f2a9c81d0e4b7a6f5c2 ran',
+    'http://localhost:5173/@vite/client', 'https://registry.npmjs.org:443/@scope/pkg', 'password=****************', 'test secret rotation ... ok', 'missing api key: set OPENAI_API_KEY', 'key: 12345678',
+    'commit 3f2a9c81d0e4b7a6f5c23f2a9c81d0e4b7a6f5c2', 'ssh://git@github.com/a/b.git',
+  ])
+    assert.ok(!hasSecret(said), said);
+});
+
+test('output in UTF-16 holds no secret either, in both byte orders', async () => {
+  const text = `ok 1\n${TOKEN}\nok 2\n${KEY}ok 3\n`;
+  for (const bytes of [Buffer.from(text, 'utf16le'), Buffer.from(text, 'utf16le').swap16()]) {
+    for (const size of [1, 700, 1 << 20]) {
+      const out: Uint8Array[] = [];
+      const cleaner = new Cleaner(async (part) => void out.push(Uint8Array.from(part)));
+      for (let at = 0; at < bytes.length; at += size) await cleaner.push(bytes.subarray(at, at + size));
+      await cleaner.end();
+      const said = Buffer.concat(out).toString('latin1').replaceAll('\0', '');
+      assert.ok(!said.includes(TOKEN) && !said.includes('kkkk'), said);
+      for (const line of ['ok 1', 'ok 2', 'ok 3']) assert.ok(said.includes(line), line);
+    }
+  }
 });
 
 test("neither the log of a check nor what the agent reads holds a printed secret, nor the log of the agent's own test run", async () => {

@@ -45,6 +45,20 @@ export interface Ledger {
   prune(keep: number, keepFor: number): Promise<void>;
 }
 
+/** Passes kept only while Faber is open. */
+export function memoryLedger(most: number): Ledger {
+  const passes = new Set<string>();
+  return {
+    has: async (key) => passes.has(key),
+    async record(key) {
+      if (passes.size >= most) passes.clear();
+      passes.add(key);
+    },
+    forget: async (key) => void passes.delete(key),
+    prune: async () => {},
+  };
+}
+
 export function ledger(dir: string, now: () => number = Date.now): Ledger {
   const file = (key: string): string => {
     if (!/^[0-9a-fA-F]{40}$/.test(key)) throw new Error('not a ledger key');

@@ -1,14 +1,25 @@
 // The person's own MCP servers: saved, read back without their values, and handed to sessions (`projects/own_launch.ts`).
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { Services } from '../contract/ports.ts';
-import { fullName, save, view } from '../core/own_servers.ts';
+import { FOLDER, fullName, save, view } from '../core/own_servers.ts';
 import { trim } from '../lib/text.ts';
 import { resolve } from '../projects/own_launch.ts';
 import { Fail } from '../shared/failure.ts';
 
 export type OwnServers = Pick<HandlersOf<'tools'>, 'own_mcp_servers' | 'save_own_mcp_server' | 'remove_own_mcp_server'>;
 
-export const ownServers = (s: Services, find: typeof resolve = resolve): OwnServers => ({
+export function ownServers(s: Services, find: typeof resolve = resolve): OwnServers {
+  // Files a crash left behind: each holds the person's keys, and no session of this run reads one yet.
+  try {
+    rmSync(join(s.dataDir, FOLDER, 'launch'), { recursive: true, force: true });
+  } catch {
+    s.log('the settings an earlier run left for its tool servers could not be removed');
+  }
+  return handlers(s, find);
+}
+const handlers = (s: Services, find: typeof resolve): OwnServers => ({
   /** Never with the values of variables and headers; `off` is the switch of the project. */
   own_mcp_servers({ projectId }) {
     const off = (projectId ? s.projects.get(projectId)?.disabledMcpServers : undefined) ?? [];

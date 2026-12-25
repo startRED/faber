@@ -57,6 +57,8 @@ export const channelHost = ({ version, testHooks, dispatch, feed }: Door): Chann
   return {
     backend,
     tell(event) {
+      // What the person's own terminal prints is for the window alone: keys and passwords show there.
+      if (event.type === 'terminal' || event.type === 'terminalExit') return;
       if (event.type === 'running') {
         running = event.items.map((item) => item.conversationId);
         for (const heard of runs) heard(running);

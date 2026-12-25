@@ -19,6 +19,8 @@ export interface Repo extends Scripted {
   /** The agent left its branch: the copy's HEAD is a commit no branch has. */
   detached: boolean;
   tracked: string;
+  /** What `ls-files -v` says: files git was told not to look at. */
+  marked: string;
   ignored: boolean;
   /** Status lines git gives only when asked in full: new files the repository's settings hide, and files it ignores. */
   hidden: string;
@@ -30,6 +32,10 @@ export interface Repo extends Scripted {
   onStatus?: (() => unknown) | undefined;
   beforeBranchDelete?: (() => unknown) | undefined;
   onBranchLookup?: (() => unknown) | undefined;
+  /** What every copy's HEAD is, unless it is on no branch; false when git does not say. */
+  head: string | false;
+  /** What every branch of Faber's is at. */
+  tip: string;
   /** The work trees git knows, there or not: path, then branch. */
   readonly trees: Map<string, string>;
   /** Every call's arguments joined by a space. */
@@ -61,10 +67,10 @@ export const repository = (root: string): Repo => {
     if (line === 'symbolic-ref --quiet --short HEAD') return branchOf(cwd);
     if (line === 'rev-parse --absolute-git-dir') return `${join(repo.root, '.git/worktrees', basename(cwd))}\n`;
     if (line === 'rev-parse --path-format=absolute --git-common-dir') return `${join(repo.root, '.git')}\n`;
-    if (line === 'rev-parse --verify --quiet HEAD') return `${repo.detached ? LOOSE : HEAD}\n`;
+    if (line === 'rev-parse --verify --quiet HEAD') return repo.detached ? LOOSE : repo.head;
     if (line.startsWith('rev-parse --verify --quiet refs/heads/faber/')) {
       await once('onBranchLookup');
-      return branches.has(last.slice('refs/heads/'.length)) && `${HEAD}\n`;
+      return branches.has(last.slice('refs/heads/'.length)) && `${repo.tip}\n`;
     }
     if (line.startsWith('worktree add')) {
       const rest = args.slice(args[2] === '--lock' ? 3 : 2);
@@ -90,7 +96,7 @@ export const repository = (root: string): Repo => {
     if (line.startsWith('merge-base --is-ancestor')) return repo.merged && '';
     if (args[0] === 'merge-base' || args[0] === 'diff') return false;
     if (line === 'worktree list --porcelain -z') {
-      return [[repo.root, 'main'], ...trees].map(([at, branch]) => `worktree ${at}\0HEAD ${HEAD}\0branch refs/heads/${branch}\0\0`).join('');
+      return [[repo.root, 'main'], ...trees].map(([at, branch]) => `worktree ${at}\0HEAD ${repo.detached ? LOOSE : repo.tip}\0branch refs/heads/${branch}\0\0`).join('');
     }
     if (line.startsWith('worktree remove --force --force -- ')) return trees.delete(last) && '';
     if (line.startsWith('branch -D')) {
@@ -99,12 +105,13 @@ export const repository = (root: string): Repo => {
       return '';
     }
     if (args[0] === 'maintenance') return '';
+    if (line === 'ls-files -v -z') return repo.marked;
     if (args[0] === 'ls-files') return repo.tracked;
     if (line.startsWith('--no-literal-pathspecs check-ignore --quiet -- ./')) return repo.ignored && '';
     throw new Error(`unexpected git command: ${line}`);
   };
   const repo: Repo = {
-    ...scripted(answer), root, dirty: false, held: false, related: false, merged: false, detached: false, tracked: '', ignored: false, hidden: '', left: '', unreadable: false, trees,
+    ...scripted(answer), root, dirty: false, held: false, related: false, merged: false, detached: false, tracked: '', marked: '', tip: HEAD, head: HEAD, ignored: false, hidden: '', left: '', unreadable: false, trees,
     said: () => repo.calls.map(({ args }) => args.join(' ')),
   };
   return repo;

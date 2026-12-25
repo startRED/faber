@@ -7,7 +7,9 @@ import { committed } from '../../core/follow.ts';
 import { addWords, runsInBackground } from '../../core/model.ts';
 import { command, isCheck } from '../../core/nudge.ts';
 import { made } from '../../core/proof.ts';
+import { isRecord } from '../../lib/json.ts';
 import { takeChars } from '../../lib/text.ts';
+import { TOOL as CONVERSATION } from '../../drivers/sibling.ts';
 import { TOOL_OUTPUT_CHARS, type EngineEvent, type ToolResultEvent } from '../../contract/driver.ts';
 import { type Payload, Trailer } from '../../drivers/progress.ts';
 import type { Message, Part, ToolUse } from '../../shared/model.ts';
@@ -87,11 +89,11 @@ const beginStep = (m: Message, on: Stream, event: Extract<EngineEvent, { type: '
 
 const modified = (file: string): number | null => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null;
 /** The result on the step it belongs to, which may be one of an earlier reply. */
-export const endStep = (m: Message, event: ToolResultEvent, parts: readonly Part[], folder: string, now: number): void => {
+export const endStep = (m: Message, event: ToolResultEvent, parts: readonly Part[], folder: string, now: number, failureTail?: string): void => {
   const { id, ok, declined, exitCode, text } = event;
   changeTool(m, id, (tool) => {
-    const { made: _made, exitCode: before, parts: _parts, declined: _declined, ...rest } = tool;
-    const ended: ToolUse = { ...rest, ok, ended: now, output: takeChars(text, TOOL_OUTPUT_CHARS), ...(declined ? { declined } : {}), ...(parts.length ? { parts: [...parts] } : {}) };
+    const { made: _made, exitCode: before, parts: _parts, declined: _declined, failure_tail: _tail, ...rest } = tool;
+    const ended: ToolUse = { ...rest, ok, ended: now, output: takeChars(text, TOOL_OUTPUT_CHARS), ...(declined ? { declined } : {}), ...(parts.length ? { parts: [...parts] } : {}), ...(failureTail === undefined ? {} : { failure_tail: failureTail }) };
     if (declined) return ended;
     const code = exitCode ?? before;
     if (code !== undefined) ended.exitCode = code;
@@ -106,6 +108,9 @@ export const endStep = (m: Message, event: ToolResultEvent, parts: readonly Part
   else delete m.commits;
   settleFacts(m, id);
 };
+/** The agent reads the saved output of a command, its own or of a conversation it started. */
+export const readsCommands = ({ name, input }: ToolUse): boolean =>
+  name === CONVERSATION && isRecord(input) && typeof input.action === 'string' && input.action.trim() === 'command_results';
 /** What a subagent changed and checked, once its call ended. */
 export const settleFacts = (m: Message, id: string): void => {
   const call = toolIn(m, id);

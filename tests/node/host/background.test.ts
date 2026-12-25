@@ -29,7 +29,7 @@ const office = async (level: PermissionMode) => {
   const driver = { probe: async () => {}, runs: (mode: string) => mode, canFork: () => false, open, close: async () => {} };
   const tools = (() => ({
     port: {
-      busy: () => false, working: () => false, tuning: async () => ({}), standing: async () => ({ all: '' }), servers: () => {},
+      busy: () => false, working: () => false, tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), servers: () => {},
       delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], guide: { kind: 'off' }, release: () => {} }),
     },
   })) as unknown as ModuleFactory<'tools'>;
