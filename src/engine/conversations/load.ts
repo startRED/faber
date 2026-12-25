@@ -2,6 +2,7 @@
 // typing for ever, and what waited behind it goes only when the person sends it.
 import { foundCommits, holdQueue } from '../../core/model.ts';
 import { hasOpenPermission, holdReturns } from '../wait/rules.ts';
+import { endKind, runningItem } from '../turns/running.ts';
 import { editable } from '../../store/messages.ts';
 import type { Conversation, Message, ToolUse } from '../../shared/model.ts';
 
@@ -43,6 +44,19 @@ export const settle = (m: Message, now: number, newId: () => string): void => {
 };
 
 const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/**
+ * Whether a conversation just read is already what `afterReading` makes of it, and asks nothing of the person: then its newest
+ * messages may be shown before the rest is read.
+ */
+export const atRest = (c: Conversation): boolean => {
+  const last = c.messages.at(-1);
+  return (
+    last !== undefined && !last.closed && !c.queued?.length && !c.commandGate && !c.temporary && !c.keepGoing && !c.waitingOn &&
+    c.messages.every((m) => !unsettled(m) && sameList(foundCommits(m), m.commits ?? [])) &&
+    runningItem(c, { paused: false, resumesPlan: false, command: null, background: null }) === null && endKind(c) !== 'needsYou'
+  );
+};
 
 export const afterReading = (c: Conversation, now: number, newId: () => string): Conversation => {
   const last = c.messages.at(-1);
