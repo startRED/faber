@@ -168,7 +168,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   };
   const engine = buildModules(world as unknown as Partial<Services>, {
     ...standIns,
-    tools: () => ({ port: { busy: () => false, working: () => false, app: () => {} } as never }),
+    tools: () => ({ port: { busy: () => false } as never }),
     conversations,
     // `sendQueued` is inside `turns` already; its port does not have it yet.
     turns: (s) => {
@@ -184,7 +184,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       s.news.on('turnEnded', ({ conversation }) => report(conversation));
       return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
-    copies: () => ({ port: { ready: async () => null, guarded: () => null, sweep: () => {}, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }) } }),
+    copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), sweep: () => {} } }),
     goals: () => ({ port: { outOfMoney: () => around.capped, spent: () => {} } }),
     pulls: () => ({ port: { followed: () => null, look: () => {}, waitPr: () => around.pr, waitStarted: (id) => void around.prWaits.push(`started ${id}`), waitRestored: (id) => void around.prWaits.push(`restored ${id}`) } }),
     sessions: (s) => ({
