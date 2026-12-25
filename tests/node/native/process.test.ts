@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { constants, getPriority } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createDesktop, processes, residentBytes, spawn, spawnDetached } from '../../../src/native/index.ts';
+import { alive, all, atEnd, eventually, folder, node, pause, until, windows } from './helpers.ts';
+
+const hash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+/**
+ * A child that starts a grandchild sharing its output, says the grandchild's pid, and then does `after`. Detached, so Node's
+ * own job does not end the grandchild with its parent: only ours can.
+ */
+const parent = (after: string): string => `
+  const { spawn } = require('node:child_process');
+  const kid = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit', detached: true });
+  kid.on('spawn', () => { process.stdout.write('kid ' + kid.pid + '\\n', () => { ${after} }); });`;
+const kidOf = (text: string): number => Number(/kid (\d+)/.exec(text)?.[1]);
+
+test('several megabytes cross input, output and error without losing a byte', async (t) => {
+  const child = await node(t, `
+    process.stdin.pipe(process.stdout);
+    process.stderr.write(Buffer.alloc(3 << 20, 'error stream '));`);
+  const sent = randomBytes(8 << 20);
+  child.stdin.end(sent);
+  const [out, err, code] = await Promise.all([all(child.stdout), all(child.stderr), child.exited]);
+  assert.equal(code, 0);
+  assert.equal(out.length, sent.length);
+  assert.equal(hash(out), hash(sent));
+  assert.equal(hash(err), hash(Buffer.alloc(3 << 20, 'error stream ')));
+});
+
+test('a child nobody reads stops writing instead of filling memory', async (t) => {
+  const child = await node(t, `
+    const { writeSync } = require('node:fs');
+    const block = Buffer.alloc(65536, 'x');
+    for (;;) writeSync(1, block);`);
+  await eventually(() => child.stdout.readableLength > 0, 'the first output');
+  await pause(200);
+  const waiting = child.stdout.readableLength;
+  assert.ok(waiting <= 1 << 20, `${waiting} bytes are held for a reader that never came`);
+  await pause(100);
+  assert.equal(child.stdout.readableLength, waiting);
+});
+
+test('closing the tree ends the child and its grandchild, and both are counted before', async (t) => {
+  const child = await node(t, parent('setInterval(() => {}, 1000);'));
+  const kid = kidOf(await until(child.stdout, /kid \d+\n/));
+  assert.ok(child.tree.activeCount() >= 2);
+  const members = child.tree.members();
+  assert.ok(members.some((member) => member.pid === child.pid && member.created === child.tree.root.created));
+  const descendants = child.tree.descendants().map((member) => member.pid);
+  assert.ok(descendants.includes(kid) && !descendants.includes(child.pid));
+  assert.ok(alive(child.pid) && alive(kid));
+  child.tree.close();
+  await eventually(() => !alive(child.pid) && !alive(kid), 'the whole tree ends');
+  assert.throws(() => child.tree.members(), { code: 'Closed' });
+});
+
+test('killing a child in the middle of its output ends every stream', async (t) => {
+  const child = await node(t, `
+    const block = Buffer.alloc(65536, 'x');
+    const more = () => { while (process.stdout.write(block)); process.stdout.once('drain', more); };
+    more();`);
+  await until(child.stdout, 'xxxx');
+  const rest = Promise.all([all(child.stdout), all(child.stderr)]);
+  child.kill();
+  assert.equal(await child.exited, 1);
+  await rest;
+  assert.equal(await child.tree.finish(), true);
+  assert.equal(child.tree.retired, true);
+  assert.deepEqual(child.tree.members(), []);
+});
+
+test('a grandchild holding the output open is ended with the root, unless asked otherwise', async (t) => {
+  const [ended, kept] = await Promise.all([
+    node(t, parent('process.exit(3);')),
+    node(t, parent('process.exit(4);'), { endTreeWithRoot: false }),
+  ]);
+  const text = (await all(ended.stdout)).toString();
+  assert.equal(await ended.exited, 3);
+  await eventually(() => !alive(kidOf(text)), 'the grandchild ends with its root');
+
+  const kid = kidOf(await until(kept.stdout, /kid \d+\n/));
+  assert.equal(await kept.exited, 4);
+  await pause(100);
+  assert.ok(alive(kid));
+  assert.equal(kept.stdout.readableEnded, false);
+  assert.equal(await kept.tree.finish(), true);
+  await eventually(() => !alive(kid), 'the grandchild ends when the tree is finished');
+});
+
+test('arguments, folder and environment arrive as given', async (t) => {
+  const cwd = folder(t);
+  const args = ['', 'a b', 'quo"te', 'back\\', 'both\\" x', '%PATH%', '^&|<>', 'é 日本 🙂'];
+  process.env.FABER_NATIVE_REMOVED = 'inherited';
+  atEnd(t, () => { delete process.env.FABER_NATIVE_REMOVED; });
+  const child = await spawn({
+    file: process.execPath,
+    args: ['-e', 'console.log(JSON.stringify([process.argv.slice(1), process.cwd(), process.env.FABER_NATIVE_ADDED, process.env.FABER_NATIVE_REMOVED ?? null, !!process.env.PATH]))', '--', ...args],
+    cwd,
+    env: { FABER_NATIVE_ADDED: 'é=1', FABER_NATIVE_REMOVED: null },
+  });
+  atEnd(t, () => { child.close(); });
+  assert.deepEqual(JSON.parse((await all(child.stdout)).toString()), [args, cwd, 'é=1', null, true]);
+});
+
+test('only an executable at an absolute path starts, and a failure keeps its codes', async (t) => {
+  await assert.rejects(spawn({ file: 'node' }), { name: 'NativeError', code: 'InvalidInput' });
+  await assert.rejects(spawn({ file: path.join(folder(t), 'nothing.exe') }), { code: 'NotFound', osCode: 2 });
+  for (const file of ['run.cmd', 'run.BAT', 'run.cmd. .']) {
+    await assert.rejects(spawn({ file: path.join(folder(t), file) }), { code: 'InvalidInput' }, file);
+  }
+});
+
+test('priority, memory cap, accounting and memory of a tree', { skip: !windows }, async (t) => {
+  const [low, capped] = await Promise.all([
+    node(t, 'console.log("up"); setInterval(() => {}, 1000)', { belowNormal: true }),
+    node(t, 'const all = []; for (;;) all.push(Buffer.alloc(16 << 20, 1));', { memoryCap: 300 << 20 }),
+  ]);
+  await until(low.stdout, 'up');
+  assert.equal(getPriority(low.pid), constants.priority.PRIORITY_BELOW_NORMAL);
+  low.tree.setCpuCap(50);
+  low.tree.setCpuCap(null);
+  const [bytes] = await residentBytes([low.tree.root]);
+  assert.ok(bytes !== undefined && bytes > 1 << 20);
+  await assert.rejects(residentBytes([{ pid: low.pid, created: low.tree.root.created + 1n }]), { code: 'Other' });
+  const listed = (await processes()).find((process) => process.pid === low.pid);
+  assert.equal(listed?.created, low.tree.root.created);
+  assert.equal(listed.parent, process.pid);
+
+  assert.notEqual(await capped.exited, 0);
+  // Windows counts the allocation it refused in the peak.
+  const peak = capped.tree.peakMemory() / (1 << 20);
+  assert.ok(peak > 100 && peak < 340, `${peak} MB`);
+  const used = capped.tree.accounting();
+  assert.ok(used.processes >= 1 && used.cpuSeconds > 0);
+});
+
+test('many children at once each keep their own streams', async (t) => {
+  await Promise.all(Array.from({ length: 8 }, async (_, i) => {
+    const child = await node(t, 'process.stdin.pipe(process.stdout)');
+    const sent = Buffer.alloc(300_000, String(i));
+    child.stdin.end(sent);
+    assert.ok((await all(child.stdout)).equals(sent));
+    assert.equal(await child.exited, 0);
+  }));
+});
+
+test('closing a child early rejects its exit, and writing to an ended one harms nothing', async (t) => {
+  const child = await node(t, 'setInterval(() => {}, 1000)');
+  child.close();
+  await assert.rejects(child.exited, { code: 'Closed' });
+  await eventually(() => !alive(child.pid), 'a closed child ends');
+  const gone = await node(t, 'process.exit(0)');
+  await gone.exited;
+  gone.stdin.write('nobody reads this');
+  await pause(50);
+});
+
+test('a program on a desktop of its own runs', { skip: !windows }, async (t) => {
+  const name = `faber-native-${process.pid}`;
+  using desktop = createDesktop(name);
+  assert.ok(desktop);
+  const child = await node(t, 'console.log("hidden")', { desktop: name });
+  assert.equal((await all(child.stdout)).toString(), 'hidden\n');
+  assert.equal(await child.exited, 0);
+});
+
+test('a detached program runs outside every tree', async (t) => {
+  const file = path.join(folder(t), 'detached');
+  await spawnDetached({ file: process.execPath, args: ['-e', `require('node:fs').writeFileSync(${JSON.stringify(file)}, process.env.FABER_MARK)`], env: { FABER_MARK: 'ran' } });
+  await eventually(() => existsSync(file) && readFileSync(file, 'utf8') === 'ran', 'the detached program writes its file');
+});

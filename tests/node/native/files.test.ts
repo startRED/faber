@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { promisify } from 'node:util';
+import {
+  createCloned, openCatalogFile, openMemoryDirectory, openPlainFile, openRegular, openRoot, privateDir, renameNew, swapPaths, unlinked, writeUserOnly,
+} from '../../../src/native/index.ts';
+import type { ExpectedFile, ProtectedRoot, SwapStage } from '../../../src/native/types.ts';
+import { atEnd, folder, windows } from './helpers.ts';
+
+const run = promisify(execFile);
+
+async function rooted(t: TestContext): Promise<{ dir: string; root: ProtectedRoot }> {
+  const dir = folder(t);
+  const root = await openRoot(dir);
+  atEnd(t, () => { root.close(); });
+  return { dir, root };
+}
+
+async function now(root: ProtectedRoot, name: string): Promise<ExpectedFile & { protection: Buffer }> {
+  const { file, fingerprint, size, protection } = await root.openCaptured(name);
+  try { return { fingerprint, protection, bytes: await file.readStable(fingerprint, size + 1) }; } finally { file.close(); }
+}
+
+/** Who may use `file`, as Windows lists it: one entry per line. */
+async function access(file: string): Promise<string[]> {
+  const { stdout } = await run('icacls.exe', [file], { windowsHide: true });
+  return stdout.replace(file, '').split(/\r?\n/).map((line) => line.trim()).filter((line) => /:\(/.test(line));
+}
+
+test('nothing under a protected root is reached through a link or a second name', async (t) => {
+  const { dir, root } = await rooted(t);
+  const outside = folder(t);
+  writeFileSync(path.join(outside, 'secret'), 'secret');
+  symlinkSync(outside, path.join(dir, 'link'), 'junction');
+  mkdirSync(path.join(dir, 'sub'));
+  writeFileSync(path.join(dir, 'sub', 'plain'), 'plain');
+  writeFileSync(path.join(dir, 'twice'), 'twice');
+  linkSync(path.join(dir, 'twice'), path.join(dir, 'again'));
+
+  using plain = await root.openFile('sub/plain');
+  assert.equal((await plain.read(0, 100)).toString(), 'plain');
+  assert.equal(plain.singleName(), true);
+  await assert.rejects(root.openFile('link/secret'), { code: windows ? 'PermissionDenied' : /./ });
+  await assert.rejects(openPlainFile(dir, 'link/secret'));
+  await assert.rejects(root.openFile('twice'), { code: 'PermissionDenied' });
+  for (const bad of ['../secret', 'sub/../../secret', '', path.join(outside, 'secret'), ...(windows ? ['sub/plain:stream'] : [])]) {
+    await assert.rejects(root.openFile(bad), { code: 'InvalidInput' }, bad);
+  }
+  await assert.rejects(root.openFile('missing'), { code: 'NotFound' });
+  await assert.rejects(openRegular(path.join(dir, 'link')));
+
+  using shared = await openCatalogFile(dir, 'twice');
+  assert.equal((await shared.read(0, 100)).toString(), 'twice');
+  assert.equal(shared.singleName(), false);
+  assert.equal(await unlinked(path.join(dir, 'twice')), false);
+  assert.equal(await unlinked(path.join(dir, 'sub', 'plain')), true);
+});
+
+test('a held file reads, writes and describes itself, and says so once closed', async (t) => {
+  const { dir, root } = await rooted(t);
+  assert.ok(await root.availableSpace() > 0);
+  const file = await root.privateCreate('data');
+  const bytes = Buffer.alloc((2 << 20) + 5, 'abc');
+  await file.write(0, bytes);
+  await file.write(3, Buffer.from('XYZ'));
+  await file.sync();
+  bytes.write('XYZ', 3);
+  assert.ok((await file.read(0, 1 << 30)).equals(bytes));
+  assert.equal((await file.read(bytes.length - 2, 100)).length, 2);
+  assert.equal((await file.read(bytes.length + 10, 100)).length, 0);
+  assert.ok(await file.allocated() >= bytes.length);
+  assert.ok(Math.abs(await file.changedAtMs() - Date.now()) < 60_000);
+  assert.equal(path.basename(await file.resolvedPath() ?? ''), 'data');
+  const time = 1_700_000_000_123_456_700n;
+  await file.setModified(time);
+  const meta = await file.metadata();
+  assert.deepEqual([meta.size, meta.modifiedNs, meta.readOnly], [bytes.length, time, false]);
+  await file.setReadOnly(true);
+  assert.equal((await file.metadata()).readOnly, true);
+  await file.setReadOnly(false);
+  await assert.rejects(root.privateCreate('data'), { code: 'AlreadyExists' });
+  file.close();
+  file.close();
+  await assert.rejects(file.read(0, 1), { code: 'Closed' });
+
+  const before = await now(root, 'data');
+  assert.equal(before.bytes.length, bytes.length);
+  writeFileSync(path.join(dir, 'data'), 'changed');
+  using held = await root.openFile('data');
+  await assert.rejects(held.readStable(before.fingerprint, 100), { code: 'WouldBlock' });
+  const capture = await held.capture();
+  assert.equal(capture.size, 7);
+  assert.ok(!capture.fingerprint.equals(before.fingerprint as Buffer));
+  if (capture.token) assert.ok(capture.token.length > capture.fingerprint.length);
+});
+
+test('private files and folders open to the signed-in user alone', { skip: !windows }, async (t) => {
+  const { dir, root } = await rooted(t);
+  await writeUserOnly(path.join(dir, 'secret'), Buffer.from('s'));
+  await assert.rejects(writeUserOnly(path.join(dir, 'secret'), Buffer.from('s')), { code: 'AlreadyExists' });
+  await privateDir(path.join(dir, 'private'));
+  mkdirSync(path.join(dir, 'open'));
+  // Tightening an existing folder needs full control of it, which a data drive's own list may not give.
+  await run('icacls.exe', [path.join(dir, 'open'), '/grant', `${process.env.USERNAME ?? ''}:F`], { windowsHide: true });
+  await privateDir(path.join(dir, 'open'));
+  await root.privateWrite('private/file', Buffer.from('p'));
+  const user = `${process.env.USERNAME ?? ''}:`.toLowerCase();
+  await Promise.all(['secret', 'private', 'open', 'private/file'].map(async (name) => {
+    const entries = await access(path.join(dir, ...name.split('/')));
+    assert.equal(entries.length, 1, `${name}: ${entries.join(' | ')}`);
+    assert.ok(entries[0]?.toLowerCase().includes(user) && entries[0].endsWith('(F)'), entries.join(' | '));
+  }));
+});
+
+test('renaming never replaces, and a clone or a copy holds the same bytes', async (t) => {
+  const { dir, root } = await rooted(t);
+  const at = (name: string): string => path.join(dir, name);
+  writeFileSync(at('a'), 'a');
+  writeFileSync(at('b'), 'b');
+  await assert.rejects(renameNew(at('a'), at('b')), { code: 'AlreadyExists' });
+  await assert.rejects(root.renameNew('a', 'b'), { code: 'AlreadyExists' });
+  await root.renameNew('a', 'c');
+  await renameNew(at('c'), at('d'));
+  assert.deepEqual(readdirSync(dir).sort(), ['b', 'd']);
+
+  const input = await openRegular(at('d'));
+  const { file, cloned } = await createCloned(input, at('copy'));
+  if (!cloned) assert.equal(await input.copyTo(file, 100), 1);
+  await assert.rejects(createCloned(input, at('b')), { code: 'AlreadyExists' });
+  input.close();
+  file.close();
+  assert.equal(readFileSync(at('copy'), 'utf8'), 'a');
+});
+
+test('a swap waits for its journal at every step and leaves the displaced file beside it', { skip: !windows }, async (t) => {
+  const { dir, root } = await rooted(t);
+  writeFileSync(path.join(dir, 'file'), 'old');
+  const expected = await now(root, 'file');
+  const temporary = '.faber-rewind-test-0';
+  const { prepared, displaced } = swapPaths('file', temporary);
+  const steps: [SwapStage, string][] = [];
+  await root.mutate('file', expected, { bytes: Buffer.from('new'), protection: expected.protection }, temporary, async (stage, file) => {
+    // The journal is on disk before the step happens, so it needs the same thread pool the swap must not hold.
+    await writeFile(path.join(dir, 'journal'), stage);
+    steps.push([stage, readdirSync(dir).filter((name) => name !== 'journal').sort().join(' ')]);
+    if (stage === 'displaced') assert.equal((await file.read(0, 10)).toString(), 'old');
+  });
+  assert.deepEqual(steps, [
+    ['prepared', `${prepared} file`],
+    ['beforeDisplace', `${prepared} file`],
+    ['displaced', `${prepared} ${displaced}`],
+    ['beforeInstall', `${prepared} ${displaced}`],
+  ]);
+  assert.equal(readFileSync(path.join(dir, 'file'), 'utf8'), 'new');
+  assert.equal(readFileSync(path.join(dir, displaced), 'utf8'), 'old');
+  const held = await root.openRemovable(displaced);
+  assert.equal(await root.removePreserved(displaced, held), null);
+  held.close();
+  assert.equal(existsSync(path.join(dir, displaced)), false);
+  assert.deepEqual(await root.recoverCleanupTree(), []);
+
+  // What is there now is not what was expected any more.
+  await assert.rejects(root.mutate('file', expected, null, temporary, () => {}), { code: 'WouldBlock' });
+  assert.equal(readFileSync(path.join(dir, 'file'), 'utf8'), 'new');
+  await assert.rejects(root.mutate('file', null, null, 'wrong-name', () => {}), { code: 'InvalidInput' });
+});
+
+test('a journal that fails stops the swap with its own error, before the file is touched', { skip: !windows }, async (t) => {
+  const { dir, root } = await rooted(t);
+  writeFileSync(path.join(dir, 'file'), 'old');
+  const expected = await now(root, 'file');
+  const broken = new Error('disk full');
+  const stopped = root.mutate('file', expected, { bytes: Buffer.from('new'), protection: expected.protection }, '.faber-rewind-test-1', (stage) => {
+    if (stage === 'beforeDisplace') throw broken;
+  });
+  await assert.rejects(stopped, (error) => error === broken);
+  assert.deepEqual(readdirSync(dir), ['file']);
+  assert.equal(readFileSync(path.join(dir, 'file'), 'utf8'), 'old');
+});
+
+test('more swaps at once than the thread pool has threads, each journaling through that pool', { skip: !windows }, async (t) => {
+  const { dir, root } = await rooted(t);
+  const { protection } = await (async () => { writeFileSync(path.join(dir, 'model'), ''); return now(root, 'model'); })();
+  await Promise.all(Array.from({ length: 12 }, (_, i) => root.mutate(`made-${i}`, null, { bytes: Buffer.from(String(i)), protection }, `.faber-rewind-many-${i}`, async (stage) => {
+    const file = await open(path.join(dir, `journal-${i}`), 'w');
+    try { await file.writeFile(stage); await file.sync(); } finally { await file.close(); }
+  })));
+  for (let i = 0; i < 12; i++) assert.equal(readFileSync(path.join(dir, `made-${i}`), 'utf8'), String(i));
+});
+
+test('private history files are replaced only while they are as expected', async (t) => {
+  const { dir, root } = await rooted(t);
+  await root.privateWrite('state', Buffer.from('1'));
+  const first = await now(root, 'state');
+  await root.replaceOwned('state', first, { bytes: Buffer.from('2'), protection: first.protection });
+  assert.equal(readFileSync(path.join(dir, 'state'), 'utf8'), '2');
+  await assert.rejects(root.replaceOwned('state', first, { bytes: Buffer.from('3'), protection: first.protection }), { code: 'WouldBlock' });
+  await root.removeOwned('state');
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+test('a memory folder replaces, publishes, discards and moves through held handles', { skip: !windows }, async (t) => {
+  const dir = folder(t);
+  using data = await openMemoryDirectory(path.join(dir, 'one', 'data'), { create: true });
+  using parent = await openMemoryDirectory(dir, { relative: 'one' });
+  assert.equal(await parent.resolvedPath(), path.join(`\\\\?\\${dir}`, 'one'));
+  const write = async (name: string, text: string): Promise<void> => {
+    using file = await data.file(name, true);
+    await file.write(0, Buffer.from(text));
+    await file.sync();
+  };
+  const read = async (name: string): Promise<string> => {
+    using file = await data.file(name, false);
+    return (await file.read(0, 100)).toString();
+  };
+  await write('note', 'first');
+  {
+    using next = await data.file('next.tmp', true);
+    await next.write(0, Buffer.from('second'));
+    await assert.rejects(data.publish(next, 'note'), { code: 'AlreadyExists' });
+    using guard = await data.replacementFile('note');
+    assert.equal((await guard.read(0, 10)).toString(), 'first');
+    await data.replace(next, 'note');
+  }
+  assert.equal(await read('note'), 'second');
+  assert.deepEqual(await data.names(10), ['note']);
+  await write('other', 'x');
+  assert.deepEqual((await data.namesBounded(1)).incomplete, true);
+  {
+    using gone = await data.removalFile('other');
+    await data.discard(gone);
+  }
+  assert.deepEqual(await data.names(10), ['note']);
+  await assert.rejects(data.file('../note', false), { code: 'PermissionDenied' });
+
+  using made = await data.createUnder('leaf');
+  const identity = await made.identity();
+  assert.match(identity, /^[0-9a-f]+-[0-9a-f]+-[0-9a-f]+$/);
+  made.close();
+  await assert.rejects(data.relocateDirectory('leaf', parent, 'moved', '0-0-0'), { code: 'PermissionDenied' });
+  await data.relocateDirectory('leaf', parent, 'moved', identity);
+  using moved = await parent.under('moved');
+  assert.equal(await moved.identity(), identity);
+
+  symlinkSync(folder(t), path.join(dir, 'link'), 'junction');
+  await assert.rejects(openMemoryDirectory(path.join(dir, 'link', 'data'), { create: true }), (error: { code: string; refusal?: unknown }) => {
+    assert.equal(error.code, 'PermissionDenied');
+    assert.deepEqual(error.refusal, { why: 'link', path: path.join(dir, 'link') });
+    return true;
+  });
+});
+
+test('a held memory folder cannot be renamed away until it is closed', { skip: !windows }, async (t) => {
+  const dir = folder(t);
+  const held = await openMemoryDirectory(path.join(dir, 'held'), { create: true });
+  await assert.rejects(renameNew(path.join(dir, 'held'), path.join(dir, 'away')));
+  held.close();
+  await renameNew(path.join(dir, 'held'), path.join(dir, 'away'));
+  assert.ok(statSync(path.join(dir, 'away')).isDirectory());
+});
+
+// `mkdtemp`, `rm` and `chmodSync` keep a read-only leftover from failing the cleanup above on a crashed run.
+test('a read-only file opened by its folder still says it is read-only', async (t) => {
+  const made = await mkdtemp(path.join(folder(t), 'ro-'));
+  const file = path.join(made, 'file');
+  await writeFile(file, 'x');
+  chmodSync(file, 0o444);
+  {
+    using held = await openPlainFile(made, 'file');
+    assert.equal((await held.metadata()).readOnly, true);
+  }
+  chmodSync(file, 0o644);
+  await rm(file);
+});
