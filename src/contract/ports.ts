@@ -422,6 +422,8 @@ export interface WholeWaits extends Waits {
   commandsMoved(conversation: string, told: boolean): void;
   /** Its reply waited to the ceiling and said so: work that still runs no longer keeps the session from closing. */
   ceiled(conversation: string): boolean;
+  /** Work that ends by itself, whose end the agent would never hear once another process takes its turns. */
+  workToLose(conversation: string): boolean;
   /** "Keep going" turned on by the agent that started this conversation, with the rules of the person's own switch. */
   keepOn(conversation: string): Promise<void>;
   /** "Keep going" is on and may move to another AI once more inside this turn. */
