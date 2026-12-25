@@ -36,8 +36,10 @@ jobs:
           path: ${{ runner.temp }}/reference
           run-id: 51727389144
           github-token: ${{ github.token }}
-      # The answers were recorded on a PC in Portuguese, and the guides name the screen's language.
-      - run: Set-Culture pt-BR
+      # The answers were recorded on a PC in Portuguese, three hours behind UTC: guides name the language, exports the time.
+      - run: |
+          Set-Culture pt-BR
+          Set-TimeZone 'E. South America Standard Time'
       # The runner's own folder comes as a short 8.3 name, which paths read back from Windows never are.
       - run: node scripts/compare/run.mjs --engine golden --workers 4 --all --table comparison.md --report comparison.json
         env:
