@@ -1,7 +1,7 @@
 // Models on Hugging Face: what a search finds and the versions of one, with how well each fits in this PC. It asks only
 // what the person typed, without an account, and nothing before they press the button. The network is injected.
 
-import { byCodePoint, take, trim } from '../../core/text.ts';
+import { byCodePoint, takeChars as take, trim } from '../../lib/text.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { LocalFit, LocalOffer, LocalPc, LocalVersion, RemoteFile } from '../../shared/store.ts';
 import { read as readHeader } from './gguf.ts';

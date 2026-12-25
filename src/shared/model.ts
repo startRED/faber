@@ -1403,7 +1403,7 @@ export interface ContextPart {
   tokens: number;
 }
 
-/** Fields a newer Faber wrote stay on the object as they were read (`unknownField` in rules.ts). */
+/** Fields a newer Faber wrote stay on the object as they were read (read one with `field` of src/lib/json.ts). */
 export interface Project {
   id: string;
   name: string;

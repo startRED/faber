@@ -7,8 +7,8 @@ import { startup } from '../../../src/core/startup.ts';
 import type { Message } from '../../../src/shared/model.ts';
 
 test('everything is on until turned off and unknown names are dropped', () => {
-  assert.ok(a.ALL.every((x) => a.automatic({}, x)));
-  const off = a.clean(['title', 'newer', 'checks', 'title']);
+  assert.ok(a.AUTOMATIONS.every((x) => a.automatic({}, x)));
+  const off = a.cleanAutomations(['title', 'newer', 'checks', 'title']);
   assert.deepEqual(off, ['checks', 'title']);
   const settings = { automationsOff: off };
   assert.ok(!a.automatic(settings, 'title') && !a.automatic(settings, 'checks') && a.automatic(settings, 'watch'));

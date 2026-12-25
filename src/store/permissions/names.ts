@@ -1,0 +1,296 @@
+// Which requests name a place nobody may touch: a credential, one of Faber's records, a Store, a path of the person's "never
+// touch" rules. Best effort for a command line: a shell can build a name from pieces that no reading of the text can follow.
+import { trim, trimStart } from '../../lib/text.ts';
+import { canonicalize, realOr } from './disk.ts';
+import { throughParents } from './links.ts';
+import { leadsInto } from './lookup.ts';
+import { besideIt } from './path.ts';
+import {
+  absolute, claudeRulePath, credentialPiece, folded, inside, insideAny, normal, pieceName, recordPiece, relocatedCredentials, relocatedSignIns, resolve,
+  unified, type Var,
+} from './places.ts';
+import { CHOICE_FILE, storeRoots, type Permissions } from './ports.ts';
+import { CUT, CUT_NAMES, CUT_PIECES, QUOTES, bare, commandLine, field, isCut, isObject, textField, trimEndOf } from './text.ts';
+import { READS, SHELLS, programOf, words } from './words.ts';
+
+/** The fields that hold what a request writes (a file's text, an edit's old and new strings, a patch), not what it acts on. */
+const CONTENTS: readonly string[] = ['content', 'old_string', 'new_string', 'diff', 'new_source'];
+
+/** Where an AI works, as its links lead, or null when it is not said. */
+const workedIn = (cwd: string | null): string | null => (cwd === null ? null : unified(realOr(cwd)));
+
+/** A command line that only prints the folder or reads files (`pwd`, `cat`, `type`, `Get-Content`, `ls` without options). */
+function plainRead(tool: string, input: unknown): boolean {
+  if (!SHELLS.includes(tool)) return false;
+  const args = words((commandLine(input) ?? '').replaceAll('\\\\?\\', ''), true);
+  if (!args) return false;
+  const program = programOf(args);
+  if (program === 'pwd') return args.length === 1;
+  return ['cat', 'type', 'get-content', 'ls'].includes(program) && !args.slice(1).some((arg) => arg.startsWith('-'));
+}
+
+/** Does this request name a path inside one of `roots` (normalized), wherever it sits in the input (a path, a command line)? */
+function names(value: unknown, cwd: string | null, roots: readonly string[]): boolean {
+  const leads = leadsInto(roots);
+  const judged = new Set<string>();
+  const matches = (raw: string): boolean => {
+    if (judged.has(raw)) return false;
+    judged.add(raw);
+    const token = unified(raw);
+    const path = !absolute(token) ? resolve(cwd ?? '', token) : token.startsWith('//') ? `/${folded(token)}` : folded(token);
+    if (insideAny(normal(path), roots)) return true;
+    // Resolve short names and junctions even when the requested file does not exist yet.
+    return absolute(path) && !path.startsWith('//') && leads(path);
+  };
+  /** The folder itself, written out between two cuts of the text. */
+  const written = (text: string): boolean =>
+    roots.some((root) => {
+      for (let at = text.indexOf(root); at >= 0; at = text.indexOf(root, at + (root.length || 1))) {
+        const after = text[at + root.length];
+        if (isCut(text[at - 1]) && (after === '/' || isCut(after))) return true;
+      }
+      return false;
+    });
+  const walk = (at: unknown): boolean => {
+    if (typeof at === 'string') return matches(at) || written(normal(at)) || at.split(CUT).some(matches) || at.split(QUOTES).some(matches);
+    if (Array.isArray(at)) return at.some(walk);
+    return isObject(at) && Object.entries(at).some(([key, inner]) => !CONTENTS.includes(key) && walk(inner));
+  };
+  return walk(value);
+}
+
+/** Whether a request for more permissions would let the AI write one of these paths: the path itself, a folder inside or
+ * around it, or a form of grant Faber does not know (the whole disk by name, a pattern). Reading is not touching. */
+function grants(asked: unknown, cwd: string | null, roots: readonly string[]): boolean {
+  const opens = (value: unknown): boolean => {
+    const path = typeof value === 'string' ? unified(value) : '';
+    if (!absolute(path)) return true;
+    const real = realOr(path);
+    // A `..` in a path that does not exist cannot be resolved, so nobody knows what it opens.
+    const unsure = real === path && path.split('/').includes('..');
+    const around = (folder: string): boolean => roots.some((root) => inside(root, normal(folder)));
+    return unsure || around(path) || around(real) || names(real, cwd, roots);
+  };
+  const files = field(asked, 'fileSystem');
+  if (!isObject(files)) return files !== null;
+  return Object.entries(files).some(([kind, value]) => {
+    if (kind === 'read' || value === null || value === undefined) return false;
+    if (kind === 'write' && Array.isArray(value)) return value.some(opens);
+    if (kind !== 'entries' || !Array.isArray(value)) return true;
+    return value.some((entry: unknown) => {
+      const place = field(entry, 'path');
+      return field(entry, 'access') !== 'read' && (field(place, 'type') !== 'path' || opens(field(place, 'path')));
+    });
+  });
+}
+
+const PATH_KEYS: readonly string[] = ['source', 'destination', 'target', 'from', 'to', 'file', 'files', 'dir', 'directory'];
+/** The values under path-shaped keys (`file_path`, `path`, `notebook_path`, `paths`, `source`, `destination`, ... and inside
+ * `edits`), wherever they sit. */
+function pathFields(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value.flatMap(pathFields);
+  if (!isObject(value)) return [];
+  return Object.entries(value).flatMap(([name, inner]) => {
+    const key = name.toLowerCase();
+    return key.endsWith('path') || key.endsWith('paths') || PATH_KEYS.includes(key) ? [inner] : pathFields(inner);
+  });
+}
+
+/** Item 10 (decided 2026-11-13): does this request write or run something naming a path of the person's "never touch" rules?
+ * Reads and the plain reading commands pass. The engine refuses such a request wherever it sees one; the file tools are also
+ * refused by the CLI's own deny rules, and guarded sandboxes keep the paths read-only. */
+export function namesProtected(tool: string, input: unknown, cwd: string | null, paths: readonly string[]): boolean {
+  if (paths.length === 0 || READS.includes(tool) || plainRead(tool, input)) return false;
+  const roots = paths.map((path) => normal(realOr(path)));
+  const here = workedIn(cwd);
+  const shell = SHELLS.includes(tool);
+  if (shell && here !== null && insideAny(normal(here), roots)) return true;
+  // Only what names a target is read: a command line, a file change, or a path-shaped field. A description, a commit
+  // message field, a search query or a prompt that mentions the folder's name never refuses the call.
+  if (shell) return names(typeof input === 'string' || Array.isArray(input) ? input : field(input, 'command'), here, roots);
+  if (tool === 'item/fileChange/requestApproval') return names(input, here, roots);
+  if (['permissions', 'item/permissions/requestApproval'].includes(tool)) return grants(field(input, 'permissions'), here, roots);
+  return names(pathFields(input), here, roots);
+}
+
+/** The Stores, and the storage choice beside each profile (outside its roots): a path check also catches the choice's short
+ * name or a link to it. Empty while no Store is open. */
+function writeRoots(): string[] {
+  const stores = storeRoots();
+  const roots = stores.dataRoots().map(normal);
+  return roots.length ? [...roots, ...stores.profileDataRoots().map((data) => normal(besideIt(data, CHOICE_FILE)))] : [];
+}
+
+/** File reads remain available; requests naming approval records or engine-owned notes are refused in every mode.
+ * Command text is best effort; Full access can bypass the refusal and change the records. */
+export function deniesDataWrite(mode: Permissions, tool: string, input: unknown, cwd: string | null): boolean {
+  if (READS.includes(tool)) return false;
+  if (namesRecord(input)) return true;
+  if (mode === 'dontAsk') return false;
+  const roots = writeRoots();
+  if (roots.length === 0 || plainRead(tool, input)) return false;
+  const here = workedIn(cwd);
+  if (SHELLS.includes(tool) && here !== null && insideAny(normal(here), roots)) return true;
+  return names(input, here, roots);
+}
+
+/** Does a path or command name one of `FABER_RECORDS` or `ENGINE_NOTES`? What is written (a file's text, an edit's old and
+ * new strings, a patch) is skipped: a source file or a note that mentions a record's name is ordinary work. */
+export function namesRecord(input: unknown): boolean {
+  if (typeof input === 'string') return normal(input).split(CUT_NAMES).some(recordPiece);
+  if (Array.isArray(input)) return input.some(namesRecord);
+  return isObject(input) && Object.entries(input).some(([key, value]) => !CONTENTS.includes(key) && namesRecord(value));
+}
+
+function strings(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(strings);
+  return isObject(value) ? Object.values(value).flatMap(strings) : [];
+}
+
+/** Does this request name a credential folder or file, wherever it sits in the input (a path, a command line)? Guarded modes
+ * refuse such a request without a card. A request is cut into path pieces and compared by name, so `cat ~/.ssh/id_ed25519`,
+ * `C:\Users\me\.SSH\id_rsa` and `type %USERPROFILE%\.codex\auth.json` all match. `cwd` is the folder the command runs in:
+ * inside a credential folder any command counts (it can name `auth.json` with no folder), and a relative path is resolved
+ * from it.
+ *
+ * Best effort, and only for a command line: a shell can build a name from pieces (`cat .co""dex/auth.json`, a variable, a
+ * glob) that no text match can follow. The folders themselves are protected where the CLI can enforce it (deny rules); for
+ * the rest this is a net, and nothing on screen claims more. */
+export function touchesCredentials(input: unknown, cwd: string | null, read: Var): boolean {
+  const moved = relocatedCredentials(read).map(([path]) => normal(path));
+  // A path is a credential when a piece of it is a credential name or it is inside a moved sign-in folder.
+  const credential = (path: string): boolean => insideAny(path, moved) || path.split('/').some(credentialPiece);
+  const here = cwd === null ? null : normal(realOr(cwd));
+  if (here !== null && (credential(here) || here.split('/').some(recordPiece))) return true;
+  if (namesRecord(input)) return true;
+  const relative = (token: string): boolean => token !== '' && !absolute(token) && !/^[~$%]/.test(token);
+  return strings(input).some((raw) => {
+    const text = normal(raw);
+    if (moved.some((dir) => text.includes(dir)) || text.split(CUT_PIECES).some(credentialPiece)) return true;
+    return here !== null && text.split(CUT).some((token) => relative(token) && credential(resolve(here, token)));
+  });
+}
+
+/** Every string a request acts on, wherever it sits (a field's value, or a key: one request shape keys its changes by path):
+ * what it writes is left out, since text that mentions a name opens nothing. */
+function actedOn(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(actedOn);
+  return isObject(value) ? Object.entries(value).flatMap(([key, inner]) => (CONTENTS.includes(key) ? [key] : [key, ...actedOn(inner)])) : [];
+}
+
+/** A path's pieces without the trailing dots and spaces Windows drops from each. */
+const trimmed = (path: string): string => path.split('/').map((piece) => (piece === '..' ? piece : bare(piece))).join('/');
+/** A full path with its `.` and `..` folded; a network path keeps its two slashes, as a moved folder's own spelling does. */
+function full(path: string): string {
+  const place = resolve('', trimmed(path));
+  if (path.startsWith('//')) return `/${place}`;
+  return path.startsWith('/') ? place : place.replace(/^\/+/, '');
+}
+
+/** Does this request name an AI tool's own sign-in file, the release signing key or one of Faber's approval records? The one
+ * refusal Full access keeps (R564): a token a tool printed would be saved in the conversation and sent to the model's maker.
+ * `auth.json` is a common name, so it counts only beside its folder (`.codex`, a moved sign-in folder) or in a command run
+ * from inside one. Best effort for a command line, like `touchesCredentials`. */
+export function touchesSignIn(input: unknown, cwd: string | null, read: Var): boolean {
+  const here = cwd === null ? null : full(normal(realOr(cwd)));
+  const texts = actedOn(input);
+  if (here?.split('/').some(recordPiece) || texts.some(namesRecord)) return true;
+  const moved = relocatedSignIns(read).map(normal).filter(Boolean);
+  // A moved sign-in folder named in a text, ending where a path piece ends: `cred` is not `credits`, and Windows drops a
+  // piece's trailing dots and its stream name.
+  const namesMoved = (text: string): boolean =>
+    moved.some((dir) => {
+      for (let at = text.indexOf(dir); at >= 0; at = text.indexOf(dir, at + dir.length)) {
+        const after = text[at + dir.length];
+        if (isCut(after) || (after !== undefined && '/.:'.includes(after))) return true;
+      }
+      return false;
+    });
+  // The folder `auth.json` belongs to, named anywhere in a text: `.codex` as a whole path piece, a moved sign-in folder, or
+  // the variable that moves it.
+  const home = (text: string): boolean => text.includes('codex_home') || namesMoved(text) || text.split(CUT_PIECES).some((piece) => pieceName(piece) === '.codex');
+  const fromHome = here !== null && home(here);
+  // The same once a path is read from the working folder with its `.` and `..` folded: the whole text (a path field may hold
+  // spaces), what sits between quotes, and each word of a command.
+  const landsHome = (text: string): boolean => {
+    const lands = (raw: string): boolean => {
+      const path = trim(raw);
+      if (path === '') return false;
+      return absolute(path) ? home(full(path)) : here !== null && home(resolve(here, trimmed(path)));
+    };
+    return lands(text) || text.split(QUOTES).some(lands) || text.split(CUT).some(lands);
+  };
+  const signIn = (piece: string): boolean =>
+    piece === '.credentials.json' || piece === 'oauth_creds.json' || piece.startsWith('.claude.json') || piece.includes('updater.key');
+  return texts.some((raw) => {
+    const text = normal(raw);
+    const pieces = text.split(CUT_PIECES).map(pieceName);
+    return pieces.some(signIn) || (pieces.includes('auth.json') && (fromHome || home(text) || landsHome(text)));
+  });
+}
+
+/** The CLI's tools that change one file, and where each names it. */
+const FILE_EDITS: ReadonlyMap<string, string> = new Map([
+  ['Edit', 'file_path'], ['Write', 'file_path'], ['MultiEdit', 'file_path'], ['NotebookEdit', 'notebook_path'],
+]);
+
+/** Does this request change one file of the verified copy at `root`, for a session working in `cwd` there? The copy lies in
+ * Faber's data, where `deniesDataWrite` refuses every write. The place counts as it is written and as its links lead; the
+ * `.git` that ties a copy to its repository is never one of them. */
+export function editsOwnCopy(root: string, cwd: string, tool: string, input: unknown): boolean {
+  const key = FILE_EDITS.get(tool);
+  const path = key === undefined ? null : textField(input, key);
+  const copy = canonicalize(root);
+  if (path === null || !copy.ok) return false;
+  const real = normal(copy.value);
+  const text = unified(path);
+  // The CLI may read it as the home folder.
+  if (trimStart(text).startsWith('~')) return false;
+  const written = absolute(text) && text.includes('/') ? folded(text) : resolve(unified(cwd), text);
+  // A stream (`a.txt:x`) or a name Windows would change is no plain file.
+  const plain = (rest: string): boolean => rest.split('/').every((part) => part !== '' && !part.includes(':') && bare(part) === part && part !== '.git');
+  const own = (place: string, dir: string): boolean => {
+    const folder = `${trimEndOf(dir, '/')}/`;
+    return place.startsWith(folder) && plain(place.slice(folder.length));
+  };
+  if (!own(normal(written), normal(root)) && !own(normal(written), real)) return false;
+  const place = throughParents(written);
+  return place !== null && own(normal(place), real);
+}
+
+/** The characters of a Store's names except `own`, as a glob set: `0-9a-bd-z._-` for `c`. */
+function others(own: string): string {
+  const code = own.charCodeAt(0);
+  const range = (from: number, to: number): string => (from > to ? '' : `${String.fromCharCode(from)}${from < to ? `-${String.fromCharCode(to)}` : ''}`);
+  const without = (from: string, to: string): string => {
+    const [low, high] = [from.charCodeAt(0), to.charCodeAt(0)];
+    return code < low || code > high ? range(low, high) : range(low, code - 1) + range(code + 1, high);
+  };
+  return `${without('0', '9')}${without('a', 'z')}${own === '-' ? '._' : '._-'}`;
+}
+
+/** The deny rules that close the Store at `root` to the CLI's file tools. `own` is the copy the session works in, in each
+ * spelling: with one in this Store, they close every place but it. A deny rule takes no exception, and the CLI reads `[^a]`
+ * as `[a]` (checked with 2.1.335), so each rule stands for the names that differ from the way to the copy at one character,
+ * among those a Store uses. Any other name is outside the working folder: when the CLI asks about it, `deniesDataWrite`
+ * refuses. */
+export function storeEditRules(root: string, own: readonly string[]): string[] {
+  const whole = ['Edit', 'Write'].map((tool) => `${tool}(${claudeRulePath(root)}/**)`);
+  const store = normal(root);
+  const copy = own.find((place) => inside(normal(place), store));
+  if (copy === undefined) return whole;
+  // Counted in folders: a lower-case name may be longer than the name.
+  const way = trimEndOf(unified(copy), '/').split('/').slice(store.split('/').length);
+  if (!/^[A-Za-z0-9/-]+$/.test(way.join('/'))) return whole;
+  const rules: string[] = [];
+  let at = claudeRulePath(root);
+  for (const name of way) {
+    [...name].forEach((char, place) => rules.push(`Edit(${at}/${'?'.repeat(place)}[${others(char.toLowerCase())}]*)`));
+    rules.push(`Edit(${at}/${'?'.repeat(name.length)}?*)`);
+    at += `/${name}`;
+  }
+  // The file that ties a copy to its repository (git runs what the place it names says), in each spelling Windows opens it by.
+  return [...rules, ...['.git', '.git[. :]*', 'git~*'].map((name) => `Edit(${at}/**/${name})`)];
+}

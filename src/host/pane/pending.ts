@@ -37,6 +37,10 @@ export function named(name: string): Viewport | null {
 // ---- browser.rs ----
 
 export const MAX_URL = 2_048;
+/** The most of a page's text that crosses to Faber, and of its title, in characters; the most names of what a size cut off. */
+export const MAX_TEXT = 24_000;
+export const MAX_TITLE = 300;
+export const MAX_CUT = 3;
 
 /** What on a page is the person's alone, in the words the agent reads and the screen matches. */
 export type Turn = 'a login' | 'a captcha' | 'a payment';
@@ -119,13 +123,14 @@ export interface Page {
 
 /** What does what the agent asks. A page belongs to the conversation that opened it. */
 export interface Browser {
-  /** `tab` is the agent's own tab of that conversation. Rejects with the reason the agent reads. */
-  act(conversation: string, tab: string, request: Request): Promise<Page>;
+  /** `tab` is the agent's own tab of that conversation. Rejects with the reason the agent reads. `stop` gives the call up: one
+   * that was changing the page closes the pane, so nothing still running there meets the person's hands. */
+  act(conversation: string, tab: string, request: Request, stop?: AbortSignal): Promise<Page>;
   /** A successful edit in a project copy: only the visible local tab of that conversation follows it. */
   projectEdited(conversation: string): void;
   clearLiveReload(conversation: string): void;
   /** One picture of a local app in a view of its own; null when there is none to take. */
-  captureLocal(url: string): Promise<Uint8Array | null>;
+  captureLocal(url: string, stop?: AbortSignal): Promise<Uint8Array | null>;
 }
 
 /** A known local app address. */

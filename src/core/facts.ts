@@ -1,53 +1,47 @@
 // What a subagent did, as facts (R161 step 4): the files it changed, the checks it ran and how they ended, and the files it
 // changed that its brief never named. The main agent grading its own helper is not trusted, so the row shows these instead of
-// a verdict. Pure: counted from the steps of the reply when the subagent's call ends.
+// a verdict. Counted from the steps of the reply when the subagent's call ends.
+import { asText, field } from '../lib/json.ts';
+import { isAlphanumeric, isBlank } from '../lib/text.ts';
 import type { ToolFacts, ToolUse } from '../shared/model.ts';
 import { edited, isCheck } from './nudge.ts';
 import { root } from './stuck.ts';
-import { trim } from './text.ts';
-import { field } from './value.ts';
 
-/** The brief the agent wrote for the subagent: Claude Code's `prompt`, a helper's `brief`. */
-function briefOf(call: ToolUse): string {
-  const prompt = field(call.input, 'prompt');
-  const brief = field(call.input, 'brief');
-  return typeof prompt === 'string' ? prompt : typeof brief === 'string' ? brief : '';
-}
+const slashes = (text: string): string => text.toLowerCase().replaceAll('\\', '/');
 
-const forward = (path: string): string => path.toLowerCase().replaceAll('\\', '/');
-
-/**
- * Whether the brief names a file, as a whole word in any case and either slash: its file name, or the end of its path
- * (`src/a.rs` names `C:\repo\src\a.rs`). `data.rs` and `a.rs.bak` do not name `a.rs`.
- */
-export function names(brief: string, path: string): boolean {
-  const whole = forward(path);
-  const file = whole.slice(whole.lastIndexOf('/') + 1);
-  return (
-    forward(brief)
-      .split(/[^\p{Alphabetic}\p{N}_\-/.]+/u)
+/** Whether a brief names a file, by its path, the end of its path or its name, as a whole word. */
+export function names(brief: string, of: string): boolean {
+  const path = slashes(of);
+  const file = path.slice(path.lastIndexOf('/') + 1);
+  const words: string[] = [];
+  let word = '';
+  for (const c of `${slashes(brief)}\n`) {
+    if (isAlphanumeric(c) || '_-/.'.includes(c)) word += c;
+    else {
       // A full stop after a name is not part of it; the dot that starts a dotfile is.
-      .map((word) => word.replace(/^\/+|(?<!\/)\/+$/g, '').replace(/(?<!\.)\.+$/, ''))
-      .some((word) => word !== '' && (word === file || (word.includes('/') && (whole === word || whole.endsWith(`/${word}`)))))
-  );
+      words.push(word.replace(/^\/+/, '').replace(/(?<!\/)\/+$/, '').replace(/(?<!\.)\.+$/, ''));
+      word = '';
+    }
+  }
+  return words.some((w) => w !== '' && (w === file || (w.includes('/') && (path === w || path.endsWith(`/${w}`)))));
 }
 
-/** The facts of a subagent's call from the reply's steps, or null for a step that does not start a subagent. */
-export function of(tools: readonly ToolUse[], call: ToolUse): ToolFacts | null {
+/** Null for a call that started no subagent. */
+export function factsOf(tools: readonly ToolUse[], call: ToolUse): ToolFacts | null {
   if (call.parent !== undefined || !['Agent', 'Task', 'Helper'].includes(call.name)) return null;
-  const changed: string[] = [];
+  const files: string[] = [];
   let checks = 0;
   let failed = 0;
   for (const tool of tools) {
-    if (root(tools, tool) !== call.id || tool.declined) continue;
+    if (tool.declined || root(tools, tool) !== call.id) continue;
     // Only a change that ended well changed something: a failed one did not, and one still open never said.
-    for (const path of tool.ok === true ? edited(tool) : []) if (!changed.includes(path)) changed.push(path);
+    if (tool.ok === true) files.push(...edited(tool).filter((path) => !files.includes(path)));
     if (isCheck(tool) && tool.ok !== undefined) {
-      checks++;
-      if (!tool.ok) failed++;
+      checks += 1;
+      if (!tool.ok) failed += 1;
     }
   }
-  const brief = briefOf(call);
-  const unnamed = trim(brief) === '' ? [] : changed.filter((path) => !names(brief, path));
-  return { ...(changed.length ? { edited: changed } : {}), checks, failed, ...(unnamed.length ? { unnamed } : {}) };
+  const brief = asText(field(call.input, 'prompt')) ?? asText(field(call.input, 'brief')) ?? '';
+  const unnamed = isBlank(brief) ? [] : files.filter((path) => !names(brief, path));
+  return { ...(files.length ? { edited: files } : {}), checks, failed, ...(unnamed.length ? { unnamed } : {}) };
 }

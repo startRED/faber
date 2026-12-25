@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import type { BigIntStats, Dirent } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { byCodePoint, trim } from '../core/text.ts';
+import { byCodePoint, trim } from '../lib/text.ts';
 
 export const MAX_MAP_BYTES = 1500;
 const MANIFEST_MAX = 128 * 1024;

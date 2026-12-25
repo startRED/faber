@@ -5,10 +5,10 @@
 // high, then the cheaper sufficient improvement) and the person decides. Pure functions over a finished message; the
 // engine feeds them. This file also holds the reader of command lines the guards and receipts share.
 import type { Area, Effort, Message, Nudge, ToolUse, Vendor } from '../shared/model.ts';
-import { TOOL_OUTPUT_CHARS } from './events.ts';
+import { TOOL_OUTPUT_CHARS } from '../contract/driver.ts';
 import { PROFILES, type Profile } from './route/profiles.ts';
 import type { Pick } from './router.ts';
-import { asciiLower, byCodePoint, isSpace, trim } from './text.ts';
+import { asciiLower, byCodePoint, isSpace, trim } from '../lib/text.ts';
 
 /** What a finished answer offers. */
 export type Offer =

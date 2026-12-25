@@ -4,7 +4,7 @@
 import { type Dirent, readdirSync, statSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { byCodePoint } from '../../core/text.ts';
+import { byCodePoint } from '../../lib/text.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { LocalFit, LocalPc, RemoteFile } from '../../shared/store.ts';
 

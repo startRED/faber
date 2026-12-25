@@ -45,11 +45,11 @@ test('a fresh session is priced by its own total, a gpt one from its tokens', ()
     type: 'done', ok: true, reason: 'x', costTotalUsd: 0.5, inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0,
     cacheWrite1hTokens: 0, incomplete: true,
   };
-  assert.deepEqual(u.freshPrice(done, 'claude-opus-5-6'), [0.5, false]);
-  assert.deepEqual(u.freshPrice(done, 'gpt-6.1-sol'), [0.5, true]);
+  assert.deepEqual(u.freshPrice(done, 'claude-opus-5-6'), { cost: 0.5, incomplete: false });
+  assert.deepEqual(u.freshPrice(done, 'gpt-6.1-sol'), { cost: 0.5, incomplete: true });
   const { costTotalUsd: _, ...bare } = done;
-  assert.deepEqual(u.freshPrice(bare, 'unknown'), [null, true]);
-  assert.deepEqual(u.freshPrice({ type: 'turnStarted' }, 'x'), [null, true]);
+  assert.deepEqual(u.freshPrice(bare, 'unknown'), { cost: null, incomplete: true });
+  assert.deepEqual(u.freshPrice({ type: 'turnStarted' }, 'x'), { cost: null, incomplete: true });
 });
 
 test('part totals count calls once and keep unmetered apart', () => {

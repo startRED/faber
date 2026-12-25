@@ -4,7 +4,7 @@ import type {
   StallDiagnosisKind, StallKind, UnblockedBy,
 } from '../shared/model.ts';
 import { progressLine, type Live } from './conversation_state.ts';
-import { byCodePoint } from './text.ts';
+import { byCodePoint } from '../lib/text.ts';
 
 const KINDS: readonly BlockerKind[] = ['folder', 'tool', 'account', 'dependency'];
 

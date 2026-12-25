@@ -4,7 +4,7 @@
 // read and nothing crashed. Anything else passes through untouched: a summary that misreads a run is worse than none, and
 // the whole output stays one read away.
 
-import { lines as split, trim, trimEnd, words } from '../../../../core/text.ts';
+import { lines as split, trim, trimEnd, words } from '../../../../lib/text.ts';
 import {
   addTests,
   cargoTest,

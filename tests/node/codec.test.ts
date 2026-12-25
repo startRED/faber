@@ -114,6 +114,10 @@ test('any JSON keeps its numbers as they were written', () => {
   assert.equal(again(project, '{"id":"p","name":"N","path":"x","zeta":3.0}').endsWith('"zeta":3.0}'), true);
 });
 
+test('a small number in any JSON is written as serde writes it', () => {
+  assert.equal(again(json, '{"a":0.000001,"b":0.5}'), '{"a":1e-6,"b":0.5}');
+});
+
 test('a number that changed is written as it is now', () => {
   const read = decode(json, '{"a":5.0,"b":5.0}') as { a: number };
   read.a = 6;

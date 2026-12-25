@@ -1,20 +1,10 @@
-// What every driver reports to the engine, whatever CLI is behind it. The shapes are the contract's (`contract/driver.ts`);
-// here is why a turn ended, in the screen's keys.
-import { take } from './text.ts';
+// Why a turn did not end well, from the CLI's own ending word.
+// (Rust: engine-core/src/events.rs. The events themselves are in src/contract/driver.ts.)
+import { takeChars as take } from '../lib/text.ts';
 
-export {
-  FORM_TOOL, MAX_FAILURE_SCAN_BYTES, movesReply, native, NATIVE_PAYLOAD_BYTES, TOOL_CALL, TOOL_OUTPUT_CHARS,
-} from '../contract/driver.ts';
+export type Reason = `reason.${string}`;
 
-/** Startup advertisements are information, never authority to admit an automated role. Null on any other message. */
-export function capabilitiesFromInit(message: unknown): string[] | null {
-  if (typeof message !== 'object' || message === null) return null;
-  const { type, subtype, capabilities } = message as Record<string, unknown>;
-  if (type !== 'system' || subtype !== 'init' || !Array.isArray(capabilities)) return null;
-  return capabilities.every((name) => typeof name === 'string') ? [...capabilities] : null;
-}
-
-const ENDINGS: Readonly<Record<string, string>> = {
+const ENDINGS: Readonly<Record<string, Reason>> = {
   success: 'reason.complete',
   completed: 'reason.complete',
   end_turn: 'reason.complete',
@@ -32,47 +22,27 @@ const ENDINGS: Readonly<Record<string, string>> = {
   api_error: 'reason.failed',
 };
 
-/**
- * The `reason.*` key for how a turn ended, from the CLI's own word for it: Claude Code's terminal reason (its result subtype
- * when it names none) or ChatGPT's turn status. A word Faber does not know is `reason.other`, whose sentence says so: a raw
- * string never reaches the screen (rule 6 of docs/product/models.md).
- */
-export const terminalReason = (raw: string): string => (Object.hasOwn(ENDINGS, raw) ? (ENDINGS[raw] as string) : 'reason.other');
+/** The `reason.*` key for a CLI's own word. A word Faber does not know is `reason.other`: a raw one never reaches the screen. */
+export const terminalReason = (raw: string): Reason => (Object.hasOwn(ENDINGS, raw) ? (ENDINGS[raw] as Reason) : 'reason.other');
 
 const WORD_MAX = 80;
 const WORDS_MAX = 64;
-
-/**
- * Says once which words this version does not know: true the first time a word is seen (cut to 80 characters). Past 64
- * different words nothing is stored and nothing more is logged.
- */
-export function unseenWords(): (word: string) => boolean {
-  // shortcut: a short list, a few words ever come in a run.
-  const seen = new Set<string>();
-  return (word) => {
-    const cut = take(word, WORD_MAX);
-    if (seen.size >= WORDS_MAX || seen.has(cut)) return false;
-    seen.add(cut);
-    return true;
-  };
-}
-
-const unseen = unseenWords();
-const logUnknown = (word: string): void => {
-  if (unseen(word)) console.error(`faber: a turn ended with a word this version does not know: ${take(word, WORD_MAX)}`);
+const seen = new Set<string>();
+/** Each unknown ending is logged once in the life of the program, and the list is bounded. */
+const logUnseen = (word: string): void => {
+  const cut = take(word, WORD_MAX);
+  if (seen.size >= WORDS_MAX || seen.has(cut)) return;
+  seen.add(cut);
+  console.error(`faber: a turn ended with a word this version does not know: ${cut}`);
 };
 
-/**
- * The key of a turn that did not end well, from its own words, the terminal reason first and the result subtype after it: the
- * first word Faber knows that says why. A word that says "completed" on a turn that failed is a failure. When neither word is
- * known the key is generic and the unknown word is logged once, never shown.
- */
-export function failureReason(terminal: string | null, subtype: string | null, log: (word: string) => void = logUnknown): string {
-  const all = [terminal, subtype].filter((w): w is string => w !== null && w !== '');
-  const keys = all.map(terminalReason);
+/** The key of a turn that failed, from its own words, the terminal reason first: the first word Faber knows that says why. */
+export const failureReason = (terminal?: string, subtype?: string): Reason => {
+  const words = [terminal, subtype].filter((w): w is string => !!w);
+  const keys = words.map(terminalReason);
   const why = keys.find((key) => key !== 'reason.other' && key !== 'reason.complete');
   if (why) return why;
   if (keys.includes('reason.complete')) return 'reason.failed';
-  all.forEach(log);
+  words.forEach(logUnseen);
   return 'reason.other';
-}
+};

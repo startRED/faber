@@ -2,8 +2,8 @@
 // it, so its words are matched against a fixed list. Each kind has one plain sentence with a next step; what neither tells
 // apart keeps the generic `reason.failed` or `reason.other` (rule 6 of docs/product/models.md).
 import { familyOf } from './budget.ts';
-import { byCodePoint } from './text.ts';
-import { field, isRecord } from './value.ts';
+import { field, isRecord } from '../lib/json.ts';
+import { byCodePoint } from '../lib/text.ts';
 
 export type Failure =
   | 'limit' // the plan's usage is spent

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { names, of } from '../../../src/core/facts.ts';
+import { factsOf as of, names } from '../../../src/core/facts.ts';
 import type { ToolUse } from '../../../src/shared/model.ts';
 
 const tool = (id: string, name: string, input: unknown, parent?: string, ok?: boolean): ToolUse => ({

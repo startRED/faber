@@ -18,6 +18,15 @@ const afterText = (bytes: Buffer, from: number): number => {
   }
   return wrong();
 };
+/** Where the value starts, when the text that ended at `end` is the name of a field. */
+const valueAfter = (bytes: Buffer, end: number): number | undefined => {
+  let at = end;
+  while (isSpace(bytes[at])) at++;
+  if (bytes[at] !== 0x3a) return undefined;
+  at++;
+  while (isSpace(bytes[at])) at++;
+  return at;
+};
 const isSpace = (c: number | undefined): boolean => c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09;
 
 export interface Cut {
@@ -32,8 +41,8 @@ export interface Cut {
  * things start and end: whoever parses the pieces hears what is wrong inside them.
  */
 export const cutList = async (bytes: Buffer, key: string, rest: Rest): Promise<Cut | undefined> => {
-  const name = Buffer.from(JSON.stringify(key));
   const items: Buffer[] = [];
+  const keys = new Set<string>();
   let depth = 0;
   let list: { from: number; to: number } | undefined;
   let item = -1;
@@ -42,20 +51,19 @@ export const cutList = async (bytes: Buffer, key: string, rest: Rest): Promise<C
     const c = bytes[i];
     if (c === QUOTE) {
       const end = afterText(bytes, i);
-      if (depth === 1 && end - i === name.length && bytes.compare(name, 0, name.length, i, end) === 0) {
-        let at = end;
-        while (isSpace(bytes[at])) at++;
-        if (bytes[at] === 0x3a) {
-          at++;
-          while (isSpace(bytes[at])) at++;
-          if (bytes[at] !== 0x5b) return undefined;
-          // Two of them are two answers to one question: damaged, as it always was.
-          if (list) wrong();
-          list = { from: at + 1, to: -1 };
+      const value = depth === 1 ? valueAfter(bytes, end) : undefined;
+      if (value !== undefined) {
+        const name = JSON.parse(utf8(bytes.subarray(i, end))) as string;
+        // Two values under one name are two answers to one question: damaged.
+        if (keys.has(name)) wrong();
+        keys.add(name);
+        if (name === key) {
+          if (bytes[value] !== 0x5b) return undefined;
+          list = { from: value + 1, to: -1 };
           inside = true;
-          item = at + 1;
+          item = value + 1;
           depth = 2;
-          i = at + 1;
+          i = value + 1;
           continue;
         }
       }
@@ -86,4 +94,33 @@ export const cutList = async (bytes: Buffer, key: string, rest: Rest): Promise<C
 const isBlankPiece = (bytes: Buffer, from: number, to: number): boolean => {
   for (let i = from; i < to; i++) if (!isSpace(bytes[i])) return false;
   return true;
+};
+
+/**
+ * The top-level fields named that are text or null, as far as the start of a file tells them: `bytes` may end anywhere.
+ * What comes after a long list is not found, and is missing from the answer.
+ */
+export const firstFields = (bytes: Buffer, names: readonly string[]): Map<string, string | null> => {
+  const found = new Map<string, string | null>();
+  let depth = 0;
+  try {
+    for (let i = 0; i < bytes.length && found.size < names.length; i++) {
+      const c = bytes[i];
+      if (c === 0x7b || c === 0x5b) depth++;
+      else if (c === 0x7d || c === 0x5d) depth--;
+      if (c !== QUOTE) continue;
+      const end = afterText(bytes, i);
+      const value = depth === 1 ? valueAfter(bytes, end) : undefined;
+      const name = value === undefined ? undefined : (JSON.parse(utf8(bytes.subarray(i, end))) as string);
+      i = end - 1;
+      if (value === undefined || name === undefined || !names.includes(name)) continue;
+      if (bytes[value] === QUOTE) found.set(name, JSON.parse(utf8(bytes.subarray(value, afterText(bytes, value)))) as string);
+      else if (bytes.subarray(value, value + 4).equals(Buffer.from('null'))) found.set(name, null);
+      i = value - 1;
+      if (bytes[value] === QUOTE) i = afterText(bytes, value) - 1;
+    }
+  } catch {
+    // Cut in the middle of a text: what came before it stands.
+  }
+  return found;
 };
