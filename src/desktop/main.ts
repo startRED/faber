@@ -87,6 +87,10 @@ let quitting: 'no' | 'stopping' | 'done' = 'no';
 let place: { close(): void } | null = null;
 /** Whether the start is over. */
 let opened = false;
+/** Whether it ended in a refusal. */
+let refused = false;
+/** Whether the engine opened the data: its first word. */
+const engineUp = Promise.withResolvers<boolean>();
 /** Somebody asked to see Faber when it could not show itself: still starting, or already closing. */
 let wanted = false;
 const pages = createPages();
@@ -268,6 +272,8 @@ function endNow(): void {
 /** The engine would not open: Faber says why, and stays only until the person closes the message. Opening the folder brings
  * the message back, since it holds the steps to follow there. */
 async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
+  refused = true;
+  engineUp.resolve(false);
   log(dataDir, reopen ? 'engine' : 'refused', why.why === null ? why.detail : `${why.why} ${path.basename(why.path ?? '')}`);
   console.error('Faber did not start:', why.detail);
   if (testmode.hidden) return app.exit(1);
@@ -305,7 +311,7 @@ function loadedTexts() {
 /** What the engine asks of this process (`ShellCalls`). */
 const shellHandlers: HandlersOf<ShellCalls> = {
   ...views.handlers,
-  ready: () => {},
+  ready: () => engineUp.resolve(true),
   refused: (why) => {
     quitting = 'done';
     engine?.kill();
@@ -470,7 +476,8 @@ void app.whenReady().then(async () => {
     },
   });
   // Before the screen loads for the first time, and once: what it never sent, and its layout.
-  await moveFrom2(oldDrafts());
+  await moveFrom2(oldDrafts(), engineUp.promise);
+  if (refused) return;
   if (!testmode.hidden) {
     tray = createTray({
       dataDir,
