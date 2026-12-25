@@ -6,6 +6,8 @@
 // The rule for whoever changes a conversation: change a message only on what `editable` answers, taken fresh each time and
 // not kept across a save. One still changing (the last two, or one that streams) comes back as it is; a settled one is
 // replaced by a copy. A conversation made from another's messages takes them through `share`.
+import { decode, encode } from '../shared/codec/json.ts';
+import { message as messageCodec } from '../shared/codec/model.ts';
 import type { Conversation, Message } from '../shared/model.ts';
 
 /** The newest messages stay in the main file: they are the ones still changing. */
@@ -16,11 +18,8 @@ const freeze = (value: unknown): void => {
   Object.freeze(value);
   for (const inner of Object.values(value)) freeze(inner);
 };
-const thaw = <T>(value: T): T => {
-  if (Array.isArray(value)) return value.map(thaw) as T;
-  if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, thaw(inner)])) as T;
-};
+/** A copy through the text a file would hold: a property by property copy forgets how a step's numbers were spelled. */
+const copy = (m: Message): Message => decode(messageCodec, encode(messageCodec, m));
 
 /** Freezes every message that no longer changes. One frozen before costs a look. */
 export const settle = (messages: readonly Message[]): void => {
@@ -38,5 +37,5 @@ export const editable = (c: Conversation, index: number): Message => {
   const message = c.messages[index];
   if (!message) throw new RangeError(`no message ${index}`);
   if (!settled(message)) return message;
-  return (c.messages[index] = thaw(message));
+  return (c.messages[index] = copy(message));
 };
