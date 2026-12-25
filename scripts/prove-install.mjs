@@ -563,9 +563,15 @@ async function prove() {
       const [engine3] = here.processes().filter((row) => row.line.includes('node.mojom.NodeService'));
       const at = performance.now();
       process.kill(victim.pid, 'SIGKILL');
-      older.open();
+      const early = older.open();
       while (lives(engine3.pid) && performance.now() - at < 30_000) await pause(1);
       kills.push({ engineEndedMs: Math.round(performance.now() - at) });
+      // A 2.0 quick enough to meet the engine that was still there ended by itself; the next click opens it.
+      const first = await Promise.race([early.ended, pause(10_000, 'open')]);
+      if (first !== 'open') {
+        kills.at(-1).refused = first;
+        older.open();
+      }
       await answers(TWO.version, older);
       assert.ok(kills.at(-1).engineEndedMs < 1000, JSON.stringify(kills));
       assert.deepEqual(older.ask('projects').map((item) => item.id), ['site'], '2.0 has the ledger');
@@ -576,6 +582,48 @@ async function prove() {
       assert.deepEqual(marked(), expected);
     }
     said("the new Faber's main process killed during a reply: its engine ended with it, and 2.0 opened over whole files", kills);
+
+    // ==== the place lost: its window renamed by another program, and the folder named by FABER_DATA_DIR in both, where 2.0
+    // looks for nobody. Only the file the engine holds stands between them.
+    const beside = async (what, ours, theirs, args) => {
+      const [main3] = ours.processes().filter((row) => !row.line.includes('--type='));
+      const before = contents();
+      const late = theirs.open(args);
+      const end = await Promise.race([late.ended, pause(20_000, 'still open')]);
+      const text = end === 'still open' ? textOf(late.pid).split(/\r?\n/).filter(Boolean).slice(0, 12) : [];
+      assert.ok(!changed(before, contents()).some((name) => /^(conversations|projects|settings)/.test(name)), what);
+      assert.ok(lives(main3.pid) && ours.ask('status').version === GOOD, `${what}: the new Faber goes on`);
+      assert.notEqual(end, 'still open', `${what}: 2.0 stayed, saying ${JSON.stringify(text)}`);
+      return end;
+    };
+    const lost = {};
+    const renamedMain = here.open();
+    await answers(GOOD);
+    powershell(`Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class R {
+      [DllImport("user32", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+      [DllImport("user32", CharSet=CharSet.Unicode)] public static extern bool SetWindowTextW(IntPtr w, string t); }';
+      $id = 'io.github.startred.faber'; $w = [R]::FindWindowW("$id-sic", "$id-siw"); if ($w -eq 0) { throw 'no window' }
+      [void][R]::SetWindowTextW($w, 'other'); if ([R]::FindWindowW("$id-sic", "$id-siw") -ne 0) { throw 'it kept its name' }`);
+    lost.renamed = await beside('a renamed window', here, older, []);
+    await here.say('W1 new', both);
+    expected.push('W1 new');
+    assert.ok(lives(renamedMain.pid));
+    assert.deepEqual(marked(), expected);
+    await stop();
+    const named = { ...process.env, FABER_DATA_DIR: data };
+    const [ours, theirs] = [faber({ folder: place, env: named, data }), faber({ folder: path.dirname(older.exe), env: named, data })];
+    ours.open();
+    await answers(GOOD, ours);
+    lost.sameFolder = await beside('one folder by name', ours, theirs, []);
+    await stop();
+    assert.deepEqual(marked(), expected);
+    older.open();
+    await answers(TWO.version, older);
+    await older.say('W2 old', both);
+    expected.push('W2 old');
+    await quit([]);
+    assert.deepEqual(marked(), expected);
+    said('without the place between them, 2.0 opened beside the new Faber ends and writes nothing', lost);
 
     // ==== 2.0 opened while the new Faber is closing, a turn cut short included: it hands over, or opens after the last save
     const quiet = faber({ folder: place, env: { ...process.env, FABER_HIDDEN: '1' }, data });
