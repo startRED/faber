@@ -274,7 +274,7 @@ test('media_grant_web: a picture of the web is fetched before it is granted, and
   await assert.rejects(grant(), { key: 'error.media.webOff' });
 });
 
-test('storage_choose keeps the folder the person picks for new files, and goes back to Faber’s own', async (t) => {
+test('storage_choose keeps the folder the person picks for new files, and goes back to Faberâ€™s own', async (t) => {
   const { data, chosen } = besideRepositories('choose');
   const world = await windowWorld(data);
   t.after(() => world.engine.stop());
