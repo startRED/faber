@@ -438,6 +438,10 @@ export interface Goals {
   /** The goal behind this conversation has no money left today. */
   outOfMoney(conversation: string): boolean;
   spent(project: string, usd: number): void;
+  /** A project with a goal on, not paused, with nobody and nothing at work in it, while no goal's check runs; or null. */
+  watched(): string | null;
+  /** One more review today by quota about to expire. */
+  reviewed(project: string): void;
 }
 
 // ---- Tools, the browser, local models ----
