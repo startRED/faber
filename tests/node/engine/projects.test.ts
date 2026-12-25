@@ -3,11 +3,12 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { type ProjectsPlus, projectsWith } from '../../../src/engine/projects.ts';
 import { editProjectMemory } from '../../../src/engine/memory/notes.ts';
 import type { WithFreshRules } from '../../../src/engine/projects/card.ts';
 import type { Projects } from '../../../src/contract/ports.ts';
+import { workers as workersOf } from '../../../src/lib/workers.ts';
 import { keptDecisionOf } from '../../../src/core/model.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { list } from '../../../src/store/project_memory.ts';
@@ -275,6 +276,8 @@ test('rewording a rule in Memory never reads as no rule, at any step of it', asy
     const saved = await p.projects.changing(p.id);
     try { return await change(); } finally { saved(); }
   } });
+  const pool = workersOf();
+  after(() => pool.close());
   const seen: unknown[] = [];
   const look = async (when: string) => void seen.push([when, await p.rulesOf(p.path)]);
   const run = workers.run.bind(workers) as (...asked: unknown[]) => Promise<unknown>;
@@ -282,7 +285,8 @@ test('rewording a rule in Memory never reads as no rule, at any step of it', asy
     if (asked[0] !== 'applyEdit') return run(...asked);
     assert.equal((await p.b.store.decisions.read(p.id)).length, 0, 'the old review went first');
     await look('before');
-    const made = await run(...asked);
+    // In a worker, as in the app: there the edit takes turns with the others by a lock the engine's thread holds here.
+    const made = await (pool.run as (...asked: unknown[]) => Promise<unknown>)(...asked);
     await look('written');
     return made;
   } });
