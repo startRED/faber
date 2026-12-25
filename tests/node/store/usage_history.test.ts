@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { Meter } from '../../../src/core/usage_history.ts';
 import { workers } from '../../../src/lib/workers.ts';
-import { openStore } from '../../../src/store/store.ts';
-import { collect, savedUsage, usageInput } from '../../../src/store/usage_history.ts';
+import { openArchive } from '../../../src/store/archive.ts';
+import { collect, savedUsage, usageInput } from '../../../src/store/store/usage_history.ts';
 import { temporaryFolder } from '../temp.ts';
 import { exported, long, partFiles, said } from './support.ts';
 
@@ -14,7 +14,7 @@ after(() => thread.close());
 
 test('usage sees the earlier messages of a long conversation, read on the worker thread', async () => {
   const root = temporaryFolder('usage');
-  const store = openStore(root);
+  const store = openArchive(root);
   const c = long(12, { updatedAt: 50 });
   c.messages[2] = { ...c.messages[2]!, role: 'assistant', inputTokens: 7 };
   await store.saveChecked(c);
@@ -28,7 +28,7 @@ test('usage sees the earlier messages of a long conversation, read on the worker
 
 test('what is in memory counts once, another project not at all, and a damaged file is told', async () => {
   const root = temporaryFolder('usage');
-  const store = openStore(root);
+  const store = openArchive(root);
   const answered = (id: string, tokens: number, projectId?: string) =>
     exported({ id, updatedAt: 50, ...(projectId ? { projectId } : {}), messages: [said('a', 'hi', 10), said('b', 'secret words', 20, { role: 'assistant', inputTokens: tokens })] });
   await store.saveChecked(answered('one', 1, 'p'));

@@ -2,7 +2,7 @@
 // and answers less than it reads: a value that crosses back is copied, which costs about as much as parsing it did.
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { savedUsage } from '../store/usage_history.ts';
+import { savedUsage } from '../store/store/usage_history.ts';
 
 export const JOBS = {
   /** SHA-256 of a file, in hexadecimal. */
