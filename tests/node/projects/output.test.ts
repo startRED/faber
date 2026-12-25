@@ -8,6 +8,7 @@ import {
   died,
   type Failure,
   failureSections,
+  located,
   nothingFound,
   parseCargoTests,
   place,
@@ -241,4 +242,13 @@ test('Cargo JSON keeps each error once and drops artifacts', () => {
   const report = read(stdout, 101, '');
   assert.equal(report.failures.length, 1);
   assert.equal(report.failures[0]?.place, 'engine/src/nudge.rs:126:23');
+});
+
+test('a long line full of colons is read once, not again from each of them', () => {
+  const line = `Error: Parse { ${'field: "v", '.repeat(60_000)}`;
+  const began = performance.now();
+  assert.deepEqual(located(line), [undefined, line]);
+  assert.deepEqual(located(`${line}src/a.rs:3:7: too long`)[1], 'too long');
+  // Milliseconds; splitting the line at each colon took minutes.
+  assert.ok(performance.now() - began < 5000);
 });
