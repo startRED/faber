@@ -72,7 +72,8 @@ const APPS = {
 
 const say = (what) => writeFileSync(path.join(fake, 'fake/use.json'), JSON.stringify({ claude: { file: path.join(work, `${what}.jsonl`), any: true } }));
 
-const probe = (() => {
+// Not for a build, which it would keep from ending.
+const probe = options.build ? null : (() => {
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'scripts/measure/probe.ps1')], { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
   child.unref();
   const waiting = [];
@@ -433,8 +434,10 @@ function tracer(folder) {
   };
 }
 
-if (options.build) await build();
-else {
+if (options.build) {
+  await build();
+  process.exit(0);
+} else {
   options.out = path.resolve(options.out);
   mkdirSync(options.out, { recursive: true });
   const all = [];
