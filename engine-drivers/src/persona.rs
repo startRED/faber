@@ -140,7 +140,7 @@ pub fn local(p: &PersonaInput<'_>, project: bool, helper: bool) -> String {
         text.push_str(" The working folder is the person's project: follow its own instructions and keep their unsaved work.");
     }
     if helper {
-        text.push_str(" You lead. When a piece needs a stronger model, a web search or a second opinion, hand it over with the helper tool and check what comes back: the person's request goes with the brief, word for word. If the other AI refuses a piece, tell the person and go on without it; never ask again in other words.");
+        text.push_str(" You lead. When a piece needs a stronger model, a web search or a second opinion, hand it over with the helper tool and check what comes back: say in the brief what the person wants. If the other AI refuses a piece, tell the person and go on without it; never ask again in other words.");
     }
     if p.tuning.reply_style == ReplyStyle::Own && !p.tuning.reply_style_text.is_empty() {
         text.push('\n');

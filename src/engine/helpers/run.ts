@@ -4,6 +4,7 @@ import type { Permissions, Session } from '../../contract/driver.ts';
 import type { Services } from '../../contract/ports.ts';
 import { Refused } from '../../drivers/progress/common.ts';
 import type { Vendor, WebSearch } from '../../shared/model.ts';
+import type { WithCommands } from '../sessions.ts';
 import type { WithWorkWaits } from '../worker_memory.ts';
 import type { Records } from './record.ts';
 
@@ -47,6 +48,8 @@ export interface Run {
   readonly web: WebSearch;
   readonly session: Session;
   readonly startedAt: number;
+  /** Its cost was counted. */
+  readonly paid: () => void;
   readonly reviewer: boolean;
   /** Lets go of its prepared files. */
   readonly release: () => void;
@@ -80,8 +83,6 @@ export interface Run {
   questionTimed: boolean;
   /** Team messages so far. */
   sent: number;
-  /** Its commands that still run. */
-  readonly commands: Set<string>;
   readonly timers: Set<() => void>;
 }
 /** A call whose helper has no session yet: it waits for memory, or for its tools. */
@@ -108,6 +109,8 @@ export interface Crew {
   closing: boolean;
 }
 
+/** The commands helpers left running, on the list of the conversation that called them. */
+export const commandsOf = (s: Services): WithCommands['commands']['helper'] => (s.sessions as unknown as WithCommands).commands.helper;
 /** Its processes count in the memory limit from here until the answer is called. */
 export const counted = (s: Services, session: Session): (() => void) => (s.sessions as WithWorkWaits).owns?.(session) ?? (() => {});
 

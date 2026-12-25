@@ -8,7 +8,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
-import type { WithCommands, WithFirst, WithGoal, WithReplaced } from '../../../src/engine/sessions.ts';
+import type { WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from '../../../src/engine/sessions.ts';
 import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
@@ -53,7 +53,8 @@ const withSession = async (ceiled = false, turns: object = {}, command = 'c') =>
     { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command, prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
     {
       sessions,
-      routing: port({ codexModels: () => [] }),
+      routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
+      plans: port({ economy: () => false }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
       tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
@@ -250,7 +251,8 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
     { news: eventBus<EngineNews>(() => {}), clock: { now: () => 0, steady: () => 0, after: () => () => {} }, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver, codex: driver, gemini: driver }, store: { settings: { now: () => ({ userHooks: rules.hooks ?? false }) }, groups: { now: () => [] } } } as never,
     {
       sessions,
-      routing: port({ codexModels: () => [] }),
+      routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
+      plans: port({ economy: () => false }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: (_: string, __: string, change: (c: Conversation) => void) => change(record) }),
       approvals: port({ mode: rules.mode ?? (() => 'ask') }),
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
@@ -263,6 +265,21 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
   const say = (event: object): void => starts.at(-1)?.sink(event as EngineEvent);
   return { error: await start(rules.first), opened, starts, start, record, say, services, delivered: () => delivered, kept: () => delivered - released };
 };
+
+test('a session left for its new start card says so once the turn needs it, and the reply tells of the saved messages', async () => {
+  const card = (facts: string): string => `\`\`\`faber-start-card\n${facts}\n\`\`\``;
+  const messages = ['q', 'a', 'q2', 'a2'].map((id, at) => ({ id, role: at % 2 ? 'assistant' : 'user', text: id, at, ...(at === 1 ? { vendor: 'claude', status: 'done' } : {}) }));
+  const left = async (now: string, first?: 'prepare') => {
+    const { opened, record, services } = await starting('claude', { delivery: { startCard: card(now) }, ...(first ? { first } : {}), record: { messages, sessions: { claude: 's1' }, sessionStartCards: { claude: ['s1', card('old')] } } });
+    const before = record.rewindNotice;
+    const started = await (services.sessions as unknown as WithReset).start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');
+    return [opened[0]?.resume, before, started?.fresh, started?.reset, record.rewindNotice];
+  };
+  const saved = 'note.rewind.savedMessages';
+  assert.deepEqual(await left('new'), [undefined, saved, true, true, saved]);
+  assert.deepEqual(await left('new', 'prepare'), [undefined, undefined, true, true, saved], 'typing alone says nothing');
+  assert.deepEqual(await left('old'), ['s1', undefined, false, undefined, undefined]);
+});
 
 test('a start the rules forbid opens nothing and keeps nothing', async () => {
   const refused = [

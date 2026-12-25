@@ -7,6 +7,7 @@ import path from 'node:path';
 import { absent } from './differ.mjs';
 import { calls, Engine, ROOT } from './engine.mjs';
 import { folded, LEFT_OUT, Normal } from './normal.mjs';
+import { standIn } from './stand-in.mjs';
 
 /** Brazil's, whatever the PC's: the days money is counted in are cut by it, and Rust's answers are stored. */
 const UTC_OFFSET = -3 * 3600;
@@ -27,13 +28,18 @@ function write(world, name, content) {
 
 /**
  * The folder a case starts from: `files` are `{path: text or JSON}`, `copy` is `{path: a folder of the checkout}`, and every
- * name in `repos` becomes a git repository with one commit of what those put there.
+ * name in `repos` becomes a git repository with one commit of what those put there. `programs` are `{path of an .exe: the script it
+ * runs}`, under `fake/`, which is not compared.
  */
-function seed(world, { files = {}, copy = {}, repos = [] }) {
+function seed(world, { files = {}, copy = {}, repos = [], programs = {} }) {
   rmSync(world, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   for (const dir of ['home/AppData/Local', 'home/AppData/Roaming', 'home/.codex', 'tmp', 'data', 'fake']) mkdirSync(path.join(world, dir), { recursive: true });
   write(world, 'home/.gitconfig', '[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n');
   for (const [to, from] of Object.entries(copy)) cpSync(path.join(ROOT, from), path.join(world, to), { recursive: true });
+  for (const [to, script] of Object.entries(programs)) {
+    standIn(path.join(world, to), path.resolve(world, '../..'));
+    cpSync(path.join(ROOT, script), path.join(world, to.replace(/\.exe$/, '.mjs')));
+  }
   let minute = Date.parse('2026-01-02T03:04:05Z') / 1000;
   const held = world.replaceAll('\\', '\\\\');
   for (const [name, content] of Object.entries(files)) {
@@ -159,7 +165,8 @@ export async function play(test, kind, world, { keep = false } = {}) {
   const problems = [];
   const said = [];
   const site = await served(test.site);
-  let engine = new Engine(kind, world, clis, site?.origin);
+  const more = filled(test.env ?? {}, saved);
+  let engine = new Engine(kind, world, clis, site?.origin, more);
   let from = 0;
   // As the screen does with every engine it finds (ui/main.tsx): the billing stays unknown until then. No step, so none moves.
   const open = async () => {
@@ -230,7 +237,7 @@ export async function play(test, kind, world, { keep = false } = {}) {
       } else if (step.restart) {
         await end();
         const next = step.engine === 'other' ? (engine.kind === 'rust' ? 'ts' : 'rust') : engine.kind;
-        engine = new Engine(test.alone ? kind : next, world, clis, site?.origin);
+        engine = new Engine(test.alone ? kind : next, world, clis, site?.origin, more);
         from = 0;
         await open();
       } else throw new Error(`unknown step ${JSON.stringify(step)}`);
