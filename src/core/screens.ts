@@ -3,7 +3,7 @@
 // sizes of where it will run and nobody has to set it.
 import { access, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { asciiLower, trim } from './text.ts';
+import { asciiLower, trim } from '../lib/text.ts';
 
 /** A kind of screen a thing runs on, by the name the agent gives it in the tool's input. */
 export type Screen = 'pc' | 'mac' | 'tablet' | 'phone';

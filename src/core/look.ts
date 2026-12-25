@@ -7,7 +7,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LookOffer, Message, ToolUse } from '../shared/model.ts';
 import { command, edited, isCheck, isSource } from './nudge.ts';
-import { byCodePoint, count, lines, trim } from './text.ts';
+import { byCodePoint, charCount as count, lines, trim } from '../lib/text.ts';
 
 /** Places one offer names at most. */
 export const MOST_PLACES = 8;

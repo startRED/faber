@@ -6,9 +6,8 @@ use faber_winproc::process_tree::{self, ProcessIdentity};
 use napi::bindgen_prelude::*;
 use napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking;
 use napi_derive::napi;
-use std::collections::HashMap;
 use std::io;
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -227,42 +226,57 @@ impl RawTree {
     }
 }
 
-/// The program itself, never something the system would run through a shell.
-pub fn executable(file: &str) -> io::Result<&Path> {
-    let path = Path::new(file);
-    if !path.is_absolute() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "the executable path must be resolved before launch"));
+/// The program itself, never something the system would run through a shell: the path to launch, with nothing left in it for
+/// Windows to resolve into another name.
+pub fn executable(file: &str) -> io::Result<PathBuf> {
+    let refuse = |why| Err(io::Error::new(io::ErrorKind::InvalidInput, why));
+    if file.contains('\0') {
+        return refuse("a zero byte in process input");
     }
-    // CreateProcess drops trailing dots and spaces, and runs what is left through cmd.exe when it is a batch file.
-    let name = file.trim_end_matches(['.', ' ']).to_ascii_lowercase();
-    if cfg!(windows) && (name.ends_with(".cmd") || name.ends_with(".bat")) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "a batch file runs through a shell"));
+    if !std::path::Path::new(file).is_absolute() {
+        return refuse("the executable path must be resolved before launch");
     }
-    Ok(path)
+    let path = std::path::absolute(file)?;
+    if cfg!(windows) {
+        // CreateProcess drops trailing dots and spaces, and runs what is left through cmd.exe when it is a batch file. A colon
+        // names a stream of a file, which hides the ending.
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        let name = name.trim_end_matches(['.', ' ']);
+        if name.contains(':') || name.ends_with(".cmd") || name.ends_with(".bat") {
+            return refuse("a batch file runs through a shell");
+        }
+    }
+    // A launcher that does not find the file may look for another one with its name.
+    if std::fs::metadata(&path)?.is_file() { Ok(path) } else { Err(io::ErrorKind::NotFound.into()) }
 }
 
-/// Changes to the inherited environment; an empty Option removes the variable.
-type Changes = HashMap<String, Option<String>>;
+/// A change to the inherited environment; None removes the variable. They keep their order: Windows ignores the case of names,
+/// and of two spellings of one name the last counts.
+#[napi(object)]
+pub struct RawChange {
+    pub name: String,
+    pub value: Option<String>,
+}
 
 /// Refuses what would change meaning on the way to the system: a zero byte ends an argument, and starts another variable.
-pub fn plain(args: &[String], env: &Changes) -> io::Result<()> {
-    if args.iter().chain(env.values().flatten()).any(|text| text.contains('\0')) {
+pub fn plain(args: &[String], env: &[RawChange]) -> io::Result<()> {
+    if args.iter().chain(env.iter().filter_map(|change| change.value.as_ref())).any(|text| text.contains('\0')) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "a zero byte in process input"));
     }
-    if env.keys().any(|name| name.is_empty() || name.contains(['=', '\0'])) {
+    if env.iter().any(|change| change.name.is_empty() || change.name.contains(['=', '\0'])) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "not the name of an environment variable"));
     }
     Ok(())
 }
 
-fn command(file: &str, args: &[String], cwd: Option<&str>, env: &Changes) -> io::Result<Command> {
+fn command(file: &str, args: &[String], cwd: Option<&str>, env: &[RawChange]) -> io::Result<Command> {
     plain(args, env)?;
     let mut command = Command::new(executable(file)?);
     command.args(args);
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
-    for (name, value) in env {
+    for RawChange { name, value } in env {
         match value {
             Some(value) => command.env(name, value),
             None => command.env_remove(name),
@@ -276,7 +290,7 @@ pub struct RawSpawn {
     pub file: String,
     pub args: Vec<String>,
     pub cwd: Option<String>,
-    pub env: HashMap<String, Option<String>>,
+    pub env: Vec<RawChange>,
     pub below_normal: bool,
     pub memory_cap: Option<f64>,
     pub desktop: Option<String>,
@@ -455,7 +469,7 @@ impl RawChild {
 }
 
 #[napi]
-pub fn spawn_detached(file: String, args: Vec<String>, cwd: Option<String>, env: HashMap<String, Option<String>>) -> Later<()> {
+pub fn spawn_detached(file: String, args: Vec<String>, cwd: Option<String>, env: Vec<RawChange>) -> Later<()> {
     later(move || {
         let command = command(&file, &args, cwd.as_deref(), &env)?;
         #[cfg(windows)]

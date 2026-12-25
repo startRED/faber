@@ -1,20 +1,20 @@
 // Follows edits in the visible local tab. Nothing here makes or opens a view.
+import { Clock, local } from '../../core/browser/live.ts';
 import { field, numberAt, textAt } from './fields.ts';
 import { checkNavigation, lookCall } from './lifecycle.ts';
-import { liveLocal, ReloadClock } from './pending.ts';
 import { actFunction, LOAD } from './rules.ts';
 import type { Pane } from './state.ts';
 import { sleep } from './wait.ts';
 
 /** The visible local page of `conversation` in the pane, as a word that changes when it is another; null when it has none. */
 const liveTab = (pane: Pane, conversation: string): string | null =>
-  pane.open && pane.owner === conversation && pane.tab !== null && pane.url !== null && liveLocal(pane.url) ? JSON.stringify([pane.tab, pane.url, pane.made]) : null;
+  pane.open && pane.owner === conversation && pane.tab !== null && pane.url !== null && local(pane.url) ? JSON.stringify([pane.tab, pane.url, pane.made]) : null;
 
 /** An edit landed in a project copy of `conversation`: its page reloads once the edits pause, while the person sees it. */
 export function liveReload(pane: Pane, conversation: string): void {
   let clock = pane.reloads.get(conversation);
-  if (!clock) pane.reloads.set(conversation, (clock = new ReloadClock()));
-  clock.edited(pane.home.clock.steady());
+  if (!clock) pane.reloads.set(conversation, (clock = new Clock()));
+  clock.edited(pane.home.clock.steady(), true);
   resumeLiveReload(pane);
 }
 
@@ -26,7 +26,7 @@ export function resumeLiveReload(pane: Pane): void {
   }
 }
 
-async function afterEdits(pane: Pane, owner: string, clock: ReloadClock): Promise<void> {
+async function afterEdits(pane: Pane, owner: string, clock: Clock<true>): Promise<void> {
   const time = pane.home.clock;
   for (;;) {
     const deadline = clock.deadline();
@@ -43,7 +43,7 @@ async function afterEdits(pane: Pane, owner: string, clock: ReloadClock): Promis
   }
 }
 
-async function reload(pane: Pane, owner: string, tab: string, clock: ReloadClock, release: () => void): Promise<void> {
+async function reload(pane: Pane, owner: string, tab: string, clock: Clock<true>, release: () => void): Promise<void> {
   const time = pane.home.clock;
   const { made, url } = pane;
   if (url === null) return;
@@ -58,7 +58,7 @@ async function reload(pane: Pane, owner: string, tab: string, clock: ReloadClock
   const box = pane.boxes.visible();
   const still = () => pane.reloads.get(owner) === clock && liveTab(pane, owner) === tab;
   if (!still()) return;
-  if (!pane.shown) return clock.edited(time.steady());
+  if (!pane.shown) return clock.edited(time.steady(), true);
   clock.reloaded(time.steady());
   const loaded = await lookCall(pane, made, 'Page.reload', {}).then(() => true, () => false);
   // The page's own load is not a navigation of anyone's: the pane is free from here.

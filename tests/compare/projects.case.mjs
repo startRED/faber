@@ -70,7 +70,7 @@ export default [
       { cmd: 'commit_files', args: { id: 'copied' } }, { cmd: 'commit_local', args: { id: 'copied', paths: [], message: 'nothing' }, ...bad }, { cmd: 'commit_local', args: { id: 'copied', paths: ['src/price.js'], message: '' }, ...bad }, { cmd: 'commit_local', args: { id: 'copied', paths: ['src/price.js', 'README.md'], message: 'feat: dearer bread' } }, { cmd: 'commit_local', args: { id: 'copied', paths: ['none.txt'], message: 'x' }, ...bad },
       { cmd: 'commit_files', args: { id: 'copied' } }, { git: ['commit', '-q', '-am', 'the person commits'] }, { cmd: 'changes', args: { id: 'copied' } }, { cmd: 'open', args: { id: 'copied' } },
       { cmd: 'rewind_points', args: { id: 'work' } }, { cmd: 'rewind_redos', args: { id: 'work' } }, { cmd: 'rewind_recover', args: { id: 'work' }, ...either }, { cmd: 'read_file_at', args: { id: 'copied', path: 'src/price.js:1' } }, { cmd: 'read_file_at', args: { id: 'work', path: '.env' } }, { cmd: 'pr_view', args: { id: 'copied', fresh: false }, ...either }, { cmd: 'pr_merge', args: { id: 'copied', head: 'x', method: 'squash' }, ...bad },
-      { cmd: 'project_rooms', args: { id: 'copied' } }, { cmd: 'mentions', args: { id: 'copied', query: 'pri' } }, { cmd: 'remove', args: { id: 'copied' }, ...either }, { cmd: 'remove', args: { id: 'copied', discard: true } }, { gone: 'data/copies/.removing-copied' }, { cmd: 'state' },
+      { cmd: 'project_rooms', args: { id: 'copied' } }, { cmd: 'mentions', args: { id: 'copied', query: 'pri' } }, { cmd: 'remove', args: { id: 'copied' }, ...either }, { cmd: 'remove', args: { id: 'copied', discard: true } }, { gone: 'data/copies/copied' }, { gone: 'data/copies/.removing-copied' }, { cmd: 'state' },
     ],
   },
   {

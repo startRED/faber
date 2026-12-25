@@ -35,6 +35,7 @@ interface Table {
   plain: [name: string, full: string | null, real: string][];
   verbatim: [name: string, real: string][];
   devices: [path: string, real: string][];
+  streams: [name: string, real: string][];
 }
 
 // The answers are Windows' own (GetFullPathNameW, CreateFileW and GetFinalPathNameByHandleW), frozen: Rust passes them on,
@@ -58,6 +59,26 @@ test('a path that names the drive as a device reads as Windows reads it', { skip
   }
 });
 
+test('a folder answers to its long names, and a name with a stream reads as Windows reads it', windows, () => {
+  const { streams } = JSON.parse(readFileSync(new URL('./fixtures/windows-names.json', import.meta.url), 'utf8')) as Table;
+  assert.ok(streams.length > 2_000);
+  const at = path.join(dir, 'st');
+  mkdirSync(path.join(at, 'data', 'sub'), { recursive: true });
+  writeFileSync(path.join(at, 'data', 'f.txt'), 'a');
+  for (const [name, real] of streams) assert.equal(answer(`${at}\\${name}`).replace('<x>\\st', '<x>'), real, JSON.stringify(name));
+  // The nearest folder that is there decides, whatever the folders on the way are called.
+  assert.equal(reached(at, ['data::$INDEX_ALLOCATION', 'sub', 'x', 'y:z']), 3);
+  assert.equal(reached(at, ['data:$I30', 'x', 'nul:x']), 2);
+  assert.equal(reached(at, ['data:$I30.', 'x', 'y::$DATA. ']), 2);
+  for (const names of [['data:x', 'y'], ['none', 'a|b', 'c:x'], ['none', 'x', 'y::$BAD']]) assert.equal(reached(at, names), null);
+});
+
+test('the null device is only there in a folder that is', windows, () => {
+  for (const name of ['nul', 'dir\\nul', 'dir/NUL. ', 'gone\\..\\nul', 'a.txt\\nul:']) assert.equal(answer(`${dir}\\${name}`), 'failed', name);
+  for (const name of ['none\\nul', 'none/x/Nul .', 'dir\\none\\nul:', 'a|b\\nul']) assert.equal(answer(`${dir}\\${name}`), 'missing', name);
+  assert.deepEqual([canonicalize('nul'), canonicalize(`${dir.slice(0, 2)}no-such-folder\\nul`)], [{ ok: false, why: 'failed' }, { ok: false, why: 'missing' }]);
+});
+
 test('a link says where it leads, and a plain folder says it is none', windows, () => {
   assert.deepEqual(linkTarget(path.join(dir, 'dir')), { ok: true, value: null });
   const link = linkTarget(path.join(dir, 'dang'));
@@ -67,7 +88,7 @@ test('a link says where it leads, and a plain folder says it is none', windows, 
 
 test('only the first missing folder of a path is asked about', windows, () => {
   assert.equal(reached(dir, ['dir', 'x', 'y', 'z']), 2);
-  assert.equal(reached(dir, ['dir', 'x', 'nul']), null);
+  assert.equal(reached(dir, ['dir', 'x', 'nul']), 2);
   assert.equal(reached(dir, ['none', 'a:b', 'c']), null);
   let asked = 0;
   assert.equal(reached(dir, Array.from({ length: 10_000 }, () => 'n'), () => ++asked > 0), 1);

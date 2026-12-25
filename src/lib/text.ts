@@ -7,6 +7,10 @@ const START = new RegExp(`^${SPACE}+`);
 const END = new RegExp(`${SPACE}$`);
 const SPACES = new RegExp(`${SPACE}+`);
 
+const ONE_SPACE = new RegExp(`^${SPACE}$`);
+/** Rust's `char::is_whitespace` of one character. */
+export const isSpace = (c: string): boolean => ONE_SPACE.test(c);
+
 export const trimStart = (s: string): string => s.replace(START, '');
 /** A loop, since a pattern for spaces at the end takes quadratic time on a long run of them in the middle. */
 export const trimEnd = (s: string): string => {
@@ -35,6 +39,28 @@ export const charCount = (s: string): number => {
   for (const _ of s) n++;
   return n;
 };
+/** Where the character number `n` starts, or null when the text has no more than `n`. */
+export function nthAt(s: string, n: number): number | null {
+  let at = 0;
+  let seen = 0;
+  for (const c of s) {
+    if (seen++ === n) return at;
+    at += c.length;
+  }
+  return null;
+}
+
+/** Rust's `str` order (UTF-8 bytes, so code points), which differs from JavaScript's above the basic plane. */
+export function byCodePoint(a: string, b: string): number {
+  const x = Array.from(a);
+  const y = Array.from(b);
+  for (let i = 0; i < x.length && i < y.length; i++) {
+    const d = (x[i]?.codePointAt(0) ?? 0) - (y[i]?.codePointAt(0) ?? 0);
+    if (d !== 0) return d;
+  }
+  return x.length - y.length;
+}
+
 const lowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
 /** `chars().take(n)`. */
 export const takeChars = (s: string, n: number): string => {

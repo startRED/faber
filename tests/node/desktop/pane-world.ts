@@ -8,10 +8,10 @@ import { paneBrowser } from '../../../src/host/pane/agent.ts';
 import { field, textAt } from '../../../src/host/pane/fields.ts';
 import type { FirefoxCookie, Profile, Site } from '../../../src/host/pane/firefox.ts';
 import { heard } from '../../../src/host/pane/lifecycle.ts';
-import { checkBlockedUrl, type Page, type Request, type Tabs, type TabStep } from '../../../src/host/pane/pending.ts';
-import { createPane, type Home, type Pane } from '../../../src/host/pane/state.ts';
+import { checkBlockedUrl, type Page, type Request } from '../../../src/core/browser.ts';
+import { createPane, type Home, type Pane, type TabStep } from '../../../src/host/pane/state.ts';
 import { testClock } from '../../../src/lib/clock.ts';
-import type { BrowserExtension } from '../../../src/shared/model.ts';
+import type { BrowserExtension, SiteTabs } from '../../../src/shared/model.ts';
 
 export const A = 'https://example.org/a';
 export const B = 'https://example.org/b';
@@ -23,7 +23,7 @@ export interface World {
   calls: { view: PaneView; method: string; params: Record<string, unknown> }[];
   told: [ScreenEventName, unknown][];
   urls: Map<PaneView, string>;
-  tabs: Map<string, Tabs>;
+  tabs: Map<string, SiteTabs>;
   seen: [string, string | null, string, string | null][];
   livePictures: { conversation: string; part: string | null; picture: string }[];
   settings: { blockedHosts: string[]; extensionDevMode: boolean; extensionReload: boolean; browserExtensions: BrowserExtension[] };
@@ -177,7 +177,7 @@ export function makeWorld(dataDir = 'F:\\nowhere'): World {
 }
 
 /** Enough of the engine's tabs for the pane: new, show, bring, close and clear. */
-function stepped(old: Tabs, step: TabStep): [Tabs, string | null] {
+export function stepped(old: SiteTabs, step: TabStep): [SiteTabs, string | null] {
   const id = `t${old.tabs.length + 1}`;
   switch (step.kind) {
     case 'new':
@@ -190,7 +190,8 @@ function stepped(old: Tabs, step: TabStep): [Tabs, string | null] {
       return [{ ...old, front: step.tab }, step.tab];
     case 'close': {
       const tabs = old.tabs.filter((tab) => tab.id !== step.tab);
-      return [{ ...old, tabs, front: tabs.at(-1)?.id ?? null }, step.tab];
+      const front = tabs.at(-1)?.id;
+      return [{ tabs, ...(front ? { front } : {}) }, step.tab];
     }
     case 'clear':
       return [{ tabs: [] }, null];
