@@ -435,8 +435,6 @@ async function prove() {
     said('2.0 open, then the new Faber: it said so, started no engine and changed nothing', { said: told.split(/\r?\n/).filter(Boolean), exit: refusedCode });
     await stop();
 
-    const use = path.join(world, 'fake/use.json');
-    const use1 = readFileSync(use, 'utf8');
     const expected = ['A1 new', 'A2 new', 'B1 old', 'B2 old'];
     // ==== 2.0 quits as a person quits it, and the new Faber is opened at once. 2.0 gives its place back before it saves.
     const quit = (args) => new Promise((resolve, reject) => {
@@ -466,12 +464,15 @@ async function prove() {
       });
     });
     const lives = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
-    const holdReplies = () => writeFileSync(use, JSON.stringify({ claude: { file: 'claude/chat.jsonl', any: true, hold: true } }));
+    // The CLI may be one that already runs, kept from the message before.
+    const [holdNow, isHeld] = ['hold-now', 'held'].map((name) => path.join(world, 'fake', name));
     const begin = async (it, text) => {
-      holdReplies();
+      rmSync(isHeld, { force: true });
+      writeFileSync(holdNow, '');
       it.ask('call', 'send', JSON.stringify({ req: { conversationId: both, area: 'chat', projectId: null, text, images: [], files: [], choice: { vendor: 'claude' } }, access: null }));
-      await pause(1500);
-      writeFileSync(use, use1);
+      await eventually('The reply did not begin', () => existsSync(isHeld), 60_000);
+      rmSync(holdNow);
+      await pause(500);
       expected.push(text);
     };
     const marked = () => saved(both).filter((text) => / (new|old)$/.test(text));
