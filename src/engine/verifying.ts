@@ -8,7 +8,7 @@ import { TOOL } from '../core/nudge.ts';
 import type { CallAnswerer, Plans, Services } from '../contract/ports.ts';
 import type { Permissions } from '../contract/driver.ts';
 import type { TurnRef } from '../contract/state.ts';
-import { viewIn } from '../projects/project/checks.ts';
+import { proving } from '../projects/project/checks.ts';
 import { BAD_LEVEL, changed, levelOf, ok, readLocal, type Request, text, type Verifier } from '../projects/verify.ts';
 import { nothing } from '../projects/verify/outcome.ts';
 import type { Area, Message, PlanPart, VerifyChecks } from '../shared/model.ts';
@@ -138,8 +138,8 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
     const folder = await s.conversations.folder(conversation).catch(() => {
       throw new Refusal("the conversation's folder cannot be used");
     });
-    // The project's own checks, as declared in this folder and confirmed by the person when they were.
-    const [{ commands, setup }, local] = await Promise.all([viewIn(project, folder), readLocal(project.path)]);
+    // The project's own checks: those declared in this folder, and those the person confirmed.
+    const [{ commands, setup }, local] = await Promise.all([proving(project, folder), readLocal(project.path)]);
     return { folder, level, base: c.copy?.base, request: { folder, level, commands, setup, local, project: project.path } };
   };
   const run: Verifying['run'] = async (conversation, { folder, level, request, base }, { stop }) => {
@@ -178,7 +178,7 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
     try {
       const outcome = await run(conversation, await prepare(conversation, level), job);
       count(conversation, part, outcome);
-      if (outcome.checks.length > 0 && asking(turn)) {
+      if ((outcome.checks.length > 0 || ok(outcome)) && asking(turn)) {
         s.conversations.tool(conversation, call.id, (tool) => {
           if (tool.name === TOOL) tool.verify_checks = verdictsOf(outcome);
         });

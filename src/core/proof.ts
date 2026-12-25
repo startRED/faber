@@ -1093,12 +1093,13 @@ function sinceLastEdit(c: Conversation, root: string): ToolUse[] | null {
 
 /**
  * Whether Faber's own `verify` tool passed after the last source edit and no later check failed. Faber's run of a check the
- * conclusion named is not it: that one covers the check alone, never the project's list.
+ * conclusion named is not it: that one covers the check alone, never the project's list. Nor is a verify in which no check
+ * passed, because every one was left out or no file had changed.
  */
 export function hasPassingVerifyAfterLastEdit(c: Conversation, root: string): boolean {
   const after = sinceLastEdit(c, root);
   if (!after || failingChecks(after, root).length) return false;
-  return after.some((t) => !t.declined && !ownRun(t) && judged(t) === true);
+  return after.some((t) => !t.declined && !ownRun(t) && judged(t) === true && verifyCommands(t).length > 0);
 }
 
 /** Whether any passing check command or `verify` ran after the last source edit and no check failed since. */

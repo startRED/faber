@@ -45,7 +45,7 @@ export const buildChecks = (make: (s: Services) => Verifier | null = real): Modu
     },
     calls: { verifyCall: v.verifyCall, mapCall: v.mapCall },
     async start() {
-      // Nobody hears the checks of a session that is gone or of a turn that was stopped.
+      // Nobody hears the checks of a session that is gone or of a turn that is over; those that hold a turn's end ended before.
       listening.push(
         s.news.on('gone', ({ conversation }) => {
           v.stop(conversation);
@@ -56,13 +56,16 @@ export const buildChecks = (make: (s: Services) => Verifier | null = real): Modu
         s.news.on('turnStarted', (turn) => {
           const last = replies.get(turn.conversation);
           if (last === turn.reply) return;
-          if (last !== undefined) ended(turn.conversation, last);
+          if (last !== undefined) {
+            v.stop(turn.conversation);
+            ended(turn.conversation, last);
+          }
           replies.set(turn.conversation, turn.reply);
           look.started(turn);
           pictures.started(turn);
         }),
-        s.news.on('turnEnded', ({ conversation, reply, ok }) => {
-          if (!ok) v.stop(conversation);
+        s.news.on('turnEnded', ({ conversation, reply }) => {
+          v.stop(conversation);
           ended(conversation, reply);
         }),
       );
@@ -70,7 +73,9 @@ export const buildChecks = (make: (s: Services) => Verifier | null = real): Modu
     async stop() {
       for (const end of listening.splice(0)) end();
       pictures.close();
+      const over = gate.close();
       v.stopAll();
+      await over;
     },
   };
 };
