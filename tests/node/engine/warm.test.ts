@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROUTER } from '../../../src/core/route.ts';
 import { routerInstructions } from '../../../src/engine/auto/guess.ts';
-import type { WithDraft } from '../../../src/engine/sessions/warm.ts';
 import type { Routing, Services } from '../../../src/contract/ports.ts';
 import type { Choice, Pick, Settings, Vendor } from '../../../src/shared/model.ts';
 import { settled } from './support/desk.ts';
@@ -113,7 +112,7 @@ test('a message sent while the process still starts waits for that one', both(as
 }, CLAUDE));
 
 test('a blank chat given up while its process starts opens none, and one already open goes with it', both(async (w) => {
-  const { dropDraft } = w.d.s.sessions as unknown as WithDraft;
+  const { dropDraft } = w.d.s.sessions;
   const tools = held(w, 'tools');
   const typing = type(w);
   await until('the start waits', tools.reached);
@@ -127,7 +126,7 @@ test('a blank chat given up while its process starts opens none, and one already
   // It was begun with the old name.
   w.d.s.news.say('settings', { before: {}, after: { userName: 'Ana' }, picked: ['userName'] });
   await until('it closes', () => open(w) === 0);
-  assert.deepEqual(blanks(w), []);
+  await until('it is gone too', () => blanks(w).length === 0);
 }, CLAUDE));
 
 const SID = '0f0f0f0f-1111-4222-8333-444444444444';

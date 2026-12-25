@@ -31,7 +31,7 @@ export const copyOf = async (s: Services, id: string): Promise<WorkCopy | null> 
 };
 export const gitOf = (s: Services): Executor | null => (s.git.missing() ? null : s.git);
 
-// contract-request: `Checks.running` must also answer true for these (as the first engine did): a message sent meanwhile is
+// `Checks.running` answers true for these too: a message sent meanwhile is
 // queued, not started on the files being saved, and a rewind waits.
 const marks = new WeakMap<Services['conversations'], Set<string>>();
 /** Files of the conversation's copy are being saved as a commit now. */

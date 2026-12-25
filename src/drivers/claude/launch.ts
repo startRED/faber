@@ -3,7 +3,7 @@
 import type { Area, Guide, Permissions, ServerLaunch, Subagents, ToolDelivery as WholeDelivery, Tuning } from '../contract.ts';
 import type { Helper, Tools } from './faber_server.ts';
 
-/** contract-request: `ClaudeFlags` of src/shared/model.ts or src/core/model.ts. What the installed CLI is known to accept. */
+/** What the installed CLI is known to accept. */
 export interface ClaudeFlags {
   readonly autocompact?: boolean;
   readonly permissionPrompts?: boolean;

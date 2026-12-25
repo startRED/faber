@@ -24,7 +24,7 @@ export const initialize = (): Json =>
 
 /**
  * The short form of a passing run whose whole output it saved under the conversation's folder, or undefined to leave it.
- * contract-request: `shorten` of src/projects/verify.ts (engine-projects/src/verify.rs), with exit code 0 and no stderr.
+ * It comes from src/projects/verify, with exit code 0 and no stderr.
  */
 export type Shorten = (command: string, output: string) => Promise<string | undefined>;
 

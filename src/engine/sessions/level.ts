@@ -3,11 +3,10 @@
 // trust in the project's settings, a server, a switch) is never handed over.
 import { isDeepStrictEqual } from 'node:util';
 import { guarded, type Permissions, type Tuning } from '../../contract/driver.ts';
-import type { LiveSession, Services, Tools } from '../../contract/ports.ts';
+import type { LiveSession, Services, Standing } from '../../contract/ports.ts';
 import { strictness, tuningOf, webStrictness } from '../../core/model.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { PermissionMode, Vendor } from '../../shared/model.ts';
-import type { Standing, WithStanding } from '../mcp_servers.ts';
 import { unlessMissing } from '../not_ported.ts';
 
 export interface Level {
@@ -35,7 +34,7 @@ export const hasTakenBack = (live: LiveSession & { readonly narrowed?: boolean; 
 /**
  * The person narrowed something since this session opened (its level, publishing, the web, their hooks, the project itself): no
  * turn may begin in it by itself. What is read from the disk (servers, protected paths) it only knows from who changed it
- * (`WithTakenBack` of sessions.ts); the trust in a project's settings has no way back.
+ * (`Sessions.wider`, `serverGone` and `neverTouch`); the trust in a project's settings has no way back.
  */
 export const widerThanNow = (s: Services, conversation: string, live: LiveSession & { readonly tuning?: Tuning; readonly userHooks?: boolean }): boolean => {
   if (hasTakenBack(live)) return true;
@@ -68,14 +67,13 @@ export const looking = (s: Services, { conversation, vendor, folder, level }: Lo
     settings = tuningOf(s.store.settings.now());
     return s.tools.tuning(conversation, vendor, folder);
   };
-  const tools = s.tools as Tools & WithStanding;
-  const standing = (permissions: Permissions): Promise<Standing> => tools.standing({ conversation, vendor, permissions, folder });
+  const standing = (permissions: Permissions): Promise<Standing> => s.tools.standing({ conversation, vendor, permissions, folder });
   const moved = (before: Level): boolean => !isDeepStrictEqual(level(), before) || !isDeepStrictEqual(tuningOf(s.store.settings.now()), settings);
   return {
     tuning,
     standing,
     /** `Standing.own` alone, which is all an open session is compared by. */
-    own: (permissions: Permissions): Promise<Standing['own']> => tools.own({ conversation, vendor, permissions }),
+    own: (permissions: Permissions): Promise<Standing['own']> => s.tools.own({ conversation, vendor, permissions }),
     /** The level or a setting is another one now. Throws when nothing may start any more. */
     moved,
     /** Anything read before is another thing now. Nothing may wait between this answer and the opening. */

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { type EngineEvent, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
 import type { Services } from '../../../src/contract/ports.ts';
-import { type Compaction, contextOf } from '../../../src/engine/compact.ts';
+import type { Compaction } from '../../../src/engine/compact.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import type { Vendor, WrapUp } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -42,7 +42,7 @@ const world = async (vendor: Vendor = 'claude') => {
   assert.equal(await send('Fix the login page, then the rest of the list'), 'ok');
   await say({ type: 'started', sessionId: 'one', model: 'claude-sonnet-5-6' });
   await say({ type: 'text', text: 'Working.' });
-  return { d, id, lines, opens, say, ends, send, context: contextOf(d.s) as Compaction, conversation: () => d.s.conversations.get(id) };
+  return { d, id, lines, opens, say, ends, send, context: d.s.sessions.context as Compaction, conversation: () => d.s.conversations.get(id) };
 };
 const PIN = 'Your context was just compacted.';
 

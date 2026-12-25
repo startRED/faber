@@ -4,16 +4,6 @@ import { newId } from '../../lib/ids.ts';
 import type { RewindPoint } from '../../shared/model.ts';
 import { unsavedPoint } from '../rewind.ts';
 
-export interface Steers {
-  // contract-request: `turns` waits for this before `session.steer`, with the queued message marked as being sent; then it looks
-  // again whether the turn still stands and nothing is `blocked`. Null: the conversation keeps no history.
-  steer(conversation: string, queued: string): Promise<RewindPoint | null>;
-  // contract-request: the question that comes of the line carries this point, and its reply the id in `turnId`, whether the CLI
-  // took the line in or it goes out as a turn of its own.
-  steered(queued: string): RewindPoint | undefined;
-  /** The line was sent, refused or taken back. */
-  forgetSteer(queued: string): void;
-}
 type Baseline = (conversation: string, message: string, turn: string) => Promise<{ readonly point: RewindPoint | null; over(): void }>;
 
 export const steering = (s: Services, baseline: Baseline, observe: (conversation: string) => void) => {

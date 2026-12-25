@@ -1,6 +1,6 @@
 // What a session of a project starts with: its rules file made again, the start card and what the person said never to touch.
 import { lstat } from 'node:fs/promises';
-import type { Services } from '../../contract/ports.ts';
+import type { Projects, Services } from '../../contract/ports.ts';
 import { missing } from '../../lib/files.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { KeptDecision } from '../../shared/kept.ts';
@@ -10,7 +10,6 @@ import { forCard, load } from '../../store/global_memory.ts';
 import { checkedFolder } from '../../store/permissions.ts';
 import { join, samePath } from '../../store/permissions/path.ts';
 import { type Facts, cardWithContext, facts, noFacts } from '../../store/project_rules.ts';
-import type { Store } from '../../store/store.ts';
 import { overDecisions, reasonOf } from '../memory/trusted.ts';
 
 /** Rules that could not be read are read once more after this long. */
@@ -18,20 +17,6 @@ const READ_AGAIN = 250;
 
 const isGone = (path: string): Promise<boolean> => lstat(path).then(() => false, missing);
 
-// contract-request: `Projects.changing`.
-export interface WithFreshRules {
-  /**
-   * A save of the project's notes begins, and is over with the answer. While it is under way the approvals and the notes may say two
-   * things, so `neverTouch` answers what held before and what is read, both. After it no list read before is the answer for notes
-   * that cannot be read.
-   */
-  changing(project: string): Promise<() => void>;
-}
-// contract-request: `turns` asks this in `Projects`.
-export interface WithRulesFile {
-  /** `.faber/rules.md` made again for a turn that is about to begin. Never throws: the rules are an addition, never a condition. */
-  rulesFile(conversation: string): Promise<void>;
-}
 /** The last lists read of a project's notes. */
 interface Known {
   /** By folder: a separate copy may still have the notes from before a rule. Under `NOTHING` when the person kept no decision at all. */
@@ -44,16 +29,14 @@ interface Known {
 const NOTHING = '';
 const union = (...lists: readonly (readonly string[] | undefined)[]): string[] => [...new Set(lists.flatMap((names) => names ?? []))];
 
-export interface Cards extends WithFreshRules, WithRulesFile {
-  neverTouch(project: string, folder: string): Promise<readonly string[]>;
+export interface Cards extends Pick<Projects, 'neverTouch' | 'changing' | 'rulesFile'> {
   card(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
   /** The rules files being written now are whole. */
   settled(): Promise<unknown>;
 }
 
 export function cards(s: Services): Cards {
-  // contract-request: the person's approvals (`approvedLearning`, `refreshRules`) on the contract's `Store`.
-  const store = s.store as Store;
+  const { store } = s;
   const projectOf = (conversation: string): Project | undefined => {
     const c = s.conversations.get(conversation);
     return c?.area === 'project' ? s.store.projects.now().find((p) => p.id === c.projectId) : undefined;

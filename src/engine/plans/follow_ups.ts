@@ -7,7 +7,6 @@ import { Refused } from '../../drivers/progress.ts';
 import { isRecord } from '../../lib/json.ts';
 import { Fail } from '../../shared/failure.ts';
 import { type FollowUp, readyFollowUps, removeFollowUp, revision, taskFile, writeFollowUp } from '../../store/project_memory.ts';
-import { trusted } from '../memory/trusted.ts';
 
 const MAX_SENT = 32;
 const MAX_KEPT = 256;
@@ -22,7 +21,7 @@ const projectOf = (s: Services, id: string): Project | undefined => {
 };
 /** A task folder the project already had is only read, and one that cannot be told apart counts as such. */
 const readOnly = (s: Services, project: Project): Promise<boolean> =>
-  Promise.resolve().then(() => trusted(s).readAdoptedTasks(project.id, project.path)).then((adopted) => adopted !== undefined, () => true);
+  Promise.resolve().then(() => s.store.readAdoptedTasks(project.id, project.path)).then((adopted) => adopted !== undefined, () => true);
 const questionOf = (c: Read): string | undefined => c.messages.findLast((m) => m.role === 'user' && !m.wake)?.id;
 
 const isTask = (v: unknown): v is FollowUp => {

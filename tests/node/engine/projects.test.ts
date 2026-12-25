@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { type ProjectsPlus, projectsWith } from '../../../src/engine/projects.ts';
 import { editProjectMemory } from '../../../src/engine/memory/notes.ts';
-import type { WithFreshRules } from '../../../src/engine/projects/card.ts';
 import type { Projects } from '../../../src/contract/ports.ts';
 import { workers as workersOf } from '../../../src/lib/workers.ts';
 import { keptDecisionOf } from '../../../src/core/model.ts';
@@ -138,7 +137,7 @@ const protecting = async (rules: readonly string[], opts: Parameters<typeof proj
   const path = b.folder('site', { ...files, [NOTES]: notes(rules) });
   const { id } = await b.projects.openFolder(path);
   await keeps(b, id, path);
-  const projects = b.projects as unknown as Projects & WithFreshRules;
+  const projects: Projects = b.projects;
   /** The names alone, read with the clock going on: what fails is read once more after a moment. */
   const rulesOf = (folder: string, of = id): Promise<readonly string[] | string> =>
     ticking(projects.neverTouch(of, folder).then((paths) => paths.map((path) => path.slice(folder.length + 1)).toSorted(), (e: unknown) => (e as Fail).key));

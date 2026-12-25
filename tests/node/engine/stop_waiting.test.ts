@@ -2,8 +2,8 @@
 // conversations, with accounts the test sets and sessions that only listen.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { SideQuestion } from '../../../src/contract/ports.ts';
-import { routingWith, type RoutingPlus } from '../../../src/engine/routing.ts';
+import type { Routing, SideQuestion } from '../../../src/contract/ports.ts';
+import { routingWith } from '../../../src/engine/routing.ts';
 import type { Conversation, Message, Vendor } from '../../../src/shared/model.ts';
 import { newLedger } from '../../../src/store/ledger.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -12,7 +12,7 @@ import { CODEX, NOW } from './support/routing_desk.ts';
 
 const HOUR = 3600;
 const nothing = { code: 1, stdout: new Uint8Array(), stderr: new Uint8Array(), cut: false };
-type World = Desk & { readonly routing: RoutingPlus; readonly asked: SideQuestion[]; readonly answer: (said: string | null) => void };
+type World = Desk & { readonly routing: Routing; readonly asked: SideQuestion[]; readonly answer: (said: string | null) => void };
 
 const world = async (folder: string, disk = new Map<string, Conversation>(), start = NOW * 1000): Promise<World> => {
   const kept = <T>(first: T) => {
@@ -40,7 +40,7 @@ const world = async (folder: string, disk = new Map<string, Conversation>(), sta
     question.stop?.addEventListener('abort', () => done(null));
   })) });
   await settled();
-  const routing = d.s.routing as RoutingPlus;
+  const routing = d.s.routing;
   for (const vendor of ['claude', 'codex'] as const) routing.signals(vendor, { billing: 'subscription', paidFallback: false, plan: 'max' });
   return { ...d, routing, asked, answer: (said) => answers.shift()?.(said) };
 };

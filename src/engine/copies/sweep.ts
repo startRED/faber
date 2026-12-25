@@ -9,7 +9,6 @@ import type { Executor } from '../../projects/project/git.ts';
 import { tidy } from '../../projects/project/maintenance.ts';
 import { WINDOWS, join } from '../../store/permissions/path.ts';
 import { removeFolder, removeWithin } from '../../store/removal.ts';
-import type { RewindPort } from '../rewind.ts';
 import type { CopyNeeds } from './needs.ts';
 import type { Storage } from './storage.ts';
 
@@ -71,7 +70,7 @@ interface Stopped {
 type Outcome = 'retired' | 'unmerged' | 'busy' | null;
 
 /** A rewind point is being closed there: its files are being read. */
-export const sealingIn = ({ changes }: Pick<Services, 'changes'>, folder: string): boolean => (changes as Partial<RewindPort>).sealingIn?.(folder) ?? false;
+export const sealingIn = ({ changes }: Pick<Services, 'changes'>, folder: string): boolean => changes.sealingIn(folder);
 
 /** What the sweep knows of a copy kept in `data`. Everything that writes there counts, also outside the conversation's own
  * session. The conversation has to be in memory. */

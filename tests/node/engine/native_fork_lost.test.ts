@@ -9,7 +9,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { conversations } from '../../../src/engine/conversations.ts';
-import { sessions, type WithAgain } from '../../../src/engine/sessions.ts';
+import { sessions } from '../../../src/engine/sessions.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { testClock } from '../../../src/lib/clock.ts';
 import { newId } from '../../../src/lib/ids.ts';
@@ -19,6 +19,7 @@ import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { openStore } from '../../../src/store/store.ts';
 import { temporaryFolder } from '../temp.ts';
 import { openDesk } from './support/desk.ts';
+import { quietChanges, quietSessions } from './support/quiet.ts';
 
 const root = temporaryFolder('native-fork');
 const point = { session: '13114353-380b-4dcb-8ee7-4df689be7c1d', cursor: { entry: '8d292943-1c7f-49e2-9812-64063b277598', turn: null } };
@@ -41,8 +42,8 @@ const forked = async () => {
       approvals: port({ mode: () => 'ask' }),
       projects: port({ paused: () => false, asksToPublish: () => false }),
       tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ own: undefined, all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], guide: { kind: 'off' }, projectSkills: { uncovered: false }, release: () => {} }), computer: { due: async () => false } }),
-      turns: port({ busy: () => true, current: () => undefined, heard: (_: string, __: number, event: EngineEvent) => void heard.push(event), compacting: { betweenSteps: () => false }, startAgain: () => ((again += 1), true) }),
-      changes: port({ writers: () => {}, blocked: () => false }),
+      turns: port({ shrink: () => {}, busy: () => true, current: () => undefined, heard: (_: string, __: number, event: EngineEvent) => void heard.push(event), compacting: { betweenSteps: () => false }, startAgain: () => ((again += 1), true) }),
+      changes: port({ ...quietChanges, writers: () => {}, blocked: () => false }),
       copies: port({ guarded: () => null }),
     },
   );
@@ -68,7 +69,7 @@ test('a branch moved to a project never forks the old folder’s session, and th
   const store = await openStore(dataDir, { parts: { sanitizeLedger } });
   const engine = buildModules(
     { dataDir, chatDir: `${dataDir}-chat`, installedDataDir: null, test: true, version: '1', clock: testClock(1_000_000), newId, native, store, news: eventBus<EngineNews>(() => {}), tell: () => {}, log: () => {} },
-    { conversations, turns: port({ busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false, current: () => undefined, moving: () => () => {} }), sessions: port({ retire: () => {}, live: () => undefined }), helpers: port({ leave: () => {} }), changes: port({ mayRemove: async () => {}, blocked: () => false, writing: () => false }) },
+    { conversations, turns: port({ shrink: () => {}, busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false, current: () => undefined, moving: () => () => {} }), sessions: port({ ...quietSessions, retire: () => {}, live: () => undefined }), helpers: port({ leave: () => {} }), changes: port({ ...quietChanges, mayRemove: async () => {}, blocked: () => false, writing: () => false }) },
   );
   t.after(async () => {
     await engine.stop().catch(() => {});
@@ -89,6 +90,6 @@ test('a branch moved to a project never forks the old folder’s session, and th
 test('a request that goes again lets go of the session that refused it first', async () => {
   const d = await openDesk({ folder: join(root, 'again') });
   const { id } = await d.working();
-  assert.equal((d.s.turns as unknown as WithAgain).startAgain(id), true);
+  assert.equal(d.s.turns.startAgain(id), true);
   assert.deepEqual(d.retired, [id]);
 });

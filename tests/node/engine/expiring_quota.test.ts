@@ -8,6 +8,7 @@ import { confirm } from '../../../src/projects/project/checks.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
 import { projectsBench } from './support/projects.ts';
 import { DAY, NOW, routingDesk, settle, until } from './support/routing_desk.ts';
+import { quietWaits } from './support/quiet.ts';
 
 const PROJECT = { id: 'p', name: 'Shop `x`', path: 'P', separateCopies: true };
 const desk = async (paidFallback = false) => {
@@ -97,7 +98,7 @@ test('in the engine as it is built, a goal of the real module names the project 
     more: {
       routing: routingWith({ env: () => [], offset: () => 0 }),
       goals,
-      waits: at({ whyNoRoom: () => null }),
+      waits: at({ ...quietWaits, whyNoRoom: () => null }),
       tools: at({ busy: () => false }),
       checks: at({ verifier: { gameInFront: async () => false } }),
       sessions: at({ live: () => undefined, background: () => null, ask: async (q: SideQuestion) => (asked.push(q), 'Two stale files.') }),

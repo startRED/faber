@@ -136,7 +136,6 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
   list: rows.now,
   keepList: rows.keep,
   exists: rows.has,
-  // contract-request: `ConversationFiles.read` with `newest`.
   async read(id: string, newest?: Newest) {
     const found = await saved.getAsOf(id, newest);
     if (found) return { conversation: found.conversation, version: versionOf(found.version) };
