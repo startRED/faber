@@ -39,7 +39,7 @@ const put = async (path: string, text: string | Uint8Array): Promise<void> => {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, text);
 };
-const stockOf = (data: string, item: ToolItem): Stock => ({ data, root: join(data, 'tools'), newRoot: undefined, items: [item], resources: [], plugins: [] });
+const stockOf = (data: string, item: ToolItem): Stock => ({ data, root: join(data, 'tools'), newRoot: async () => undefined, items: [item], resources: [], plugins: [] });
 /** A runtime made from a file the test wrote. */
 async function made(payload = 'audio fixture'): Promise<{ item: ToolItem; root: string }> {
   const [folder, item] = [await fresh(), audio('review-audio', payload)];

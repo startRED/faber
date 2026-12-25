@@ -7,6 +7,9 @@
 //
 // A step that changes is a new object (src/engine/conversations.ts freezes them), so comparing one is comparing references:
 // an update costs the same however much its steps hold.
+import { localStatus } from '../shared/codec/engine.ts';
+import { toWire } from '../shared/codec/json.ts';
+import type { LocalStatus } from '../shared/engine.ts';
 import type { ToolUse } from '../shared/model.ts';
 import type { AppEvent, HeardMessage, SameTool } from '../shared/screen.ts';
 
@@ -60,6 +63,8 @@ export const feed = (): Feed => {
   const heard = new Map<string, Heard>();
   return {
     shrink(event) {
+      // The only single-precision numbers an event carries. The rest of an event is on the wire what it is in memory.
+      if (event.type === 'localModel') return { ...event, status: toWire(localStatus, event.status) as LocalStatus };
       if (event.type !== 'message') return event;
       const { message } = event;
       if (message.status !== 'streaming') {

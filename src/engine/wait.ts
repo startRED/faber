@@ -201,7 +201,7 @@ export const savedWaits = (s: Services, t: Tools, room: Room, others: Others, wa
       return;
     }
     arm(id);
-    if (wait.pr) s.pulls.look(id);
+    s.pulls.waitRestored(id);
     if (recovered) listed(id);
   };
 
@@ -211,7 +211,7 @@ export const savedWaits = (s: Services, t: Tools, room: Room, others: Others, wa
     restore: (id: string): Promise<void> => inLine(id, () => restoreNow(id, true)),
     goBack: (id: string, cause: string): Promise<void> => inLine(id, () => goBack(id, cause, true)),
     /** Saves a wait and arms its return. After the person's Stop it is only shown. Throws what the disk said. */
-    declare: (id: string, on: { readonly conversations?: readonly string[]; readonly pr?: WaitingOn['pr']; readonly until?: number }, note = ''): Promise<{ readonly until: number; readonly stopped: boolean }> =>
+    declare: (id: string, on: { readonly conversations?: readonly string[]; readonly until?: number }, note = ''): Promise<{ readonly until: number; readonly stopped: boolean }> =>
       inLine(id, async () => {
         const c = await s.conversations.open(id);
         const since = s.clock.now();
@@ -219,13 +219,15 @@ export const savedWaits = (s: Services, t: Tools, room: Room, others: Others, wa
         const stopped = c.stopped ?? false;
         const words = [...note];
         const before = c.waitingOn;
+        // What was read of the pull request so far: a later result is news only against it.
+        const pr = s.pulls.waitPr(id);
         const wait: Saved = {
           ...(on.conversations?.length ? { ids: [...on.conversations] } : {}),
           note: words.length > MAX_NOTE ? `${words.slice(0, MAX_NOTE - 1).join('')}…` : note,
           since,
           until,
           ...(stopped ? { problem: STOPPED } : {}),
-          ...(on.pr ? { pr: on.pr } : {}),
+          ...(pr ? { pr } : {}),
         };
         set(id, wait);
         const error = await saved(id);
@@ -236,6 +238,7 @@ export const savedWaits = (s: Services, t: Tools, room: Room, others: Others, wa
         cancel(id);
         arm(id);
         listed(id);
+        if (!stopped) s.pulls.waitStarted(id);
         return { until, stopped };
       }),
     /** Only account or quota evidence opens a refusal made before anything was sent. One already reserved never opens. */

@@ -200,6 +200,13 @@ export const quotaWatch = (s: Services, { accounts, vendors, running, heard, cha
     read(due());
   };
 
+  /** The person may have installed git, or taken it away, in another window. */
+  const lookForGit = (): void => {
+    const before = s.git.missing();
+    s.git.refresh();
+    if (s.git.missing() !== before) s.tell({ type: 'list' });
+  };
+
   const checkClaude = async (withWindows = false): Promise<void> => {
     const ask = asking('claude', STATUS_LIMIT);
     if (!ask) return;
@@ -241,7 +248,10 @@ export const quotaWatch = (s: Services, { accounts, vendors, running, heard, cha
       closed = true;
       cancel();
     },
-    attention: (visible, focused) => event(() => cadence.attention(now(), vendors(), visible, focused)),
+    attention(visible, focused) {
+      if (focused) lookForGit();
+      event(() => cadence.attention(now(), vendors(), visible, focused));
+    },
     checkClaude,
     async checkCodex() {
       const events = await askCodex();

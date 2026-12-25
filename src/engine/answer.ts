@@ -36,6 +36,24 @@ const isFabers = (tool: string): boolean => tool.startsWith('faber.');
 /** Marks only Faber puts on a question or a plan. Any other tool's card shows its request whole: it runs whole. */
 const MARKS = new Set(['bigger', 'planBoundary', 'shown']);
 const withoutMarks = (tool: string, input: unknown): unknown => (isQuestion(tool) && isRecord(input) ? Object.fromEntries(Object.entries(input).filter(([name]) => !MARKS.has(name))) : input);
+/** The most text one request may carry. No model writes that much in one call, and reading it would hold the whole engine for seconds. */
+const MAX_REQUEST = 4_000_000;
+/** Counted only until it is over the cap. */
+const tooLarge = (input: unknown): boolean => {
+  let left = MAX_REQUEST;
+  const waiting = [input];
+  while (left >= 0 && waiting.length > 0) {
+    const value = waiting.pop();
+    if (typeof value === 'string') left -= value.length;
+    else if (typeof value === 'object' && value !== null) {
+      for (const [name, inner] of Object.entries(value)) {
+        left -= name.length + 1;
+        waiting.push(inner);
+      }
+    }
+  }
+  return left < 0;
+};
 const isBoundary = (card: Permission): boolean => card.tool === QUESTION && isRecord(field(card.input, 'planBoundary'));
 
 type Result = readonly [request: string, delivery: Delivery | undefined];
@@ -336,6 +354,10 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     if (live?.sid !== sid) return;
     const deny = (): void => void live.session.answer(requestId, false);
     if (isFabers(tool)) return deny();
+    if (tooLarge(request.input)) {
+      s.log('a request too large to be read was refused');
+      return deny();
+    }
     const open = deciding.get(id) ?? new Map<string, Permission>();
     if (open.has(requestId) || cards.shown(id, reply, requestId)) {
       // Another request under the same id: whichever one the person would answer may not be the one they read.

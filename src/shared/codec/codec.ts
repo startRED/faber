@@ -23,7 +23,7 @@ export interface Writing {
   readonly text: boolean;
   /** Set when a map has keys JavaScript would reorder: the text then goes through the slower ordered writer. */
   ordered: boolean;
-  /** Rust went through `serde_json::Value` (`encodeSorted`), which holds an f32 as the double nearest to it. */
+  /** Rust went through `serde_json::Value` (`encodeSorted`, `toWire`), which holds an f32 as the double nearest to it. */
   readonly value?: boolean;
 }
 

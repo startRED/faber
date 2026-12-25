@@ -1,11 +1,11 @@
 // A project conversation's own copy (R201, src/projects/project/copy.ts): made before its first turn starts and used as the
 // agent's folder from then on, removed with the conversation, and retired in an idle sweep when its work is merged.
 import { lstat } from 'node:fs/promises';
-import { type GuardedCopy, type Permissions, guarded } from '../contract/driver.ts';
+import { guarded } from '../contract/driver.ts';
 import type { Copies, ModuleFactory, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { hasAny, hasWork, branchFor, headOf, home, make, namesOf, remove, unsaved } from '../projects/project/copy.ts';
-import { executorOf, sameFolder } from '../projects/project/git.ts';
+import { sameFolder } from '../projects/project/git.ts';
 import { Sweeps } from '../projects/project/maintenance.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Project, WorkCopy } from '../shared/model.ts';
@@ -20,26 +20,11 @@ const TRIES = 10;
 const TRY_AFTER = 500;
 const CLOSING = 3_000;
 
-/** Whether a conversation may be deleted, from a look at what only its copy has. */
-export interface Release {
-  /** Asked in the same breath as the deletion: false when something ran or was said there since the look. */
-  stands(): boolean;
-  /** The conversation is gone: its copy goes too, in the background. */
-  drop(): void;
-}
-// contract-request: these five belong to `Copies` in src/contract/ports.ts. `conversations.remove` calls `release`,
-// `conversations.folder` calls `folder`, `branch` calls `branched`, a warm-up in `sessions` asks `due`, and the agent's look at its own work asks `storage`.
+// contract-request: these two belong to `Copies` once something calls them: `branch` (lane chats) `branched`, and a warm-up
+// in `sessions` that also serves projects `due`.
 export interface CopyPort extends Copies {
-  // `GuardedCopy` needs the whole record too: `sandboxFolder` checks its repository and the project's place in it.
-  guarded(conversation: string, permissions: Permissions): (GuardedCopy & { readonly copy: WorkCopy }) | null;
   /** It will get a copy at its first message: nothing may start in the project's folder before. */
   due(conversation: string): boolean;
-  /** Where its agent works, when it has a copy; null when that folder is not what Faber made. */
-  folder(conversation: string): string | null;
-  /** The data folder its copy is in, or the chosen one; null when it has none or that drive is away. */
-  storage(conversation: string): string | null;
-  /** Throws `error.copy.unsaved` when the copy holds what is found nowhere else, with a few of the files, unless `discard`. */
-  release(conversation: string, discard: boolean): Promise<Release>;
   /** A copy for the new conversation `id` from the source's branch, given to `create`. It goes again when that refuses. */
   branched<T>(source: string, branch: { readonly id: string; readonly title: string }, create: (copy: WorkCopy | null) => Promise<T>): Promise<T>;
 }
@@ -78,7 +63,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     if (!storage.available(plan.data)) throw new Fail('error.storage.unreachable');
     if (s.git.missing()) return null;
     const fresh = !(await lstat(join(home(plan.data), plan.id)).then(() => true, () => false));
-    const copy = await make(executorOf(s.git), plan);
+    const copy = await make(s.git, plan);
     if (fresh && copy) needs().seed.begin(plan.data, plan.id, copy);
     return copy;
   };
@@ -86,7 +71,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     const data = storage.of(id, copy);
     if (data === null || !storage.available(data) || s.git.missing()) return;
     const attempt = (left: number): void => {
-      remove(executorOf(s.git), data, id, copy).catch((e: unknown) => {
+      remove(s.git, data, id, copy).catch((e: unknown) => {
         if (left > 1) s.clock.after(TRY_AFTER, () => attempt(left - 1));
         else s.log(`a conversation's copy stays (${e instanceof Fail ? e.key : 'error.copy.failed'})`);
       });
@@ -136,7 +121,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     const copy = await makeOne(plan).catch((e: unknown) => {
       throw new Fail(e instanceof Fail && e.key === 'error.storage.unreachable' ? e.key : 'error.copy.failed');
     });
-    const base = copy && plan.step ? await headOf(executorOf(s.git), copy.path) : null;
+    const base = copy && plan.step ? await headOf(s.git, copy.path) : null;
     const now = s.conversations.get(id);
     if (!copy) {
       // Not a repository with a commit after all: the conversation works in the folder.
@@ -162,7 +147,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
 
   /** What deleting the conversation would lose for good, as the refusal the screen asks the person about. */
   const whyKept = async (id: string, { copy, busy }: CopyState): Promise<Fail | null> => {
-    const git = s.git.missing() ? null : executorOf(s.git);
+    const git = s.git.missing() ? null : s.git;
     const lost = git && (await unsaved(git, copy));
     const only = !lost || hasAny(lost);
     // Which look kept the copy: the person only sees "Delete it all?".
@@ -209,7 +194,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       const c = s.conversations.get(id);
       if (!WINDOWS || c?.area !== 'project' || c.temporary || !guarded(permissions) || !c.copy) return null;
       const dataDir = storageNow(id);
-      return dataDir === null ? null : { dataDir, conversation: id, path: c.copy.path, branch: c.copy.branch, copy: c.copy };
+      return dataDir === null ? null : { dataDir, conversation: id, copy: c.copy };
     },
     async release(id, discard) {
       await s.conversations.open(id);
@@ -248,7 +233,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       // It runs from a timer and after a turn: nothing it meets may end the engine or the turn.
       try {
         if (s.git.missing() || !allowed() || !sweeps.begin(s.clock.steady())) return;
-        sweeping = sweepAll({ s, git: executorOf(s.git), needs: needs(), storage, allowed, making: (id) => making.has(id), state })
+        sweeping = sweepAll({ s, git: s.git, needs: needs(), storage, allowed, making: (id) => making.has(id), state })
           .catch(stopped).finally(() => sweeps.finish());
       } catch (e) {
         stopped(e);
