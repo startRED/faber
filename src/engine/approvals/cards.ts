@@ -18,7 +18,7 @@ export interface Known {
   readonly card: Permission;
   readonly epoch: string | undefined;
   readonly own?: OwnCard;
-  /** Where the files it edits led when it was judged (`landingOf`); none for a card no process asked. */
+  /** Where the files it edits or reads led when it was judged (`landingOf`); none for a card no process asked. */
   readonly landing?: Landing;
   /** An answer is on its way to the CLI: no other one is taken meanwhile. */
   answering: boolean;

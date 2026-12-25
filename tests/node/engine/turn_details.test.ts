@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { EngineEvent } from '../../../src/contract/driver.ts';
 import type { SendRequest } from '../../../src/shared/engine.ts';
+import type { Conversation } from '../../../src/shared/model.ts';
 import { buildModules } from '../../../src/engine/build.ts';
+import { Fail } from '../../../src/shared/failure.ts';
 import { type DeskOptions, keyOf, openDesk, settled } from './support/desk.ts';
 
 const deskOf = async (t: TestContext, options: Partial<DeskOptions> = {}) => {
@@ -132,4 +134,34 @@ test('what is saved last waits for every module that stops, also when one of the
   slow.resolve();
   await assert.rejects(stopping, /goals broke/);
   assert.deepEqual(told.slice(-4), ['turns stopped', 'conversations last', 'turns last', 'goals last']);
+});
+
+test('the screen hears that its message was taken before the files are looked through, and what fails later stands in the reply', async (t) => {
+  const desk = await deskOf(t);
+  const looked = Promise.withResolvers<void>();
+  Object.assign(desk.s.changes, { capture: () => looked.promise });
+  Object.assign(desk.s.sessions, { start: async () => Promise.reject(new Fail('error.notConnected')) });
+  const send = desk.engine.handlers.send as NonNullable<typeof desk.engine.handlers.send>;
+  const { conversationId: _, ...req } = asks('Why?', '');
+  const id = (await send({ req, access: null } as never, { outside: false, checkRevoked: () => {} } as never)) as string;
+  assert.deepEqual([desk.lastOf(id).status, desk.s.turns.busy(id)], ['streaming', true]);
+  looked.resolve();
+  await settled();
+  assert.deepEqual([desk.lastOf(id).status, desk.lastOf(id).error, desk.s.turns.busy(id)], ['error', 'error.notConnected', false]);
+});
+
+test('a question handed over as Faber was killed goes along with the next one, unless its reply had begun', async (t) => {
+  for (const [text, along] of [['', true], ['Because', false]] as const) {
+    const id = 'closed';
+    const cut = { id, title: 'Sky', area: 'chat', choice: { vendor: 'claude', effort: 'medium' }, createdAt: 1, updatedAt: 2, sessions: { claude: 'its-session' }, messages: [
+      { id: 'q', role: 'user', text: 'Why is the sky blue?', at: 1 },
+      { id: 'r', role: 'assistant', text, at: 1, vendor: 'claude', status: 'stopped', closed: true, sent: [{ kind: 'text', text: 'x' }] },
+    ] } as unknown as Conversation;
+    const desk = await deskOf(t, { disk: new Map([[id, cut]]) });
+    await desk.s.turns.send(asks('Go on.', id));
+    await settled();
+    const sent = desk.commands.flatMap(({ command }) => (command.kind === 'send' ? [command.turn.text] : [])).at(-1) ?? '';
+    assert.ok(sent.endsWith('Go on.'));
+    assert.equal(/may not have reached you:\s+[^]*Why is the sky blue\?/.test(sent), along, sent);
+  }
 });

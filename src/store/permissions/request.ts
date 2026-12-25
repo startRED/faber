@@ -99,8 +99,12 @@ export const touchesCredentials = (input: unknown, cwd: string | null, read: Var
 export const touchesSignIn = (input: unknown, cwd: string | null, read: Var, tool: string = ''): Promise<boolean> =>
   ask(input, { check: 'touchesSignIn', asked: [input, tool], place: placeOf(cwd, read) });
 /** `names.landing`, without holding the main loop. */
-export const landing = async (paths: readonly string[], cwd: string | null): Promise<names.Landing> => {
-  if (paths.length <= AT_ONCE && size(paths, SHORT, true) <= SHORT) return names.landing(paths, cwd);
+export const landing = async (paths: readonly string[], cwd: string | null, edits: boolean): Promise<names.Landing> => {
+  if (paths.length <= AT_ONCE && size(paths, SHORT, true) <= SHORT) {
+    // A turn of the loop of its own: the other checks of the request take some milliseconds too.
+    await new Promise((done) => setImmediate(done));
+    return names.landing(paths, cwd, edits);
+  }
   thread ??= workers();
-  return thread.run('landing', paths, cwd);
+  return thread.run('landing', paths, cwd, edits);
 };

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Blake2b512 } from '../../src/desktop/update/blake2b.ts';
 import { checkRelease, decodePublicKey, decodeSignature, SignatureError, signedVersion } from '../../src/desktop/update/minisign.ts';
 import * as notes from '../../src/desktop/update/notes.ts';
-import { download, feedOf, PREVIEW_FEED, readFeed, RELEASE_KEY, releaseOf, STABLE_FEED, unchanged, type Fetch } from '../../src/desktop/update/release.ts';
+import { download, feedOf, holdUnchanged, PREVIEW_FEED, readFeed, RELEASE_KEY, releaseOf, STABLE_FEED, type Fetch } from '../../src/desktop/update/release.ts';
 import * as rules from '../../src/desktop/update/rules.ts';
 import { compareVersions, isUpgrade, parseVersion } from '../../src/desktop/update/version.ts';
 
@@ -140,12 +140,19 @@ test('a download is checked as it arrives, and again before it runs', async (t) 
   const get = answers(bytes, { headers: { 'content-length': String(bytes.length) } });
   const sha = await download(get, release, decodePublicKey(PUBLIC), file, signal(), (chunk, total) => { seen += chunk; assert.equal(total, bytes.length); });
   assert.equal(seen, bytes.length);
-  assert.ok(await unchanged(file, sha));
+  // From the check to the start nobody can put another program in its place.
+  const held = await holdUnchanged(at, path.basename(file), sha);
+  const other = path.join(at, 'other');
+  writeFileSync(other, 'MZ other');
+  for (const swap of [() => writeFileSync(file, 'MZ other'), () => renameSync(other, file), () => renameSync(file, `${file}.old`), () => rmSync(file), () => renameSync(at, `${at}-old`)]) {
+    assert.throws(swap, /EBUSY|EPERM|EACCES/);
+  }
+  held.close();
   writeFileSync(file, 'MZ replaced');
-  assert.ok(!(await unchanged(file, sha)));
+  await assert.rejects(holdUnchanged(at, path.basename(file), sha), /changed/);
   const page = path.join(at, 'page');
   writeFileSync(page, '<html>');
-  assert.ok(!(await unchanged(page, createHash('sha256').update('<html>').digest('hex'))), 'not a program');
+  await assert.rejects(holdUnchanged(at, 'page', createHash('sha256').update('<html>').digest('hex')), /changed/, 'not a program');
   await assert.rejects(download(answers(Buffer.from('MZ other')), release, decodePublicKey(PUBLIC), path.join(at, 'b'), signal(), () => {}), SignatureError);
   await assert.rejects(download(get, release, decodePublicKey(PUBLIC), page, signal(), () => {}), /EEXIST/, 'nothing already there is written over');
 });

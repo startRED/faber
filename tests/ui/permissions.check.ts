@@ -141,6 +141,8 @@ check('permission cards: a patch shows its moves, deletions, folder and new text
   const plain = { path:'a.txt', kind:{ type:'update', move_path:null }, diff:'@@ -1 +1 @@\n-a\n+b' };
   const one = show({ changes:[plain] });
   equal(one.body, 'a.txt'); ok(one.always);
+  for (const path of ['.git/hooks/pre-commit', 'C:\\a\\.git\\config', '.agents/x.md']) ok(!show({ changes:[{ ...plain, path }] }).always, path);
+  ok(show({ changes:[{ ...plain, path:'.github/ci.yml' }] }).always);
   const more = show({ changes:[{ ...plain, kind:{ type:'update', move_path:'C:\\start\\b.txt' } }, { path:'old.txt', kind:{ type:'delete' }, diff:'gone' }, { path:'new.md', kind:{ type:'add' }, diff:'- item' }] });
   equal(more.body, 'a.txt → C:\\start\\b.txt\n− old.txt\nnew.md');
   ok(more.diff.includes('− gone') && more.diff.includes('+ - item'));

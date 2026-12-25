@@ -6,10 +6,9 @@ import type { WorkCopy } from '../../shared/model.ts';
 import { BUILD_KEEP, accepted, cleanup, deletionsBegun, found, hasAny, home, merged, orphan, remove, setAside, unsaved } from '../../projects/project/copy.ts';
 import type { Erase } from '../../projects/project/copy/tree.ts';
 import type { Executor } from '../../projects/project/git.ts';
-import { background } from '../../lib/background.ts';
-import { missing } from '../../lib/files.ts';
 import { tidy } from '../../projects/project/maintenance.ts';
 import { WINDOWS, join } from '../../store/permissions/path.ts';
+import { removeFolder } from '../../store/removal.ts';
 import type { RewindPort } from '../rewind.ts';
 import type { CopyNeeds } from './needs.ts';
 import type { Storage } from './storage.ts';
@@ -46,8 +45,9 @@ export function buildWaits(stopped: readonly { readonly root: string; readonly r
   });
 }
 
-/** A copy can be gigabytes of packages: they go behind everything else on the disk. */
-export const inBackground: Erase = (path) => background('sweep').run('removeTree', path).catch((e: unknown) => { if (!missing(e)) throw e; });
+/** A copy can be gigabytes of packages: they go with rests, which leave the disk to others half of the time. Not on a thread of
+ * `lib/background.ts`: a removal there goes in one piece, and Faber could not close before its end. */
+export const withRests: Erase = (path) => removeFolder(path, 0, 250);
 
 export interface Sweeping {
   readonly erase: Erase;

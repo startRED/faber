@@ -15,8 +15,8 @@ import { BUILD_FOLDERS, CLEANED } from './unsaved.ts';
 /** How long a stopped copy keeps its build folders while nothing presses for room. */
 export const BUILD_KEEP: number = 7 * 24 * 60 * 60 * 1000;
 
-/** Whether a cleanup could find anything: a build folder's name at the copy's top or one or two folders down. A few folder
- * reads and no git, so a copy already cleaned costs a sweep nothing more. */
+/** Whether a cleanup could find anything: a build folder's name, or what an earlier one set aside, at the copy's top or one or
+ * two folders down. A few folder reads and no git, so a copy already cleaned costs a sweep nothing more. */
 export async function hasBuildFolder(path: string): Promise<boolean> {
   let level = [path];
   for (let depth = 0; depth < 3; depth++) {
@@ -24,7 +24,7 @@ export async function hasBuildFolder(path: string): Promise<boolean> {
     for (const dir of level) {
       for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
         // Windows and macOS find `Target` as `target`, and so does the cleanup: a name in any case counts.
-        if (BUILD_FOLDERS.some((name) => equalsIgnoringAsciiCase(name, entry.name))) return true;
+        if (entry.name.startsWith(CLEANED) || BUILD_FOLDERS.some((name) => equalsIgnoringAsciiCase(name, entry.name))) return true;
         if (entry.name !== '.git' && entry.isDirectory()) next.push(join(dir, entry.name));
       }
     }
@@ -146,26 +146,36 @@ export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUIL
   if (listed === null) return freed;
   const tracked = listed.split('\0').filter(Boolean);
   const kept = await trackedBuilds(tracked);
+  const rebuildable = async (inside: string): Promise<boolean> => {
+    if (kept.has(asciiLower(inside)) || safeKind(join(path, inside), root) !== 'folder') return false;
+    // `check-ignore` refuses the literal paths every call of Faber asks for. Without them only a colon at the start means
+    // something to it, so the path starts with a dot.
+    if ((await ask(git, path, ['--no-literal-pathspecs', 'check-ignore', '--quiet', '--', `./${inside}/`])) === null) return false;
+    return !(await holdsRepository(join(path, inside)));
+  };
   for (const project of projectsOf(tracked)) {
     for (const name of BUILD_FOLDERS) {
       const inside = (project === '' ? name : `${project}/${name}`).replaceAll('\\', '/');
       const candidate = join(path, inside);
-      if (!(await lstat(candidate).catch(() => null))) continue;
-      if (kept.has(asciiLower(inside)) || safeKind(candidate, root) !== 'folder') continue;
-      // `check-ignore` refuses the literal paths every call of Faber asks for. Without them only a colon at the start means
-      // something to it, so the path starts with a dot.
-      if ((await ask(git, path, ['--no-literal-pathspecs', 'check-ignore', '--quiet', '--', `./${inside}/`])) === null) continue;
-      if (await holdsRepository(candidate)) continue;
       const trash = join(parent(candidate) ?? path, `${CLEANED}${name}`);
       const aside = join(trash, name);
+      const empties = async (): Promise<boolean> => {
+        const gone = await erase(aside).then(() => true, () => false);
+        if (gone) dropScratch(trash, root);
+        return gone;
+      };
+      // What an earlier cleanup set aside and could not finish: it was in use, or Faber closed.
+      const left = `${inside.slice(0, -name.length)}${CLEANED}${name}/${name}`;
+      if (await lstat(aside).catch(() => null)) {
+        if (tracked.some((file) => file.startsWith(left)) || !(await rebuildable(left)) || !(await empties())) continue;
+      }
+      if (!(await lstat(candidate).catch(() => null)) || !(await rebuildable(inside))) continue;
       let moved = false;
       whileIdle(() => { moved = moveAway(candidate, trash, aside, root); });
       if (!moved) continue;
       // What would not go stays ignored: a partly cleaned build folder is never put back.
-      if (await erase(aside).then(() => true, () => false)) {
-        dropScratch(trash, root);
-        freed.push(inside);
-      } else console.error(`faber: copy ${id} cleanup retained ${inside}`);
+      if (await empties()) freed.push(inside);
+      else console.error(`faber: copy ${id} cleanup retained ${inside}`);
     }
   }
   if (freed.length > 0) console.error(`faber: copy ${id} cleanup freed ${freed.join(', ')}`);

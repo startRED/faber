@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { agentCommandName, appInput, disjoint, eventAllowed, eventFinishes, isolatedData, pointOf, SNAPSHOT } from '../../../src/desktop/pane/app-rules.ts';
+import { agentCommandName, appInput, cleanBetween, disjoint, eventAllowed, eventFinishes, isolatedData, pointOf, SNAPSHOT } from '../../../src/desktop/pane/app-rules.ts';
 import { mayCall, mayCapture, mayNavigate, mayRequest, plainAgent, type PressedKey, refusedLine, siteKey, whole } from '../../../src/desktop/pane/policy.ts';
 import { temporaryFolder } from '../temp.ts';
 
@@ -39,11 +39,13 @@ test('the browser keys are named as the screen knows them, with exact modifiers'
   const named: [string, string, string, string?][] = [
     ['new', 't', 'c'], ['reopen', 'T', 'cs'], ['close', 'w', 'c'], ['next', 'Tab', 'c'], ['previous', 'Tab', 'cs'], ['address', 'l', 'c'],
     ['reload', 'r', 'c'], ['back', 'ArrowLeft', 'a'], ['forward', 'ArrowRight', 'a'], ['tab1', '1', 'c', 'Digit1'], ['tab9', '&', 'c', 'Digit9'],
+    ['new', 'е', 'c', 'KeyT'], ['close', 'ς', 'c', 'KeyW'], ['close', "'", 'c', 'KeyW'], ['address', 'م', 'c', 'KeyL'], ['reload', 'ר', 'c', 'KeyR'], ['reopen', 'Е', 'cs', 'KeyT'],
   ];
   for (const [name, key, held, code] of named) assert.equal(press(key, held, code), name);
   for (const [key, held] of [['t', ''], ['t', 'ca'], ['t', 'cm'], ['w', 'cs'], ['c', 'c'], ['Tab', ''], ['ArrowLeft', 'c']]) assert.equal(press(key!, held), null, `${held} ${key}`);
   assert.equal(siteKey({ type: 'keyUp', key: 't', code: 'KeyT', control: true, shift: false, alt: false, meta: false }), null);
   assert.equal(press('0', 'c', 'Digit0'), null);
+  assert.equal(press(',', 'c', 'KeyW'), null, 'a Latin layout means what it types');
 });
 
 test('a refused window or download is told without its query', () => {
@@ -103,4 +105,20 @@ test('an agent\'s page asks for the state it may see, and its scripts are whole'
   assert.deepEqual(['state', 'open', 'send'].map(agentCommandName), ['app_control_state', 'app_control_open', 'send']);
   for (const script of [SNAPSHOT, pointOf(3, true)]) assert.doesNotThrow(() => new Function(`return ${script}`));
   assert.match(pointOf(3, true), /nodes\.get\(3\)/);
+});
+
+test('a view\'s data that could not be cleared is cleared again before the next one opens, and no one opens before that', async () => {
+  let fails = 2;
+  let tries = 0;
+  const data = cleanBetween(async () => {
+    tries += 1;
+    if (fails-- > 0) throw new Error('in use');
+  });
+  await data.clean();
+  assert.equal(tries, 0);
+  data.dirty();
+  await assert.rejects(data.clean(), /in use/);
+  await data.clean();
+  await data.clean();
+  assert.equal(tries, 3);
 });
