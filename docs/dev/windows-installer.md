@@ -38,6 +38,9 @@ when another install runs.
 `resources\cli\src\cli\main.js`. That script must remove `ELECTRON_RUN_AS_NODE` from its environment first. It lives outside
 `app.asar` because Electron holds the archive open, and a tool server left open would then stop every update.
 
+An installer that is ended half way, by a power cut or an antivirus, would leave files of two versions. While it swaps them it
+names itself in the user's `RunOnce` key, so Windows runs it again at the next sign-in.
+
 ## The window's profile
 
 2.0 keeps unsent text, its attachments and the layout only in its WebView2 profile. The first start copies them once, before

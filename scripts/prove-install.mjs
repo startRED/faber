@@ -40,7 +40,7 @@ async function build() {
   mkdirSync(made, { recursive: true });
   const sizes = {};
   // The one that is measured is compressed as a release is; the others only have to install.
-  for (const [version, define] of [[GOOD, []], [NEXT, ['FAST']], [BAD, ['FAST', 'FAIL_AFTER_SWAP']]]) {
+  for (const [version, define] of [[GOOD, []], [NEXT, ['FAST', 'DIE_ONCE']], [BAD, ['FAST', 'FAIL_AFTER_SWAP']]]) {
     const { installer, megabytes, installedMegabytes } = await dist({ version, define, key: pub });
     sizes[version] = { downloadMB: Math.round(megabytes), installedMB: Math.round(installedMegabytes) };
     console.log(path.basename(installer), sizes[version]);
@@ -642,6 +642,24 @@ async function prove() {
     registered(GOOD, place);
     said('its own failed install is undone and Faber opens again', failed());
     await stop();
+
+    // ==== an installer ended half way, as by a power cut: Windows runs it again at the next sign-in
+    const ONCE = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce';
+    writeFileSync(path.join(place, 'die-once'), '');
+    assert.equal(install(path.join(made, asset(NEXT)), `/S /UPDATE /D=${place}`).code, 9);
+    assert.ok(readdirSync(place).some((name) => name.startsWith('.faber-old')), 'it was half way');
+    const command = reg(ONCE, '!Faber-install');
+    assert.equal(command, `"${path.join(made, asset(NEXT))}" /S /UPDATE /D=${place}`);
+    assert.equal(install(path.join(made, asset(NEXT)), command.slice(command.indexOf('/S'))).code, 0);
+    assert.equal(reg(ONCE, '!Faber-install'), undefined);
+    assert.ok(!readdirSync(place).some((name) => name.startsWith('.faber-')));
+    registered(NEXT, place);
+    open(['--autostart']);
+    await answers(NEXT);
+    await stop();
+    assert.equal(install(path.join(made, asset(GOOD)), `/S /UPDATE /D=${place}`).code, 0);
+    said('an installer ended half way is run again by Windows, and Faber opens');
+
     const line = spawn(path.join(place, 'bin/faber.exe'), ['mcp'], { stdio: ['pipe', 'pipe', 'ignore'] });
     let lineEnded = false;
     line.once('exit', () => { lineEnded = true; });
