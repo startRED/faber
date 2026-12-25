@@ -46,6 +46,8 @@ export interface Kept<T> {
 /** The same for a file each project has. */
 export interface KeptByProject<T> {
   read(project: string): Promise<T>;
+  /** As `read`, where a file that cannot be read is an error and not an empty record. */
+  checked(project: string): Promise<T>;
   change(project: string, change: (now: T) => T): Promise<T>;
 }
 
@@ -84,7 +86,7 @@ export interface ConversationFiles {
 
 /** What a saved conversation can be asked beyond `ConversationFiles`, on the same files. */
 export interface ConversationArchive
-  extends Pick<SavedConversations, 'nextGeneration' | 'historySelected' | 'historyHeaders' | 'mentioning' | 'clearGrants' | 'startScan' | 'childOnStart'> {
+  extends Pick<SavedConversations, 'nextGeneration' | 'historySelected' | 'historyHeaders' | 'still' | 'mentioning' | 'clearGrants' | 'startScan' | 'childOnStart'> {
   /** The pages of helpers and long steps, kept beside the record. */
   readonly transcripts: TranscriptStore;
 }

@@ -1,12 +1,7 @@
-// What the memory asks of the store beyond the contract as it stands.
+// What the memory's commands share.
 import type { Services } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Project } from '../../shared/model.ts';
-import type { Store } from '../../store/store.ts';
-
-/** The store with the person's approvals. */
-// contract-request: `Services.store` as the whole store of src/store/store.ts, whose approvals the short form leaves out.
-export const trusted = ({ store }: Pick<Services, 'store'>): Store => store as Store;
 
 export function projectOf({ projects }: Pick<Services, 'projects'>, id: string): Project {
   const project = projects.get(id);

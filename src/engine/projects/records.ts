@@ -6,8 +6,7 @@ import { Fail } from '../../shared/failure.ts';
 import type { Project } from '../../shared/model.ts';
 import type { KeptFile } from '../../store/kept.ts';
 
-/** contract-request: `Services.store` as the whole store of src/store/store.ts, whose files also say when they cannot be read. */
-export const projectsFile = ({ store }: Pick<Services, 'store'>): KeptFile<readonly Project[]> => store.projects as KeptFile<readonly Project[]>;
+export const projectsFile = ({ store }: Pick<Services, 'store'>): KeptFile<readonly Project[]> => store.projects;
 
 /** The list as last read, or null while the file cannot be read: grants and pauses are in it, so nobody may take it for an empty one. */
 export function readable(s: Pick<Services, 'store'>): readonly Project[] | null {

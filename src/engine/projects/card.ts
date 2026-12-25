@@ -8,7 +8,6 @@ import { forCard, load } from '../../store/global_memory.ts';
 import { checkedFolder } from '../../store/permissions.ts';
 import { join, samePath } from '../../store/permissions/path.ts';
 import { type Facts, cardWithContext, facts, noFacts } from '../../store/project_rules.ts';
-import type { Store } from '../../store/store.ts';
 
 const isGone = (path: string): Promise<boolean> => lstat(path).then(() => false, missing);
 
@@ -19,8 +18,7 @@ export interface Cards extends Pick<Projects, 'neverTouch'> {
 }
 
 export function cards(s: Services): Cards {
-  // contract-request: the person's approvals (`approvedLearning`, `refreshRules`) on the contract's `Store`.
-  const store = s.store as Store;
+  const { store } = s;
   const projectOf = (conversation: string): Project | undefined => {
     const c = s.conversations.get(conversation);
     return c?.area === 'project' ? s.store.projects.now().find((p) => p.id === c.projectId) : undefined;

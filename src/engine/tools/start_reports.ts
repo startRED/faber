@@ -3,11 +3,11 @@ import type { Seen } from '../../contract/driver.ts';
 import type { Services } from '../../contract/ports.ts';
 import { note, off, type Seen as Judged } from '../../core/sentinels.ts';
 import type { Vendor } from '../../shared/model.ts';
-import type { Store as WholeStore } from '../../store/store.ts';
+import type { Store } from '../../contract/store.ts';
 
-type Checks = WholeStore['toolChecks'];
-// contract-request: `toolChecks` belongs in the port's store.
-export const checksOf = (s: Services): Checks | undefined => (s.store as Partial<Pick<WholeStore, 'toolChecks'>>).toolChecks;
+type Checks = Store['toolChecks'];
+/** Missing in a test's store that has no such file. */
+export const checksOf = (s: Services): Checks | undefined => s.store.toolChecks;
 
 /** The part this version's start report said did not arrive stays off for Claude Code until its next version. */
 export const pluginsOff = (checks: Pick<Checks, 'now'> | undefined): boolean => checks !== undefined && off(checks.now(), 'claude', 'claudePluginDir');

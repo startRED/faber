@@ -67,21 +67,16 @@ async function move(s: Services, id: string, projectId: string): Promise<Read> {
   const project = s.store.projects.now().find((p) => p.id === projectId);
   if (!project) throw new Fail('error.projectGone');
   if ((await checkedFolder(project.path)) === null) throw new Fail('error.workingFolder');
-  // contract-request: `Store.moveChatToProject` and the generation of the next write.
-  const store = s.store as unknown as {
-    readonly archive: { nextGeneration(id: string): number };
-    moveChatToProject(c: Conversation, generation: number, ready: () => Promise<void>): Promise<boolean>;
-  };
   // Its own folder is made when it is first needed, as before every turn: a file that is not there is told as such.
   await s.conversations.folder(id).catch(() => {});
   // What is in memory is on disk before the new record is written over it.
   await s.conversations.saved(id);
   for (let attempt = 0; ; attempt++) {
-    const generation = store.archive.nextGeneration(id);
+    const generation = s.store.archive.nextGeneration(id);
     const source = await s.conversations.open(id);
     const moved = { ...source, messages: [...source.messages] } as unknown as Conversation;
     change(moved, project.id);
-    if (await store.moveChatToProject(moved, generation, () => copyProjectAttachments(s, source, id, source.messages))) break;
+    if (await s.store.moveChatToProject(moved, generation, () => copyProjectAttachments(s, source, id, source.messages))) break;
     if (attempt === 1) throw new Fail('error.store.write');
   }
   s.sessions.retire(id, true);

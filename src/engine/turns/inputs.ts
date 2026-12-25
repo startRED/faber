@@ -25,8 +25,7 @@ export interface LongInputs {
 }
 
 export const longInputs = (s: Services): LongInputs => {
-  // contract-request: `Store.transcripts`.
-  const pages = (): TranscriptStore => (s.store as unknown as { readonly archive: { readonly transcripts: TranscriptStore } }).archive.transcripts;
+  const pages = (): TranscriptStore => s.store.archive.transcripts;
   const under = new Set<Promise<void>>();
   const looked = new WeakSet<Read>();
   let closing = false;

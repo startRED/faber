@@ -4,12 +4,12 @@ import type { Services } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { MemoryEdit, MemoryList } from '../../shared/store.ts';
 import { type RemovedReview, type StaleWork, keptMatches, moveKept, refreshStale, writing } from '../../store/project_memory.ts';
-import { projectOf, reasonOf, trusted } from './trusted.ts';
+import { projectOf, reasonOf } from './trusted.ts';
 
 // The notes come with the repository, so all their reading is the worker's; the writes are ordered here with the others.
 
 export async function projectMemory(s: Services, id: string): Promise<MemoryList> {
-  const store = trusted(s);
+  const { store } = s;
   const kept = await store.decisions.read(id);
   const { found, upgraded } = await s.workers.run('projectNotes', projectOf(s, id).path, kept, await store.approvedLearning(id));
   if (!isDeepStrictEqual(upgraded, kept)) await store.migrateKeptDecisions(id, kept, upgraded);
@@ -21,7 +21,7 @@ export async function projectMemory(s: Services, id: string): Promise<MemoryList
  * them.
  */
 async function forget(s: Services, id: string, gone: RemovedReview): Promise<() => Promise<unknown>> {
-  const store = trusted(s);
+  const { store } = s;
   if ('kind' in gone) {
     const { kind, hash } = gone;
     const approved = (await store.approvedLearning(id))[kind]?.includes(hash);
@@ -46,7 +46,7 @@ export async function editProjectMemory(s: Services, id: string, edit: MemoryEdi
   await s.sessions.neverTouch(id, () => applied(s, id, edit));
 }
 async function applied(s: Services, id: string, edit: MemoryEdit): Promise<void> {
-  const store = trusted(s);
+  const { store } = s;
   const { path } = projectOf(s, id);
   const gone = await s.workers.run('removedReview', path, edit);
   const giveBack = gone && (await forget(s, id, gone));
@@ -62,7 +62,7 @@ export async function refreshNotes(s: Services, conversation: string, stop: Abor
   const c = s.conversations.get(conversation);
   const project = c?.area === 'project' && c.projectId !== undefined ? s.projects.get(c.projectId) : undefined;
   if (!project) return;
-  const { decisions } = trusted(s);
+  const { decisions } = s.store;
   try {
     // A damaged approval file must never make the person's recorded words look like an agent's proposal.
     const kept = await decisions.checked(project.id);

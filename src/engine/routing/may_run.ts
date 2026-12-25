@@ -7,9 +7,6 @@ import { session, skipAll } from '../../projects/project_skills.ts';
 import type { Vendor } from '../../shared/model.ts';
 import { settingsTrust } from '../../store/settings_trust.ts';
 
-// contract-request: `keptSkills` of src/store/trust.ts on the contract's `Store`.
-type Kept = { keptSkills(project: string): Promise<Record<string, string[]>> };
-
 /** What cannot be read counts as no: the turn stays where it is or waits. */
 export const mayRunOf = (s: Services, guarded: (project: string | undefined) => boolean) => async (id: string, vendor: Vendor): Promise<boolean> => {
   if (vendor === 'claude' || vendor === 'local') return true;
@@ -29,7 +26,7 @@ export const mayRunOf = (s: Services, guarded: (project: string | undefined) => 
     if (!listed) return true;
     // Listing the folders answers for nearly every project; only what it cannot cover is read as the start reads it.
     if (!(await skipAll(folder)).uncovered) return true;
-    return !(await session(folder, await (s.store as unknown as Kept).keptSkills(project), undefined, false)).uncovered;
+    return !(await session(folder, await s.store.keptSkills(project), undefined, false)).uncovered;
   } catch (e) {
     s.log(`the folder of a conversation was not read before a move: ${e instanceof Error ? e.message : 'unknown'}`);
     return false;

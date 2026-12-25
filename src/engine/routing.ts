@@ -1,6 +1,5 @@
 // Auto, the quota windows, the ledger and moving work to another vendor.
 import type { QuotaReading, Vendor } from '../shared/model.ts';
-import type { WithLast } from './build.ts';
 import type { Built, Routing, Services } from '../contract/ports.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { ModelInfo } from '../shared/engine.ts';
@@ -37,7 +36,7 @@ const MODELS_FOR = 600;
 const PLAN_NAME = 40;
 type Handlers = Pick<HandlersOf<'routing'>, 'quota' | 'quota_attention' | 'answer_plan' | 'approve_credits' | 'move_turn' | 'forget_auto_learned' | 'route_draft'>;
 
-export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & WithLast & { readonly port: Routing; readonly handlers: Handlers } => {
+export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Built<'routing'>, 'port' | 'handlers'> & { readonly port: Routing; readonly handlers: Handlers } => {
   const accounts = accountsOf(s, parts);
   const auto = autoOf(s, accounts);
   let models: readonly ModelInfo[] = [];

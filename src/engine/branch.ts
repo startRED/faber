@@ -4,7 +4,6 @@ import { copyFile, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { appKey, ownAccess } from '../core/model.ts';
 import { allows } from '../store/permissions.ts';
-import type { TranscriptStore } from '../store/transcript.ts';
 import type { Services } from '../contract/ports.ts';
 import { Fail } from '../shared/failure.ts';
 import type { BranchRequest } from '../shared/engine.ts';
@@ -49,8 +48,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   const id = s.newId();
   const retained = source.messages.slice(0, here ? at + 1 : at);
   const tools = retained.flatMap((m) => m.tools ?? []);
-  // contract-request: `Store.transcripts`.
-  const transcripts = (s.store as unknown as { readonly archive: { readonly transcripts: TranscriptStore } }).archive.transcripts;
+  const { transcripts } = s.store.archive;
   const calls = tools.flatMap((t): [string, number][] => (t.transcript ? [[t.id, t.transcript.pages]] : []));
   const details = tools.flatMap((t): [string, number][] => (t.detail ? [[t.id, t.detail.pages]] : []));
   const apps = tools.flatMap((t): [string, number][] => (t.app?.result ? [[appKey(t.id), t.app.result.pages]] : []));

@@ -5,7 +5,6 @@ import { parseRequest, parseScore, prompt, type Revealed, reveal } from '../driv
 import { profile } from '../drivers/helper.ts';
 import { takeChars } from '../lib/text.ts';
 import type { Vendor } from '../shared/model.ts';
-import type { Store as OpenStore } from '../store/store.ts';
 import { codexIds } from './helpers/choice.ts';
 import { installHold } from './install_gate.ts';
 import { unlessMissing } from './not_ported.ts';
@@ -17,9 +16,6 @@ const MOST = 2;
 const INVALID = 'Judge failed, timed out, exceeded the response limit or returned invalid scores.';
 /** Judges need an isolated question of their own: Antigravity cannot start one yet. */
 const VENDORS: readonly Vendor[] = ['claude', 'codex'];
-
-// contract-request: `Store.saveCreativeReview`, which the real store has.
-type Reviewed = Pick<OpenStore, 'saveCreativeReview'>;
 
 /** Two models, of two makers when both may work. Null when there are not two. */
 export const judgesOf = (rows: readonly Profile[], economy: boolean): readonly [Profile, Profile] | null => {
@@ -63,7 +59,7 @@ export const creativeJudges = (s: Services): CallAnswerer => {
       );
       if (over.signal.aborted || !active()) return;
       const complete = results.every((r) => r.score !== null);
-      const receipt = await (s.store as unknown as Reviewed)
+      const receipt = await s.store
         .saveCreativeReview({ at: s.clock.now(), conversation, call: id, ...request, same_vendor: sameVendor, judges: results })
         .catch(() => null);
       if (receipt === null) return refuse('The creative comparison could not be recorded; do not treat it as verified.');

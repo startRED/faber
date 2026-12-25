@@ -93,12 +93,7 @@ const answering = (found: () => Pick<Engine, 'calls' | 'tools'>, log: (line: str
 const STOPPING = 20_000;
 const LAST = 10_000;
 
-// contract-request: `Built.last`.
-export interface WithLast {
-  /** The other modules have stopped: what they still changed here meanwhile is saved. */
-  last?(): Promise<void>;
-}
-type Part = WithLast & { readonly gives?: Partial<LatePorts>; handlers?: AllHandlers; calls?: Engine['calls']; tools?: Engine['tools']; start?(): Promise<void>; stop?(): Promise<void> };
+type Part = { readonly gives?: Partial<LatePorts>; handlers?: AllHandlers; calls?: Engine['calls']; tools?: Engine['tools']; start?(): Promise<void>; stop?(): Promise<void>; last?(): Promise<void> };
 /** What the others find until `apps` and `terminals` are built, and in an engine without them: nothing runs, nothing is open. */
 const NONE: LatePorts = { apps: { active: () => false, end: async () => {} }, terminals: { holds: () => false, endOf: () => {} } };
 /** The whole engine. `replaced`: other modules in the place of its own, for a test of the whole. */

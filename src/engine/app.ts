@@ -15,7 +15,6 @@ import { prepareReport } from '../host/report.ts';
 import { choiceOf } from '../host/storage_choice.ts';
 import { familyRoot } from '../host/reach.ts';
 import { shellTexts } from '../host/tray/decide.ts';
-import type { AskBook } from '../host/asks.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
 import { Fail } from '../shared/failure.ts';
@@ -193,8 +192,8 @@ const picked = async (dialog: Promise<{ readonly path: string | null }>, otherwi
 const fileStem = (name: string): string => name.replace(/[^\p{Alphabetic}\p{N} _-]/gu, '');
 
 export const app: LeafFactory<'app'> = (s) => {
-  // contract-request: `asks` and `commit` on `Services`; `src/host/run.ts` puts both in the world.
-  const { asks: book, commit = 'unknown' } = s as Services & { asks?: AskBook; commit?: string };
+  // A test's world may have neither.
+  const { asks: book, commit = 'unknown' } = s;
   const notesFile = join(s.dataDir, 'notes-seen');
   /** How the last run ended, until the person dismisses the note. */
   let unclean: UncleanExit | null = null;

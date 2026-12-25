@@ -5,7 +5,6 @@
 // most every half minute for readings and at once for money.
 import type { Services } from '../../contract/ports.ts';
 import type { Signals } from '../../contract/driver.ts';
-import type { LedgerFile } from '../../store/budget.ts';
 import { AGY_BACKOFF, type Billing, type Purpose, type Snap, type Why, familyOf, familyOut, gate, windowsShowRoom } from '../../core/budget.ts';
 import { claudeEnvBilled } from '../../core/signals.ts';
 import { limitedFamily } from '../../core/failure.ts';
@@ -251,8 +250,7 @@ export const accountsOf = (s: Services, { env = () => Object.entries(process.env
     mayWorkAlone: alone,
     async open() {
       books();
-      // contract-request: `Store.ledger.forSpending`.
-      await (s.store.ledger as LedgerFile).forSpending().then(
+      await s.store.ledger.forSpending().then(
         () => void (trusted = true),
         (e: unknown) => s.log(`the quota ledger cannot be trusted, so nothing starts by itself and it is not written: ${e instanceof Error ? e.message : 'unknown'}`),
       );

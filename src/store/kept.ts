@@ -184,8 +184,6 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
 
 /** A file with a record for each project, read when asked: only the project at work needs its own. */
 export interface ByProject<T> extends KeptByProject<T> {
-  /** As `read`, where a file that cannot be read is an error and not an empty record. */
-  checked(project: string): Promise<T>;
   /** Changes the whole file, whose object the change may alter; false writes nothing. */
   changeAll(change: (all: Record<string, T>) => boolean): Promise<void>;
 }
