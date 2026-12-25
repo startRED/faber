@@ -371,7 +371,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       listed(id);
     },
     async pin({ id, on, by }) {
-      if (by !== undefined && !on) throw new Fail('error.host.notPorted', 'pin');
+      if (by && !on) throw new Fail('error.host.notPorted', 'pin');
       const { pinnedAt, archivedAt } = await port.open(id);
       if (on === (pinnedAt !== undefined) || (on && archivedAt !== undefined)) return;
       change(id, ({ record }) => {
