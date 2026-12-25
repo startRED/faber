@@ -8,6 +8,7 @@ import type { LocalPlus } from './local.ts';
 import { installing } from './tools/install_hold.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { Fail } from '../shared/failure.ts';
+import { removeOld as removeOriginals } from '../projects/tools/moving.ts';
 import { measure } from '../store/storage.ts';
 
 /** Rust's `is_working`: what a restart would cut. */
@@ -26,7 +27,13 @@ const working = (s: Services): boolean =>
 /** `moves`: whether the shell shows a move, so one can be offered. */
 export const storageWith = (moves: () => boolean): LeafFactory<'storage'> => (s) => {
   const scans = keyedMutex();
+  let finishing: Promise<void> | undefined;
   return {
+    async start() {
+      // Old copies the person had removed, and that were still going when Faber closed.
+      finishing = removeOriginals(s.dataDir, true).catch(() => s.log('old copies of moved tools stay for a later start'));
+    },
+    stop: async () => finishing,
     handlers: {
       storage_usage: () => scans.run('scan', () => measure(s.dataDir, (id) => s.conversations.get(id)?.projectId)),
       async storage_choice() {

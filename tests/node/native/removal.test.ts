@@ -83,6 +83,56 @@ test('a large folder nothing refuses goes whole, in parts that leave the disk to
   assert.ok(!existsSync(tree));
 });
 
+const large = (tree: string, folders: number): void => {
+  for (let i = 0; i < folders; i++) {
+    mkdirSync(join(tree, `${i}`), { recursive: true });
+    for (let j = 0; j < 200; j++) writeFileSync(join(tree, `${i}`, `${j}`), '');
+  }
+};
+
+test('a quiet removal runs behind everything else, any other does not', { skip: !windows, timeout: 120_000 }, async (t) => {
+  // The lowest priority any thread of this process has, looked at from outside until it is the one of background mode.
+  const look = (seconds: number): string => `[Console]::Out.WriteLine('looks'); $low = 99; $end = (Get-Date).AddSeconds(${seconds})
+    while ($low -gt 4 -and (Get-Date) -lt $end) { foreach ($one in (Get-Process -Id ${process.pid}).Threads) { if ($one.BasePriority -lt $low) { $low = $one.BasePriority } } }
+    [Console]::Out.WriteLine("lowest $low")`;
+  const lowest = async (quiet: boolean): Promise<number> => {
+    const tree = join(folder(t), 'tree');
+    large(tree, 30);
+    const eye = await spawn({ file: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), args: ['-NoProfile', '-NonInteractive', '-Command', look(quiet ? 20 : 3)] });
+    atEnd(t, () => { eye.close(); });
+    let said = '';
+    eye.stdout.on('data', (words: Buffer) => { said += words; });
+    await eventually(() => said.includes('looks'), 30_000, 'it looks');
+    await removeFolder(tree, 0, quiet);
+    assert.ok(!existsSync(tree));
+    await eventually(() => said.includes('lowest'), 40_000, 'it has looked');
+    return Number(/lowest (\d+)/.exec(said)?.[1]);
+  };
+  assert.ok((await lowest(false)) > 4);
+  assert.equal(await lowest(true), 4);
+});
+
+test('closing waits for no quiet removal, and what it left goes later, with nothing outside touched', { skip: !windows, timeout: 120_000 }, async (t) => {
+  const [outer, elsewhere] = [folder(t), folder(t)];
+  const [tree, kept] = [join(outer, 'tree'), file(elsewhere, 'kept.txt')];
+  large(tree, 60);
+  symlinkSync(elsewhere, join(tree, '0', 'link'), 'junction');
+  symlinkSync(elsewhere, join(tree, 'zz'), 'junction');
+  const beside = file(outer, 'tree-2', 'near.txt');
+  t.after(allowRemovals);
+  const going = removeFolder(tree, 0, true).then(() => 'gone', (error: { code?: string }) => error.code);
+  await eventually(() => !existsSync(join(tree, '0')), 30_000, 'it began');
+  const spent = await took((endRemovals(), going));
+  assert.equal(await going, 'TimedOut');
+  assert.ok(spent < 200, `${spent} ms`);
+  await assert.rejects(removeFolder(tree, 60_000, true), { code: 'TimedOut' }, 'none begins any more');
+  allowRemovals();
+  assert.ok(existsSync(tree), 'it was cut halfway');
+  // The part under way when Faber closed may still hold what it is at.
+  await removeFolder(tree, 5_000, true);
+  assert.deepEqual([existsSync(tree), readFileSync(kept, 'utf8'), readFileSync(beside, 'utf8')], [false, 'words', 'words']);
+});
+
 test('a link Windows does not let go is never gone through', { skip: !windows }, async (t) => {
   const [outer, elsewhere] = [folder(t), folder(t)];
   const tree = join(outer, 'tree');
