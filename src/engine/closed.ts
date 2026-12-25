@@ -31,6 +31,8 @@ export const vanished = (reply: Readonly<Message>): string => {
 
 export const closedReplies = (s: Services, t: Tools) => {
   const times = new Map<string, readonly number[]>();
+  /** Sent, and not begun yet: a second click finds the same last reply. */
+  const going = new Set<string>();
   const recent = (id: string): readonly number[] => (times.get(id) ?? []).filter((at) => s.clock.now() - at < CONTINUES_MS);
   const spent = (id: string): boolean => recent(id).length >= CONTINUES;
   const count = (id: string): void => void times.set(id, [...recent(id), s.clock.now()]);
@@ -40,16 +42,18 @@ export const closedReplies = (s: Services, t: Tools) => {
     const c = await s.conversations.open(id);
     const last = c.messages.at(-1);
     const waits = c.stopped || c.compacting || (c.queued?.some((q) => !q.held && !needsSend(q)) ?? false);
-    if (last?.id !== turn || !last.closed || waits || s.turns.current(id)) throw new Fail('error.closed.stale');
+    if (last?.id !== turn || !last.closed || waits || going.has(id) || s.turns.current(id)) throw new Fail('error.closed.stale');
     if (spent(id)) throw new Fail('error.closed.tooMany');
-    // Counted before it goes out, so two clicks at once are two.
     const before = recent(id);
     count(id);
+    going.add(id);
     try {
       await t.send(id, `${CONTINUE_CLOSED}${vanished(last)}`, { why: 'wake.closed' });
     } catch (e) {
       times.set(id, before);
       throw e;
+    } finally {
+      going.delete(id);
     }
     t.settled(id);
   };

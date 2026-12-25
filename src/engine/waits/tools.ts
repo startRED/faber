@@ -27,7 +27,8 @@ export const tools = (s: Services) => {
       }),
     /** Sends as Faber. A paused project, or a goal with no money left today, refuses with its reason. */
     async send(id: string, text: string, wake: Wake, receipt?: string): Promise<void> {
-      const c = await s.conversations.open(id);
+      // One already in memory is taken at once: what hears the end of the turn before must find this one begun.
+      const c = s.conversations.get(id) ?? (await s.conversations.open(id));
       if (c.projectId !== undefined && s.projects.paused(c.projectId)) throw new Fail('reason.project.paused');
       if (goalOut(id)) throw new Fail('reason.goal.cap');
       await s.turns.sendByItself(id, text, wake, receipt);

@@ -39,7 +39,7 @@ export const planCards = (s: Services, levels: Levels, cards: Cards, answers: An
     if (held() || s.tools.busy()) throw new Fail('error.update.activeOperations');
     const c = s.conversations.get(id);
     if (!c?.choice) throw stale();
-    const pick = s.routing.fallback(c.choice, c.area);
+    const pick = s.routing.fallback(c.choice, c.area, c.projectId);
     const why = c.choice.vendor === 'auto' ? null : s.routing.whyNot(pick.vendor, pick.model ?? undefined, true, 'turn');
     if (why !== null) throw new Fail(why);
     if ((c.queued?.length ?? 0) >= MAX_QUEUED) throw new Fail('error.queueFull');
