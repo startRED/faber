@@ -4,6 +4,7 @@ import http from 'node:http';
 import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { absent } from './differ.mjs';
 import { calls, Engine, ROOT } from './engine.mjs';
 import { folded, LEFT_OUT, Normal } from './normal.mjs';
 
@@ -135,7 +136,9 @@ function started(world, normal, stops) {
     // Settings travel as JSON inside an argument.
     const words = args.map((arg) => (/^[[{]/.test(arg) ? (() => { try { return normal.value(JSON.parse(arg)); } catch { return normal.text(arg); } })() : normal.text(arg)));
     return { vendor, args: words, cwd: normal.text(cwd), env: normal.value(kept), sent: normal.value(sent), ...(mismatches.length ? { mismatches: normal.value(mismatches) } : {}) };
-  }).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  }).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+    // What a CLI can do and who is signed in is asked again when an answer grew old: how many times is a matter of time.
+    .filter((call, i, all) => !/^(--help|--version|auth|login)$/.test(call.args[0]) || i === 0 || JSON.stringify(call) !== JSON.stringify(all[i - 1]));
 }
 
 /**
@@ -176,11 +179,12 @@ export async function play(test, kind, world, { keep = false } = {}) {
         const by = filled(step.by, saved);
         let answer = await engine.call(step.cmd, args, by);
         // Asked again until it says what the step waits for: work that ends in the background.
-        for (const deadline = Date.now() + 45_000; step.until && !step.until(answer.ok, saved) && Date.now() < deadline;) {
+        const met = () => { try { return !step.until || step.until(answer.ok, saved); } catch { return false; } };
+        for (const deadline = Date.now() + 45_000; !absent(answer) && !met() && Date.now() < deadline;) {
           await new Promise((done) => setTimeout(done, 60));
           answer = await engine.call(step.cmd, args, by);
         }
-        if (step.until && !step.until(answer.ok, saved)) problems.push(`${step.cmd} never answered what the step waits for: ${JSON.stringify(answer).slice(0, 300)}`);
+        if (!met()) problems.push(`${step.cmd} never answered what the step waits for: ${JSON.stringify(answer).slice(0, 300)}`);
         if (!step.either && 'error' in answer !== Boolean(step.bad)) problems.push(`${step.cmd} ${JSON.stringify(args).slice(0, 200)} answered ${JSON.stringify(answer).slice(0, 300)}`);
         for (const [name, where] of Object.entries(step.save ?? {})) {
           saved[name] = typeof where === 'function' ? where(answer.ok) : at(answer.ok, where);

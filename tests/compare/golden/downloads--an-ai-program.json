@@ -1,0 +1,19 @@
+{
+"steps":[
+{"command":"setup_install","error":"reason.setup.blocked"},
+{"command":"setup_install","error":"error.setup.unsupported"},
+{"command":"setup_install","ok":null}
+],
+"says":{
+"everywhere":[{"kind":"list"},{"kind":"setup","step":"prerequisite","vendor":"claude"},{"kind":"setup","step":"download","vendor":"claude"},{"detail":"Failed to fetch latest Claude version: HTTP error 404 Not Found","error":"reason.setup.blocked","kind":"setup","step":"failed","vendor":"claude"},{"detail":"Unknown vendor","error":"error.setup.unsupported","kind":"setup","step":"failed","vendor":"claude"},{"kind":"setup","step":"prerequisite","vendor":"codex"},{"kind":"setup","step":"download","vendor":"codex"},{"kind":"setup","step":"verify","vendor":"codex"},{"kind":"setup","step":"install","vendor":"codex"},{"kind":"setup","step":"done","vendor":"codex"}]
+},
+"calls":[
+
+],
+"files":{
+"data/bin/codex.exe":"abc",
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n"
+}
+}
