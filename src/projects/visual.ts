@@ -1,7 +1,7 @@
 // Visual answers (pages, drawings and diagrams) are derived from reply text and from the files a turn wrote; the conversation
 // already keeps their history. Which addresses a drawn page may reach is src/desktop/address.ts, its only reader.
 import { isUtf8 } from 'node:buffer';
-import { Marked, type Token } from 'marked';
+import { Marked, type Token, type Tokens } from 'marked';
 import { edited } from '../core/nudge.ts';
 import { asciiLower, byteLength, trim, trimEnd, words } from '../lib/text.ts';
 import { openRoot } from '../native/index.ts';
@@ -150,23 +150,30 @@ function blocks(original: string): Block[] {
   const back = (at: number): number => at + dropped.filter((gone) => gone < at).length;
   const found: Block[] = [];
   let block = 0;
-  let cursor = 0;
-  markdown.walkTokens(markdown.lexer(text), (token: Token) => {
-    if (token.type !== 'code' || token['codeBlockStyle'] === 'indented') return;
-    const mine = block++;
-    const rows = trimEnd(token.raw).split('\n');
-    const opening = trim(rows[0] ?? '');
-    // Tokens come in the order of the text, so each opening line is the next one there. A quote's marks stay between its rows.
-    const start = text.indexOf(opening, cursor);
-    if (start < 0) return;
-    let end = start;
-    for (let left = rows.length; left > 0 && end >= 0; left--) end = text.indexOf('\n', end + (left === rows.length ? 0 : 1));
-    if (end < 0) end = text.length;
-    cursor = end;
-    const kind = kindSaid(token['lang']);
-    const source = kind && fenced(token.raw);
-    if (kind && source !== undefined) found.push({ block: mine, start: back(start), end: back(end), kind, source });
-  });
+  // Marked strips quote and list prefixes from child tokens but preserves their line breaks.
+  const starts = [0];
+  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+  function visit(tokens: Token[], line: number): void {
+    for (const token of tokens) {
+      const first = line;
+      line += token.raw.match(/\n/g)?.length ?? 0;
+      if (token.type === 'list') visit((token as Tokens.List).items, first);
+      else if (token.type === 'blockquote' || token.type === 'list_item') visit(token.tokens ?? [], first);
+      else if (token.type === 'code' && token['codeBlockStyle'] !== 'indented') {
+        const mine = block++;
+        const kind = kindSaid(token['lang']);
+        const source = kind && fenced(token.raw);
+        if (!kind || source === undefined) continue;
+        const rows = trimEnd(token.raw).split('\n');
+        const opening = trim(rows[0] ?? '');
+        const at = starts[first] ?? text.length;
+        const offset = text.slice(at, starts[first + 1]).indexOf(opening);
+        const end = (starts[first + rows.length] ?? text.length + 1) - 1;
+        if (offset >= 0) found.push({ block: mine, start: back(at + offset), end: back(end), kind, source });
+      }
+    }
+  }
+  visit(markdown.lexer(text), 0);
   return found;
 }
 
