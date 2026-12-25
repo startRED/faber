@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { closeSync, copyFileSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { type FileHandle, open } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { place, putBackCut } from '../../../src/store/install/place.ts';
@@ -47,28 +47,29 @@ const seen = (folder: string): string[] => readdirSync(folder).filter((name) => 
 
 /** libuv's `UV_FS_O_EXLOCK`: shares the file with nobody, as a scanner may. */
 const ALONE = 0x1000_0000;
-/** Holds the first file `named` gives that nobody else has open, for `ms`. */
-async function scan(named: () => string | undefined, ms: number): Promise<void> {
-  let held: FileHandle | undefined;
-  while (!held) {
-    const file = named();
-    held = file === undefined ? undefined : await open(file, ALONE).catch(() => undefined);
-    await pause(0);
-  }
-  await pause(ms);
-  await held.close();
+/** Holds a file as a scanner may, for `ms`. Throws when it cannot. */
+function hold(file: string, ms: number): Promise<void> {
+  const held = openSync(file, ALONE);
+  return pause(ms).then(() => closeSync(held));
 }
 
 test('a scanner that holds the old program or the new copy for a second does not fail the install', { skip: !windows }, async () => {
-  for (const held of ['tool.exe', /\.faber-new$/]) {
+  for (const which of ['old', 'new']) {
     const folder = temporaryFolder('place');
     const at = (name: string): string => path.join(folder, name);
     writeFileSync(at('tool.exe'), 'old');
-    writeFileSync(at('from.exe'), Buffer.alloc(4 * 1024 * 1024, 7));
-    const scanning = scan(() => readdirSync(folder).filter((name) => (typeof held === 'string' ? name === held : held.test(name))).map(at)[0], 1200);
-    await place([{ from: at('from.exe'), to: at('tool.exe') }], { root: folder, replace: true });
-    await scanning;
-    assert.equal(readFileSync(at('tool.exe')).length, 4 * 1024 * 1024);
+    writeFileSync(at('from.exe'), 'new');
+    const scans: Promise<void>[] = which === 'old' ? [hold(at('tool.exe'), 1200)] : [];
+    // The new copy is whole, and nothing has moved yet.
+    const step = (): void => {
+      const fresh = readdirSync(folder).find((name) => name.endsWith('.faber-new'));
+      if (scans.length === 0) scans.push(hold(at(fresh!), 1200));
+    };
+    const started = performance.now();
+    await place([{ from: at('from.exe'), to: at('tool.exe') }], { root: folder, replace: true, step });
+    assert.ok(performance.now() - started > 1000, `the ${which} one was held meanwhile`);
+    await Promise.all(scans);
+    assert.equal(readFileSync(at('tool.exe'), 'utf8'), 'new');
     assert.deepEqual(seen(folder), ['from.exe', 'tool.exe']);
   }
 });
