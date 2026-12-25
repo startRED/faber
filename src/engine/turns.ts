@@ -127,7 +127,7 @@ const wordsOf = (e: unknown): string => (e instanceof Fail ? `${e.key} ${e.detai
 export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory<'turns'> => (s) => {
   const open = new Map<string, Turn>();
   /** Turns a CLI began by itself that nothing could take, by the number of their session: interrupted, and not over yet. */
-  const cuts = new Map<string, { readonly sid: number; readonly over: Promise<void>; readonly end: () => void; /** The end of a reply, told once the conversation is free. */ told?: () => void }>();
+  const cuts = new Map<string, { readonly sid: number; readonly over: Promise<void>; readonly end: () => void }>();
   /** Turns whose checks hold their end. */
   const ending = new Map<string, Turn>();
   /** The folder of a chat's last turn, while its temporary files go and the files it made are listed: the next turn waits. */
@@ -495,8 +495,6 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const { conversation } = ref;
     const next = starting.get(conversation);
     if (next) return void next.after.push(() => said(ref, ok));
-    const cut = cuts.get(conversation);
-    if (cut) return void (cut.told = () => said(ref, ok));
     if (taken(conversation)) return;
     const c = s.conversations.get(conversation);
     if (!c) return;
@@ -653,13 +651,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const { conversation } = turn;
     if (!sendAsked(conversation) && !approving) drain(conversation);
     if (!approving) soft('waits.goOn', () => s.waits.goOn(conversation, read), undefined);
-    const over = (): void => {
-      if (!taken(conversation)) soft('waits.carryOn', () => s.waits.carryOn(conversation), false);
-      said(refOf(turn), ok);
-    };
-    const cut = cuts.get(conversation);
-    if (cut) cut.told = over;
-    else over();
+    if (!taken(conversation)) soft('waits.carryOn', () => s.waits.carryOn(conversation), false);
+    said(refOf(turn), ok);
   };
   const checked: Turns['checked'] = (ref) => {
     const turn = ending.get(ref.conversation);
@@ -955,9 +948,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // The end of a compaction is read by the compaction.
     if (!compacting) {
       const { promise, resolve } = Promise.withResolvers<void>();
-      const before = cuts.get(id);
-      before?.end();
-      cuts.set(id, { sid, over: promise, end: resolve, ...(before?.told ? { told: before.told } : {}) });
+      cuts.get(id)?.end();
+      cuts.set(id, { sid, over: promise, end: resolve });
       s.news.say('work', { conversation: id });
     }
     session.interrupt();
@@ -970,7 +962,6 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     cut.end();
     s.news.say('work', { conversation: id });
     if (!sendAsked(id)) drain(id);
-    cut.told?.();
   };
   const heard: Turns['heard'] = (conversation, sid, event) => {
     const under = open.get(conversation);

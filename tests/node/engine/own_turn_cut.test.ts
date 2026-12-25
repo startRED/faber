@@ -8,7 +8,7 @@ import { temporaryFolder } from '../temp.ts';
 import { openDesk, settled } from './support/desk.ts';
 import { until } from './support/local_desk.ts';
 import { standIns } from './support/modules.ts';
-import { both, held, type World } from './support/start_world.ts';
+import { both, type World } from './support/start_world.ts';
 
 const SESSION = '0f0f0f0f-1111-4222-8333-444444444444';
 const init = (w: World) => ({ type: 'system', subtype: 'init', session_id: SESSION, model: w.model, tools: [] });
@@ -115,47 +115,7 @@ test('one that begins while the chat moves to a project is interrupted: its proc
   await until('the message goes to a new agent', () => w.asked()[1]?.length === 1);
 }, ['claude']));
 
-test('the end of a reply that comes while one is being interrupted is told once that is over', both(async (w) => {
-  await answered(w);
-  const ends: [string, boolean][] = [];
-  w.d.s.news.on('turnEnded', ({ reply, stopped }) => void ends.push([reply, stopped]));
-  const start = held(w, 'settings');
-  void w.send('And the tests?');
-  await until('the start waits', start.reached);
-  w.agents[0]?.say(begins, says('The build passed.'));
-  await until('it is interrupted', () => interrupts(w) === 1);
-  start.go();
-  await settled();
-  await w.d.call('interrupt', { id: w.id });
-  await settled();
-  assert.deepEqual([w.last().status, ends], ['stopped', []], 'the conversation is not free yet');
-  w.agents[0]?.say(result('', 0.02, false));
-  await until('its end is told', () => ends.length > 0);
-  assert.deepEqual(ends, [[w.last().id, true]]);
-}, ['claude']));
-
 const OWN: EngineEvent = { type: 'ownTurn' };
-const DONE: EngineEvent = { type: 'done', ok: true, reason: '', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false };
-test('checks that end while one is being interrupted leave the end of their reply to be told after it', async () => {
-  let holds = true;
-  const checks: ModuleFactory<'checks'> = (s) => ({ port: { ...(standIns.checks as ModuleFactory<'checks'>)(s).port, holdsEnd: () => holds } });
-  const d = await openDesk({ folder: temporaryFolder('own-turn'), replaced: { checks } });
-  const { id } = await d.working();
-  const ends: string[] = [];
-  d.s.news.on('turnEnded', ({ reply }) => void ends.push(reply));
-  const turn = d.s.turns.current(id);
-  assert.ok(turn);
-  d.says(id, DONE);
-  holds = false;
-  d.says(id, OWN);
-  assert.equal(d.commands.filter(({ command }) => command.kind === 'interrupt').length, 1);
-  d.s.turns.checked(turn);
-  await settled();
-  assert.deepEqual(ends, [], 'the conversation is not free yet');
-  d.says(id, DONE);
-  await settled();
-  assert.deepEqual(ends, [turn.reply]);
-});
 test('nobody is there for one when its checks run, files go back, its goal has no money left or a compaction is due', async () => {
   const state = { checks: false, blocked: false };
   const checks: ModuleFactory<'checks'> = (s) => ({ port: { ...(standIns.checks as ModuleFactory<'checks'>)(s).port, running: () => state.checks } });
