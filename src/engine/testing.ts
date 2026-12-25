@@ -13,9 +13,7 @@ export const testing: LeafFactory<'testing'> = () => ({
   handlers: {
     visual_policy: noWindow,
     report_checks: noWindow,
-    test_site_probe: noWindow,
     test_host_size: noWindow,
-    test_site_refuse_once: noWindow,
     /** Which check starts, kept beside the report: the runner polls it, so it is written whole and renamed into place. */
     async checks_progress({ note }) {
       const out = process.env['FABER_CHECKS_OUT'];
