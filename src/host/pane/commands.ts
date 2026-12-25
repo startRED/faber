@@ -2,13 +2,13 @@
 // main process sends, and the settings it follows. The browser module of src/engine builds it over a `Home`.
 import type { PaneNews } from '../../contract/pane.ts';
 import type { AllHandlers } from '../../contract/handlers.ts';
-import { paneBrowser } from './agent.ts';
+import { named, SIZES, viewportName } from '../../core/screens.ts';
+import { type PaneBrowser, paneBrowser } from './agent.ts';
 import { addExtension, deleteProfile, extensionRows, followMode, setExtension } from './developer.ts';
 import { checkNavigation, close, heard } from './lifecycle.ts';
-import { type Browser, named, SIZES, type TabStep, viewportName } from './pending.ts';
 import { clearConversation, go, history, park, pick, place, setRound, setSize, showPage, step, stepTabs } from './person.ts';
 import { cookieProfiles, cookieSites, forgetCookies, heldSites, importCookies } from './signins.ts';
-import { createPane, type Home, type Pane } from './state.ts';
+import { createPane, type Home, type Pane, type TabStep } from './state.ts';
 
 export type PaneHandlers = Pick<
   AllHandlers,
@@ -17,7 +17,7 @@ export type PaneHandlers = Pick<
 >;
 
 export interface BrowserPane {
-  readonly browser: Browser;
+  readonly browser: PaneBrowser;
   readonly handlers: PaneHandlers;
   /** What a view reported (`EngineCalls.paneNews`). */
   news(news: PaneNews): void;
