@@ -228,7 +228,7 @@ test('Auto reads who may work, picks for each message, and keeps the conversatio
   assert.notEqual(second.reason, 'reason.routing');
 });
 
-test('a chat is answered by the other CLI too, and a project says what is missing', async (t) => {
+test('a chat is answered by the other CLI too, and a project Faber does not know is refused', async (t) => {
   const world = worldOf('codex');
   writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ codex: { file: 'codex/chat.jsonl', any: true } }));
   const engine = await started(world, t.after.bind(t), ['codex']);
@@ -238,5 +238,26 @@ test('a chat is answered by the other CLI too, and a project says what is missin
   const reply = await lastOf(engine, id);
   assert.equal(reply.status, 'done');
   assert.match(reply.text, /blue/);
-  assert.equal((await by({ area: 'project', projectId: 'p' })).error?.key, 'error.host.notPorted');
+  assert.equal((await by({ area: 'project', projectId: 'p' })).error, 'error.projectGone');
+});
+
+test('a message sent in a project works in its folder, with its start card', async (t) => {
+  const world = worldOf('project');
+  const [site, gone] = [join(world, 'site'), join(world, 'gone')];
+  mkdirSync(join(world, 'site'));
+  writeFileSync(join(site, 'package.json'), '{"scripts":{"test":"node --test"}}');
+  writeFileSync(join(world, 'data/projects.json'), JSON.stringify([{ id: 'p', name: 'site', path: site }, { id: 'gone', name: 'gone', path: gone }]));
+  use(world, { file: 'claude/chat.jsonl', any: true });
+  // contract-request: the rewind point of a turn (lane rewind) still stands in.
+  process.env.FABER_TS_HOST = join(import.meta.dirname, 'support/entry.ts');
+  const engine = await started(world, t.after.bind(t)).finally(() => delete process.env.FABER_TS_HOST);
+  const inside = (projectId: string) => engine.call('send', { req: { ...request(ASKED).req, area: 'project', projectId } });
+  const { ok: id, error } = await inside('p');
+  assert.equal(error, undefined);
+  await engine.idle();
+  assert.equal((await lastOf(engine, id)).status, 'done');
+  const [talk] = talks(world);
+  assert.equal(talk?.cwd?.toLowerCase(), site.toLowerCase());
+  assert.match(JSON.stringify(calls(world)) + readFileSync(join(site, '.faber/rules.md'), 'utf8'), /npm run test/);
+  assert.equal((await inside('gone')).error, 'error.project.missing');
 });

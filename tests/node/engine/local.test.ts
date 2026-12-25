@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { type SessionCommand, sessionFrom, type UserTurn } from '../../../src/contract/driver.ts';
+import { speedOf, stateOf } from '../../../src/engine/local/log.ts';
+import { SERVER } from '../../../src/store/local_models/pc.ts';
+import { gguf, keyOf, until, withDesk } from './support/local_desk.ts';
+
+const plain = withDesk.bind(null, {});
+const turn = (text: string): UserTurn => ({ text }) as UserTurn;
+
+// Lines `llama-server` 2.89.0 wrote on 2026-12-22, paths cut.
+test('the log of the engine says what it is doing', () => {
+  const reading = '1.07.113.427 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =   2048, progress = 0.40, t =  39.80 s / 51.45 tokens per second';
+  assert.deepEqual(stateOf(reading), { state: 'reading', progress: 0.4, speed: 51.45 });
+  assert.deepEqual(stateOf('5.52.996.866 I slot print_timing: id  0 | task 871 | n_gen =    591, tg =  30.76 t/s, tg_3s =  32.34 t/s'), { state: 'writing', speed: 32.34 });
+  assert.deepEqual(stateOf("0.00.373.062 I srv    load_model: loading model 'E:/m.gguf'"), { state: 'loading' });
+  assert.deepEqual(stateOf('0.24.428.961 I srv  server_run_i: model loaded'), { state: 'ready' });
+  assert.deepEqual(stateOf('2.40.191.076 I slot      release: id  0 | task 0 | stop processing: n_tokens = 5202'), { state: 'ready' });
+  assert.deepEqual(stateOf('0.54.086.923 I srv  handle_sleep: server is entering sleeping state'), { state: 'off' });
+  assert.equal(stateOf('0.27.000.000 I srv    init: using 19 threads for HTTP server'), undefined);
+
+  const read = '2.40.190.900 I slot print_timing: id  0 | task 0 | prompt eval time =   50307.20 ms / 17607 tokens (    2.86 ms per token,   350.00 tokens per second)';
+  assert.deepEqual([stateOf(read), speedOf(read)], [undefined, { state: 'reading', speed: 350 }]);
+  const wrote = '2.40.190.950 I slot print_timing: id  0 | task 0 |        eval time =   17375.60 ms /   242 tokens (   71.80 ms per token,    13.93 tokens per second)';
+  assert.deepEqual([stateOf(wrote), speedOf(wrote)], [undefined, { state: 'writing', speed: 13.93 }]);
+  assert.equal(speedOf(wrote.replace('242', '7')), undefined, 'a few tokens say nothing about the speed');
+});
+
+test('a model found here joins the list by itself, and one taken off stays off', plain(async (desk) => {
+  desk.model('first');
+  const large = gguf({ 'big.context_length': 1_048_576, 'big.expert_count': 64, 'big.nextn_predict_layers': 1 });
+  const at = 'data/local-models/maker/Big-GGUF/';
+  const file = desk.write(`${at}Big-Q4_K_S-00001-of-00002.gguf`, large);
+  desk.write(`${at}Big-Q4_K_S-00002-of-00002.gguf`, new Uint8Array(1000));
+  desk.write(`${at}words-to-numbers.gguf`, gguf({ 'big.pooling_type': 1 }));
+  desk.write(`${at}half-copied.gguf`, 'GG');
+
+  await desk.call('local_models', {});
+  const view = await desk.call('local_models', {});
+  assert.deepEqual(view.models.map((m) => m.name), ['first', 'Big']);
+  const model = view.models[1]!;
+  assert.deepEqual([model.context, model.draft, model.file], [65_536, 3, file]);
+  assert.deepEqual([view.about[model.id], view.found], [{ size: large.length + 1000, context: 1_048_576, experts: true }, []]);
+
+  await desk.call('remove_local_model', { id: model.id });
+  const after = await desk.call('local_models', {});
+  assert.deepEqual([after.models.length, after.found], [1, [file]]);
+  assert.ok(existsSync(file), "the person's file stays");
+  const added = await desk.call('add_local_model', { path: file });
+  assert.deepEqual([added?.model.name, added?.imported], ['Big', false]);
+  assert.deepEqual((await desk.call('local_models', {})).found, []);
+  assert.equal(await keyOf(Promise.resolve(desk.call('add_local_model', { path: file }))), 'error.localModel.already');
+  assert.equal(await keyOf(Promise.resolve(desk.call('add_local_model', { path: desk.write('x.txt') }))), 'error.localModel.file');
+}));
+
+test('the choice is in the picker only while a model is saved and something here can drive it', plain(async (desk) => {
+  assert.deepEqual(desk.port.choices(), []);
+  assert.equal(desk.port.whyMissing('local-first'), 'error.localModel.gone');
+  desk.dialogs.file = desk.write('first.gguf', gguf());
+  const { model } = (await desk.call('add_local_model', {}))!;
+  assert.deepEqual(desk.said, ['clis local']);
+  assert.deepEqual(desk.port.choices(), [{ id: model.id, name: 'first' }]);
+  assert.equal(desk.port.whyMissing(model.id), null);
+  desk.installed.clear();
+  assert.deepEqual([desk.port.choices(), desk.port.whyMissing(model.id)], [[], 'error.localModel.driver']);
+  await desk.call('remove_local_model', { id: model.id });
+  assert.deepEqual(desk.said, ['clis local', 'clis local']);
+  desk.dialogs.file = null;
+  assert.equal(await desk.call('add_local_model', {}), null, 'a dialog that was closed adds nothing');
+}));
+
+test('the engine and the folder are the ones the person picked', plain(async (desk) => {
+  assert.equal(await desk.call('choose_local_engine', { found: false }), false);
+  desk.dialogs.file = desk.write('other.exe');
+  assert.equal(await keyOf(Promise.resolve(desk.call('choose_local_engine', { found: false }))), 'error.localModel.engineFile');
+  desk.dialogs.file = desk.write(`mine/${SERVER}`);
+  assert.equal(await desk.call('choose_local_engine', { found: false }), true);
+  const view = await desk.call('local_models', {});
+  assert.deepEqual([view.chosen, view.engine], [desk.dialogs.file, desk.dialogs.file]);
+  assert.equal(await desk.call('choose_local_engine', { found: true }), true);
+  assert.deepEqual([desk.saved().engine, (await desk.call('local_models', {})).engine], [undefined, null]);
+
+  assert.equal(await desk.call('choose_local_folder', {}), false);
+  desk.dialogs.folder = path.join(desk.dir, 'models');
+  mkdirSync(desk.dialogs.folder);
+  assert.equal(await desk.call('choose_local_folder', {}), true);
+  assert.equal((await desk.call('local_models', {})).folder, desk.dialogs.folder);
+}));
+
+test('one server runs at a time, and a changed setting starts it again', plain(async (desk) => {
+  const { port, starts } = desk;
+  const [model, other] = [desk.model('first'), desk.model('second')];
+  assert.equal(await keyOf(port.serve('a', 'local-none')), 'error.localModel.gone');
+  assert.equal(port.status(), undefined);
+  const [run, same] = await Promise.all([port.serve('a', model.id), port.serve('b', model.id)]);
+  assert.deepEqual(run, same, 'conversations share the one that runs');
+  assert.deepEqual([starts.length, port.status()?.state], [1, 'loading']);
+  const args = starts[0]!.args.join(' ');
+  const key = starts[0]!.env['LLAMA_API_KEY']!;
+  assert.ok(args.includes(`--port ${run.port}`) && args.includes('--host 127.0.0.1'), args);
+  assert.ok(key.length >= 32 && !args.includes(key), 'a list of processes never shows the key');
+  const agent = port.environment();
+  assert.deepEqual([agent['ANTHROPIC_BASE_URL'], agent['ANTHROPIC_AUTH_TOKEN'], agent['ANTHROPIC_API_KEY']], [`http://127.0.0.1:${run.port}`, key, key]);
+
+  await desk.call('save_local_model', { model: { ...model, name: 'Another name' } });
+  assert.equal((await port.serve('a', model.id)).port, run.port, 'a new name reads nothing again');
+  await desk.call('save_local_model', { model: { ...model, context: 16_384 } });
+  assert.equal((await port.serve('a', model.id)).context, 16_384);
+  assert.deepEqual(starts.map((s) => s.ended), [true, false]);
+
+  // A reply under way in another conversation keeps the memory it is using.
+  desk.conversation('busy', true);
+  assert.equal(await keyOf(port.serve('a', other.id)), 'error.localModel.busy');
+  assert.equal(await keyOf(Promise.resolve(desk.call('stop_local_model', {}))), 'error.localModel.busy');
+  assert.equal(await keyOf(Promise.resolve(desk.call('remove_local_model', { id: model.id }))), 'error.localModel.busy');
+  desk.working.clear();
+  desk.records.get('busy')!.compacting = true;
+  assert.equal(await keyOf(Promise.resolve(desk.call('stop_local_model', {}))), 'error.localModel.busy', 'a summary needs it too');
+  assert.equal(starts.length, 2);
+  desk.records.get('busy')!.compacting = false;
+  await port.serve('a', other.id);
+  assert.deepEqual([starts.length, desk.retired], [3, ['busy']], 'its agent only knew the address that closed');
+  await port.stop();
+  assert.ok(starts.every((s) => s.ended), 'nothing outlives Faber');
+  assert.throws(() => port.environment(), { key: 'error.localModel.gone' }, 'an agent never starts without the address of a server');
+}));
+
+test('a server stopped while it starts is ended as soon as it is up', async () => {
+  let up = (): void => {};
+  await withDesk({ starts: () => new Promise<void>((resolve) => void (up = resolve)) }, async (desk) => {
+    const model = desk.model('first');
+    const serving = keyOf(desk.port.serve('a', model.id));
+    await new Promise((done) => setImmediate(done));
+    const stopping = desk.port.stop();
+    up();
+    assert.equal(await serving, 'error.localModel.stopped');
+    await stopping;
+    assert.deepEqual(desk.starts.map((s) => s.ended), [true]);
+  })();
+});
+
+test('an idle server ends with its agents, and a reply under way keeps it', plain(async (desk) => {
+  await desk.port.serve('a', desk.model('first').id);
+  desk.conversation('c', true);
+  const [server] = desk.starts;
+  server!.log('x server is entering sleeping state');
+  server!.log('x prompt processing, n_tokens = 5, progress = 0.50, t = 1 s / 9.0 tokens per second');
+  await until('the reading shows', () => desk.states().at(-1) === 'reading');
+  assert.equal(server!.ended, false, 'a long command of the reply is no idle time');
+  assert.ok(desk.heard.some(({ id, event }) => id === 'c' && event.type === 'signals'), 'reading is a sign of life for the reply that waits');
+
+  server!.log('x server is entering sleeping state');
+  await new Promise((done) => setTimeout(done, 20));
+  desk.working.clear();
+  // It says nothing more: the reply ended without asking it again.
+  desk.clock.tick(60_000);
+  assert.deepEqual([desk.states().at(-1), server!.ended, desk.retired], ['off', true, ['c']]);
+}));
+
+test('a server that dies ends the reply that waited, and says what it said', plain(async (desk) => {
+  const model = desk.model('first');
+  await desk.port.serve('a', model.id);
+  desk.conversation('waits', true);
+  desk.conversation('idle', false);
+  desk.starts[0]!.log('ggml: failed to allocate the buffer');
+  desk.starts[0]!.dies();
+  await until('the reply ends', () => desk.retired.length === 2);
+  assert.deepEqual(desk.heard, [{ id: 'waits', event: { type: 'error', message: 'error.localModel.stopped', fatal: true } }]);
+  const { status } = await desk.call('local_models', {});
+  assert.equal(status?.state, 'failed');
+  assert.match(status?.detail ?? '', /failed to allocate/);
+  assert.ok(!desk.said.some((line) => line.includes('allocate')), 'its words may hold paths of the person');
+  await desk.port.serve('a', model.id);
+  assert.equal(desk.port.status()?.state, 'loading', 'the next message tries again');
+}));
+
+test('an engine whose log says it another way is asked whether the model is loaded', async () => {
+  let up = false;
+  await withDesk({ parts: { ask: async ({ path: at }) => ({ status: up && at === '/health' ? 200 : 503, text: '' }) } }, async (desk) => {
+    await desk.port.serve('a', desk.model('first').id);
+    const look = async (): Promise<string | undefined> => {
+      desk.clock.tick(500);
+      await new Promise((done) => setImmediate(done));
+      return desk.port.status()?.state;
+    };
+    assert.equal(await look(), 'loading');
+    up = true;
+    assert.equal(await look(), 'ready');
+  })();
+});
+
+test('what the agent is told waits until the model is loaded', plain(async (desk) => {
+  await desk.port.serve('a', desk.model('first').id);
+  const heard: string[] = [];
+  const revoked: string[] = [];
+  const agent = () => sessionFrom((c: SessionCommand) => void heard.push(c.kind === 'send' ? c.turn.text : c.kind), { id: 'a', revoke: () => void revoked.push('a') });
+  const held = desk.port.untilLoaded(agent());
+  held.send(turn('first words'));
+  assert.deepEqual(heard, [], 'the CLI would knock on a closed door');
+  // Stopped before the model is there: it has a turn to end.
+  const stopped = desk.port.untilLoaded(agent());
+  stopped.send(turn('other words'));
+  stopped.interrupt();
+  assert.deepEqual(heard.splice(0), ['other words', 'interrupt']);
+  const closed = desk.port.untilLoaded(agent());
+  closed.send(turn('never said'));
+  closed.close();
+  assert.deepEqual([heard.splice(0), revoked], [['close'], ['a']], 'what its tools were allowed ends with it');
+
+  desk.starts[0]!.log('main: model loaded');
+  await until('the agent hears it', () => heard.length > 0);
+  held.send(turn('more words'));
+  assert.deepEqual(heard, ['first words', 'more words']);
+  const after = agent();
+  assert.equal(desk.port.untilLoaded(after), after);
+}));

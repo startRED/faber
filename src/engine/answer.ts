@@ -16,7 +16,7 @@ import { touchesCredentials, touchesSignIn } from '../store/permissions.ts';
 import { join } from '../store/permissions/path.ts';
 import type { Levels } from './approvals/access.ts';
 import { environment, folderOf, planAllows, planDemand, riskyOnThisPc } from './approvals/boundary.ts';
-import { type Cards, stale } from './approvals/cards.ts';
+import { type Cards, type Known, stale } from './approvals/cards.ts';
 import { askedEveryTime } from './approvals/every_time.ts';
 import { publication } from './parked/reading.ts';
 
@@ -33,9 +33,9 @@ const PLAN = 'ExitPlanMode';
 const isQuestion = (tool: string): boolean => tool === QUESTION || tool === PLAN;
 /** Names only Faber draws a card under: a CLI's request that uses one is never shown. */
 const isFabers = (tool: string): boolean => tool.startsWith('faber.');
-/** Marks only Faber puts on a card. */
+/** Marks only Faber puts on a question or a plan. Any other tool's card shows its request whole: it runs whole. */
 const MARKS = new Set(['bigger', 'planBoundary', 'shown']);
-const withoutMarks = (input: unknown): unknown => (isRecord(input) ? Object.fromEntries(Object.entries(input).filter(([name]) => !MARKS.has(name))) : input);
+const withoutMarks = (tool: string, input: unknown): unknown => (isQuestion(tool) && isRecord(input) ? Object.fromEntries(Object.entries(input).filter(([name]) => !MARKS.has(name))) : input);
 const isBoundary = (card: Permission): boolean => card.tool === QUESTION && isRecord(field(card.input, 'planBoundary'));
 
 type Result = readonly [request: string, delivery: Delivery | undefined];
@@ -63,8 +63,10 @@ export interface Answering {
 }
 
 export const answering = (s: Services, levels: Levels, cards: Cards): Answering => {
-  /** Requests being decided, by conversation: one the CLI takes back meanwhile is dropped. */
-  const deciding = new Map<string, Set<string>>();
+  /** Requests being decided, by conversation and id: one the CLI takes back meanwhile is dropped, and another under its id never stands for it. */
+  const deciding = new Map<string, Map<string, Permission>>();
+  /** Those answered yes by a rule, until the session confirms it: one the CLI takes back meanwhile never becomes a card. */
+  const passing = new Map<string, Set<string>>();
   /** The reply whose missing plan contract already went back to the agent. */
   const returned = new Map<string, { readonly reply: string; cancel?: () => void }>();
 
@@ -79,7 +81,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     const project = s.conversations.get(id)?.projectId;
     return project !== undefined && s.projects.asksToPublish(project);
   };
-  const needsPublishYes = (id: string, tool: string, input: unknown): boolean => publication(tool, input) && asksToPublish(id);
+  const needsPublishYes = (id: string, tool: string, input: unknown): boolean => asksToPublish(id) && publication(tool, input);
   /** What an "Always" may never answer, now or for the cards that wait beside it. */
   const byHandOnly = (id: string, { tool, input }: Permission, folder: string | null): boolean =>
     isQuestion(tool) || isFabers(tool) || field(input, 'projectPublishApproval') === true || askedEveryTime(tool, input) || needsPublishYes(id, tool, input) || riskyOnThisPc(s, id, tool, input, folder);
@@ -95,11 +97,14 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
 
   // ---- The person's answer ----
 
-  /** Checks that the card is on the running reply as it was drawn, then hands the answer to the session. It changes nothing. */
-  const prepare = (id: string, reply: string, request: string, folder: string | null, given: { readonly allow: boolean; readonly always: boolean; readonly reply?: unknown }): Handed => {
+  /**
+   * Checks that the very card that was clicked is on the running reply as it was drawn, then hands the answer to the session.
+   * It changes nothing. Another card under the same id is not the one the person read.
+   */
+  const prepare = (id: string, reply: string, clicked: Known | undefined, folder: string | null, given: { readonly allow: boolean; readonly always: boolean; readonly reply?: unknown }): Handed => {
     const running = sessionOf(id, reply);
-    const clicked = cards.known(id, reply, request);
-    if (!running || !clicked || clicked.own || clicked.answering || clicked.sid !== running.live.sid) throw stale();
+    const request = clicked?.card.requestId ?? '';
+    if (!running || !clicked || cards.known(id, reply, request) !== clicked || clicked.own || clicked.answering || clicked.sid !== running.live.sid) throw stale();
     const { turn, live } = running;
     const { card, epoch } = clicked;
     const { allow } = given;
@@ -167,13 +172,13 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     }
   };
   const answer: Answering['answer'] = async (id, reply, request, given) => {
+    const clicked = cards.known(id, reply, request);
     const folder = await folderOf(s, id);
-    const before = cards.known(id, reply, request);
-    if (before && isBoundary(before.card) && given.allow) {
-      if (!sessionOf(id, reply) || s.conversations.get(id)?.stopped) throw stale();
-      await sayContract(id, reply, before);
+    if (clicked && isBoundary(clicked.card) && given.allow) {
+      if (!sessionOf(id, reply) || cards.known(id, reply, request) !== clicked || s.conversations.get(id)?.stopped) throw stale();
+      await sayContract(id, reply, clicked);
     }
-    const handed = prepare(id, reply, request, folder, given);
+    const handed = prepare(id, reply, clicked, folder, given);
     const results = await delivered(handed.answers);
     try {
       settle(id, handed, results);
@@ -190,12 +195,22 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
   const allowNow = (turn: TurnRef, asks: readonly Permission[], folder: string | null): void => {
     const { conversation: id, reply, sid } = turn;
     const live = s.sessions.live(id);
+    if (live?.sid !== sid) return;
+    if (s.conversations.get(id)?.stopped) {
+      for (const { requestId, tool } of asks) if (!isQuestion(tool)) live.session.answer(requestId, false);
+      return;
+    }
     const due = asks.filter((ask) => ask.tool !== PLAN && !held(turn, ask, folder));
-    if (live?.sid !== sid || due.length === 0) return;
+    if (due.length === 0) return;
     const epoch = levels.epoch(id);
+    const waits = passing.get(id) ?? new Set<string>();
+    passing.set(id, waits);
+    for (const { requestId } of due) waits.add(requestId);
     void delivered(due.map((ask) => [ask.requestId, live.session.answer(ask.requestId, true)] as const)).then((results) => {
+      const asking = results.filter(([request]) => waits.delete(request));
+      if (waits.size === 0 && passing.get(id) === waits) passing.delete(id);
       if (sessionOf(id, reply)?.live.sid !== sid) return;
-      for (const [request, delivery] of results) {
+      for (const [request, delivery] of asking) {
         const ask = due.find((one) => one.requestId === request);
         // `unknown`: the CLI no longer waits for it, so there is nothing to ask.
         if (ask && delivery !== 'delivered' && delivery !== 'unknown' && !cards.shown(id, reply, request)) cards.put(turn, { ...ask, askedAt: ask.askedAt ?? s.clock.now() }, epoch);
@@ -233,8 +248,9 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     let handed;
     try {
       if (!sessionOf(id, reply)) throw stale();
-      await sayContract(id, reply, cards.known(id, reply, request));
-      handed = prepare(id, reply, request, null, { allow: true, always: false });
+      const card = cards.known(id, reply, request);
+      await sayContract(id, reply, card);
+      handed = prepare(id, reply, card, null, { allow: true, always: false });
     } catch {
       if (returned.get(id) === mark) returned.delete(id);
       return tryAgain();
@@ -286,7 +302,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     const { conversation: id } = turn;
     const { requestId, tool } = request;
     const deny = (): void => void live.session.answer(requestId, false);
-    let input = withoutMarks(request.input);
+    let input = withoutMarks(tool, request.input);
     const plan = tool === PLAN;
     const question = isQuestion(tool);
     const full = live.permissions === 'dontAsk';
@@ -295,6 +311,8 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
       input = planCard(id, live, input);
       if (live.vendor === 'codex') s.conversations.edit(id, 'approvals', (c) => void (c.codexPlan = true));
     }
+    // A yes after Stop is stale, also one a rule would give: the process has not heard of the Stop yet.
+    if (!question && s.conversations.get(id)?.stopped) return deny();
     if (!question && forbidden(tool, input, folder, full)) return deny();
     // The person chose a stricter level and this process is about to end: what it still asks gets no answer of the old one.
     if (!question && strictness(levels.mode(id)) > strictness(live.permissions)) return deny();
@@ -318,16 +336,16 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     if (live?.sid !== sid) return;
     const deny = (): void => void live.session.answer(requestId, false);
     if (isFabers(tool)) return deny();
-    const open = deciding.get(id) ?? new Set<string>();
+    const open = deciding.get(id) ?? new Map<string, Permission>();
     if (open.has(requestId) || cards.shown(id, reply, requestId)) {
       // Another request under the same id: whichever one the person would answer may not be the one they read.
       open.delete(requestId);
       cards.drop(id, reply, [requestId]);
       return deny();
     }
-    deciding.set(id, open.add(requestId));
+    deciding.set(id, open.set(requestId, request));
     const folder = await folderOf(s, id);
-    const stillAsked = open.delete(requestId);
+    const stillAsked = open.get(requestId) === request && open.delete(requestId);
     if (open.size === 0 && deciding.get(id) === open) deciding.delete(id);
     if (!stillAsked) return;
     if (sessionOf(id, reply)?.live !== live || replyOf(id, reply)?.status !== 'streaming') return deny();
@@ -356,6 +374,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     },
     withdrawn(id, request) {
       deciding.get(id)?.delete(request);
+      passing.get(id)?.delete(request);
       cards.withdrawn(id, request);
     },
     over(id) {
@@ -366,6 +385,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     },
     gone(id) {
       deciding.delete(id);
+      passing.delete(id);
       returned.get(id)?.cancel?.();
       returned.delete(id);
       cards.gone(id);

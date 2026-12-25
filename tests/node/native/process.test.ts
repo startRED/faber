@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createDesktop, processes, residentBytes, spawn, spawnDetached } from '../../../src/native/index.ts';
 import {
-  alive, all, atEnd, batchFolder, eventually, folder, garbageCollector, kidOf, node, ownChildren, parent, pause, until, windows, withBrokenSocket,
+  alive, all, atEnd, batchFolder, eventually, folder, garbageCollector, kidOf, node, noneLeft, ownChildren, parent, pause, until, windows, withBrokenSocket,
 } from './helpers.ts';
 
 const hash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
@@ -179,16 +179,12 @@ test('of two spellings of one variable the last one counts, every time', { skip:
   }
 });
 
-test('a child whose streams cannot be made is ended, not left running', { skip: !windows }, async (t) => {
+test('a child whose streams cannot be made is ended, not left running', { skip: !windows }, async () => {
   const before = await ownChildren();
   const given = await withBrokenSocket(3, async () => {
     await assert.rejects(spawn({ file: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] }), /no socket/);
   });
-  const left = async (): Promise<number[]> => (await ownChildren()).filter((pid) => !before.includes(pid));
-  await pause(100);
-  const running = await left();
-  atEnd(t, () => { for (const pid of running) process.kill(pid); });
-  assert.deepEqual(running, []);
+  await noneLeft(before);
   assert.throws(() => fstatSync(given[2] ?? -1), { code: 'EBADF' });
 });
 
