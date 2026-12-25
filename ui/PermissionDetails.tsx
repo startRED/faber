@@ -25,11 +25,11 @@ const files = (input: Record<string, unknown>): string => {
   const folder = text(input.grantRoot);
   return [...named, ...(folder ? [`${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') ? '\\' : '/'}*`] : [])].join('\n');
 };
-/** A new or deleted file comes with its whole text where an update has a diff. */
+/** A new or deleted file comes with its whole text where an update has a diff, whatever that text begins with. */
 const readable = (changes: unknown): unknown => (Array.isArray(changes) ? changes.map((change) => {
   const { kind, diff } = object(change);
   const type = object(kind).type;
-  return (type === 'add' || type === 'delete') && typeof diff === 'string' && !/^(?:@@|---) /.test(diff) ? { [type]: { content: diff } } : change;
+  return (type === 'add' || type === 'delete') && typeof diff === 'string' ? { [type]: { content: diff } } : change;
 }) : changes);
 /** The engine asks every time for a patch that does not list its files, or that asks for a folder (`unnamedFiles`, `asksFolder`). */
 const alwaysAsked = (input: Record<string, unknown>): boolean => {

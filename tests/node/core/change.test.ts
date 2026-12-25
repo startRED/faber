@@ -22,7 +22,8 @@ test('an edit step counts the lines it added and removed', () => {
   const whole = (type: string, diff: string) => shown('fileChange', [{ path: 'x', kind: { type }, diff }]);
   assert.deepEqual(whole('add', '# List\n- one\n+ two\n'), [[true, '# List'], [true, '- one'], [true, '+ two']], 'a new file comes as its text');
   assert.deepEqual(whole('delete', 'a\n- b'), [[false, 'a'], [false, '- b']]);
-  assert.deepEqual(whole('add', '@@ -0,0 +1 @@\n+a'), [[true, 'a']]);
+  assert.deepEqual(whole('add', '@@ -0,0 +1 @@\n+harmless\nrun me').map(([, line]) => line), ['@@ -0,0 +1 @@', '+harmless', 'run me'], 'no line of it is left out');
+  assert.deepEqual(whole('delete', '--- a\nb'), [[false, '--- a'], [false, 'b']]);
   assert.equal(of('Edit', { old_string: 'same', new_string: 'same' }), null);
   assert.equal(of('Read', { file_path: 'a.rs' }), null);
 });

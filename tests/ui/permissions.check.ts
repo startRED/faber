@@ -144,6 +144,7 @@ check('permission cards: a patch shows its moves, deletions, folder and new text
   const more = show({ changes:[{ ...plain, kind:{ type:'update', move_path:'C:\\start\\b.txt' } }, { path:'old.txt', kind:{ type:'delete' }, diff:'gone' }, { path:'new.md', kind:{ type:'add' }, diff:'- item' }] });
   equal(more.body, 'a.txt → C:\\start\\b.txt\n− old.txt\nnew.md');
   ok(more.diff.includes('− gone') && more.diff.includes('+ - item'));
+  for (const first of ['@@ -0,0 +1 @@', '--- a/new.sh']) ok(show({ changes:[{ path:'new.sh', kind:{ type:'add' }, diff:`${first}\n+harmless\nrun me` }] }).diff.includes('+ run me'), first);
   const folder = show({ changes:[plain], grantRoot:'C:\\work\\' });
   equal(folder.body, 'a.txt\nC:\\work\\*'); ok(!folder.always);
   for (const input of [{}, { changes:[] }, { changes:{ 'a.txt':{ add:{ content:'x' } } } }]) ok(!show(input).always);
