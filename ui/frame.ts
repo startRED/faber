@@ -58,3 +58,11 @@ export function createFrameFeed<T>(
     flush,
   };
 }
+
+/** Settles once the page as it is now has been drawn, and at the latest after `limit`. */
+export const drawn = (limit = LATE_MS): Promise<void> => new Promise((done) => {
+  if (document.hidden) return done();
+  const late = setTimeout(done, limit);
+  // The frame's own callbacks run before its layout and paint; a timer set from one runs after them.
+  requestAnimationFrame(() => setTimeout(() => { clearTimeout(late); done(); }));
+});

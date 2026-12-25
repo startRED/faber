@@ -59,6 +59,7 @@ import { Palette } from './Palette.tsx';
 import { Shortcuts, shortcutsOpen } from './Shortcuts.tsx';
 import { Projects } from './Projects.tsx';
 import { forgetProject } from './projects.ts';
+import { drawn } from './frame.ts';
 import { createOpening, upsert, whole } from './opening.ts';
 import { attempt, onRefused } from './refused.ts';
 import { Running } from './Running.tsx';
@@ -1151,6 +1152,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const planHeard: { plan?: { id: string; plan?: Plan } } = {};
   // The conversation the user is in: opening it asks the engine for a snapshot and the answer takes a while.
   const [closingPrivate, setClosingPrivate] = createSignal(false);
+  // The chat open when Faber closed opens again by itself: there is no click to answer, and the message box waits for it.
+  let starting = false;
   const go = async (next: Place, messageIndex?: number, privateChat = false) => {
     const generation = ++historyGeneration;
     const leaving = place().id;
@@ -1179,6 +1182,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     clearErrors();
     stick = true;
     lastScrollTop = 0;
+    // The click is answered in the next frame, however fast the engine is: drawing the conversation takes longer than asking for it.
+    const answered = next.id && next.id !== leaving && !starting ? drawn() : undefined;
     let snapshot: Conversation | undefined;
     try {
       snapshot = (next.id ? await api.open(next.id) : undefined) ?? undefined;
@@ -1194,6 +1199,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     } catch (err) {
       if (generation === historyGeneration) failInThread(err);
     }
+    await answered;
     // Messages that came while the snapshot was on its way are already in it, merged by `opening`.
     const done = opening.finish(token, snapshot);
     if (done.stale) return;
@@ -1336,7 +1342,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     void api.updateStatus().then(setUpdate, () => {});
     const unlistenUpdate = api.onUpdate(setUpdate).catch(() => () => {});
     onCleanup(() => void unlistenUpdate.then((stop) => stop()));
+    starting = true;
     if (saved?.id && props.initial.conversations.some((c) => c.id === saved.id)) void go({ ...saved, area: saved.area ?? 'chat' });
+    starting = false;
     // The Catalog is a place too: it was open when Faber closed, so it opens again over the conversation.
     if ((saved as { catalog?: boolean } | undefined)?.catalog) setCatalogOpen(true);
     const revision = asksRevision;

@@ -12,19 +12,19 @@ const look = {
   appearance: { base: 'sala', ground: 'sala', accent: '#ffffff', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects: { ambient: false, texture: false, glow: false } },
 };
 
-/** Draws the app on a new chat, or on `conversation` (in one of `projects` when it belongs to one); `close` takes it away and puts the bridge back. */
-export async function appWith(vendors: Vendor[], conversation?: Conversation, settings: Partial<Settings> = {}, projects: Project[] = []) {
+/** Draws the app on a new chat, or on `conversation` (in one of `projects` when it belongs to one); `others` have rows of their own; `close` takes it away and puts the bridge back. */
+export async function appWith(vendors: Vendor[], conversation?: Conversation, settings: Partial<Settings> = {}, projects: Project[] = [], others: Conversation[] = []) {
   const host = document.createElement('div');
   document.body.append(host);
   const names = ['open', 'state', 'warm', 'routeDraft', 'setClock', 'setShellTexts', 'setChoice', 'asides', 'commands', 'setupCheck', 'contextParts', 'toolsInUse'] as const;
   const before = Object.fromEntries(names.map((name) => [name, api[name]]));
   const storage = localStorage.getItem('faber.place');
   const initial = {
-    conversations: conversation ? [{ id: conversation.id, title: conversation.title, area: conversation.area, projectId: conversation.projectId, updatedAt: 1 }] : [],
+    conversations: [conversation, ...others].filter((c) => c !== undefined).map(({ id, title, area, projectId }) => ({ id, title, area, projectId, updatedAt: 1 })),
     projects, vendors, settings: { setup: 'done', tutorialDone: true, language: 'en', appearance: { base: 'sala' }, ...settings },
     running: { revision: 0, items: [] }, quotas: [], usage: [], models: [], version: 'test', look,
   } as unknown as AppState;
-  api.open = async () => conversation!;
+  api.open = async (id) => others.find((other) => other.id === id) ?? conversation!;
   api.state = async () => initial;
   api.warm = async () => {}; api.routeDraft = async () => {}; api.setClock = async () => {}; api.setShellTexts = async () => {};
   api.setChoice = async () => {}; api.contextParts = async () => false;
