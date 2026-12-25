@@ -110,7 +110,8 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
   const screen = feed();
   // Before the engine: a conversation that goes on by itself already gives its AI a token.
   const secret = freshSecret();
-  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), feed: feed() });
+  let privateChat = (_id: string): boolean => false;
+  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), feed: feed() });
   const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
   const tell = (event: AppEvent): void => {
     if (event.type === 'running') toShell('running', event);
@@ -161,6 +162,7 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
   };
   const commands = agentCommands((...asked) => run(...asked), test);
   const engine = buildEngine(world, { tools: appTools({ windowsPid, commands }), ...parts.replaced });
+  privateChat = (id) => engine.services.conversations.get(id)?.temporary === true;
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
   const run = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));

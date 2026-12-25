@@ -61,13 +61,13 @@ const PATCHED: readonly (keyof Settings)[] = [
 const SHOWN: readonly (keyof Settings)[] = [...PATCHED, 'grantsEpoch', 'beforePlan', 'permissionsRevision', 'browserExtensions'];
 
 /** The settings as the screen shows them: each switch with its value, and whether the system will really start Faber. */
-const shown = async (s: Services, settings: Settings): Promise<Settings> => {
+export const shown = async (s: Services, settings: Settings): Promise<Settings> => {
   // A field this version does not know stays in the file and is never shown.
   const known = Object.fromEntries(Object.entries(settings).filter(([name]) => (SHOWN as readonly string[]).includes(name))) as Settings;
   const out: Settings = shownSettings(known);
   const appearance = usableAppearance(out.appearance);
   if (appearance === undefined) delete out.appearance;
-  out.autostart = await shownAutostart({ registered: () => s.shell('autostartRegistered', null), set: async () => {} }, out.autostart ?? false);
+  out.autostart = await shownAutostart({ registered: async () => s.shell('autostartRegistered', null), set: async () => {} }, out.autostart ?? false);
   return out;
 };
 

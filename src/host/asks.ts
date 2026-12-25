@@ -2,7 +2,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { AgentAsk } from '../shared/host.ts';
 
+/** The requests kept of one conversation, so that one AI never pushes out what the person allowed another, and of all. */
 const LIMIT = 20;
+const LIMIT_OF_ALL = 200;
 const LIFE_MS = 600_000;
 
 /** What the card says the request is about. */
@@ -56,7 +58,10 @@ export const askBook = (now: () => number, newId: () => string): AskBook => {
   return {
     record(conversation, command, args) {
       expire();
-      if (entries.length === LIMIT) entries.shift();
+      const drop = (at: number): void => void (at >= 0 && entries.splice(at, 1));
+      if (entries.filter((e) => e.view.conversation === conversation).length >= LIMIT) drop(entries.findIndex((e) => e.view.conversation === conversation));
+      // The oldest that is over, before one that still waits.
+      if (entries.length >= LIMIT_OF_ALL) drop(Math.max(0, entries.findIndex(({ view: { state } }) => state !== 'pending' && state !== 'allowed')));
       let id = newId();
       while (entries.some((e) => e.view.id === id)) id = newId();
       entries.push({ view: { id, conversation, label: askLabel(command), state: 'pending' }, command, args: structuredClone(args), until: now() + LIFE_MS });

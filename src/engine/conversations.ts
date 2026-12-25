@@ -16,6 +16,7 @@ import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
 import type { Changes, Conversations, ModuleFactory, Turns } from '../contract/ports.ts';
 import type { LiveConversation, Read } from '../contract/state.ts';
+import type { FromAgent } from '../host/dispatch.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
 import { editable } from '../store/messages.ts';
@@ -445,8 +446,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       });
       listed(id);
     },
-    async pin({ id, on, by }) {
-      if (by != null && !on) throw new Fail('error.session.refused', 'only the person unpins a conversation');
+    async pin({ id, on, by }, { agent = by != null }: FromAgent) {
+      if (agent && !on) throw new Fail('error.session.refused', 'only the person unpins a conversation');
       const { pinnedAt, archivedAt } = await port.open(id);
       if (on === (pinnedAt !== undefined) || (on && archivedAt !== undefined)) return;
       change(id, ({ record }) => {
@@ -456,9 +457,11 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       });
       listed(id);
     },
-    async archive({ id, on, by }) {
-      if (by == null) return setArchived(s, id, on);
+    async archive({ id, on, by }, { agent = by != null }: FromAgent) {
+      if (!agent) return setArchived(s, id, on);
       if (!on) throw new Fail('error.session.refused', 'only the person can bring an archived conversation back');
+      // Without a token nobody knows whose conversation it is, so leaving the token out gives nothing.
+      if (by == null) throw new Fail('error.session.agentOnly');
       return void (await (s.siblings as SiblingsPlus).archive(by, id));
     },
     async move_to_project({ id, projectId }) {

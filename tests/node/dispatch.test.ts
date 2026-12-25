@@ -36,6 +36,20 @@ const fails = async (run: Promise<unknown>, key: string): Promise<Fail> => {
   return e;
 };
 
+test('the requests of one conversation never push out what the person allowed another', () => {
+  let ids = 0;
+  const asks = askBook(() => 0, () => `ask${ids++}`);
+  const allowed = asks.record('chat', 'show_panel', { panel: 'look' });
+  assert.ok(asks.answer(allowed, true));
+  const first = asks.record('project', 'show_panel', { n: -1 });
+  for (let n = 0; n < 20; n++) asks.record('project', 'show_panel', { n });
+  assert.equal(asks.forConversation('project').length, 20);
+  assert.ok(!asks.answer(first, true), 'its own oldest went');
+  assert.ok(asks.spend('chat', 'show_panel', { panel: 'look' }));
+  for (let n = 0; n < 400; n++) asks.record(`c${n}`, 'show_panel', {});
+  assert.equal(asks.pending().length, 200);
+});
+
 test('arguments are checked before the handler runs, and answers take the shape of the table', async () => {
   const seen: unknown[] = [];
   const { send } = setup({ rename: (args) => { seen.push(args); }, start_card: () => null });
