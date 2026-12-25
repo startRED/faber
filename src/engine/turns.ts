@@ -24,14 +24,15 @@ import type { Choice, Conversation, Image, Message, PermissionMode, Pick as Mode
 import { titleOf } from './conversations/title.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
-import { unlessMissing } from './not_ported.ts';
 import { around, sentTexts } from './sent.ts';
 import { SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
 import { branch, branchHere } from './branch.ts';
+import { personsMessage } from './computer.ts';
 import { partsOf } from './parts.ts';
 import { ownCli } from './pick_up.ts';
+import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
 import { installHold } from './install_gate.ts';
 import { isCliCommand, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
@@ -134,7 +135,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     steering: (id) => (open.get(id)?.steering.length ?? 0) > 0,
     writers({ conversation, sid }) {
       const last = writers.get(conversation);
-      if (last?.sid !== sid || last.unknown || unlessMissing(() => s.checks.running(conversation), false) || unlessMissing(() => s.changes.blocked(conversation), false)) return 'unsure';
+      if (last?.sid !== sid || last.unknown || s.checks.running(conversation) || s.changes.blocked(conversation)) return 'unsure';
       const [only, ...others] = last.active;
       if (only === undefined) return 'none';
       return others.length === 0 && /^turn:./.test(only) ? 'turn' : 'unsure';
@@ -168,7 +169,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const at = said.findIndex((m) => m.id === turn.reply);
     const all = said.slice(0, Math.max(0, at - 1));
     const before = fresh ? all : unheard(all, work.pick.vendor);
-    const text = before.length === 0 ? work.text : withHistory(before, work.text, c.temporary ?? false, placeOf(c));
+    const whole_ = before.length === 0 ? work.text : withHistory(before, work.text, c.temporary ?? false, placeOf(c));
+    const undone = s.changes.notice(c.id);
+    const text = undone === null ? whole_ : `${undone}\n\n${whole_}`;
     // A session given the whole history has the person's words already.
     const whole = fresh && before.length > 0 ? text : (contextOf(s)?.pinned(c.id, text) ?? text);
     return inTheirLanguage(whole, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
@@ -181,7 +184,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** Why no turn of this conversation may start now, whoever asks for it. */
   const mayStart = (id: string): void => {
     nothingHeld();
-    if (unlessMissing(() => s.changes.blocked(id), false)) throw new Fail('error.rewind.busy');
+    if (s.changes.blocked(id)) throw new Fail('error.rewind.busy');
   };
   /** Keeps what Faber added around the person's words, without holding the turn: the reply shows it once it is on the disk. */
   const record = ({ conversation, reply }: Pick<TurnRef, 'conversation' | 'reply'>, given: LiveSession['given'], body: string): void => {
@@ -214,14 +217,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     throw new Fail(why);
   };
-  /**
-   * The files as they are before the turn writes. A chat's own folder can go without while the module is missing; a project
-   * cannot, since the person counts on taking the changes back.
-   */
-  const capture = async (turn: Turn): Promise<void> => {
-    const chat = s.conversations.get(turn.conversation)?.area === 'chat';
-    await (chat ? unlessMissing(() => s.changes.capture(refOf(turn)), undefined) : s.changes.capture(refOf(turn)));
-  };
+  // contract-request: the calls of `RewindPort` belong in the port.
+  const history = (): Partial<RewindPort> => s.changes as Partial<RewindPort>;
   const dispatch = async (work: Dispatch): Promise<void> => {
     const { conversation, reply, pick } = work;
     const before = open.get(conversation);
@@ -252,7 +249,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // The last turn's temporary files go before this one makes its own.
     if (cleaning) await cleaning;
     s.conversations.edit(conversation, 'turns', (c) => delete c.projectStartPending);
-    await capture(turn);
+    // The files as they are before the turn writes: the person counts on taking the changes back.
+    await s.changes.capture(refOf(turn));
     if (!stands(turn)) return;
     show(turn, true);
     const { live, fresh } = await s.sessions.start(conversation, pick, 'turn');
@@ -293,14 +291,17 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const at = s.clock.now();
     const auto = asked.choice.vendor === 'auto';
     const before = { choice: c.choice, updatedAt: c.updatedAt, stopped: c.stopped, waitingOn: c.waitingOn, title: c.title, count: c.messages.length };
+    // The files were saved for it already when it was to join a turn that ended first.
+    const point = history().steered?.(asked.id);
     const question: Message = {
       ...newMessage(asked.id, 'user', asked.text, at),
       ...(asked.images?.length ? { images: asked.images } : {}),
       attachments: asked.attachments ?? [],
       ...(asked.wake ? { wake: asked.wake, acts: [wakeAct(asked.wake, asked.text)] } : {}),
+      ...(point ? { rewind: point } : {}),
     };
     const reply: Message = {
-      ...newMessage(s.newId(), 'assistant', '', at),
+      ...newMessage(point?.turnId ?? s.newId(), 'assistant', '', at),
       ...(auto ? { reason: 'reason.routing' } : { vendor: fallback.vendor, ...(fallback.model === null ? {} : { model: fallback.model }), reason: fallback.reason }),
       ...(sessionWasLost(c, fallback.vendor) ? { note: 'note.historyResent' } : {}),
       tools: [],
@@ -336,6 +337,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       throw e;
     }
     if (title !== undefined && before.count === 0) names.watch(id, title);
+    history().forgetSteer?.(asked.id);
     s.news.say('listed', { conversation: id });
     screen.show(id, question.id, true);
     research?.applied();
@@ -346,7 +348,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const pick = auto ? await routed(turn, asked, fallback) : fallback;
       if (!stands(turn)) return;
       const words = withFiles(c, researchQuestion(asked.text) ?? asked.text, asked.attachments);
-      await dispatch({ conversation: id, reply: reply.id, pick, text: router().noted?.(id, reply.id, words) ?? words, images: asked.images ?? [], byHand: !auto && (!asked.wake || asked.wake.why === 'wake.approvedPlan') });
+      await dispatch({ conversation: id, reply: reply.id, pick, text: router().noted?.(id, reply.id, words) ?? words, images: asked.images ?? [], byHand: !auto && personsMessage(s.conversations.get(id) as Read, reply.id) !== undefined });
     };
     // The reply never got a CLI: it ends with the error instead of staying at work for good.
     const failed = (e: unknown): void => void (stands(turn) && fail(turn, keyOf(e)));
@@ -792,6 +794,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       case 'cursor': {
         const cursor = { entry: event.entry ?? null, turn: event.turn ?? null };
         const session = s.conversations.get(conversation)?.sessions[live?.vendor ?? 'claude'];
+        history().cursor?.(refOf(turn), cursor, session);
         if (session !== undefined) change(turn, (m) => void (m.nativePoint = { session, cursor: { entry: cursor.entry ?? null, turn: cursor.turn ?? null } }));
         return;
       }
@@ -894,13 +897,38 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const live = s.sessions.live(conversation);
       const next = c && firstToJoin(c);
       if (!c || !live || !next || turn.openTools.size > 0 || live.sid !== turn.sid || c.stopped || replyOf(turn)?.finishedAt !== undefined || !joins(c, next, live) || (onlyAgents && !next.wake)) break;
-      steer(turn, live, c, next);
+      steer(turn, live, next);
       handed = true;
     }
     if (handed) showQueue(conversation);
   };
-  const steer = (turn: Turn, live: LiveSession, c: Read, item: QueuedTurn): void => {
-    inQueue(turn.conversation, (queued) => queued.map((q) => (q.id === item.id ? { ...q, sending: true } : q)));
+  const steer = (turn: Turn, live: LiveSession, item: QueuedTurn): void => {
+    const { conversation } = turn;
+    inQueue(conversation, (queued) => queued.map((q) => (q.id === item.id ? { ...q, sending: true } : q)));
+    const saving = history().steer?.(conversation, item.id);
+    if (!saving) return hand(turn, live, item);
+    saving.then(
+      () => {
+        // The turn may have ended while its files were saved: the line is in the queue again then, or went out by itself.
+        const queued = s.conversations.get(conversation)?.queued?.find((q) => q.id === item.id);
+        if (!queued) return history().forgetSteer?.(item.id);
+        if (open.get(conversation) !== turn || !queued.sending) return;
+        if (s.sessions.live(conversation)?.sid === live.sid && live.sid === turn.sid && !s.conversations.get(conversation)?.stopped && !s.changes.blocked(conversation)) hand(turn, live, item);
+        else notTaken(conversation, item.id);
+      },
+      (e: unknown) => {
+        s.log(`a message could not join its turn: ${keyOf(e)}`);
+        notTaken(conversation, item.id);
+      },
+    );
+  };
+  const notTaken = (conversation: string, id: string): void => {
+    if (!s.conversations.get(conversation)) return;
+    inQueue(conversation, (queued) => queued.map(({ sending, ...q }) => (q.id === id || !sending ? q : { ...q, sending })));
+    showQueue(conversation);
+  };
+  const hand = (turn: Turn, live: LiveSession, item: QueuedTurn): void => {
+    const c = s.conversations.get(turn.conversation) as Read;
     turn.steering.push(item.id);
     live.session.steer({ text: inTheirLanguage(withFiles(c, item.text, item.attachments), item.text), images: item.images ?? [] }, item.id);
   };
@@ -914,6 +942,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!c || !item) return;
     const held = turn.held !== undefined;
     delete turn.held;
+    if (inProject(turn)) flush(turn, true);
+    const point = history().steered?.(item.id);
+    history().forgetSteer?.(item.id);
     const before = turn.reply;
     const last = replyOf(turn);
     if (last?.status === 'streaming') change(turn, (m) => void (m.status = 'done'));
@@ -923,10 +954,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       ...(item.images ? { images: item.images } : {}),
       ...(item.attachments ? { attachments: item.attachments } : {}),
       ...(item.wake ? { wake: item.wake, acts: [wakeAct(item.wake, item.text)] } : held || soft('routing.queued', () => router().queued?.newSubject(item.id) ?? false, false) ? {} : { joins: true }),
+      ...(point ? { rewind: point } : {}),
     };
     const model = s.sessions.live(conversation)?.model;
     const reply: Message = {
-      ...newMessage(s.newId(), 'assistant', '', now),
+      ...newMessage(point?.turnId ?? s.newId(), 'assistant', '', now),
       ...(last?.vendor === undefined ? {} : { vendor: last.vendor }),
       ...(model === undefined ? {} : { model }),
       ...(last?.reason === undefined ? {} : { reason: last.reason }),
@@ -953,6 +985,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   /** The turn did not take it: it stays in the queue, and goes out as the next one. */
   const steerFailed = (conversation: string, tag: string): void => {
+    history().forgetSteer?.(tag);
     inQueue(conversation, (queued) => queued.map(({ sending, ...q }) => (q.id === tag || !sending ? q : { ...q, sending })));
     const turn = open.get(conversation);
     if (turn?.steering.includes(tag)) turn.steering.splice(turn.steering.indexOf(tag), 1);
@@ -1028,7 +1061,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const turn = open.get(id);
     const live = s.sessions.live(id);
     const now = s.conversations.get(id);
-    if (!stopped && turn && live?.sid === turn.sid && now && item.wake?.why !== 'wake.wait' && researchQuestion(item.text) === undefined && [live.vendor, 'auto'].includes(item.choice.vendor)) steer(turn, live, now, item);
+    if (!stopped && turn && live?.sid === turn.sid && now && item.wake?.why !== 'wake.wait' && researchQuestion(item.text) === undefined && [live.vendor, 'auto'].includes(item.choice.vendor)) steer(turn, live, item);
     showQueue(id);
   };
 
@@ -1097,7 +1130,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     checkResearch(s, req.text);
     const pick = s.routing.fallback(req.choice, area, projectId);
-    if (known && unlessMissing(() => s.changes.blocked(known.id), false)) throw new Fail('error.rewind.busy');
+    if (known && s.changes.blocked(known.id)) throw new Fail('error.rewind.busy');
     const waits = (): boolean => known !== undefined && (taken(known.id) || soft('checks.running', () => s.checks.running(known.id), false));
     if (known && waits()) roomInQueue(known);
     const id = known?.id ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(level && { access: { level, epoch: newEpoch(), revision: newEpoch() } }) }).id;
