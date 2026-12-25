@@ -42,7 +42,7 @@ Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Too
 Access levels: "Read and plan only" (plans, changes wait), "Ask for everything" (each change waits for OK), "Edits on its own" (the AI's reviewer approves safe actions), "Full access" (default: no cards, whole computer). Changes apply next message. "Reply style" has four choices, one in your own words. "Web search" is "Off" or "Live" (Codex also has a cached copy).
 
 ## Catalog
-Search by task or browse "Everything", "Installed", a subject or "Ready-made requests". In "Collections" only light skills start checked. Choose what to install. Cards offer @names, "Install", "Remove", "Undo" and "Available to agents". Skills load by task. Updates are manual. Tool servers need Node.js and "Full access". Use "Add server" for your own in Projects.
+Say in its search what you want to do, or pick "Everything", "Installed", a subject or "Ready-made requests". Open a card and use "Install", "Remove" (with "Undo") and the "Available to agents" switch. The agent picks an installed skill when it fits; nothing updates itself. Tool servers need Node.js and run only in "Full access". "Add server" there adds your own (Projects, "Full access").
 
 ## Models, quota, updates
 Auto chooses among the three accounts by quota left and may move up once after an easy first message. Out of quota, a card offers the other subscription, waiting, or paid credits. Faber updates itself.
@@ -57,7 +57,6 @@ No Faber account, cloud sync, admin feature, help page (ask here) or phone app. 
 English | Portuguese (Brazil) | Spanish | French | German
 Projects | Projetos | Proyectos | Projets | Projekte
 Catalog | Catálogo | Catálogo | Catalogue | Katalog
-Collections | Coleções | Colecciones | Collections | Sammlungen
 New conversation | Nova conversa | Conversación nueva | Nouvelle conversation | Neue Unterhaltung
 Add project folder | Adicionar pasta de projeto | Añadir carpeta de proyecto | Ajouter un dossier de projet | Projektordner hinzufügen
 Pinned | Fixadas | Fijadas | Épinglées | Angeheftet

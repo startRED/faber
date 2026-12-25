@@ -179,7 +179,7 @@ conversation. [How teams work](../design/helper-team.md).
 - **Your login stays yours.** You sign in through each tool's own sign-in. Faber reads none of the tools' credential
   files; it only asks each tool whether you are signed in. Installing a tool from inside Faber downloads the official
   program and checks it against the maker's own checksum.
-- **No third-party tool, skill or model is bundled.** The Catalog lists 120 skills, 4 tool servers and a plugin,
+- **No third-party tool, skill or model is bundled.** The Catalog lists 118 skills, 4 tool servers and a plugin,
   each pinned to a version, checked and shown with its license, and downloads them from their original source when
   you install them.
 - **No telemetry.** Faber does not report your usage anywhere.

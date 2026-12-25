@@ -16,12 +16,13 @@ delivery and recovery.
 
 ## Browsing
 
-[Search](catalog-search.md) comes first (Ctrl+F, Command+F on macOS, from `ui/keys.ts`). "Any kind" filters by skill,
-plugin (when listed) or tool (servers and downloaded programs), each explained in plain words. The left column lists
-Everything, Collections, Installed, pending Updates, subjects with counts and Ready-made requests (Roblox pipelines).
-Results appear on the right.
+The screen answers "what can I add, and what is it for?" without knowing the word skill, plugin or MCP. Search comes first
+([search](catalog-search.md)), focused with the shared Ctrl+F (Command+F on macOS) from `ui/keys.ts`. Beside it one quiet
+choice, "Any kind", narrows to skills, plugins (only when the catalog lists one) or tools (servers and downloaded programs), each with a few words on what it
+is; the subjects count what it shows. On the left are the places: Everything, Installed (with its count), Updates (only while one waits), the subjects with
+their counts, and Ready-made requests (the Roblox pipelines). The results are on the right under a heading that names them.
 
-[Collections](catalog-search.md#collections) lead the overview. It also shows "Good to start" (six recommended items the person does not
+Everything opens on a short overview, never on the whole list: "Good to start" (six recommended items the person does not
 have) and four items of each subject with "See all N", which opens that subject with focus on its heading. No item shows
 twice. The subjects are code, interface design, planning, data, web services/payments, mobile apps,
 notes/research/writing, marketing, building games, game design, audio and this computer; legacy job identifiers stay intact and merge into them.
@@ -167,8 +168,7 @@ Catalog is not a C005 work home; no composer is added to satisfy that card.
 
 ## Cost statement for the pull request
 
-Collections use the same in-memory rows and draw up to eight inline covers without network requests.
-No new process, background timer or persistent catalog DOM. A results page renders at most 48 tool cards, five matching
+No new process, background timer or persistent catalog DOM. While open, render at most 48 tool cards, five matching
 pipeline cards and 48 inventory rows per AI page; keep one bounded metadata snapshot and at most one inventory worker. A timed-out filesystem call may
 retain that one worker until the OS returns, without polling or queuing retries. Closed, the tab releases its nodes and
 listeners. Disabled tools are hashed on activation. Snapshot preparation and cleanup use one store worker; ready sessions

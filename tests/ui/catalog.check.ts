@@ -5,7 +5,6 @@ import catalog from '../../engine-projects/src/tools.json';
 import { api, type AppEvent, type AppState, type OpenHit, type ToolInventoryList, type ToolRow, type Vendor } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
 import { Catalog, forgetCatalogView } from '../../ui/Catalog.tsx';
-import { collections } from '../../ui/CatalogCollections.tsx';
 import { catalogName, LANGUAGES, lang, t, useLanguage } from '../../ui/i18n.ts';
 
 check('catalog: shipped servers carry licences, pinned trees and explicit Chat declarations', () => {
@@ -103,16 +102,6 @@ async function panel(options: Options = {}) {
 }
 
 // Native visual audits reuse this fixture; this module is absent from production builds.
-Object.assign(window, { __faberCatalogCollectionsPreview: async () => {
-  useLanguage('pt-BR');
-  const rows = [...catalog.skills, ...catalog.servers, ...catalog.plugins, ...catalog.runtimes].map((item) => ({
-    ...item, server: 'server' in item, installed: item.id === 'ponytail', home: `https://github.com/${item.repo}`,
-  })) as ToolRow[];
-  const view = await panel({ rows });
-  view.root.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);z-index:10000';
-  return true;
-} });
-
 Object.assign(window, { __faberCatalogReplacementPreview: async () => {
   const rows = sample(); rows[1].status = 'error.tools.reinstall';
   const view = await panel({ rows });
@@ -272,87 +261,6 @@ const hits: OpenHit[] = [
   { id: 'io.example/fixture-server', source: '', installs: 3, server: true },
 ];
 const askPublic = (root: Element) => tap(root.querySelector<HTMLButtonElement>('[data-catalog-ask]')!);
-
-check('catalog collections: only pinned skills are preselected and every member exists once per collection', () => {
-  const all = [...catalog.skills, ...catalog.servers, ...catalog.plugins, ...catalog.runtimes];
-  equal(collections.length, 8);
-  for (const pack of collections) {
-    const ids = [...pack.light, ...pack.extra];
-    equal(new Set(ids).size, ids.length);
-    for (const id of ids) ok(all.some((row) => row.id === id), id);
-    for (const id of pack.light) ok(catalog.skills.some((row) => row.id === id && row.digest), id);
-    ok(!ids.some((id: string) => id === 'computer-control'));
-  }
-});
-
-check('catalog collections: customize, inspect, reset and install only checked missing items', async () => {
-  const rows = [...sample(), { ...sample()[0], id: 'writing-plans' }, { ...sample()[2], id: 'context7' }];
-  const view = await panel({ rows });
-  const box = (id: string) => view.root.querySelector<HTMLInputElement>(`[data-pack-pick="${id}"]`)!;
-  try {
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-collection="develop"]')!);
-    equal(document.activeElement, view.root.querySelector('[data-collection-title]'));
-    ok(box('systematic-debugging').checked && !box('context7').checked);
-    ok(box('ponytail').disabled && !box('ponytail').checked, 'never reactivate an installed skill');
-    await tap(box('writing-plans'));
-    await tap(byId(view.root, 'context7'));
-    equal(view.root.querySelector<HTMLInputElement>('#catalog-mention')?.value, '@context7');
-    await tap(button(view.root, 'catalog.pack.back'));
-    equal(document.activeElement, byId(view.root, 'context7'));
-    ok(!box('writing-plans').checked);
-    await tap(button(view.root, 'catalog.pack.reset'));
-    ok(box('writing-plans').checked);
-    await tap(box('writing-plans'));
-    await tap(box('context7'));
-    deepEqual(view.calls.install, []);
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-install-pack]')!);
-    deepEqual(view.calls.install, ['systematic-debugging', 'context7']);
-    deepEqual(view.calls.enabled, []);
-    ok(box('context7').disabled && !box('writing-plans').disabled);
-    equal(view.root.querySelector('[data-install-pack]'), null);
-    ok(view.root.textContent?.includes(t('catalog.pack.none')));
-    Object.assign(view.store.find((row) => row.id === 'context7')!, { installed: false, hasCopy: false });
-    view.publish(); await tick();
-    ok(!box('context7').disabled && !box('context7').checked, 'removing an optional install never selects it again');
-    keyboard('Escape'); await tick();
-    equal(document.activeElement, view.root.querySelector('[data-collection="develop"]'));
-  } finally { view.close(); }
-});
-
-check('catalog collections: search and open without enabling incompatible programs or tools', async () => {
-  const rows = [...sample(), { ...sample()[2], id: 'context7', nodeAvailable: false }];
-  const view = await panel({ rows });
-  try {
-    search(view.root, t('catalog.pack.develop')); await tick();
-    const cover = view.root.querySelector<HTMLButtonElement>('[data-collection="develop"]')!;
-    await tap(cover);
-    const option = view.root.querySelector<HTMLInputElement>('[data-pack-pick="context7"]')!;
-    ok(option.disabled && !option.checked);
-    await tap(button(view.root, 'catalog.pack.reset'));
-    ok(option.disabled && !option.checked);
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-install-pack]')!);
-    deepEqual(view.calls.install, ['systematic-debugging']);
-  } finally { view.close(); }
-});
-
-check('catalog collections: a failed install retries only that item after returning', async () => {
-  const options = { rows: [...sample(), { ...sample()[0], id: 'writing-plans' }], failInstall: true };
-  const view = await panel(options);
-  try {
-    await place(view.root, 'collections');
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-collection="develop"]')!);
-    const install = api.toolsInstall;
-    api.toolsInstall = async (id) => { options.failInstall = id === 'writing-plans'; await install(id); };
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-install-pack]')!);
-    view.leave(); await view.enter();
-    ok(view.root.querySelector('[role=alert]')?.textContent?.includes(catalogName('writing-plans')));
-    options.failInstall = false;
-    api.toolsInstall = install;
-    await tap(button(view.root, 'catalog.retry'));
-    deepEqual(view.calls.install, ['writing-plans', 'systematic-debugging', 'writing-plans']);
-    equal(view.root.querySelector('[role=alert]'), null);
-  } finally { view.close(); }
-});
 
 check('catalog: the screen says what it is for and starts with the question; public sites wait for their own button', async () => {
   const view = await panel({ hits });

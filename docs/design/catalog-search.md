@@ -6,27 +6,6 @@ name, job, description and repository, whatever subject was open; the words keep
 requests when one of those is open. Accents never matter (`ui/find-words.ts`): what holds the whole phrase comes alone; when
 nothing does, the rows with the most and rarest of its words, leaving out the ones that say nothing ("my", "a", "want"),
 so "test my site" finds what tests sites. The heading counts the results and Enter goes to the first one.
-Everything also matches the localized names and summaries of collections when no kind is selected.
-Matching collections appear before individual results on the first page. Enter can focus the first cover.
-
-## Collections
-
-Everything previews three illustrated collections first (R629). Collections opens all eight, from everyday writing and
-software development to design, site testing, games, Roblox, media and product planning. Each shows a task and how many
-items are installed. Opening a collection downloads nothing. Its example request describes the goal, and the person can
-inspect any item and return without losing their selection. Only missing, available standalone instruction skills on the
-light list start checked. Optional tools, plugins and large programs start unchecked. Reset restores that choice.
-An installed item, including one switched off, stays untouched. The existing batch installer takes only checked ids
-still eligible at the click, reports progress, can stop before the next download and offers retry per failed item.
-Selections are local to the open collection. A collection neither grants access nor changes agent approvals.
-
-The December review adds two MIT skills from the Superpowers repository, each pinned and checked independently.
-Implementation planning and responding to review feedback enter the ten recommendations. Interface polish and
-UI stress testing move to the design collection and remain available individually. Existing installations stay valid.
-
-Original local SVG covers and item marks in `ui/CatalogArt.tsx` distinguish collections and individual tools.
-The detail offers the exact `@id` to copy into a request (except computer control). On clipboard failure it selects
-the name for manual copying. Links from a standalone item open the collections it belongs to.
 
 ## Public sites
 
