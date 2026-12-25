@@ -131,6 +131,10 @@ export const shell: LeafFactory<'shell'> = (s) => ({
     },
     async chat_folder({ id, scratch, path }) {
       if (scratch) return setChatFolder(s, id ?? null, null);
+      // A hidden run never opens a native dialog.
+      if (path === undefined || path === null) {
+        if (process.env['FABER_HIDDEN'] === '1') throw new Fail('error.chatFolder');
+      }
       const folder = path ?? (await picked(s.shell('pickFolder', null), 'error.chatFolder'));
       return folder === null ? null : setChatFolder(s, id ?? null, folder);
     },
