@@ -5,3 +5,5 @@ export const CLI: string;
 export function stageApp(to: string, version: string, screen?: string): void;
 /** The files `entries` need, or an error that names what the package lacks. */
 export function packedFor(entries: string[], staged: string): string[];
+/** The files the installer puts in place, in their order. */
+export function fileList(files: string[]): string[];
