@@ -223,6 +223,27 @@ test('new copies go to the chosen drive, and one there needs that drive with thi
 
 // ---- Deleting ----
 
+test('a copy on a drive that is away is deleted only when the person says so, and its work outlives the return', async () => {
+  const chosen = join(base, 'drive', 'Faber-storage');
+  mkdirSync(chosen, { recursive: true });
+  const s = setup({ storage: () => ({ fresh: chosen, roots: [chosen] }) });
+  writeFileSync(join(chosen, '.faber-owner'), s.data);
+  const copy = await idle(s, 'one');
+  s.git.held = true;
+  assert.ok((await s.port.release('one', false)).stands(), 'with the drive there, nothing is found that only the copy has');
+  renameSync(chosen, `${chosen}-away`);
+  await assert.rejects(s.port.release('one', false), failsWith('error.copy.unsaved'));
+  const release = await s.port.release('one', true);
+  assert.ok(release.stands());
+  s.records.delete('one');
+  rmSync(join(s.data, 'conversations/one.json'));
+  release.drop();
+  renameSync(`${chosen}-away`, chosen);
+  s.git.dirty = true;
+  await s.swept();
+  assert.ok(existsSync(copy.path), 'no one saw what was in it');
+});
+
 test('a copy with work found nowhere else is deleted only when the person says so', async () => {
   const s = setup();
   const copy = await idle(s, 'one');
