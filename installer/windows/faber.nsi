@@ -85,8 +85,12 @@ Var DeleteData
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(desktopShortcut)"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION DesktopShortcut
 !insertmacro MUI_PAGE_FINISH
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ShowDataBox
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ReadDataBox
+!ifdef EDITION ; the test edition's data always goes with it
+  !define MUI_UNCONFIRMPAGE_TEXT_TOP "$(editionGoes)"
+!else
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ShowDataBox
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ReadDataBox
+!endif
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 
@@ -779,6 +783,17 @@ Section Uninstall
     Abort
   ${EndIf}
   SetOutPath $TEMP
+  !ifdef EDITION
+    StrCpy $DeleteData 1
+    ; The app removes its data by itself: it reaches the long names of a project's copy, which this program does not.
+    System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", w "1")'
+    ExecWait '"$INSTDIR\faber.exe" "$INSTDIR\resources\cli\src\edition_remove.js" "$APPDATA"'
+    System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", p 0)'
+    ClearErrors
+    ${If} ${FileExists} "$APPDATA\${PRODUCT}\*.*"
+      MessageBox MB_ICONEXCLAMATION "$(editionStayed)$\n$APPDATA\${PRODUCT}" /SD IDOK
+    ${EndIf}
+  !endif
   ; The files this installer put there, by name (scripts/dist.mjs writes the list), then the folders they leave empty.
   !include "${UNFILES}"
   FindFirst $0 $1 "$INSTDIR\.faber-*"

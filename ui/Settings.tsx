@@ -20,6 +20,7 @@ import { Recents } from './Recents.tsx';
 import { findSettings, type SettingsRow } from './settings-index.ts';
 import { GROUPS, type Section, SECTIONS } from './settings-sections.ts';
 import { ReportProblem } from './ReportProblem.tsx';
+import { testEdition } from './shell.ts';
 import { StorageLocation, StorageUse } from './StorageUse.tsx';
 import type { Quotas } from './sidebar.ts';
 import './settings.css';
@@ -159,6 +160,7 @@ export function Settings(props: Props) {
     if (id === 'set-folder') return !!props.onChatFolder;
     if (id === 'set-projects') return !!props.projects?.length;
     if (id === 'set-summary') return props.vendors.includes('codex');
+    if (testEdition && ['set-autostart', 'set-update-check', 'set-previews'].includes(id)) return false;
     return id === 'set-autostart' || id === 'set-awake' ? isWindows() : true;
   };
   const found = createMemo(() => findSettings(query(), sectionName, shownRow));
@@ -372,18 +374,23 @@ export function Settings(props: Props) {
             </Group>
             <Group title={t('set.group.startup')}>
               <Show when={isWindows()}>
-                <Toggle id="set-autostart" label={t('set.autostart')} checked={props.saved.autostart === true} onChange={(on) => save({ autostart: on })} />
+                {/* The start with Windows and the updates are the installed Faber's alone. */}
+                <Show when={!testEdition}>
+                  <Toggle id="set-autostart" label={t('set.autostart')} checked={props.saved.autostart === true} onChange={(on) => save({ autostart: on })} />
+                </Show>
                 <Toggle id="set-awake" label={t('set.keepAwake')} checked={props.saved.keepAwake === true} onChange={(on) => save({ keepAwake: on })} />
               </Show>
               <Toggle id="set-resume-interrupted" label={t('set.resumeInterrupted')} hint={t('set.resumeInterruptedHint')} more={t('set.resumeInterruptedMore')} checked={props.saved.resumeInterrupted === true} onChange={(on) => save({ resumeInterrupted: on })} />
             </Group>
             <Group title={t('set.group.upkeep')}>
-              <Opt id="set-update-check" label={t('set.updateCheck')} hint={lookup() ? t(LOOKUP[lookup()!]) : undefined}>
-                <button type="button" class="btn" disabled={lookup() === 'busy'} onClick={lookForUpdate}>
-                  {t('set.updateCheckNow')}
-                </button>
-              </Opt>
-              <Toggle id="set-previews" label={t('set.previews')} hint={t('set.previewsHint')} more={t('set.previewsMore')} checked={props.saved.previews === true} onChange={(on) => save({ previews: on })} />
+              <Show when={!testEdition} fallback={<Opt id="set-test-edition" label={t('window.testEdition')} hint={t('window.testEditionHint')} />}>
+                <Opt id="set-update-check" label={t('set.updateCheck')} hint={lookup() ? t(LOOKUP[lookup()!]) : undefined}>
+                  <button type="button" class="btn" disabled={lookup() === 'busy'} onClick={lookForUpdate}>
+                    {t('set.updateCheckNow')}
+                  </button>
+                </Opt>
+                <Toggle id="set-previews" label={t('set.previews')} hint={t('set.previewsHint')} more={t('set.previewsMore')} checked={props.saved.previews === true} onChange={(on) => save({ previews: on })} />
+              </Show>
             </Group>
             <Group title={t('set.group.storage')}>
               <StorageLocation />
