@@ -2,10 +2,9 @@
 // first words of the request stand until then, and whatever the person typed meanwhile stays.
 import { onThisPc } from '../../core/model.ts';
 import { candidates } from '../../core/route.ts';
-import { takeChars, words } from '../../lib/text.ts';
+import { takeChars, visible, words } from '../../lib/text.ts';
 import type { Services } from '../../contract/ports.ts';
 import type { Conversation } from '../../shared/model.ts';
-import { typedTitle } from '../conversations/title.ts';
 
 const INSTRUCTIONS =
   'Name the conversation in at most six words. Use the language of the first user message; for a message containing only links or code use the supplied Settings language. Return only the title, without quotes. ' +
@@ -13,7 +12,7 @@ const INSTRUCTIONS =
 const WITHIN = 30_000;
 
 /** The model's answer as a title: no quotes, six words. */
-export const cleanTitle = (answer: string): string => takeChars(typedTitle(words(answer.replace(/["'`“”‘’«»]/g, '')).slice(0, 6).join(' ')), 120);
+export const cleanTitle = (answer: string): string => takeChars(words(visible(answer).replace(/["'`“”‘’«»]/g, '')).slice(0, 6).join(' '), 120);
 
 export interface Naming {
   /** The first message was sent: `title` is what its words gave. */
@@ -24,6 +23,7 @@ export interface Naming {
 }
 export const naming = (s: Services): Naming => {
   const expected = new Map<string, string>();
+  s.news.on('titled', ({ conversation }) => void expected.delete(conversation));
   /** What is being asked now. */
   const asking = new Map<string, AbortController>();
   const ask = async (id: string, title: string): Promise<void> => {

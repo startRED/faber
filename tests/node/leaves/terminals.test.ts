@@ -5,6 +5,7 @@ import { type Backend, clampSize, EVENT_MAX, eventPieces, REPLAY_BYTES, resolveS
 import { isSafe, ownSessionEnv, shellWord, windowsLine } from '../../../src/host/terminal.ts';
 import { testClock } from '../../../src/lib/clock.ts';
 import type { AppEvent } from '../../../src/shared/screen.ts';
+import { temporaryFolder } from '../temp.ts';
 
 const fake = () => {
   const state = { written: [] as string[], sizes: [] as [number, number][], ended: 0, gone: true, sinks: [] as Sink[] };
@@ -100,6 +101,15 @@ test('events are cut inside no character, and sizes are clamped', () => {
   const pieces = eventPieces(`${'a'.repeat(EVENT_MAX - 1)}é!`);
   assert.deepEqual([pieces.length, pieces[1]], [2, 'é!']);
   assert.deepEqual(clampSize(1, 900), [2, 200]);
+});
+
+test('PowerShell accepts a quoted PATH containing a semicolon', async () => {
+  const root = temporaryFolder('quoted-shell');
+  const project = join(root, 'project');
+  const tools = join(root, 'Power;Shell');
+  const program = join(tools, 'pwsh.exe');
+  const shell = await resolveShell('pwsh', true, false, (name) => (name === 'PATH' ? `"${project}";"${tools}"` : undefined), async (path) => path === program, project);
+  assert.equal(shell?.program, program);
 });
 
 test('the shell is chosen by the setting and never one found inside the project', async () => {

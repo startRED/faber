@@ -259,6 +259,7 @@ export interface SideQuestion {
   readonly images?: readonly Image[];
   readonly part: UsagePart;
   readonly withinMs: number;
+  readonly sent?: () => void;
   /** The account and money it is counted on. */
   readonly conversation?: string;
   readonly stop?: AbortSignal;

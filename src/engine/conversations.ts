@@ -481,7 +481,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     },
     title(id, title, why) {
       const record = memory.get(id)?.record;
-      if (!record || title === record.title || (why !== 'first' && !record.titledByFaber)) return;
+      if (!record || (why !== 'first' && !record.titledByFaber)) return;
+      if (why === 'router' && title !== '') s.news.say('titled', { conversation: id });
+      if (title === record.title) return;
       change(id, () => {
         record.title = title;
         record.titledByFaber = true;

@@ -265,9 +265,12 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
       .catch(t.lost);
   };
   /** What a refused conclusion is told, when the reply had one. */
-  const repairOf = (c: Read, reply: string): string | undefined => {
-    const refused = c.messages.find((m) => m.id === reply)?.conclusionError;
-    return refused?.startsWith(REFUSED) ? `${others.correctConclusion(c.id) ?? CLOSE_AGAIN}\n${[...refused].slice(0, 2000).join('')}` : undefined;
+  const repairOf = (c: Read, reply: string): [string, Wake] | undefined => {
+    const message = c.messages.find((m) => m.id === reply);
+    const refused = message?.conclusionError;
+    if (!refused?.startsWith(REFUSED)) return undefined;
+    if (message?.checks?.state === 'failed') return [refused, { why: 'wake.checksFixing', checks: (message.checks.failed ?? []).map((f) => f.command) }];
+    return [`${others.correctConclusion(c.id) ?? CLOSE_AGAIN}\n${[...refused].slice(0, 2000).join('')}`, { why: 'wake.conclusion' }];
   };
   const sendNext = (id: string, reply: string): void => {
     if (sending.has(id) || haltForQuestion(id, reply)) return;
@@ -275,21 +278,20 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
     if (s.sessions.compactAtBoundary(id, reply)) return;
     const c = get(id);
     if (!c) return;
-    let [text, why] = [repairOf(c, reply), 'wake.conclusion'];
-    if (text === undefined) {
+    let nextTurn = repairOf(c, reply);
+    if (!nextTurn) {
       const gate = others.dry.gate(id);
       if (gate === 'halt') return halt(id, reply, 'reason.keepGoing.stuck');
-      if (gate === 'go') [text, why] = [onThisPc(c as Conversation) ? CONTINUE_ON_THIS_PC : CONTINUE, 'wake.keepGoing'];
-      else [text, why] = [gate.ask, 'wake.stuck'];
+      nextTurn = gate === 'go' ? [onThisPc(c as Conversation) ? CONTINUE_ON_THIS_PC : CONTINUE, { why: 'wake.keepGoing' }] : [gate.ask, { why: 'wake.stuck' }];
     }
     edit(id, (kg) => {
       kg.turns += 1;
       delete kg.failedOn;
     });
     moves.delete(id);
-    const [said, wakes]: [string, Wake] = [text, { why }];
+    const [said, wakes] = nextTurn;
     // An ask that never went out has not been made: the next end of a turn asks again.
-    send(id, reply, () => t.send(id, said, wakes), () => void (why === 'wake.stuck' && others.dry.unask(id)));
+    send(id, reply, () => t.send(id, said, wakes), () => void (wakes.why === 'wake.stuck' && others.dry.unask(id)));
   };
   /** After the queue went out. A message still waiting after a failure is the next turn once the rest ends. */
   const after = (id: string, reply: string): void => {

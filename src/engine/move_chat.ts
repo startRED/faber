@@ -1,5 +1,5 @@
 // Moving a Chat into a project. Its next turn starts a project session with the visible history.
-import { copyFile, mkdir, open, rename, rm } from 'node:fs/promises';
+import { mkdir, open, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { writeFault } from '../lib/files.ts';
 import { checkedFolder, hostWriteAllowed } from '../store/permissions.ts';
@@ -11,6 +11,8 @@ import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message } from '../shared/model.ts';
 import { nativePath } from '../projects/project/git.ts';
 import { folderOf } from './library/folder.ts';
+import type { WithAsking } from './helpers.ts';
+import { unlessMissing } from './not_ported.ts';
 
 const fault = (e: unknown): never => {
   throw writeFault(e);
@@ -30,12 +32,17 @@ export async function copyProjectAttachments(s: Services, source: Read, id: stri
     if (from === undefined || !hostWriteAllowed(nativePath(s.dataDir), relative)) throw new Fail('error.projectSandbox');
     await mkdir(target, { recursive: true }).catch(fault);
     const temporary = join(target, `${s.newId()}.tmp`);
+    const file = await open(temporary, 'wx').catch(fault);
     try {
-      await copyFile(from, temporary).catch(() => {
-        throw new Fail('error.store.read');
-      });
-      const file = await open(temporary, 'r+').catch(fault);
-      await file.sync().finally(() => file.close()).catch(fault);
+      try {
+        const input = await open(from, 'r').catch(() => {
+          throw new Fail('error.store.read');
+        });
+        await file.writeFile(input.createReadStream()).catch(fault).finally(() => input.close());
+        await file.sync().catch(fault);
+      } finally {
+        await file.close().catch(fault);
+      }
       await mkdir(dirname(join(s.dataDir, relative)), { recursive: true }).catch(fault);
       await rename(temporary, join(s.dataDir, relative)).catch(fault);
     } finally {
@@ -46,6 +53,7 @@ export async function copyProjectAttachments(s: Services, source: Read, id: stri
 
 /** In the running list too: a request the person has not answered, or a wait the agent declared. */
 const busy = (s: Services, c: Read): boolean =>
+  unlessMissing(() => (s.helpers as Partial<WithAsking>).asking?.(c.id) ?? false, false) ||
   s.turns.running().items.some((item) => item.conversationId === c.id) || s.turns.busy(c.id) || s.turns.current(c.id) !== undefined || Boolean(c.queued?.length) || Boolean(c.keepGoing) || c.messages.some((m) => m.status === 'streaming') || s.changes.writing(c.id);
 
 /** Wired by the lane of turns as the `move_to_project` command. Its second argument is checked as it was. */

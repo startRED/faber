@@ -440,7 +440,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const reply: Message = {
       ...newMessage(point?.turnId ?? s.newId(), 'assistant', '', at),
       ...(auto ? { reason: 'reason.routing' } : { vendor: fallback.vendor, ...(fallback.model === null ? {} : { model: fallback.model }), reason: fallback.reason }),
-      ...(sessionWasLost(c, fallback.vendor) && !forks(c, fallback.vendor) ? { note: 'note.historyResent' } : {}),
+      ...(!auto && sessionWasLost(c, fallback.vendor) && !forks(c, fallback.vendor) ? { note: 'note.historyResent' } : {}),
       tools: [],
       status: 'streaming',
     };
@@ -491,6 +491,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       checkResearch(s, asked.text);
       const pick = auto ? await routed(turn, asked, fallback) : fallback;
       if (!stands(turn)) return;
+      if (auto) {
+        const current = s.conversations.get(id);
+        if (current && sessionWasLost(current, pick.vendor, reply.id) && !forks(current, pick.vendor)) change(turn, (m) => void (m.note = 'note.historyResent'));
+      }
       const words = withFiles(c, researchQuestion(asked.text) ?? asked.text, asked.attachments);
       await dispatch({ conversation: id, reply: reply.id, pick, text: s.routing.noted(id, reply.id, words), images: asked.images ?? [], byHand: !auto && personsMessage(s.conversations.get(id) as Read, reply.id) !== undefined });
     };
@@ -1307,12 +1311,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       ...(item.wake ? { wake: item.wake, acts: [wakeAct(item.wake, item.text)] } : held || soft('routing.queued', () => s.routing.queued.newSubject(item.id), false) ? {} : { joins: true }),
       ...(point ? { rewind: point } : {}),
     };
-    const model = s.sessions.live(conversation)?.model;
+    const live = s.sessions.live(conversation);
+    const model = live?.model;
+    const reason = heldBy(c.messages, live)?.reason;
     const reply: Message = {
       ...newMessage(point?.turnId ?? s.newId(), 'assistant', '', now),
       ...(last?.vendor === undefined ? {} : { vendor: last.vendor }),
       ...(model === undefined ? {} : { model }),
-      ...(last?.reason === undefined ? {} : { reason: last.reason }),
+      ...(reason === undefined ? {} : { reason }),
       tools: [],
       status: 'streaming',
     };

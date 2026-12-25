@@ -2,7 +2,8 @@
 // sends the commands that reach it: the AI cannot start, type into or read one, and what it prints never enters a model's
 // context. The shell is started directly, never through a command line built from input.
 import { stat } from 'node:fs/promises';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { splitPath } from '../store/permissions/guarded.ts';
 import { shownSettings } from '../core/model.ts';
 import { CLAUDE_SESSION_VARS } from '../core/signals.ts';
 import { openTerminalWindow, terminateHidden, type TerminalCommand } from '../host/terminal.ts';
@@ -36,7 +37,7 @@ export interface Shell {
 export async function resolveShell(choice: string, windows: boolean, macos: boolean, env: (name: string) => string | undefined, isFile: (path: string) => Promise<boolean>, cwd: string): Promise<Shell | undefined> {
   const outside = (path: string): boolean => isAbsolute(path) && !pathWithin(path, cwd);
   const onPath = async (name: string): Promise<string | undefined> => {
-    for (const dir of (env('PATH') ?? '').split(delimiter)) {
+    for (const dir of splitPath(env('PATH') ?? '', windows)) {
       const path = join(dir, name);
       if (dir !== '' && outside(path) && (await isFile(path))) return path;
     }
