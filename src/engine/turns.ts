@@ -1082,7 +1082,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const roomInQueue = (c: Read | undefined): void => {
     if ((c?.queued?.length ?? 0) >= MAX_QUEUED) throw new Fail('error.queueFull');
   };
-  const enqueue = async (id: string, asked: Asked): Promise<void> => {
+  /** `later`: it waits there although nothing runs. */
+  const enqueue = async (id: string, asked: Asked, later = false): Promise<void> => {
     const c = s.conversations.get(id);
     roomInQueue(c);
     const { id: turnId, text, choice, images, attachments, wake } = asked;
@@ -1121,7 +1122,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // With only helpers left at work no step will end: it goes in now. And the turn may have ended while it was saved.
     if (turn && (turn.settled || turn.passed)) handOver(turn);
     else if (turn && coordinates(item)) handOver(turn, true);
-    else if (!taken(id) && !sendAsked(id)) drain(id);
+    else if (!later && !taken(id) && !sendAsked(id)) drain(id);
   };
   /** The agent's step ended: what waits at the head of the queue goes into its turn now. `onlyAgents`: just what they tell each other. */
   const handOver = (turn: Turn, onlyAgents = false): void => {
@@ -1569,7 +1570,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     },
     send: (req) => send(req),
     sendQueued,
-    async sendByItself(conversation, text, wake, id = s.newId()) {
+    // contract-request: `later`: it waits in the queue, on the screen, until `drain`: nothing starts for it now.
+    async sendByItself(conversation: string, text: string, wake: Wake, id = s.newId(), later = false) {
       // At once when it is in memory: whoever hears that the last turn ended must already see this one.
       const c = s.conversations.get(conversation) ?? (await s.conversations.open(conversation));
       // The same report twice is one report: it is already said, or already waits.
@@ -1582,8 +1584,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const goesOn = wake.why === 'wake.updated' || wake.why === 'wake.resumed';
       const behind = !goesOn && c.queued?.some((q) => !q.held && !needsSend(q));
       const stopped = c.stopped ?? false;
-      if (taken(conversation) || soft('checks.running', () => s.checks.running(conversation), false) || stopped || behind) {
-        await enqueue(conversation, { id, text, wake, choice });
+      if (later || taken(conversation) || soft('checks.running', () => s.checks.running(conversation), false) || stopped || behind) {
+        await enqueue(conversation, { id, text, wake, choice }, later);
         // The approval is the person's own send: it goes out after a Stop too.
         if (approved && stopped) await sendQueued(conversation, id);
         return;

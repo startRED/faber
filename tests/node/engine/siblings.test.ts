@@ -314,15 +314,37 @@ test('what a close cut off reports at the next start, and a quiet team leaves it
   const disk = new Map([
     saved('quiet-lead', undefined, 'done'), saved('quiet', 'quiet-lead', 'done'),
     saved('cut-lead', undefined, 'done'), saved('cut', 'cut-lead', 'streaming'),
-    saved('owed-lead', undefined, 'done'), saved('owed', 'owed-lead', 'done', { pendingParentReport: true }),
+    saved('owed-lead', undefined, 'done', { waitingOn: { ids: ['owed'], note: 'Its member', since: 1, until: 9e12 } }), saved('owed', 'owed-lead', 'done', { pendingParentReport: true }),
   ]);
   const desk = await open(t, { disk });
   assert.deepEqual([...port(desk).quietTeams()], [['quiet-lead', ['quiet']]]);
+  // The person sees it as Faber opens; what is paid waits for the accounts.
+  for (const lead of ['cut-lead', 'owed-lead']) assert.deepEqual([desk.s.conversations.get(lead)?.queued?.length, desk.s.turns.current(lead)], [1, undefined], lead);
+  assert.deepEqual([desk.s.conversations.get('owed-lead')?.waitingOn, desk.s.conversations.get('owed')?.pendingParentReport], [undefined, undefined]);
   desk.clock.tick(20_000);
-  await until(() => reportsTo(desk, 'cut-lead').length > 0 && reportsTo(desk, 'owed-lead').length > 0);
+  await until(() => desk.s.turns.current('cut-lead') && desk.s.turns.current('owed-lead'));
   assert.match(reportsTo(desk, 'cut-lead')[0] ?? '', /was cut off when Faber closed/);
   assert.equal(reportsTo(desk, 'owed-lead').length, 1);
   assert.equal(reportsTo(desk, 'quiet-lead').length, 0);
+});
+
+test('a report whose start was refused goes out once a CLI is found or an install lets go, and the message of the person stays', async (t) => {
+  const desk = await open(t);
+  desk.clock.tick(20_000);
+  const wake = (id: string) => ({ id, text: 'Done.', at: 1, choice: { vendor: 'claude' as const }, wake: { why: 'wake.childDone' } });
+  const { wake: _, ...mine } = wake('mine');
+  const [first, second, own] = [[wake('a')], [wake('b')], [mine, wake('c')]].map((queued) => resting(desk, { queued })) as [string, string, string];
+  desk.s.conversations.edit(second, 'turns', (c) => void (c.stopped = true));
+  desk.s.news.say('held', { on: true });
+  await settled();
+  assert.equal(desk.s.turns.current(first), undefined);
+  desk.s.news.say('held', { on: false });
+  await until(() => desk.s.turns.current(first));
+  assert.equal(desk.s.turns.current(second), undefined, 'a Stop holds it');
+  desk.s.conversations.edit(second, 'turns', (c) => delete c.stopped);
+  desk.s.news.say('clis', { vendors: ['claude'] } as never);
+  await until(() => desk.s.turns.current(second));
+  assert.deepEqual([desk.s.turns.current(own), desk.s.conversations.get(own)?.queued?.length], [undefined, 2]);
 });
 
 test('a conversation that works when Faber closes is saved as owing its report', async (t) => {
