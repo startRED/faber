@@ -28,6 +28,7 @@ import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
 import type { WaitsPlus } from './waits.ts';
+import { type MemoryParts, type WithWorkWaits, workerMemory } from './worker_memory.ts';
 import { type BackgroundWork, backgroundWork } from './waits/background.ts';
 
 /** How many idle processes stay warm, and how long one waits for the next message. */
@@ -109,7 +110,9 @@ export interface WithAgain {
   startAgain(conversation: string): boolean;
 }
 
-export const sessions: ModuleFactory<'sessions'> = (s) => {
+/** `parts`: a test brings its own reading of the memory. Without one it measures nothing: how full this PC is must not decide it. */
+export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'sessions'> => (s) => {
+  const memory = workerMemory(s, { measured: !s.test, ...parts });
   const open = new Map<string, Held>();
   /** The two halves of how full a context is, as each was last reported. */
   const reported = new Map<string, { readonly used?: number; readonly window?: number }>();
@@ -491,15 +494,18 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const fork = forks && resume === forked.point.session ? forked.point : undefined;
     const sid = ++lastSid;
     const hold = s.conversations.hold(conversation);
+    let disown = (): void => {};
     const letGo = (): void => {
       hold();
       launch.tools.release();
+      disown();
     };
     const process: Process = { sid, vendor, gone: false };
     const sink = sinkOf(conversation, process);
     let session;
     try {
       session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
+      disown = memory.owns(session);
       if (vendor === 'local') session = s.local.untilLoaded(session, tuning.local!);
     } catch (e) {
       letGo();
@@ -530,8 +536,8 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   });
 
   const waiting = notPorted<Sessions>('sessions');
-  const asides = asker(s, known);
-  const port: Sessions & WithContext & WithFirst & WithCommands = {
+  const asides = asker(s, known, memory.owns);
+  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits = {
     live: (conversation) => open.get(conversation),
     first(conversation, text, images) {
       const held = open.get(conversation);
@@ -572,7 +578,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     background: background.work,
     commands: background,
     openApart: (apart) => waiting.openApart(apart),
-    room: (key, conversation, stop) => waiting.room(key, conversation, stop),
+    room: memory.room,
+    workWaits: memory.waiting,
+    owns: memory.owns,
   };
   const handlers: HandlersOf<'sessions'> = {
     ...background.handlers,
@@ -604,6 +612,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     },
     async stop() {
       closing = true;
+      memory.close();
       context.stop();
       asides.close();
       for (const id of [...open.keys()]) retire(id, true);
@@ -611,3 +620,4 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     },
   };
 };
+export const sessions: ModuleFactory<'sessions'> = sessionsWith();
