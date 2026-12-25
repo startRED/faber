@@ -775,8 +775,9 @@ async function prove() {
     // An AI's tool server: it starts while Faber is open, and stays when Faber closes.
     keep({ now: 'an update with a tool server open' });
     offer = { version: GOOD, file: path.join(made, asset(GOOD)) };
-    open();
-    await answers(GOOD);
+    // A hidden Faber ends with its window; the person's would stay in the tray.
+    quiet.open();
+    await answers(GOOD, quiet);
     const line = spawn(path.join(place, 'bin/faber.exe'), ['mcp'], { stdio: ['pipe', 'pipe', 'ignore'] });
     let lineEnded = false;
     line.once('exit', () => { lineEnded = true; });
