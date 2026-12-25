@@ -227,6 +227,7 @@ export const startAntigravity = (opts: AgyOptions, servers: readonly ServerLaunc
       if (!(error instanceof Fail)) console.error('faber: Antigravity could not start:', error);
       await undo.run();
       late.giveUp();
+      onEvent({ type: 'unsent' });
       return fail(error instanceof Fail ? error.key : STOPPED, true);
     }
     const { process: child, parts } = started;

@@ -262,7 +262,10 @@ const dropHeld = (t: NonNullable<ReturnType<Service['threads']['get']>>): void =
   if (opening.goal === 'check' && opening.nativeGoal === 'rearm') opening.nativeGoal = 'checkStopped';
   const held = turn.queued.length > 0;
   turn.queued = [];
-  if (held && !end.blocked && !busy(turn)) t.sink(nothingDone('interrupted'));
+  if (held && !end.blocked && !busy(turn)) {
+    t.sink({ type: 'unsent' });
+    t.sink(nothingDone('interrupted'));
+  }
   // A compaction still waiting for its thread never starts; its end is said here, as Codex would.
   if (turn.compact.kind !== 'queued') return;
   turn.compact = { kind: 'none' };

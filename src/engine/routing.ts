@@ -4,7 +4,7 @@ import type { Built, Routing, Services } from '../contract/ports.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { ModelInfo } from '../shared/engine.ts';
 import { type AccountStatus, accountStatus } from '../drivers/account.ts';
-import { pick as pickOf, type Asked, type Factor, type Profile } from '../core/route.ts';
+import { pick as pickOf, type Asked, type Factor, type OneRead, type Profile } from '../core/route.ts';
 import type { EngineEvent } from '../contract/driver.ts';
 import { VENDOR_ORDER } from '../core/model.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
@@ -56,6 +56,9 @@ export interface RoutingPlus extends Routing {
   emptyEnd: Stronger['emptyEnd'];
   /** What a row of the table costs the quota of this moment: a helper's model is priced as Auto prices it. */
   factor(profile: Profile): Factor;
+  /** The router's one read of the request the last reply answers: its risk and size say how deep the review goes. Undefined when
+   * nothing read it, as for a model picked by hand. */
+  lastRead(conversation: string): OneRead | undefined;
 }
 
 /** Letters kept of a plan's name the person typed. */
@@ -216,6 +219,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     queued: router.queued,
     emptyEnd: strongerOf(s).emptyEnd,
     factor: auto.factor,
+    lastRead: router.lastRead,
   };
 
   s.news.on('gone', ({ conversation }) => {

@@ -25,7 +25,7 @@ import {
 } from './service.ts';
 import type { ForkCopy, Service, Waiting } from './service.ts';
 import { settleRelease } from './release.ts';
-import type { Thread } from './thread.ts';
+import { failed, type Thread } from './thread.ts';
 
 const START_GRACE = 30_000;
 const RESTORE_GRACE = 90_000;
@@ -201,7 +201,7 @@ export const failBeforeOpen = (svc: Service, key: number, reason: string): void 
   const t = removeThread(svc, key);
   if (!t) return;
   // Even after a stop settled its reply, the engine must retire this handle before another send can use it.
-  if (!t.end.closing) t.sink({ type: 'error', message: reason, fatal: true });
+  if (!t.end.closing) failed(t, reason);
   t.sink({ type: 'writerExit', confirmed: true });
 };
 
@@ -210,12 +210,13 @@ export const abandonOpen = (svc: Service, key: number, message: string): void =>
   const t = svc.threads.get(key);
   if (!t) return;
   const report = !t.end.closing;
+  const unsent = t.turn.queued;
   Object.assign(t.end, { closing: true, stopChildren: true, release: { kind: 'unconfirmedOpen' } });
   t.turn.queued = [];
   t.turn.compact = { kind: 'none' };
   t.identity?.identity.revoke();
   publish(svc, t);
-  if (report) t.sink({ type: 'error', message, fatal: true });
+  if (report) failed({ ...t, turn: { ...t.turn, queued: unsent } }, message);
 };
 
 /** A late open can only give an id for cleanup. It claims no peer's runtime. */
