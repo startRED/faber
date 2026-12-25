@@ -174,6 +174,75 @@ test('a queued send that the disk refuses keeps the count of routers read for it
   assert.equal(counted.length, before + 1);
 });
 
+test('an edit reserves its message until the draft is saved', async () => {
+  const d = await deskOf();
+  const { id, turnId } = await waiting(d);
+  const args = { id, turnId, text: 'edited' };
+  const save = Promise.withResolvers<void>();
+  const { write } = d.s.store.conversations;
+  d.s.store.conversations.write = async (c) => {
+    await save.promise;
+    await write(c);
+  };
+  const edit = savedFirst(d.s, () => d.call('edit_queued', args))({ kind: 'screen' }, 'edit_queued', args);
+  await settled();
+  const removed = await keyOf(d.call('remove_queued', { id, turnId }));
+  save.resolve();
+  await edit;
+  assert.equal(removed, 'error.queueChanged');
+  assert.equal(d.disk.get(id)?.queued?.[0]?.text, 'edited');
+});
+
+test('Stop removes an approved plan from disk before its stale edit answers', async () => {
+  const d = await deskOf();
+  const { id } = await d.working('project');
+  const args = { id, turnId: 'plan', text: 'edited' };
+  await d.s.turns.sendByItself(id, 'approved', { why: 'wake.approvedPlan' }, args.turnId);
+  const held = Promise.withResolvers<void>();
+  const { write } = d.s.store.conversations;
+  d.s.store.conversations.write = async (c) => {
+    await held.promise;
+    await write(c);
+  };
+  const edit = savedFirst(d.s, () => d.call('edit_queued', args))({ kind: 'screen' }, 'edit_queued', args);
+  await settled();
+  d.s.turns.interrupt(id, true);
+  held.resolve();
+  await assert.rejects(edit, { key: 'error.queueChanged' });
+  assert.deepEqual(d.disk.get(id)?.queued, []);
+});
+
+test('an edit releases an explicit send after Stop with no turn open', async () => {
+  const d = await deskOf();
+  const { id, turnId } = await waiting(d);
+  await d.call('interrupt', { id });
+  d.done(id, false);
+  await settled();
+  d.s.conversations.edit(id, 'sessions', (c) => void (c.compacting = true));
+  await d.call('send_queued', { id, turnId, cut: false });
+  const held = Promise.withResolvers<void>();
+  const { saveDraft } = d.s.conversations;
+  d.s.conversations.saveDraft = async (...args) => {
+    await held.promise;
+    await saveDraft(...args);
+  };
+  const edit = d.call('edit_queued', { id, turnId, text: 'edited' });
+  await settled();
+  d.s.conversations.edit(id, 'sessions', (c) => delete c.compacting);
+  d.s.turns.compacting.sendAsked(id);
+  assert.equal(d.s.conversations.get(id)?.sendAfterStop, turnId);
+  assert.equal(given(d).length, 1);
+  held.resolve();
+  await edit;
+  assert.equal(d.s.conversations.get(id)?.sendAfterStop, undefined);
+  await settled();
+  assert.equal(d.disk.get(id)?.messages.find((m) => m.id === turnId)?.text, 'edited');
+  // Dispatch waits for the previous reply's chat folder cleanup on the real disk.
+  await until(() => given(d).length >= 2);
+  assert.equal(given(d).length, 2);
+  assert.match(given(d)[1] ?? '', /edited/);
+});
+
 test('Send now reserves the words during the save', async () => {
   const d = await deskOf();
   const { id, turnId } = await waiting(d);

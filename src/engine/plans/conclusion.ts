@@ -58,14 +58,14 @@ export interface Conclusions {
   /** The done that was refused last, taken once. */
   refused(id: string): RefusedDone | null;
   gone(id: string): void;
-  /** Lines of the project's count still being written. */
+  /** Saves, task cleanup and lines of the project's count still being written. */
   settled(): Promise<void>;
 }
 
 export const conclusions = (s: Services): Conclusions => {
   const refusedDones = new Map<string, RefusedDone>();
   const oneByOne = keyedMutex();
-  const counting = new Set<Promise<void>>();
+  const pending = new Set<Promise<unknown>>();
 
   /** One line in the project's own count: a request was closed, or its result was not accepted as it stood. */
   const countClose = (id: string): void => {
@@ -75,12 +75,12 @@ export const conclusions = (s: Services): Conclusions => {
     const at = s.clock.now();
     const work = note(s.dataDir, c.projectId, at, 'closed', Math.floor(Math.max(0, at - asked) / 1000))
       .catch(() => s.log('a conclusion was not counted'))
-      .finally(() => counting.delete(work));
-    counting.add(work);
+      .finally(() => pending.delete(work));
+    pending.add(work);
   };
 
   /** Weighs the box and puts it on the reply now. The answer is what the disk still has to do. */
-  const conclude = (turn: TurnRef, input: unknown, signal?: AbortSignal, saved?: () => void): (() => Promise<string>) => {
+  const conclude = (turn: TurnRef, input: unknown, signal?: AbortSignal, saved?: () => void): Promise<string> => {
     const { conversation: id, reply } = turn;
     const box = wrapUp(input) as WrapUp;
     if (!s.turns.stands(turn)) throw new Refused(NO_REPLY);
@@ -110,33 +110,34 @@ export const conclusions = (s: Services): Conclusions => {
     };
     signal?.addEventListener('abort', takeBack, { once: true });
     const release = s.conversations.hold(id);
-    return () =>
-      oneByOne.run(id, async () => {
-        try {
-          signal?.throwIfAborted();
-          await writeTasks(s, id, tasks, done === true, question, signal);
-          signal?.throwIfAborted();
-          // On the disk before any task file goes, which may be on another drive.
-          await s.conversations.saved(id);
-        } catch (e) {
-          if (signal?.aborted) throw e;
-          takeBack();
-          s.turns.show(id, reply, true);
-          throw e;
-        } finally {
-          signal?.removeEventListener('abort', takeBack);
-        }
+    const work = oneByOne.run(id, async () => {
+      try {
         signal?.throwIfAborted();
-        saved?.();
-        let notice = '';
-        if (done) {
-          countClose(id);
-          notice = await finishTasks(s, id, question);
-        }
-        if (estimate) tellPlan(s, id);
+        await writeTasks(s, id, tasks, done === true, question, signal);
+        signal?.throwIfAborted();
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        takeBack();
         s.turns.show(id, reply, true);
-        return answerOf(id, outcome !== undefined, notice);
-      }).finally(release);
+        throw e;
+      } finally {
+        signal?.removeEventListener('abort', takeBack);
+      }
+      saved?.();
+      let notice = '';
+      if (done) {
+        countClose(id);
+        notice = await finishTasks(s, id, question);
+      }
+      if (estimate) tellPlan(s, id);
+      s.turns.show(id, reply, true);
+      return answerOf(id, outcome !== undefined, notice);
+    }).finally(() => {
+      pending.delete(work);
+      release();
+    });
+    pending.add(work);
+    return work;
   };
   const answerOf = (id: string, concluded: boolean, notice: string): string => {
     const c = s.conversations.get(id);
@@ -171,7 +172,7 @@ export const conclusions = (s: Services): Conclusions => {
   };
 
   return {
-    call: async (turn, input) => conclude(turn, input)(),
+    call: async (turn, input) => conclude(turn, input),
     closed(turn, payload, signal) {
       const { conversation: id, reply } = turn;
       refusedDones.delete(id);
@@ -179,7 +180,7 @@ export const conclusions = (s: Services): Conclusions => {
       if (!payload.ok) return reject(turn, payload.error);
       // The turn's deadline covers the save, not cleanup of already completed tasks.
       const saved = signal && Promise.withResolvers<void>();
-      let rest: () => Promise<string>;
+      let rest: Promise<string>;
       try {
         rest = conclude(turn, payload.value, signal, saved?.resolve);
       } catch (e) {
@@ -188,7 +189,7 @@ export const conclusions = (s: Services): Conclusions => {
         return;
       }
       s.conversations.message(id, reply, (m) => void delete m.conclusionError);
-      const work = rest().then(
+      const work = rest.then(
         () => {},
         (e: unknown) => {
           if (signal?.aborted) return;
@@ -204,6 +205,6 @@ export const conclusions = (s: Services): Conclusions => {
       return done;
     },
     gone: (id) => void refusedDones.delete(id),
-    settled: async () => void (await Promise.all(counting)),
+    settled: async () => void (await Promise.allSettled(pending)),
   };
 };

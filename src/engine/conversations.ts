@@ -8,8 +8,10 @@ import { join, relative, sep } from 'node:path';
 import { runState } from '../core/conversation_state.ts';
 import { cleanName, endedCurrent } from '../core/model.ts';
 import { VERSION } from '../drivers/persona.ts';
+import { within } from '../drivers/runner.ts';
 import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
+import { keyedMutex } from '../lib/mutex.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
 import { installHold } from './install_gate.ts';
@@ -40,6 +42,7 @@ const SAVE_AFTER = 100;
 const RECENT = 15 * 60_000;
 const LET_GO_EVERY = 5 * 60_000;
 const CLOSING = 3_000;
+const WRITE_LIMIT = 20_000;
 /** A save that failed is tried again by itself: until it goes through, only memory has the change. */
 const RETRY_AFTER = 5_000;
 /** The longest the list is kept with no news of a change: a done card leaves it by the clock alone. */
@@ -47,7 +50,6 @@ const LIST_KEPT = 1_000;
 
 interface Entry {
   readonly record: LiveConversation;
-  choice?: Promise<void>;
   holds: number;
   /** It has a file, or is to have one: false while it is only being typed. */
   kept: boolean;
@@ -79,22 +81,31 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const changed = (): void => void (built = undefined);
   let cancelLetGo = (): void => {};
 
+  // Drafts and piece choices stay private until their writes succeed. The next snapshot must wait for that decision too.
+  const writes = keyedMutex();
+  const inOrder = (id: string, work: () => Promise<void>): Promise<void> => {
+    if (!writes.busy(id)) return writes.run(id, work);
+    const late = Promise.withResolvers<never>();
+    let expired = false;
+    const cancel = s.clock.after(WRITE_LIMIT, () => {
+      expired = true;
+      late.reject(new Fail('error.store.write'));
+    });
+    const next = writes.run(id, () => {
+      cancel();
+      return expired ? undefined : work();
+    });
+    return Promise.race([next, late.promise]);
+  };
   const write = async (id: string, draft?: LiveConversation): Promise<void> => {
     const entry = memory.get(id);
+    if (leaving.has(id)) return;
     if (!entry || (!entry.kept && !draft)) return void failing.delete(id);
-    // A later snapshot replaces a queued one in the store, so it must include the outcome of the choice.
-    if (entry.choice) {
-      await entry.choice.catch(() => {});
-      if (memory.get(id) !== entry) return;
-      if (draft) {
-        if (entry.record.pieceValues) draft.pieceValues = entry.record.pieceValues;
-        else delete draft.pieceValues;
-      }
-    }
     // One that failed already is not waited for at each change: whoever clicks would wait for nothing. The retry comes by itself.
     const patient = !refused.has(id);
     refused.add(id);
     await s.store.conversations.write(draft ?? entry.record, patient);
+    if (draft && failing.has(id) && saves.pending(id)) return;
     refused.delete(id);
     failing.delete(id);
     stopRetry(id);
@@ -117,7 +128,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     retries.get(id)?.();
     retries.delete(id);
   };
-  const saves = coalesced(s.clock, SAVE_AFTER, write, saveFailed);
+  const saves = coalesced(s.clock, SAVE_AFTER, (id) => inOrder(id, () => write(id)), saveFailed);
   /** The conversations changed by the work that runs now, for `savedBy`. */
   const changedBy = new AsyncLocalStorage<{ ids: Set<string>; draft: boolean }>();
   const touch = (entry: Entry, wait = SAVE_AFTER): void => {
@@ -133,25 +144,25 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (pieces) throw gone();
       return;
     }
-    if (pieces) {
+    if (pieces) return inOrder(id, async () => {
+      if (memory.get(id) !== entry || leaving.has(id)) throw gone();
       const previous = entry.record.pieceValues;
       const late = Promise.withResolvers<never>();
-      const cancel = s.clock.after(20_000, () => late.reject(new Fail('error.store.write')));
+      const cancel = s.clock.after(WRITE_LIMIT, () => late.reject(new Fail('error.store.write')));
       try {
         const saving = s.store.conversations.write({ ...entry.record, pieceValues: pieces }, true);
-        entry.choice = Promise.race([saving, late.promise]);
-        await entry.choice;
+        await Promise.race([saving, late.promise]);
         if (memory.get(id) !== entry || entry.record.pieceValues !== previous) throw gone();
         entry.record.pieceValues = pieces;
       } finally {
         cancel();
-        delete entry.choice;
       }
+    });
+    // Everything changed so far is on the disk already. Written again it would lose what a later Faber put in the file.
+    if (entry.kept && !saves.pending(id)) {
+      if (writes.busy(id)) await inOrder(id, async () => {});
       return;
     }
-    if (entry.choice) await entry.choice.catch(() => {});
-    // Everything changed so far is on the disk already. Written again it would lose what a later Faber put in the file.
-    if (entry.kept && !saves.pending(id)) return;
     entry.kept = true;
     changed();
     saves.mark(id);
@@ -178,6 +189,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
 
   for (const name of ['listed', 'turnStarted', 'turnEnded', 'running'] as const) s.news.on(name, changed);
+  // A crash right after a reply ended must not bring it back as one that was cut.
+  s.news.on('turnEnded', ({ conversation }) => {
+    if (saves.pending(conversation)) void saveNow(conversation).catch(() => {});
+  });
   let telling = false;
   const listed = (id?: string): void => s.news.say('listed', id === undefined ? {} : { conversation: id });
   s.news.on('listed', () => {
@@ -351,6 +366,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         memory.delete(id);
       }
       await saves.drop(id);
+      // Leaving blocks new writes. Drain the earlier ones without making shutdown wait for deletion.
+      if (writes.busy(id)) await inOrder(id, async () => {});
       const c = memory.get(id)?.record ?? head;
       await s.store.conversations.remove(id, head?.temporary, c?.temporary && c.temporaryAttachments?.length ? async () => {
         const root = c.area === 'chat' ? await workingChatFolder(c) : s.dataDir;
@@ -408,7 +425,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     for (const entry of [...memory.values()].filter((e) => unused(e, needed()))) {
       const { id } = entry.record;
       if (!(await saves.flush(id).then(() => true, () => false))) continue;
-      if (memory.get(id) === entry && !entry.choice && !saves.pending(id) && unused(entry, needed())) {
+      if (memory.get(id) === entry && !leaving.has(id) && !saves.pending(id) && !writes.busy(id) && unused(entry, needed())) {
         if (entry.record.commands) commandsOf.set(id, entry.record.commands);
         forget(id, false);
       }
@@ -508,22 +525,30 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (!entry) throw gone();
       const mine = changedBy.getStore();
       if (!mine?.draft) return void port.edit(id, 'turns', change);
-      const before = entry.record.queued;
-      const draft = { ...entry.record };
-      change(draft);
-      try {
-        await write(id, draft);
-      } catch (e) {
-        saveFailed(id, e);
-        throw new Fail(saveKey(e));
-      }
-      mine.draft = false;
-      if (memory.get(id) !== entry) throw gone();
-      entry.kept = true;
-      if (entry.record.queued !== before || saves.pending(id)) return void port.edit(id, 'turns', change);
-      entry.record.queued = draft.queued;
-      entry.record.updatedAt = Math.max(entry.record.updatedAt, draft.updatedAt);
-      changed();
+      await inOrder(id, async () => {
+        if (memory.get(id) !== entry || leaving.has(id)) throw gone();
+        const before = entry.record.queued;
+        const draft = { ...entry.record };
+        change(draft);
+        try {
+          await write(id, draft);
+        } catch (e) {
+          saveFailed(id, e);
+          throw new Fail(saveKey(e));
+        }
+        mine.draft = false;
+        entry.kept = true;
+        if (entry.record.queued !== before) return void port.edit(id, 'turns', change);
+        entry.record.queued = draft.queued;
+        entry.record.updatedAt = Math.max(entry.record.updatedAt, draft.updatedAt);
+        changed();
+      }).catch(async (e: unknown) => {
+        // Stop removed the item while the draft was written. Flush only after releasing its place in the queue.
+        if (!mine.draft && e instanceof Fail && e.key === 'error.queueChanged') {
+          await within(saves.flush(id).catch((error: unknown) => saveFailed(id, error)), WRITE_LIMIT, undefined, s.clock);
+        }
+        throw e;
+      });
     },
     savedBy,
     create(first) {
@@ -706,14 +731,19 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     },
   };
 
-  /** Everything is on the disk, or was tried for a while: a file held by another program often lets go. */
-  const saveAll = async (): Promise<void> => {
+  /** Retry a busy file and return the time left for the rest of this shutdown pass. */
+  const saveAll = async (): Promise<number> => {
     const until = s.clock.steady() + CLOSING;
-    for (;;) {
-      if (await saves.flushAll().then(() => true, () => false)) return;
-      if (s.clock.steady() >= until) return s.log('some conversations could not be saved while closing');
-      await new Promise<void>((again) => s.clock.after(100, again));
+    const pending = Promise.all([...memory.keys()].filter(writes.busy).map((id) => writes.run(id, () => {})));
+    while (s.clock.steady() < until) {
+      const saved = Promise.all([saves.flushAll(), pending]).then(() => true, () => false);
+      if (await within(saved, until - s.clock.steady(), false, s.clock)) return Math.max(0, until - s.clock.steady());
+      const left = until - s.clock.steady();
+      if (left <= 0) break;
+      await new Promise<void>((again) => s.clock.after(Math.min(100, left), again));
     }
+    s.log('some conversations could not be saved while closing');
+    return 0;
   };
   return {
     port,
@@ -731,15 +761,12 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       const cleaned = leftovers.stop();
       // At once: the end of a Windows session gives a few seconds, and another module may take them all, as may a temporary
       // chat, which goes only after its app, git and a restore. A file held for a moment is tried again at once too.
-      const choices = Promise.allSettled([...memory.values()].map((entry) => entry.choice));
-      await Promise.all([saveAll(), choices]);
-      await closeOtherTemporary();
-      await cleaned;
+      const left = await saveAll();
+      await within(Promise.all([closeOtherTemporary(), cleaned]), left, undefined, s.clock);
     },
     async last() {
-      await saveAll();
-      await s.store.conversations.keepList(true);
-      await s.store.settled();
+      const left = await saveAll();
+      await within(s.store.conversations.keepList(true).then(() => s.store.settled()), left, undefined, s.clock);
     },
   };
 };
