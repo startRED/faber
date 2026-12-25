@@ -59,6 +59,7 @@
     const seen = new Set(animations());
     run = { names, samples: Object.fromEntries(names.map((n) => [n, []])), animations: [], longTasks: [], began: performance.now(), stop: false };
     const current = run;
+    if (names.includes('tutorial.card')) current.milestones = {};
     const tasks = (entries) => entries.forEach((e) => current.longTasks.push({ at: e.startTime - current.began, ms: e.duration }));
     current.longTasksSupported = PerformanceObserver.supportedEntryTypes.includes('longtask');
     if (current.longTasksSupported) {
@@ -70,6 +71,14 @@
     for (const name of names) current.samples[name].push([0, ...stateOf(name)]);
     const frame = () => {
       const now = performance.now();
+      const marks = current.milestones;
+      if (marks) {
+        const at = Math.round(now - current.began);
+        if (marks.workspace == null && document.querySelector('.shell')) marks.workspace = at;
+        if (marks.exitLayer == null && document.querySelector('.motion-exit')) marks.exitLayer = at;
+        if (marks.card == null && document.querySelector('.coach')) marks.card = at;
+        if (marks.focus == null && document.activeElement?.closest('.coach')) marks.focus = at;
+      }
       for (const name of names) current.samples[name].push([Math.max(1, Math.round(now - current.began)), ...stateOf(name)]);
       for (const animation of animations()) {
         if (seen.has(animation)) continue;
@@ -120,7 +129,7 @@
         // What still held the wait when it gave up, so a trace that never settled names its cause.
         const clock = (a) => `${a.playState}${a.pending ? ' pending' : ''}, at ${Math.round(a.currentTime)} of a start ${Math.round(a.startTime)} on a timeline at ${Math.round(a.timeline?.currentTime)}, rate ${a.playbackRate}`;
         const holding = settled ? [] : live.filter((a) => touches(a.effect?.target, els)).map((a) => `${running(a)} [${clock(a)}]`);
-        resolve({ samples: current.samples, animations: current.animations, longTasks: current.longTasks, longTasksSupported: current.longTasksSupported, elapsed: now, settled, quietFor, elsewhere: [...elsewhere], holding });
+        resolve({ samples: current.samples, animations: current.animations, longTasks: current.longTasks, longTasksSupported: current.longTasksSupported, milestones: current.milestones, elapsed: now, settled, quietFor, elsewhere: [...elsewhere], holding });
       } else setTimeout(poll, 50);
     };
     poll();
