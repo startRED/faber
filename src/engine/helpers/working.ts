@@ -285,6 +285,9 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
       const words = ok ? text : 'error.review.failed';
       record.ended(conversation, call, ok, words);
       s.turns.heard(conversation, sid, { type: 'helperDone', id: call, ok, text: words });
+    } else if (run.reviewer && !crew.closing) {
+      // Its review is over without it: the lead asked for a verdict, and never for one reviewer's words.
+      keep(run, sid, ok, text);
     } else deliver(run, ok, text);
     record.changeTeam(conversation, call, (its) => void (its.state = 'ended'));
     const reply = current(run);

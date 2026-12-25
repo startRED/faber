@@ -136,6 +136,8 @@ test('a stopped turn has no review, and what it cannot review it says', async (t
   d.s.helpers.stop(id);
   assert.ok(pair.every((one) => one.closed));
   assert.equal(d.lastOf(id).review, undefined);
+  await settled();
+  assert.deepEqual(d.cameBack(id), [], 'no reply is paid for what a cut reviewer had written');
   const helper = await d.hire(id, 'h0', d.piece(0));
   asksReview(d, id, 'early');
   assert.deepEqual(d.replies().at(-1), ['early', false, 'error.review.busy'], 'the work it would review is still changing');
