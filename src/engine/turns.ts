@@ -295,6 +295,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   // contract-request: the calls of `RewindPort` belong in the port.
   const history = (): Partial<RewindPort> => s.changes as Partial<RewindPort>;
+  /** Whoever waits only to hear that the message of a conversation was taken. */
+  const accepted = new Map<string, () => void>();
   const dispatch = async (work: Dispatch): Promise<void> => {
     const { conversation, reply, pick } = work;
     const before = open.get(conversation);
@@ -336,6 +338,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // The last turn's temporary files go before this one makes its own.
     if (cleaning) await cleaning;
     s.conversations.edit(conversation, 'turns', (c) => delete c.projectStartPending);
+    // The message is kept and may run: the screen is answered now, as looking through a big project's files takes seconds.
+    if (!now.temporary) accepted.get(conversation)?.();
     // The files as they are before the turn writes: the person counts on taking the changes back.
     await s.changes.capture(refOf(turn));
     if (!stands(turn)) return;
@@ -1675,7 +1679,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const fileBytes = req.files.reduce((all, { base64 }) => all + Math.floor(base64.length / 4) * 3, 0);
     const asked: Asked = { id: s.newId(), text: req.text, images: req.images, attachments, fileBytes, choice: req.choice, ...(wake ? { wake } : {}) };
     if (outside) computerOf(s)?.unattended(id, asked.id);
-    await (waits() ? enqueue(id, asked) : begin(id, asked, pick));
+    if (waits()) await enqueue(id, asked);
+    else {
+      const taking = Promise.withResolvers<void>();
+      if (person) accepted.set(id, taking.resolve);
+      const begun = begin(id, asked, pick).finally(() => accepted.get(id) === taking.resolve && accepted.delete(id));
+      // What fails after that stands in the reply.
+      await Promise.race([begun, taking.promise]);
+    }
     return id;
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
