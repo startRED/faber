@@ -1,6 +1,6 @@
 //! Held files, protected roots and Faber's own folders: `winproc`'s handle-based calls, one Promise each.
 
-use crate::{Later, Notify, Slot, closed, fail, later};
+use crate::{Later, Notify, Slot, apart, closed, fail, later};
 use faber_winproc::rewind::{self, Root, SwapStage};
 use napi::bindgen_prelude::*;
 use napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking;
@@ -524,9 +524,9 @@ pub struct RawRemoval {
 #[napi]
 impl RawRemoval {
     #[napi]
-    pub fn attempt(&self, limit_ms: u32) -> Result<Later<()>> {
+    pub fn attempt<'env>(&self, env: &'env Env, limit_ms: u32) -> Result<Object<'env>> {
         let tree = self.tree.get()?;
-        Ok(later(move || tree.attempt(Duration::from_millis(limit_ms.into()))))
+        apart(env, move || tree.attempt(Duration::from_millis(limit_ms.into())))
     }
     #[napi]
     pub fn close(&self) {
@@ -548,10 +548,10 @@ fn remove(path: &Path, keep_root: bool) -> io::Result<()> {
     if keep_root { empty(path) } else { std::fs::remove_dir_all(path) }
 }
 #[napi]
-pub fn remove_tree(path: String, keep_root: bool) -> Later<()> {
-    later(move || remove(Path::new(&path), keep_root))
+pub fn remove_tree(env: &Env, path: String, keep_root: bool) -> Result<Object<'_>> {
+    apart(env, move || remove(Path::new(&path), keep_root))
 }
-/// On the calling thread, which may be one Windows runs in background mode: the pool's threads are not.
+/// On the calling thread, which may be one Windows runs in background mode: a thread made here is not.
 #[napi]
 pub fn remove_tree_now(path: String, keep_root: bool) -> Result<()> {
     remove(Path::new(&path), keep_root).map_err(fail)

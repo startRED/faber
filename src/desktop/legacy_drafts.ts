@@ -7,7 +7,7 @@
 // holds is never replaced.
 import type { BrowserWindow, BrowserWindowConstructorOptions, Session } from 'electron';
 import { type Dirent } from 'node:fs';
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 
@@ -93,6 +93,23 @@ export async function snapshot(source: Source, to: string, limit = MAX_SNAPSHOT)
       if (!found) break;
     }
     await copyStore(path.join(source.root, ...store), path.join(to, ...store), room);
+  }
+}
+
+/** Resolves once no browser has the profile of `source` open: what was typed last reaches the disk as it closes. False when it
+ * is still open after `withinMs`. The browser holds its `lockfile` for as long as it runs; one left by a power cut is free. */
+export async function browserClosed(source: Source, withinMs = 20_000): Promise<boolean> {
+  const lock = path.join(path.basename(source.root) === 'Default' ? path.dirname(source.root) : source.root, 'lockfile');
+  const until = performance.now() + withinMs;
+  for (;;) {
+    try {
+      await (await open(lock, 'r+')).close();
+      return true;
+    } catch (error) {
+      if (missing(error)) return true;
+      if (performance.now() >= until) return false;
+    }
+    await pause(100);
   }
 }
 
@@ -298,12 +315,16 @@ export async function sweep(temp: string): Promise<void> {
 }
 
 /** Moves 2.0's screen storage into the new one, once, before the window opens. Never throws and never takes longer than
- * `LIMIT_MS`: a move that failed is tried again at the next start, and until then the old profile still has everything. */
-export async function moveFrom2(move: Move): Promise<Moved | 'done' | 'none' | 'failed'> {
+ * `LIMIT_MS` after `ready`: a move that failed is tried again at the next start, and until then the old profile still has
+ * everything. While `ready` says no or the old browser is open nothing is read or marked, and it does not count as a try. */
+export async function moveFrom2(move: Move, ready: Promise<boolean> = Promise.resolve(true)): Promise<Moved | 'done' | 'none' | 'failed' | 'later'> {
   const file = path.join(move.profile, MARKER);
   const marker = await readFile(file, 'utf8').catch(() => null);
-  if (!due(marker)) return 'done';
+  // Before the answer: the copy of the start that moved them could not go while that Faber ran.
   await sweep(move.temp);
+  if (!due(marker)) return 'done';
+  // Whether this start goes on at all: a person sent back to 2.0 writes more drafts there.
+  if (!(await ready)) return 'later';
   const mark = (text: string) => mkdir(move.profile, { recursive: true }).then(() => writeFile(file, text)).catch(() => {});
   let folder: string | null = null;
   try {
@@ -311,6 +332,10 @@ export async function moveFrom2(move: Move): Promise<Moved | 'done' | 'none' | '
     if (!source) {
       await mark('none');
       return 'none';
+    }
+    if (!(await browserClosed(source))) {
+      move.log?.('drafts-move-later', 'the older window is still open');
+      return 'later';
     }
     folder = await mkdtemp(path.join(move.temp, READER));
     const late = new AbortController();

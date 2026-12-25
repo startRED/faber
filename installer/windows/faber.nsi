@@ -35,6 +35,9 @@ RequestExecutionLevel user
 ; The Electron 1.0 installer (electron-builder) registered itself under this name.
 !define ONEKEY "27536615-8ccf-50e9-9bb7-91b15cd04c36"
 !define LIST "resources\installed-files.txt"
+; Windows runs what it finds here once, at the next sign-in; `!` keeps it until that ended.
+!define ONCEKEY "Software\Microsoft\Windows\CurrentVersion\RunOnce"
+!define ONCE "!${PRODUCT}-install"
 ; Exit codes. NSIS itself ends with 1 for a cancel and 2 for an abort.
 !define EXIT_FOLDER 81
 !define EXIT_RUNNING 82
@@ -389,8 +392,29 @@ Function NextFile
   ${Loop}
 FunctionEnd
 
-; Puts every new file in place, keeping what it replaces. The list ends with faber.exe: until then the old one is whole.
+; Asks Windows to write the new files to the disk now: after a power cut a renamed file could be there with nothing in it.
+Function FlushNew
+  FileOpen $R0 "$PLUGINSDIR\files.txt" r
+  ${Do}
+    Call NextFile
+    ${If} $R1 == ""
+      ${Break}
+    ${EndIf}
+    System::Call 'kernel32::CreateFileW(w "$New\$R1", i 0x40000000, i 7, p 0, i 3, i 0, p 0) p .r0'
+    ${If} $0 P<> -1
+      System::Call 'kernel32::FlushFileBuffers(p r0)'
+      System::Call 'kernel32::CloseHandle(p r0)'
+    ${EndIf}
+  ${Loop}
+  FileClose $R0
+FunctionEnd
+
+; Puts every new file in place, keeping what it replaces. The list ends with faber.exe: until then the old one is whole. An
+; installer that is ended half way, by a power cut or an antivirus, leaves files of two versions that may not open: this same
+; installer then runs again at the next sign-in and puts all of them in place.
 Function SwapIn
+  Call FlushNew
+  WriteRegStr HKCU "${ONCEKEY}" "${ONCE}" '"$EXEPATH" /S /UPDATE /D=$INSTDIR'
   StrCpy $Swapping 1
   FileOpen $R0 "$PLUGINSDIR\files.txt" r
   ${Do}
@@ -413,6 +437,15 @@ Function SwapIn
       StrCpy $R4 "$INSTDIR\$R1"
       Call Move
     ${EndIf}
+    !ifdef DIE_ONCE ; the proof's power cut
+      ${If} ${FileExists} "$INSTDIR\die-once"
+        IntOp $R5 $R5 + 1
+        ${If} $R5 = 10
+          Delete "$INSTDIR\die-once"
+          System::Call 'kernel32::TerminateProcess(p -1, i 9)'
+        ${EndIf}
+      ${EndIf}
+    !endif
     ${If} ${Errors}
       FileClose $R0
       StrCpy $Reason "blocked"
@@ -434,6 +467,7 @@ Function SwapIn
     Abort
   ${EndIf}
   StrCpy $Swapping 0
+  DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
 FunctionEnd
 
 ; Puts back what SwapIn replaced and removes what it added.
@@ -453,6 +487,7 @@ Function SwapBack
   ${Loop}
   FileClose $R0
   StrCpy $Swapping 0
+  DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
   Push "install-undone the failed install was undone; the same version opens"
   Call Note
 FunctionEnd
