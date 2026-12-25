@@ -6,6 +6,7 @@ import { blockedHosts } from '../core/browser.ts';
 import { keepFamily } from './app/family.ts';
 import { cleanDictation, cleanName, cleanPrograms, cleanReplyStyleText, shownSettings, strictness, TERMINAL_SHELLS } from '../core/model.ts';
 import { PROFILES } from '../core/route.ts';
+import { takeUnclean } from '../projects/crash.ts';
 import { withFolderStates } from '../projects/project.ts';
 import { listHooks } from '../drivers/claude.ts';
 import { saveAutostart, shownAutostart } from '../host/autostart.ts';
@@ -21,6 +22,7 @@ import { byteOrder } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AppState } from '../shared/host.ts';
 import type { PermissionMode, Project, QuotaReading, Settings, Vendor } from '../shared/model.ts';
+import type { UncleanExit } from '../shared/projects.ts';
 import { configDir } from '../store/claude_sessions.ts';
 import type { WithCommands } from './sessions.ts';
 import { shownConversation } from './conversations/view.ts';
@@ -101,9 +103,9 @@ const quotaReadings = (s: Services, since: number): QuotaReading[] => {
 
 /**
  * Still empty here, until the module that owns each has it on its port: `localStatus`
- * (`local`), `uncleanExit` (src/projects/crash.ts) and `antigravityModels` (the account check).
+ * (`local`) and `antigravityModels` (the account check).
  */
-const appState = async (s: Services, since: number): Promise<AppState> => {
+const appState = async (s: Services, since: number, unclean: UncleanExit | null): Promise<AppState> => {
   const settings = await shown(s, s.store.settings.now());
   const gitMissing = orWhenMissing(() => s.git.missing(), false);
   const localModels = s.launcher.cli('local') === undefined ? [] : s.store.localModels.now().models.map(({ id, name }) => ({ id, name }));
@@ -121,7 +123,7 @@ const appState = async (s: Services, since: number): Promise<AppState> => {
     running: s.turns.running(),
     quotas: quotaReadings(s, since),
     usage: orWhenMissing(() => [...s.routing.usage()], []),
-    // contract-request: `uncleanExit`, from src/projects/crash.ts.
+    ...(unclean && { uncleanExit: unclean }),
     look: storedLook(settings.appearance as unknown as Record<string, unknown> | undefined),
     models: orWhenMissing(() => [...s.routing.codexModels()], []),
     // contract-request: `antigravityModels`, from the account check (lane tools).
@@ -208,12 +210,15 @@ const picked = async (dialog: Promise<{ readonly path: string | null }>, otherwi
 const fileStem = (name: string): string => name.replace(/[^\p{Alphabetic}\p{N} _-]/gu, '');
 
 export const app: LeafFactory<'app'> = (s) => {
-  // contract-request: `asks` on `Services`; `src/host/run.ts` puts the dispatcher's book in the world.
-  const book = (s as Services & { asks?: AskBook }).asks;
+  // contract-request: `asks` and `commit` on `Services`; `src/host/run.ts` puts both in the world.
+  const { asks: book, commit = 'unknown' } = s as Services & { asks?: AskBook; commit?: string };
   const notesFile = join(s.dataDir, 'notes-seen');
   const since = s.clock.now() / 1000;
+  /** How the last run ended, until the person dismisses the note. */
+  let unclean: UncleanExit | null = null;
   return {
     async start() {
+      unclean = await takeUnclean(s.dataDir, s.clock.now());
       // Places once chosen for storage are closed to agents before any of them runs.
       await choiceOf(s);
     },
@@ -239,10 +244,10 @@ export const app: LeafFactory<'app'> = (s) => {
         }
       },
       async state() {
-        return { ...(await appState(s, since)), storageChoice: (await choiceOf(s)).status() };
+        return { ...(await appState(s, since, unclean)), storageChoice: (await choiceOf(s)).status() };
       },
       async app_control_state({ by }) {
-        const state = await appState(s, since);
+        const state = await appState(s, since, unclean);
         const starters = new Map(state.conversations.map((c) => [c.id, c.startedBy ?? null]));
         const family = (id: string): string | undefined => familyRoot(id, (at) => starters.get(at));
         return keepFamily(state, by ?? undefined, family);
@@ -292,9 +297,10 @@ export const app: LeafFactory<'app'> = (s) => {
         const file = await picked(s.shell('pickFile', { filter: JSON_FILES }), 'error.theme.read');
         return file === null ? null : importTheme(file);
       },
-      // contract-request: nothing records an unclean exit here yet (src/projects/crash.ts), so there is none to forget.
-      dismiss_unclean_exit() {},
-      problem_report: ({ language, crash }) => prepareReport(s.dataDir, s.version, language, crash),
+      dismiss_unclean_exit() {
+        unclean = null;
+      },
+      problem_report: ({ language, crash }) => prepareReport(s.dataDir, s.version, commit, language, crash),
       async set_shell_texts({ texts }) {
         if (!shellTexts(texts)) throw new Fail('error.host.badArgs');
         await s.shell('setTexts', { texts: texts as never });

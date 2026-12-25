@@ -21,6 +21,7 @@ import { appTools } from '../engine/tools.ts';
 import { STARTUP_LOG } from '../desktop/startup.ts';
 import { logTo } from '../desktop/update/notes.ts';
 import { eventBus } from '../lib/bus.ts';
+import { endRun, installHook, startRun } from '../projects/crash.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
 import { workers } from '../lib/workers.ts';
@@ -49,6 +50,8 @@ export interface HostStart {
   /** A run with a data folder of its own, or without a window: it may name stand-ins for the CLIs. */
   readonly test: boolean;
   readonly version: string;
+  /** The commit it was built from, for the crash record and a problem report. */
+  readonly commit: string;
   /** The process that owns Faber's windows. Without one no AI operates the computer: it could reach them. */
   readonly windowsPid?: number;
   /** `Services.installedDataDir`. A test gets null whatever is said here. */
@@ -84,11 +87,13 @@ const words: ClaudeParts['words'] = persona.WORDS;
 /** The last word on it, where the world is made: a test never learns where the person's real data is. */
 export const installedOf = (test: boolean, folder: string | null): string | null => (test ? null : folder);
 
-export const startHost = async ({ dataDir, test, version, installedDataDir, windowsPid }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
+export const startHost = async ({ dataDir, test, version, commit, installedDataDir, windowsPid }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
   // Looked at before anything is written: only an empty folder is a new person, who is asked where storage goes.
   const choice = await openChoice(dataDir, test);
   await mkdir(dataDir, { recursive: true });
+  // Only a run on the person's own data keeps a record of crashes: a test, and a run with a folder of its own, ends as it likes.
+  const unhook = test ? undefined : installHook(dataDir, version, commit);
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
   const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
   // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
@@ -122,8 +127,9 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
   const newId = (): string => randomUUID();
   // The `app` module shows and answers the same requests the dispatcher records.
   const asks = askBook(() => systemClock.steady(), () => newId().slice(0, 8));
-  const world: World & { readonly asks: AskBook; readonly storageChoice: Choice } = {
+  const world: World & { readonly asks: AskBook; readonly storageChoice: Choice; readonly commit: string } = {
     asks,
+    commit,
     storageChoice: choice,
     dataDir,
     chatDir,
@@ -166,6 +172,9 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
   const run = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));
   let serving: Promise<{ close(): void } | undefined> | undefined;
   const close = async (): Promise<void> => {
+    // Before anything that takes time: the end of a Windows session gives a few seconds, and it is no crash.
+    if (!test) endRun(dataDir);
+    unhook?.();
     try {
       // First: nobody outside starts work in an engine that ends.
       (await serving)?.close();
@@ -176,6 +185,8 @@ export const startHost = async ({ dataDir, test, version, installedDataDir, wind
   };
   const { services } = engine;
   const gate = installGate(services, (id) => services.waits.resumeQueued(id));
+  // With the store's claim held no other Faber runs here, so the marker found is of a run that ended without closing.
+  if (!test) await startRun(dataDir, version, commit);
   try {
     await engine.start();
     await resumeAtStart(services, gate);
