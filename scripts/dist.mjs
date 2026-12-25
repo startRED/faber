@@ -102,8 +102,8 @@ export const APP = ['src/desktop/main.js', 'src/host/main.js', 'src/worker/entry
 export const CLI = 'src/cli/main.js';
 /** What the test edition's uninstaller runs. */
 export const EDITION_REMOVE = 'src/edition_remove.js';
-/** Windows' name for a Faber packed under `product`, in its shortcuts and its windows. */
-const bundleOf = (product) => (product === 'Faber' ? 'io.github.startred.faber' : `io.github.startred.faber.${product.toLowerCase()}`);
+/** Windows' name for a Faber packed under another name, in its shortcuts and its windows. */
+const bundleOf = (product) => `io.github.startred.faber.${product.toLowerCase()}`;
 /** The packages the engine uses, and what of them runs. */
 const PACKAGES = { marked: ['package.json', 'LICENSE', 'lib/marked.esm.js'] };
 
@@ -253,7 +253,7 @@ export async function dist({ version, product = 'Faber', edition = false, key, i
   const defines = {
     VERSION: version, VERSION4: four, PRODUCT: product, APPDIR: app, OUTFILE: installer, SIZE_KB: kilobytes, UNFILES: unfiles,
     MANUFACTURER: real ? 'github' : product.toLowerCase(),
-    BUNDLEID: bundleOf(product),
+    BUNDLEID: real ? 'io.github.startred.faber' : bundleOf(product),
   };
   const compiler = await nsis(path.join(out, 'tools'));
   run(compiler, ['-V2', '-WX', '-INPUTCHARSET', 'UTF8', ...Object.entries(defines).map(([name, value]) => `-D${name}=${value}`),
