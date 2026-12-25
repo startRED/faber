@@ -1,7 +1,8 @@
 // What the history keeps on disk (`points/*.json`, `journals/*.json`), as `rewindSavedPoint` and `rewindJournal` of
 // src/shared/codec write it. A folder's history names tens of thousands of files, so in memory their security data and
 // identities are one-byte strings instead of lists of numbers, and equal ones are shared while a history is read.
-import { type Codec, type Field, type Writing, bool, byteOrder, def, list, nullable, opt, req, set, str, struct, tuple, u64 } from '../../shared/codec/codec.ts';
+import { type Codec, type Field, type Fields, type Writing, bool, byteOrder, def, list, nullable, opt, req, set, str, struct, tuple, u64 } from '../../shared/codec/codec.ts';
+import { encode } from '../../shared/codec/json.ts';
 import { rewindMode, rewindSavedConversation } from '../../shared/codec/projects.ts';
 import { rewindPoint } from '../../shared/codec/model.ts';
 import type { RewindCoverage, RewindPoint } from '../../shared/model.ts';
@@ -167,6 +168,7 @@ const imageWith = (pool: Pool): Codec<Image> => ({
   }),
 });
 const PLAIN: Writing = { text: true, ordered: false };
+const IMAGE = imageWith(NO_POOL);
 const textSet = (pool: Pool): Codec<Set<string>> => ({
   read: (v, at) => new Set(list(str).read(v, at).map(pool.text)),
   write: (v, to) => set(str).write([...v], to),
@@ -193,6 +195,7 @@ const filesWith = (pool: Pool): Codec<Map<string, Image>> => {
 export interface Records {
   readonly point: Codec<Point>;
   readonly journal: Codec<Journal>;
+  readonly fields: { readonly journal: Fields<Journal>; readonly operation: Fields<FileOperation> };
 }
 export const recordsWith = (pool: Pool = NO_POOL): Records => {
   const image = imageWith(pool);
@@ -222,7 +225,7 @@ export const recordsWith = (pool: Pool = NO_POOL): Records => {
     review_shared: opt(bool) as Field<boolean>,
   });
   const temporary: Codec<TemporaryFile> = struct<TemporaryFile>({ path: req(str), identity: nullable(byteList) });
-  const operation: Codec<FileOperation> = struct<FileOperation>({
+  const operation: Fields<FileOperation> = {
     path: req(str),
     before: nullable(image),
     after: nullable(image),
@@ -231,8 +234,8 @@ export const recordsWith = (pool: Pool = NO_POOL): Records => {
     temporary: nullable(temporary),
     displaced: nullable(temporary),
     installing: def(bool, () => false),
-  });
-  const journal: Codec<Journal> = struct<Journal>({
+  };
+  const journal: Fields<Journal> = {
     id: req(str),
     conversation: req(str),
     point: nullable(str),
@@ -243,7 +246,7 @@ export const recordsWith = (pool: Pool = NO_POOL): Records => {
     root_identity: req(byteList),
     at: req(u64),
     expires: req(u64),
-    operations: req(list(operation)),
+    operations: req(list(struct<FileOperation>(operation))),
     before: req(rewindSavedConversation),
     after: req(rewindSavedConversation),
     files_done: req(bool),
@@ -251,6 +254,31 @@ export const recordsWith = (pool: Pool = NO_POOL): Records => {
     redo: req(bool),
     retained: req(list(tuple<[string, Image]>(str, image))),
     partial: req(bool),
-  });
-  return { point, journal };
+  };
+  return { point, journal: struct<Journal>(journal), fields: { journal, operation } };
+};
+
+type Texts<T> = { readonly [K in keyof T]?: (value: T[K]) => string };
+/** An object of these fields, all of them there, with the text of some made by `own`. */
+const objectText = <T extends object>(fields: Fields<T>, value: T, own: Texts<T>): string =>
+  `{${(Object.entries(fields) as [keyof T & string, Field<unknown>][]).map(([name, field]) => `"${name}":${own[name]?.(value[name]) ?? JSON.stringify(field.write(value[name], PLAIN))}`).join(',')}}`;
+/**
+ * The text of a journal, as `encode` makes it. A restore writes its journal again at every step, and a step changes one
+ * operation: the versions of the files and the conversation, which nobody changes in place, are made into text once.
+ */
+export const journalTexts = ({ fields }: Records): ((journal: Journal) => string) => {
+  const once = <T extends object>(make: (value: T) => string): ((value: T) => string) => {
+    const made = new WeakMap<T, string>();
+    return (value) => {
+      const text = made.get(value) ?? make(value);
+      made.set(value, text);
+      return text;
+    };
+  };
+  const image = once((value: Image) => encode(IMAGE, value));
+  const version = (value: Image | null): string => (value ? image(value) : 'null');
+  const saved = once((value: RewindSavedConversation) => encode(rewindSavedConversation, value));
+  const operations = (all: readonly FileOperation[]): string => `[${all.map((one) => objectText(fields.operation, one, { before: version, after: version })).join(',')}]`;
+  const retained = (all: readonly (readonly [string, Image])[]): string => `[${all.map(([path, one]) => `[${encode(str, path)},${image(one)}]`).join(',')}]`;
+  return (journal) => objectText(fields.journal, journal, { operations, retained, before: saved, after: saved });
 };

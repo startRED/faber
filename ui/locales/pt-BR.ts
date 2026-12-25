@@ -1745,6 +1745,7 @@ export const ptBR: Messages = {
   'error.rewind.tooLarge': 'Este arquivo é grande demais pra salvar uma cópia.',
   'error.rewind.unavailable': 'A cópia dos arquivos desta mensagem está indisponível.',
   'note.rewind.damaged': 'O registro de uma restauração anterior nesta pasta está danificado, então o Faber não consegue terminar nem desfazer essa restauração. Confira se os seus arquivos estão como você quer. Pode haver uma versão antiga ao lado de algum deles, com um nome que começa com .faber-rewind.',
+  'note.rewind.later': 'O registro de uma restauração anterior nesta pasta parece ser de um Faber mais novo, então este não consegue terminar nem desfazer essa restauração. Ele deixou o registro onde está, para o Faber mais novo, por até 30 dias. Confira se os seus arquivos estão como você quer. Pode haver uma versão antiga ao lado de algum deles, com um nome que começa com .faber-rewind.',
   'note.rewind.half': 'A restauração foi interrompida: alguns arquivos voltaram e outros não. Escolha Refazer para deixar os arquivos como estavam antes dela.',
   'note.rewind.oldHandle': 'Outro app com um arquivo já aberto pode alterá-lo depois da restauração.',
   'note.rewind.recovery': 'A restauração foi interrompida',

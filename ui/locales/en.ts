@@ -1746,6 +1746,7 @@ export const en = {
   'error.rewind.tooLarge': 'This file is too large to save a copy.',
   'error.rewind.unavailable': 'No saved file copy is available for this message.',
   'note.rewind.damaged': 'The record of an earlier restore in this folder is damaged, so Faber cannot finish or undo that restore. Check that your files are as you want them. An older version of one may be beside it, under a name that starts with .faber-rewind.',
+  'note.rewind.later': 'The record of an earlier restore in this folder seems to come from a newer Faber, so this one cannot finish or undo that restore. It left the record where it is, for the newer Faber, for up to 30 days. Check that your files are as you want them. An older version of one may be beside it, under a name that starts with .faber-rewind.',
   'note.rewind.half': 'Restore was interrupted: some files went back and others did not. Choose Redo to have the files as they were before it.',
   'note.rewind.oldHandle': 'Another app with a file already open may change it after the restore.',
   'note.rewind.recovery': 'Restore was interrupted',
