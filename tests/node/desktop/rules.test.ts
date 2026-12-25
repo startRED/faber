@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { publicHttps } from '../../../src/desktop/address.ts';
+import { createLink } from '../../../src/desktop/link.ts';
+import { clean, withLine } from '../../../src/desktop/log.ts';
+import { granted } from '../../../src/desktop/microphone.ts';
+import { answerTo, builtOrTold, dataFolder, frameColor, loaderHashes, navigationAllowed, openingSize, PROFILE, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
+
+const PAGE = 'faber-visual://localhost/0123456789abcdef0123456789abcdef.html';
+
+test('the window stays on the screen, a frame on a drawn page and a frame inside it nowhere', () => {
+  for (const own of ['faber://app/', 'faber://app/index.html?checks']) assert.ok(navigationAllowed(own, 'top'), own);
+  for (const address of [
+    'about:blank', 'about:srcdoc', 'blob:faber://app/id', 'https://example.com/', 'file:///C:/page.html', 'data:text/html,hello',
+    'javascript:alert(1)', 'http://localhost:5173/', 'faber://other/', 'faber://user@app/', PAGE, 'not a url', '',
+  ]) assert.ok(!navigationAllowed(address, 'top'), address);
+  assert.ok(navigationAllowed(PAGE, 'child') && navigationAllowed('about:blank', 'child'));
+  for (const address of ['about:srcdoc', 'about:blank#page', 'https://example.com/', 'faber://app/', `${PAGE}?q=x`, `${PAGE}#x`, 'faber-visual://localhost/other.html', 'faber-visual://app/0123456789abcdef0123456789abcdef.html']) {
+    assert.ok(!navigationAllowed(address, 'child'), address);
+  }
+  for (const address of [PAGE, 'about:blank', 'about:srcdoc', 'https://example.com/']) assert.ok(!navigationAllowed(address, 'nested'), address);
+});
+
+test('the first window fits the work area of common laptops', () => {
+  // Screen, taskbar taken off, and scale. The invisible resize borders of a centred window need 8 logical px a side.
+  for (const [width, height, scale] of [[1920, 1008, 1.5], [1366, 720, 1], [2560, 1504, 2], [1920, 1128, 1.5]] as const) {
+    const room = { width: width / scale, height: height / scale };
+    const size = openingSize(room);
+    assert.ok(size.width + 16 <= room.width && size.height + 16 <= room.height, `${width}x${height} at ${scale}`);
+    assert.ok(size.width >= 720 && size.height >= 480);
+  }
+  assert.deepEqual(openingSize({ width: 1920, height: 1032 }), { width: 1280, height: 800 }, 'a roomy screen keeps the usual size');
+});
+
+test('a window that fails twice is told once and one that fails once just opens', async () => {
+  for (const [failures, opens, told] of [[0, true, 0], [1, true, 0], [2, false, 1]] as const) {
+    let [tries, waits, said] = [0, 0, 0];
+    const built = await builtOrTold(
+      () => { if (++tries <= failures) throw new Error('the profile is locked'); return 'window'; },
+      async () => void waits++,
+      () => void said++,
+    );
+    assert.deepEqual([built !== null, said, waits], [opens, told, Math.min(failures, 1)], `${failures} failures`);
+  }
+});
+
+test('the first colour is the saved look, and the default one when the look is not usable', () => {
+  assert.equal(frameColor(undefined), '#08080a');
+  assert.equal(frameColor({ base: 'unknown' }), '#08080a');
+  assert.notEqual(frameColor({ base: 'manha' }), '#08080a');
+  assert.equal(frameColor({ base: 'sala', ground: 'manha' }), frameColor({ base: 'manha' }), 'a ground replaces the surfaces');
+  assert.equal(frameColor({ base: 'sala', colors: { frame: '#ABCDEF' } }), '#abcdef');
+  assert.equal(frameColor({ base: 'sala', colors: { frame: 'red' } }), '#08080a');
+});
+
+test('the page runs its own loader and no other inline script', () => {
+  const page = '<script>start()</script><script type="application/faber-module" src="x"></script>';
+  assert.equal(loaderHashes(page).length, 1);
+  const policy = screenPolicy(page);
+  assert.ok(policy.includes(`script-src 'self' ${loaderHashes(page)[0]} 'strict-dynamic'`));
+  assert.ok(!/unsafe-eval|https:|\*/.test(policy) && !/script-src[^;]*unsafe-inline/.test(policy), policy);
+});
+
+test('an address names only files inside the screen folder', () => {
+  const folder = path.resolve('dist');
+  assert.equal(screenPath('faber://app/', folder), path.join(folder, 'index.html'));
+  assert.equal(screenPath('faber://app/assets/a%20b.js?x#y', folder), path.join(folder, 'assets', 'a b.js'));
+  for (const address of ['faber://app/%2e%2e%2f%2e%2e%2fpackage.json', 'faber://app/..%5c..%5cpackage.json', 'faber://app/a%00b', 'faber://app/%zz', 'faber://other/index.html', 'https://app/index.html']) {
+    assert.equal(screenPath(address, folder), null, address);
+  }
+});
+
+test('Faber says what it is without starting, and its data is never beside the program', () => {
+  assert.equal(answerTo(['--version'], '3.0.0'), 'Faber 3.0.0');
+  assert.match(answerTo(['-h'], '3.0.0') ?? '', /^Faber 3\.0\.0\nOpens the app\./);
+  assert.equal(answerTo(['--autostart'], '3.0.0'), null);
+  assert.equal(answerTo([], '3.0.0'), null);
+  assert.equal(dataFolder({}, 'C:/config'), path.join('C:/config', 'Faber'));
+  assert.equal(dataFolder({ FABER_DATA_DIR: 'F:/x' }, 'C:/config'), 'F:/x');
+  assert.ok(!['webview', 'webview-tauri2'].includes(PROFILE), 'Faber 2.0 reads those as its own');
+});
+
+test('only the microphone and the clipboard, and only for the screen', () => {
+  const screen = 'faber://app/index.html';
+  assert.ok(granted({ permission: 'media', media: ['audio'] }, screen));
+  assert.ok(granted({ permission: 'clipboard-read', media: [] }, screen));
+  for (const media of [['video'], ['audio', 'video'], []]) assert.ok(!granted({ permission: 'media', media }, screen), `${media}`);
+  for (const permission of ['geolocation', 'notifications', 'midi', 'display-capture', 'fullscreen', 'openExternal', 'hid']) assert.ok(!granted({ permission, media: [] }, screen), permission);
+  for (const page of ['https://example.com/', 'http://localhost:3000/', PAGE, 'about:blank', 'blob:faber://app/id', 'data:text/html,hello', '', 'not a url', 'faber://app.evil.test/']) {
+    assert.ok(!granted({ permission: 'media', media: ['audio'] }, page), page);
+    assert.ok(!granted({ permission: 'clipboard-read', media: [] }, page), page);
+  }
+});
+
+test('a drawn page reaches public hosts and nothing of this computer or its network', () => {
+  for (const address of [
+    'http://example.com/', 'https://localhost/', 'https://a.localhost./', 'https://router/', 'https://router.:443/', 'https://printer.home/', 'https://127.9.0.1/',
+    'https://2130706433/', 'https://0x7f000001/', 'https://10.12.0.1/', 'https://172.16.0.1/', 'https://172.31.255.255/', 'https://192.168.0.1/', 'https://169.254.0.1/',
+    'https://100.64.0.1/', 'https://100.127.255.255/', 'https://240.0.0.1/', 'https://255.255.255.254/', 'https://[::1]/', 'https://[::]/', 'https://[fd00::1]/',
+    'https://[fe80::1]/', 'https://[fec0::1]/', 'https://[64:ff9b::7f00:1]/', 'https://[::7f00:1]/', 'https://[::ffff:127.0.0.1]/', 'https://[::ffff:10.0.0.1]/',
+    'https://[::ffff:192.168.0.1]/', 'https://user:pass@example.com/', 'https://ipc.localhost/', 'https://tauri.localhost/', 'ws://example.com/', 'nonsense',
+  ]) assert.ok(!publicHttps(address), address);
+  for (const address of [
+    'https://example.com/', 'https://localhost.example.com/', 'https://127.example.com/', 'https://8.8.8.8/', 'https://172.32.0.1/', 'https://100.63.255.255/',
+    'https://100.128.0.1/', 'https://[2606:4700:4700::1111]/', 'https://[::ffff:8.8.8.8]/',
+  ]) assert.ok(publicHttps(address), address);
+});
+
+test('a log keeps its newest whole lines and never an address or a path of the person', () => {
+  assert.equal(clean('cannot open C:\\Users\\ana\\x.db (https://host/a?t=1) now\n'), 'cannot open <path> <url> now');
+  assert.equal(clean('x'.repeat(500)).length, 200);
+  let log = '';
+  for (let i = 0; i < 3000; i++) log = withLine(log, `${i} é shown`);
+  assert.ok(Buffer.byteLength(log) <= 32 * 1024 && log.endsWith('2999 é shown\n'));
+  assert.match(log, /^\d+ é shown\n/, 'it starts at a whole line');
+});
+
+test('two ends ask each other, and an end that is gone fails what waited', async () => {
+  type Any = Record<string, { args: never; answer: unknown }>;
+  const make = () => {
+    const [left, right] = [
+      createLink<Any>((frame) => queueMicrotask(() => right.heard(structuredClone(frame))), { twice: ({ n }: { n: number }) => n * 2 }),
+      createLink<Any>((frame) => queueMicrotask(() => left.heard(structuredClone(frame))), {
+        refuse: () => { throw { key: 'error.x', detail: 'why' }; },
+        broken: async () => { throw new Error('error.y'); },
+        never: () => new Promise(() => {}),
+      }),
+    ] as const;
+    return [left, right];
+  };
+  const [left, right] = make();
+  assert.equal(await right!.call('twice', { n: 4 } as never), 8);
+  await assert.rejects(left!.call('refuse', null as never), { key: 'error.x', detail: 'why' });
+  await assert.rejects(left!.call('broken', null as never), { message: 'error.y' });
+  await assert.rejects(left!.call('toString', null as never), { message: 'error.host.badRequest' }, 'an inherited name is no handler');
+  const waiting = left!.call('never', null as never);
+  left!.closed('error.host.stopped');
+  await assert.rejects(waiting, { message: 'error.host.stopped' });
+  await assert.rejects(left!.call('never', null as never), { message: 'error.host.stopped' });
+  assert.equal(left!.heard('noise'), false);
+});
+
+test('every window command of the screen is one the shell knows', () => {
+  const list = /WINDOW_COMMANDS = new Set\(\[([\s\S]*?)\]\)/.exec(readFileSync('ui/shell.ts', 'utf8'))?.[1] ?? '';
+  const names = [...list.matchAll(/'([a-z_]+)'/g)].map(([, name]) => name);
+  const rust = readFileSync('src-tauri/src/main.rs', 'utf8');
+  const own = /tauri::generate_handler!\[([\s\S]*?)\];/.exec(rust)?.[1] ?? '';
+  const today = [...own.replace(/#\[[^\n]*\n/g, '').matchAll(/\b([a-z_]+)\b/g)].map(([, name]) => name).filter((name) => !name?.startsWith('first_user_'));
+  assert.deepEqual([...names].sort(), today.sort());
+});
