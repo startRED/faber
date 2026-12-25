@@ -41,6 +41,7 @@ import type { SiblingsPlus } from './siblings.ts';
 import type { WaitsPlus } from './waits.ts';
 import { retainedFailureTail } from './siblings/masking.ts';
 import { installHold } from './install_gate.ts';
+import { cacheHealth } from './cache_health.ts';
 import { isCliCommand, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
 import { cleanTmp } from '../store/permissions.ts';
 import { newFiles } from '../store/workspace.ts';
@@ -617,6 +618,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const look = lookOf(m);
     if (look) m.look = look;
   };
+  const cacheUse = cacheHealth(s);
   const done = (turn: Turn, event: DoneEvent): void => {
     const { conversation } = turn;
     const c = s.conversations.get(conversation);
@@ -636,6 +638,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const vendor = reply.vendor ?? live?.vendor ?? 'claude';
     const model = live?.model ?? reply.model ?? '';
     const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens, incomplete } = event;
+    cacheUse(conversation, vendor, model, live, event);
     const native = event.costTotalUsd;
     const cost = native ?? apiPriceForPrompt(model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens, vendor === 'codex' ? 0 : inputTokens) ?? undefined;
     const now = s.clock.now();
