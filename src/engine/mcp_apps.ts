@@ -152,7 +152,10 @@ export function mcpApps(s: Services, serverIdentity: (id: string) => string | un
    * switched off for the project, removed, or set up differently since the call ran. All of it is decided at one moment. */
   const heldBy = async (conversation: string, call: string): Promise<Held> => {
     if (!tuningOf(s.store.settings.now()).apps) throw new Fail('error.app.off');
-    const opened = await s.conversations.open(conversation);
+    const opened = await s.conversations.open(conversation).catch((e: unknown) => {
+      // Its step went with it: the app says the same as for a step that is not there.
+      throw e instanceof Fail && e.key === 'error.conversationGone' ? new Fail('error.messageGone') : e;
+    });
     const [message, tool] = (opened.area === 'project' && stepOf(opened.messages, call)) || [];
     if (!message?.vendor || !tool?.app) throw new Fail('error.messageGone');
     const { app } = tool;
