@@ -133,7 +133,8 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
     if (!cli) return;
     const help = await parts.programs
       .run({ file: cli.command, args: [...cli.prefix, '--help'], cwd: parts.dataDir, env: markedEnv(), withinMs: HELP_MS })
-      .then(({ stdout }) => new TextDecoder().decode(stdout), () => '');
+      // A help that failed, or came half, says nothing of what this CLI takes.
+      .then(({ code, cut, stdout }) => (code === 0 && !cut ? new TextDecoder().decode(stdout) : ''), () => '');
     flags = flagsFromHelp(help);
     forks = supportsFork(help);
   };

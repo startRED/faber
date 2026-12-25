@@ -517,7 +517,18 @@ test('what Auto read of a waiting message decides when it joins and whether it i
   apart = false;
   desk.s.turns.showQueue(id);
   assert.equal(desk.s.conversations.get(id)?.queued?.[0]?.after, true, 'what the person chose stays');
+  const edit = () => desk.call('edit_queued', { id, turnId: item?.id as string, text: 'Harder' });
+  const waits = () => desk.s.conversations.get(id)?.queued?.[0]?.after ?? false;
+  await edit();
+  assert.equal(waits(), true, 'told to wait, it waits with other words too');
   await desk.call('time_queued', { id, turnId: item?.id as string, after: false });
+  apart = true;
+  desk.s.turns.showQueue(id);
+  assert.equal(waits(), false, 'the person let it join');
+  await edit();
+  assert.equal(waits(), true, 'its new words are read again');
+  apart = false;
+  desk.s.turns.showQueue(id);
   desk.says(id, { type: 'tool', id: 'step', name: 'Read', input: {} } as never);
   desk.says(id, { type: 'toolResult', id: 'step', ok: true, text: '', parts: [] } as never);
   desk.says(id, { type: 'injected', tag: item?.id } as never);

@@ -8,7 +8,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
-import type { WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from '../../../src/engine/sessions.ts';
+import type { WithAdvertised, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from '../../../src/engine/sessions.ts';
 import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
@@ -83,6 +83,13 @@ test('a CLI updated in its place is asked again what it can do, before the next 
   await start();
   await start();
   assert.equal(probes(), 2);
+});
+
+test('the commands a CLI names are known to every new chat, whatever becomes of the conversation that heard them', async () => {
+  const { say, services, pass } = await withSession();
+  say({ type: 'commands', commands: [{ name: 'review', skill: false }] } as unknown as EngineEvent);
+  pass(120_000);
+  assert.deepEqual([...(services.sessions as unknown as WithAdvertised).advertised], [['claude', [{ name: 'review', skill: false }]]]);
 });
 
 test('an idle process closes after two minutes', async () => {

@@ -41,3 +41,20 @@ test('a check looks for the CLIs without asking the disk on the main loop, and o
   await app.refresh();
   assert.equal(app.cli('codex')?.command, join(own, 'codex.exe'));
 });
+
+test('the CLI of every AI, and the commands Faber runs for Codex, build on the budget the whole PC shares', { skip: !windows }, async () => {
+  for (const name of ['CI', 'MAKEFLAGS', 'CARGO_MAKEFLAGS']) delete process.env[name];
+  const [{ launcher }, { codexParts }] = [await import('../../../src/host/world.ts'), await import('../../../src/host/codex.ts')];
+  const args = ['-e', 'console.log(process.env.CARGO_MAKEFLAGS)'];
+  const cli = { command: process.execPath, prefix: [] };
+  const lines: string[] = [];
+  const { process: agent } = await (await launcher({ standIns: false, changed: () => {} })).open({ cli, args, cwd: import.meta.dirname, env: {} });
+  agent.onLine((line) => void lines.push(line));
+  await new Promise<void>((done) => agent.onExit(done));
+  await agent.kill();
+  const command = await codexParts(() => false).spawn({ file: cli.command, args, cwd: import.meta.dirname });
+  for await (const piece of command.stdout) lines.push(String(piece).trim());
+  await command.exited;
+  command.close();
+  assert.deepEqual(lines, Array(2).fill('-j --jobserver-auth=faber-build-jobs'));
+});
