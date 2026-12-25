@@ -450,3 +450,47 @@ test('what Auto read of a waiting message decides when it joins and whether it i
   const question = desk.s.conversations.get(id)?.messages.find((m) => m.id === item?.id);
   assert.deepEqual([question?.text, question?.joins], ['Harder', undefined], 'another subject is a request of its own');
 });
+
+test('a permission request is decided on what the CLI sent, and one taken back in the same breath leaves no card', async (t) => {
+  const desk = await deskOf(t, { settings: { permissions: 'ask' } });
+  const { id } = await desk.working();
+  const input = { path: 'x', shown: 'all of it', bigger: true, planBoundary: 'no' };
+  await desk.asks(id, 'mcp', 'mcp__files__write', input);
+  assert.deepEqual(desk.card(id, 'mcp')?.input, input, 'the person sees every argument of the tool');
+  desk.says(id, { type: 'permission', requestId: 'gone', tool: 'mcp__files__write', input: {} });
+  desk.says(id, { type: 'permissionWithdrawn', requestId: 'gone' } as never);
+  await settled();
+  await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual(desk.waiting(id), ['mcp']);
+});
+
+test('one whose approval breaks at once is refused', async (t) => {
+  const approvals: ModuleFactory<'approvals'> = () => ({ port: { ...notPorted<ReturnType<ModuleFactory<'approvals'>>['port']>('approvals'), mode: () => 'ask', turnOver: () => {}, asked: () => { throw new Error('broken'); } } });
+  const desk = await deskOf(t, { replaced: { approvals } });
+  const { id } = await desk.working();
+  desk.says(id, { type: 'permission', requestId: 'r', tool: 'Write', input: {} });
+  await settled();
+  assert.deepEqual(desk.answers(), ['r:no']);
+});
+
+test('a paused project takes no message, and none is recorded', async (t) => {
+  const desk = await deskOf(t);
+  await desk.s.projects.edit('p', (project) => ({ ...project, paused: true }));
+  assert.equal(await keyOf(desk.s.turns.send(asks('Go', { area: 'project', projectId: 'p' }))), 'reason.project.paused');
+  assert.deepEqual([...desk.s.conversations.loaded()], []);
+});
+
+test('an app of a call reaches the tools after its reply ended too, and keeps the session while it asks', async (t) => {
+  const apps: string[] = [];
+  let asking = false;
+  const desk = await deskOf(t, { replaced: { tools: () => ({ port: { busy: () => false, working: () => asking, app: (id: string, { tool }: { tool: string }) => void apps.push(`${id} ${tool}`) } as never }) } });
+  const { id } = await desk.working();
+  const app = { type: 'app', id: 'call', server: 'files', uri: 'ui://x' };
+  desk.says(id, { ...app, tool: 'during' } as never);
+  ends(desk, id);
+  desk.says(id, { ...app, tool: 'after' } as never);
+  assert.deepEqual(apps, [`${id} during`, `${id} after`]);
+  assert.equal(desk.s.turns.busy(id), false);
+  asking = true;
+  assert.equal(desk.s.turns.busy(id), true);
+});

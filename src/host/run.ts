@@ -13,6 +13,7 @@ import * as persona from '../drivers/persona.ts';
 import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { installGate } from '../engine/install_gate.ts';
 import { notPorted } from '../engine/not_ported.ts';
+import type { WaitsPlus } from '../engine/waits.ts';
 import { eventBus } from '../lib/bus.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
@@ -148,7 +149,9 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   const { services } = engine;
   const gate = installGate(services, (id) => services.waits.resumeQueued(id));
   // What the last update cut is worth a try, never a Faber that does not open.
-  await gate.resumeAfterUpdate().catch(() => log('the work an update cut could not be read'));
+  const updated = await gate.resumeAfterUpdate().catch((): readonly string[] => (log('the work an update cut could not be read'), []));
+  // contract-request: `resumeCut` belongs in the port. Which leaders a quiet team keeps comes with `siblings`.
+  await (services.waits as Partial<WaitsPlus>).resumeCut?.({ updated, leaders: new Set() }).catch(() => log('the work the last close cut could not be read'));
   return {
     engine,
     install: installCalls(gate),

@@ -613,16 +613,15 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const permission = (turn: Turn | undefined, live: LiveSession | undefined, event: Extract<EngineEvent, { type: 'permission' }>): void => {
     const deny = (): void => void live?.session.answer(event.requestId, false);
     if (!turn || replyOf(turn)?.status !== 'streaming') return deny();
-    // These marks are Faber's own: a CLI cannot put them on a card.
-    const input = typeof event.input === 'object' && event.input !== null && !Array.isArray(event.input) ? Object.fromEntries(Object.entries(event.input).filter(([name]) => !['bigger', 'planBoundary', 'shown'].includes(name))) : event.input;
-    // Whatever breaks while it is decided, the answer is no.
-    Promise.resolve()
-      .then(() => s.approvals.asked(refOf(turn), { requestId: event.requestId, tool: event.tool, input, askedAt: s.clock.now() }))
-      .then(() => watch.weigh(turn.conversation))
-      .catch((e: unknown) => {
-        s.log(`a permission request was refused: ${wordsOf(e)}`);
-        deny();
-      });
+    // At once, since the CLI may take it back in the same breath. Whatever breaks while it is decided, the answer is no.
+    const decided = async (): Promise<void> => {
+      await s.approvals.asked(refOf(turn), { requestId: event.requestId, tool: event.tool, input: event.input, askedAt: s.clock.now() });
+      watch.weigh(turn.conversation);
+    };
+    decided().catch((e: unknown) => {
+      s.log(`a permission request was refused: ${wordsOf(e)}`);
+      deny();
+    });
   };
   /** The result goes to the reply that holds the call, which may be an earlier one. */
   const stepEnded = (conversation: string, turn: Turn | undefined, event: Extract<EngineEvent, { type: 'toolResult' }>, folder: string): void => {
