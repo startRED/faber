@@ -123,8 +123,15 @@ if (options.engines) {
         cpSync(seeded, data, { recursive: true });
         const child = spawn(APPS[app][0], APPS[app][1], { cwd: world, stdio: 'ignore' });
         try {
-          const page = await openPage(9333, Date.now() + 90_000, () => child.exitCode !== null);
-          await page.run(`new Promise((done) => { const look = () => document.querySelector('.app .composer textarea') ? done(true) : setTimeout(look, 50); look(); })`);
+          // The first page the port lists may still be replaced by the app's own.
+          let page;
+          for (const late = Date.now() + 90_000; ;) {
+            page = await openPage(9333, late, () => child.exitCode !== null);
+            const ready = await page.run(`new Promise((done) => { const look = () => document.querySelector('.app .composer textarea') ? done(true) : setTimeout(look, 50); look(); })`).catch((error) => { if (Date.now() > late) throw error; });
+            if (ready) break;
+            page.close();
+            await sleep(500);
+          }
           await sleep(10_000);
           await page.run(PAGE.replace('ASK_PORT', () => askPort()));
           const seen = await measure(async (command, given) => {
