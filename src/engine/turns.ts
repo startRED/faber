@@ -28,6 +28,7 @@ import { around, sentTexts } from './sent.ts';
 import { SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
+import type { WithDraft } from './sessions/warm.ts';
 import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
 import { partsOf } from './parts.ts';
@@ -1227,7 +1228,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (known && s.changes.blocked(known.id)) throw new Fail('error.rewind.busy');
     const waits = (): boolean => known !== undefined && (taken(known.id) || soft('checks.running', () => s.checks.running(known.id), false));
     if (known && waits()) roomInQueue(known);
-    const id = known?.id ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(level && { access: { level, epoch: newEpoch(), revision: newEpoch() } }) }).id;
+    const access = level && { level, epoch: newEpoch(), revision: newEpoch() };
+    // Its session may be starting since the person began to type.
+    const draft = known ? undefined : (s.sessions as Partial<WithDraft>).takeDraft?.(area);
+    if (draft !== undefined && access) s.conversations.edit(draft, 'approvals', (c) => void (c.access = access));
+    const id = known?.id ?? draft ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(access && { access }) }).id;
     // The files are on the disk before anything is said: from here to the turn nothing waits, so no other message comes between.
     const attachments = req.files.length === 0 ? [] : await saveAttachments(s, id, req.files).catch(async (e: unknown) => {
       if (!known) await s.conversations.remove(id).catch(() => {});
