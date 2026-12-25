@@ -11,6 +11,7 @@ import { autocompactTokens, flagsFromHelp, modeForClaude, NO_TOOLS, type ServerL
 import { privateConfig } from '../../../src/drivers/claude/private_config.ts';
 import { startClaudeInCopy } from '../../../src/drivers/claude/session.ts';
 import type { Area, NativePoint, Permissions } from '../../../src/drivers/contract.ts';
+import { sandboxFolder } from '../../../src/projects/project/copy.ts';
 import { after, argsOf, denyRules, launch, NEWER, openChecks, options, paths, settingsOf, world } from './claude_support.ts';
 import { FakeProcess, fixtureText, Heard, heldClock, type Loose, TEMPORARY } from './replay.ts';
 
@@ -33,7 +34,8 @@ const count = (args: readonly string[], one: string): number => args.filter((arg
 const words = (args: readonly string[]): string => after(args, '--append-system-prompt') ?? '';
 
 mkdirSync(TEMPORARY, { recursive: true });
-const folder = mkdtempSync(join(TEMPORARY, 'launch-'));
+// The real path: a worktree may share node_modules through a junction, and no copy behind a link is the conversation's own.
+const folder = realpathSync(mkdtempSync(join(TEMPORARY, 'launch-')));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 test('every start names its permission mode, model and effort', () => {
@@ -488,7 +490,7 @@ test("a preview of the person's hooks keeps the first word alone", async () => {
 test("a guarded session in its copy has the copy's own rules, and a stop discards an approval being prepared", async () => {
   const copyPath = join(folder, 'copies', 'one');
   mkdirSync(copyPath, { recursive: true });
-  const real = realpathSync.native(copyPath);
+  const real = (await sandboxFolder(folder, 'one', { path: copyPath, branch: 'faber/one', root: folder }, copyPath)) ?? assert.fail('the copy is there');
   let here: string | undefined = real;
   const copy: GuardedCopy = { path: copyPath, folder: () => here };
   let pause: Promise<void> | undefined;
@@ -559,7 +561,7 @@ test("a guarded session in its copy has the copy's own rules, and a stop discard
 });
 
 /** A start in the copy `name`: how often the program started, with which rules, and what was heard. */
-const inCopy = (name: string, folderOf: (path: string) => string | undefined | Promise<string | undefined>) => {
+const inCopy = (name: string, folderOf: (path: string, look: () => Promise<string | undefined>) => string | undefined | Promise<string | undefined>) => {
   const path = join(folder, 'copies', name);
   mkdirSync(path, { recursive: true });
   const [process, heard, clock] = [new FakeProcess(), new Heard(), heldClock()];
@@ -568,34 +570,36 @@ const inCopy = (name: string, folderOf: (path: string) => string | undefined | P
     starts.push(given);
     return process;
   };
+  // The driver's own check: it answers with the long prefix of Windows.
+  const look = async (): Promise<string | undefined> => (await sandboxFolder(folder, name, { path, branch: 'faber/one', root: folder }, path)) ?? undefined;
   const opts = options(process, clock, launch('project'), { spawn, cwd: path, world: { ...world, dataRoots: [folder] } });
-  return { path, process, heard, clock, starts, session: startClaudeInCopy(opts, heard.sink, { path, folder: () => folderOf(path) }) };
+  return { path, process, heard, clock, starts, session: startClaudeInCopy(opts, heard.sink, { path, folder: () => folderOf(path, look) }) };
 };
 const WHOLE = (args: readonly string[] | undefined): boolean => denyRules(args ?? []).some((rule) => /^Edit\(.*\/launch-[^/]*\/\*\*\)$/.test(rule));
 
 test('a copy swapped while its start looks at it opens no other copy', { skip: process.platform !== 'win32' }, async () => {
   const other = join(folder, 'copies', 'swap-b');
   mkdirSync(other, { recursive: true });
-  const real = (path: string): string => realpathSync.native(path);
   const swap = (path: string, to: string): void => {
     renameSync(path, `${path}-away`);
     symlinkSync(to, path, 'junction');
   };
-  // Swapped after the first look; the second time it is back before the last look, and leads to the folder of every copy.
-  for (const [name, back, to] of [['swap-a', false, other], ['swap-c', true, join(folder, 'copies')], ['swap-d', true, other]] as const) {
+  // Swapped after the first look, and back before the last one in some; the last case is swapped only after its real name was read.
+  for (const [name, back, to] of [['swap-a', false, other], ['swap-c', true, join(folder, 'copies')], ['swap-d', true, other], ['swap-e', false, other]] as const) {
     let looks = 0;
-    const started = inCopy(name, async (path) => {
+    const started = inCopy(name, async (path, look) => {
       looks += 1;
-      if (looks === 1) {
-        const own = real(path);
+      if (looks === 1 && name !== 'swap-e') {
+        const own = (await look()) ?? assert.fail('the copy is in its place');
         swap(path, to);
         return own;
       }
+      if (looks === 2 && name === 'swap-e') swap(path, to);
       if (back) {
         rmSync(path);
         renameSync(`${path}-away`, path);
       }
-      return real(path);
+      return look();
     });
     await started.process.read();
     assert.ok(WHOLE(started.starts[0]), `${name}: all of the data stays closed`);

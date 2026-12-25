@@ -12,7 +12,7 @@ import { ClaudeDriver, type DriverParts } from './driver.ts';
 import type { ServerParts } from './faber_server.ts';
 import { type ClaudeLaunch, drawsApps, hooked, mcpTools } from './launch.ts';
 import { privateConfig } from './private_config.ts';
-import type { ClaudeWorld } from './world.ts';
+import { type ClaudeWorld, nativePath } from './world.ts';
 
 /** Starts the unmodified CLI with these arguments, never through a shell. `env` is added to what it inherits. */
 export type Spawner = (bin: string, args: readonly string[], cwd: string, env: Readonly<Record<string, string>>) => Promise<DriverProcess>;
@@ -70,7 +70,8 @@ const partsOf = (opts: ClaudeOptions, args: readonly string[], process: DriverPr
 const LOOK_LIMIT = 10_000;
 /** Whether `real` is the copy that holds the checked folder: not another one, nor the folder of them all. */
 const isCopyOf = (real: string, { path }: GuardedCopy, folder: string): boolean => {
-  const below = relative(real, folder);
+  // The look answers with the long prefix of Windows, which `real` does not have.
+  const below = relative(real, nativePath(folder));
   return basename(real).toLowerCase() === basename(path).toLowerCase() && !isAbsolute(below) && !/^\.\.(?:[\\/]|$)/.test(below);
 };
 /** The names its folder has, while the session works in the conversation's own copy; none when that folder is another by now. */

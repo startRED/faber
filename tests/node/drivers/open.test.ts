@@ -13,7 +13,7 @@ import type { EnvChanges } from '../../../src/native/types.ts';
 import { home } from '../../../src/projects/project/copy.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { agentEnvironment, modelOf } from '../../../src/store/local_models.ts';
-import { connectStoreRoots } from '../../../src/store/permissions.ts';
+import { claudeRulePath, connectStoreRoots } from '../../../src/store/permissions.ts';
 import { temporaryFolder } from '../temp.ts';
 import { folder, recording, server } from './agy_support.ts';
 import { identityOf, launcherOf, launchOf, NOTHING, type PlayedLauncher, TOKEN, toolServer } from './open_support.ts';
@@ -167,6 +167,51 @@ test("a guarded session writes in its conversation's own copy, asked each time, 
   assert.equal(await answer(), 'deny', 'the copy left while its card waited');
   session.close();
   agent.exit();
+});
+
+/** What a deny rule of Claude Code's settings closes, by the CLI's own meaning of its signs (checked with 2.1.335). */
+const closes = (rules: readonly string[], file: string): boolean =>
+  rules.some((rule) => {
+    const [, place] = /^Edit\((.*)\)$/.exec(rule) ?? [];
+    if (place === undefined) return false;
+    const pattern = place.replace(/\*\*\/|\*\*|\*|\?|\[[^\]]+\]|[^*?[]/g, (part) =>
+      part === '**/' ? '(?:.*/)?' : part === '**' ? '.*' : part === '*' ? '[^/]*' : part === '?' ? '[^/]' : part.length > 1 ? part : part.replace(/[.+^${}()|\\]/, '\\$&'));
+    return new RegExp(`^${pattern}(?:/|$)`, 'i').test(claudeRulePath(file));
+  });
+
+test('Claude Code starts with the rules that open its own copy and nothing else of the data, whoever asks and in every guarded mode', { skip: process.platform !== 'win32' }, async (t) => {
+  // The second holds the copies when the person chose another drive for them.
+  const [data, chosen] = [temporaryFolder('copy-rules'), temporaryFolder('copy-rules-chosen')];
+  connectStoreRoots({ dataRoots: () => [data, chosen], profileDataRoots: () => [data], externalDataRoots: () => [chosen] });
+  t.after(() => connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] }));
+  const [id, other] = ['5f1d0000-0000-4000-8000-000000000001', '5f1d0000-0000-4000-8000-000000000002'];
+  for (const root of [data, chosen]) {
+    const own = join(home(root), id);
+    for (const path of [join(own, 'src'), join(home(root), other)]) mkdirSync(path, { recursive: true });
+    const rulesOf = async (launch: Partial<Launch>, copy: SessionOpen['copy'] | null = { dataDir: root, conversation: id, copy: { path: own, branch: 'faber/one', root: join(data, 'source') } }): Promise<string[]> => {
+      const parts = claudeParts(new FakeProcess());
+      const session = claudeDriver('claude', { ...parts, dataRoots: () => [data, chosen] }).open({ launch: launchOf({ cwd: own, ...launch }), sink: () => {}, ...(copy ? { copy } : {}) });
+      for (const until = performance.now() + 5000; parts.launcher.starts.length === 0 && performance.now() < until; ) await new Promise((done) => setTimeout(done, 2));
+      session.close();
+      const args = parts.launcher.starts[0]?.args ?? assert.fail('nothing started');
+      return JSON.parse(args[args.indexOf('--settings') + 1] ?? '').permissions.deny;
+    };
+    for (const permissions of ['ask', 'acceptEdits', 'plan', 'auto'] as const) {
+      for (const [who, launch] of [['lead', {}], ['helper', { helper: 'is' }], ['resumed', { resume: 'session' }]] as const) {
+        const rules = await rulesOf({ permissions, ...launch });
+        const at = `${who} ${permissions} ${root === data ? 'beside the data' : 'on a chosen drive'}`;
+        assert.ok(!rules.includes(`Edit(${claudeRulePath(root)}/**)`), `${at}: the whole store is not closed`);
+        for (const file of [join(own, 'a.txt'), join(own, 'src', 'deep', 'b.ts')]) assert.ok(!closes(rules, file), `${at}: ${file}`);
+        const others = [join(own, '.git'), join(own, 'src', '.git'), join(home(root), other, 'a.txt'), join(home(root), `${id}2`, 'a.txt'), join(root, 'settings.json'), join(root, 'conversations', 'x.json'), join(root === data ? chosen : data, 'copies', id, 'a.txt')];
+        for (const file of others) assert.ok(closes(rules, file), `${at}: ${file}`);
+      }
+    }
+    // Nothing says which copy it works in, or the folder is not that one.
+    for (const [launch, copy] of [[{}, null], [{ cwd: join(home(root), other) }, undefined]] as const) {
+      const rules = await rulesOf({ permissions: 'ask', ...launch }, copy);
+      assert.ok(closes(rules, join(own, 'a.txt')) && closes(rules, join(home(root), other, 'a.txt')));
+    }
+  }
 });
 
 test('Claude Code gets the same token, hidden and ended the same way', async () => {
