@@ -98,9 +98,9 @@ test('turned off, or with no money for it, the next step is the person’s', asy
   billed.around.snaps.claude = { ...billed.s.routing.snap('claude'), billing: 'usageBilled' };
   await closes(billed, b.id, box('needsYou', LEFT));
   assert.equal(sent(billed, b.id).length, 1);
-  await billed.s.store.projects.change((all) => all.map((p) => ({ ...p, paused: true })));
   billed.around.snaps = {};
   const c = await billed.working('project');
+  await billed.s.store.projects.change((all) => all.map((p) => ({ ...p, paused: true })));
   await closes(billed, c.id, box('needsYou', LEFT));
   assert.equal(sent(billed, c.id).length, 1, 'a paused project starts nothing');
 });

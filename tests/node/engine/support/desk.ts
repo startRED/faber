@@ -11,7 +11,7 @@ import { turns } from '../../../../src/engine/turns.ts';
 import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
 import { type BackgroundWork, backgroundWork } from '../../../../src/engine/waits/background.ts';
 import type { Work } from '../../../../src/engine/waits/others.ts';
-import { snap, type Snap } from '../../../../src/core/budget.ts';
+import { gate, snap, type Snap } from '../../../../src/core/budget.ts';
 import type { LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
 import type { TurnRef } from '../../../../src/contract/state.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
@@ -200,7 +200,11 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     routing: (s) => {
       const { port } = (standIns.routing as ModuleFactory<'routing'>)(s);
       const free = snap({ billing: 'subscription' });
-      return { port: { ...port, vendors: () => around.vendors, snap: (v) => around.snaps[v] ?? free, fallback: () => ({ vendor, model: null, effort: 'medium', reason: 'reason.chosen', pace: null }) } };
+      const whyNot = (vendor: Vendor): string | null => {
+        const why = vendor === 'local' ? null : gate(around.snaps[vendor] ?? free, null, { userTurn: { byHand: false } }, false, clock.now() / 1000);
+        return why === null ? null : why === 'billing' ? 'error.billedPerUse' : 'error.quotaOut';
+      };
+      return { port: { ...port, vendors: () => around.vendors, snap: (v) => around.snaps[v] ?? free, whyNot, fallback: () => ({ vendor, model: null, effort: 'medium', reason: 'reason.chosen', pace: null }) } };
     },
     helpers: () => ({ port: { running: (id) => around.helpers.get(id) ?? [], stop: (id) => void stopped.push(id), settle: () => {}, stopLooser: (web) => void loose.push(web), start: () => {} } }),
     projects: (s) => ({
@@ -248,10 +252,14 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     },
     /** The CLI asks, and it was decided. */
     async asks(id: string, requestId: string, tool: string, input: unknown = {}): Promise<void> {
+      const before = heard.length;
       s.turns.heard(id, live.get(id)?.sid ?? 0, { type: 'permission', requestId, tool, input });
       await settled();
-      // The folder of the conversation is looked at on the real disk.
-      await new Promise((done) => setTimeout(done, 15));
+      // The folder of the conversation is looked at on the real disk, which takes its time on a busy PC. One that gets neither a
+      // card nor an answer is waited for a little.
+      const decided = (): boolean => heard.length > before || (s.conversations.get(id)?.messages.some((m) => m.permissions?.some((p) => p.requestId === requestId)) ?? false);
+      for (let i = 0; i < 40 && !decided(); i += 1) await new Promise((done) => setTimeout(done, 5));
+      await settled();
     },
     done(id: string, ok = true, from = live.get(id)?.sid ?? 0): void {
       s.turns.heard(id, from, { type: 'done', ok, reason: ok ? '' : 'interrupted', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false });
