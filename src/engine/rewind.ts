@@ -364,12 +364,20 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     },
     blocked: (id) => stuck(id) || admitted(id),
     async mayRemove(id) {
-      while (capturing.has(id) || admitted(id)) await (capturing.get(id) ?? left.promise);
-      const now = historyThere(s.dataDir) ? await history() : null;
-      if (now ? broken(brokenRoots.length > 0 ? await writers.locate(id).catch(() => writers.about(id)) : null) : state.recovering) throw new Fail('error.rewind.deleteRecovery');
-      if (!now || !(await now.call('pending', id))) return;
-      if (!(await now.call('lostFolder', id))) throw new Fail('error.rewind.deleteRecovery');
-      apart.add(id);
+      const under = (): boolean => capturing.has(id) || admitted(id);
+      let lost = false;
+      let why: Fail | null = null;
+      // A restore can begin while the history answers, and what was asked before it says nothing any more.
+      do {
+        while (under()) await (capturing.get(id) ?? left.promise);
+        const now = historyThere(s.dataDir) ? await history() : null;
+        const unread = now ? broken(brokenRoots.length > 0 ? await writers.locate(id).catch(() => writers.about(id)) : null) : state.recovering;
+        const unfinished = !unread && now !== null && (await now.call('pending', id));
+        lost = unfinished && (await now.call('lostFolder', id));
+        why = unread || (unfinished && !lost) ? new Fail('error.rewind.deleteRecovery') : null;
+      } while (under());
+      if (why) throw why;
+      if (lost) apart.add(id);
     },
     writers(conversation, sid, active, unknown) {
       writers.reported(conversation, sid, active, unknown);

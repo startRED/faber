@@ -570,6 +570,36 @@ test('a restore that begins while a deletion looks at the copy is waited for too
   assert.ok(desk.s.conversations.get(id));
 });
 
+test('a restore that begins while a deletion asks the history for the last time is waited for too', async () => {
+  const [answer, gate] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let asked = 0;
+  let held = false;
+  const steps: string[] = [];
+  const desk = await bench({
+    open: around(async (name, run) => {
+      const found = await run();
+      if (name === 'pending' && ++asked === 2) await answer.promise;
+      if (name === 'restore') {
+        held = true;
+        await gate.promise;
+        steps.push('restored');
+      }
+      return found;
+    }),
+  });
+  const { id, message } = await worked(desk);
+  const removed = keyOf(desk.s.conversations.remove(id)).finally(() => steps.push('removed'));
+  await until(() => asked === 2);
+  const restoring = desk.restore(id, message);
+  await until(() => held);
+  answer.resolve();
+  await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual([steps, desk.s.conversations.get(id) !== undefined, desk.disk.has(id)], [[], true, true], 'nothing goes while the files go back');
+  gate.resolve();
+  assert.deepEqual([(await restoring).restored, await removed, steps], [['a.txt'], 'ok', ['restored', 'removed']]);
+  assert.deepEqual([desk.read('a.txt'), desk.disk.has(id)], ['before', false]);
+});
+
 test('a restore whose end was not saved holds its folder until it is finished', async () => {
   let fails = true;
   const desk = await bench({
