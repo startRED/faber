@@ -26,7 +26,8 @@ jobs:
         run: node scripts/native-build.mjs --check || node scripts/native-build.mjs
       - run: node node_modules/vite/bin/vite.js build --mode test --outDir ../dist-test --logLevel warn
       - shell: bash
-        run: node scripts/measure/limits.mjs --times 3 --title "Memory, the tree's own scenarios" "long session" "streaming: a long reply into" "a thousand messages"
+        run: |
+          node scripts/measure/limits.mjs --times 3 --title "Memory, the tree's own scenarios" "long session" "streaming: a long reply into" "a thousand messages"
       # These two are not in the tree yet.
       - if: always()
         shell: bash
