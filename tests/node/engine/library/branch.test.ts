@@ -21,7 +21,7 @@ const world = async (project?: string) => {
     turns: { send: async (req: SendRequest) => {
       sent.push(req);
       return req.conversationId!;
-    }, busy: () => false, current: () => undefined, running: () => ({ revision: 0, items: [] }), showQueue: () => {} },
+    }, busy: () => false, current: () => undefined, running: () => ({ revision: 0, items: [] }), showQueue: () => {}, moving: () => () => {} },
     changes: { blocked: () => false, writing: () => false },
     sessions: { retire: () => {} },
   });
@@ -120,6 +120,13 @@ test('a chat moves into a project with its attachments, leaves its group and for
   assert.deepEqual(w.store.groups.now()[0]!.conversationIds, []);
   assert.equal(readFileSync(join(w.dataDir, 'attachments', 'c', 'plan.txt'), 'utf8'), 'day one');
   await assert.rejects(moveToProject(s, 'c', 'site'), { key: 'error.moveChat.unavailable' });
+});
+
+test('a chat whose file is gone stays a chat, and says that the file could not be read', async () => {
+  const { s } = await world(temporaryFolder('moved'));
+  s.conversations.create({ id: 'c', area: 'chat', title: 'Trip', messages: [said('q', 'user', { attachments: ['plan.txt'] }), answered('a')] });
+  await assert.rejects(moveToProject(s, 'c', 'site'), { key: 'error.store.read' });
+  assert.equal(s.conversations.get('c')?.area, 'chat');
 });
 
 test('deleting a branch point hands its branches to where it came from', async () => {
