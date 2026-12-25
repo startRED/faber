@@ -48,6 +48,10 @@ interface Rest {
   readonly cancel: () => void;
   /** The command it waited for ended: when the original wait was to be over, in case another one starts. */
   readonly limit?: number;
+  /** Something ran while it rested: the end of that is what cuts the rest short. */
+  works: boolean;
+  /** The session whose process took that away: the rest is cut short once that session is over. */
+  gone?: number;
 }
 
 export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => {
@@ -107,7 +111,7 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
       delete kg.waitUntil;
       kg.waiting = { why, until: t.secs() + secs };
     });
-    rests.set(id, { cancel: t.later(secs, () => wake(id, reply)), ...(limit === undefined ? {} : { limit }) });
+    rests.set(id, { cancel: t.later(secs, () => wake(id, reply)), works: others.work(id) !== null, ...(limit === undefined ? {} : { limit }) });
     s.turns.showQueue(id);
     s.turns.show(id, reply, true);
     moved(id);
@@ -181,6 +185,7 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
     });
     moved(id);
     rests.set(id, {
+      works: false,
       cancel: t.later(at - t.secs() + 5, () => {
         rests.delete(id);
         if (get(id)?.keepGoing?.waitUntil !== at || !atRest(id, reply)) return;
@@ -394,6 +399,24 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
     return waiting?.why === 'command' ? waiting : undefined;
   };
 
+  /** Its background commands began or ended. `told`: its CLI tells the agent itself, and Faber's turn is only the net. */
+  const commandsMoved = (id: string, told: boolean): void => {
+    const waiting = onCommand(id);
+    const rest = rests.get(id);
+    const reply = get(id)?.messages.at(-1);
+    if (!waiting || !rest || reply?.role !== 'assistant') return;
+    const works = others.work(id) !== null;
+    const over = !works && rest.works;
+    rest.works = works;
+    if (over && rest.limit === undefined) arm(id, reply.id, told ? COMMAND_OWN : COMMAND_GRACE, 'command', waiting.until);
+    if (!works || rest.limit === undefined) return;
+    // Another one started: it waits again, for no longer than it would have.
+    const left = rest.limit - t.secs();
+    if (left > 0) return arm(id, reply.id, left, 'command');
+    endRest(id);
+    wake(id, reply.id);
+  };
+
   return {
     read,
     after,
@@ -457,20 +480,25 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
         if (room.nextTurn(id) === null) goOnNow(id, last.id);
       }
     },
-    /** Its background commands began or ended. `told`: its CLI tells the agent itself, and Faber's turn is only the net. */
-    commandsMoved(id: string, told: boolean): void {
-      const waiting = onCommand(id);
+    commandsMoved,
+    /**
+     * The process of session `sid` went with the last command. While that session is still the conversation's, its next turn
+     * would go to it: the rest waits for its end. Once another took its place, the rest may be that one's and keeps its time.
+     */
+    commandsLost(id: string, sid: number): void {
       const rest = rests.get(id);
-      const reply = get(id)?.messages.at(-1);
-      if (!waiting || !rest || reply?.role !== 'assistant') return;
-      const works = others.work(id) !== null;
-      if (!works && rest.limit === undefined) arm(id, reply.id, told ? COMMAND_OWN : COMMAND_GRACE, 'command', waiting.until);
-      if (!works || rest.limit === undefined) return;
-      // Another one started: it waits again, for no longer than it would have.
-      const left = rest.limit - t.secs();
-      if (left > 0) return arm(id, reply.id, left, 'command');
-      endRest(id);
-      wake(id, reply.id);
+      const live = s.sessions.live(id);
+      if (!rest || !live || others.work(id) !== null) return;
+      if (rest.works && live.sid === sid) rest.gone = sid;
+      rest.works = false;
+    },
+    /** A session is over: a rest that waited for that, and is still the same one, is cut short. */
+    sessionOver(id: string, sid: number): void {
+      const rest = rests.get(id);
+      if (rest?.gone !== sid) return;
+      delete rest.gone;
+      rest.works = true;
+      commandsMoved(id, false);
     },
     /** Another move to an AI with room inside the turn that runs, while the count allows it. */
     anotherMove(id: string): boolean {

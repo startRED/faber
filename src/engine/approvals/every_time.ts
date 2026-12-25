@@ -1,14 +1,13 @@
 // Requests no "Always allow" ever answers, because the tool's name does not say what it asks for.
 import { asText, field, isRecord } from '../../lib/json.ts';
 import { FORM_TOOL } from '../../contract/driver.ts';
-import { withoutLast } from '../../lib/text.ts';
+import { landing, type Landing } from '../../store/permissions.ts';
 
 /** A command Codex wants to repeat without its sandbox. The tool is checked too: another tool may have an argument of that name. */
 export const outsideSandbox = (tool: string, input: unknown): boolean => tool === 'command' && field(input, 'outsideSandbox') === true;
 
-const LOADED = new Set(['.claude', '.mcp.json', '.codex', '.agents']);
-/** Windows opens `.Claude` and `.claude.` as the same folder. */
-const isLoaded = (path: string): boolean => path.split(/[/\\]/).some((part) => LOADED.has(withoutLast(part, '. ').toLowerCase()));
+/** The files one request may name before the person is asked about it anyway. */
+const MOST_FILES = 256;
 
 const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const pathsOf = (tool: string, input: unknown): unknown[] => {
@@ -19,9 +18,24 @@ const pathsOf = (tool: string, input: unknown): unknown[] => {
   const names = isRecord(changes) ? Object.keys(changes) : [];
   return [field(input, 'grantRoot'), ...names, ...each.flatMap((change: unknown) => [field(change, 'path'), field(change, 'move_path'), field(field(change, 'kind'), 'move_path')])];
 };
-/** An edit of what a CLI loads by itself: Claude Code reads these files again while it runs. */
-const projectSource = (tool: string, input: unknown): boolean => pathsOf(tool, input).some((path) => isLoaded(asText(path) ?? ''));
+/** A patch of Codex's that does not say which files it writes: no guard could judge it, so no mode answers it either. */
+export const unnamedFiles = (tool: string, input: unknown): boolean => {
+  if (tool !== 'fileChange') return false;
+  const changes = field(input, 'changes') ?? input;
+  // A list keyed by path, as an older Codex wrote it, is read by no rule but the guards: it is the person's too.
+  return !Array.isArray(changes) || changes.length === 0 || changes.some((change: unknown) => !asText(field(change, 'path')));
+};
+/** Leave to write in a whole folder for the rest of the session is more than one edit. */
+const asksFolder = (tool: string, input: unknown): boolean => tool === 'fileChange' && (field(input, 'grantRoot') ?? null) !== null;
+/** Where the files a request edits lead now. An edit of what a CLI loads by itself, or of more files than that, is `loaded`. */
+export const landingOf = async (tool: string, input: unknown, folder: string | null): Promise<Landing> => {
+  const paths = [...new Set(pathsOf(tool, input).flatMap((path) => asText(path) || []))];
+  if (paths.length === 0) return { loaded: false, at: '' };
+  // A look that fails leaves it to the person.
+  const { loaded, at } = await landing(paths, folder).catch(() => ({ loaded: true, at: 'unknown' }));
+  return { loaded: loaded || paths.length > MOST_FILES, at };
+};
 
-/** A command outside the sandbox, more permissions for Codex (any path, any host), a server's own yes or no. */
-export const askedEveryTime = (tool: string, input: unknown): boolean =>
-  outsideSandbox(tool, input) || tool === 'permissions' || tool.endsWith(FORM_TOOL) || projectSource(tool, input);
+/** `loaded` is what `landingOf` found. A command outside the sandbox, a patch of files nobody named or that asks for a folder, more permissions for Codex (any path, any host), a server's own yes or no. */
+export const askedEveryTime = (tool: string, input: unknown, loaded: boolean): boolean =>
+  outsideSandbox(tool, input) || unnamedFiles(tool, input) || asksFolder(tool, input) || tool === 'permissions' || tool.endsWith(FORM_TOOL) || loaded;

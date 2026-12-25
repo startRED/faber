@@ -1,8 +1,9 @@
 // Which requests name a place nobody may touch: a credential, one of Faber's records, a Store, a path of the person's "never
 // touch" rules. Best effort for a command line: a shell can build a name from pieces that no reading of the text can follow.
+import { createHash } from 'node:crypto';
 import { trim, trimStart } from '../../lib/text.ts';
 import { canonicalize, realOr } from './disk.ts';
-import { misread, onNetwork, realPlace, throughParents } from './links.ts';
+import { lander, misread, onNetwork, realPlace, throughParents } from './links.ts';
 import { leadsInto } from './lookup.ts';
 import { WINDOWS, besideIt } from './path.ts';
 import {
@@ -47,6 +48,11 @@ function placesOf(word: string, cwd: string | null, read: Var = environment): st
   const path = onThisPc(!absolute(token) ? resolve(cwd ?? '', token) : token.startsWith('//') ? `/${folded(token)}` : folded(token));
   return [path, ...found];
 }
+/** A file's name and the other files a CLI may open for it: without the white space around it, and as Git Bash writes a drive. */
+const spellings = (path: string, cwd: string | null, read: Var = environment): string[] => {
+  const cut = unspaced(path);
+  return [...new Set([path, cut, ...placesOf(cut, cwd === null ? null : unified(cwd), read).slice(1)])];
+};
 /** A device that is no drive, or the system's own form of a path (`\??\`): another name of a disk, which nobody can compare. */
 const isDevice = (path: string): boolean => WINDOWS && /^(?:[\\/]{2}[?.][\\/](?![a-z]:|unc[\\/])|[\\/]\?\?[\\/])/i.test(path);
 
@@ -90,21 +96,29 @@ function names(value: unknown, cwd: string | null, roots: readonly string[], fie
   return walk(value, field);
 }
 
-/** Whether a request for more permissions would let the AI write one of these paths: the path itself, a folder inside or
- * around it, or a form of grant Faber does not know (the whole disk by name, a pattern). Reading is not touching. */
+/** Whether leave to write in this folder would reach one of these paths: the path itself, a folder inside or around it, or
+ * a place nobody can tell. `away` is the answer for a network folder that names none of them. */
+const opensTo = (cwd: string | null, roots: readonly string[], away: boolean = true) => (value: unknown): boolean => {
+  const path = typeof value === 'string' ? unified(value) : '';
+  if (!absolute(path)) return true;
+  // Only the disk says what a place is, and nobody asks a network host for an AI, but for where the person's work is.
+  if (path.startsWith('//') && !(cwd !== null && inside(normal(`/${folded(path)}`), normal(cwd)))) {
+    if (away) return true;
+    const here = onThisPc(`/${folded(path)}`);
+    if (!here.startsWith('//')) return opensTo(cwd, roots, away)(here);
+    return roots.some((root) => inside(root, normal(here))) || names(here, cwd, roots);
+  }
+  const real = realPlace(String(value));
+  if (real === null) return true;
+  // A `..` in a path that does not exist cannot be resolved, so nobody knows what it opens.
+  const unsure = real === path && path.split('/').includes('..');
+  const around = (folder: string): boolean => roots.some((root) => inside(root, normal(folder)));
+  return unsure || around(path) || around(real) || names(real, cwd, roots);
+};
+/** Whether a request for more permissions would let the AI write one of these paths, or is a form of grant Faber does not
+ * know (the whole disk by name, a pattern). Reading is not touching. */
 function grants(asked: unknown, cwd: string | null, roots: readonly string[]): boolean {
-  const opens = (value: unknown): boolean => {
-    const path = typeof value === 'string' ? unified(value) : '';
-    if (!absolute(path)) return true;
-    // Only the disk says what a place is, and nobody asks a network host for an AI, but for where the person's work is.
-    if (path.startsWith('//') && !(cwd !== null && inside(normal(`/${folded(path)}`), normal(cwd)))) return true;
-    const real = realPlace(String(value));
-    if (real === null) return true;
-    // A `..` in a path that does not exist cannot be resolved, so nobody knows what it opens.
-    const unsure = real === path && path.split('/').includes('..');
-    const around = (folder: string): boolean => roots.some((root) => inside(root, normal(folder)));
-    return unsure || around(path) || around(real) || names(real, cwd, roots);
-  };
+  const opens = opensTo(cwd, roots);
   const files = field(asked, 'fileSystem');
   if (!isObject(files)) return files !== null;
   return Object.entries(files).some(([kind, value]) => {
@@ -118,6 +132,23 @@ function grants(asked: unknown, cwd: string | null, roots: readonly string[]): b
   });
 }
 
+const PATCH = 'item/fileChange/requestApproval';
+/** A patch may ask for a whole folder, for the rest of the session. */
+const asksAround = (input: unknown, cwd: string | null, roots: readonly string[]): boolean => {
+  const folder = field(input, 'grantRoot');
+  return folder !== null && folder !== undefined && opensTo(cwd, roots)(folder);
+};
+const GRANTS: readonly string[] = ['permissions', 'item/permissions/requestApproval'];
+/** The folders a request for more permissions names to write in; the whole disk by name is one. Another form names none. */
+function foldersOf(asked: unknown): unknown[] {
+  const files = field(asked, 'fileSystem');
+  const listed = (key: string): unknown[] => {
+    const value = field(files, key);
+    return Array.isArray(value) ? value : [];
+  };
+  const entries = listed('entries').filter((entry) => field(entry, 'access') !== 'read').map((entry) => field(entry, 'path'));
+  return [...listed('write'), ...entries.flatMap((place) => (field(place, 'type') === 'path' ? [field(place, 'path')] : field(field(place, 'value'), 'kind') === 'root' ? [null] : []))];
+}
 const PATH_KEYS: readonly string[] = ['source', 'destination', 'target', 'from', 'to', 'file', 'files', 'dir', 'directory'];
 function isPathKey(name: string): boolean {
   const key = name.toLowerCase();
@@ -144,8 +175,8 @@ export function namesProtected(tool: string, input: unknown, cwd: string | null,
   // Only what names a target is read: a command line, a file change, or a path-shaped field. A description, a commit
   // message field, a search query or a prompt that mentions the folder's name never refuses the call.
   if (shell) return names(typeof input === 'string' || Array.isArray(input) ? input : field(input, 'command'), here, roots);
-  if (tool === 'item/fileChange/requestApproval') return names(input, here, roots);
-  if (['permissions', 'item/permissions/requestApproval'].includes(tool)) return grants(field(input, 'permissions'), here, roots);
+  if (tool === PATCH) return names(input, here, roots) || asksAround(input, here, roots);
+  if (GRANTS.includes(tool)) return grants(field(input, 'permissions'), here, roots);
   return names(pathFields(input), here, roots, true);
 }
 
@@ -168,6 +199,9 @@ export function deniesDataWrite(mode: Permissions, tool: string, input: unknown,
   const here = workedIn(cwd);
   if (here === false) return true;
   if (SHELLS.includes(tool) && here !== null && insideAny(normal(here), roots)) return true;
+  if (tool === PATCH && asksAround(input, here, roots)) return true;
+  // A folder on a network is the person's to allow: Faber's data is known there by its name alone.
+  if (GRANTS.includes(tool) && foldersOf(field(input, 'permissions')).some(opensTo(here, roots, false))) return true;
   return names(input, here, roots);
 }
 
@@ -205,6 +239,13 @@ export function touchesCredentials(input: unknown, cwd: string | null, read: Var
   const here = worked === null ? null : normal(worked);
   if (here !== null && (credential(here) || here.split('/').some(recordPiece))) return true;
   if (namesRecord(input)) return true;
+  // A field that names a file is also read as Windows opens it: without a stream's name, and where its links lead.
+  const land = lander(worked);
+  const opens = (path: string): boolean => {
+    const place = land(path);
+    return normal(path).split('/').some((piece) => credentialPiece(pieceName(piece))) || (place !== null && credential(normal(place)));
+  };
+  if ([...new Set(pathTexts(input, false).flatMap((path) => spellings(path, worked, read)))].some(opens)) return true;
   const relative = (token: string): boolean => token !== '' && !absolute(token) && !/^[~$%]/.test(token);
   return strings(input).flatMap(readings).some((raw) => {
     const text = normal(raw);
@@ -231,10 +272,27 @@ function full(path: string): string {
 }
 
 /** The texts under path-shaped keys, without what the request writes. */
-function pathTexts(value: unknown, isPath: boolean): string[] {
+export function pathTexts(value: unknown, isPath: boolean): string[] {
   if (typeof value === 'string') return isPath ? [value] : [];
   if (Array.isArray(value)) return value.flatMap((inner) => pathTexts(inner, isPath));
   return isObject(value) ? Object.entries(value).flatMap(([key, inner]) => (CONTENTS.includes(key) ? [] : pathTexts(inner, isPath || isPathKey(key)))) : [];
+}
+/** Where the files of an edit lead, as its card was judged. */
+export interface Landing {
+  /** One of them is a file a CLI loads by itself, by its name or by where its links lead: Claude Code reads these again while it
+   * runs. So is one nobody can tell the place of. */
+  readonly loaded: boolean;
+  /** The digest of all their places: another one means that a link on the way changed. */
+  readonly at: string;
+}
+const LOADED: readonly string[] = ['.claude', '.mcp.json', '.codex', '.agents'];
+export function landing(asked: readonly string[], cwd: string | null): Landing {
+  const paths = asked.flatMap((path) => spellings(path, cwd));
+  // Windows opens `.Claude`, `.claude.` and `.claude::$INDEX_ALLOCATION` as the same folder.
+  const loaded = (path: string): boolean => path.split(/[/\\:]/).some((part) => LOADED.includes(trimEndOf(part, '. ').toLowerCase()));
+  const places = paths.map(lander(cwd));
+  const at = createHash('sha256').update(JSON.stringify(places.map((place) => place && normal(place)))).digest('hex');
+  return { loaded: paths.some(loaded) || places.some((place) => loaded(place ?? '.claude')), at };
 }
 /** The paths one request may name in its fields; a request that names more is not looked through. */
 const MOST_PATHS = 256;

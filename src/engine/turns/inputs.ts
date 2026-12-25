@@ -4,8 +4,9 @@
 import { setImmediate as breath } from 'node:timers/promises';
 import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
-import type { ToolUse } from '../../shared/model.ts';
+import type { Message, ToolUse } from '../../shared/model.ts';
 import type { TranscriptStore } from '../../store/transcript.ts';
+import { messageLater } from '../conversations/later.ts';
 import { changeTool, toolIn } from './reply.ts';
 
 /** Below this many characters no input passes the 4,096 bytes a record keeps whole: most steps are not looked at further. */
@@ -38,7 +39,9 @@ export const longInputs = (s: Services): LongInputs => {
     // Another call of the same name may have taken its place while the disk answered.
     const now = toolIn(s.conversations.get(conversation)?.messages.find((m) => m.id === message), id);
     if (!now || now.input !== input || now.detail) return;
-    s.conversations.message(conversation, message, (m) => changeTool(m, id, (tool) => ({ ...tool, input: kept.input as ToolUse['input'], detail: kept.detail })));
+    const shorten = (m: Message): void => changeTool(m, id, (tool) => ({ ...tool, input: kept.input as ToolUse['input'], detail: kept.detail }));
+    if (now.parent === undefined) s.conversations.message(conversation, message, shorten);
+    else messageLater(s, conversation, message, shorten);
     if (s.turns.current(conversation)?.reply === message) s.turns.show(conversation, message);
   };
   const during = (conversation: string, work: () => Promise<void>): void => {
