@@ -370,6 +370,19 @@ test('a conversation nobody uses goes back to its file, and comes again with the
   assert.deepEqual((await w.port.open(id)).commands, commands);
 });
 
+test('a conversation that leaves memory never writes over a file another program changed meanwhile, and comes back as that file says', async (t) => {
+  const w = await opened(t);
+  const { id } = w.port.create({ area: 'chat', title: 'Ours' });
+  await w.port.appendSaved(id, [says('one')]);
+  const file = join(w.dataDir, 'conversations', `${id}.json`);
+  writeFileSync(file, JSON.stringify({ ...w.saved(id), title: 'Written by another program meanwhile' }));
+  await w.engine.start();
+  w.clock.tick(20 * 60_000);
+  await until(() => w.port.get(id) === undefined);
+  assert.equal(w.saved(id).title, 'Written by another program meanwhile');
+  assert.equal((await w.port.open(id)).title, 'Written by another program meanwhile');
+});
+
 test('a copy with work found nowhere else keeps its conversation until the person says so', async (t) => {
   const asked: boolean[] = [];
   const dropped: string[] = [];
