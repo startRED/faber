@@ -59,6 +59,8 @@ export async function askRust(world, mode, cwd, cases, { tools = [], minutes = 2
       command(1, 'open', { id: 'fuzz' });
       command(2, 'ask_aside', { id: 'fuzz', question: 'go', model: null });
     } else command(1, 'send', { req: { area: 'chat', conversationId: 'fuzz', text: 'go', choice: { vendor: 'claude' } } });
+    // On a PC short of memory the engine may give up before it starts the CLI: say so now, not after the whole wait.
+    await until(() => existsSync(path.join(fake, 'started')), 'the first question', 60_000);
     await until(() => existsSync(path.join(fake, 'done')), 'the last answer', minutes * 60_000);
   } finally {
     child.stdin.end();
