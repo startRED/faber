@@ -38,6 +38,7 @@ import { ownCli } from './pick_up.ts';
 import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
 import type { SiblingsPlus } from './siblings.ts';
+import type { WaitsPlus } from './waits.ts';
 import { retainedFailureTail } from './siblings/masking.ts';
 import { installHold } from './install_gate.ts';
 import { isCliCommand, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
@@ -210,7 +211,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const text = news === '' ? again : `${news}\n\n${again}`;
     // A session given the whole history has the person's words already.
     const whole = fresh && before.length > 0 ? text : (contextOf(s)?.pinned(c.id, text) ?? text);
-    return inTheirLanguage(whole, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
+    const told = (s.waits as Partial<WaitsPlus>).withLost?.(c.id, whole) ?? whole;
+    return inTheirLanguage(told, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
   };
   const inTheirLanguage = (text: string, words: string): string => withLanguageNote(text, words, resolveLanguage(s.store.settings.now().language, systemLanguages()));
   /** An update of Faber or of a tool is being put in: the restart would cut what starts now. */

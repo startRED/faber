@@ -2,6 +2,7 @@
 // the owner has it, the call moves there and this file goes.
 import type { Services } from '../../contract/ports.ts';
 import type { BackgroundWait, QueuedTurn } from '../../shared/model.ts';
+import { correct } from '../conclude.ts';
 import { needsSend } from '../wait/rules.ts';
 
 // contract-request: `Sessions.background` with the commands themselves, and whether its CLI goes on by itself when one ends.
@@ -23,8 +24,8 @@ type Sender = { sendQueued?(conversation: string, turn: string): Promise<void> }
 type Retrier = { retry?(): void };
 /** What a run with no result calls for: go on, ask its agent once with this text, or stop. */
 export type DryGate = 'go' | 'halt' | { readonly ask: string };
-// contract-request: `Plans.dryGate` and `Plans.unask` (dry_run.rs), and `correctConclusion` (ended.rs).
-type Judge = { dryGate?(conversation: string): DryGate; unask?(conversation: string): void; correctConclusion?(conversation: string): string | null };
+// contract-request: `Plans.dryGate` and `Plans.unask` (dry_run.rs).
+type Judge = { dryGate?(conversation: string): DryGate; unask?(conversation: string): void };
 
 export const others = (s: Services) => ({
   work: (id: string): Work | null => s.sessions.background(id),
@@ -34,7 +35,10 @@ export const others = (s: Services) => ({
   retryLimits: (): void => (s.routing as Retrier).retry?.(),
   dryGate: (id: string): DryGate => (s.plans as Judge).dryGate?.(id) ?? 'go',
   unask: (id: string): void => (s.plans as Judge).unask?.(id),
-  correctConclusion: (id: string): string | null => (s.plans as Judge).correctConclusion?.(id) ?? null,
+  correctConclusion(id: string): string | null {
+    const c = s.conversations.get(id);
+    return c ? correct(c) : null;
+  },
 
   // contract-request: these two as `Turns.unqueue(conversation, which)` and `Turns.resumed(conversation, turn)`.
   /** A continuation Faber queued never goes out once "Keep going" is off. */

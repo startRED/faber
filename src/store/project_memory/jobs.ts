@@ -4,6 +4,7 @@ import type { KeptDecision } from '../../shared/kept.ts';
 import type { MemoryList } from '../../shared/store.ts';
 import { type LearningRecords, keptForCard, keptProtected, markLearning, tasteForCard } from './card.ts';
 import { apply, markNote, removes } from './edit.ts';
+import { foldState } from './fold.ts';
 import { markKept, upgradeKept } from './kept.ts';
 import { list, listFaber } from './scan.ts';
 import { staleNotes } from './stale.ts';
@@ -24,4 +25,4 @@ export const faberNotes = async (path: string, kept: readonly KeptDecision[], le
   return found;
 };
 
-export const NOTE_JOBS = { projectNotes, staleNotes, markNote, applyEdit: apply, removedReview: removes, keptForCard, keptProtected, tasteForCard };
+export const NOTE_JOBS = { projectNotes, foldState, staleNotes, markNote, applyEdit: apply, removedReview: removes, keptForCard, keptProtected, tasteForCard };

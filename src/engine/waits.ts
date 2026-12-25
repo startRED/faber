@@ -8,6 +8,7 @@ import type { WaitCheck } from '../shared/engine.ts';
 import { carryOnText, leftUndone } from './carry_on.ts';
 import { type ClosedReplies, closedReplies, LEADER_WAIT } from './closed.ts';
 import { commandWaits } from './command_wait.ts';
+import { conclusionRequests } from './conclude.ts';
 import { keepGoing } from './keep_going.ts';
 import { type BroughtBack, resumeCut } from './resume_cut.ts';
 import { savedWaits } from './wait.ts';
@@ -36,6 +37,8 @@ export interface WaitsPlus extends Waits {
   resumeLeaders(teams: ReadonlyMap<string, readonly string[]>): void;
   /** Once at start, after the update's own: what closing Faber cut is marked, and goes on after a while. */
   resumeCut(back: BroughtBack): Promise<void>;
+  /** The text of a message on its way, with what the agent must hear once: a decision the person kept is gone from the notes. */
+  withLost(conversation: string, text: string): string;
   readonly closed: ClosedReplies;
 }
 // contract-request: `startScan` on the store's conversations, which it already has.
@@ -67,7 +70,8 @@ export const waits: ModuleFactory<'waits'> = (s) => {
       t.reading.delete(id);
     }
   };
-  const carryOn: Waits['carryOn'] = (id) => {
+  const conclusions = conclusionRequests(s, t, { waitsForCommand, roomRefusal });
+  const carriesOn = (id: string): boolean => {
     const c = s.conversations.get(id);
     if (!c || s.switches.off('followUps') || !s.switches.automatic('carryOn') || s.turns.current(id) || commands.current(id) || roomRefusal(id) !== null) return false;
     const left = leftUndone(c);
@@ -77,6 +81,12 @@ export const waits: ModuleFactory<'waits'> = (s) => {
       t.settled(id);
     });
     return true;
+  };
+  /** A turn that stopped short is sent on; one that only did not close is asked to, a little later. */
+  const carryOn: Waits['carryOn'] = (id) => {
+    const sent = carriesOn(id);
+    if (!sent) conclusions.ended(id);
+    return sent;
   };
   /** Told by its own CLI, as far as the live session says. */
   const tells = (id: string): boolean => ['claude', 'local'].includes(s.sessions.live(id)?.vendor ?? '');
@@ -120,6 +130,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
     resumeCut: resumeCut(s, t, closed, saved.resumeQueued),
     closed,
     resumeQueued: saved.resumeQueued,
+    withLost: conclusions.withLost,
   };
 
   s.news.on('turnStarted', ({ conversation }) => {
