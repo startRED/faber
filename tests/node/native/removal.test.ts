@@ -2,7 +2,7 @@
 // refuses to delete.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
@@ -10,11 +10,12 @@ import { antigravityDriver } from '../../../src/drivers/agy/open.ts';
 import { agyFolder } from '../../../src/drivers/agy/folders.ts';
 import type { Session } from '../../../src/drivers/contract.ts';
 import { connectStoreRoots } from '../../../src/store/permissions.ts';
+import { removeTree, spawn } from '../../../src/native/index.ts';
 import { removeFolder } from '../../../src/store/removal.ts';
 import { folder, server } from '../drivers/agy_support.ts';
 import { identityOf, launcherOf, launchOf } from '../drivers/open_support.ts';
 import { FakeProcess, Heard } from '../drivers/replay.ts';
-import { node, until, windows } from './helpers.ts';
+import { atEnd, node, until, windows } from './helpers.ts';
 
 connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] });
 const run = promisify(execFile);
@@ -83,6 +84,109 @@ test('a link Windows does not let go is never gone through', { skip: !windows },
   await removeFolder(join(outer, 'root-link'));
   assert.ok(!existsSync(tree) && !existsSync(join(outer, 'root-link')));
   assert.equal(readFileSync(theirs, 'utf8'), 'words');
+});
+
+test('the folder above exchanged for a link between two tries leads nowhere else', { skip: !windows, timeout: 60_000 }, async (t) => {
+  const [outer, elsewhere] = [folder(t), folder(t)];
+  let exchanged = 0;
+  for (let round = 0; round < 6; round++) {
+    const above = join(outer, `above${round}`);
+    const [tree, aside] = [join(above, 'Documents'), join(outer, `aside${round}`)];
+    file(tree, 'busy', 'in.txt');
+    const theirs = file(elsewhere, `${round}`, 'Documents', 'work.txt');
+    const leave = await inside(t, join(tree, 'busy'));
+    const removal = removeFolder(tree, 5_000).catch(() => {});
+    await eventually(() => !existsSync(join(tree, 'busy', 'in.txt')), 3_000, 'the first try did not come');
+    await leave();
+    // Nothing waits here: the next try finds the link in the place of the folder it began in.
+    renameSync(above, aside);
+    symlinkSync(join(elsewhere, `${round}`), above, 'junction');
+    exchanged += Number(existsSync(join(aside, 'Documents')));
+    await removal;
+    assert.equal(readFileSync(theirs, 'utf8'), 'words', `round ${round}`);
+    assert.ok(!existsSync(join(aside, 'Documents')), 'the folder it was asked for goes, wherever it is now');
+  }
+  assert.ok(exchanged >= 3, `${exchanged} rounds were exchanged in time`);
+});
+
+/**
+ * Works in `sub\\a`. Once the first file of `sub` goes it takes the others away, last first, and makes a junction of the empty
+ * folder where it stands, which holding a folder open does not prevent. Says 0 when it did.
+ */
+const EXCHANGER = `param([string]$Sub, [string]$Away, [string]$To)
+Add-Type @'
+using System; using System.IO; using System.Runtime.InteropServices; using System.Text; using Microsoft.Win32.SafeHandles;
+public static class Exchanger {
+  [DllImport("kernel32", SetLastError=true, CharSet=CharSet.Unicode)] static extern SafeFileHandle CreateFileW(string n, uint a, uint s, IntPtr p, uint c, uint f, IntPtr t);
+  [DllImport("kernel32", SetLastError=true)] static extern bool DeviceIoControl(SafeFileHandle h, uint c, byte[] i, int n, IntPtr o, int m, out int r, IntPtr v);
+  [DllImport("kernel32", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool MoveFileExW(string a, string b, uint f);
+  static int Set(string at, string to) {
+    using (var h = CreateFileW(at, 0x100, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
+      if (h.IsInvalid) return Marshal.GetLastWin32Error();
+      var s = Encoding.Unicode.GetBytes("\\\\??\\\\" + to); var b = new byte[20 + s.Length];
+      BitConverter.GetBytes(0xA0000003u).CopyTo(b, 0); BitConverter.GetBytes((ushort)(12 + s.Length)).CopyTo(b, 4);
+      BitConverter.GetBytes((ushort)s.Length).CopyTo(b, 10); BitConverter.GetBytes((ushort)(s.Length + 2)).CopyTo(b, 12);
+      s.CopyTo(b, 16); int r;
+      return DeviceIoControl(h, 0x900A4, b, b.Length, IntPtr.Zero, 0, out r, IntPtr.Zero) ? 0 : Marshal.GetLastWin32Error();
+    }
+  }
+  public static int Run(string sub, string away, string to) {
+    var names = Directory.GetFiles(sub); Array.Sort(names, StringComparer.Ordinal);
+    Directory.SetCurrentDirectory(sub + "\\\\a");
+    Console.Out.WriteLine("here"); Console.Out.Flush();
+    for (var from = Environment.TickCount; File.Exists(names[0]);) if (Environment.TickCount - from > 20000) return -1;
+    Directory.SetCurrentDirectory(away);
+    MoveFileExW(sub + "\\\\a", away + "\\\\a", 0);
+    for (var i = names.Length - 1; i > 0; i--) if (!MoveFileExW(names[i], away + "\\\\" + Path.GetFileName(names[i]), 0) && Marshal.GetLastWin32Error() == 2) break;
+    int said = 0;
+    for (var tries = 0; tries < 200; tries++) { said = Set(sub, to); if (said == 0 || said == 2 || said == 3) break; }
+    return said;
+  }
+}
+'@
+"said " + [Exchanger]::Run($Sub, $Away, $To)
+`;
+
+for (const how of ['removeFolder', 'removeTree with keepRoot'] as const) {
+  test(`a folder made a link where it stands while it is emptied leads nowhere: ${how}`, { skip: !windows, timeout: 90_000 }, async (t) => {
+    const outer = folder(t);
+    const script = join(outer, 'exchanger.ps1');
+    writeFileSync(script, EXCHANGER);
+    const names = Array.from({ length: 2_000 }, (_, i) => `c${String(i).padStart(4, '0')}`);
+    let exchanged = 0;
+    for (let round = 0; round < 4; round++) {
+      const [tree, away, theirs] = ['tree', 'away', 'theirs'].map((name) => join(outer, `${name}${round}`)) as [string, string, string];
+      const sub = join(tree, 'sub');
+      for (const dir of [join(sub, 'a'), away, theirs]) mkdirSync(dir, { recursive: true });
+      // The same names on both sides: one read in the folder must not be removed through the link.
+      for (const name of names) for (const dir of [sub, theirs]) writeFileSync(join(dir, name), '');
+      const program = await spawn({ file: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, sub, away, theirs], cwd: outer });
+      atEnd(t, () => { program.close(); });
+      const said = until(program.stdout, /said -?\d+/);
+      await until(program.stdout, 'here');
+      await (how === 'removeFolder' ? removeFolder(tree, 4_000) : removeTree(sub, { keepRoot: true })).catch(() => {});
+      exchanged += Number((await said).includes('said 0'));
+      await program.exited;
+      assert.equal(readdirSync(theirs).length, names.length, `round ${round}`);
+    }
+    assert.ok(exchanged > 0, 'the folder was never made a link in time');
+  });
+}
+
+test('names that no path of Windows can say go too while something else is in use', { skip: !windows }, async (t) => {
+  const tree = join(folder(t), 'tree');
+  const busy = join(tree, 'a');
+  mkdirSync(busy, { recursive: true });
+  for (const name of ['nul', 'dot.', 'space ']) writeFileSync(`\\\\?\\${join(tree, 'x').slice(0, -1)}${name}`, 'words');
+  mkdirSync(`\\\\?\\${join(tree, 'x').slice(0, -1)}folder.`);
+  writeFileSync(`\\\\?\\${join(tree, 'x').slice(0, -1)}folder.\\in`, 'words');
+  assert.equal(readdirSync(tree).length, 5);
+  const leave = await inside(t, busy);
+  await assert.rejects(removeFolder(tree, 300));
+  assert.deepEqual(readdirSync(tree), ['a']);
+  await leave();
+  await removeFolder(tree);
+  assert.ok(!existsSync(tree));
 });
 
 /** A temporary chat of Antigravity whose played process has started, and the two folders it was given. */

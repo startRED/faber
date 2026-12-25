@@ -354,6 +354,19 @@ export interface MemoryDirectory extends Closable {
   relocateDirectory(source: string, destination: MemoryDirectory, target: string, expectedIdentity: string): Promise<void>;
 }
 
+/**
+ * A folder being removed. On Windows the folder it is in is found once and held: every try is made in that one, whatever its path
+ * leads to by then, and nothing in the tree is reached by a path.
+ */
+export interface Removal extends Closable {
+  /**
+   * Removes all that will go, past what will not, for `limitMs` at most. Rejects with the first refusal (`TimedOut` when there
+   * was none), `NotFound` when nothing is there and `NotADirectory` for a file in the folder's place. On other systems it stops
+   * at the first refusal, and finds the folder by its path.
+   */
+  attempt(limitMs: number): Promise<void>;
+}
+
 export interface FileApi {
   openRoot(path: string): Promise<ProtectedRoot>;
   /** Opens a folder link by link; `create` makes the missing ones. Windows only: elsewhere `Unsupported`. */
@@ -373,6 +386,8 @@ export interface FileApi {
    * will not go. `InvalidInput` for a path Windows would read as another one (relative, `..`, a final dot or space) or a drive.
    */
   removeTree(path: string, options?: { keepRoot?: boolean }): Promise<void>;
+  /** The same in more than one try. `path` as for `removeTree`; the folder itself need not be there, the one above it must. */
+  openRemoval(path: string): Promise<Removal>;
   /**
    * Takes the exclusive lock Faber 2.0 takes on the same file (made when missing, in a folder that exists), without waiting: null
    * while anyone holds it, this process included. Held until `close()` or the end of this process, also when forgotten.

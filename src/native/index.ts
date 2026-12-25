@@ -7,7 +7,7 @@ import path from 'node:path';
 import type {
   Capture, CapturedFile, CleanupEntry, Closable, DesiredFile, DetachedOptions, EnvChanges, ExpectedFile, FileMetadata, FrontWindow, GraphicsCard,
   HeldFile, JobAccounting, MemoryDirectory, NativeChild, NativeErrorCode, NativeFailure, NativePty, PipeConnection, ProcessIdentity, ProcessInfo,
-  ProcessTree, ProtectedRoot, PtyOptions, RefusalWhy, SpawnOptions, SwapStage, UserPathValue,
+  ProcessTree, ProtectedRoot, PtyOptions, RefusalWhy, Removal, SpawnOptions, SwapStage, UserPathValue,
 } from './types.ts';
 
 export type * from './types.ts';
@@ -137,6 +137,7 @@ interface RawMemoryDirectory extends RawClosable {
   relocateDirectory(source: string, destination: RawMemoryDirectory, target: string, expectedIdentity: string): Promise<void>;
 }
 /** Without a value the variable is removed. */
+interface RawRemoval extends RawClosable { attempt(limitMs: number): Promise<void> }
 interface RawChange { name: string; value?: string }
 
 interface Addon {
@@ -150,6 +151,7 @@ interface Addon {
   openRegular(path: string): Promise<RawFile>;
   unlinked(path: string): Promise<boolean>;
   removeTree(path: string, keepRoot: boolean): Promise<void>;
+  openRemoval(path: string): Promise<RawRemoval>;
   lockFile(path: string): Promise<RawClosable | null>;
   createCloned(input: RawFile, dest: string): Promise<{ file(): RawFile; cloned(): boolean }>;
   renameNew(from: string, to: string): Promise<void>;
@@ -509,6 +511,11 @@ export function openRegular(file: string): Promise<HeldFile> { return held(() =>
 export function unlinked(file: string): Promise<boolean> { return later(() => addon().unlinked(file)); }
 export function removeTree(folder: string, { keepRoot = false }: { keepRoot?: boolean } = {}): Promise<void> {
   return later(() => addon().removeTree(folder, keepRoot));
+}
+export async function openRemoval(folder: string): Promise<Removal> {
+  const raw = await later(() => addon().openRemoval(folder));
+  const close = (): void => raw.close();
+  return { attempt: (limitMs) => later(() => raw.attempt(limitMs)), close, [Symbol.dispose]: close };
 }
 /** Kept here until closed: a lock the garbage collector could let go would be no lock. */
 const locks = new Set<Closable>();
