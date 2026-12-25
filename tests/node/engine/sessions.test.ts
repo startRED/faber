@@ -84,6 +84,22 @@ test('a CLI updated in its place is asked again what it can do, before the next 
   assert.equal(probes(), 2);
 });
 
+test('a CLI updated in its place ends what only got ready with the old one, and never what already talked', async () => {
+  for (const vendor of ['claude', 'codex'] as const) for (const talked of [false, true]) {
+    const program = join(temporaryFolder('sessions-old-cli'), 'cli.exe');
+    writeFileSync(program, 'one');
+    const { start, done, sinks, services } = await withSession(false, {}, vendor, program);
+    if (talked) (services.sessions as unknown as WithFirst).first('x', 'Hello', []);
+    await start();
+    assert.deepEqual([done, sinks.length], [[], 1], 'the same program keeps it');
+    writeFileSync(program, 'another');
+    await start();
+    // Codex's threads share a process: they stay on it, as in the first engine.
+    const ends = vendor === 'claude' && !talked;
+    assert.deepEqual([done, sinks.length], ends ? [['close'], 2] : [[], 1], `${vendor}, talked: ${talked}`);
+  }
+});
+
 test('the commands a CLI names are known to every new chat, whatever becomes of the conversation that heard them', async () => {
   const { say, services, pass } = await withSession();
   say({ type: 'commands', commands: [{ name: 'review', skill: false }] } as unknown as EngineEvent);
