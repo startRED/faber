@@ -623,3 +623,42 @@ test('a conversation nothing uses leaves memory, and comes back whole', async (t
   }
   assert.deepEqual(inMemory(), ['other', 'waits']);
 });
+
+test('a long conversation shows its newest messages before the earlier ones are read, and the same ones as when it is whole', async (t) => {
+  const chat = (last: Partial<Message> = {}): Conversation => {
+    const messages = Array.from({ length: 130 }, (_, n): Message => ({ id: `m${n}`, role: n % 2 ? 'assistant' : 'user', text: `${n} ${'x'.repeat(100_000)}`, at: n, status: 'done', ...(n % 2 ? { tools: [{ id: `t${n}`, name: 'Bash', input: { command: `ls ${n}` }, ok: true, output: 'fine' }] } : {}) }));
+    return { id: 'long', area: 'chat', title: 'Long', sessions: {}, createdAt: 1, updatedAt: 2, messages: [...messages.slice(0, -1), { ...messages.at(-1)!, ...last }] };
+  };
+  const world = async (last?: Partial<Message>, broken = false) => {
+    const dataDir = join(root, `w${++worlds}`);
+    const before = await openStore(dataDir, { parts: { sanitizeLedger } });
+    await before.conversations.write(chat(last));
+    await before.conversations.keepList(true);
+    await before.close();
+    const folder = join(dataDir, 'conversations/long.parts');
+    const { parts } = JSON.parse(readFileSync(join(dataDir, 'conversations/long.json'), 'utf8')).earlierMessages as { parts: { file: string }[] };
+    assert.ok(parts.length > 2, 'the test needs earlier parts');
+    if (broken) writeFileSync(join(folder, parts[0]!.file), '[');
+    const it = await opened(t, dataDir);
+    const call = { outside: false, checkRevoked: () => {} };
+    const open = async () => (await it.engine.handlers.open!({ id: 'long' }, call as never)) as Conversation | null;
+    return { ...it, open };
+  };
+  const whole = await world();
+  const early = (await whole.open())!;
+  assert.equal(whole.port.get('long'), undefined, 'the answer does not wait for all of it');
+  await whole.port.open('long');
+  assert.deepEqual(early, await whole.open());
+  assert.deepEqual([early.earlier, early.messages.length, early.messages[0]!.id], [90, 40, 'm90']);
+
+  // What a reading would change, or asks the person, is never shown before it is known.
+  const cut = await world({ status: 'streaming' });
+  assert.equal((await cut.open())!.messages.at(-1)!.status, 'stopped');
+  assert.ok(cut.port.get('long'));
+
+  const damaged = await world(undefined, true);
+  assert.equal((await damaged.open())!.messages.length, 40);
+  await until(() => damaged.told.some((event) => event.type === 'lagged'));
+  assert.equal(await damaged.open(), null, 'asked again, it says that it cannot be read');
+  assert.equal(damaged.told.filter((event) => event.type === 'lagged').length, 1);
+});
