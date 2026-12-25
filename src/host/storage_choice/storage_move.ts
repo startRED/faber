@@ -175,6 +175,9 @@ async function startMove(data: string, choice: Choice, shell: MoveShell | undefi
 
 const moveWaits = async (data: string): Promise<boolean> => (await Promise.all(PENDING.map((name) => exists(join(folder(data), name))))).some(Boolean);
 
+/** How long a start waits for an engine that still has the folder: with a move pending it is the one that asked for the restart. */
+export const patience = async (data: string): Promise<number> => ((await moveWaits(data)) ? WAIT_MS : 0);
+
 /** The folder's claim, taken before anything moves: a second engine finds it taken from the first step of a move to its last.
  * With a move pending, an engine still closing (the restart that asked for it) is waited for. */
 export async function claimData(data: string, quit?: AbortSignal, claim: (data: string) => Promise<FileHandle> = claimFolder, within = WAIT_MS): Promise<FileHandle> {

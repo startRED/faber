@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { end, open, page, root } from './window.proof.mjs';
+import { end, endSession, open, page, root, small } from './window.proof.mjs';
 
 const env = { FABER_TEST_DIST: path.join(root, 'tests/node/desktop/fixture-screen') };
 const startup = (app) => readFileSync(path.join(app.data, 'startup.log'), 'utf8');
@@ -58,8 +58,38 @@ await run('login', { args: ['--autostart'], env: { FABER_CHECKS_OUT: report } },
     await wait(50);
   }
   assert.deepEqual(JSON.parse(readFileSync(report, 'utf8')), { windowCount: 0 });
+  rmSync(report);
   assert.equal((await fetch(`http://127.0.0.1:${app.port}/json/list`).then((r) => r.json())).length, 0);
 });
+
+// Windows signs out, or an installer opened by hand needs the files: with the window open, and with only the tray.
+for (const [name, how, args] of [['signing-out', [], []], ['installing', ['-Installer'], []], ['signing-out-in-tray', [], ['--autostart']]]) {
+  await run(name, { args, env: args.length ? { FABER_CHECKS_OUT: report } : {} }, async (app) => {
+    if (args.length) {
+      while (!existsSync(report)) await wait(50);
+      rmSync(report);
+    } else {
+      const screen = await page(app);
+      await ready(screen);
+      await screen.run('localStorage.setItem("typed", "just now")');
+    }
+    console.log(`${name}: ${await endSession(app, ...how)}`);
+    assert.equal(await end(app), 0);
+    assert.ok(existsSync(path.join(app.data, 'saved')), 'the engine saved before the end');
+    const [said] = startup(app).match(/session-end .*/) ?? [];
+    console.log(said);
+    assert.match(said, /saved/);
+  });
+  if (!args.length) {
+    await run(name, { keep: true }, async (app) => {
+      const screen = await page(app, 'faber://app/index.html');
+      await ready(screen);
+      assert.equal(await screen.run('localStorage.getItem("typed")'), 'just now', 'and the screen\'s own words too');
+      void screen.run('faberShell.window.close()').catch(() => {});
+      assert.equal(await end(app), 0);
+    });
+  }
+}
 
 // What Faber 2.0 and the Electron 1.0 kept in their windows and nowhere else, over the first and the second start.
 const place = path.resolve(process.env.FABER_PROOF_DIR ?? 'F:/wt/ts-tmp/desktop');
@@ -69,7 +99,7 @@ const [two, one] = [path.join(data, 'webview-tauri2', 'EBWebView', 'Default'), p
 for (const [folder, origin, words] of [[two, 'http://tauri.localhost', 'from two'], [one, 'faber://app', 'from one']]) {
   mkdirSync(folder, { recursive: true });
   const seeded = spawnSync(path.join(root, 'node_modules/electron/dist/electron.exe'), [path.join(import.meta.dirname, 'seed-drafts.mjs')], {
-    encoding: 'utf8', timeout: 30_000, env: { ...process.env, SEED: JSON.stringify({ folder, origin, words }) },
+    encoding: 'utf8', timeout: 30_000, env: { ...small, SEED: JSON.stringify({ folder, origin, words }) },
   });
   assert.equal(seeded.status, 0, seeded.stderr);
 }

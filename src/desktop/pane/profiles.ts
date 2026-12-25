@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { PaneProfile } from '../../contract/pane.ts';
 import { PROFILE_DIR } from '../../host/pane/extensions.ts';
 import { mayCapture, mayRequest, plainAgent } from './policy.ts';
+import { createTrust, type Trust } from './trust.ts';
 
 /** Clears everything a profile holds, and the connections that may carry its sign-ins. */
 export async function wipe(profile: Session): Promise<void> {
@@ -13,10 +14,22 @@ export async function wipe(profile: Session): Promise<void> {
   if (done.some(({ status }) => status === 'rejected')) throw new Error('the browser profile was not cleared');
 }
 
-/** A session whose pages get no permission, no device and no download. Copying from a button is the one thing they may do. */
-export function guardSession(made: Session, saw?: (contents: WebContents, url: string) => void): void {
-  made.setPermissionRequestHandler((_contents, permission, answer) => answer(permission === 'clipboard-sanitized-write'));
-  made.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write');
+/** Chromium's own viewer of PDF files, an extension of it with this fixed address. */
+const PDF = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/';
+
+/** What the pages of a session may do beyond the rest: asked at a request, and known at a look. */
+export interface Permits {
+  ask(from: WebContents, permission: string, address: string): Promise<boolean>;
+  has(from: WebContents | null, permission: string, address: string): boolean;
+}
+
+/** A session whose pages get no permission, no device and no download, but copying from a button and what `permits` says. */
+export function guardSession(made: Session, saw?: (contents: WebContents, url: string) => void, permits?: Permits): void {
+  made.setPermissionRequestHandler((contents, permission, answer, details) => {
+    if (permission === 'clipboard-sanitized-write' || !permits) return answer(permission === 'clipboard-sanitized-write');
+    void permits.ask(contents, permission, details.requestingUrl).catch(() => false).then(answer);
+  });
+  made.setPermissionCheckHandler((contents, permission, origin) => permission === 'clipboard-sanitized-write' || permits?.has(contents, permission, origin) === true);
   made.setDevicePermissionHandler(() => false);
   made.setSpellCheckerEnabled(false);
   made.setUserAgent(plainAgent(app.userAgentFallback));
@@ -29,6 +42,7 @@ export function guardSession(made: Session, saw?: (contents: WebContents, url: s
 export interface Held {
   readonly session: Session;
   readonly developer: boolean;
+  readonly trust: Trust;
 }
 type Kept = Held & { key: string; users: number; ready: Promise<void> };
 
@@ -43,17 +57,23 @@ export interface Profiles {
 }
 
 /** `mayGo` holds every page a main frame loads, however it started. */
-export function createProfiles(dataDir: string, mayGo: (url: string) => boolean, saw: (contents: WebContents, url: string) => void): Profiles {
+export function createProfiles(dataDir: string, mayGo: (url: string) => boolean, saw: (contents: WebContents, url: string) => void, permits: Permits): Profiles {
   const held = new Map<string, Kept>();
   const spare: Session[] = [];
   const developers = new Map<string, Session>();
   /** A clearing under way: a profile is not given out before it ends. */
   const clearing = new Map<Session, Promise<void>>();
   let slots = 0;
+  const trusts = new WeakMap<Session, Trust>();
+  const trustOf = (made: Session): Trust => {
+    const trust = trusts.get(made) ?? createTrust();
+    trusts.set(made, trust);
+    return trust;
+  };
 
   const guardRequests = (made: Session, developer: boolean, capture: readonly string[] | null) =>
     made.webRequest.onBeforeRequest(({ url, resourceType }, answer) => {
-      const own = developer && url.startsWith('chrome-extension:');
+      const own = url.startsWith(PDF) || (developer && url.startsWith('chrome-extension:'));
       const allowed = capture ? mayCapture(url, capture) : own || (mayRequest(url) && (resourceType !== 'mainFrame' || mayGo(url)));
       answer({ cancel: !allowed });
     });
@@ -63,13 +83,14 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
     let made = developers.get(folder);
     if (!made) {
       made = session.fromPath(folder);
-      guardSession(made, saw);
+      guardSession(made, saw, permits);
       developers.set(folder, made);
     }
     return made;
   }
 
   function clean(made: Session): Promise<void> {
+    trustOf(made).clear();
     const work = wipe(made).finally(() => {
       if (clearing.get(made) === work) clearing.delete(made);
     });
@@ -87,10 +108,10 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
         if (!made) {
           // A name without `persist:` is a profile in memory only.
           made = session.fromPartition(`faber-pane-${++slots}`);
-          guardSession(made, saw);
+          guardSession(made, saw, permits);
         }
         guardRequests(made, developer, capture);
-        kept = { key, session: made, developer, users: 0, ready: clearing.get(made) ?? Promise.resolve() };
+        kept = { key, session: made, developer, trust: trustOf(made), users: 0, ready: clearing.get(made) ?? Promise.resolve() };
         held.set(key, kept);
       }
       kept.users += 1;
