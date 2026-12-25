@@ -64,6 +64,9 @@ export const covers = (guessed: string, text: string): boolean => {
   return guessed === sent || (guessed !== '' && sent.startsWith(guessed) && chars(guessed) * 10 >= chars(sent) * 7);
 };
 
+/** What the router is told, whoever starts its session. */
+export const routerInstructions = (s: Pick<Services, 'switches'>): string => (s.switches.off('askJudge') ? ONE_READ_NO_CLARIFY_INSTRUCTIONS : ONE_READ_INSTRUCTIONS);
+
 export const guesses = (s: Services, auto: Auto, mayAsk: (vendor: Vendor, model: string) => boolean): Guesses => {
   let guess: Guess | undefined;
   let next: { readonly draft: string; readonly text: string; readonly only: Vendor | undefined } | undefined;
@@ -77,8 +80,7 @@ export const guesses = (s: Services, auto: Auto, mayAsk: (vendor: Vendor, model:
     const row = ROUTER.find(([vendor, model]) => mayAsk(vendor, model));
     if (!row) return { read: null, actor: { who: 'faber' } };
     const [vendor, model, effort] = row;
-    const instructions = s.switches.off('askJudge') ? ONE_READ_NO_CLARIFY_INSTRUCTIONS : ONE_READ_INSTRUCTIONS;
-    const said = await s.sessions.ask({ vendor, model, effort, instructions, text: question(request, attached), part: 'router', withinMs: ASK_LIMIT, stop });
+    const said = await s.sessions.ask({ vendor, model, effort, instructions: routerInstructions(s), text: question(request, attached), part: 'router', withinMs: ASK_LIMIT, stop });
     return { read: said === null ? null : oneRead(said), actor: { who: 'ai', vendor, model, role: 'router' } };
   };
   const start = (request: string, attached: number, only: Vendor | undefined): Guess => {
