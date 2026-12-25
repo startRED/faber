@@ -289,7 +289,10 @@ await says(asks, 'not brought over yet are deleted too');
 picture('7-uninstall');
 assert.ok(existsSync(three.exe) && existsSync(path.join(data3, 'conversations')), 'nothing goes before the answer');
 press(asks, 'OK');
-await eventually('The uninstall did not end', () => !existsSync(place3) && !reg(`Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`), 120_000);
+await eventually('The uninstall did not end', () => !existsSync(place3) && !reg(`Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`), 120_000).catch((error) => {
+  const left = (folder) => (existsSync(folder) ? readdirSync(folder, { recursive: true }).slice(0, 40) : 'gone');
+  throw new Error(`${error.message}; it says: ${lives(asks) && textOf(asks)}; left: ${JSON.stringify({ data: left(home3), program: left(place3), open: three.processes() })}`);
+});
 await pause(1500);
 if (lives(asks)) press(asks, 'Close');
 assert.ok(!existsSync(path.join(APPDATA, NAME)), 'its data is gone');

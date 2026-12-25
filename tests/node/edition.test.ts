@@ -1,7 +1,9 @@
 // The test edition is tried beside the installed Faber: it never opens, changes or removes anything of that one.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -15,6 +17,7 @@ import type { Conversation, Message } from '../../src/shared/model.ts';
 import { openArchive } from '../../src/store/archive.ts';
 import { storeRoots } from '../../src/store/permissions/ports.ts';
 import { keptProtected } from '../../src/store/project_memory.ts';
+import { allowRemovals, removeEntry } from '../../src/store/removal.ts';
 import { keep, listed } from './store/project_memory/support.ts';
 import { temporaryFolder } from './temp.ts';
 
@@ -242,6 +245,7 @@ test('the copy has every conversation, nothing of it goes on by itself, and the 
   const data = ownData(env, config);
   // Half a copy of an earlier try goes.
   put(path.join(data, 'conversations', 'old.json'), '{}');
+  put(path.join(data, 'settings.json'), '{"old":true}');
   const brought = await bring({ from: real, data, installed: installedPlaces(env, config) });
   assert.deepEqual(brought, { conversations: 9, leftOut: 2 });
   assert.deepEqual(Object.fromEntries(Object.entries(contents(config)).filter(([file]) => !file.includes('FaberTest'))), before);
@@ -309,6 +313,10 @@ test('removing the edition takes its folder and nothing a link in it leads to', 
   const home = homeOf(EDITION, config);
   ownData(env, config);
   put(path.join(home, 'data-chat-work', 'plain', 'page.html'), 'x');
+  // Files beside the folders, one that nobody may write.
+  put(path.join(home, 'data', 'settings.json'), '{}');
+  put(path.join(home, 'data', 'projects.json'), '[]');
+  chmodSync(path.join(home, 'data', 'projects.json'), 0o444);
   const deep = path.join(home, 'data', 'copies', ...Array.from({ length: 12 }, () => 'a-long-folder-name-of-a-package'));
   put(`\\\\?\\${path.join(deep, 'index.js')}`, 'x');
   symlinkSync(path.join(at, 'project'), path.join(home, 'data', 'link'), 'junction');
@@ -319,6 +327,23 @@ test('removing the edition takes its folder and nothing a link in it leads to', 
   assert.ok(!existsSync(home));
   assert.deepEqual(contents(real), before);
   assert.equal(readFileSync(path.join(at, 'project', 'file.txt'), 'utf8'), 'mine');
+});
+
+test('a file somebody still holds for a moment does not make the uninstall leave the data', { skip: process.platform !== 'win32', timeout: 60_000 }, async () => {
+  const { config, env } = world();
+  const data = ownData(env, config);
+  const file = put(path.join(data, 'settings.json'), '{}');
+  // The engine an earlier test closed hurries every removal of this process; the uninstaller's is one of its own.
+  allowRemovals();
+  // As an antivirus may have it: nobody deletes it meanwhile.
+  const holder = spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command',
+    `$f = [IO.File]::Open('${file}', 'Open', 'Read', 'Read'); 'held'; [void][Console]::In.ReadLine(); Start-Sleep -Milliseconds 1500; $f.Close()`], { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
+  await once(holder.stdout, 'data');
+  await assert.rejects(removeEntry(file, 300));
+  assert.ok(existsSync(file));
+  holder.stdin.end('\n');
+  await removeHome(EDITION, config, env);
+  assert.ok(!existsSync(homeOf(EDITION, config)));
 });
 
 test('the uninstaller never goes through a link to somebody else\'s files, whatever mark is there', { skip: process.platform !== 'win32' }, async () => {

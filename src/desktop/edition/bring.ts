@@ -9,7 +9,7 @@ import { chmod, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm,
 import path from 'node:path';
 import type { Conversation } from '../../shared/model.ts';
 import { CONVERSATIONS_DIR, openArchive } from '../../store/archive.ts';
-import { removeFolder } from '../../store/removal.ts';
+import { removeEntry, removeFolder } from '../../store/removal.ts';
 import { type Edition, isOwn, NotItsFolder, touches } from '../../edition.ts';
 
 /** What comes along of the data folder. Not: tools, models, work copies, schedules, goals, permissions given and sign-ins.
@@ -160,7 +160,7 @@ const HALF = 'bringing';
 export async function clean(edition: Edition, data: string): Promise<void> {
   if (!isOwn(edition, data)) throw new NotItsFolder(data);
   await removeFolder(path.join(data, HALF));
-  for (const name of ALL) await removeFolder(path.join(data, name));
+  for (const name of ALL) await removeEntry(path.join(data, name));
 }
 
 /** Copies the conversations at `from` into `data`, all or none. The caller keeps every other Faber out of `from` meanwhile. */

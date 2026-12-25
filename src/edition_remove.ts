@@ -4,7 +4,8 @@
 import { readdir, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { type Edition, editionAt, homeOf, installedPlaces, InstalledData, isOwn, MARK, touches } from './edition.ts';
-import { removeFolder } from './store/removal.ts';
+import { retryBusy } from './lib/files.ts';
+import { removeEntry, removeFolder } from './store/removal.ts';
 
 export async function removeHome(edition: Edition | null, config: string | undefined, env: Readonly<Record<string, string | undefined>>): Promise<void> {
   if (!edition || !config || !path.isAbsolute(config)) throw new Error('only the test edition removes its data');
@@ -17,11 +18,11 @@ export async function removeHome(edition: Edition | null, config: string | undef
     // The mark goes last: a removal that is cut can be done again. An antivirus, or a program the edition started and that is
     // just ending, may hold a file for a moment.
     await removeFolder(`${data}-chat-work`, 20_000);
-    for (const name of await readdir(data)) if (name !== MARK) await removeFolder(path.join(data, name), 20_000);
+    for (const name of await readdir(data)) if (name !== MARK) await removeEntry(path.join(data, name), 20_000);
     await removeFolder(data, 20_000);
   }
   // What somebody else put beside it stays, and the folder with it.
-  await rmdir(home).catch(() => {});
+  await retryBusy(() => rmdir(home)).catch(() => {});
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
