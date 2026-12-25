@@ -10,6 +10,7 @@ import { savedState } from '../../../src/core/conversation_state.ts';
 import { isFault } from '../../../src/store/fault.ts';
 import { pageOf, said } from '../../../src/store/history.ts';
 import { type Archive, openArchive } from '../../../src/store/archive.ts';
+import { buildOf } from '../../../src/store/list.ts';
 import { pagePositions } from '../../../src/store/transcript.ts';
 import { temporaryFolder } from '../temp.ts';
 import { long, recorded, step } from './support.ts';
@@ -128,6 +129,17 @@ describe('the list', () => {
     assert.ok(!(await titles(openArchive(root, { build: 'one' }))).includes('Kept'), 'nor a time no file can have');
     writeFileSync(list, '{');
     assert.deepEqual(await titles(openArchive(root, { build: 'one' })), ['After'], 'a damaged list only costs the reading');
+  });
+
+  test('inside a package belongs to the package, whose files have a new time at every start', () => {
+    const packed = join(temporaryFolder('store'), 'app.asar');
+    writeFileSync(packed, 'one');
+    utimesSync(packed, 1_000_000, 1_000_000);
+    const first = buildOf(join(packed, 'src/store/list.js'));
+    assert.match(first, /^node-3-1000000000000000$/);
+    assert.equal(buildOf(join(packed, 'src/other.js')), first);
+    writeFileSync(packed, 'another');
+    assert.notEqual(buildOf(join(packed, 'src/store/list.js')), first);
   });
 });
 
