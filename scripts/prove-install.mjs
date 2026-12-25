@@ -957,6 +957,10 @@ async function prove() {
     // A name of its own: the AI may give several the same one.
     const title = 'The one kept open';
     here.ask('call', 'rename', JSON.stringify({ id: both, title }));
+    // What this version brought is shown once, over everything, until the person goes on.
+    const words = (key) => new RegExp(`'${key.replace('.', '\\.')}': '([^']+)'`).exec(readFileSync(path.join(root, 'ui/locales/pt-BR.ts'), 'utf8'))[1];
+    if (await eventually('The window shows nothing', () => { const lines = onScreen(main5()); return lines?.length > 20 && lines; }, 60_000)
+      .then((lines) => lines.some((line) => line.includes(words('notes.title'))))) await eventually('What is new did not close', () => onScreen(main5(), words('notes.continue')), 60_000);
     await eventually(`"${title}" is not in the window`, () => {
       const pressed = onScreen(main5(), title);
       if (!pressed) throw new Error(`it shows: ${onScreen(main5()).filter((line) => !/^(Pane|Group)/.test(line)).join('; ')}`);
@@ -966,7 +970,7 @@ async function prove() {
     expected.push('U1 new');
     await begin(here, 'U2 new');
     // In the language this person chose.
-    const [, ready] = /'update\.ready': '([^']+)'/.exec(readFileSync(path.join(root, 'ui/locales/pt-BR.ts'), 'utf8'));
+    const ready = words('update.ready');
     const both2 = (lines) => ['U1 new', 'U2 new'].every((words) => lines.some((line) => line.startsWith('Text:') && line.includes(words)));
     await eventually('The conversation is not open', () => both2(onScreen(main5())), 60_000);
     await eventually('The window did not offer the restart', () => onScreen(main5(), ready), 240_000);

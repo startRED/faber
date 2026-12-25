@@ -241,6 +241,10 @@ test('what Rust takes its console for is accepted: another author, and a stop se
   assert.equal(found(record(true), record(false)), 0);
   assert.notEqual(found(record(false), record(true)), 0, 'never the other way round');
   assert.notEqual(found(record(true), record(false, 2)), 0);
+  const wrote = (...names) => `{"info":{"id":"<id 1>"},"writers":${JSON.stringify(names)},"unknown_author":false,"review_shared":false}`;
+  assert.equal(found(wrote('process-tree:<pid>', 'turn:<id 5>'), wrote('turn:<id 5>')), 0);
+  assert.notEqual(found(wrote('turn:<id 5>'), wrote('process-tree:<pid>', 'turn:<id 5>')), 0, 'never the other way round');
+  assert.notEqual(found(wrote('process-tree:<pid>', 'task:<id 6>', 'turn:<id 5>'), wrote('turn:<id 5>')), 0, 'another writer is missing');
   const [words, stop] = [{ type: 'user', text: 'Hi' }, { type: 'control_request', request_id: 'faber-1', request: { subtype: 'interrupt' } }];
   const idle = 'sent control_request interrupt, recorded (no input expected)';
   const call = (sent, ...mismatches) => ({ calls: [{ sent, ...(mismatches.length ? { mismatches } : {}) }] });

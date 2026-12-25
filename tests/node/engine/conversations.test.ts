@@ -322,6 +322,22 @@ test('opening retries a replaced record', async (t) => {
   assert.equal((await port.open(id)).messages[0]?.id, 'restored');
 });
 
+test('a save of a chat that is being deleted is refused, not passed over', async (t) => {
+  const { files, port } = await opened(t);
+  const { id } = port.create({ area: 'chat', title: 'Going' });
+  await port.appendSaved(id, [says('one')]);
+  const held = Promise.withResolvers<void>();
+  const { remove } = files;
+  files.remove = async (...args) => {
+    await held.promise;
+    await remove(...args);
+  };
+  const removed = port.remove(id);
+  await assert.rejects(port.appendSaved(id, [says('two')]), { key: 'error.conversationGone' });
+  held.resolve();
+  await removed;
+});
+
 test('the end of a reply is on the disk at once', async (t) => {
   const { engine, port, saved } = await opened(t);
   const { id } = port.create({ area: 'chat', title: 'Ended' });
@@ -417,6 +433,8 @@ for (const pending of ['draft', 'choice', 'flush']) {
     const stop = engine.stop().then(() => (over = true));
     await new Promise(setImmediate);
     clock.tick(3_000);
+    await new Promise(setImmediate);
+    clock.tick(1_000);
     await new Promise(setImmediate);
     clock.tick(3_000);
     await new Promise(setImmediate);

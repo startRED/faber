@@ -61,6 +61,7 @@ function gaugeAsRust(a, b) {
   const steered = [a, b].every((text) => text.startsWith('{"info":') && text.endsWith(',"unknown_author":true}'));
   return steered && GAUGE.exec(a)?.[2] === 'null' ? b.replace(GAUGE, '$1null') : b;
 }
+const WRITERS = /"writers":\[([^\]]*)\](?=[^{}]*\}$)/;
 function openText(a, b) {
   let text = gaugeAsRust(a, b);
   for (const [, point, sealed, cursor, none] of a.matchAll(OPEN_POINT)) {
@@ -76,6 +77,11 @@ function openText(a, b) {
       const end = valueEnd(text, mine + field.length);
       text = own < 0 ? text.slice(0, mine).replace(/,$/, '') + text.slice(end) : text.slice(0, mine) + a.slice(own, valueEnd(a, own + field.length)) + text.slice(end);
     }
+  }
+  // Who may have written: Rust counts the console Windows opens beside its own AI. Only that way round, and only that name.
+  if (a.startsWith('{"info":') && text.startsWith('{"info":')) {
+    const [rust, here] = [a, text].map((record) => WRITERS.exec(record));
+    if (rust && here && rust[1].replace('"process-tree:<pid>",', '') === here[1]) text = text.replace(WRITERS, () => rust[0]);
   }
   // Whether something else wrote while the files were read: for Rust its own AI did, by that console.
   if (a.startsWith('{"info":') && text.startsWith('{"info":') && a.endsWith(',"unknown_author":true}')) text = text.replace(/,"unknown_author":false\}$/, ',"unknown_author":true}');
