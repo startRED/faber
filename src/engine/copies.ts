@@ -13,7 +13,7 @@ import { isDir } from '../store/permissions/disk.ts';
 import { WINDOWS, join } from '../store/permissions/path.ts';
 import { NONE, given, type CopyNeeds } from './copies/needs.ts';
 import { storageOf } from './copies/storage.ts';
-import { type CopyState, sweepAll } from './copies/sweep.ts';
+import { type CopyState, sealingIn, sweepAll } from './copies/sweep.ts';
 
 /** A CLI just closed may hold its files for a moment, so a removal is tried again a few times. */
 const TRIES = 10;
@@ -71,7 +71,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     const data = storage.of(id, copy);
     if (data === null || !storage.available(data) || s.git.missing()) return;
     const attempt = (left: number): void => {
-      remove(s.git, data, id, copy).catch((e: unknown) => {
+      remove(s.git, data, id, copy, () => sealingIn(s, copy.path)).catch((e: unknown) => {
         if (left > 1) s.clock.after(TRY_AFTER, () => attempt(left - 1));
         else s.log(`a conversation's copy stays (${e instanceof Fail ? e.key : 'error.copy.failed'})`);
       });
