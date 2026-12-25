@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { COMMANDS } from '../../../src/contract/commands.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -142,11 +143,13 @@ test('two ends ask each other, and an end that is gone fails what waited', async
   assert.equal(left!.heard('noise'), false);
 });
 
-test('every window command of the screen is one the shell knows', () => {
+test('every command of today\'s window answered is the window\'s or the engine\'s browser rules', () => {
   const list = /WINDOW_COMMANDS = new Set\(\[([\s\S]*?)\]\)/.exec(readFileSync('ui/shell.ts', 'utf8'))?.[1] ?? '';
   const names = [...list.matchAll(/'([a-z_]+)'/g)].map(([, name]) => name);
   const rust = readFileSync('src-tauri/src/main.rs', 'utf8');
   const own = /tauri::generate_handler!\[([\s\S]*?)\];/.exec(rust)?.[1] ?? '';
   const today = [...own.replace(/#\[[^\n]*\n/g, '').matchAll(/\b([a-z_]+)\b/g)].map(([, name]) => name).filter((name) => !name?.startsWith('first_user_'));
-  assert.deepEqual([...names].sort(), today.sort());
+  // Faber's browser is ruled by the engine now, so its commands go over the engine's port with the rest.
+  const browser = Object.entries(COMMANDS).filter(([, spec]) => spec.module === 'browser' && spec.kind === 'window').map(([name]) => name);
+  assert.deepEqual([...names, ...browser, 'test_site_probe', 'test_site_refuse_once', 'test_app_control'].sort(), today.sort());
 });

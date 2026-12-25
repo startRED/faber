@@ -21,15 +21,14 @@ test('a notification names the conversation a click opens', () => {
     { text: 'Fix the build needs you', conversationId: 'a' },
     { text: 'Other: 3 requests need you', conversationId: 'b' },
   ]);
-  const halted = { conversationId: 'c', title: 'Fix login', why: 'reason.keepGoing.done', ai: null };
-  assert.deepEqual(haltedNotice(ENGLISH, halted), { text: 'Fix login: kept going until nothing was left', conversationId: 'c' });
-  assert.equal(haltedNotice(ENGLISH, { ...halted, conversationId: '' }).conversationId, null);
+  const halted = { title: 'Fix login', why: 'reason.keepGoing.done', vendor: null };
+  assert.deepEqual(haltedNotice(ENGLISH, halted), { text: 'Fix login: kept going until nothing was left', conversationId: null });
 });
 
 test('only the ids of a request leave the engine, never what a tool was asked to do', () => {
   const sent = brief({
-    conversationId: 'a', turnId: 't', title: 'T', state: 'needsYou', permissions: [{ requestId: 'r', tool: 'Bash', input: { command: 'secret' } } as { requestId: string }],
-    stall: { kind: 'quiet' }, parked: [{ toolUseId: 'p', label: 'secret' } as { toolUseId: string }],
+    conversationId: 'a', turnId: 't', title: 'T', state: 'needsYou', permissions: [{ requestId: 'r', tool: 'Bash', input: { command: 'secret' } }],
+    stall: { kind: 'quiet' }, parked: [{ toolUseId: 'p', tool: 'Bash', kind: 'command', label: 'secret', at: 1 }],
   });
   assert.deepEqual(sent, { ...item('a', 't', 'T', ['r']), stall: 'quiet', parked: ['p'] });
 });

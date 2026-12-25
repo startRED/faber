@@ -2,7 +2,7 @@
 // own to it, so nothing the screen says or hears passes through here.
 import { type MessagePortMain, utilityProcess, type UtilityProcess } from 'electron';
 import { createLink, type Handlers, type Link } from './link.ts';
-import type { EngineCalls, EngineScreen, EngineStart } from './wire.ts';
+import type { EngineCalls, EngineScreen, EngineStart } from '../contract/events.ts';
 
 export interface EngineProcess {
   readonly link: Link<EngineCalls>;

@@ -1,5 +1,5 @@
 // Calls both ways over one message channel: the desktop's main process and the engine's process ask each other things
-// (`wire.ts` lists them). Nothing here knows Electron, so a plain test can join two ends.
+// (src/contract/events.ts lists them). Nothing here knows Electron, so a plain test can join two ends.
 
 export type Failure = unknown;
 type Frame =
@@ -9,6 +9,9 @@ type Frame =
 
 /** What one side answers or hears, by name. A handler that throws refuses the call with the thrown message. */
 export type Handlers = { readonly [name: string]: (args: never) => unknown };
+
+/** The handlers for every call of a list, typed. */
+export type HandlersOf<C extends Calls> = { readonly [N in keyof C]: (args: C[N]['args']) => C[N]['answer'] | Promise<C[N]['answer']> };
 
 /** The calls a side may make: a name, what it takes and what it answers. */
 export type Calls = { readonly [name: string]: { args: unknown; answer: unknown } };

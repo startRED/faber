@@ -1,10 +1,12 @@
 // What the shell asks of the updater. The updater itself is the installer's lane (`src/desktop/update.ts`): until it lands,
 // this one never updates and says so, as a run from source does.
 
+import type { UpdateStatus } from '../shared/screen.ts';
+
 export interface Updater {
   /** Where the update is, as the screen shows it. */
-  status(): unknown;
-  check(): Promise<unknown>;
+  status(): UpdateStatus;
+  check(): Promise<UpdateStatus>;
   restart(): Promise<void>;
   /** A CLI or catalog install runs: no update ends the process until the answer is called. Throws when one is closing it. */
   holdInstall(): () => void;

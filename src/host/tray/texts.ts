@@ -1,7 +1,8 @@
 // The words the screen sent last, kept in `shell-texts.json` of the data folder.
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { ENGLISH, shellTexts, type ShellTexts } from './decide.ts';
+import type { ShellTexts } from '../../shared/host.ts';
+import { ENGLISH, shellTexts } from './decide.ts';
 
 const TEXTS = 'shell-texts.json';
 

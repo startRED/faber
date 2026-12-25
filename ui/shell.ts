@@ -28,10 +28,7 @@ const electron = (globalThis as { faberShell?: ElectronShell }).faberShell;
 /** The commands the window answers itself (`src/desktop/main.ts`); every other one is the engine's. */
 const WINDOW_COMMANDS = new Set([
   'screen_ready', 'legacy_draft_export', 'visual_open', 'visual_page', 'visual_close', 'visual_policy',
-  'site_place', 'site_round', 'site_park', 'site_size', 'site_open', 'site_step', 'site_go', 'site_tab', 'site_clear',
-  'site_history', 'site_pick', 'site_errors', 'site_extensions', 'site_extension_add', 'site_extension_set',
-  'site_extension_profile_delete', 'cookie_profiles', 'cookie_sites', 'cookie_import', 'cookie_held', 'cookie_forget',
-  'report_checks', 'test_site_probe', 'test_app_control', 'test_host_size', 'test_site_refuse_once',
+  'report_checks', 'test_host_size',
 ]);
 const MEDIA_ORIGIN = 'faber-media://localhost';
 

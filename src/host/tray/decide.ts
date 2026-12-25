@@ -1,20 +1,12 @@
 // What the tray says and when it notifies: plain functions of the running list, the window's focus and the words the screen
 // sent. Nothing here touches a window system.
 
-/** contract-request: `RunningItem` of `src/shared/model.ts`, only what the tray reads. */
-export type TrayItem = {
-  conversationId: string;
-  turnId: string;
-  title: string;
-  state: string;
-  permissions: { requestId: string }[];
-  stuck?: string[];
-  stall?: { kind: string } | null;
-  held?: [number, string] | null;
-  parked?: { toolUseId: string }[];
-  parkedMore?: number;
-};
-/** The same item as it crosses to the process that draws the tray: ids only, never what a tool was asked to do. */
+import type { ShellCalls } from '../../contract/events.ts';
+import type { Plural, ShellTexts } from '../../shared/host.ts';
+import type { RunningItem } from '../../shared/model.ts';
+
+export type TrayItem = Pick<RunningItem, 'conversationId' | 'turnId' | 'title' | 'state' | 'permissions' | 'stuck' | 'stall' | 'held' | 'parked' | 'parkedMore'>;
+/** What the tray keeps of an item: ids only, never what a tool was asked to do. */
 export type Brief = {
   conversationId: string;
   turnId: string;
@@ -42,29 +34,6 @@ export function brief(item: TrayItem): Brief {
     parkedMore: item.parkedMore ?? 0,
   };
 }
-
-/** A text in two forms: `one` for a count of 1 and `other` for any other count, as `Intl.PluralRules` picks in all five
- * languages for counts of 1 and more. */
-type Plural = { one: string; other: string };
-
-/** The words the shell shows by itself, which the screen sends whenever the language changes. */
-export type ShellTexts = {
-  open: string;
-  quit: string;
-  /** The tooltip while something runs, with `{n}` for the count: "Faber: {n} running". */
-  running: Plural;
-  /** Added to it while something needs the person, with `{n}`: ", {n} needs you". */
-  needsYou: Plural;
-  /** The notification, with `{title}` for the conversation. */
-  notify: string;
-  /** The notification for several requests held back in one turn, with `{title}` and `{n}`. */
-  notifyMany: string;
-  /** The notification when "keep going" stops by itself, by reason (the last part of `reason.keepGoing.*`). */
-  stopped: Record<string, string>;
-  quitAsk: string;
-  quitKeep: string;
-  closedNote: string;
-};
 
 const STOPPED: Readonly<Record<string, string>> = {
   asked: '{title}: stopped keeping going to ask you something',
@@ -269,9 +238,9 @@ export function spoken(texts: ShellTexts, update: Update): Spoken[] {
   ];
 }
 
-/** "Keep going" that stopped by itself in a conversation (R199); the id is empty when it belongs to none. */
-export type Halted = { conversationId: string; title: string; why: string; ai: string | null };
+/** "Keep going" that stopped by itself in a conversation (R199). Like today's, a click on it opens the window as it was. */
+export type Halted = ShellCalls['halted']['args'];
 
-export function haltedNotice(texts: ShellTexts, { conversationId, title, why, ai }: Halted): Spoken {
-  return { text: stoppedText(texts, title, why, ai), conversationId: conversationId || null };
+export function haltedNotice(texts: ShellTexts, { title, why, vendor }: Halted): Spoken {
+  return { text: stoppedText(texts, title, why, vendor), conversationId: null };
 }

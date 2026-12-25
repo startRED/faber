@@ -4,7 +4,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { publicHttps } from './address.ts';
-import { type MediaRead, respondMedia } from './media.ts';
+import { type ReadMedia, respondMedia } from './media.ts';
 import { granted } from './microphone.ts';
 import { isScreen, MEDIA_SCHEME, navigationAllowed, PERMISSIONS_POLICY, SCREEN_ORIGIN, SCREEN_SCHEME, screenPath, screenPolicy, VISUAL_SCHEME } from './rules.ts';
 import type { Pages } from './visual-page.ts';
@@ -53,7 +53,7 @@ const same = (a: WebFrameMain | null | undefined, b: WebFrameMain | null | undef
   !!a && !!b && a.processId === b.processId && a.routingId === b.routingId;
 
 /** Everything the screen's own session answers: its files, drawn pages, media, permissions and the network. */
-export function installScreen(folder: string, pages: Pages, read: MediaRead, screen: () => BrowserWindow | null): void {
+export function installScreen(folder: string, pages: Pages, read: ReadMedia, screen: () => BrowserWindow | null): void {
   const own = session.defaultSession;
   serveScreen(own, folder);
   own.protocol.handle(VISUAL_SCHEME, (request) => {

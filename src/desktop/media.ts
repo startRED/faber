@@ -1,5 +1,5 @@
 // Pictures, sounds and films of a conversation, read a piece at a time from the engine under a token it granted.
-import type { MediaChunk, MediaRefusal } from './wire.ts';
+import type { MediaRead } from '../contract/events.ts';
 
 const TOKEN = /^faber-media:\/\/localhost\/([a-f0-9]{32})$/;
 const HEADERS = {
@@ -9,7 +9,7 @@ const HEADERS = {
   'X-Content-Type-Options': 'nosniff',
 };
 
-export type MediaRead = (token: string, range: string | null) => Promise<MediaChunk | MediaRefusal>;
+export type ReadMedia = (token: string, range: string | null) => Promise<MediaRead>;
 
 function refused(error: string, length: number | null): Response {
   const status = length !== null ? 416 : error === 'error.media.closed' ? 403 : error === 'error.media.limit' ? 413 : 404;
@@ -19,14 +19,14 @@ function refused(error: string, length: number | null): Response {
   });
 }
 
-export async function respondMedia(request: Request, read: MediaRead): Promise<Response> {
+export async function respondMedia(request: Request, read: ReadMedia): Promise<Response> {
   const token = TOKEN.exec(request.url)?.[1];
   const dest = request.headers.get('sec-fetch-dest');
   if (!token || request.method !== 'GET' || (dest !== null && !['image', 'video', 'audio'].includes(dest))) {
     return refused('error.media.closed', null);
   }
   // Two ranges in one request are joined by a comma here, which the engine refuses as an unreadable range.
-  let found: MediaChunk | MediaRefusal;
+  let found: MediaRead;
   try {
     found = await read(token, request.headers.get('range'));
   } catch {

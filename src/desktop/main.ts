@@ -5,12 +5,15 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
 import { awakePolicy, keepInStep } from '../host/awake.ts';
-import type { Halted } from '../host/tray/decide.ts';
+import type { PaneCalls } from '../contract/pane.ts';
+import type { PickFilter, ShellCalls } from '../contract/events.ts';
+import type { Settings } from '../shared/model.ts';
+import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { windowsAutostart } from './autostart.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
 import { importOldProfile, legacyDrafts } from './legacy-profile.ts';
-import { refusalOf } from './link.ts';
+import { type HandlersOf, refusalOf } from './link.ts';
 import { frontReads } from './native.ts';
 import * as refusal from './refusal.ts';
 import { answerTo, dataFolder, frameColor, isScreen, PROFILE } from './rules.ts';
@@ -21,7 +24,6 @@ import { createTray, type FaberTray } from './tray.ts';
 import { noUpdater, type Updater } from './updates.ts';
 import { type AppCsp, createPages } from './visual-page.ts';
 import { createFaberWindow } from './window.ts';
-import type { PickFilter, RunningBrief, ShellSettings } from './wire.ts';
 
 /** How long quitting waits for the engine to save and stop before it is ended anyway. */
 const ENGINE_STOP_MS = 60_000;
@@ -62,9 +64,9 @@ if (process.platform === 'win32') app.setAppUserModelId('io.github.startred.fabe
 Menu.setApplicationMenu(null);
 
 /** The settings as the file has them, until the engine tells: enough for the first colour and the language. */
-function storedSettings(): ShellSettings {
+function storedSettings(): Partial<Settings> {
   try {
-    return (JSON.parse(readFileSync(path.join(dataDir, 'settings.json'), 'utf8')) as ShellSettings | null) ?? {};
+    return (JSON.parse(readFileSync(path.join(dataDir, 'settings.json'), 'utf8')) as Partial<Settings> | null) ?? {};
   } catch {
     return {};
   }
@@ -195,47 +197,47 @@ function loadedTexts() {
 }
 
 /** What the engine asks of this process (`ShellCalls`). */
-const shellHandlers = {
+const shellHandlers: HandlersOf<Omit<ShellCalls, keyof PaneCalls>> = {
   ready: () => {},
-  refused: (why: refusal.Refusal) => {
+  refused: (why) => {
     quitting = 'done';
     engine?.kill();
     void giveUp(why, false);
   },
-  running: ({ revision, items }: { revision: number; items: RunningBrief[] }) => {
+  running: ({ revision, items }) => {
     awake.syncRuns(items.map((item) => item.turnId));
-    tray?.running(revision, items);
+    tray?.running(revision, items.map(brief));
   },
-  halted: (notice: Halted) => tray?.halted(notice),
-  settings: (now: ShellSettings) => {
+  halted: (notice) => tray?.halted(notice),
+  settings: (now) => {
     settings = now;
     awake.setEnabled(now.keepAwake !== false);
     updater.settings(now);
   },
   autostartRegistered: () => autostart.registered(),
-  autostartSet: ({ on }: { on: boolean }) => autostart.set(on),
+  autostartSet: ({ on }) => autostart.set(on),
   pickFolder: () => pick('folder', null),
-  pickFile: ({ filter }: { filter: PickFilter | null }) => pick('file', filter),
-  pickSave: ({ filter, name }: { filter: PickFilter | null; name: string }) => pick('save', filter, name),
-  showConversation: ({ id }: { id: string }) => showConversation(id),
-  reveal: ({ path: file }: { path: string }) => {
+  pickFile: ({ filter }) => pick('file', filter),
+  pickSave: ({ filter, name }) => pick('save', filter, name),
+  showConversation: ({ id }) => showConversation(id),
+  reveal: ({ path: file }) => {
     if (testmode.hidden) throw new Error('error.host.noWindow');
     shell.showItemInFolder(file);
   },
-  openLink: ({ url }: { url: string }) => openLink(url),
-  setTexts: ({ texts }: { texts: unknown }) => {
+  openLink: ({ url }) => openLink(url),
+  setTexts: ({ texts }) => {
     tray?.setTexts(texts);
     lastTexts = tray?.texts() ?? null;
   },
   updateStatus: () => updater.status(),
   updateCheck: () => updater.check(),
   updateRestart: () => updater.restart(),
-  holdInstall: ({ hold }: { hold: number }) => void holds.set(hold, updater.holdInstall()),
-  releaseInstall: ({ hold }: { hold: number }) => {
+  holdInstall: ({ hold }) => void holds.set(hold, updater.holdInstall()),
+  releaseInstall: ({ hold }) => {
     holds.get(hold)?.();
     holds.delete(hold);
   },
-  draftDirty: ({ dirty }: { dirty: boolean }) => updater.draftDirty(dirty),
+  draftDirty: ({ dirty }) => updater.draftDirty(dirty),
   // The test build never waits for a game, as the screen's own reading never changes there.
   gameInFront: async () => !testmode.testing && gameNow(await frontReads(), process.pid),
   relaunch,
@@ -286,7 +288,7 @@ function listenToScreen(): void {
     const own = window.current();
     if (!own || !fromScreen(event)) return;
     if (action === 'minimize') own.minimize();
-    else if (action === 'toggleMaximize') own.isMaximized() ? own.unmaximize() : own.maximize();
+    else if (action === 'toggleMaximize') own[own.isMaximized() ? 'unmaximize' : 'maximize']();
     else if (action === 'close') own.close();
   });
   ipcMain.handle('faber:window-maximized', (event) => fromScreen(event) && window.current()?.isMaximized() === true);

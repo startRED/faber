@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import test, { after } from 'node:test';
+import test from 'node:test';
 import { regArgs } from '../../../src/desktop/autostart.ts';
 import { chimeWav } from '../../../src/desktop/chime.ts';
 import { draftsOf, oldProfiles, snapshot } from '../../../src/desktop/old-profile.ts';
@@ -11,10 +10,10 @@ import { AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutos
 import { awakePolicy, keepInStep } from '../../../src/host/awake.ts';
 import { ENGLISH } from '../../../src/host/tray/decide.ts';
 import { loadTexts, saveTexts } from '../../../src/host/tray/texts.ts';
+import { temporaryFolder } from '../temp.ts';
 
 const LANGUAGES = ['en', 'pt-BR', 'es', 'fr', 'de'];
-const root = mkdtempSync(path.join(tmpdir(), 'faber-desktop-'));
-after(() => rmSync(root, { recursive: true, force: true }));
+const root = temporaryFolder('desktop');
 const folder = (name: string) => (mkdirSync(path.join(root, name), { recursive: true }), path.join(root, name));
 
 test('a refused start says the folder and what to do in every language', () => {

@@ -1,7 +1,7 @@
 // An engine of a few answers, for tests of the desktop alone: the screen opens on it, and a test makes it break or refuse.
 import type { MessagePortMain } from 'electron';
 import { createLink, refusalOf } from '../../../src/desktop/link.ts';
-import type { EngineStart, ScreenRequest, ShellCalls } from '../../../src/desktop/wire.ts';
+import type { EngineStart, ScreenRequest, ShellCalls } from '../../../src/contract/events.ts';
 
 type Parent = { on(event: 'message', heard: (message: { data: unknown; ports: MessagePortMain[] }) => void): void; postMessage(message: unknown): void };
 const parent = (process as unknown as { parentPort: Parent }).parentPort;
