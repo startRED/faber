@@ -59,7 +59,7 @@ export async function firstStart({ name, data, from, installed, words, hidden, l
 
   /** Holds the place 2.0 looks for before it opens its data, so none starts before the copy is whole. */
   async function tryCopy(): Promise<Outcome> {
-    const place = await holdPlace({ id: BUNDLE, front: () => {}, patienceMs: 0 }).catch(() => null);
+    const place = await holdPlace({ id: BUNDLE, front: () => {}, hears: app.whenReady(), patienceMs: 0 }).catch(() => null);
     if (!place) return { said: words.open ?? '', brought: false };
     const over = new AbortController();
     // Closing this message does not stop the copy: it only says why nothing else shows.
