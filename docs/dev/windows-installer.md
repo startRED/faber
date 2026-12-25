@@ -43,12 +43,15 @@ names itself in the user's `RunOnce` key, so Windows runs it again at the next s
 
 ## The window's profile
 
-2.0 keeps unsent text, its attachments and the layout only in its WebView2 profile. The first start copies them once, before
-the window opens, and only reads the old profile. The new profile must not be `<data folder>\webview`: a 2.0 that comes back
+2.0 keeps unsent text, its attachments and the layout only in its WebView2 profile. The first start copies them before the
+window opens, and only reads the old profile. A later start does it again only when that profile changed, so what a person types
+after going back to 2.0 comes along at the next update. A draft 2.0 did not touch since the last move is left alone: one sent
+here does not come back. When both sides changed the same draft, both texts stay in the box, and this Faber's attachments win.
+`node tests/node/desktop/drafts.proof.mjs` walks these steps with a real Electron. The new profile must not be `<data folder>\webview`: a 2.0 that comes back
 takes that name for an older Faber's and opens an empty profile. `%LOCALAPPDATA%\io.github.startred.faber\window` is the
 place the README and the uninstaller already cover.
 
-After going back to 2.0, drafts written in the new Faber stay in the new one.
+Drafts written in the new Faber do not go back to 2.0.
 
 ## 2.0 and this Faber at once
 
@@ -71,8 +74,9 @@ Windows user is signed in twice. `node tests/node/host/one_engine.proof.mjs` sho
 
 A start with Windows that names a 2.0 in another folder is pointed at this Faber.
 
-Not covered: a 2.0 and this Faber started in the same few milliseconds without the place between them (two sign-ins, or
-`FABER_DATA_DIR`); a 2.0 opened first in those cases is still noticed by `budget.lock`. A Faber run as administrator with a 2.0
+Not covered, and both could then write: a 2.0 and this Faber started in the same few milliseconds without the place between
+them (two sign-ins, or `FABER_DATA_DIR`); and with `FABER_DATA_DIR`, two 2.0 opened on one folder of which the first then
+ended. The one left never took `budget.lock` and no longer holds the record, so nothing tells this Faber of it. A Faber run as administrator with a 2.0
 that is not: the data is safe, but the click may bring nothing forward. macOS and Linux.
 
 ## Proof

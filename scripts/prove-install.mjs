@@ -530,6 +530,9 @@ async function prove() {
     keep({ now: 'the same, with 2.0 stopped in the middle of closing' });
     older.open();
     await answers(TWO.version, older);
+    // A whole message first: right after its start 2.0 may not count the running reply yet, and then it quits without asking.
+    await older.say('F0 old', both);
+    expected.push('F0 old');
     await begin(older, 'F old');
     const frozen = await quit(['-Asked', '-Freeze']);
     assert.ok(lives(frozen.pid) && frozen.aliveThen, '2.0 is stopped after giving its place back');
@@ -550,6 +553,8 @@ async function prove() {
     keep({ now: '2.0 quit, opened again at once, quit, and then the new Faber' });
     older.open();
     await answers(TWO.version, older);
+    await older.say('R0 old', both);
+    expected.push('R0 old');
     await begin(older, 'R1 old');
     const twice = [await quit(['-Asked', '-Then', older.exe])];
     await answers(TWO.version, older);
@@ -791,6 +796,25 @@ async function prove() {
     said('the uninstall removed its files, keys, shortcuts and autostart, and nothing else');
     assert.equal(install(two, `/S /D=${place}`).code, 0);
     await again('after the uninstall');
+
+    // ==== words typed in the 2.0 the person went back to, and then the update again
+    keep({ now: 'words typed in the 2.0 the person went back to, and then the update again' });
+    open();
+    await answers(TWO.version);
+    await page(`localStorage.setItem('faber.unsent.back', 'typed after going back')`);
+    await pause(8000);
+    await stop();
+    assert.equal(install(path.join(made, asset(NEXT)), `/S /UPDATE /D=${place}`).code, 0);
+    const third = here.open();
+    await answers(NEXT);
+    await eventually('The window did not show', () => windows(third.pid).length > 0, 60_000);
+    here.closeWindow(third.pid);
+    await pause(8000);
+    await stop();
+    const backDrafts = drafts3();
+    assert.deepEqual([backDrafts.local['faber.unsent.back'], backDrafts.local['faber.unsent.chat']], ['typed after going back', TEXT]);
+    assert.equal(install(two, `/S /D=${place}`).code, 0);
+    said('words typed in 2.0 after going back to it came along at the second update, beside the earlier ones');
 
     // ==== with no draft and its window closed, 2.0 updates with nobody asking
     keep({ now: 'with no draft and its window closed, 2.0 updates with nobody asking' });

@@ -22,7 +22,8 @@ export type { Hold } from './hold.ts';
 export const FOLDER = 'storage-move';
 const REQUEST = 'request.json';
 const RESULT = 'result.json';
-const PENDING = [REQUEST, 'journal.json', 'leftovers.json'];
+const MOVES = [REQUEST, 'journal.json'];
+const PENDING = [...MOVES, 'leftovers.json'];
 const LIMIT = 64 * 1024;
 const PROJECTS_LIMIT = 16 * 1024 * 1024;
 /** The chosen folder is not the one asked for, or no longer passes the checks a choice must pass. */
@@ -173,15 +174,16 @@ async function startMove(data: string, choice: Choice, shell: MoveShell | undefi
   await saveResult(data, root !== undefined && asked === root ? await runMove(data, root, shell, mover, quit) : stopped(TARGET));
 }
 
-const moveWaits = async (data: string): Promise<boolean> => (await Promise.all(PENDING.map((name) => exists(join(folder(data), name))))).some(Boolean);
+const moveWaits = async (data: string, names = PENDING): Promise<boolean> => (await Promise.all(names.map((name) => exists(join(folder(data), name))))).some(Boolean);
 
-/** How long a start waits for an engine that still has the folder: with a move pending it is the one that asked for the restart. */
-export const patience = async (data: string): Promise<number> => ((await moveWaits(data)) ? WAIT_MS : 0);
+/** How long a start waits for an engine that still has the folder: with a move pending it is the one that asked for the restart.
+ * What a move left on a drive that is away asks for no restart, and may stay for months. */
+export const patience = async (data: string): Promise<number> => ((await moveWaits(data, MOVES)) ? WAIT_MS : 0);
 
 /** The folder's claim, taken before anything moves: a second engine finds it taken from the first step of a move to its last.
  * With a move pending, an engine still closing (the restart that asked for it) is waited for. */
 export async function claimData(data: string, quit?: AbortSignal, claim: (data: string) => Promise<FileHandle> = claimFolder, within = WAIT_MS): Promise<FileHandle> {
-  const until = performance.now() + ((await moveWaits(data)) ? within : 0);
+  const until = performance.now() + ((await moveWaits(data, MOVES)) ? within : 0);
   for (;;) {
     try {
       return await claim(data);

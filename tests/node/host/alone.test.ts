@@ -1,7 +1,7 @@
 // One engine at a time in a data folder, held by the record of the chats' folder. With the first engine itself:
 // one_engine.proof.mjs.
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HostParts, Outside } from '../../../src/host/run.ts';
@@ -66,6 +66,31 @@ test('a folder refused for a reason of its own keeps that reason', only, async (
   assert.equal(refusedStart(await openAlone(data, chat).catch((e: unknown) => e)).why, 'missing');
   writeFileSync(join(data, RECORD), 'x');
   assert.equal(refusedStart(await openAlone(data, chat).catch((e: unknown) => e)).why, 'damaged');
+});
+
+test('a folder another program holds is refused without a record made up for it', only, async () => {
+  const root = temporaryFolder('alone');
+  const [data, chat] = [join(root, 'data'), join(root, 'data-chat-work')];
+  mkdirSync(data);
+  // Shared with nobody, as a program that is about to rename it.
+  const holder = openSync(data, constants.O_RDONLY | 0x1000_0000);
+  const why = await openAlone(data, chat).then(() => 'it opened', (e: unknown) => e).finally(() => closeSync(holder));
+  assert.ok(why instanceof NativeError && why.osCode === 32, String(why));
+  assert.ok(!existsSync(join(data, RECORD)));
+  (await openAlone(data, chat)).held.close();
+});
+
+test('a record a restored backup left read-only opens', only, async () => {
+  const root = temporaryFolder('alone');
+  const [data, chat] = [join(root, 'data'), join(root, 'data-chat-work')];
+  mkdirSync(data);
+  (await openAlone(data, chat)).held.close();
+  const before = readFileSync(join(data, RECORD), 'utf8');
+  chmodSync(join(data, RECORD), 0o444);
+  const { held } = await openAlone(data, chat);
+  await shut(data);
+  held.close();
+  assert.equal(readFileSync(join(data, RECORD), 'utf8'), before);
 });
 
 test('a running engine holds it until its last save, and a start that fails lets it go', only, async () => {
