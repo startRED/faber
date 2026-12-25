@@ -68,7 +68,7 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
       turns: port({ busy: () => false, current: () => undefined, heard: () => {}, ...turns }),
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),
-      projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [] }),
+      projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [], get: () => undefined }),
       waits: port({ waitingCommand: () => null, ceiled: () => ceiled }),
       changes: port({ writers: () => {}, blocked: () => false }),
     },
@@ -444,6 +444,17 @@ test('helpers hear of a changed rule while the open conversations are still bein
   takenBack(at).serverGone('files', undefined, 'replaced');
   assert.equal(told.length, 1);
   assert.equal(at.services.sessions.live('x'), undefined, 'the conversation gets the new copy with its next turn');
+});
+
+test('a change of what nobody may touch reaches the last list seen of a project with nothing open', async () => {
+  const { at } = await guarded();
+  at.services.sessions.retire('x', true);
+  const asked: unknown[][] = [];
+  Object.assign(at.services.projects, { get: (id: string) => (id === 'p' ? { path: 'F:/main' } : undefined), neverTouch: async (...what: unknown[]) => (asked.push(what), Promise.reject(new Fail('error.store.corrupt'))) });
+  await takenBack(at).neverTouch('p', async () => {});
+  assert.deepEqual(asked, [['p', 'F:/main', true]], 'so that a next start which cannot read them is refused');
+  await takenBack(at).neverTouch('gone', async () => {});
+  assert.equal(asked.length, 1);
 });
 
 test('a path added while a message is on its way to the open session has it go to another one', async () => {

@@ -328,6 +328,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         // Also those that opened meanwhile, and after a change that failed: a part of it may be on the disk.
         const now = mark();
         for (const [, held] of before) unmark(held);
+        // With nothing open nobody would ask, and a start that cannot read them now would be given the last ones seen.
+        const main = now.length === 0 ? s.projects.get(project)?.path : undefined;
+        const heard = main === undefined ? undefined : (s.projects as WithFreshRules).neverTouch(project, main, true).catch(() => undefined);
         await Promise.all(now.map(async ([id, held]) => {
           // Rules that cannot be read may forbid anything.
           const paths = await (s.projects as WithFreshRules).neverTouch(project, held.folder, true).catch(() => undefined);
@@ -335,6 +338,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
           const more = paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
           if (more) narrow(id, held);
         }));
+        await heard;
         await told;
       }
     },
