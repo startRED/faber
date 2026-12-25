@@ -421,7 +421,7 @@ test('a Python runtime is made by uv in two steps, and what uv leaves for buildi
   const calls: SpawnOptions[] = [];
   const ports = (codes: number[]): RuntimePorts => ({
     ...still,
-    uv: () => 'C:/fake/uv.exe',
+    uv: async () => 'C:/fake/uv.exe',
     start: async (options) => {
       calls.push(options);
       const site = join(options.cwd!, SITE);

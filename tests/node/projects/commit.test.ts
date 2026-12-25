@@ -245,6 +245,8 @@ test('a commit out of time that moved HEAD with these files was saved', async ()
   const other = fake({ commit, heads: ['h0', 'h1'], shown: 'other.ts\0' });
   assert.equal((await refused(other, ['src/a.ts']))[0], 'error.commit.time', 'the new commit is somebody else’s');
   assert.deepEqual(other.ran('reset'), RESET);
+  const still = fake({ commit, heads: ['h0', 'h0'], shown: 'src/a.ts\0' });
+  assert.equal((await refused(still, ['src/a.ts']))[0], 'error.commit.time', 'the last commit had the same file, and HEAD never moved');
   for (const [heads, shown] of [[['h0', ''], ''], [['h0', 'h1'], null]] as const) {
     const unsure = fake({ commit, heads: [...heads], shown });
     assert.equal((await refused(unsure, ['src/a.ts']))[0], 'error.commit.unsure');

@@ -1,8 +1,9 @@
 // Making room: a stopped copy's build folders go, and only those git both ignores and does not track.
 import { lstatSync, mkdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
+import { setImmediate } from 'node:timers/promises';
 import type { WorkCopy } from '../../../shared/model.ts';
-import { equalsIgnoringAsciiCase } from '../../../lib/text.ts';
+import { asciiLower, equalsIgnoringAsciiCase } from '../../../lib/text.ts';
 import { canonicalize, canonicalizeLater } from '../../../store/permissions/disk.ts';
 import { ancestors, fileName, join, parent, parts, relative, samePath } from '../../../store/permissions/path.ts';
 import { ask, sameFolder, type Executor } from '../git.ts';
@@ -55,10 +56,22 @@ function safeKind(path: string, root: string): 'folder' | 'file' | 'other' | nul
 }
 
 const MANIFESTS = ['Cargo.toml', 'package.json', 'pyproject.toml', 'setup.py', 'requirements.txt'];
+/** The folders of tracked files that are called like a build's, in lower case: at the top, or one or two folders down. */
+async function trackedBuilds(tracked: readonly string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (const [i, file] of tracked.entries()) {
+    if (i % 2_000 === 1_999) await setImmediate();
+    const names = asciiLower(file).split('/', 3);
+    for (const [at, name] of names.entries()) if (BUILD_FOLDERS.includes(name)) found.add(names.slice(0, at + 1).join('/'));
+  }
+  return found;
+}
 /** The copy's top, and each folder one or two down where git keeps a manifest. */
 const projectsOf = (tracked: readonly string[]): string[] => {
   const found = new Set(['']);
   for (const file of tracked) {
+    // By its text first: taking apart every path of a large repository held everything else.
+    if (!MANIFESTS.some((name) => file.endsWith(name))) continue;
     const folder = parent(file) ?? '';
     const names = parts(folder);
     if (MANIFESTS.includes(fileName(file) ?? '') && names.length >= 1 && names.length <= 2 && names.every((part) => part.kind === 'name')) found.add(folder);
@@ -131,13 +144,13 @@ export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUIL
   const listed = await ask(git, path, ['ls-files', '--cached', '-z']);
   if (listed === null) return freed;
   const tracked = listed.split('\0').filter(Boolean);
+  const kept = await trackedBuilds(tracked);
   for (const project of projectsOf(tracked)) {
     for (const name of BUILD_FOLDERS) {
       const inside = (project === '' ? name : `${project}/${name}`).replaceAll('\\', '/');
       const candidate = join(path, inside);
       if (!(await lstat(candidate).catch(() => null))) continue;
-      const holds = tracked.some((file) => equalsIgnoringAsciiCase(file, inside) || equalsIgnoringAsciiCase(file.slice(0, inside.length + 1), `${inside}/`));
-      if (holds || safeKind(candidate, root) !== 'folder') continue;
+      if (kept.has(asciiLower(inside)) || safeKind(candidate, root) !== 'folder') continue;
       // `check-ignore` refuses the literal paths every call of Faber asks for. Without them only a colon at the start means
       // something to it, so the path starts with a dot.
       if ((await ask(git, path, ['--no-literal-pathspecs', 'check-ignore', '--quiet', '--', `./${inside}/`])) === null) continue;

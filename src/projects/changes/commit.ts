@@ -7,6 +7,7 @@ import { byteOrder } from '../../shared/codec/codec.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { WorkCopy } from '../../shared/model.ts';
 import type { CommitSaved } from '../../shared/projects.ts';
+import { inBatches } from '../../lib/batch.ts';
 import { byteLength, charCount, lastChars, lines, takeChars, trim } from '../../lib/text.ts';
 import { GitError, exactly, personInvocation, type Executor, type Output } from '../project/git.ts';
 import { plainSize, safe } from './files.ts';
@@ -43,16 +44,17 @@ async function ignoredEverywhere({ git, deadline }: Request, root: string): Prom
 async function changed(request: Request, root: string): Promise<Map<string, boolean> | null> {
   const out = await whole(request, root, [...(await ignoredEverywhere(request, root)), 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
   if (!out) return null;
-  const found = new Map<string, boolean>();
-  for (const record of records(out)) {
+  const offered = await inBatches(records(out), async (record) => {
     const text = record.length > 3 ? textOf(record) : null;
-    if (text === null) continue;
+    if (text === null) return null;
     const [code, path] = [text.slice(0, 2), text.slice(3)];
     // Unmerged entries (a conflict in progress) are never offered: they are not a choice of files.
-    if (code.includes('U') || code === 'AA' || code === 'DD') continue;
-    // Taken out of git and left on the disk, a file has two records: staged as gone, and new.
-    if ((await plainSize(root, path)) !== null) found.set(path, found.has(path) || !/^[ ?!]| $/.test(code));
-  }
+    if (code.includes('U') || code === 'AA' || code === 'DD') return null;
+    return (await plainSize(root, path)) === null ? null : { code, path };
+  });
+  const found = new Map<string, boolean>();
+  // Taken out of git and left on the disk, a file has two records: staged as gone, and new.
+  for (const one of offered) if (one) found.set(one.path, found.has(one.path) || !/^[ ?!]| $/.test(one.code));
   return found;
 }
 

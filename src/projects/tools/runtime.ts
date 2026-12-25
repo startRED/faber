@@ -32,7 +32,7 @@ export { launchOf, lineOf } from './runtime/words.ts';
 /** What an install of a runtime needs of the computer. */
 export interface RuntimePorts {
   /** The path of uv, which only the Python runtimes need. */
-  uv(): string | undefined;
+  uv(): Promise<string | undefined>;
   readonly start: Start;
   /** Free memory of the graphics card, in MB; null when there is none to ask. */
   vram(): Promise<number | null>;
@@ -70,7 +70,7 @@ export async function downloadRuntime(stock: Stock, item: ToolItem, ports: Runti
   const platform = platformOf(bundle);
   if (!available(item) || !platform) throw fail('host');
   if (runtime.min_vram_mb !== undefined && !(((await ports.vram().catch(() => null)) ?? 0) >= runtime.min_vram_mb)) throw fail('vram');
-  if (runtime.kind === 'python' && ports.uv() === undefined) throw fail('uvMissing');
+  if (runtime.kind === 'python' && (await ports.uv()) === undefined) throw fail('uvMissing');
   const reach = reachOf(network, source, () => fail('host'));
   const root = await downloadRoot(stock, item);
   await checkRoot(stock, root);
@@ -117,7 +117,7 @@ async function dropHooks(site: string): Promise<void> {
   }
 }
 async function makePython(item: ToolItem, { packages }: Sources, dest: string, { uv, start }: RuntimePorts): Promise<void> {
-  const program = uv();
+  const program = await uv();
   if (program === undefined) throw fail('uvMissing');
   const platform = platformOf(bundleOf(item));
   if (!platform) throw fail('host');

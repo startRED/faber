@@ -54,6 +54,7 @@ export type SaveError =
   | 'error.ownServer.address'
   | 'error.ownServer.variable'
   | 'error.ownServer.header'
+  | 'error.ownServer.again'
   | 'error.ownServer.tooMuch';
 
 export type Saved = { ok: true; servers: OwnServer[] } | { ok: false; error: SaveError };
@@ -83,6 +84,9 @@ export function save(saved: readonly OwnServer[], draft: OwnServer, edit: boolea
   }
   const before = at >= 0 ? saved[at] : undefined;
   const env = url === '' ? merged(draft.env ?? {}, before?.env) : [];
+  // What was given for one site is never sent to another: there the person writes it again.
+  const kept = Object.entries(draft.headers ?? {}).some(([n, value]) => value === '' && before?.headers && Object.hasOwn(before.headers, n) && before.headers[n] !== '');
+  if (url !== '' && kept && siteOf(before?.url) !== siteOf(url)) return refuse('error.ownServer.again');
   const headers = url === '' ? [] : merged(draft.headers ?? {}, before?.headers);
   if (!env.every(([n, value]) => variable(n) && !value.includes('\0'))) return refuse('error.ownServer.variable');
   if (!headers.every(([n, value]) => header(n) && !/[\0\r\n]/.test(value))) return refuse('error.ownServer.header');
@@ -104,6 +108,7 @@ export function save(saved: readonly OwnServer[], draft: OwnServer, edit: boolea
   return { ok: true, servers };
 }
 
+const siteOf = (address: string | undefined): string | undefined => (address !== undefined && URL.canParse(address) ? new URL(address).origin : undefined);
 const variable = (name: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
 const header = (name: string): boolean => /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/.test(name);
 

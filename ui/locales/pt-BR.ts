@@ -2805,6 +2805,7 @@ export const ptBR: Messages = {
   "error.ownServer.address": "Use um endereço https, ou http só para este computador.",
   "error.ownServer.variable": "O nome de uma variável aceita só letras, números e _.",
   "error.ownServer.header": "Um nome ou valor de cabeçalho tem caracteres não permitidos.",
+  "error.ownServer.again": "O servidor agora está em outro site. Escreva de novo os valores dos cabeçalhos, para que os salvos não sejam enviados para lá.",
   "error.ownServer.tooMuch": "É coisa demais para salvar. Remova um servidor ou encurte os valores.",
   'error.tools.node': 'Essa ferramenta precisa do Node.js 20.19 ou mais novo. Instale pelo nodejs.org e ligue a ferramenta de novo.',
   'error.setup.check': 'Não foi possível conferir o estado da assinatura. Tente de novo; se continuar falhando, clique com o botão direito no ícone do Faber perto do relógio, escolha Sair do Faber e abra o Faber de novo.',

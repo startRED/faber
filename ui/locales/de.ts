@@ -2808,6 +2808,7 @@ export const de: Messages = {
   "error.ownServer.address": "Nimm eine https-Adresse, http nur für diesen Computer.",
   "error.ownServer.variable": "Ein Variablenname darf nur Buchstaben, Ziffern und _ enthalten.",
   "error.ownServer.header": "Ein Header-Name oder -Wert hat unerlaubte Zeichen.",
+  "error.ownServer.again": "Der Server liegt jetzt auf einer anderen Website. Gib die Header-Werte neu ein, damit die gespeicherten nicht dorthin gesendet werden.",
   "error.ownServer.tooMuch": "Das ist zu viel zum Speichern. Entferne einen Server oder kürze die Werte.",
   'error.tools.node': 'Dieses Werkzeug braucht Node.js 20.19 oder neuer. Installiere es von nodejs.org und schalte das Werkzeug dann wieder ein.',
   'error.setup.check': 'Der Status des Abonnements konnte nicht überprüft werden. Versuche es noch einmal; klappt es wieder nicht, klicke mit der rechten Maustaste auf das Faber-Symbol neben der Uhr, wähle „Faber beenden“ und öffne Faber wieder.',
