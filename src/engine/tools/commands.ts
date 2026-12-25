@@ -12,7 +12,7 @@ import { COMPUTER, InstallRefused, serves } from '../../projects/tools/kits.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { InstallOrigin, OpenHit, ToolRow } from '../../shared/host.ts';
 import type { PluginDefinition, ToolInventoryRow, ToolItem } from '../../shared/projects.ts';
-import { decisionLog } from '../approvals/decision_log.ts';
+import type { decisionLog } from '../approvals/decision_log.ts';
 import type { ComputerUse } from '../kits.ts';
 import type { Shop } from '../toolbox.ts';
 import { whileInstalling } from './install_hold.ts';
@@ -99,9 +99,8 @@ export function toolLists(s: Services, shop: Shop | undefined, reader: ReturnTyp
 const LET_GO = 10_000;
 const TRY_EVERY = 200;
 
-export function catalogCommands(s: Services, { kits, installer, vram, node }: Shop, computer?: ComputerUse): CatalogCommands {
+export function catalogCommands(s: Services, { kits, installer, vram, node }: Shop, log: ReturnType<typeof decisionLog>, computer?: ComputerUse): CatalogCommands {
   const { store } = kits;
-  const log = decisionLog(s.dataDir);
   const known = (id: string): ToolItem => {
     const item = store.items.find((one) => one.id === id);
     if (!item) throw new Fail('error.tools.unknown');

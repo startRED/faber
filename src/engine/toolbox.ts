@@ -14,7 +14,7 @@ import type { Vendor } from '../shared/model.ts';
 import type { ToolItem } from '../shared/projects.ts';
 import type { ApprovalsPlus } from './approvals.ts';
 import { stale } from './approvals/cards.ts';
-import { decisionLog } from './approvals/decision_log.ts';
+import type { decisionLog } from './approvals/decision_log.ts';
 import type { ComputerUse } from './kits.ts';
 import { replacement } from './toolbox_replace.ts';
 
@@ -32,6 +32,8 @@ export interface Shop {
 }
 export interface ToolboxParts extends Shop {
   readonly computer?: ComputerUse;
+  /** The record of these changes, one for all who write in it. */
+  readonly log: ReturnType<typeof decisionLog>;
   /** The public directories. The caller grants live access. */
   readonly search: (query: string) => Promise<OpenHit[]>;
   readonly reader: ReturnType<typeof patientReader>;
@@ -106,10 +108,9 @@ export function limitsAndOffers(s: Services): Toolbox['tools'] {
 }
 
 export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
-  const { kits, installer, computer, reader, search, outside } = parts;
+  const { kits, installer, computer, log, reader, search, outside } = parts;
   const { store } = kits;
   const approvals = s.approvals as ApprovalsPlus;
-  const log = decisionLog(s.dataDir);
   let running = 0;
   let restarting = false;
   s.news.on('held', ({ on }) => void (restarting = on));

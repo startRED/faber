@@ -11,6 +11,7 @@ import { mcpApps } from './mcp_apps.ts';
 import { ownServers } from './own_servers.ts';
 import { projectSettings } from './project_settings.ts';
 import { type LessonSkills, projectSkills } from './project_skills.ts';
+import { decisionLog } from './approvals/decision_log.ts';
 import { faberCall } from './faber_tool.ts';
 import { limitsAndOffers, type Shop, toolbox } from './toolbox.ts';
 import { catalogCommands, toolLists } from './tools/commands.ts';
@@ -63,7 +64,9 @@ export function buildTools(s: Services, { shop: opened, computer, commands, setu
     words = await english();
     return directories.search(query);
   };
-  const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), reader, search, outside: servers.outside });
+  // contract-request: `settings_change.ts` writes in the same file under a lock of its own.
+  const log = decisionLog(s.dataDir);
+  const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), log, reader, search, outside: servers.outside });
 
   /** The person's settings and, in a project, whether this folder's own settings for that CLI load and what is held there. */
   const tuning = async (conversation: string, vendor: Vendor, folder: string): Promise<Tuning> => {
@@ -82,7 +85,7 @@ export function buildTools(s: Services, { shop: opened, computer, commands, setu
   };
   return {
     port: { delivery: servers.delivery, tuning, servers: servers.servers, busy: () => box?.busy() ?? false, working: drawn.working, app: (conversation, event) => void drawn.keep(conversation, event).catch(() => s.log('an app could not be kept with its step')) },
-    handlers: { ...toolLists(s, shop, reader, search), ...(shop ? catalogCommands(s, shop, computer) : {}), ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
+    handlers: { ...toolLists(s, shop, reader, search), ...(shop ? catalogCommands(s, shop, log, computer) : {}), ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
     ...(commands ? { calls: { faberCall: faberCall(s, commands) } } : {}),
     tools: { ...limitsAndOffers(s), ...box?.tools },
   };
