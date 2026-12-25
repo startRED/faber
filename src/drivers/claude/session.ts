@@ -1,6 +1,7 @@
 // Starts Claude Code for one conversation and connects its process to the driver. The process starts right away, so a
 // warmed-up session is already booting while the person types; what is sent meanwhile waits for it.
 import { realpath } from 'node:fs/promises';
+import { basename, isAbsolute, relative } from 'node:path';
 import { type ConversationIdentity, type EventSink, guarded, type NativePoint, type Session } from '../contract.ts';
 import { lateSession } from '../late_session.ts';
 import type { DriverProcess } from '../process.ts';
@@ -65,12 +66,28 @@ const partsOf = (opts: ClaudeOptions, args: readonly string[], process: DriverPr
   };
 };
 
+/** How long the look at the copy may hold a start: a folder on a disk that went may never answer. */
+const LOOK_LIMIT = 10_000;
+/** Whether `real` is the copy that holds the checked folder: not another one, nor the folder of them all. */
+const isCopyOf = (real: string, { path }: GuardedCopy, folder: string): boolean => {
+  const below = relative(real, folder);
+  return basename(real).toLowerCase() === basename(path).toLowerCase() && !isAbsolute(below) && !/^\.\.(?:[\\/]|$)/.test(below);
+};
 /** The names its folder has, while the session works in the conversation's own copy; none when that folder is another by now. */
 const namesOf = async (copy: GuardedCopy, cwd: string): Promise<readonly string[] | undefined> => {
-  if ((await copy.folder(cwd)) === undefined) return undefined;
-  const real = await realpath(copy.path).catch(() => undefined);
-  return [...(real === undefined ? [] : [real]), copy.path];
+  const folder = await copy.folder(cwd);
+  const real = await realpath(copy.path);
+  // The copy may have been swapped while it was read: the rules would open the folder of another conversation.
+  return folder !== undefined && isCopyOf(real, copy, folder) && (await copy.folder(cwd)) === folder ? [real, copy.path] : undefined;
 };
+/** What `work` gives, or nothing once it fails, takes too long or is called off. */
+const unlessCalledOff = <T>(work: Promise<T>, off: AbortSignal, timers: Timers): Promise<T | undefined> =>
+  new Promise((resolve) => {
+    const nothing = (): void => resolve(undefined);
+    const cancel = timers.after(LOOK_LIMIT, nothing);
+    off.addEventListener('abort', nothing);
+    work.then(resolve, nothing).finally(cancel);
+  });
 /** Only a guarded session of a project on Windows has the rules of its copy. */
 const scoped = ({ launch, world }: ClaudeOptions): boolean =>
   world.windows && guarded(launch.permissions) && !launch.temporary && launch.area === 'project' && launch.instructions === undefined;
@@ -87,9 +104,17 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, fork?: Fork, given?: Gua
   };
   const begin = async (): Promise<void> => {
     // A folder that could not be looked at keeps every rule on Faber's data.
-    const ownCopy = copy && (await namesOf(copy, opts.cwd).catch(() => undefined));
+    const ownCopy = copy && (await unlessCalledOff(namesOf(copy, opts.cwd), late.closing, timers));
     const args = ownCopy ? argsOf({ ...opts, launch: { ...launch, tuning: { ...launch.tuning, ownCopy } } }, fork) : plain;
     const config = await privateConfig(args, launch.tools.own);
+    if (late.closing.aborted) {
+      const { asked } = late;
+      await config.remove();
+      late.giveUp();
+      if (!asked) return onEvent({ type: 'writerExit', confirmed: true });
+      onEvent({ type: 'unsent' });
+      return fail('Claude Code was closed before it started.', true);
+    }
     let process: DriverProcess;
     try {
       process = await opts.spawn(opts.bin, config.args, opts.cwd, leanEnv(launch, (name) => world.env(name) !== undefined));

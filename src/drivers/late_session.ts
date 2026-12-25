@@ -5,6 +5,10 @@ import { dropCommand } from './runner.ts';
 
 export interface LateSession {
   readonly session: Session;
+  /** Aborted by a close that comes before the process. */
+  readonly closing: AbortSignal;
+  /** Whether a message waits for the process. */
+  readonly asked: boolean;
   /** The process runs: what waited goes to it first, in order. */
   attach(send: (command: SessionCommand) => void, tree: ProcessTree | undefined): void;
   /** No process will come: whoever waits for an answer hears that nothing came. */
@@ -13,7 +17,11 @@ export interface LateSession {
 
 export const lateSession = (identity?: ConversationIdentity): LateSession => {
   let waiting: SessionCommand[] = [];
-  let send = (command: SessionCommand): void => void waiting.push(command);
+  const closing = new AbortController();
+  let send = (command: SessionCommand): void => {
+    waiting.push(command);
+    if (command.kind === 'close') closing.abort();
+  };
   let tree: ProcessTree | undefined;
   const settle = (to: (command: SessionCommand) => void): void => {
     send = to;
@@ -26,6 +34,10 @@ export const lateSession = (identity?: ConversationIdentity): LateSession => {
   Object.defineProperty(session, 'tree', { enumerable: true, get: () => tree });
   return {
     session,
+    closing: closing.signal,
+    get asked() {
+      return waiting.some(({ kind }) => kind === 'send');
+    },
     attach: (to, owned) => {
       tree = owned;
       settle(to);
