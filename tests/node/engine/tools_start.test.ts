@@ -66,7 +66,8 @@ const starting = async (windowsPid?: number): Promise<Starting> => {
   const port = (made: object) => (() => ({ port: made })) as never;
   const made = await toolsBench({ catalog, windowsPid }, { paused: () => false, asksToPublish: () => false }, { drivers: { claude: driver, codex: driver, gemini: driver } as unknown as Services['drivers'], launcher: { cli: () => ({ command: 'c', prefix: [] }) } as unknown as Services['launcher'] }, {
     sessions,
-    routing: port({ codexModels: () => [] }),
+    routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
+    plans: port({ economy: () => false }),
     approvals: port({ mode: () => 'dontAsk' }),
     changes: port({ writers: () => {}, blocked: () => false }),
     turns: port({ busy: () => true, current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),

@@ -3,6 +3,7 @@ import { lstat, mkdir, realpath, stat } from 'node:fs/promises';
 import { posix, win32 } from 'node:path';
 import { codeOf, missing } from '../../lib/files.ts';
 import { withoutLast } from '../../lib/text.ts';
+import { touchesCredentials } from '../../store/permissions.ts';
 import { at, str } from '../json.ts';
 
 const WINDOWS = process.platform === 'win32';
@@ -71,23 +72,28 @@ export const inside = (root: string, path: string, windows = WINDOWS): boolean =
  * The path's own text must be a plain local path before anything on disk is touched, so a network share or a device path is
  * refused without being opened; a short name (`C:\PROGRA~1`) is fine, since only the real path is compared. Its real path
  * must be a regular file in the project, never a folder, and never inside the AI tools' sign-in folders (`keptOut`), even in
- * a project that holds them.
+ * a project that holds them. Nor may it be a sign-in file by the engine's own rule, which judges the requests of the other
+ * AIs: by its name wherever it is (`.npmrc`, `.git-credentials`), or in a sign-in folder a variable moved. With `out`
+ * undefined nobody knows where the sign-ins are, so nothing is read.
  */
-export const readOnlyAllows = async (project: string, work: string, tool: string, input: unknown, out: readonly string[]): Promise<boolean> => {
+export const readOnlyAllows = async (project: string, work: string, tool: string, input: unknown, out: readonly string[] | undefined): Promise<boolean> => {
   const path = str(at(input, 'file_path'));
-  if (tool !== 'Read' || path === undefined || !localAbsolute(path)) return false;
+  if (out === undefined || tool !== 'Read' || path === undefined || !localAbsolute(path)) return false;
   const real = await realPath(work, path);
   if (real === undefined || !inside(project, real) || out.some((folder) => inside(folder, real))) return false;
+  if (await touchesCredentials({ file_path: real }, null, (name) => process.env[name] ?? null).catch(() => true)) return false;
   return stat(real).then((found) => found.isFile(), () => false);
 };
 
 const SECRETS = ['.claude', '.codex', '.gemini', '.antigravity', '.ssh', '.aws', '.azure', '.config', '.gnupg', '.docker', '.kube'];
 /**
  * The AI tools' sign-in folders and other secrets in the home folder, and Faber's data folder, as real paths: a read-only
- * session reads none of them, even in a project that holds the home folder. Only their places are looked up.
+ * session reads none of them, even in a project that holds the home folder. Only their places are looked up. Undefined when
+ * the home folder is unknown.
  */
-export const keptOut = async (home: string | undefined, data: string | undefined): Promise<string[]> => {
-  const folders = home === undefined ? [] : await Promise.all(SECRETS.map((name) => realPath(home, join(home, name))));
+export const keptOut = async (home: string | undefined, data: string | undefined): Promise<string[] | undefined> => {
+  if (home === undefined) return undefined;
+  const folders = await Promise.all(SECRETS.map((name) => realPath(home, join(home, name))));
   return [...folders, data].filter((folder) => folder !== undefined);
 };
 

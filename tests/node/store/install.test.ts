@@ -792,7 +792,7 @@ test('a file of many megabytes is hashed in a thread of its own, which ends with
     return { run: (name: string) => (seen.push(name), promise), close: async () => void (seen.push('closed'), reject(new Error('closing'))) } as unknown as Workers;
   };
   assert.equal(await digestOf(small, undefined, 'sha256', thread), BINARY_SHA);
-  assert.deepEqual(seen, []);
+  assert.equal(seen.length, 0);
   const over = new AbortController();
   const work = digestOf(large, over.signal, 'sha256', thread);
   while (seen.length === 0) await new Promise((next) => setImmediate(next));

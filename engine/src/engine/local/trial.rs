@@ -115,7 +115,7 @@ impl Engine {
                 let now = saved.models.iter_mut().find(|m| m.id == kept.id).ok_or(GONE)?;
                 // Changed meanwhile: what was measured is about something else.
                 if now.arguments(0) == was {
-                    *now = LocalModel { name: now.name.clone(), ..kept };
+                    *now = LocalModel { name: now.name.clone(), brief_only: now.brief_only, ..kept };
                 }
                 Ok(())
             })
@@ -353,6 +353,11 @@ mod tests {
 
             engine.save_local_model(LocalModel { name: "Another name".into(), measured: None, ..kept.clone() }).unwrap();
             assert!(engine.local_models().unwrap().models[0].measured.is_some(), "a name changes no speed");
+            let (tested, ()) = tokio::join!(engine.test_local_model(&model.id), async {
+                engine.save_local_model(LocalModel { brief_only: true, ..kept.clone() }).unwrap();
+            });
+            tested.unwrap();
+            assert!(engine.local_models().unwrap().models[0].brief_only, "what the person chose while the test ran stays");
             engine.save_local_model(LocalModel { context: 16_384, ..kept.clone() }).unwrap();
             assert!(engine.local_models().unwrap().models[0].measured.is_none(), "measured with other settings");
             engine.shutdown();

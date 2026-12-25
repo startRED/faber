@@ -14,7 +14,7 @@ import { place } from './install/place.ts';
 export { extractTarGz, extractZip, sanitizeArchivePath } from './install/archive.ts';
 export {
   DownloadError, IDLE_TIMEOUT, METADATA_LIMIT, type Reach, type Writer, continueDownload, defaultDownload, defaultFetch, digestOf, downloadWith, fetchHead,
-  isWriteFailure, userAgent, writeFailure,
+  isWriteFailure, requestOf, userAgent, writeFailure,
 } from './install/download.ts';
 export { allowedUrl, loopbackOrigin, validVersion, validateUrl } from './install/hosts.ts';
 export { type PathValue, type UserPath, pathWith, registerPath } from './install/user_path.ts';

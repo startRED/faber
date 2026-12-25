@@ -12,8 +12,7 @@ import { LOCALHOST } from './stdio.ts';
 export const SECRET_LENGTH = 64;
 const MAX_REQUEST = 1024 * 1024;
 const MAX_UNSENT = 32;
-const MAX_HANDSHAKES = 16;
-const MAX_WAITING = 128;
+const MAX_HANDSHAKES = 512;
 const HANDSHAKE_LIMIT = 1_000;
 const LF = 10;
 
@@ -157,35 +156,31 @@ const listening = (server: Server): Promise<number> =>
 export const bindBridge = async (timers: Timers = systemTimers): Promise<Bridge> => {
   const secret = newEpoch();
   const trying = new Set<Socket>();
-  const waiting: Socket[] = [];
   const server = createServer({ pauseOnConnect: true });
   const connection = new Connection(() => stopListening());
   const stopListening = (): void => {
     server.close();
-    for (const socket of [...trying, ...waiting.splice(0)]) socket.destroy();
+    for (const socket of trying) socket.destroy();
     trying.clear();
   };
-  const attempt = (socket: Socket): void => {
+  server.on('connection', (socket) => {
+    socket.on('error', () => {});
+    // Any program of this PC can connect and say nothing. Whoever knows the secret says it at once, so past the limit the one
+    // that has been silent the longest goes, and the tool server never waits behind it.
+    const [oldest] = trying;
+    if (trying.size >= MAX_HANDSHAKES && oldest) {
+      trying.delete(oldest);
+      oldest.destroy();
+    }
     trying.add(socket);
     authenticate(socket, Buffer.from(secret), timers, (rest) => {
       trying.delete(socket);
-      if (rest === undefined || connection.lost) {
-        socket.destroy();
-        const next = connection.lost ? undefined : waiting.shift();
-        return next && attempt(next);
-      }
+      if (rest === undefined || connection.lost) return void socket.destroy();
       // One authenticated connection spends the secret, even if two attempts raced.
       stopListening();
       connection.attach(socket, rest);
     });
     socket.resume();
-  };
-  server.on('connection', (socket) => {
-    socket.on('error', () => {});
-    // A legitimate child waits behind slow peers instead of being dropped.
-    if (trying.size < MAX_HANDSHAKES) attempt(socket);
-    else if (waiting.length < MAX_WAITING) waiting.push(socket);
-    else socket.destroy();
   });
   const port = await listening(server);
   server.on('error', () => connection.close());

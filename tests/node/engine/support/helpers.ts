@@ -91,6 +91,7 @@ export const crewDesk = async (t: TestContext, { on = 'codex', ...options }: Cre
     }) as unknown as Driver;
   Object.assign(desk.s, { drivers: { claude: driver('claude'), codex: driver('codex'), gemini: driver('gemini'), local: driver('local') } });
   Object.assign(desk.s.routing, { codexModels: () => ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map((id) => ({ id, isDefault: id === 'gpt-6.2-sol' })) });
+  Object.assign(desk.s.sessions, { commands: desk.background });
   desk.around.vendors = [on];
   // The store's files of these modules, in memory.
   const models: { id: string; briefOnly?: boolean }[] = [];

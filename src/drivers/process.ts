@@ -6,6 +6,9 @@ import { Fail } from '../shared/failure.ts';
 
 export type { ProcessIdentity };
 
+/** How much of what a process wrote to stderr is kept: its last characters. */
+export const STDERR_KEPT = 2_000;
+
 /**
  * A line may not have reached the CLI. When `torn` some of it, or all, was written before the failure: sending it again could
  * corrupt the stream or repeat it, so the process must end.

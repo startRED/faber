@@ -1,16 +1,19 @@
 // Public catalog discovery. Directory records are data and never become trusted catalog items.
 import type { Net } from '../contract/ports.ts';
 import type { Clock } from '../lib/clock.ts';
-import { asciiLower, byteLength, charCount, equalsIgnoringAsciiCase, withoutEnds, withoutLast, words } from '../lib/text.ts';
+import { asciiLower, byteLength, charCount, cutUnits, equalsIgnoringAsciiCase, withoutEnds, withoutLast, words } from '../lib/text.ts';
 import { byteOrder, def, list, opt, parseJson, req, str, struct, u64, type Codec } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { OpenHit } from '../shared/host.ts';
 import type { ToolItem } from '../shared/projects.ts';
 
 const SHELF_LIMIT = 8;
-const BODY_LIMIT = 512 * 1024;
+/** Sixteen rows take 3 KB. Reading more than this would hold the main loop. */
+const BODY_LIMIT = 128 * 1024;
 const QUERY_BYTES = 256;
 const QUERY_WORDS = 8;
+/** What is looked at to find those words: an AI may send a megabyte. */
+const QUERY_LOOK = 4096;
 const CACHE_LIMIT = 16;
 const KEPT = 600_000;
 /** An answer with one directory down or slow is kept this short, so that a struggling directory is not asked by every search. */
@@ -161,7 +164,7 @@ export function openSearch({ net, clock, checked }: OpenSearchNeeds): OpenSearch
 
   return {
     search: async (raw) => {
-      const query = words(raw).map(plainWord).filter((word) => word !== null).slice(0, QUERY_WORDS).join(' ');
+      const query = words(cutUnits(raw, QUERY_LOOK)).map(plainWord).filter((word) => word !== null).slice(0, QUERY_WORDS).join(' ');
       if (query === '') return [];
       if (byteLength(query) > QUERY_BYTES) throw unavailable();
       const before = kept(query);

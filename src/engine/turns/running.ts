@@ -18,6 +18,9 @@ export interface Around {
   readonly background: BackgroundWait | null;
 }
 
+/** What the engine also knows of that work is not for the screen. */
+const forScreen = ({ commands, agents, label, since }: BackgroundWait): BackgroundWait => ({ commands, agents, label, since });
+
 export const runningItem = (c: Read, around: Around): RunningItem | null => {
   const reply = c.messages.at(-1);
   if (reply?.role !== 'assistant') return null;
@@ -61,7 +64,7 @@ export const runningItem = (c: Read, around: Around): RunningItem | null => {
     ...(c.keepGoing ? { keepGoing: true, keepProgress: { turns: c.keepGoing.work, since: c.keepGoing.since, ...(last === null ? {} : { last }) } } : {}),
     ...(keepWait ? { keepWait } : {}),
     ...(waitingOn ? { waitingOn } : {}),
-    ...(around.background ? { background: around.background } : {}),
+    ...(around.background ? { background: forScreen(around.background) } : {}),
     ...(settled ? { settled } : {}),
     ...(c.plan ? { plan: planCount(c.plan) } : {}),
     ...(streaming && reply.now !== undefined ? { now: reply.now } : {}),
