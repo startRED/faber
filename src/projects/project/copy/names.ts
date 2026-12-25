@@ -22,8 +22,9 @@ const fold = (char: string): string => folded.get(char) ?? (/^[A-Za-z0-9]$/.test
 
 const LONGEST = 28;
 /** `faber/` and up to four words of the conversation's first message in plain letters, then four characters of its id, so
- * two conversations about the same thing never share a branch. */
-export function branchFor(text: string, id: string): string {
+ * two conversations about the same thing never share a branch. `apart` goes before the words: the test edition has the same
+ * conversations as the installed Faber, and git lets a branch be in one copy only. */
+export function branchFor(text: string, id: string, apart = ''): string {
   let name = '';
   for (const word of words(Array.from(text, fold).join('')).slice(0, 4)) {
     // A long first word is cut; a later one that does not fit ends the name.
@@ -32,5 +33,5 @@ export function branchFor(text: string, id: string): string {
     else break;
   }
   const tag = asciiLower(takeChars(id.replace(/[^A-Za-z0-9]/g, ''), 4));
-  return `faber/${name || 'work'}-${tag}`;
+  return `faber/${apart}${name || 'work'}-${tag}`;
 }

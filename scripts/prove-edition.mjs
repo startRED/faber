@@ -5,9 +5,9 @@
 //   node scripts/prove-edition.mjs   only on a fresh GitHub-hosted Windows, after `node scripts/dev-edition.mjs package`
 //                                    and an older edition in dist-older (.github/workflows/edition-proof.yml), with the public Faber_2.0.0_x64-setup.exe in %RUNNER_TEMP%\faber-proof
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { eventually, faber, powershell, standIn } from './package-run.mjs';
@@ -211,7 +211,7 @@ for (const [what, wasOpen] of [['newer', true], ['same', false]]) {
   assert.ok(!textOf(pid).includes(words.copy), 'the first question is not asked again');
   assert.deepEqual(kept(), mineBefore, `the edition's conversations once the ${what} one opened them`);
 }
-picture('5-newer');
+picture('4-newer');
 await three.say('Said in the newer edition', talk);
 assert.equal(three.read(talk).length, 6);
 assert.equal(two.read(talk).length, 2);
@@ -224,21 +224,51 @@ said('a newer edition over the open older one, and the same one again over a clo
 await stopThree();
 await quitTwo();
 const untouched = everything();
-for (const folder of [data2, path.join(data2, 'conversations'), `${data2}-chat-work`]) {
-  const wrong = faber({ folder: place3, env: { ...process.env, FABER_DATA_DIR: folder }, data: folder }).open();
-  await says(wrong.pid, 'did not open');
-  picture('4-refused');
+// Somebody's data in another folder, which a 2.0 told so by the same variable would have.
+const elsewhere = path.join(RUNNER_TEMP, 'elsewhere', 'data');
+for (const name of ['conversations/one.json', 'attachments/one/photo.png', 'projects.json', 'settings.json', 'chat-groups.json']) {
+  mkdirSync(path.dirname(path.join(elsewhere, name)), { recursive: true });
+  writeFileSync(path.join(elsewhere, name), `mine: ${name}`);
+}
+const theirs = contents(path.dirname(elsewhere));
+for (const folder of [data2, `${data2}-chat-work`, elsewhere]) {
+  const told = { ...process.env, FABER_DATA_DIR: folder };
+  faber({ folder: place3, env: told, data: data3 }).open();
+  await three.ready(300_000);
+  assert.deepEqual(kept().names.length >= mine.length && three.read(talk).length, 6, 'it opened its own data');
+  const status = (...args) => run(path.join(place3, 'bin', 'fabertest.exe'), ['--json', '--no-start', ...args, 'status'], { env: told });
+  assert.equal(status().status, 0, 'its command line finds it too');
+  const flag = status('--data', folder);
+  assert.notEqual(flag.status, 0);
+  assert.match(flag.stderr, /only an empty folder or its own/);
+  await stopThree();
+}
+same(untouched, everything(), "2.0's data after the variable named it");
+same(theirs, contents(path.dirname(elsewhere)), "somebody's folder after the variable named it");
+/** Opens the edition, which must say `text` and end, and nothing under `folders` may change. */
+const refuses = async (text, name, ...folders) => {
+  const before = contents(...folders);
+  const wrong = three.open();
+  await says(wrong.pid, text);
+  picture(name);
   press(wrong.pid, 'OK');
   assert.equal(await Promise.race([wrong.ended, pause(60_000, 'open')]), 1);
-  const line = run(path.join(place3, 'bin', 'fabertest.exe'), ['status'], { env: { ...process.env, FABER_DATA_DIR: folder } });
-  assert.notEqual(line.status, 0);
-  assert.match(line.stderr, /never opens/);
-  const flag = run(path.join(place3, 'bin', 'fabertest.exe'), ['--data', folder, 'status']);
-  assert.notEqual(flag.status, 0);
-  assert.match(flag.stderr, /never opens/);
-}
+  same(before, contents(...folders), text);
+};
+const home3 = path.dirname(data3);
+const mark = path.join(data3, 'test-edition.json');
+const whole = readFileSync(mark);
+writeFileSync(mark, Buffer.alloc(whole.length));
+await refuses('could not confirm that this folder is its own', '5-broken-mark', home3);
+writeFileSync(mark, whole);
+// Its own folder made a link to 2.0's.
+renameSync(data3, `${data3}-aside`);
+symlinkSync(data2, data3, 'junction');
+await refuses('it would have used the data of the Faber you already have', '6-link', data2);
+rmdirSync(data3);
+renameSync(`${data3}-aside`, data3);
 same(untouched, everything(), "2.0's data after the refusals");
-said("told to use 2.0's data by any of three names, the app and its command line stop, and nothing there changed");
+said("FABER_DATA_DIR naming 2.0's data or somebody's folder changes nothing: it opened its own; with a broken mark, or its folder a link to 2.0's, it says what to do and stops, and not one file changed");
 
 // ==== removed, with 2.0 open and a link in its data that leads to the person's files
 two.open();
@@ -250,9 +280,21 @@ const stays = installed();
 const things = () => ({ ...contents(path.join(data2, 'conversations'), path.join(data2, 'attachments'), `${data2}-chat-work`), projects: readFileSync(path.join(data2, 'projects.json'), 'utf8') });
 await pause(3000);
 const talks = things();
-assert.equal(run(path.join(place3, 'uninstall.exe'), ['/S']).status, 0);
-await eventually('The uninstall did not end', () => !existsSync(place3) && !reg(`Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`), 120_000);
+// As a person does it: the program goes on from a copy of itself, so its window is the copy's.
+const uninstaller = spawn(path.join(place3, 'uninstall.exe'), [], { stdio: 'ignore' });
+const asks = Number(await eventually('The uninstaller did not open', () => powershell(`Get-CimInstance Win32_Process -Filter 'ParentProcessId=${uninstaller.pid}' | Where-Object { $_.Name -like '*.exe' -and $_.Name -ne 'conhost.exe' } | Select-Object -First 1 -ExpandProperty ProcessId`), 60_000));
+await says(asks, `This removes ${NAME} with its own conversations`);
+press(asks, 'Uninstall');
+await says(asks, 'not brought over yet are deleted too');
+picture('7-uninstall');
+assert.ok(existsSync(three.exe) && existsSync(path.join(data3, 'conversations')), 'nothing goes before the answer');
+press(asks, 'OK');
+await eventually('The uninstall did not end', () => !existsSync(place3) && !reg(`Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`), 120_000).catch((error) => {
+  const left = (folder) => (existsSync(folder) ? readdirSync(folder, { recursive: true }).slice(0, 40) : 'gone');
+  throw new Error(`${error.message}; it says: ${lives(asks) && textOf(asks)}; left: ${JSON.stringify({ data: left(home3), program: left(place3), open: three.processes() })}`);
+});
 await pause(1500);
+if (lives(asks)) press(asks, 'Close');
 assert.ok(!existsSync(path.join(APPDATA, NAME)), 'its data is gone');
 assert.ok(linksOf(NAME).every((link) => !existsSync(link)) && !reg(`Software\\${NAME.toLowerCase()}`), 'its shortcuts and registry are gone');
 assert.deepEqual(powershell(`Get-ChildItem '${APPDATA}', '${LOCALAPPDATA}' -Filter '*fabertest*' | ForEach-Object FullName`), '');
@@ -264,5 +306,5 @@ assert.deepEqual([left.registry, left.links], [stays.registry, stays.links]);
 same(talks, things(), "2.0's conversations after the edition is gone");
 assert.equal(two.ask('status').version, '2.0.0');
 await two.say('Said after the edition is gone', there);
-said("removed: its program, data, registry and shortcuts are gone; 2.0 stayed open with everything it had, and answers");
+said("the uninstaller warned about project changes first; removed: its program, data, registry and shortcuts are gone; 2.0 stayed open with everything it had, and answers");
 process.exit(0);

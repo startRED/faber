@@ -205,8 +205,12 @@ function trust(staged, key) {
 /** `key` stands in for the update key in a package of the proof; `installer: false` stops at the unpacked app. */
 export async function dist({ version, product = 'Faber', edition = false, key, installer: packed = true, define = [], out = path.join(root, 'dist-installer'), electron } = {}) {
   if (process.platform !== 'win32') throw new Error('The Windows installer is built on Windows');
+  // The joiner and the installer's compiler each look for it from a folder of their own.
+  out = path.resolve(out);
   if (!/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(product) || define.some((name) => !/^[A-Z_]+$/.test(name))) throw new Error('Not a name');
   if (edition && /^faber$/i.test(product)) throw new Error('The test edition needs a name of its own');
+  // Under its name a normal Faber would open the installed one's data.
+  if (!edition && /^fabertest$/i.test(product)) throw new Error('FaberTest is the test edition: say --edition');
   const need = createRequire(path.join(root, 'installer/package.json'));
   const tool = (name) => import(pathToFileURL(need.resolve(name)).href);
   const asar = await tool('@electron/asar');

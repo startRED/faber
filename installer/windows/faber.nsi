@@ -95,6 +95,7 @@ Var Holder      ; and that program's name, when Windows can tell
 !insertmacro MUI_PAGE_FINISH
 !ifdef EDITION ; the test edition's data always goes with it
   !define MUI_UNCONFIRMPAGE_TEXT_TOP "$(editionGoes)"
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.AskWork
 !else
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ShowDataBox
   !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ReadDataBox
@@ -624,7 +625,12 @@ Function un.onInit
 FunctionEnd
 
 ; 2.0's box, with 2.0's meaning: the window's own folder, never the conversations (README, Uninstall).
-!ifndef EDITION
+!ifdef EDITION
+Function un.AskWork
+  MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "$(editionWork)" IDOK +2
+  Abort
+FunctionEnd
+!else
 Function un.ShowDataBox
   FindWindow $1 "#32770" "" $HWNDPARENT
   System::Call 'user32::GetDpiForWindow(p r1) i .r2'

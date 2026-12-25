@@ -11,7 +11,8 @@
     "wait": "OK",
     "room": "There is not enough room on the disk for the copy. It needs {gb} GB free. Nothing was changed.",
     "failed": "The conversations could not be copied. The originals were not changed. You can try again or start with nothing.\n\n{detail}",
-    "refused": "{name} did not open, because it would have used the data of the Faber you already have:\n{folder}\n\nNothing was read or changed there."
+    "refused": "{name} did not open, because it would have used the data of the Faber you already have:\n{folder}\n\nNothing was read or changed there.",
+    "foreign": "{name} did not open, because it could not confirm that this folder is its own:\n{folder}\n\nNothing was changed there. What to do: rename that folder, for example to {name}-old, and open {name} again. It starts from the beginning and can copy your conversations again. What you did in it before stays in the renamed folder."
   },
   "pt-BR": {
     "about": "Este é o {name}, a edição de teste do Faber. Ele guarda conversas e configurações só dele, nunca se atualiza sozinho e nunca muda o Faber que você já tem. Os dois podem ficar abertos ao mesmo tempo.",
@@ -25,7 +26,8 @@
     "wait": "OK",
     "room": "Não há espaço suficiente no disco para a cópia. Ela precisa de {gb} GB livres. Nada foi mudado.",
     "failed": "Não deu para copiar as conversas. As originais não foram mudadas. Você pode tentar de novo ou começar sem nada.\n\n{detail}",
-    "refused": "O {name} não abriu, porque usaria os dados do Faber que você já tem:\n{folder}\n\nNada foi lido nem mudado lá."
+    "refused": "O {name} não abriu, porque usaria os dados do Faber que você já tem:\n{folder}\n\nNada foi lido nem mudado lá.",
+    "foreign": "O {name} não abriu, porque não conseguiu confirmar que esta pasta é dele:\n{folder}\n\nNada foi mudado lá. O que fazer: mude o nome dessa pasta, por exemplo para {name}-antigo, e abra o {name} de novo. Ele começa do zero e pode copiar suas conversas outra vez. O que você já fez nele fica na pasta com o nome novo."
   },
   "es": {
     "about": "Este es {name}, la edición de prueba de Faber. Guarda sus propias conversaciones y ajustes, nunca se actualiza solo y nunca cambia el Faber que ya tienes. Los dos pueden estar abiertos a la vez.",
@@ -39,7 +41,8 @@
     "wait": "Aceptar",
     "room": "No hay espacio suficiente en el disco para la copia. Necesita {gb} GB libres. No se cambió nada.",
     "failed": "No se pudieron copiar las conversaciones. Las originales no cambiaron. Puedes intentarlo otra vez o empezar sin nada.\n\n{detail}",
-    "refused": "{name} no se abrió, porque habría usado los datos del Faber que ya tienes:\n{folder}\n\nAllí no se leyó ni se cambió nada."
+    "refused": "{name} no se abrió, porque habría usado los datos del Faber que ya tienes:\n{folder}\n\nAllí no se leyó ni se cambió nada.",
+    "foreign": "{name} no se abrió, porque no pudo confirmar que esta carpeta es suya:\n{folder}\n\nAllí no se cambió nada. Qué hacer: cambia el nombre de esa carpeta, por ejemplo a {name}-antiguo, y abre {name} de nuevo. Empieza desde cero y puede copiar tus conversaciones otra vez. Lo que ya hiciste en él queda en la carpeta con el nombre nuevo."
   },
   "fr": {
     "about": "Voici {name}, l’édition de test de Faber. Il garde ses propres conversations et réglages, ne se met jamais à jour tout seul et ne change jamais le Faber que vous avez déjà. Les deux peuvent rester ouverts en même temps.",
@@ -53,7 +56,8 @@
     "wait": "OK",
     "room": "Il n’y a pas assez de place sur le disque pour la copie. Il faut {gb} Go libres. Rien n’a été modifié.",
     "failed": "Les conversations n’ont pas pu être copiées. Les originales n’ont pas été modifiées. Vous pouvez réessayer ou commencer sans rien.\n\n{detail}",
-    "refused": "{name} ne s’est pas ouvert, car il aurait utilisé les données du Faber que vous avez déjà :\n{folder}\n\nRien n’y a été lu ni modifié."
+    "refused": "{name} ne s’est pas ouvert, car il aurait utilisé les données du Faber que vous avez déjà :\n{folder}\n\nRien n’y a été lu ni modifié.",
+    "foreign": "{name} ne s'est pas ouvert, car il n'a pas pu confirmer que ce dossier est le sien :\n{folder}\n\nRien n'y a été modifié. Que faire : renommez ce dossier, par exemple en {name}-ancien, puis rouvrez {name}. Il repart de zéro et peut copier à nouveau vos conversations. Ce que vous y aviez fait reste dans le dossier renommé."
   },
   "de": {
     "about": "Das ist {name}, die Testausgabe von Faber. Sie hat eigene Unterhaltungen und Einstellungen, aktualisiert sich nie von selbst und ändert nie etwas an dem Faber, das du schon hast. Beide können gleichzeitig offen sein.",
@@ -67,6 +71,7 @@
     "wait": "OK",
     "room": "Auf dem Datenträger ist nicht genug Platz für die Kopie. Sie braucht {gb} GB. Es wurde nichts geändert.",
     "failed": "Die Unterhaltungen konnten nicht kopiert werden. Die Originale wurden nicht geändert. Du kannst es noch einmal versuchen oder leer beginnen.\n\n{detail}",
-    "refused": "{name} wurde nicht geöffnet, weil es die Daten des Faber benutzt hätte, das du schon hast:\n{folder}\n\nDort wurde nichts gelesen und nichts geändert."
+    "refused": "{name} wurde nicht geöffnet, weil es die Daten des Faber benutzt hätte, das du schon hast:\n{folder}\n\nDort wurde nichts gelesen und nichts geändert.",
+    "foreign": "{name} wurde nicht geöffnet, weil es nicht bestätigen konnte, dass dieser Ordner ihm gehört:\n{folder}\n\nDort wurde nichts geändert. Was du tun kannst: Benenne den Ordner um, zum Beispiel in {name}-alt, und öffne {name} noch einmal. Es beginnt von vorn und kann deine Unterhaltungen wieder kopieren. Was du bisher darin gemacht hast, bleibt im umbenannten Ordner."
   }
 }
