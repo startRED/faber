@@ -57,6 +57,7 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
       sessions,
       routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
       plans: port({ economy: () => false }),
+      copies: port({ guarded: () => null }),
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
       tools: port({ tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery: async () => ({ servers: [], own: { servers: [] }, disabledServers: [], release: () => {} }) }),
@@ -375,10 +376,10 @@ test('removing a conversation closes what its replaced processes still run; one 
 });
 
 /** One start in a project, with the answers its rules give. What was opened and what was let go stay visible. */
-const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; codexPlan?: boolean; meanwhile?: () => void; own?: string; switches?: string; tuning?: object; delivery?: object; record?: object; first?: 'prepare'; canFork?: boolean; due?: boolean }) => {
+const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; codexPlan?: boolean; meanwhile?: () => void; copy?: () => null; own?: string; switches?: string; tuning?: object; delivery?: object; record?: object; first?: 'prepare'; canFork?: boolean; due?: boolean }) => {
   const opened: SessionOpen['launch'][] = [];
   const starts: SessionOpen[] = [];
-  let [delivered, released] = [0, 0];
+  let [delivered, released, held] = [0, 0, 0];
   const left: string[] = [];
   const driver = { probe: async () => {}, runs: (mode: string) => mode, canFork: () => rules.canFork ?? true, open: (start: SessionOpen) => (opened.push(start.launch), starts.push(start), { close: () => {}, retire: () => {} }), retireServer: (key: ServerKey) => void left.push(`${key.area} ${key.userHooks} ${key.permissions}`), close: async () => {} };
   const record = { id: 'x', area: 'project', projectId: 'p', title: '', messages: [], sessions: {}, codexPlan: rules.codexPlan, ...rules.record } as unknown as Conversation;
@@ -395,7 +396,8 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
       sessions,
       routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
       plans: port({ economy: () => false }),
-      conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: (_: string, __: string, change: (c: Conversation) => void) => change(record) }),
+      copies: port({ guarded: rules.copy ?? (() => null) }),
+      conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => ((held += 1), () => (held -= 1)), edit: (_: string, __: string, change: (c: Conversation) => void) => change(record) }),
       approvals: port({ mode: rules.mode ?? (() => 'ask') }),
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
       tools: port({ tuning: async () => ({ ...rules.tuning }), own: async () => rules.own, standing: async () => ({ own: rules.own, all: `${rules.own} ${rules.switches}` }), delivery, computer: { due: async () => rules.due ?? false } }),
@@ -405,7 +407,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
   );
   const start = (mode: 'turn' | 'prepare' = 'turn'): Promise<string | undefined> => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, mode).then(() => undefined, (e: { key?: string }) => e.key ?? String(e));
   const say = (event: object): void => starts.at(-1)?.sink(event as EngineEvent);
-  return { error: await start(rules.first), opened, starts, left, start, record, say, services, delivered: () => delivered, kept: () => delivered - released };
+  return { error: await start(rules.first), opened, starts, left, start, record, say, services, delivered: () => delivered, kept: () => delivered - released, held: () => held };
 };
 
 test('a session left for its new start card says so once the turn needs it, and the reply tells of the saved messages', async () => {
@@ -438,6 +440,11 @@ test('a start the rules forbid opens nothing and keeps nothing', async () => {
     assert.deepEqual([error, opened.length, kept()], [why, 0, 0], why);
   }
   assert.equal((await starting('claude', { uncovered: true })).error, undefined, 'Claude Code reads no such folder by itself');
+});
+
+test('a start that cannot ask which copy it may change opens nothing and keeps nothing', async () => {
+  const { error, opened, kept, held } = await starting('claude', { copy: () => { throw new Error('no storage'); } });
+  assert.deepEqual([error, opened.length, kept(), held()], ['Error: no storage', 0, 0, 0]);
 });
 
 test("the person's hooks run only while asking, and never where publishing waits for the person", async () => {
