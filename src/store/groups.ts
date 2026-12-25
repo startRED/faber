@@ -138,7 +138,7 @@ export const groupsFile = async (dataDir: string, conversations: string, disk: D
       const move = await cutMove().catch(() => undefined);
       if (move?.conversationId !== id) return;
       const pending = await settled(move);
-      if (pending.area !== area) await finish(pending);
+      if (area === undefined || pending.area !== area) await finish(pending);
     },
     async without(id, commit) {
       const groups = await current();

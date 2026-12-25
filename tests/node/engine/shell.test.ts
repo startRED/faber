@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -95,6 +95,23 @@ test('chat_folder refuses sign-ins, a missing folder, a chat under way, and says
   await assert.rejects(world.ask('chat_folder', { scratch: false, path: join(root, 'missing') }), { key: 'error.chatFolder' });
   await assert.rejects(world.ask('chat_folder', { scratch: false }), { key: 'error.host.noWindow' });
   await assert.rejects(world.ask('chat_folder', { id: 'gone', scratch: true }), { key: 'error.conversationGone' });
+});
+
+test('save_file copies a read-only Windows file', { skip: process.platform !== 'win32' }, async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  const source = join(folder, 'locked.txt');
+  const target = join(root, 'copy.txt');
+  writeFileSync(source, 'words');
+  chmodSync(source, 0o400);
+  try {
+    world.answers.pickSave = () => ({ path: target });
+    assert.equal(await world.ask('save_file', { id, path: 'locked.txt' }), true);
+    assert.equal(readFileSync(target, 'utf8'), 'words');
+    assert.equal(statSync(source).mode & 0o200, 0);
+  } finally {
+    chmodSync(source, 0o600);
+  }
 });
 
 test('save_file preserves the destination if flushing fails', async (t) => {

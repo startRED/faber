@@ -97,7 +97,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     groups: kept([]),
     archive: {
       async childOnStart(id: string) {
-        const child = [...disk.values()].find((c) => c.id === id);
+        const child = disk.get(id);
         return child?.startedBy ? [child.startedBy, childOnStartOf(child)] : undefined;
       },
     },

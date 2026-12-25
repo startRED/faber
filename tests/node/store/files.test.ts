@@ -747,6 +747,16 @@ describe('groups of chats', () => {
     assert.deepEqual(again.conversations.list().map((r) => r.area).sort(), ['chat', 'project', 'project']);
   });
 
+  test('a cut move blocks deletion of a damaged chat', async () => {
+    const dir = root();
+    const { store, c } = await grouped(dir);
+    writeFileSync(join(dir, 'chat-group-move.json'), JSON.stringify({ conversationId: c.id, groups: store.groups.now() }));
+    const file = join(dir, 'conversations', `${c.id}.json`);
+    writeFileSync(file, '{');
+    await rejects(store.conversations.remove(c.id), 'error.store.corrupt');
+    assert.equal(readFileSync(file, 'utf8'), '{');
+  });
+
   test('a cut move survives a damaged chat until its file returns', async () => {
     const dir = root();
     const { store, c } = await grouped(dir);

@@ -225,7 +225,7 @@ export const reports = (s: Services) => {
     const rows = s.store.conversations.list();
     for (const row of rows) {
       if (row.startedBy === undefined) continue;
-      const [lead, state] = (await s.store.archive.childOnStart(row.id).catch(() => undefined)) ?? [row.startedBy, 'quiet'];
+      const [lead, state] = (await s.store.archive.childOnStart(row.id).catch(() => undefined)) ?? [row.startedBy, s.store.conversations.exists(row.id) ? 'active' : 'quiet'];
       const team = teams.get(lead) ?? { woken: false, members: [] };
       teams.set(lead, team);
       team.members.push(row.id);

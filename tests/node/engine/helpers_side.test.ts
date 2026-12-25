@@ -185,6 +185,31 @@ const sideDesk = async (t: Parameters<typeof crewDesk>[0], options: CrewOptions 
   return { d, talk, ask, thread };
 };
 
+test('a side question is refused while its chat moves', async (t) => {
+  const { d, ask } = await sideDesk(t);
+  const { id } = d.s.conversations.create({ area: 'chat', choice: { vendor: 'codex' } });
+  const over = d.s.turns.moving(id);
+  try {
+    assert.equal(await keyOf(ask(id, 'What changed?')), 'error.moveChat.busy');
+    assert.equal(d.opened.length, 0);
+  } finally {
+    over();
+  }
+});
+
+test('a move checks for a side question again before writing', async (t) => {
+  const { d } = await sideDesk(t);
+  const { id } = d.s.conversations.create({ area: 'chat', choice: { vendor: 'codex' } });
+  d.s.store.archive.nextGeneration = () => 1;
+  d.s.store.moveChatToProject = async (_chat, _generation, ready) => {
+    t.mock.method(d.s.helpers, 'asking', () => true);
+    await ready?.();
+    return true;
+  };
+  assert.equal(await keyOf(d.call('move_to_project', { id, projectId: 'p' })), 'error.moveChat.busy');
+  assert.equal(d.s.conversations.get(id)?.area, 'chat');
+});
+
 test('a question on the side reads the record, changes nothing and stays out of the conversation', async (t) => {
   const { d, talk, ask, thread } = await sideDesk(t);
   const id = talk('codex');

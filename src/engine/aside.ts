@@ -218,6 +218,7 @@ export const asides = (s: Services) => {
 
   const handlers: Pick<HandlersOf<'helpers'>, 'ask_aside' | 'stop_aside' | 'clear_asides' | 'asides'> = {
     async ask_aside({ id, question, model }) {
+      if (s.turns.isMoving(id)) throw new Fail('error.moveChat.busy');
       const words = trim(question);
       if (words === '') throw new Fail('error.aside.empty');
       if (busy(id)) throw new Fail('error.aside.busy');
