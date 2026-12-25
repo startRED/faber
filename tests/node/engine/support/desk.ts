@@ -184,7 +184,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       s.news.on('turnEnded', ({ conversation }) => report(conversation));
       return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
-    copies: () => ({ port: { ready: async () => null, guarded: () => null, sweep: () => {} } }),
+    copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), sweep: () => {} } }),
     goals: () => ({ port: { outOfMoney: () => around.capped, spent: () => {} } }),
     pulls: () => ({ port: { followed: () => null, look: () => {}, waitPr: () => around.pr, waitStarted: (id) => void around.prWaits.push(`started ${id}`), waitRestored: (id) => void around.prWaits.push(`restored ${id}`) } }),
     sessions: (s) => ({
