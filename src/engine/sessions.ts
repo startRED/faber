@@ -54,6 +54,10 @@ interface Held extends LiveSession, WithSubagents {
   readonly asked: string | null;
   model?: string;
   retiring: boolean;
+  /** The person took back something it still has: no turn begins in it by itself. */
+  narrowed?: boolean;
+  /** So many looks at what nobody may touch are under way: until each ends it counts as narrowed. */
+  looks?: number;
   readonly tuning: Tuning;
   /** The CLI it was started with: an updated one replaces it at the next turn. */
   readonly cli: string;
@@ -163,6 +167,17 @@ export interface WithReplaced {
   stopReplaced(conversation: string): void;
 }
 
+// contract-request: these on `Sessions`. What an open session was given and the person takes back by a command, which says so here:
+// `ownTurn` cannot wait for the disk.
+export interface WithTakenBack {
+  /** A turn it began by itself was wider than the person allows now, and was cut: it closes once that is over. */
+  wider(conversation: string): void;
+  /** This tool server is off, gone or another one. In every project, without `project`. */
+  serverGone(name: string, project?: string): void;
+  /** What the person said nobody may touch in this project may have changed. */
+  neverTouch(project: string): Promise<void>;
+}
+
 /** `parts`: a test brings its own reading of the memory. Without one it measures nothing: how full this PC is must not decide it. */
 export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'sessions'> => (s) => {
   const memory = workerMemory(s, { measured: !s.test, ...parts });
@@ -248,8 +263,39 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (!held) return;
     held.cancelIdle?.();
     delete held.cancelIdle;
-    if (held.retiring) return void (atRest(conversation, held) && retire(conversation, true));
+    // The process its thread shares may work for others: that keeps no narrowed one, whose goal would go on and be cut each time.
+    const free = (): boolean => atRest(conversation, held) || (held.narrowed === true && held.vendor === 'codex' && idleThread(conversation, held) !== undefined);
+    if (held.retiring) return void (free() && retire(conversation, true));
     if (held.vendor === 'codex' ? idleThread(conversation, held) !== undefined : atRest(conversation, held)) waitIdle(conversation, held, IDLE, true);
+  };
+  /** It has what the person took back. What runs goes on; nothing begins in it any more, and it closes as soon as it may. */
+  const narrow = (conversation: string, held: Held): void => {
+    held.narrowed = true;
+    held.retiring = true;
+    rest(conversation);
+  };
+  const takenBack: WithTakenBack = {
+    wider(conversation) {
+      const held = open.get(conversation);
+      if (held) narrow(conversation, held);
+    },
+    serverGone(name, project) {
+      for (const [id, held] of [...open]) {
+        if (project !== undefined && s.conversations.get(id)?.projectId !== project) continue;
+        if (held.given.some((part) => part.kind === 'server' && part.name === name)) narrow(id, held);
+      }
+    },
+    async neverTouch(project) {
+      const mine = [...open].filter(([id]) => s.conversations.get(id)?.projectId === project);
+      for (const [, held] of mine) held.looks = (held.looks ?? 0) + 1;
+      await Promise.all(mine.map(async ([id, held]) => {
+        // Rules that cannot be read may forbid anything.
+        const now = await s.projects.neverTouch(project, held.folder).catch(() => undefined);
+        held.looks = (held.looks ?? 1) - 1;
+        const more = now === undefined || now.some((path) => !held.tuning.protected?.includes(path));
+        if (more && open.get(id) === held) narrow(id, held);
+      }));
+    },
   };
   /** What only got ready before its CLI was updated in place still is the old version, and has no work to lose. */
   const outdated = (vendor: Vendor): void => {
@@ -761,7 +807,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known, memory.owns, IDLE);
   const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
-  const port: Sessions & WithContext & WithFirst & WithCommands & WithAdvertised & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
+  const port: Sessions & WithTakenBack & WithContext & WithFirst & WithCommands & WithAdvertised & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
+    ...takenBack,
     takeDraft: warmth.takeDraft,
     dropDraft: warmth.dropDraft,
     live: (conversation) => open.get(conversation),
