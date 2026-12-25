@@ -1,6 +1,6 @@
 // Going on, in a branch, from the exact point of the CLI's own session, when every part of it is known and still valid.
 import { contextMessages, vendorDriver } from '../core/model.ts';
-import type { Conversation, Message, NativeFork, NativePoint, Vendor } from '../shared/model.ts';
+import type { Choice, Conversation, Message, NativeFork, NativePoint, Vendor } from '../shared/model.ts';
 
 const PLAIN = /^[A-Za-z0-9_-]{1,128}$/;
 const UUID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})$/i;
@@ -47,3 +47,7 @@ export function inherit(source: Readonly<Conversation>, target: Conversation, ve
     target.rewindNotice = 'note.rewind.savedMessages';
   }
 }
+
+/** Whether a start may fork here: the same vendor, a valid point, and a Claude Code that can. Else the saved history goes. */
+export const supported = (fork: NativeFork, pick: Pick<Choice, 'vendor'>, claudeFork: boolean): boolean =>
+  fork.vendor === pick.vendor && validPoint(fork.point, fork.vendor) && (fork.vendor === 'codex' || claudeFork);

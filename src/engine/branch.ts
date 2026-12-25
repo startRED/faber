@@ -10,9 +10,13 @@ import { Fail } from '../shared/failure.ts';
 import type { BranchRequest } from '../shared/engine.ts';
 import type { Conversation, Message } from '../shared/model.ts';
 import type { Attachment } from '../shared/store.ts';
+import type { SendRequest } from '../shared/engine.ts';
+import type { Wake } from '../shared/model.ts';
 import { settle } from './conversations/load.ts';
 import { folderOf } from './library/folder.ts';
 import { copyProjectAttachments } from './move_chat.ts';
+import { researchPhase } from './research.ts';
+import type { RoutingPlus } from './routing.ts';
 import { inherit } from './native_fork.ts';
 import { partsOf } from './parts.ts';
 import { sentTexts } from './sent.ts';
@@ -30,8 +34,11 @@ async function copyFolder(from: string, to: string): Promise<void> {
   }
 }
 
+/** The send of a retried request that keeps the approval it carried (the lane of turns gives it). */
+export type Resend = (request: SendRequest, wake: Wake) => Promise<string>;
+
 /** Both commands of the screen; wired by the lane of turns. */
-export async function branch(s: Services, req: BranchRequest, here: boolean): Promise<string> {
+export async function branch(s: Services, req: BranchRequest, here: boolean, resend?: Resend): Promise<string> {
   const source = await s.conversations.open(req.conversationId).catch(() => {
     throw new Fail('error.messageGone');
   });
@@ -114,7 +121,6 @@ export async function branch(s: Services, req: BranchRequest, here: boolean): Pr
 
   // The resend carries what the selected message carried: its images and attached files. A chat workspace copy already holds
   // the files, so they are taken out of it and saved again under the same names by the send.
-  // contract-request: `send` needs the retried request's `wake` (research), and the memory and routing learn from a retry.
   const picked = source.messages[at]!;
   const kept = source.area === 'chat' ? join(from, 'attachments') : join(s.dataDir, 'attachments', source.id);
   const files: Attachment[] = [];
@@ -124,7 +130,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean): Pr
     if (source.area === 'chat') await rm(join(to, 'attachments', name), { force: true }).catch(() => {});
     files.push({ name, base64: bytes.toString('base64') });
   }
-  return s.turns.send({
+  const request: SendRequest = {
     conversationId: id,
     area: source.area,
     ...(source.projectId === undefined ? {} : { projectId: source.projectId }),
@@ -132,7 +138,15 @@ export async function branch(s: Services, req: BranchRequest, here: boolean): Pr
     images: picked.images ? [...picked.images] : [],
     files,
     choice: req.choice,
-  });
+  };
+  // A retry keeps the research approval; an edited request or an ordinary plan retry is not research.
+  const wake = req.text === picked.text && researchPhase(source.messages.slice(0, at + 1), 'ask') === 'report' ? picked.wake : undefined;
+  if (wake && !resend) throw new Fail('error.host.notPorted', 'retry of an approved research');
+  const sent = await (wake && resend ? resend(request, wake) : s.turns.send(request));
+  const answer = source.messages[at + 1];
+  // contract-request: `redone` in the port `routing`, and `retried` in a port of the memory (the lesson of a replaced answer).
+  if (picked.role === 'user' && answer?.role === 'assistant') (s.routing as Partial<RoutingPlus>).redone?.(answer, at === 0 && req.text === picked.text, req.choice);
+  return sent;
 }
 
 /** "Branch from here": the answer's messages, and the title as the text that is never sent. */
