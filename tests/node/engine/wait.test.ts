@@ -154,7 +154,7 @@ test('an account with no room leaves the reason, and only new evidence about it 
   assert.equal(returns(d, id), 1);
 });
 
-test('an AI that the project’s publishing rule leaves out is no room for the return', async () => {
+test('an AI that the projectâ€™s publishing rule leaves out is no room for the return', async () => {
   const d = await desk();
   const id = await waiting(d);
   await d.s.projects.edit('p', (p) => ({ ...p, limits: { requirePublishApproval: true } }));
