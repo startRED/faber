@@ -77,7 +77,9 @@ async function installAndConnectCodex(ctx: Ctx, page: Page, release: Release): P
   await page.waitVisible(card('codex').text(await page.textOf('setup.notInstalled')).exact());
   await page.click(await actionOf(page, 'codex', 'setup.install'));
   const signIn = await actionOf(page, 'codex', 'setup.signIn');
-  await page.waitVisible(signIn);
+  await page.waitVisible(signIn).catch(async (error: Error) => {
+    throw new Error(`${error.message}; card: ${String(await page.eval(`document.querySelector('.setup-card[data-vendor="codex"]')?.textContent`))}; asked: ${release.requests.join(', ')}; ran: ${lines(ctx).join(' | ')}`);
+  });
   ensure(readFileSync(path.join(ctx.sandbox.data, 'bin/codex.exe')).equals(release.payload), 'the served executable must be the installed CLI');
   ensure(release.requests.includes('/codex.zip'), `the archive should have been downloaded: ${release.requests.join(', ')}`);
   await page.click(signIn);

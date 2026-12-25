@@ -58,8 +58,9 @@ export type Probe = {
 };
 export const probe = (page: Page, capture = false): Promise<Probe> => invoke<Probe>(page, 'test_site_probe', { capture });
 
-/** A page being replaced or a browser just closed answers with an error, which a wait reads as "not yet". */
-const PROBE_GONE = ".catch(e=>{if(String(e).includes('browser closed'))return false;throw e;})";
+/** A page being replaced or a browser just closed answers with an error, which a wait reads as "not yet". The engine
+ * answers the shell's "the browser closed" as `error.host.badReply`. */
+export const PROBE_GONE = ".catch(e=>{if(String(e).includes('browser closed')||e==='error.host.badReply')return false;throw e;})";
 
 /** Waits until the pane shows the fixture's page `name`, `load` answers in when a count is given. */
 export async function waitPage(page: Page, site: Site, name: string, load?: number): Promise<void> {

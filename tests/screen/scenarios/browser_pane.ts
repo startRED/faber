@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { Ctx, Opened } from '../driver/app.ts';
 import { ensure, equal, invoke, noCli, pause, type Scenario, startSettings, systemMotion } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';
-import { goTo, openBrowser, probe, type Probe, type Site, startSite, waitPage } from '../driver/site.ts';
+import { goTo, openBrowser, probe, type Probe, type Site, startSite, PROBE_GONE, waitPage } from '../driver/site.ts';
 
 const OTHER_CONVERSATION = '6f2c0000-0000-4000-8000-0000000000b2';
 
@@ -273,7 +273,7 @@ async function placement(ctx: Ctx, app: Opened, site: Site): Promise<void> {
     ensure(peak <= 400, `browser-pane sampled peak ${peak.toFixed(1)} MB exceeds 400 MB`);
   };
   const storage = (expected: string) => page.waitFor('the synthetic storage marker in the native page',
-    `window.__faberInvoke('test_site_probe',{capture:false}).then(p=>p.page?.text.includes(${JSON.stringify(expected)}))`);
+    `window.__faberInvoke('test_site_probe',{capture:false}).then(p=>p.page?.text.includes(${JSON.stringify(expected)}))${PROBE_GONE}`);
   ensure(await page.eval("window.__faberInvoke('test_host_size',{width:1,height:1}).then(()=>false,e=>String(e).includes('outside'))"), 'invalid test host dimensions were not refused');
 
   await goTo(page, site.url('/one'));
@@ -395,7 +395,7 @@ async function placement(ctx: Ctx, app: Opened, site: Site): Promise<void> {
 async function agentActions(ctx: Ctx, page: Page, site: Site): Promise<void> {
   type Answer = { said: string; shot: number };
   const ask = async (input: unknown): Promise<Answer> => {
-    const answer = await page.eval<{ said?: string; shot?: number | null }>(`window.__faberInvoke('test_app_control',{input:${JSON.stringify(input)},owner:'agent-proof'}).then(p=>({said:p?.said,shot:p?.shot}),e=>({said:'REFUSED '+e}))`);
+    const answer = await page.eval<{ said?: string; shot?: number | null }>(`window.__faberInvoke('test_app_control',{input:${JSON.stringify(input)},owner:'agent-proof'}).then(p=>({said:p?.said,shot:p?.shot}),e=>({said:'REFUSED '+(e?.detail??e?.key??e)}))`);
     return { said: answer.said ?? '', shot: answer.shot ?? 0 };
   };
   const has = (said: string, words: string) => ensure(said.includes(words), `the answer lacks ${JSON.stringify(words)}: ${said}`);

@@ -3,6 +3,7 @@
 // itself is not used.
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { type Ctx, fixtures } from '../driver/app.ts';
 import { ensure, equal, eventually, invoke, type Scenario } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';
@@ -91,7 +92,7 @@ export const scenarios: Scenario[] = [
           await new Promise((done) => setTimeout(done, 1000));
         }
       }
-      equal(JSON.stringify(said), JSON.stringify({ microphone: 'NotAllowedError', camera: 'NotAllowedError' }), "the agent's app pane");
+      ensure(isDeepStrictEqual(said, { microphone: 'NotAllowedError', camera: 'NotAllowedError' }), `the agent's app pane: ${JSON.stringify(said)}`);
       await ctx.close(app);
     },
   },
