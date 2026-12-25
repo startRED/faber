@@ -159,3 +159,19 @@ test('a start leaves the chat folders nobody owns, with their files and the conv
   assert.equal(readFileSync(join(orphan, 'untracked.txt'), 'utf8'), 'mine');
   assert.ok(disk.has('kept'));
 });
+
+test('a follow-up in a temporary chat goes to the session that is open, without saying the history again', async () => {
+  const { d, id, opened } = await recordedStart('claude', { area: 'chat', record: { temporary: true } });
+  await until(() => opened.length > 0);
+  const sent: string[] = [];
+  const live = d.s.sessions.live(id)!;
+  const send = live.session.send.bind(live.session);
+  Object.assign(live, { session: { ...live.session, send: (turn: { text: string }) => (sent.push(turn.text), send(turn as never)) } });
+  opened[0]!.sink({ type: 'text', text: 'An answer.' });
+  opened[0]!.sink(done);
+  await settled();
+  await d.s.turns.send(chat('And then?', id));
+  await until(() => sent.length > 0);
+  assert.equal(opened.length, 1);
+  assert.deepEqual(sent, ['And then?']);
+});

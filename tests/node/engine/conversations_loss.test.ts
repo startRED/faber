@@ -164,3 +164,29 @@ test('a chat deleted after its save failed does not hide the next failure', asyn
   assert.equal(told.filter((e) => e.type === 'saveFailed').length, 2);
   files.write = write;
 });
+
+test('a temporary chat goes when another conversation comes on screen or Faber closes, and ordinary files are left as they were', async (t) => {
+  const { port, engine, dataDir } = await opened(t, undefined, { turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false }) });
+  const file = (id: string) => join(dataDir, 'conversations', `${id}.json`);
+  const ordinary = port.create({ area: 'chat', title: 'Ordinary' }).id;
+  await port.appendSaved(ordinary, [says('one')]);
+  const before = readFileSync(file(ordinary), 'utf8');
+  const ask = async (name: 'open' | 'close_chat' | 'start_temporary_chat', args: object) => (engine.handlers[name] as (args: unknown, call: unknown) => unknown)(args, { outside: false, checkRevoked: () => {} });
+  await ask('close_chat', { id: ordinary });
+  assert.equal(readFileSync(file(ordinary), 'utf8'), before, 'closing writes and deletes nothing of an ordinary chat');
+
+  const first = (await ask('start_temporary_chat', {})) as string;
+  await ask('close_chat', { id: first });
+  assert.ok(!existsSync(file(first)));
+
+  const second = (await ask('start_temporary_chat', {})) as string;
+  await ask('open', { id: 'missing' });
+  assert.ok(existsSync(file(second)), 'an open that fails does not leave it');
+  await ask('open', { id: ordinary });
+  assert.ok(!existsSync(file(second)));
+
+  const third = (await ask('start_temporary_chat', {})) as string;
+  await engine.stop();
+  assert.ok(!existsSync(file(third)));
+  assert.equal(readFileSync(file(ordinary), 'utf8'), before);
+});
