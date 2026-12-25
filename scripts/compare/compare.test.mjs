@@ -229,6 +229,18 @@ test('what Rust takes its console for is accepted: another author, and a stop se
   assert.notEqual(found(call([words, { ...stop, request: { subtype: 'set_model' } }], idle), call([words])), 0);
 });
 
+test('the point of a line handed to a turn under way may know how full the AI is where Rust copied too early to', () => {
+  const found = (a, b) => differences(a, openAsRust(a, b)).length;
+  const record = (context, unknown = true, sessions = '{"claude":"<id 6>"}') =>
+    `{"info":{"id":"<id 1>"},"saved":{"messages":[],"sessions":${sessions},"plan":null,"context":${context},"summary":null,"queued":[]},"writers":["turn:<id 5>"],"unknown_author":${unknown}}`;
+  const [none, full] = ['null', '{"used":3120,"window":1000000}'];
+  assert.equal(found(record(none), record(full)), 0);
+  assert.notEqual(found(record(full), record(none)), 0, 'never the other way round');
+  assert.notEqual(found(record(full), record('{"used":3121,"window":1000000}')), 0, 'another gauge');
+  assert.notEqual(found(record(none), record(full, false)), 0, 'the point of a turn of its own');
+  assert.notEqual(found(record(none), record(full, true, '{}')), 0, 'the rest of the point is compared');
+});
+
 test('a point caught between its reading and its closing knows more than one Rust never read', () => {
   const point = (entry, more = {}) => ({ id: '<id 4>', sealed: false, cursor: { entry, turn: null }, ...more });
   const found = (a, b) => differences(a, openAsRust(a, b)).length;

@@ -64,9 +64,12 @@ export const opening = (crew: Crew) => {
     try {
       const refused = record.projectId === undefined ? null : s.projects.whyRefused(record.projectId, review ? 'reviewHelper' : 'helper');
       if (refused !== null) throw wordsOf(new Fail(refused));
-      const others = [...crew.runs.values(), ...crew.starting.values()].filter((one) => one.conversation === conversation).length;
+      const others = [...crew.runs.values(), ...[...crew.starting.values()].filter((one) => one.placed)].filter((one) => one.conversation === conversation).length;
       const local = live.vendor === 'local';
-      if (others < (local ? 1 : MAX_PER_CONVERSATION)) return;
+      if (others < (local ? 1 : MAX_PER_CONVERSATION)) {
+        if (mine) mine.placed = true;
+        return;
+      }
       throw new NoHelper(local ? 'a helper is already working and this PC has memory for one; wait for it to finish' : 'three helpers are already working; wait for one to finish');
     } finally {
       if (mine) crew.starting.set(call, mine);
