@@ -275,9 +275,16 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
   /** Answers how to take it back, which leaves alone what else happened to the groups meanwhile. */
   const leaveGroups = async (id: string): Promise<() => Promise<void>> => {
-    const places = new Map(s.store.groups.now().map((g) => [g.id, g.conversationIds.indexOf(id)] as const).filter(([, at]) => at >= 0));
+    const places = new Map<string, number>();
+    // Recovery can put the chat back in its group before the change runs.
+    await s.store.groups.change((all) => {
+      for (const g of all) {
+        const at = g.conversationIds.indexOf(id);
+        if (at >= 0) places.set(g.id, at);
+      }
+      return places.size ? all.map((g) => (places.has(g.id) ? { ...g, conversationIds: g.conversationIds.filter((c) => c !== id) } : g)) : all;
+    });
     if (!places.size) return async () => {};
-    await s.store.groups.change((all) => all.map((g) => (g.conversationIds.includes(id) ? { ...g, conversationIds: g.conversationIds.filter((c) => c !== id) } : g)));
     return async () => {
       await s.store.groups.change((all) =>
         all.some((g) => g.conversationIds.includes(id))
@@ -311,7 +318,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     let putBack = async (): Promise<void> => {};
     let draft: Entry | undefined;
     try {
-      putBack = await leaveGroups(id);
+      if ((head?.area === 'chat' && !head.temporary) || s.store.groups.now().some((g) => g.conversationIds.includes(id))) putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
       await s.apps.end({ conversation: id, ...(head?.copy && { copy: head.copy.path }) });
       // A restore may have begun while git looked and the app ended: that one is waited for, and no other begins.
