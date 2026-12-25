@@ -5,6 +5,7 @@
 // most every half minute for readings and at once for money.
 import type { Services } from '../../contract/ports.ts';
 import type { Signals } from '../../contract/driver.ts';
+import type { LedgerFile } from '../../store/budget.ts';
 import { AGY_BACKOFF, type Billing, type Purpose, type Snap, type Why, familyOf, familyOut, gate, windowsShowRoom } from '../../core/budget.ts';
 import { claudeEnvBilled } from '../../core/signals.ts';
 import { limitedFamily } from '../../core/failure.ts';
@@ -66,15 +67,24 @@ export interface Accounts {
   save(force: boolean): void;
   /** The count of answers in flight cannot be trusted any more: nothing more is written over the file. */
   closeOnDamage(change: () => void): void;
+  /** What was spent is known, so work nobody asked for may spend. Never with a damaged ledger, nor while its copy is kept. */
+  mayWorkAlone(): boolean;
   open(): Promise<void>;
   /** Everything learned so far is on the disk. */
   close(): Promise<void>;
 }
 
+// contract-request: `Routing.mayWorkAlone`.
+export type WithAlone = Pick<Accounts, 'mayWorkAlone'>;
+/** Asked by everything that starts work by itself. Who cannot say it is known says no. */
+export const mayWorkAlone = (s: Services): boolean => (s.routing as Partial<WithAlone>).mayWorkAlone?.() === true;
+
 const localOffset = (ms: number): number => -new Date(ms).getTimezoneOffset() * 60;
 
 export const accountsOf = (s: Services, { env = () => Object.entries(process.env), offset = localOffset }: AccountParts = {}): Accounts => {
   let known: Books | undefined;
+  /** The file was read and is whole. Until then nothing is written over it. */
+  let trusted = false;
   let closed = false;
   let unsaved = false;
   let savedAt = Number.NEGATIVE_INFINITY;
@@ -93,6 +103,7 @@ export const accountsOf = (s: Services, { env = () => Object.entries(process.env
   };
   const account = (vendor: Vendor): Account => of(books(), vendor);
 
+  const alone = (): boolean => trusted && !closed;
   const write = (): void => {
     if (writing) {
       again = true;
@@ -120,7 +131,7 @@ export const accountsOf = (s: Services, { env = () => Object.entries(process.env
   const save = (force: boolean): void => {
     const since = now() - savedAt;
     unsaved = true;
-    if (!closed && (force || !(since >= 0 && since < LEDGER_EVERY))) write();
+    if (alone() && (force || !(since >= 0 && since < LEDGER_EVERY))) write();
   };
   const closeOnDamage = (change: () => void): void => {
     try {
@@ -228,13 +239,20 @@ export const accountsOf = (s: Services, { env = () => Object.entries(process.env
     },
     save,
     closeOnDamage,
+    mayWorkAlone: alone,
     async open() {
       books();
+      // contract-request: `Store.ledger.forSpending`.
+      await (s.store.ledger as LedgerFile).forSpending().then(
+        () => void (trusted = true),
+        (e: unknown) => s.log(`the quota ledger cannot be trusted, so nothing starts by itself and it is not written: ${e instanceof Error ? e.message : 'unknown'}`),
+      );
+      if (alone() && unsaved) write();
       while (writing) await writing;
     },
     async close() {
       while (writing) await writing;
-      if (!closed && unsaved) write();
+      if (alone() && unsaved) write();
       while (writing) await writing;
     },
   };

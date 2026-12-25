@@ -5,8 +5,8 @@ import { dropCommand } from './runner.ts';
 
 export interface LateSession {
   readonly session: Session;
-  /** Nobody wants it any more: a process that does not exist yet need not start. */
-  closed(): boolean;
+  /** Aborted once nobody wants it any more: a process that does not exist yet need not start. */
+  readonly closing: AbortSignal;
   /** The process runs: what waited goes to it first, in order. */
   attach(send: (command: SessionCommand) => void, tree: ProcessTree | undefined): void;
   /** No process will come: whoever waits for an answer hears that nothing came. */
@@ -16,15 +16,15 @@ export interface LateSession {
 /** `stopped`: a Stop came while a message still waited for the process. It never left, and never will. */
 export const lateSession = (identity: ConversationIdentity | undefined, stopped: () => void): LateSession => {
   let waiting: SessionCommand[] = [];
-  let closed = false;
+  const closing = new AbortController();
   let send = (command: SessionCommand): void => {
     if (command.kind === 'interrupt' || command.kind === 'close') {
       const kept = waiting.filter(({ kind }) => kind !== 'send' && kind !== 'steer');
       const dropped = kept.length < waiting.length;
       waiting = kept;
-      closed ||= command.kind === 'close';
+      if (command.kind === 'close') closing.abort();
       // Whoever stops it may be in the middle of a change of its own.
-      if (dropped && command.kind === 'interrupt') return queueMicrotask(() => void (closed || stopped()));
+      if (dropped && command.kind === 'interrupt') return queueMicrotask(() => void (closing.signal.aborted || stopped()));
     }
     waiting.push(command);
   };
@@ -40,7 +40,7 @@ export const lateSession = (identity: ConversationIdentity | undefined, stopped:
   Object.defineProperty(session, 'tree', { enumerable: true, get: () => tree });
   return {
     session,
-    closed: () => closed,
+    closing: closing.signal,
     attach: (to, owned) => {
       tree = owned;
       settle(to);

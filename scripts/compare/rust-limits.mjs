@@ -30,7 +30,6 @@ const EXPLAINED = {
   'engine-drivers/src/codex.rs RELEASE_RESUME_DELAY': { at: ['src/drivers/codex/release.ts', 'const RESUME_DELAY = 100;'] },
   'engine-drivers/src/helper.rs ROOM': { at: ['src/drivers/helper.ts', 'const room = 24_000;'] },
   'engine-projects/src/crash.rs AHEAD_MAX_MS': { at: ['src/projects/crash.ts', 'const AHEAD_MAX = 5 * 60 * 1000;'] },
-  'engine-projects/src/open_search.rs BODY_LIMIT': { at: ['src/projects/open_search.ts', 'const BODY_LIMIT = 128 * 1024;'], why: 'a quarter on purpose: an answer takes 3 KB, and a larger one would hold the main loop' },
   'engine-projects/src/open_search.rs QUERY_LIMIT': { at: ['src/projects/open_search.ts', 'const QUERY_BYTES = 256;'] },
   'engine-projects/src/open_search.rs TIMEOUT': { at: ['src/projects/open_search.ts', 'const ANSWER_TIME = 4_000;'] },
   'engine-projects/src/open_search.rs TTL': { at: ['src/projects/open_search.ts', 'const KEPT = 600_000;'] },

@@ -24,24 +24,27 @@ const named = (vendor: Vendor): Cli | null | undefined => {
 };
 
 export interface LauncherOptions {
-  /** `FABER_CLI_*` is read only in a test run, and never reaches the engine of an installed Faber (desktop/testmode.ts): nothing the
-   * person's PC sets changes what the app starts. */
+  /** A test run, or an installed Faber opened with a data folder of its own. `FABER_CLI_*` never reaches the second one's engine
+   * (desktop/testmode.ts), but the `bin` of `FABER_DATA_DIR` comes before the PATH in both, as in 2.0. */
   readonly standIns: boolean;
   readonly changed: (vendors: readonly Vendor[]) => void;
 }
 export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<Launcher> => {
   const vendors = Object.keys(COMMANDS) as Vendor[];
-  // Where an install of a test run puts its program: no PATH names that folder.
+  // Where an install of a test run puts its program: no PATH names that folder. An installed Faber with FABER_DATA_DIR looks there too.
   const bin = standIns && process.env['FABER_DATA_DIR'] ? join(process.env['FABER_DATA_DIR'], 'bin') : undefined;
   const look = async (vendor: Vendor): Promise<Cli | undefined> => {
     const given = standIns ? named(vendor) : undefined;
     return given === undefined ? ((await findCliSoon(COMMANDS[vendor], bin)) ?? undefined) : (given ?? undefined);
   };
-  // Where Faber puts Codex (engine/tools/setup.ts). A test run looks at the person's own folder in nothing but its search.
-  const placed = bin ?? (standIns || process.platform !== 'win32' ? undefined : join(process.env['USERPROFILE'] || homedir(), '.local', 'bin'));
+  // Where Faber puts Codex and Antigravity (engine/tools/setup.ts). A test run looks at the person's own folders in nothing but its
+  // search.
+  const person = process.env['USERPROFILE'] || homedir();
+  const own = [join(person, '.local', 'bin'), join(process.env['LOCALAPPDATA'] || join(person, 'AppData', 'Local'), 'agy', 'bin')];
+  const placed = bin !== undefined ? [bin] : standIns || process.platform !== 'win32' ? [] : own;
   const lookAll = async (): Promise<Map<Vendor, Cli | undefined>> => {
-    // One an install was killed over is found again.
-    if (placed !== undefined) await putBackCut(placed);
+    // One an install was killed over is found again, and its half copies go.
+    await Promise.all(placed.map(putBackCut));
     return new Map(await Promise.all(vendors.map(async (vendor) => [vendor, await look(vendor)] as const)));
   };
   let found = await lookAll();
