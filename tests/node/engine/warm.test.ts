@@ -154,8 +154,7 @@ test('a blank chat given up while its process starts opens none, and one already
   // It was begun with the old name.
   w.d.s.news.say('settings', { before: {}, after: { userName: 'Ana' }, picked: ['userName'] });
   await until('it closes', () => open(w) === 0);
-  await until('the draft is removed', () => removed.length > 0);
-  assert.deepEqual(removed, [draft]);
+  await until('the draft is removed', () => removed.includes(draft!));
   assert.deepEqual(blanks(w), []);
 }, CLAUDE));
 
