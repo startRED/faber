@@ -172,7 +172,7 @@ interface Addon {
   isRemoteDrive?(letter: string): boolean;
   userLanguage?(): string | null;
   readUserPath?(key: string): Promise<{ text: string; expand: boolean } | null>;
-  writeUserPath?(key: string, text: string, expand: boolean): Promise<void>;
+  changeUserPath?(key: string, seen: { text: string; expand: boolean } | null, text: string, expand: boolean): Promise<boolean>;
   notificationState?(): number;
   fullScreenInFront?(): boolean;
   frontWindow?(ownPid: number): number[] | null;
@@ -593,10 +593,10 @@ export async function readUserPath(key: string): Promise<UserPathValue | null> {
   const found = await later(() => only('readUserPath')(key));
   return found && { text: found.text, kind: found.expand ? 'expand' : 'plain' };
 }
-export async function writeUserPath(key: string, { text, kind }: UserPathValue): Promise<void> {
+export async function changeUserPath(key: string, seen: UserPathValue | null, { text, kind }: UserPathValue): Promise<boolean> {
   // On its way to the addon a broken character would become another one.
   if (!text.isWellFormed()) throw new NativeError('InvalidInput', 'the user PATH is not valid text');
-  await later(() => only('writeUserPath')(key, text, kind === 'expand'));
+  return later(() => only('changeUserPath')(key, seen && { text: seen.text, expand: seen.kind === 'expand' }, text, kind === 'expand'));
 }
 export function userLanguage(): string | null { return addon().userLanguage?.() ?? null; }
 export function notificationState(): number { return ask(() => only('notificationState')()); }
