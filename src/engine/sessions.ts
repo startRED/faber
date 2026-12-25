@@ -33,7 +33,7 @@ import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit,
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
-import { serversIn, staleAreas } from './sessions/shared.ts';
+import { EVERY_SERVER, serversIn, staleAreas } from './sessions/shared.ts';
 import { warming, type WithDraft } from './sessions/warm.ts';
 import type { WaitsPlus } from './waits.ts';
 import { type MemoryParts, type WithWorkWaits, workerMemory } from './worker_memory.ts';
@@ -51,7 +51,6 @@ const MAX_AGAIN = 5;
 
 type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
 interface Held extends LiveSession, WithSubagents {
-  /** What was asked for; `model` is what the CLI said it runs. */
   readonly asked: string | null;
   model?: string;
   retiring: boolean;
@@ -710,11 +709,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       disown();
     };
     const process: Process = { sid, vendor, gone: false };
+    // A goal belongs to its thread: one that begins anew, or from a copy of another, has none.
+    const goalKept = resume === null || fork ? undefined : goal;
     const sink = sinkOf(conversation, process);
     let session;
     try {
       const copy = vendorDriver(vendor) === 'claude' ? s.copies.guarded(conversation, permissions) : null;
-      session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(goal ? { nativeGoal: goal } : {}), ...(fork ? { fork } : {}), ...(cut === undefined ? {} : { beforeTurn: cut }), ...(copy ? { copy } : {}) });
+      session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(goalKept ? { nativeGoal: goalKept } : {}), ...(fork ? { fork } : {}), ...(cut === undefined ? {} : { beforeTurn: cut }), ...(copy ? { copy } : {}) });
       disown = memory.owns(session);
       if (vendor === 'local') session = s.local.untilLoaded(session, tuning.local!);
     } catch (e) {
@@ -722,7 +723,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw e;
     }
     process.session = session;
-    const live: Held = { ...wanted, sid, process, asked: pick.model, tuning, session, given, kit, computer: due || given.some(({ kind, name }) => kind === 'server' && name === SERVER), ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, ...(reset ? { reset } : {}), writing: false, peers: false, used: s.clock.steady(), sink, letGo };
+    const live: Held = { ...wanted, goalHeld: goalKept === 'checkStopped', sid, process, asked: pick.model, tuning, session, given, kit, computer: due || given.some(({ kind, name }) => kind === 'server' && name === SERVER), ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, ...(reset ? { reset } : {}), writing: false, peers: false, used: s.clock.steady(), sink, letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
@@ -747,6 +748,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   });
   s.news.on('clis', ({ vendors }) => {
     for (const vendor of vendors) probed.delete(vendor);
+    // A shared process is still the old program: the next thread opens the new one, and the threads at work end where they are.
+    if (vendors.includes('codex')) for (const key of EVERY_SERVER) s.drivers.codex.retireServer?.(key);
     for (const [id, held] of open) {
       if (!vendors.includes(held.vendor)) continue;
       held.retiring = true;
