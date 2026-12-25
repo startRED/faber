@@ -251,6 +251,8 @@ async function measure(which, note, { rounds, trace }) {
   };
   const some = quick ? 2 : 8;
   const opens = (list) => list.map((one) => [ROW(one.title), SHOWS(one.marker)]);
+  const area = (name) => (name === 'projects' ? `document.querySelector('.area[data-tour=projects]')` : `document.querySelector('.area:not([data-tour])')`);
+  const PRESSED = (name) => `${area(name)}.getAttribute('aria-pressed') === 'true'`;
   const escape = () => key('Escape', 27);
   const gone = (selector) => page.run(`new Promise((done) => { const look = () => document.querySelector(${JSON.stringify(selector)}) ? setTimeout(look, 20) : done(true); look(); })`);
   await during('clicking', async () => {
@@ -262,7 +264,9 @@ async function measure(which, note, { rounds, trace }) {
     await clicks('open a row\'s menu', Array.from({ length: some }, () => [row, `document.querySelector('.cmenu')`, 'right', escape]));
     await clicks('open the model menu', Array.from({ length: some }, () => [`document.querySelector('.composer .model-chip')`, `document.querySelector('.model-menu:popover-open')`, 'left', escape]));
     await clicks('open Settings', Array.from({ length: some }, () => [`document.querySelector('[data-restore=settings]')`, `document.querySelector('.settings')`, 'left', async () => { await escape(); await gone('.settings'); }]));
+    await clicks('go to Projects', [[area('projects'), PRESSED('projects')]]);
     await clicks('open a project chat', opens(WORK.slice(0, some)));
+    await clicks('go to Chat', [[area('chat'), PRESSED('chat')]]);
   });
   await shot('clicked');
 
@@ -335,8 +339,13 @@ async function measure(which, note, { rounds, trace }) {
   await click(ROW(USED.title), SHOWS(USED.marker));
   await during('use', async () => {
     for (let i = 0; i < rounds; i += 1) {
-      const open = [...SHORT, ...WORK, ...LONG][(i * 7) % 97];
+      const open = [...SHORT, ...LONG][(i * 7) % 77];
       await click(ROW(open.title), SHOWS(open.marker));
+      if (i % 4 === 3) {
+        await click(area('projects'), PRESSED('projects'));
+        await click(ROW(WORK[i % 20].title), SHOWS(WORK[i % 20].marker));
+        await click(area('chat'), PRESSED('chat'));
+      }
       await sleep(250);
       await press(await place(ROW(SHORT[0].title)), 'right');
       await sleep(150);
