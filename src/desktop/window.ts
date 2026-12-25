@@ -54,7 +54,8 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const } : {}),
       // The first paint already has the theme's own colour.
       backgroundColor: host.frame(),
-      ...(testmode.hidden ? { x: -32000, y: -32000, skipTaskbar: true } : { center: true }),
+      // Nobody drags a test's window by its edge, and with that edge Electron makes it 16 px wider than a test asks.
+      ...(testmode.hidden ? { x: -32000, y: -32000, skipTaskbar: true, thickFrame: false } : { center: true }),
       webPreferences: {
         preload: path.join(import.meta.dirname, 'preload.cjs'),
         // The preloads also run in the frames the screen draws, where the guard of drawn pages is all they do.
