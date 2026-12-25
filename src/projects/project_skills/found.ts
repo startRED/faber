@@ -9,7 +9,7 @@ import { byteOrder } from '../../shared/codec/codec.ts';
 import type { ProjectSkill, ProjectSkillList } from '../../shared/projects.ts';
 import { nativePath } from '../project/git.ts';
 import { linked, plainFile, scoped, startOf } from '../tool_inventory.ts';
-import { digest, type Files, filesWithin, isText, namesIn, SKILL_LIMITS } from './files.ts';
+import { digestPaced, type Files, filesWithin, isText, namesIn, SKILL_LIMITS } from './files.ts';
 import { frontValue, standaloneSkill } from './front.ts';
 
 export const ROOT = '.agents/skills';
@@ -179,7 +179,7 @@ class Look {
     const { description, files } = trusted && !link && listed && validName(name) ? await this.#read(path, name) : { description: '' };
     const skill: ProjectSkill = { name, description, state: 'refused' };
     if (files) {
-      const hash = digest(files);
+      const hash = await digestPaced(files);
       const hashes = Object.hasOwn(kept, name) ? kept[name]! : [];
       skill.state = hashes.includes(hash) ? 'inUse' : hashes.length === 0 ? 'off' : 'changed';
       skill.revision = hash;

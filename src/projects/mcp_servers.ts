@@ -2,8 +2,11 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Reported } from '../contract/driver.ts';
+import { inputHash } from '../core/model.ts';
 import { PREFIX } from '../core/own_servers.ts';
-import { byteOrder } from '../shared/codec/codec.ts';
+import { field } from '../lib/json.ts';
+import type { Workers } from '../lib/workers.ts';
+import { byteOrder, parseJson } from '../shared/codec/codec.ts';
 import type { Vendor } from '../shared/model.ts';
 import type { McpServerRow } from '../shared/projects.ts';
 import { forbiddenFolder, relocatedCredentials } from '../store/permissions.ts';
@@ -47,7 +50,8 @@ const textOf = async (path: string): Promise<string | undefined> => {
   const bytes = await startOf(path, FILE_BYTES);
   return bytes.length > FILE_BYTES ? undefined : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 };
-function namesOf(text: string, vendor: Vendor): string[] {
+/** The names of the servers in the text of a CLI's file. Throws when it is not such a file. */
+export function serverNames(text: string, vendor: Vendor): string[] {
   if (vendor === 'codex') {
     const servers = parseToml(text).get('mcp_servers');
     return isTable(servers) ? [...servers.keys()] : [];
@@ -56,15 +60,37 @@ function namesOf(text: string, vendor: Vendor): string[] {
   const servers = typeof root === 'object' && root !== null && 'mcpServers' in root ? root.mcpServers : undefined;
   return typeof servers === 'object' && servers !== null && !Array.isArray(servers) ? Object.keys(servers) : [];
 }
+/** A hash of how the text of a project's `.mcp.json` sets one server up; nothing when it does not, or is no such file. */
+export function serverSetup(text: string, server: string): string | undefined {
+  try {
+    const entry = field(field(parseJson(text), 'mcpServers'), server) ?? null;
+    return entry === null ? undefined : inputHash(entry);
+  } catch {
+    return undefined;
+  }
+}
+/** Longer than this is for the worker: a whole file at its limit holds the main loop for a quarter of a second. */
+const AT_ONCE = 32 * 1024;
+type Jobs = Pick<Workers, 'run'>;
+
 /** The names of the servers a project's own file gives this CLI. `read` is given, so a test can say nothing else was opened. */
-export async function projectNames(folder: string, vendor: Vendor, person: string | undefined = home(), read: (path: string) => Promise<string | undefined> = textOf): Promise<ReadonlySet<string>> {
+export async function projectNames(jobs: Jobs, folder: string, vendor: Vendor, person: string | undefined = home(), read: (path: string) => Promise<string | undefined> = textOf): Promise<ReadonlySet<string>> {
   try {
     const path = await projectFile(folder, FILES[vendor], person);
     const text = path === undefined ? undefined : await read(path);
-    return new Set(text === undefined ? [] : namesOf(text, vendor).sort(byteOrder).slice(0, MAX_NAMES));
+    if (text === undefined) return new Set();
+    const names = await (text.length > AT_ONCE ? jobs.run('serverNames', text, vendor) : serverNames(text, vendor));
+    return new Set(names.sort(byteOrder).slice(0, MAX_NAMES));
   } catch {
     return new Set();
   }
+}
+/** `serverSetup` of the project's own file, which is read as the list of servers reads it: within bounds and through no link. */
+export async function projectSetup(jobs: Jobs, folder: string, server: string, person: string | undefined = home()): Promise<string | undefined> {
+  const path = await projectFile(folder, FILES.claude, person).catch(() => undefined);
+  const text = path === undefined ? undefined : await textOf(path).catch(() => undefined);
+  if (text === undefined) return undefined;
+  return text.length > AT_ONCE ? jobs.run('serverSetup', text, server) : serverSetup(text, server);
 }
 
 export interface Known {

@@ -9,6 +9,7 @@ import { home } from '../projects/project_settings.ts';
 import { nativeInventory, type patientReader } from '../projects/tool_inventory.ts';
 import * as box from '../projects/toolbox.ts';
 import { type Installer, InstallRefused, isComputer, type Kits, type Refused } from '../projects/tools/kits.ts';
+import type { FindNode } from '../projects/tools/node.ts';
 import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
 import type { ToolItem } from '../shared/projects.ts';
@@ -25,7 +26,7 @@ export interface Shop {
   readonly kits: Kits;
   readonly installer: Installer;
   /** Where Node is, when it is installed. */
-  readonly node: () => string | undefined;
+  readonly node: FindNode;
   /** Free memory of the graphics card, in megabytes. */
   readonly vram: () => Promise<number | null>;
 }
@@ -212,6 +213,9 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
     const [ok, text] = await desk.working(async () => {
       const refused = await refusedBy(wanted);
       if (refused) return [refused.ok, refused.text] as const;
+      // The person may have stopped it, or gone to Plan, while the store was read.
+      const still = desk.target(turn, item.id);
+      if (typeof still === 'string') return [false, still] as const;
       if (!(await desk.record({ ...change, result: 'allowed' }))) return [false, removing ? 'Nothing was changed: Faber could not write its record of the removal.' : box.NO_RECORD] as const;
       const [done, said, result] = await act[kind](wanted);
       await desk.record({ ...change, result });

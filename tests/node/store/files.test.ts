@@ -652,6 +652,10 @@ describe('what the person approved', () => {
     for (let i = 0; i < SKILL_HASHES + 3; i++) await store.keepSkill('project', 'deploy', `hash-${i}`);
     await store.keepSkill('project', 'deploy', 'hash-5');
     await store.keepSkill('other', 'deploy', 'theirs');
+    await store.keepSkill('named', 'constructor', 'hash');
+    const named = Object.entries(await store.keptSkills('named'));
+    assert.deepEqual(named, [['constructor', ['hash']]], 'a name every object has');
+    await store.revokeSkill('named', 'constructor');
     const { deploy } = await store.keptSkills('project');
     assert.deepEqual([deploy!.length, deploy!.at(-1), deploy!.includes('hash-0'), deploy!.filter((h) => h === 'hash-5').length], [SKILL_HASHES, 'hash-5', false, 1]);
     await store.revokeSkill('project', 'deploy');

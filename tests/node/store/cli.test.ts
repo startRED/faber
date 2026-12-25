@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { test } from 'node:test';
-import { findIn, resolveCli, stamp, type Computer } from '../../../src/store/cli.ts';
+import fs, { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import path, { join } from 'node:path';
+import { mock, test } from 'node:test';
+import { findCli, findCliSoon, findIn, remembered, resolveCli, stamp, type Computer } from '../../../src/store/cli.ts';
+import { temporaryFolder } from '../temp.ts';
 import { folder, put } from './permissions_support.ts';
 
 const files: Record<string, string> = {
@@ -47,4 +49,40 @@ test('an updated program has another stamp', (t) => {
   assert.equal(stamp({ command: at, prefix: [] }), before);
   writeFileSync(at, 'longer');
   assert.notEqual(stamp({ command: at, prefix: [] }), before);
+});
+
+test('a long PATH is asked without holding the main loop, and the answer is the same', async () => {
+  const [folder, before] = [temporaryFolder('path'), process.env.PATH];
+  const windows = process.platform === 'win32';
+  const empty = Array.from({ length: 40 }, (_, n) => join(folder, `empty ${n}`));
+  const file = join(folder, windows ? 'faber-tool.exe' : 'faber-tool');
+  writeFileSync(file, '');
+  process.env.PATH = [...empty, folder].join(windows ? ';' : ':');
+  const asked = mock.method(fs, 'statSync');
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual([await findCliSoon('faber-tool'), await findCliSoon('faber-gone'), asked.mock.callCount()], [{ command: file, prefix: [] }, null, 0]);
+    if (windows) {
+      writeFileSync(join(folder, 'node.exe'), '');
+      writeFileSync(join(folder, 'npmtool.cmd'), '"%~dp0\\node.exe" "%~dp0\\tool.js" %*');
+      writeFileSync(join(folder, 'tool.js'), '');
+      assert.deepEqual(await findCliSoon('npmtool'), findCli('npmtool'));
+      assert.deepEqual((await findCliSoon('npmtool'))?.prefix, [join(folder, 'tool.js')]);
+    }
+  } finally {
+    process.env.PATH = before;
+    asked.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('a program found is remembered while it stays, and a missing one is looked for again', async () => {
+  const file = join(temporaryFolder('remembered'), 'tool');
+  let looks = 0;
+  const find = remembered(async () => (looks += 1, existsSync(file) ? file : undefined));
+  assert.deepEqual([await Promise.all([find(), find()]), looks], [[undefined, undefined], 1]);
+  writeFileSync(file, '');
+  assert.deepEqual([await find(), await find(), looks], [file, file, 2]);
+  rmSync(file);
+  assert.deepEqual([await find(), looks], [undefined, 3]);
 });

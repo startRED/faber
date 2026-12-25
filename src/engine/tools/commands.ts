@@ -153,8 +153,8 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
     tools_list: () =>
       or('error.tools.read', async () => {
         const needsMemory = store.items.some(({ runtime }) => runtime?.min_vram_mb !== undefined);
-        const [statuses, installed, { disabled }, by, uvAvailable, memory] = await Promise.all([kits.statuses(), store.installed(), kits.selection(), installOrigins(s.dataDir), installer.uvAvailable(), needsMemory ? vram() : null]);
-        const all = { statuses, installed, disabled, by, uvAvailable, memory, nodeAvailable: node() !== undefined };
+        const [statuses, installed, { disabled }, by, uvAvailable, program, memory] = await Promise.all([kits.statuses(), store.installed(), kits.selection(), installOrigins(s.dataDir), installer.uvAvailable(), node(), needsMemory ? vram() : null]);
+        const all = { statuses, installed, disabled, by, uvAvailable, memory, nodeAvailable: program !== undefined };
         return Promise.all(store.items.map((item) => row(item, all)));
       }),
     /** New sessions get it; the ones that run keep what they have. */
