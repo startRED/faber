@@ -3,14 +3,19 @@ import type { Services } from '../../contract/ports.ts';
 import type { TurnRef } from '../../contract/state.ts';
 import { exhausted } from '../../core/budget.ts';
 import type { Vendor } from '../../shared/model.ts';
+import { personsMessage } from '../computer.ts';
 import type { Accounts } from './books.ts';
 
-/** The person chose this model for this request themselves. Faber's own requests, and a pick of Auto's, never count. */
+/**
+ * The person chose this model for this request themselves. Faber's own requests, the brief an agent began the conversation
+ * with, and a pick of Auto's never count; a message that joined such a turn does not make it theirs.
+ */
 export const byHand = (s: Services, { conversation, reply }: Pick<TurnRef, 'conversation' | 'reply'>): boolean => {
-  const all = s.conversations.get(conversation)?.messages ?? [];
-  const at = all.findIndex((m) => m.id === reply);
-  const question = all[at - 1];
-  return all[at]?.reason === 'reason.chosen' && question?.role === 'user' && (question.wake === undefined || question.wake.why === 'wake.approvedPlan');
+  const c = s.conversations.get(conversation);
+  const at = c?.messages.findIndex((m) => m.id === reply) ?? -1;
+  if (!c || c.messages[at]?.reason !== 'reason.chosen' || personsMessage(c, reply) === undefined) return false;
+  const before = c.messages[at - 2];
+  return !c.messages[at - 1]?.joins || before === undefined || byHand(s, { conversation, reply: before.id });
 };
 
 export interface PaidStop {
