@@ -1,5 +1,5 @@
 // How the shapes of ../model.ts are read and written, as serde did it. Order matters: it is the order of the file.
-import { type Codec, bool, def, external, f32, f64, int, json, jsonMap, list, loose, map, nullable, oneOf, opt, orNull, reading, req, set, some, str, struct, tagged, tuple, uint, unread, word } from './codec.ts';
+import { type Codec, bool, def, external, fixed, f32, f64, i32, i64, json, jsonMap, list, loose, map, nullable, oneOf, opt, orNull, reading, req, set, some, str, struct, tagged, tuple, u32, u64, u8, unread, word } from './codec.ts';
 import type { Access, ActChange, ActKind, Actor, ActorRole, AdvertisedCommand, AgentCommand, AppRef, Area, AutoAnswer, Away, BackgroundCommand, BackgroundList, BackgroundState, BackgroundWait, BatchAccess, BatchItem, BatchMode, BatchPreflight, BatchProof, BlockerKind, BranchOf, BrowserExtension, Change, ChangedLine, ChartItem, Checks, ChecksState, ChildWords, Choice, ClarifyDecision, CliSession, ConclusionSummary, ContextFill, ContextPart, Conversation, ConversationResults, CostBase, Delivered, Dictation, Dry, Effort, EndKind, Ended, Estimate, Experience, FaberAct, FailedCheck, FileInfo, FileReceipt, FolderState, Follow, FollowState, FollowUpTask, GuardFact, HelperTeam, Image, KeepGoing, KeepProgress, KeepWait, KitReport, LessonNote, LessonNoteState, LookOffer, MemberState, Message, ModelProfile, NativeFork, NativeGoalIntent, NativePoint, NativeRewind, Nudge, NumberItem, Outcome, OwnServer, OwnServerView, PaceNote, Parked, Part, PartState, Permission, PermissionMode, Pick, PieceData, Plan, PlanBatch, PlanContract, PlanCount, PlanPart, PlanSize, PlanStep, PreflightEnv, Present, ProcessId, Profile, Project, ProjectLimits, ProjectResultsView, ProjectStart, Proof, QuestionState, QueuedTurn, QuotaReading, ReasoningSummary, Recovery, ReplyState, ReplyStyle, Requirement, Results, ResultsCost, ReviewDepth, ReviewFinding, ReviewHistory, ReviewRound, ReviewRow, ReviewVerdict, RewindCoverage, RewindCursor, RewindPoint, Role, RunState, RunStateName, RunningItem, RunningList, RunsOn, SavedValue, SentPart, SentinelChecks, SentinelFailed, SentinelTool, Settings, Setup, SharedBlocker, SiteTab, SiteTabs, Stall, StallDiagnosis, StallDiagnosisKind, StallKind, Status, StepState, StepWorker, Stuck, StuckSign, Summary, TeamKind, TeamMessage, TeamState, TextItem, ThinkingMark, Told, ToolBreak, ToolDetail, ToolFacts, ToolUse, TranscriptPages, UnblockedBy, UsageLearned, UsagePart, UsagePartRow, UsagePartTotals, UsagePoint, UsageReport, UsageRow, UsageSpan, UsageStretch, UsageTotals, UsageWeights, UsageWindow, Vendor, VendorCost, VendorUsage, VerifyChecks, VersionAt, Versions, VisualFile, VisualKind, VisualPiece, WaitPr, WaitRestart, WaitingOn, Wake, WebSearch, WindowUsage, WorkCopy, WorkRisk, WorkSize, WrapUp } from '../model.ts';
 import type { Appearance } from '../host.ts';
 import type { PieceValue } from '../pieces.ts';
@@ -41,14 +41,14 @@ export const backgroundCommand: Codec<BackgroundCommand> = struct<BackgroundComm
   conversationId: req(str),
   vendor: req(vendor),
   command: req(str),
-  started: req(uint),
+  started: req(u64),
   output: req(str),
   state: req(backgroundState),
   stoppable: req(bool),
 });
 
 export const backgroundList: Codec<BackgroundList> = struct<BackgroundList>({
-  revision: req(uint),
+  revision: req(u64),
   items: req(list(backgroundCommand)),
 });
 
@@ -62,7 +62,7 @@ export const batchAccess: Codec<BatchAccess> = struct<BatchAccess>({
 export const planBatch: Codec<PlanBatch> = struct<PlanBatch>({
   integratedCheck: req(str),
   items: req((map(batchAccess) as Codec<Record<string, BatchAccess>>)),
-  changedAfter: def((map(uint) as Codec<Record<string, number>>), () => ({})),
+  changedAfter: def((map(u64) as Codec<Record<string, number>>), () => ({})),
 });
 
 export const batchItem: Codec<BatchItem> = struct<BatchItem>({
@@ -133,7 +133,7 @@ export const siteTabs: Codec<SiteTabs> = struct<SiteTabs>({
   tabs: req(list(siteTab)),
   front: opt(str),
   agent: opt(str),
-  next: some(uint),
+  next: some(u64),
   closed: some(list(siteTab)),
 });
 
@@ -143,14 +143,14 @@ export const changedLine: Codec<ChangedLine> = struct<ChangedLine>({
 });
 
 export const change: Codec<Change> = struct<Change>({
-  added: req(uint),
-  removed: req(uint),
+  added: req(u64),
+  removed: req(u64),
   lines: req(list(changedLine)),
 });
 
 export const toolDetail: Codec<ToolDetail> = struct<ToolDetail>({
-  pages: req(uint),
-  bytes: req(uint),
+  pages: req(u64),
+  bytes: req(u64),
   hash: req(str),
 });
 
@@ -183,8 +183,8 @@ export const replyState: Codec<ReplyState> = oneOf<ReplyState>('new', 'concluded
 
 export const toolFacts: Codec<ToolFacts> = struct<ToolFacts>({
   edited: some(list(str)),
-  checks: def(uint, () => 0),
-  failed: def(uint, () => 0),
+  checks: def(u32, () => 0),
+  failed: def(u32, () => 0),
   unnamed: some(list(str)),
 });
 
@@ -194,7 +194,7 @@ export const guardFact: Codec<GuardFact> = tagged<GuardFact, 'kind'>('kind', {
   },
   weakened: {
       file: req(str),
-      removed: req(uint),
+      removed: req(u32),
   },
   deleted: {
       file: req(str),
@@ -204,7 +204,7 @@ export const guardFact: Codec<GuardFact> = tagged<GuardFact, 'kind'>('kind', {
   },
   outside: {
       files: req(list(str)),
-      count: req(uint),
+      count: req(u32),
   },
 });
 
@@ -248,7 +248,7 @@ export const cliSession: Codec<CliSession> = struct<CliSession>({
   id: req(str),
   title: req(str),
   model: opt(str),
-  updatedAt: req(uint),
+  updatedAt: req(u64),
 });
 
 export const advertisedCommand: Codec<AdvertisedCommand> = struct<AdvertisedCommand>({
@@ -301,14 +301,14 @@ export const recovery: Codec<Recovery> = struct<Recovery>({
 });
 
 export const transcriptPages: Codec<TranscriptPages> = struct<TranscriptPages>({
-  pages: req(uint),
+  pages: req(u64),
   failed: req(bool),
 });
 
 export const thinkingMark: Codec<ThinkingMark> = struct<ThinkingMark>({
-  from: req(uint),
-  at: req(uint),
-  steps: req(uint),
+  from: req(u64),
+  at: req(u64),
+  steps: req(u64),
 });
 
 export const verifyChecks: Codec<VerifyChecks> = struct<VerifyChecks>({
@@ -338,7 +338,7 @@ export const teamMessage: Codec<TeamMessage> = struct<TeamMessage>({
   toName: req(str),
   kind: req(teamKind),
   text: req(str),
-  at: req(uint),
+  at: req(u64),
   question: opt(str),
   state: opt(questionState),
 });
@@ -358,7 +358,7 @@ export const runsOn: Codec<RunsOn> = struct<RunsOn>({
 });
 
 export const childWords: Codec<ChildWords> = struct<ChildWords>({
-  at: req(uint),
+  at: req(u64),
   text: req(str),
 });
 
@@ -376,7 +376,7 @@ export const toolUse: Codec<ToolUse> = struct<ToolUse>({
   name: req(str),
   input: req(json),
   ok: opt(bool),
-  exitCode: opt(int),
+  exitCode: opt(i32),
   interrupted: some(bool),
   output: opt(str),
   parts: some(list(part)),
@@ -387,18 +387,18 @@ export const toolUse: Codec<ToolUse> = struct<ToolUse>({
   sign: unread(opt(stuckSign)),
   facts: opt(toolFacts),
   check: some(bool),
-  started: opt(uint),
-  ended: opt(uint),
-  made: opt(uint),
+  started: opt(u64),
+  ended: opt(u64),
+  made: opt(u64),
   told: some(list(told)),
   team: opt(helperTeam),
   runsOn: opt(runsOn),
   words: some(list(childWords)),
   wordsCut: some(bool),
-  wordsChars: opt(uint),
+  wordsChars: opt(u64),
   transcript: opt(transcriptPages),
   detail: opt(toolDetail),
-  at: opt(uint),
+  at: opt(u64),
   change: opt(change),
   app: opt(appRef),
 });
@@ -409,19 +409,19 @@ export const parked: Codec<Parked> = struct<Parked>({
   kind: def(reading(word<Parked['kind']>(), kindOrOther), () => 'other'),
   label: def(str, () => ''),
   does: some(word<'delete' | 'history' | 'publish' | 'install' | 'network'>()),
-  at: def(uint, () => 0),
+  at: def(u64, () => 0),
 });
 
 export const permission: Codec<Permission> = struct<Permission>({
   requestId: req(str),
   tool: req(str),
   input: req(json),
-  askedAt: opt(uint),
+  askedAt: opt(u64),
 });
 
 export const fileInfo: Codec<FileInfo> = struct<FileInfo>({
   path: req(str),
-  size: req(uint),
+  size: req(u64),
 });
 
 export const lessonNoteState: Codec<LessonNoteState> = oneOf<LessonNoteState>('learned', 'asking', 'undone');
@@ -444,9 +444,9 @@ export const visualFile: Codec<VisualFile> = struct<VisualFile>({
 });
 
 export const reviewFinding: Codec<ReviewFinding> = struct<ReviewFinding>({
-  line: req(uint),
+  line: req(u32),
   file: req(str),
-  at: nullable(uint),
+  at: nullable(u32),
   what: req(str),
   should: req(str),
   evidence: some(str),
@@ -457,10 +457,10 @@ export const reviewFinding: Codec<ReviewFinding> = struct<ReviewFinding>({
 
 export const reviewRound: Codec<ReviewRound> = struct<ReviewRound>({
   call: opt(str),
-  lines: req(tuple(uint, uint, uint, uint, uint)),
-  total: req(uint),
+  lines: req(tuple(u32, u32, u32, u32, u32)),
+  total: req(u32),
   reviewers: req(list(str)),
-  scores: some(list(tuple(str, tuple(uint, uint, uint, uint, uint)))),
+  scores: some(list(tuple(str, tuple(u32, u32, u32, u32, u32)))),
   omitted: some(list(str)),
   jesters: req(list(str)),
   agreed: req(list(reviewFinding)),
@@ -488,8 +488,8 @@ export const sentPart: Codec<SentPart> = struct<SentPart>({
 });
 
 export const rewindCoverage: Codec<RewindCoverage> = struct<RewindCoverage>({
-  saved: req(uint),
-  skipped: req(uint),
+  saved: req(u64),
+  skipped: req(u64),
   unavailable: req(bool),
   incomplete: req(bool),
 });
@@ -503,7 +503,7 @@ export const rewindPoint: Codec<RewindPoint> = struct<RewindPoint>({
   id: req(str),
   messageId: req(str),
   turnId: req(str),
-  at: req(uint),
+  at: req(u64),
   coverage: req(rewindCoverage),
   sealed: req(bool),
   cursor: req(rewindCursor),
@@ -525,17 +525,17 @@ export const followState: Codec<FollowState> = oneOf<FollowState>('pending', 'fa
 
 export const follow: Codec<Follow> = struct<Follow>({
   repo: req(str),
-  number: req(uint),
+  number: req(u64),
   url: req(str),
   state: req(followState),
   failed: some(list(str)),
-  failing: some(uint),
+  failing: some(u64),
   head: opt(str),
   woke: opt(str),
   held: some(bool),
   kept: some(bool),
   problem: opt(str),
-  since: req(uint),
+  since: req(u64),
 });
 
 export const waitRestart: Codec<WaitRestart> = external<WaitRestart>(['resumed'], {
@@ -548,7 +548,7 @@ export const waitRestart: Codec<WaitRestart> = external<WaitRestart>(['resumed']
 
 export const wake: Codec<Wake> = struct<Wake>({
   why: req(str),
-  pr: opt(uint),
+  pr: opt(u64),
   checks: some(list(str)),
   ids: some(list(str)),
   waitRestart: opt(waitRestart),
@@ -561,10 +561,10 @@ export const autoAnswer: Codec<AutoAnswer> = struct<AutoAnswer>({
 });
 
 export const away: Codec<Away> = struct<Away>({
-  minutes: req(uint),
-  turns: req(uint),
-  switches: req(uint),
-  answered: req(uint),
+  minutes: req(u32),
+  turns: req(u32),
+  switches: req(u32),
+  answered: req(u32),
 });
 
 export const checksState: Codec<ChecksState> = oneOf<ChecksState>('running', 'passed', 'failed', 'needsYou');
@@ -576,7 +576,7 @@ export const failedCheck: Codec<FailedCheck> = struct<FailedCheck>({
 
 export const checks: Codec<Checks> = struct<Checks>({
   state: req(checksState),
-  passed: def(uint, () => 0),
+  passed: def(u32, () => 0),
   failed: some(list(failedCheck)),
 });
 
@@ -600,8 +600,8 @@ export const conclusionSummary: Codec<ConclusionSummary> = struct<ConclusionSumm
 });
 
 export const proof: Codec<Proof> = struct<Proof>({
-  confirmed: req(uint),
-  total: req(uint),
+  confirmed: req(u32),
+  total: req(u32),
   missing: some(list(str)),
   unchecked: some(bool),
   failed: some(bool),
@@ -621,14 +621,14 @@ export const wrapUp: Codec<WrapUp> = struct<WrapUp>({
   outcome: opt(outcome),
   summary: opt(conclusionSummary),
   proof: opt(proof),
-  present: opt(reading(present, presentOrNone)),
+  present: fixed(opt(present), presentOrNone),
 });
 
 export const stallKind: Codec<StallKind> = oneOf<StallKind>('quiet', 'compacting', 'repeat', 'failing');
 
 export const stall: Codec<Stall> = struct<Stall>({
   kind: req(stallKind),
-  minutes: opt(uint),
+  minutes: opt(u32),
 });
 
 export const message: Codec<Message> = struct<Message>({
@@ -636,12 +636,12 @@ export const message: Codec<Message> = struct<Message>({
   role: req(role),
   text: req(str),
   visualFiles: some(list(visualFile)),
-  visualFileCount: unread(opt(uint)),
-  textBreaks: opt(list(uint)),
-  activityEnd: opt(uint),
+  visualFileCount: unread(opt(u64)),
+  textBreaks: opt(list(u64)),
+  activityEnd: opt(u64),
   thinkingMarks: some(list(thinkingMark)),
-  at: req(uint),
-  took: opt(uint),
+  at: req(u64),
+  took: opt(u64),
   images: opt(list(image)),
   attachments: opt(list(str)),
   vendor: opt(vendor),
@@ -649,7 +649,7 @@ export const message: Codec<Message> = struct<Message>({
   askedModel: opt(str),
   effort: opt(word<Effort>()),
   reason: opt(str),
-  overloadRetry: opt(uint),
+  overloadRetry: opt(u64),
   thinking: opt(str),
   tools: opt(list(toolUse)),
   review: opt(reviewHistory),
@@ -662,14 +662,14 @@ export const message: Codec<Message> = struct<Message>({
   status: opt(status),
   error: opt(str),
   costUsd: opt(f64),
-  inputTokens: opt(uint),
-  outputTokens: opt(uint),
-  cacheReadTokens: opt(uint),
-  cacheWriteTokens: opt(uint),
-  cacheWrite1hTokens: opt(uint),
-  cacheWarmUntil: opt(uint),
+  inputTokens: opt(u64),
+  outputTokens: opt(u64),
+  cacheReadTokens: opt(u64),
+  cacheWriteTokens: opt(u64),
+  cacheWrite1hTokens: opt(u64),
+  cacheWarmUntil: opt(u64),
   parked: opt(list(parked)),
-  parkedMore: opt(uint),
+  parkedMore: opt(u32),
   parkedSeen: opt(bool),
   incomplete: opt(bool),
   pace: opt(paceNote),
@@ -692,17 +692,17 @@ export const message: Codec<Message> = struct<Message>({
   joins: some(bool),
   conclusionRequested: some(bool),
   conclusionError: opt(str),
-  proofAsks: some(uint),
+  proofAsks: some(u8),
   foldKept: some(list(keptDecision)),
   foldLost: some(bool),
   halt: opt(str),
   autoAnswers: opt(list(autoAnswer)),
   away: opt(away),
-  checks: opt(reading(checks, settledChecks)),
-  movedAt: opt(uint),
-  finishedAt: opt(uint),
+  checks: fixed(opt(checks), settledChecks),
+  movedAt: opt(u64),
+  finishedAt: opt(u64),
   now: opt(str),
-  nowAt: opt(uint),
+  nowAt: opt(u64),
   openingSession: unread(some(bool)),
   wrapUp: opt(wrapUp),
   replyChecks: unread(some(list(tuple(str, bool)))),
@@ -715,22 +715,22 @@ export const keepWait: Codec<KeepWait> = struct<KeepWait>({
 });
 
 export const keepGoing: Codec<KeepGoing> = struct<KeepGoing>({
-  turns: req(uint),
-  work: def(uint, () => 0),
-  failed: req(uint),
+  turns: req(u32),
+  work: def(u32, () => 0),
+  failed: req(u32),
   waitUntil: opt(f64),
-  idle: def(uint, () => 0),
+  idle: def(u32, () => 0),
   lastError: opt(str),
-  since: def(uint, () => 0),
-  switches: def(uint, () => 0),
-  answered: def(uint, () => 0),
+  since: def(u64, () => 0),
+  switches: def(u32, () => 0),
+  answered: def(u32, () => 0),
   waiting: opt(keepWait),
   failedOn: opt(str),
 });
 
 export const keepProgress: Codec<KeepProgress> = struct<KeepProgress>({
-  turns: req(uint),
-  since: req(uint),
+  turns: req(u32),
+  since: req(u64),
   last: opt(str),
 });
 
@@ -769,11 +769,11 @@ export const planPart: Codec<PlanPart> = struct<PlanPart>({
   example: opt(str),
   why: opt(str),
   evidence: opt(str),
-  since: req(uint),
+  since: req(u64),
   removed: def(bool, () => false),
   pictures: def(list(str), () => []),
   before: opt(str),
-  tries: some(uint),
+  tries: some(u32),
   tries_passed: some(bool),
 });
 
@@ -789,8 +789,8 @@ export const planContract: Codec<PlanContract> = struct<PlanContract>({
 });
 
 export const estimate: Codec<Estimate> = struct<Estimate>({
-  cents: req(uint),
-  base: req(uint),
+  cents: req(u32),
+  base: req(u64),
   economy: def(bool, () => false),
 });
 
@@ -800,15 +800,15 @@ export const plan: Codec<Plan> = struct<Plan>({
   size: some(planSize, (v) => v === 'small'),
   raisedBecause: opt(word<'credentials' | 'data' | 'outside' | 'publish' | 'delete' | 'unknown'>()),
   contract: opt(planContract),
-  at: req(uint),
-  partsAt: some(uint),
-  earlier: some(uint),
+  at: req(u64),
+  partsAt: some(u64),
+  earlier: some(u32),
   estimate: opt(estimate),
 });
 
 export const planCount: Codec<PlanCount> = struct<PlanCount>({
-  done: req(uint),
-  total: req(uint),
+  done: req(u32),
+  total: req(u32),
 });
 
 export const versionAt: Codec<VersionAt> = struct<VersionAt>({
@@ -818,7 +818,7 @@ export const versionAt: Codec<VersionAt> = struct<VersionAt>({
 
 export const versions: Codec<Versions> = struct<Versions>({
   messageId: req(str),
-  at: req(uint),
+  at: req(u64),
   list: req(list(versionAt)),
 });
 
@@ -839,7 +839,7 @@ export const queuedTurn: Codec<QueuedTurn> = struct<QueuedTurn>({
   images: opt(list(image)),
   attachments: opt(list(str)),
   choice: req(choice),
-  at: req(uint),
+  at: req(u64),
   sending: some(bool),
   held: some(bool),
   after: some(bool),
@@ -847,14 +847,14 @@ export const queuedTurn: Codec<QueuedTurn> = struct<QueuedTurn>({
 });
 
 export const backgroundWait: Codec<BackgroundWait> = struct<BackgroundWait>({
-  commands: req(uint),
-  agents: req(uint),
+  commands: req(u32),
+  agents: req(u32),
   label: req(str),
-  since: req(uint),
+  since: req(u64),
 });
 
 export const waitPr: Codec<WaitPr> = struct<WaitPr>({
-  number: req(uint),
+  number: req(u64),
   head: opt(str),
   state: req(followState),
   pushed: some(bool),
@@ -863,8 +863,8 @@ export const waitPr: Codec<WaitPr> = struct<WaitPr>({
 export const waitingOn: Codec<WaitingOn> = reading(struct<WaitingOn>({
   ids: some(list(str)),
   note: some(str),
-  since: loose(req(uint)),
-  until: loose(req(uint)),
+  since: loose(req(u64)),
+  until: loose(req(u64)),
   problem: opt(str),
   storageBlocked: some(bool),
   pr: opt(waitPr),
@@ -910,30 +910,30 @@ export const access: Codec<Access> = struct<Access>({
 export const endKind: Codec<EndKind> = oneOf<EndKind>('done', 'unconcluded', 'interrupted', 'needsYou', 'failed');
 
 export const ended: Codec<Ended> = struct<Ended>({
-  at: req(uint),
+  at: req(u64),
   kind: req(endKind),
-  workMs: req(uint),
+  workMs: req(u64),
   line: opt(str),
 });
 
 export const contextFill: Codec<ContextFill> = struct<ContextFill>({
-  used: req(uint),
-  window: req(uint),
+  used: req(u64),
+  window: req(u64),
 });
 
 export const stuck: Codec<Stuck> = struct<Stuck>({
-  noticedAt: req(uint),
-  since: req(uint),
-  turns: req(uint),
-  wallMs: def(uint, () => 0),
+  noticedAt: req(u64),
+  since: req(u64),
+  turns: req(u32),
+  wallMs: def(u64, () => 0),
   usd: req(f64),
-  askedAt: opt(uint),
-  askTurns: def(uint, () => 0),
+  askedAt: opt(u64),
+  askTurns: def(u32, () => 0),
 });
 
 export const savedValue: Codec<SavedValue> = struct<SavedValue>({
   messageId: req(str),
-  block: req(uint),
+  block: req(u64),
   source: req(str),
   value: req(json),
 });
@@ -985,21 +985,21 @@ export const conversation: Codec<Conversation> = struct<Conversation>({
   spentUsd: some(f64),
   estimate: opt(estimate),
   userName: opt(str),
-  personaVersion: opt(uint),
-  createdAt: req(uint),
-  updatedAt: req(uint),
+  personaVersion: opt(u32),
+  createdAt: req(u64),
+  updatedAt: req(u64),
   queued: some(list(queuedTurn)),
   keepGoing: opt(keepGoing),
   biggerOffered: some(bool),
-  archivedAt: opt(uint),
-  pinnedAt: opt(uint),
+  archivedAt: opt(u64),
+  pinnedAt: opt(u64),
   ended: opt(ended),
   context: opt(contextFill),
   freshAfter: opt(str),
   plan: opt(plan),
   stuck: opt(stuck),
   messages: req(list(message)),
-  earlier: some(uint),
+  earlier: some(u64),
   pieceValues: some(list(savedValue)),
   browser: opt(siteTabs),
   rewindNotice: opt(str),
@@ -1010,13 +1010,13 @@ export const conversation: Codec<Conversation> = struct<Conversation>({
 
 export const contextPart: Codec<ContextPart> = struct<ContextPart>({
   key: req(str),
-  tokens: req(uint),
+  tokens: req(u64),
 });
 
 export const projectLimits: Codec<ProjectLimits> = struct<ProjectLimits>({
-  maxConcurrent: opt(uint),
+  maxConcurrent: opt(u32),
   proposeBeforeStart: some(bool),
-  maxPendingReviews: opt(uint),
+  maxPendingReviews: opt(u32),
   requirePublishApproval: some(bool),
 });
 
@@ -1037,48 +1037,48 @@ export const project: Codec<Project> = struct<Omit<Project, 'state' | 'repositor
 }, { extra: true }) as Codec<Project>;
 
 export const delivered: Codec<Delivered> = struct<Delivered>({
-  files: req(uint),
-  edits: req(uint),
-  checksRun: req(uint),
-  checksPassed: req(uint),
-  checksFailed: req(uint),
-  commits: req(uint),
-  prs: req(uint),
-  artifacts: req(uint),
-  answers: req(uint),
+  files: req(u32),
+  edits: req(u32),
+  checksRun: req(u32),
+  checksPassed: req(u32),
+  checksFailed: req(u32),
+  commits: req(u32),
+  prs: req(u32),
+  artifacts: req(u32),
+  answers: req(u32),
   concluded: req(bool),
 });
 
 export const vendorCost: Codec<VendorCost> = struct<VendorCost>({
-  turns: req(uint),
-  workMs: req(uint),
+  turns: req(u32),
+  workMs: req(u64),
   usd: req(f64),
-  outputTokens: req(uint),
+  outputTokens: req(u64),
 });
 
 export const resultsCost: Codec<ResultsCost> = struct<ResultsCost>({
-  turns: req(uint),
-  workMs: req(uint),
-  spanMs: req(uint),
+  turns: req(u32),
+  workMs: req(u64),
+  spanMs: req(u64),
   usd: req(f64),
-  inputTokens: req(uint),
-  outputTokens: req(uint),
-  unpriced: def(uint, () => 0),
+  inputTokens: req(u64),
+  outputTokens: req(u64),
+  unpriced: def(u32, () => 0),
   byVendor: req(map(vendorCost, vendor)),
 });
 
 export const dry: Codec<Dry> = struct<Dry>({
-  turns: req(uint),
-  byItself: req(uint),
-  since: nullable(uint),
-  workMs: req(uint),
+  turns: req(u32),
+  byItself: req(u32),
+  since: nullable(u64),
+  workMs: req(u64),
   usd: req(f64),
 });
 
 export const results: Codec<Results> = struct<Results>({
   delivered: req(delivered),
   cost: req(resultsCost),
-  lastDelivery: nullable(uint),
+  lastDelivery: nullable(u64),
   dry: req(dry),
 });
 
@@ -1090,10 +1090,10 @@ export const summary: Codec<Summary> = struct<Summary>({
   area: req(area),
   projectId: opt(str),
   branch: opt(str),
-  updatedAt: req(uint),
+  updatedAt: req(u64),
   keepGoing: some(bool),
   archived: some(bool),
-  pinnedAt: opt(uint),
+  pinnedAt: opt(u64),
   startedBy: opt(str),
   waitingOn: opt(waitingOn),
   childState: opt(word<'working' | 'waiting' | 'stopped' | 'done' | 'failed'>()),
@@ -1118,15 +1118,15 @@ export const runningItem: Codec<RunningItem> = struct<RunningItem>({
   vendor: opt(vendor),
   model: opt(str),
   state: req(runState),
-  since: req(uint),
+  since: req(u64),
   permissions: req(list(permission)),
   parked: some(list(parked)),
-  parkedMore: some(uint),
+  parkedMore: some(u32),
   stuck: some(list(str)),
   stall: opt(stall),
   stallDiagnosis: opt(stallDiagnosis),
   waitUntil: opt(f64),
-  held: opt(tuple(uint, str)),
+  held: opt(tuple(u64, str)),
   keepGoing: some(bool),
   keepWait: opt(keepWait),
   waitingOn: opt(waitingOn),
@@ -1138,7 +1138,7 @@ export const runningItem: Codec<RunningItem> = struct<RunningItem>({
 });
 
 export const runningList: Codec<RunningList> = struct<RunningList>({
-  revision: req(uint),
+  revision: req(u64),
   items: req(list(runningItem)),
 });
 
@@ -1206,8 +1206,8 @@ export const settings: Codec<Settings> = struct<Settings>({
   mcpApps: opt(bool),
   dictation: opt(dictation),
   terminalShell: opt(str),
-  terminalFontSize: opt(uint),
-  terminalScrollback: opt(uint),
+  terminalFontSize: opt(u8),
+  terminalScrollback: opt(u32),
   extensionDevMode: opt(bool),
   extensionReload: opt(bool),
   browserExtensions: opt(list(browserExtension)),
@@ -1215,8 +1215,8 @@ export const settings: Codec<Settings> = struct<Settings>({
 });
 
 export const processId: Codec<ProcessId> = struct<ProcessId>({
-  pid: req(uint),
-  startedAt: req(uint),
+  pid: req(u32),
+  startedAt: req(u64),
 });
 
 export const folderState: Codec<FolderState> = oneOf<FolderState>('present', 'missing', 'disconnected');
@@ -1307,17 +1307,17 @@ export const pieceData: Codec<PieceData> = tagged<PieceData, 'type'>('type', {
 
 export const visualPiece: Codec<VisualPiece> = struct<VisualPiece>({
   messageId: req(str),
-  block: req(uint),
-  start: req(uint),
-  end: req(uint),
+  block: req(u64),
+  start: req(u64),
+  end: req(u64),
   data: req(pieceData),
   value: req((json as Codec<PieceValue>)),
 });
 
 export const fileReceipt: Codec<FileReceipt> = struct<FileReceipt>({
   toolId: req(str),
-  started: req(uint),
-  ended: req(uint),
+  started: req(u64),
+  ended: req(u64),
   kind: req(word<'check' | 'inspection'>()),
 });
 
@@ -1335,9 +1335,9 @@ export const projectResultsView: Codec<ProjectResultsView> = struct<ProjectResul
 export const reviewDepth: Codec<ReviewDepth> = oneOf<ReviewDepth>('none', 'single', 'crossMaker');
 
 export const reviewRow: Codec<ReviewRow> = struct<ReviewRow>({
-  line: req(uint),
+  line: req(u32),
   file: req(str),
-  at: nullable(uint),
+  at: nullable(u32),
   what: req(str),
   should: req(str),
   evidence: some(str),
@@ -1346,7 +1346,7 @@ export const reviewRow: Codec<ReviewRow> = struct<ReviewRow>({
 });
 
 export const reviewVerdict: Codec<ReviewVerdict> = struct<ReviewVerdict>({
-  lines: req(tuple(uint, uint, uint, uint, uint)),
+  lines: req(tuple(u32, u32, u32, u32, u32)),
   rows: req(list(reviewRow)),
 });
 
@@ -1354,8 +1354,8 @@ export const modelProfile: Codec<ModelProfile> = struct<ModelProfile>({
   vendor: req(vendor),
   model: req(str),
   effort: req(word<Effort>()),
-  iq: req(uint),
-  agent: req(uint),
+  iq: req(u8),
+  agent: req(u8),
   secs: req(f32),
   cost: req(f32),
 });
@@ -1415,8 +1415,8 @@ export const vendorUsage: Codec<VendorUsage> = struct<VendorUsage>({
   askForPlan: req(bool),
   paidPossible: req(bool),
   ownSpendUsd: req(f64),
-  spendDays: loose(req(list(tuple(int, f64, uint)))),
-  unmetered: req(uint),
+  spendDays: loose(req(list(tuple(i64, f64, u32)))),
+  unmetered: req(u32),
   counting: req(bool),
   windows: req(list(windowUsage)),
 });
@@ -1424,23 +1424,23 @@ export const vendorUsage: Codec<VendorUsage> = struct<VendorUsage>({
 export const usagePart: Codec<UsagePart> = oneOf<UsagePart>('main', 'router', 'clarify', 'title', 'plan', 'compact', 'review', 'helper', 'secondOpinion', 'aside', 'creativeJudge', 'recovery', 'lesson', 'watcher');
 
 export const usagePartTotals: Codec<UsagePartTotals> = struct<UsagePartTotals>({
-  calls: def(uint, () => 0),
+  calls: def(u64, () => 0),
   apiValueUsd: def(f64, () => 0),
-  unmetered: def(uint, () => 0),
+  unmetered: def(u32, () => 0),
 });
 
 export const usageWindow: Codec<UsageWindow> = oneOf<UsageWindow>('24h', '7d', '30d', '90d');
 
 export const usageTotals: Codec<UsageTotals> = struct<UsageTotals>({
-  replies: req(uint),
-  inputTokens: req(uint),
-  outputTokens: req(uint),
-  cacheReadTokens: req(uint),
-  cacheWriteTokens: req(uint),
+  replies: req(u64),
+  inputTokens: req(u64),
+  outputTokens: req(u64),
+  cacheReadTokens: req(u64),
+  cacheWriteTokens: req(u64),
   apiValueUsd: req(f64),
-  unpricedReplies: req(uint),
-  partialReplies: req(uint),
-  mixedReplies: req(uint),
+  unpricedReplies: req(u64),
+  partialReplies: req(u64),
+  mixedReplies: req(u64),
   cacheHitShare: nullable(f64),
 });
 
@@ -1452,18 +1452,18 @@ export const usageRow: Codec<UsageRow> = struct<UsageRow>({
 
 export const usagePartRow: Codec<UsagePartRow> = struct<UsagePartRow>({
   part: req(usagePart),
-  calls: req(uint),
+  calls: req(u64),
   apiValueUsd: req(f64),
-  unmetered: req(uint),
+  unmetered: req(u32),
   overhead: req(bool),
 });
 
 export const usageReport: Codec<UsageReport> = struct<UsageReport>({
-  start: req(uint),
-  end: req(uint),
+  start: req(u64),
+  end: req(u64),
   total: req(usageTotals),
   rows: req(list(usageRow)),
-  unreadableConversations: req(uint),
+  unreadableConversations: req(u64),
   parts: some(list(usagePartRow)),
   overheadUsd: req(f64),
 });

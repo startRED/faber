@@ -1,7 +1,7 @@
 //! The ends of pipes Node reads and writes itself, and the command line's channel.
 
 use crate::process::Stream;
-use crate::{Later, closed, fail, later, lock};
+use crate::{closed, fail, lock};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::sync::Mutex;
@@ -42,7 +42,7 @@ impl RawEnd {
 #[cfg(windows)]
 mod user_pipe {
     use super::*;
-    use crate::Notify;
+    use crate::{Later, Notify, later};
     use faber_winproc::{PipeClient, StopPipe, UserPipe};
     use napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking;
 

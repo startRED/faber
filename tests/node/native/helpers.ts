@@ -38,10 +38,15 @@ export async function node(t: TestContext, script: string, options: Partial<Spaw
   return child;
 }
 
-/** Node running `script` in a terminal that answers what every terminal must: Windows asks where the cursor is first. */
+/** Answers what every terminal must: Windows asks where the cursor is before it shows anything. */
+export function answerCursor(pty: NativePty): void {
+  pty.output.on('data', (part: Buffer) => { if (part.includes('\x1b[6n')) pty.input.write('\x1b[1;1R'); });
+}
+
+/** Node running `script` in a terminal. */
 export async function terminal(cwd: string, script: string, env: Record<string, string> = {}): Promise<NativePty> {
   const pty = await openPty({ file: process.execPath, args: ['-e', script], cwd, env, cols: 90, rows: 30 });
-  pty.output.on('data', (part: Buffer) => { if (part.includes('\x1b[6n')) pty.input.write('\x1b[1;1R'); });
+  answerCursor(pty);
   return pty;
 }
 
@@ -76,3 +81,13 @@ export async function eventually(check: () => boolean, what: string, withinMs = 
     await pause(10);
   }
 }
+
+/**
+ * A child that starts a grandchild sharing its output, says the grandchild's pid, and then does `after`. Detached, so Node's
+ * own job does not end the grandchild with its parent: only ours can.
+ */
+export const parent = (after: string): string => `
+  const { spawn } = require('node:child_process');
+  const kid = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit', detached: true });
+  kid.on('spawn', () => { process.stdout.write('kid ' + kid.pid + '\\n', () => { ${after} }); });`;
+export const kidOf = (text: string): number => Number(/kid (\d+)/.exec(text)?.[1]);
