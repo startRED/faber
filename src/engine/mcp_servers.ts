@@ -293,7 +293,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
         const out: McpServerList[] = [];
         for (const vendor of vendors()) {
           const reading = readings.get(keyOf(projectId, vendor));
-          const project = await projectNames(reading?.folder ?? path, vendor);
+          const project = await projectNames(s.workers, reading?.folder ?? path, vendor);
           out.push({
             vendor,
             ...(reading?.readAt === undefined ? {} : { readAt: reading.readAt }),

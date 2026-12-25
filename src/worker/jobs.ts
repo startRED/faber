@@ -6,6 +6,7 @@ import { answer, scan } from '../core/map.ts';
 import { roomsOf } from '../engine/rooms.ts';
 import { cleanPart } from '../projects/verify/clean.ts';
 import { seedCopy } from '../projects/project/seed.ts';
+import { serverNames, serverSetup } from '../projects/mcp_servers.ts';
 import { result } from '../projects/verify/outcome.ts';
 import { exportJob } from '../store/export.ts';
 import { STORE_JOBS } from '../store/jobs.ts';
@@ -39,6 +40,9 @@ export const JOBS = {
   cleanPart,
   /** What a check printed, read into its short form. */
   checkResult: result,
+  /** What a project's own file of tool servers says, when it is a long one. */
+  serverNames,
+  serverSetup,
   /** The project's map for the agent, from every file of its folder. */
   projectMap: async (folder: string, input: unknown): Promise<[boolean, string]> => answer(await scan(folder), input),
 };
