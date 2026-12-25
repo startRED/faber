@@ -230,6 +230,14 @@ test("a grant or a change keyed by its path is refused in Faber's data, by a dev
   for (const at of [file, ...deviceNames(file)]) {
     for (const [tool, input] of asks(at)) assert.ok(deniesDataWrite('ask', tool, input, work), `${tool} ${JSON.stringify(input)}`);
   }
+  // The same for a folder the person closed, whatever form the leave to write there has.
+  const closed = path.join(root, 'closed');
+  const leave = (at: string): unknown[] => [{ write: [at] }, { entries: [{ access: 'write', path: { type: 'path', path: at } }] }];
+  for (const at of [closed, ...deviceNames(closed)]) {
+    for (const fileSystem of leave(at)) assert.ok(namesProtected('item/permissions/requestApproval', { permissions: { fileSystem } }, work, [closed]), JSON.stringify(fileSystem));
+    assert.ok(namesProtected(change, { grantRoot: at }, work, [closed]), at);
+  }
+  for (const fileSystem of leave(work)) assert.ok(!namesProtected('item/permissions/requestApproval', { permissions: { fileSystem } }, work, [closed]));
   for (const [tool, input] of asks(path.join(work, 'src/a.txt'))) assert.ok(!deniesDataWrite('ask', tool, input, work), JSON.stringify(input));
 });
 

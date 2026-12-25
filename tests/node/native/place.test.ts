@@ -237,17 +237,30 @@ test('with no note to read, the program put aside last comes back, whatever its 
   for (const ids of [['000000000000', 'ffffffffffff'], ['ffffffffffff', '000000000000']]) {
     const { root, now } = installed({ 'helper.exe': 'whole' });
     for (const [i, id] of ids.entries()) {
+      // The first are an earlier install's.
+      if (i === 1) writeFileSync(path.join(root, '.faber-swap.json'), '');
       for (const name of ['helper.exe', 'tool.exe']) {
         writeFileSync(path.join(root, name + i), `${name} ${i}`);
         renameSync(path.join(root, name + i), path.join(root, `${name}.${id}.faber-old`));
       }
       await pause(50);
     }
-    writeFileSync(path.join(root, '.faber-swap.json'), '');
     await putBackCut(root);
     const left = ['helper.exe', 'tool.exe'].map((name) => [`${name}.${ids[0]}.faber-old`, `${name} 0`]);
     assert.deepEqual(now(), { 'helper.exe': 'helper.exe 1', 'tool.exe': 'tool.exe 1', ...Object.fromEntries(left) });
   }
+});
+
+test('with no note to read, what an earlier install put aside fills an empty place and goes over nothing', { skip: !windows }, async () => {
+  const { root, now } = installed({ 'tool.exe': NEW, 'helper.exe': 'old' });
+  const aside = (name: string): string => path.join(root, `${name}.0123456789ab.faber-old`);
+  writeFileSync(aside('tool.exe'), 'old');
+  // Taken away by somebody since.
+  renameSync(path.join(root, 'helper.exe'), aside('helper.exe'));
+  await pause(50);
+  writeFileSync(path.join(root, '.faber-swap.json'), '');
+  await putBackCut(root);
+  assert.deepEqual(now(), { 'helper.exe': 'old', 'tool.exe': NEW, 'tool.exe.0123456789ab.faber-old': 'old' });
 });
 
 test('two files held at once leave a mix only until the next look', { skip: !windows }, async () => {
