@@ -125,6 +125,8 @@ export interface Pane {
   /** The conversation whose page the pane holds: another conversation's agent never acts on it or reads it. */
   owner: string | null;
   tab: string | null;
+  /** The tab whose page died, until a page loads again: its agent is told, and never works on a fresh copy without knowing. */
+  crashed: { conversation: string | null; tab: string | null } | null;
   keepsFor: KeepsFor;
   /** From a page Faber loads until it finishes: a title or history that comes meanwhile may still be the page before's. */
   keepWaits: boolean;
@@ -203,6 +205,7 @@ export const makePane = (parts: PaneParts): Pane => ({
   alone: false,
   owner: null,
   tab: null,
+  crashed: null,
   keepsFor: null,
   keepWaits: false,
   newHistory: false,
