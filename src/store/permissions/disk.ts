@@ -17,7 +17,10 @@ export const MAX_PATH = 32_760;
 const isVerbatim = (path: string): boolean => path.startsWith('\\\\?\\');
 
 /** The null device, which answers in every folder of a drive. */
-const NUL = /^nul[.: ]*$/i;
+export const NUL = /^nul[.: ]*$/i;
+/** Rust opens a short path with a drive as it is written. Of any other it asks Windows for the full form first, which for the
+ * null device is the device itself, wherever the path says it is. */
+export const nulByFolder = (path: string): boolean => /^[a-z]:[\\/]/i.test(path) && path.length < 247;
 const NULL_DEVICE = '\\\\.\\NUL';
 /** `GetFullPathNameW`: `.` and `..` folded, and what Windows drops from names dropped. */
 export function fullPath(path: string): string {
@@ -61,7 +64,7 @@ export function fullPath(path: string): string {
 // oxlint-disable-next-line no-control-regex -- Windows refuses the control characters too.
 const odd = (name: string): boolean => /[<>"|?*\x00-\x1f]/.test(name.split(':', 1)[0] ?? '');
 /** The long names a folder also answers to on the way to what is inside it. */
-const FOLDER = /^([^:]+)(:\$I30|:(\$I30)?:\$(INDEX_ALLOCATION|BITMAP))$/i;
+const FOLDER = /^(?!\.\.?:)([^:]+)(:\$I30|:(\$I30)?:\$(INDEX_ALLOCATION|BITMAP))$/i;
 /** A name as Windows reads it: a single dot is dropped inside a path, every dot and space at its end. */
 const asRead = (name: string, last: boolean): string => (last ? bare(name) : name.endsWith('.') && !name.endsWith('..') ? name.slice(0, -1) : name);
 /** The kinds of stream Windows knows, and those an ordinary file simply lacks. Any other name after two `:` is refused. */
@@ -73,9 +76,9 @@ const STREAMS: readonly string[] = [
 /** `name:stream` and `name:stream:type`, at the end of a path only, but for the long names of a folder. */
 const badStream = (name: string, last: boolean): boolean => {
   if (!name.includes(':')) return false;
-  if (!last) return !FOLDER.test(name);
+  if (!last) return !FOLDER.test(name.replace(/^\.\.?:/, 'x:'));
   const [file, stream, type, ...more] = name.split(':');
-  return ['', '.', '..'].includes(file ?? '') || more.length > 0 || (type === undefined ? !stream : !STREAMS.includes(type.toUpperCase()));
+  return file === '' || more.length > 0 || (type === undefined ? !stream : !STREAMS.includes(type.toUpperCase()));
 };
 /** Whether Windows refuses these names without looking: one `:` anywhere makes it read them all first. */
 const refused = (names: readonly string[]): boolean =>
@@ -92,8 +95,12 @@ function reallyMissing(full: string): boolean {
     const root = `${list[0]?.text ?? ''}\\`;
     return below.length ? literally(root + below.join('\\')) : (drive(root) ?? root);
   };
-  // The length of a name only counts at the end of a path.
-  const at = names.findIndex((name, i) => odd(name) || (i === names.length - 1 && (name.split(':', 1)[0] ?? '').length > 255));
+  const end = names.length - 1;
+  const at = names.findIndex((name, i) => {
+    const own = name.split(':', 1)[0] ?? '';
+    // A folder's own dots have no streams, and the length of a name only counts at the end of a path.
+    return odd(name) || (own !== name && (own === '..' || (own === '.' && i === end))) || (i === end && own.length > 255);
+  });
   // An impossible name is only noticed once the folder before it is found.
   if (at >= 0) return !statSync(seen(at), { throwIfNoEntry: false })?.isDirectory();
   const last = names.at(-1) ?? '';
@@ -168,7 +175,7 @@ function opened(path: string): Asked<string> {
   if (odd) return no(odd);
   const full = drive(written) ?? written;
   // Windows opens the null device but has no path for it, and only looks for it in a folder that is there.
-  if (full === NULL_DEVICE) return no(!/^[\\/]{2}/.test(path) && !opens(folderOf(path)) ? 'missing' : 'failed');
+  if (full === NULL_DEVICE) return no(nulByFolder(path) && !opens(folderOf(path)) ? 'missing' : 'failed');
   // A longer path than this exists nowhere.
   return full.length > MAX_PATH ? no('failed') : { ok: true, value: full };
 }
@@ -263,6 +270,12 @@ export function gone(full: string): boolean {
  * exists either, so only a name Windows refuses without looking says more, and then the answer is null: the whole path is
  * impossible. Asking about every folder of a path an AI made long would hold the main loop for seconds. */
 export function reached(base: string, names: readonly string[], nothingAt: (dir: string, name: string) => boolean = (dir, name) => gone(`${dir}\\${name}`)): number | null {
+  const last = names.at(-1);
+  if (WINDOWS && !isVerbatim(base) && last !== undefined && (NUL.test(last) || bare(last) === '')) {
+    // The null device is there when its folder is, whatever that folder is called; a name of dots and spaces is no name.
+    const upTo = reached(base, names.slice(0, -1), nothingAt);
+    return upTo === names.length - 1 ? names.length : upTo;
+  }
   const read = isVerbatim(base) ? names : names.map((name, i) => asRead(name, i === names.length - 1));
   if (WINDOWS && refused(read)) return null;
   let dir = base;
