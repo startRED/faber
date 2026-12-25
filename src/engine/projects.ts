@@ -4,20 +4,54 @@ import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { ModuleFactory, Projects, Services } from '../contract/ports.ts';
 import { reasonKey } from '../core/project_guard.ts';
+import { validId } from '../lib/ids.ts';
 import { folderNow } from '../projects/project.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Project } from '../shared/model.ts';
 import { checkedFolder } from '../store/permissions.ts';
+import { environment, forgetEnvironment } from '../store/recents.ts';
 import { projectLimits } from './project_guard.ts';
+import { answerPictures, projectRooms } from './projects/answers.ts';
 import { cards } from './projects/card.ts';
 import { folders } from './projects/folders.ts';
-import { remember, rules } from './projects/recents.ts';
-import { changeProject, projectsFile, readable } from './projects/records.ts';
+import { changeRecents, remember, rules } from './projects/recents.ts';
+import { changeProject, notFound, projectsFile, readable } from './projects/records.ts';
 
 const PAUSED = 'reason.project.paused';
 const isFolder = (path: string): Promise<boolean> => stat(path).then((s) => s.isDirectory(), () => false);
 
-export const projects: ModuleFactory<'projects'> = (s: Services) => {
+/** What the end of a project needs from lanes whose ports do not say it yet. */
+// contract-request: these belong in src/contract/ports.ts; until then `projectsWith` receives them.
+export interface ProjectNeeds {
+  /** Ends the apps Faber runs for the project (lane checks, `stop_apps`). Throws the reason one cannot be ended. */
+  stopApps(project: string): Promise<void>;
+  /** Closes the terminals of its conversations, once the project left the list (lane leaves). */
+  endTerminals(project: string): void;
+}
+/** contract-request: these belong in the port. Until then a caller narrows `services.projects` to this. */
+export interface ProjectsPlus extends Projects {
+  /** For the command `open_folders` of the module shell. */
+  openFolders(paths: readonly string[]): Promise<Project[]>;
+  /** The window came to the front: every project's folder is looked at again (`quota_attention`, lane routing). */
+  refreshFolders(): Promise<void>;
+}
+const NONE: ProjectNeeds = { stopApps: async () => {}, endTerminals: () => {} };
+
+const checkId = (id: string): string => {
+  if (!validId(id)) throw new Fail('error.journal.badId');
+  return id;
+};
+/** Automation keeps private definitions in the project's record; dedicated commands authorize them apart. */
+const hideAutomation = (project: Project): Project => {
+  const out: Project & { schedules?: unknown; workflows?: unknown } = { ...project };
+  delete out.schedules;
+  delete out.workflows;
+  return out;
+};
+
+export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>): ModuleFactory<'projects'> => (s) => {
+  let asked: ProjectNeeds | undefined;
+  const needs = (): ProjectNeeds => (asked ??= { ...NONE, ...more(s) });
   /** The project's record or its folder's state moved: the list and whoever keeps something of it hear at once. */
   const said = (project: string, removed = false): void => {
     s.news.say('projects', { project, ...(removed && { removed }) });
@@ -46,7 +80,70 @@ export const projects: ModuleFactory<'projects'> = (s: Services) => {
     return { ...project, ...now };
   };
 
-  const port: Projects = {
+  /** Whether something works in it or waits for the person there. */
+  const busy = (id: string): boolean => s.turns.running().items.some((item) => item.projectId === id) || [...s.conversations.loaded()].some((c) => c.projectId === id && s.turns.current(c.id) !== undefined);
+
+  /** Its conversations stop first, by the person. The folder stays as it is, and so does what Faber keeps of the project. */
+  const removeProject = async (id: string): Promise<void> => {
+    await projectsFile(s).change(async (all) => {
+      if (!all.some((p) => p.id === id)) throw notFound();
+      if (busy(id)) throw new Fail('error.project.busy');
+      await needs().stopApps(id);
+      // Ending an app takes a while: a turn may have started meanwhile.
+      if (busy(id)) throw new Fail('error.project.busy');
+      return all.filter((p) => p.id !== id);
+    });
+    // Only once the removal is saved: a failed save leaves the project and its terminals as they were.
+    needs().endTerminals(id);
+    states.forget(id);
+    said(id, true);
+  };
+
+  /** A moved or missing project gets its new folder, and keeps its id and conversations. */
+  const repoint = async (id: string, path: string): Promise<Project> => {
+    const real = await checkedFolder(path);
+    if (real === null) throw new Fail('error.workingFolder');
+    const now = await folderNow(path);
+    if (now.state !== 'present') throw new Fail(`error.project.${now.state}`);
+    let old = '';
+    const { project } = await changeProject(s, id, async (before, all) => {
+      for (const p of all) if (p.id !== id && (await rules.samePlace(p.path, real))) throw new Fail('error.project.changed');
+      if (busy(id)) throw new Fail('error.project.busy');
+      old = before.path;
+      return { ...before, path: real, name: basename(real) || real };
+    });
+    await remember(s, (recents) => rules.replaceFolder(recents, old, real));
+    // Their processes work in the old folder.
+    for (const c of s.conversations.loaded()) if (c.projectId === id) s.sessions.retire(c.id, true);
+    states.keep(id, now);
+    said(id);
+    return { ...project, ...now };
+  };
+
+  /** Opens each folder that can be opened, the first of the list ending up the most recent. Fails only when none can. */
+  const openFolders = async (paths: readonly string[]): Promise<Project[]> => {
+    const opened: Project[] = [];
+    let failure: unknown = new Fail('error.environment.folders');
+    for (const path of paths.toReversed()) {
+      await port.openFolder(path).then((project) => opened.unshift(project), (e: unknown) => {
+        failure = e;
+      });
+    }
+    if (opened.length === 0) throw failure;
+    return opened;
+  };
+  /** The folder of the dialog; null when it was closed. */
+  const picked = async (): Promise<string | null> => {
+    try {
+      return (await s.shell('pickFolder', null)).path;
+    } catch (e) {
+      throw e instanceof Fail && e.key === 'error.host.noWindow' ? e : new Fail('error.folder.notLocal');
+    }
+  };
+
+  const port: ProjectsPlus = {
+    openFolders,
+    refreshFolders: states.refresh,
     get(id) {
       const project = s.store.projects.now().find((p) => p.id === id);
       return project && states.shown(project);
@@ -54,7 +151,7 @@ export const projects: ModuleFactory<'projects'> = (s: Services) => {
     async edit(id, change) {
       const { project, changed } = await changeProject(s, id, change);
       if (changed) said(id);
-      return states.shown(project);
+      return project;
     },
     async openFolder(path) {
       const real = await checkedFolder(path);
@@ -90,6 +187,41 @@ export const projects: ModuleFactory<'projects'> = (s: Services) => {
   };
   return {
     port,
+    handlers: {
+      projects: () => s.store.projects.now().map((p) => hideAutomation(states.shown(p))),
+      async add_project() {
+        const path = await picked();
+        return path === null ? null : port.openFolder(path);
+      },
+      async repoint_project({ id, path }) {
+        checkId(id);
+        if (typeof path !== 'string' && s.test) throw new Fail('error.project.missing');
+        const folder = path ?? (await picked());
+        return folder === null ? null : repoint(id, folder);
+      },
+      remove_project: ({ id }) => removeProject(id),
+      recents: () => rules.view(s.store.recents.now()),
+      forget_recent: ({ path }) => changeRecents(s, (now) => rules.forget(now, path)),
+      save_environment: ({ name, folders: inside }) => changeRecents(s, (now) => rules.saveEnvironment(now, s.newId(), name, inside)),
+      forget_environment: ({ id }) => changeRecents(s, (now) => forgetEnvironment(now, id)),
+      async start_environment({ id }) {
+        const saved = environment(s.store.recents.now(), id);
+        if (!saved) throw new Fail('error.environment.gone');
+        return openFolders(saved.folders);
+      },
+      answer_pictures: ({ id }) => answerPictures(s, id),
+      project_rooms: ({ id }) => projectRooms(s, id),
+      async project_starts({ projectId, starts }) {
+        await port.edit(checkId(projectId), ({ starts: _before, ...project }) => (starts ? { ...project, starts } : project));
+      },
+      project_pause: ({ projectId, paused }) => guard.setPaused(checkId(projectId), paused),
+      project_limits({ projectId, limits, rules: words }) {
+        checkId(projectId);
+        if (limits && typeof words !== 'string') return guard.setLimits(projectId, limits);
+        if (!limits && typeof words === 'string') return guard.applyRules(projectId, words);
+        throw new Fail('error.host.badArgs');
+      },
+    },
     start: async () => {
       // The disk may take long to answer for a folder on a network: nobody waits for it.
       void states.refresh().catch(() => s.log('the folders of the projects were not read'));
@@ -97,3 +229,4 @@ export const projects: ModuleFactory<'projects'> = (s: Services) => {
     stop: async () => void (await settled()),
   };
 };
+export const projects: ModuleFactory<'projects'> = projectsWith(() => ({}));
