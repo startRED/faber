@@ -1,7 +1,7 @@
 // The conversations in memory over the real store: what a refused deletion, a deletion during an opening and a full disk
 // leave behind. The clock is the test's own, and so is the disk's bad day.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { EngineNews } from '../../../src/contract/news.ts';
@@ -24,9 +24,9 @@ import { temporaryFolder } from '../temp.ts';
 const root = temporaryFolder('conversations');
 let worlds = 0;
 const fixed = (port: object) => (() => ({ port })) as unknown as ModuleFactory<never>;
-const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more: Parameters<typeof buildModules>[1] = {}) => {
+const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more: Parameters<typeof buildModules>[1] = {}, now = 1_000_000) => {
   const store = await openStore(dataDir, { parts: { sanitizeLedger } });
-  const clock = testClock(1_000_000);
+  const clock = testClock(now);
   const told: { type: string }[] = [];
   const shell: unknown[] = [];
   const engine = buildModules(
@@ -49,6 +49,8 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
 const says = (id: string): Message => ({ id, role: 'user', text: id, at: 1 });
 const savedBy = (port: object): WithSavedBy['savedBy'] => (port as WithSavedBy).savedBy;
 const busy = (): Promise<never> => Promise.reject(new Fail('error.store.write'));
+/** The notes of the deletions whose folders still go. */
+const noted = (dataDir: string): string[] => (existsSync(join(dataDir, 'attachments')) ? readdirSync(join(dataDir, 'attachments')).filter((name) => name.startsWith('.removing-')) : []);
 const until = async (what: () => unknown): Promise<void> => {
   for (let i = 0; i < 400 && !what(); i++) await new Promise((done) => setTimeout(done, 5));
   assert.ok(what(), 'it never came');
@@ -68,7 +70,9 @@ test('a deletion that is refused still saves what was not saved yet', async (t) 
 });
 
 test('Faber closes in the middle of removing a deleted chat, which stays off the list and is finished by the next start', { skip: process.platform !== 'win32' }, async (t) => {
-  const { engine, store, port, dataDir } = await opened(t);
+  // The files have the time of the disk, and the deletion the clock's.
+  const soon = Date.now() + 60_000;
+  const { engine, store, port, dataDir } = await opened(t, undefined, {}, soon);
   await engine.start();
   const { id } = port.create({ area: 'chat', title: 'Large' });
   await port.appendSaved(id, [says('one')]);
@@ -85,10 +89,64 @@ test('Faber closes in the middle of removing a deleted chat, which stays off the
     free();
   }
   await store.close();
-  const next = await opened(t, dataDir);
+  const next = await opened(t, dataDir, {}, soon);
   await next.engine.start();
   assert.deepEqual(next.port.listed(), []);
   await until(() => !existsSync(folder));
+});
+
+test('deleting a chat leaves its folder to another chat that works there, also one that is only saved', async (t) => {
+  const { engine, store, port, dataDir } = await opened(t);
+  const [one, two] = ['One', 'Two'].map((title) => port.create({ area: 'chat', title }).id) as [string, string];
+  await port.appendSaved(one, [says('one')]);
+  await port.appendSaved(two, [says('two')]);
+  const folder = await port.folder(one);
+  const page = join(folder, 'page.txt');
+  writeFileSync(page, 'of the second chat');
+  port.edit(two, 'conversations', (c) => void (c.workingFolder = folder));
+  await port.saved(two);
+  await engine.stop();
+  await store.close();
+  const next = await opened(t, dataDir);
+  await next.port.remove(one);
+  await until(() => noted(dataDir).length === 0);
+  assert.ok(existsSync(page));
+  await next.port.remove(two);
+  await until(() => noted(dataDir).length === 0);
+  assert.ok(existsSync(page), 'a chosen folder stays with its files');
+});
+
+test('Faber ends in the middle of a deletion: before the record goes nothing is lost, after it the next start removes the folder', async (t) => {
+  const soon = Date.now() + 60_000;
+  const { files, port, dataDir } = await opened(t, undefined, {}, soon);
+  const made = (title: string): string => port.create({ area: 'chat', title }).id;
+  const [one, two] = [made('One'), made('Two')];
+  for (const id of [one, two]) await port.appendSaved(id, [says(id)]);
+  const pages = [];
+  for (const id of [one, two]) {
+    const page = join(await port.folder(id), 'page.txt');
+    writeFileSync(page, 'words');
+    pages.push(page);
+  }
+  const never = new Promise<never>(() => {});
+  // Stopped with the record still there, and the other one with it gone and the branches not looked at.
+  const { remove, branches } = files;
+  files.remove = () => never;
+  void port.remove(one);
+  await until(() => noted(dataDir).includes(`.removing-${one}`));
+  files.remove = remove;
+  files.branches = () => { throw new Error('ended here'); };
+  await port.remove(two).catch(() => {});
+  files.branches = branches;
+  assert.deepEqual([noted(dataDir).sort(), pages.map((page) => existsSync(page))], [[one, two].map((id) => `.removing-${id}`).sort(), [true, true]]);
+  const second = join(root, `killed${worlds}`);
+  cpSync(dataDir, second, { recursive: true, preserveTimestamps: true });
+  renameSync(`${dataDir}-chat`, `${second}-chat`);
+  const next = await opened(t, second, {}, soon);
+  await next.engine.start();
+  await until(() => !existsSync(join(`${second}-chat`, two)));
+  await until(() => noted(second).length === 0);
+  assert.deepEqual([next.port.listed().map(({ id }) => id), existsSync(join(`${second}-chat`, one, 'page.txt'))], [[one], true]);
 });
 
 test('a streaming reply is written a tenth of a second after it changed, and once more for all that came during a write', async (t) => {
