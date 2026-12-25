@@ -17,6 +17,7 @@ import type { ChatGroup } from '../shared/store.ts';
 import { groupFiles } from './groups.ts';
 import { isCliCommand, withAttachments } from './turns/history.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
+import { BRIDGE_CLOSED } from '../drivers/agy/driver.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
 import { compaction, type CompactHooks, type WithContext, type WithHooks } from './compact.ts';
@@ -322,6 +323,19 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (session && !gone) background.heard(conversation, sid, vendor, session, update);
     else background.late(conversation, sid, update);
   };
+  /** The process of the open session went: nothing more goes to it. Its driver says why at once, where it knows. */
+  const processGone = (conversation: string, held: Held): void => {
+    held.retiring = true;
+    queueMicrotask(() => {
+      if (closing || open.get(conversation) !== held) return;
+      const record = s.conversations.get(conversation);
+      if (s.turns.current(conversation)?.sid !== held.sid && !record?.compacting) return rest(conversation);
+      // A Stop may end a server while the next message is on its way to it: that message was never read.
+      const stopped = record?.stopped ?? false;
+      if (!stopped && !record?.compacting && (s.turns as Partial<WithAgain>).startAgain?.(conversation)) return;
+      held.sink({ type: 'error', message: stopped ? 'error.cli.interruptTimeout' : 'error.driverStopped', fatal: true });
+    });
+  };
   const hear = (conversation: string, from: Process, event: EngineEvent): void => {
     const { sid } = from;
     if (event.type === 'background') return heardCommand(conversation, from, event.update);
@@ -337,6 +351,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       return rest(conversation);
     }
     if (event.type === 'writerExit') {
+      const live = open.get(conversation);
+      if (live?.sid === sid) processGone(conversation, live);
       if (!event.confirmed) return;
       from.gone = true;
       replaced.delete(sid);
@@ -347,6 +363,11 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const held = open.get(conversation);
     if (held?.sid !== sid) return;
     if (forkLost(conversation, held, event)) return;
+    // Antigravity lost Faber's tools: the answer under way may end, and the next message takes a new process.
+    if (event.type === 'reason' && event.key === BRIDGE_CLOSED) {
+      held.retiring = true;
+      return rest(conversation);
+    }
     if (event.type === 'unsent') {
       held.giveBack?.();
       held.unsent = true;

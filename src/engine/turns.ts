@@ -304,6 +304,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // The quota may have run out during all that: money is asked again right before the message goes.
     const late = s.routing.whyNot(pick.vendor, available(s, pick).model ?? undefined, work.byHand, 'turn', { conversation, reply });
     if (late !== null) return elsewhere(work, late);
+    // Its process may have gone since it was handed over: what is sent there would be lost.
+    if (live.retiring || s.sessions.live(conversation)?.sid !== live.sid) {
+      if (turn.retried) throw new Fail('error.driverStopped');
+      return startAgain(turn, work);
+    }
     turn.sid = live.sid;
     turn.resumed = !fresh;
     if (live.model !== undefined) change(turn, (m) => named(m, pick, live.model as string));

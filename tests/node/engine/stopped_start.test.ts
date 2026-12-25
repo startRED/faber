@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STOPPED_REQUEST } from '../../../src/core/handover.ts';
 import { type Compaction, contextOf } from '../../../src/engine/compact.ts';
-import { settled } from './support/desk.ts';
+import { temporaryFolder } from '../temp.ts';
+import { openDesk, settled } from './support/desk.ts';
 import { until } from './support/local_desk.ts';
 import { both, held, LOADED, said } from './support/start_world.ts';
 
@@ -114,3 +115,23 @@ test('a start still under way when Faber closes starts no server after it', both
   assert.equal(await first, 'error.localModel.stopped');
   assert.equal(desk.starts.length, 0);
 }, ['local']));
+
+test('a message whose session went between its start and the sending goes to a new one, once; a second time the reply says so', async (t) => {
+  const d = await openDesk({ folder: temporaryFolder(t) });
+  const start = d.s.sessions.start;
+  let lost = 1;
+  Object.assign(d.s.sessions, { start: async (...asked: Parameters<typeof start>) => {
+    const started = await start(...asked);
+    if (lost-- > 0) d.live.delete(asked[0]);
+    return started;
+  } });
+  const sent = (): number => d.commands.filter(({ command }) => command.kind === 'send').length;
+  const { id } = await d.working();
+  assert.deepEqual([sent(), d.commands.at(-1)?.sid, d.lastOf(id).status], [1, 2, 'streaming']);
+  d.done(id);
+  d.live.clear();
+  lost = 2;
+  await d.s.turns.sendByItself(id, 'More.', { why: 'wake.asked' }).catch(() => {});
+  await until('the reply ends', () => d.s.turns.current(id) === undefined);
+  assert.deepEqual([sent(), d.lastOf(id).status, d.lastOf(id).error], [1, 'error', 'error.driverStopped']);
+});

@@ -6,6 +6,7 @@ import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import type { WithCommands, WithFirst, WithGoal, WithReplaced } from '../../../src/engine/sessions.ts';
+import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
 
@@ -156,6 +157,22 @@ test('Stop reaches every process another replaced, until each is known to be gon
   stop();
   assert.deepEqual(at.done, ['interrupt'], 'an exit nobody saw proves nothing');
 });
+
+for (const [what, event] of [
+  ['its process went without an error', { type: 'writerExit', confirmed: true }],
+  ['its process went and nobody saw it go', { type: 'writerExit', confirmed: false }],
+  ['the tools of Antigravity went', { type: 'reason', key: 'agy.bridgeClosed' }],
+] as const) {
+  test(`a session at rest is not used again once ${what}`, async () => {
+    const at = await withSession();
+    const { sid } = at.services.sessions.live('x') ?? {};
+    at.say(event);
+    await settle();
+    assert.equal(at.services.sessions.live('x'), undefined);
+    const next = await at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'turn');
+    assert.notEqual(next?.live.sid, sid);
+  });
+}
 
 test('removing a conversation closes what its replaced processes still run; one that only went back to its file keeps them', async () => {
   const at = await withSession();
