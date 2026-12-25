@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { regArgs, startsAnother, windowsAutostart } from '../../../src/desktop/autostart.ts';
 import { chimeWav } from '../../../src/desktop/chime.ts';
-import { language, message, oneAtATime, type Words, words } from '../../../src/desktop/refusal.ts';
+import { language, message, oneAtATime, STOPPED, type Words, words } from '../../../src/desktop/refusal.ts';
 import { askedAhead, AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutostart } from '../../../src/host/autostart.ts';
 import { awakePolicy, keepInStep } from '../../../src/host/awake.ts';
 import { ENGLISH } from '../../../src/host/tray/decide.ts';
@@ -38,6 +38,15 @@ test('a refused start says the folder and what to do in every language', () => {
   // The app says "du" to the person, never the formal "Sie".
   assert.ok(!Object.values(words('de')).some((said) => /(?<!\p{L})(Sie|Ihnen|Ihr|Ihre)(?!\p{L})/u.test(said)), 'formal German');
   assert.equal(new Set(LANGUAGES.map((name) => words(name).window)).size, 5);
+});
+
+test('an engine that broke is not told as a Faber that never opened, and its button is in every language', () => {
+  for (const name of LANGUAGES) {
+    const said = words(name);
+    const text = message(said, { why: STOPPED, path: null, detail: 'engine 0xC0000005' }, 'C:\\data');
+    assert.ok(!text.includes(said.start ?? '?') && text.includes('engine 0xC0000005') && !/[{}]/.test(text), `${name}: ${text}`);
+  }
+  for (const word of ['stopped', 'again']) assert.equal(new Set(LANGUAGES.map((name) => words(name)[word]).filter(Boolean)).size, 5, word);
 });
 
 test('the message speaks the language of Settings, then the system one, then English', () => {

@@ -30,7 +30,6 @@ export interface FaberTray {
   /** The window closed: while something runs, one short note that Faber stays and the work goes on. */
   windowClosed(): void;
   setTexts(value: unknown): Promise<void>;
-  texts(): ShellTexts;
   destroy(): void;
 }
 
@@ -139,7 +138,6 @@ export function createTray(host: TrayHost): FaberTray {
         console.error("faber: the tray's words could not be kept:", error);
       }
     },
-    texts: () => texts,
     destroy: () => icon.destroy(),
   };
 }

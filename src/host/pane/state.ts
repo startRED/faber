@@ -90,7 +90,7 @@ export interface Pane {
 
   /** The pages that started and the last of them that finished, so an open waits for its own page and never for a late end of
    * the one before. */
-  readonly loads: Watched<{ started: number; finished: number }>;
+  readonly loads: Watched<{ started: number; finished: number; failed: number }>;
   /** Counts the lines the page reported, so a `watch` wakes on the next one. */
   readonly noted: Watched<number>;
   /** The person is looking at the pane: it is theirs until they go back. */
@@ -186,7 +186,7 @@ export const makePane = (parts: PaneParts): Pane => ({
   ...parts,
   front: null,
   mark: randomBytes(8).toString('hex'),
-  loads: new Watched({ started: 0, finished: 0 }),
+  loads: new Watched({ started: 0, finished: 0, failed: 0 }),
   noted: new Watched(0),
   looking: new Watched(false),
   opening: new Lock(),

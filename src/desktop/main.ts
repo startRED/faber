@@ -12,7 +12,7 @@ import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { adoptAutostart, windowsAutostart } from './autostart.ts';
 import { dataOf, installedPlaces } from '../edition.ts';
-import { recordCrashes } from './crashes.ts';
+import { hearErrors, recordCrashes } from './crashes.ts';
 import { editionWords, firstStart, refuseInstalled } from './edition/first.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
 import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
@@ -82,6 +82,7 @@ app.setPath('sessionData', profile);
 // A second launch brings the open window forward. Runs with their own data folder (tests) stay separate. Which Faber is open is
 // told by the profile, so the test edition's second launch finds the test edition.
 if ((!process.env.FABER_DATA_DIR || edition) && !app.requestSingleInstanceLock()) process.exit(0);
+hearErrors();
 if (!testmode.sandboxed) recordCrashes(dataDir, app.getVersion(), COMMIT);
 
 app.enableSandbox();
@@ -165,6 +166,8 @@ const window = createFaberWindow({
   }),
   // Its screen will ask.
   made: () => autostart.ahead(),
+  quitting: () => quitting !== 'no',
+  later: () => comeForward(),
 });
 
 const updates = desktopUpdates({
@@ -221,7 +224,7 @@ const views = createViews({
     const own = window.current();
     return !own || dialog.showMessageBoxSync(own, { type: 'question', title: NAME, message: title, detail: text, buttons: [go, stay], defaultId: 1, cancelId: 1, noLink: true }) === 0;
   },
-  attended: () => window.current()?.isFocused() === true,
+  attended: () => quitting === 'no' && window.current()?.isFocused() === true,
   testing: testmode.testing,
 });
 
@@ -323,7 +326,8 @@ async function windDown(): Promise<void> {
   quitting = 'stopping';
   session.defaultSession.flushStorageData();
   awake.shutdown();
-  await engine?.stop(ENGINE_STOP_MS);
+  const wrong = await engine?.stop(ENGINE_STOP_MS);
+  if (wrong) log(dataDir, 'quit', wrong);
   quitting = 'done';
 }
 
@@ -351,7 +355,7 @@ function endWithWindows(): void {
 async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
   refused = true;
   engineUp.resolve(false);
-  log(dataDir, reopen ? 'engine' : 'refused', why.why === null ? why.detail : `${why.why} ${path.basename(why.path ?? '')}`);
+  log(dataDir, reopen ? 'engine' : 'refused', why.why === null || reopen ? why.detail : `${why.why} ${path.basename(why.path ?? '')}`);
   console.error('Faber did not start:', why.detail);
   if (testmode.hidden) return app.exit(1);
   const said = words();
@@ -373,7 +377,7 @@ async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
   tray = null;
   // Another Faber is no folder to look at.
   const folder = why.why !== refusal.RUNNING;
-  const buttons = reopen ? [loadedTexts().open, said.close ?? ''] : [...(folder ? [said.open ?? ''] : []), said.close ?? ''];
+  const buttons = reopen ? [said.again ?? '', said.close ?? ''] : [...(folder ? [said.open ?? ''] : []), said.close ?? ''];
   const close = buttons.length - 1;
   for (;;) {
     const { response } = await dialog.showMessageBox({ type: 'error', title: NAME, message, buttons, defaultId: 0, cancelId: close, noLink: true, signal: again.signal });
@@ -384,11 +388,6 @@ async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
     }
     shell.showItemInFolder(why.path ?? dataDir);
   }
-}
-
-let lastTexts: ReturnType<FaberTray['texts']> | null = null;
-function loadedTexts() {
-  return lastTexts ?? { open: 'Open Faber' };
 }
 
 function revealItem(file: string): Promise<number | null> {
@@ -432,10 +431,7 @@ const shellHandlers: HandlersOf<ShellCalls> = {
     return revealed(file, process.platform === 'win32' ? revealItem : (path) => shell.showItemInFolder(path));
   },
   openLink: ({ url }) => openLink(url),
-  setTexts: async ({ texts }) => {
-    await tray?.setTexts(texts);
-    lastTexts = tray?.texts() ?? null;
-  },
+  setTexts: ({ texts }) => tray?.setTexts(texts),
   updateStatus: () => updates.status(),
   updateCheck: () => updates.check(),
   updateRestart: () => updates.restart(),
@@ -547,7 +543,7 @@ app.on('before-quit', (event) => {
 // Asked while Chromium gets ready: the engine waits for nothing else.
 const inTheWay = alone();
 void app.whenReady().then(async () => {
-  hearSessionEnd(endWithWindows);
+  hearSessionEnd(endWithWindows, () => quitting !== 'no');
   const why = await inTheWay;
   if (why) return giveUp(why, false);
   if (edition) {
@@ -577,7 +573,7 @@ void app.whenReady().then(async () => {
     handlers: shellHandlers,
     ended: (detail) => {
       quitting = 'done';
-      void giveUp({ why: null, path: null, detail }, true);
+      void giveUp({ why: refusal.STOPPED, path: null, detail }, true);
     },
   });
   keepSpellingHere(session.defaultSession);
@@ -598,7 +594,6 @@ void app.whenReady().then(async () => {
       showConversation: (id) => void showConversation(id).catch(() => {}),
       settings: () => settings,
     });
-    lastTexts = tray.texts();
   }
   opened = true;
   const asked = wanted;
