@@ -14,6 +14,8 @@ import { frontReads } from './native.ts';
 
 export type TrayHost = {
   dataDir: string;
+  /** The test edition's name; the real Faber says none. */
+  name?: string;
   icons: string;
   window: () => BrowserWindow | null;
   show: () => void;
@@ -59,7 +61,7 @@ export function createTray(host: TrayHost): FaberTray {
 
   function askThenQuit(): void {
     if (now.running === 0) return app.quit();
-    const question = { message: texts.quitAsk, title: 'Faber', type: 'info' as const, buttons: [texts.quit, texts.quitKeep], defaultId: 0, cancelId: 1, noLink: true };
+    const question = { message: texts.quitAsk, title: host.name ?? 'Faber', type: 'info' as const, buttons: [texts.quit, texts.quitKeep], defaultId: 0, cancelId: 1, noLink: true };
     const parent = host.window();
     void (parent ? dialog.showMessageBox(parent, question) : dialog.showMessageBox(question)).then(({ response }) => {
       if (response === 0) app.quit();
@@ -68,7 +70,8 @@ export function createTray(host: TrayHost): FaberTray {
 
   const icon = new Tray(picture(side(), 0));
   function say(): void {
-    icon.setToolTip(tooltip(texts, now));
+    const words = tooltip(texts, now);
+    icon.setToolTip(host.name === undefined ? words : words === 'Faber' ? host.name : `${host.name}: ${words}`);
   }
   function words(): void {
     icon.setContextMenu(Menu.buildFromTemplate([{ label: texts.open, click: host.show }, { label: texts.quit, click: askThenQuit }]));

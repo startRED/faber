@@ -30,6 +30,7 @@ export interface Repo extends Scripted {
   /** Each runs once, at that moment of git's work. */
   onAdd?: (() => unknown) | undefined;
   onStatus?: (() => unknown) | undefined;
+  onIgnored?: (() => unknown) | undefined;
   beforeBranchDelete?: (() => unknown) | undefined;
   onBranchLookup?: (() => unknown) | undefined;
   /** What every copy's HEAD is, unless it is on no branch; false when git does not say. */
@@ -43,7 +44,7 @@ export interface Repo extends Scripted {
 }
 
 export const repository = (root: string): Repo => {
-  const once = async (name: 'onAdd' | 'onStatus' | 'beforeBranchDelete' | 'onBranchLookup'): Promise<boolean> => {
+  const once = async (name: 'onAdd' | 'onStatus' | 'onIgnored' | 'beforeBranchDelete' | 'onBranchLookup'): Promise<boolean> => {
     const hook = repo[name];
     repo[name] = undefined;
     await hook?.();
@@ -107,7 +108,10 @@ export const repository = (root: string): Repo => {
     if (args[0] === 'maintenance') return '';
     if (line === 'ls-files -v -z') return repo.marked;
     if (args[0] === 'ls-files') return repo.tracked;
-    if (line.startsWith('--no-literal-pathspecs check-ignore --quiet -- ./')) return repo.ignored && '';
+    if (line.startsWith('--no-literal-pathspecs check-ignore --quiet -- ./')) {
+      await once('onIgnored');
+      return repo.ignored && '';
+    }
     throw new Error(`unexpected git command: ${line}`);
   };
   const repo: Repo = {

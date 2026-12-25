@@ -2,7 +2,7 @@
 // contract-request: these belong in src/contract/ports.ts; until then `copiesWith` receives them.
 import type { Services } from '../../contract/ports.ts';
 import type { WorkCopy } from '../../shared/model.ts';
-import type { Erase } from '../../projects/project/copy/tree.ts';
+import type { Erase, EraseWithin } from '../../projects/project/copy/tree.ts';
 import type { GoalsPlus } from '../goals.ts';
 import { appsOf } from '../apps.ts';
 import { editWorkerStep } from '../plans/members.ts';
@@ -33,8 +33,9 @@ export interface CopyNeeds {
     seeding(folder: string): boolean;
     sweepLeftovers(data: string, erase?: Erase): Promise<void>;
   };
-  /** What deletes the folders of a sweep, when not a removal with rests. */
+  /** What deletes the folders of a sweep, when not a quiet removal. */
   readonly erase?: Erase;
+  readonly eraseWithin?: EraseWithin;
   /** Bytes free where the folder is; null when nobody can say. */
   room(folder: string): Promise<number | null>;
 }

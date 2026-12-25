@@ -8,10 +8,16 @@ import { readFilter, shardOf } from './shard.ts';
 
 export type Result = { name: string; ok: boolean; message: string; ms: number };
 
-const registry: Array<{ name: string; run: () => void | Promise<void> }> = [];
+const registry: Array<{ name: string; file?: string; run: () => void | Promise<void> }> = [];
+let file = '';
+
+/** The test build puts this at the head of each `*.check.ts` (vite.config.ts), so a run may ask for some files only. */
+export function fromFile(name: string): void {
+  file = name;
+}
 
 export function check(name: string, run: () => void | Promise<void>): void {
-  registry.push({ name, run });
+  registry.push({ name, file, run });
 }
 
 /** A timed-out body cannot be cancelled, so report it and leave later checks unrun instead of sharing its page. */
@@ -35,12 +41,12 @@ export const finished = (animations: Animation[], limit = 1500): Promise<unknown
 export async function runAll(
   onStart?: (index: number, total: number, name: string) => void,
   filter?: string,
-  checks = registry,
+  checks: ReadonlyArray<{ name: string; file?: string; run: () => void | Promise<void> }> = registry,
   skip: readonly string[] = [],
 ): Promise<Result[]> {
   const results: Result[] = [];
-  const { words, part } = readFilter(filter);
-  const matching = checks.filter(({ name }) => (words === undefined || name.includes(words)) && !skip.some((start) => name.startsWith(start)));
+  const { words, files, part } = readFilter(filter);
+  const matching = checks.filter(({ name, file }) => (words === undefined || name.includes(words)) && (files === undefined || files.includes(file ?? '')) && !skip.some((start) => name.startsWith(start)));
   const selected = part ? shardOf(matching, ...part) : matching;
   let timedOut: string | undefined;
   for (const [index, { name, run }] of selected.entries()) {

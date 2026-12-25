@@ -6,13 +6,16 @@ import { chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { retryBusy } from '../../lib/files.ts';
 import { type Closable, lockFile, NativeError } from '../../native/index.ts';
-import { IN_USE } from '../budget.ts';
+import { AnotherFaber, IN_USE } from '../budget.ts';
 import { fault, isFault } from '../fault.ts';
 import { open, RECORD } from './relocation.ts';
 
 /** ERROR_SHARING_VIOLATION: another has it open in a way that leaves us out. */
 const ACCESS_DENIED = 5;
 const refused = (e: unknown): boolean => e instanceof NativeError && e.osCode === 32;
+
+/** Another has it, or the record cannot be written yet: both may be over in a moment. */
+const taken = (e: unknown): boolean => e instanceof AnotherFaber || isFault(e, 'write');
 
 /**
  * `open`, with the record held until `close` or the end of the process. A start writes the record at most once, before it is
@@ -28,7 +31,7 @@ export const openAlone = async (dataDir: string, destination: string, withinMs =
       await chmod(record, 0o666).catch(() => { throw e; });
       return lockFile(record);
     });
-    if (!lock) throw fault('write', IN_USE);
+    if (!lock) throw new AnotherFaber(IN_USE);
     return lock;
   };
   // An engine that is just closing lets go in a moment.
@@ -46,12 +49,12 @@ export const openAlone = async (dataDir: string, destination: string, withinMs =
       held.close();
       throw e;
     }
-  }, { when: (e) => isFault(e, 'write') || refused(e) });
+  }, { when: (e) => taken(e) || refused(e) });
   for (const until = performance.now() + withinMs; ; ) {
     try {
       return await once();
     } catch (e) {
-      if (!isFault(e, 'write') || performance.now() >= until || quit?.aborted) throw e;
+      if (!taken(e) || performance.now() >= until || quit?.aborted) throw e;
     }
   }
 };

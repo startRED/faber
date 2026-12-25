@@ -12,6 +12,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { type Disk, missing, replaceFile, writeFault } from '../lib/files.ts';
 import { type Codec, type Writing, keepingUnknown, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, encodeSorted, fromWire } from '../shared/codec/json.ts';
@@ -441,7 +442,15 @@ export interface Loaded {
   parts: readonly RecordPart[];
   homes: readonly [Message, Home][];
 }
-const loadOnce = async (directory: string, id: string, rest: Rest): Promise<Loaded> => {
+/**
+ * Hears the newest messages of a long conversation while the rest is still read: at least `count` of them, with how many come
+ * before them in `earlier`. They are the very ones `load` answers in the end, and not to be changed before that.
+ */
+export interface Newest {
+  readonly count: number;
+  hear(conversation: Conversation): void;
+}
+const loadOnce = async (directory: string, id: string, rest: Rest, newest?: Newest): Promise<Loaded> => {
   const main = await readFile(mainFile(directory, id));
   const apart = split(main);
   if (!apart) {
@@ -458,20 +467,30 @@ const loadOnce = async (directory: string, id: string, rest: Rest): Promise<Load
     reading?.catch(() => {});
     return reading;
   };
-  const all: Message[] = [];
+  const read: Message[][] = [];
   const homes: [Message, Home][] = [];
-  let next = open(apart.parts[0]);
-  for (const [i, part] of apart.parts.entries()) {
+  let waits = newest;
+  let earlier = apart.parts.reduce((sum, part) => sum + part.count, 0);
+  let next = open(apart.parts.at(-1));
+  // From the newest to the oldest: whoever opens it looks at its end.
+  for (let i = apart.parts.length - 1; i >= 0; i--) {
+    const part = apart.parts[i]!;
     // The next file is read while this one is parsed.
     const bytes = await next!;
-    next = open(apart.parts[i + 1]);
+    next = open(apart.parts[i - 1]);
     const messages = await readPart(bytes, part.count, rest);
-    messages.forEach((m, index) => {
-      all.push(m);
-      homes.push([m, { file: part.file, index }]);
-    });
+    messages.forEach((m, index) => homes.push([m, { file: part.file, index }]));
+    read.unshift(messages);
+    earlier -= part.count;
+    const known = waits ? [...read.flat(), ...c.messages] : [];
+    if (waits && earlier > 0 && known.length >= waits.count) {
+      waits.hear({ ...c, messages: known, earlier });
+      waits = undefined;
+      // Whoever heard it answers before the long rest goes on.
+      await nextTurn();
+    }
   }
-  c.messages = [...all, ...c.messages];
+  c.messages = [...read.flat(), ...c.messages];
   delete c.earlier;
   settle(c.messages);
   // Only a settled message has a home, as after a save.
@@ -479,9 +498,9 @@ const loadOnce = async (directory: string, id: string, rest: Rest): Promise<Load
 };
 
 /** A whole conversation and what is known of the files it was read from; undefined when there is none. */
-export const load = async (directory: string, id: string, rest: Rest): Promise<Loaded | undefined> => {
+export const load = async (directory: string, id: string, rest: Rest, newest?: Newest): Promise<Loaded | undefined> => {
   try {
-    return await again(() => loadOnce(directory, id, rest));
+    return await again(() => loadOnce(directory, id, rest, newest));
   } catch (e) {
     if (!missing(e)) throw readFault(e);
     // A main file without one of its parts is a damaged conversation, not a missing one.

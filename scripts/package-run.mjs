@@ -61,6 +61,20 @@ export async function eventually(label, check, ms = 120_000) {
 export const closeWindow = (pid) => `$window = Get-Process -Id ${pid}; $asked = 1
   while (-not $window.CloseMainWindow()) { if ($window.HasExited -or $asked -ge 600) { throw 'It has no window to close' }; $asked++; Start-Sleep -Milliseconds 50; $window.Refresh() }`;
 
+/** What the windows of process `pid` show, one element a line, as Windows tells a screen reader: `Button: Settings | Settings
+ * (Ctrl ,) · v2.1.0`. With `press`, also presses the first button whose name begins so and answers null when there is none. */
+export function onScreen(pid, press) {
+  const text = powershell(`Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $a = [Windows.Automation.AutomationElement];
+    $mine = New-Object Windows.Automation.PropertyCondition($a::ProcessIdProperty, ${pid});
+    $all = foreach ($w in $a::RootElement.FindAll('Children', $mine)) { $w.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) };
+    ${press === undefined ? '' : `$press = '${press.replaceAll("'", "''")}';
+    $button = $all | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name.StartsWith($press) } | Select-Object -First 1;
+    if (-not $button) { 'none to press'; return }; $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke();`}
+    $all | ForEach-Object { try { "$($_.Current.ControlType.ProgrammaticName.Replace('ControlType.', '')): $($_.Current.Name) | $($_.Current.HelpText)" } catch { } }`);
+  const lines = text.split(/\r?\n/).filter(Boolean);
+  return lines[0] === 'none to press' ? null : lines;
+}
+
 /** Calls the command line `exe` again and again from `many` places, as scripts and other programs do, also while an update
  * replaces it. `stop` answers how many calls there were and how many found no command line. */
 export function calling(exe, args, env, many = 4) {

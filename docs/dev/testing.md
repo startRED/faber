@@ -14,14 +14,21 @@ npm run proof       # lint, types, docs, build, native binary, lane claim, unsho
 `npm test` (`scripts/test-changed.mjs`) picks the tests that import a changed file, directly or through other files.
 `-- --base <ref>` compares with another point and `-- --list` only says what would run. A changed file that tests may read
 by path (data beside the code, fixtures) picks every Node test, since no import says who reads it. A change in `ui/` or
-`tests/ui/` adds the screen checks. It does not run the screen scenarios or the comparison below.
+`tests/ui/` adds the screen checks near it. It does not run the screen scenarios or the comparison below.
 
-It runs as many test files at once as the free memory holds and ends naming the five slowest. Unlike `test:node` and CI,
+It answers in about a minute, whatever changed: the screen checks run beside the Node tests, which run as many at once as
+the free memory holds, and it ends naming the five slowest. Unlike `test:node` and CI,
 it skips the flush to disk (`scripts/test-no-fsync.mjs`), except in the tests about what survives a cut.
 
-A file at the center of the code picks more than half of the suite. Then the Node tests nearest to the change run first,
-for about 50 s, and the run names the files it left out and says `NOT ALL TESTS RAN`, in `npm run proof` and `ship` too.
-The hosted suite runs them all; `npm test -- --no-budget` runs them here.
+- Node and script tests: the ones nearest to the change in imports run first, the slowest of those first, for about 45 s.
+  The durability tests and the tests that read sources by path are never left out.
+- Screen checks: the `tests/ui/*.check.ts` files that import or draw what changed, the nearest first, for about 30 s. A
+  change of words asks for the checks that name the changed keys and the rules of the languages. A file nothing reaches by
+  imports, and a file at the center of the screen, take a sample by distance.
+
+What did not fit is named, and the run says it is partial (`NOT ALL TESTS RAN`), in `npm run proof` and `ship` too. CI
+runs everything on every landed commit, so those tests run later, not never. `npm run test:all` runs everything here, and
+`npm test -- --no-budget` everything this change asks for.
 
 ## The four kinds
 

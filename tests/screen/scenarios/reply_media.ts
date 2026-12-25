@@ -4,10 +4,10 @@ import { copyFileSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'no
 import path from 'node:path';
 import { type Ctx, fixtures, type Opened } from '../driver/app.ts';
 import { resize } from '../driver/elements.ts';
-import { claudeChat, ensure, equal, noCli, pause, type Scenario, startSettings } from '../driver/helpers.ts';
+import { claudeChat, ensure, equal, eventually, noCli, pause, startSettings, type Scenario } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';
 import { processes, tree } from '../driver/processes.ts';
-import { openSpawned, stop } from '../driver/spawn.ts';
+import { freePort, openSpawned, stop } from '../driver/spawn.ts';
 
 const CYCLES = 20;
 const WARM_CYCLES = 3;
@@ -66,7 +66,7 @@ async function gpuPid(port: number): Promise<number> {
   }
 }
 
-type App = { page: Page; port: number; pid: number };
+type App = { page: Page; port: number; pid: number; inspect: number };
 const sample = async (app: App) => tree(await processes(), app.pid);
 const totalMb = async (app: App) => (await sample(app)).reduce((sum, p) => sum + p.privateMb, 0);
 const cpuMs = async (app: App) => (await sample(app)).reduce((sum, p) => sum + p.cpuMs, 0);
@@ -88,6 +88,52 @@ async function settledDom(page: Page): Promise<Dom> {
     previous = counts.join();
   }
   throw new Error(`closed DOM did not stabilize after five collections; last counts ${previous}`);
+}
+
+/** One command to the Node inspector that listens on `port`. */
+async function inspector(port: number, method: string, params: Record<string, unknown> = {}): Promise<void> {
+  const [target] = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Array<{ webSocketDebuggerUrl: string }>;
+  ensure(target, `nothing to inspect on ${port}`);
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      socket.onopen = () => resolve();
+      socket.onerror = () => reject(new Error(`the inspector on ${port} refused the connection`));
+    });
+    const answer = new Promise<{ error?: unknown; result?: { exceptionDetails?: unknown } }>((resolve) => {
+      socket.onmessage = ({ data }) => resolve(JSON.parse(String(data)));
+    });
+    socket.send(JSON.stringify({ id: 1, method, params }));
+    const { error, result } = await answer;
+    ensure(!error && !result?.exceptionDetails, `${method} on ${port}: ${JSON.stringify(error ?? result)}`);
+  } finally {
+    socket.close();
+  }
+}
+
+/** Where Node listens once another process asks it to inspect itself. */
+const ASKED_PORT = 9229;
+
+/** Collects the garbage of every heap the app has, and asks every process to give back what it only caches. Left alone each
+ * does it in its own time, one big step in each app, so a reading taken before it in one app and after it in the other
+ * measures the step. What is still held after it is what something keeps. The page's own heap is collected at every close;
+ * the other two are the main process's and the engine's. */
+async function reclaim(app: App): Promise<void> {
+  // Until a round frees nothing to speak of: one round does not always take all there is.
+  for (let before = await totalMb(app), round = 1; ; round++) {
+    await inspector(app.inspect, 'HeapProfiler.collectGarbage');
+    // The engine is the one other Node process; the other helpers take no such question.
+    for (const helper of (await sample(app)).filter((p) => p.role === 'utility')) {
+      await inspector(app.inspect, 'Runtime.evaluate', { expression: `try { process._debugProcess(${helper.pid}) } catch {}` });
+    }
+    await eventually('the engine to take the inspector', 10_000, () => inspector(ASKED_PORT, 'HeapProfiler.collectGarbage').then(() => true, () => false));
+    await app.page.cdp.call('Memory.simulatePressureNotification', { level: 'critical' });
+    await app.page.cdp.call('HeapProfiler.collectGarbage');
+    await pause(3);
+    const after = await totalMb(app);
+    if (before - after < 3 || round === 5) return;
+    before = after;
+  }
 }
 
 async function wheelToStart(page: Page): Promise<void> {
@@ -196,13 +242,22 @@ async function measure(ctx: Ctx, app: App, id: string, media: boolean): Promise<
     else await page.cdp.call('HeapProfiler.collectGarbage');
     if (checkpoint === CYCLES) final = dom;
     if (checkpoint === 10) midpoint = dom;
+    // Both ends of the compared window.
+    if (checkpoint === CYCLES - 9 || checkpoint === CYCLES) {
+      const held = await totalMb(app);
+      await reclaim(app);
+      ctx.notes.push(`${label} cycle ${cycle}: reclaim took ${(held - (await totalMb(app))).toFixed(1)} MiB`);
+    }
     const heap = ((await page.cdp.call('Runtime.getHeapUsage')) as { usedSize: number }).usedSize / 1_048_576;
     const now = await sample(app);
     const drawing = now.find((p) => p.pid === gpu);
     ensure(drawing, 'the fixture GPU process was absent from the memory sample');
     const total = now.reduce((sum, p) => sum + p.privateMb, 0);
     peak = Math.max(peak, opened, played, total);
-    const reading = `${label} cycle ${cycle}: open ${opened.toFixed(1)}, play ${played.toFixed(1)}, close ${total.toFixed(1)}, GPU ${drawing.privateMb.toFixed(1)}, JS heap ${heap.toFixed(2)} MiB`;
+    // A step in the total says nothing by itself: whose memory it is, and what the page still holds, say whether something is kept.
+    const roles = [...Map.groupBy(now, (p) => p.role)].map(([role, of]) => `${role}x${of.length} ${of.reduce((sum, p) => sum + p.privateMb, 0).toFixed(0)}`).sort().join(' ');
+    const live = (await page.cdp.call('Memory.getDOMCounters')) as { documents: number; nodes: number; jsEventListeners: number };
+    const reading = `${label} cycle ${cycle}: open ${opened.toFixed(1)}, play ${played.toFixed(1)}, close ${total.toFixed(1)}, GPU ${drawing.privateMb.toFixed(1)}, JS heap ${heap.toFixed(2)} MiB; ${roles}; DOM ${live.documents}/${live.nodes}/${live.jsEventListeners}`;
     ctx.notes.push(reading);
     ensure(total <= 500, reading);
     if (checkpoint > 0) samples.push({ private: total, gpu: drawing.privateMb, heap });
@@ -235,9 +290,10 @@ async function narrowReply(page: Page): Promise<void> {
 
 /** The measured app is started by hand: it needs the DevTools port, to ask the browser for its drawing process. */
 async function measured(ctx: Ctx, id: string, media: boolean): Promise<Measured> {
-  const app = await openSpawned(ctx, noCli());
+  const inspect = await freePort();
+  const app = await openSpawned(ctx, { ...noCli(), args: [`--inspect=127.0.0.1:${inspect}`] });
   try {
-    return await measure(ctx, { page: app.page, port: app.port, pid: app.child.pid! }, id, media);
+    return await measure(ctx, { page: app.page, port: app.port, pid: app.child.pid!, inspect }, id, media);
   } finally {
     await stop(app);
   }
