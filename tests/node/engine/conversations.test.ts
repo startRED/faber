@@ -1,13 +1,14 @@
 // The conversations in memory over the real store: what a refused deletion, a deletion during an opening and a full disk
 // leave behind. The clock is the test's own, and so is the disk's bad day.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { conversations } from '../../../src/engine/conversations.ts';
+import { saveAttachments } from '../../../src/engine/conversations/attachments.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { testClock } from '../../../src/lib/clock.ts';
 import { newId } from '../../../src/lib/ids.ts';
@@ -21,7 +22,7 @@ import { temporaryFolder } from '../temp.ts';
 const root = temporaryFolder('conversations');
 let worlds = 0;
 const fixed = (port: object) => (() => ({ port })) as unknown as ModuleFactory<never>;
-const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`)) => {
+const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more: Parameters<typeof buildModules>[1] = {}) => {
   const store = await openStore(dataDir, { parts: { sanitizeLedger } });
   const clock = testClock(1_000_000);
   const told: { type: string }[] = [];
@@ -32,7 +33,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`)) => {
       tell: (event) => void told.push(event),
       log: () => {},
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }) },
+    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), ...more },
   );
   t.after(async () => {
     await engine.stop();
@@ -129,4 +130,125 @@ test('a refused deletion puts the chat back in its group and keeps what changed 
   };
   await assert.rejects(port.remove(id));
   assert.deepEqual(store.groups.now().map((g) => [g.name, g.conversationIds]), [['New name', ['a', id, 'b', 'c']], ['Home', []], ['Made meanwhile', []]]);
+});
+
+const NOTE = { name: 'private.txt', base64: Buffer.from('private').toString('base64') };
+const temporaryChat = async ({ port }: Awaited<ReturnType<typeof opened>>, more: Partial<Conversation> = {}) => {
+  const { id } = port.create({ area: 'chat', temporary: true, ...more });
+  await port.saved(id);
+  return id;
+};
+
+test('the files of a message go where its agent can open them, and leave with the conversation', async (t) => {
+  const w = await opened(t);
+  const { id } = w.port.create({ area: 'chat', title: 'Files' });
+  assert.deepEqual(await saveAttachments(w.engine.services, id, [NOTE, NOTE]), ['private.txt', 'private-1.txt']);
+  const folder = join(await w.port.folder(id), 'attachments');
+  assert.equal(readFileSync(join(folder, 'private-1.txt'), 'utf8'), 'private');
+  const project = w.port.create({ area: 'project', projectId: 'p', title: 'Project' });
+  assert.deepEqual(await saveAttachments(w.engine.services, project.id, [NOTE]), ['private.txt']);
+  const kept = join(w.dataDir, 'attachments', project.id);
+  assert.ok(existsSync(join(kept, 'private.txt')));
+  await assert.rejects(saveAttachments(w.engine.services, id, [{ name: 'broken', base64: 'not base64' }]), { key: 'error.projectSandbox' });
+  await Promise.all([id, project.id].map((one) => w.port.remove(one)));
+  await until(() => !existsSync(folder) && !existsSync(kept));
+});
+
+test('a temporary chat owns its files on the disk before they hold anything, and takes only those with it', async (t) => {
+  const w = await opened(t);
+  const shared = join(root, `shared${worlds}`);
+  mkdirSync(shared);
+  const ordinary = w.port.create({ area: 'chat', title: 'Ordinary', workingFolder: shared });
+  await saveAttachments(w.engine.services, ordinary.id, [NOTE]);
+  const id = await temporaryChat(w, { workingFolder: shared });
+  const { write } = w.files;
+  const seen: string[] = [];
+  w.files.write = async (c) => {
+    await write(c);
+    for (const path of c.id === id ? (c.temporaryAttachments ?? []) : []) seen.push(readFileSync(path, 'utf8'));
+  };
+  const [name] = await saveAttachments(w.engine.services, id, [NOTE]);
+  assert.match(name ?? '', new RegExp(`^${id}-[0-9a-f-]+\\.txt$`));
+  assert.deepEqual(seen, [''], 'its owner is on the disk first');
+  const own = join(shared, 'attachments', name as string);
+  assert.equal(readFileSync(own, 'utf8'), 'private');
+
+  w.files.write = () => busy();
+  await assert.rejects(saveAttachments(w.engine.services, id, [NOTE]));
+  w.files.write = write;
+  const left = readdirSync(join(shared, 'attachments')).filter((file) => file !== name && file !== 'private.txt');
+  assert.deepEqual(left.map((file) => readFileSync(join(shared, 'attachments', file), 'utf8')), [''], 'no private contents without an owner');
+
+  await w.port.remove(id);
+  assert.deepEqual(readdirSync(join(shared, 'attachments')), ['private.txt']);
+  assert.ok(!existsSync(join(w.dataDir, 'conversations', `${id}.json`)));
+});
+
+test('a temporary chat with a file that is not as Faber left it stays, and nothing outside is touched', async (t) => {
+  const w = await opened(t);
+  const id = await temporaryChat(w);
+  const folder = await w.port.folder(id);
+  const [attached, outside] = [join(folder, 'attachments'), join(folder, 'ordinary')];
+  mkdirSync(attached);
+  mkdirSync(outside);
+  const other = join(outside, `${id}-keep.txt`);
+  writeFileSync(other, 'keep');
+  symlinkSync(outside, join(attached, 'linked'), 'junction');
+  writeFileSync(join(attached, 'ordinary.txt'), 'keep');
+  const refused = async (path: string): Promise<void> => {
+    w.port.edit(id, 'conversations', (c) => void (c.temporaryAttachments = [path]));
+    await assert.rejects(w.port.remove(id), { key: 'error.chat.deleteFailed' }, path);
+    assert.equal(readFileSync(other, 'utf8'), 'keep');
+    assert.ok((await w.store.conversations.head(id))?.temporary, 'its record stays, so the clean-up is tried again');
+  };
+  await refused(other);
+  await refused(`${attached}\\..\\ordinary\\${id}-keep.txt`);
+  await refused(join(attached, 'linked', `${id}-keep.txt`));
+  await refused(join(attached, 'ordinary.txt'));
+  renameSync(attached, join(folder, 'moved'));
+  symlinkSync(outside, attached, 'junction');
+  await refused(join(attached, `${id}-keep.txt`));
+  w.port.edit(id, 'conversations', (c) => void (c.temporaryAttachments = []));
+  await w.port.remove(id);
+  assert.equal(readFileSync(other, 'utf8'), 'keep', 'another chat may work in that folder');
+});
+
+test('what a crash left of a temporary chat goes at the next start, transcripts first', async (t) => {
+  const dataDir = join(root, `w${++worlds}`);
+  const first = await opened(t, dataDir);
+  const id = await temporaryChat(first);
+  const [name] = await saveAttachments(first.engine.services, id, [NOTE]);
+  const own = join(await first.port.folder(id), 'attachments', name as string);
+  const record = readFileSync(join(dataDir, 'conversations', `${id}.json`));
+  await first.engine.stop();
+  await first.store.close();
+  writeFileSync(join(dataDir, 'conversations', `${id}.json`), record);
+  writeFileSync(own, 'private');
+  mkdirSync(join(dataDir, 'child-transcripts', id), { recursive: true });
+  writeFileSync(join(dataDir, 'child-transcripts', id, 'private.json'), 'private');
+
+  const again = await opened(t, dataDir);
+  await again.engine.start();
+  assert.deepEqual([own, join(dataDir, 'conversations', `${id}.json`), join(dataDir, 'child-transcripts', id)].map(existsSync), [false, false, false]);
+});
+
+test('a copy with work found nowhere else keeps its conversation until the person says so', async (t) => {
+  const asked: boolean[] = [];
+  const dropped: string[] = [];
+  let stands = true;
+  const release = async (id: string, discard: boolean) => {
+    asked.push(discard);
+    if (!discard && asked.length === 1) throw new Fail('error.copy.unsaved', 'notes.md');
+    return { stands: () => stands, drop: () => void dropped.push(id) };
+  };
+  const { port } = await opened(t, undefined, { copies: fixed({ release }) });
+  const { id } = port.create({ area: 'project', projectId: 'p', title: 'Copy', copy: { path: 'x', branch: 'b', root: 'r' } });
+  await port.appendSaved(id, [says('one')]);
+  await assert.rejects(port.remove(id), { key: 'error.copy.unsaved', detail: 'notes.md' });
+  stands = false;
+  await assert.rejects(port.remove(id), { key: 'error.copy.unsaved' }, 'something was said there since the look');
+  assert.deepEqual([port.get(id)?.id, dropped], [id, []]);
+  stands = true;
+  await port.remove(id);
+  assert.deepEqual([port.get(id), dropped], [undefined, [id]]);
 });

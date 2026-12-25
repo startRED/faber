@@ -131,7 +131,10 @@ export const localList = (s: Services, parts: PcParts) => {
     /** The engine the person chose; null goes back to the one found on this PC. */
     async choose(program: string | null): Promise<void> {
       if (program !== null && !isEngine(program)) throw new Fail('error.localModel.engineFile');
-      await change(({ engine: _, ...saved }) => ({ ...saved, ...(program !== null && { engine: program }) }));
+      await change((saved) => {
+        const { engine: _, ...rest } = saved;
+        return { ...rest, ...(program !== null && { engine: program }) };
+      });
     },
 
     /** What each model's own file says. A model whose file left has nothing. */

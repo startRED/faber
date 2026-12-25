@@ -9,7 +9,6 @@ import type { CallAnswerer, Plans, Services } from '../contract/ports.ts';
 import type { Permissions } from '../contract/driver.ts';
 import type { TurnRef } from '../contract/state.ts';
 import { viewIn } from '../projects/project/checks.ts';
-import { executorOf } from '../projects/project/git.ts';
 import { BAD_LEVEL, changed, levelOf, ok, readLocal, type Request, text, type Verifier } from '../projects/verify.ts';
 import { nothing } from '../projects/verify/outcome.ts';
 import type { Area, Message, PlanPart, VerifyChecks } from '../shared/model.ts';
@@ -145,7 +144,7 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
   };
   const run: Verifying['run'] = async (conversation, { folder, level, request, base }, { stop }) => {
     if (!verifier || stop.aborted) return nothing(level, STOPPED);
-    const ask = async (): Promise<Request['changed']> => (s.git.missing() ? undefined : changed(executorOf(s.git), folder, base));
+    const ask = async (): Promise<Request['changed']> => (s.git.missing() ? undefined : changed(s.git, folder, base));
     const end = (): void => void verifier.stop(folder, conversation);
     stop.addEventListener('abort', end, { once: true });
     try {
