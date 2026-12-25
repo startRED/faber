@@ -121,6 +121,8 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
   let installed: ReadonlyMap<string, string> = new Map();
   let selection: KitSelection = { disabled: [], always: [] };
   let failed = new Set<string>();
+  /** The tools whose cut replacement could not be undone. */
+  let stuck: ReadonlySet<string> = new Set();
   let error: string | undefined;
   let ready: Ready | undefined;
   /** The items of the last copy made, which is not made again while nothing changed. */
@@ -188,7 +190,8 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     const good: PluginDefinition[] = [];
     let unread = false;
     for (const plugin of plugins) {
-      if (await store.parts.verified(plugin)) good.push(plugin);
+      if (damaged.has(plugin.id)) partsOf(plugin.id).forEach((id) => damaged.add(id));
+      else if (await store.parts.verified(plugin)) good.push(plugin);
       else if (await store.parts.changed(plugin)) [plugin.id, ...partsOf(plugin.id)].forEach((id) => damaged.add(id));
       else unread = true;
     }
@@ -244,8 +247,10 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
   };
   const prepareOnce = async (): Promise<Wanted | undefined> => {
     try {
-      await store.recover();
-      await refresh();
+      const left = await store.recover();
+      const same = left.size === stuck.size && [...left].every((id) => stuck.has(id));
+      stuck = left;
+      await refresh(!same);
     } catch {
       generation += 1;
       telling(fail);
@@ -255,7 +260,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     const wanted = await wantedNow();
     const asked = JSON.stringify(wanted);
     if (attempted === asked) return wanted;
-    const damaged = new Set<string>();
+    const damaged = new Set(stuck);
     let next: Ready | undefined;
     let copy: Snapshot | undefined;
     try {
