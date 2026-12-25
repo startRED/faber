@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type EngineEvent, type IdleThreadRelease, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
+import { type EngineEvent, type IdleThreadRelease, type ServerKey, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
@@ -106,6 +106,18 @@ test('a Codex thread that Codex says nothing sure about is asked for once more, 
   at.work();
   at.pass(120_000);
   assert.equal(at.releases.length, 3, 'work that ends begins it again');
+});
+
+test('an idle session that changed settings left behind closes after the same while, unasked', async () => {
+  for (const vendor of ['claude', 'codex'] as const) {
+    const at = await withSession(false, { current: () => undefined }, vendor);
+    Object.assign(at.record, { sessions: { codex: 'thread' } });
+    at.services.news.say('work', { conversation: 'x' });
+    at.services.news.say('settings', { before: {}, after: { webSearch: 'off' } } as never);
+    assert.deepEqual(at.done, [], 'its goal may be about to go on');
+    at.pass(120_000);
+    assert.deepEqual([at.done, at.services.sessions.live('x')], [['close'], undefined], vendor);
+  }
 });
 
 test('a Codex thread used again before the answer stays, whatever the answer is', async () => {
@@ -293,7 +305,8 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
   const opened: SessionOpen['launch'][] = [];
   const starts: SessionOpen[] = [];
   let [delivered, released] = [0, 0];
-  const driver = { probe: async () => {}, runs: (mode: string) => mode, canFork: () => rules.canFork ?? true, open: (start: SessionOpen) => (opened.push(start.launch), starts.push(start), { close: () => {}, retire: () => {} }), close: async () => {} };
+  const left: string[] = [];
+  const driver = { probe: async () => {}, runs: (mode: string) => mode, canFork: () => rules.canFork ?? true, open: (start: SessionOpen) => (opened.push(start.launch), starts.push(start), { close: () => {}, retire: () => {} }), retireServer: (key: ServerKey) => void left.push(`${key.area} ${key.userHooks} ${key.permissions}`), close: async () => {} };
   const record = { id: 'x', area: 'project', projectId: 'p', title: '', messages: [], sessions: {}, codexPlan: rules.codexPlan, ...rules.record } as unknown as Conversation;
   const port = (made: object) => (() => ({ port: made })) as never;
   const delivery = async (): Promise<object> => {
@@ -317,7 +330,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
   );
   const start = (mode: 'turn' | 'prepare' = 'turn'): Promise<string | undefined> => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, mode).then(() => undefined, (e: { key?: string }) => e.key ?? String(e));
   const say = (event: object): void => starts.at(-1)?.sink(event as EngineEvent);
-  return { error: await start(rules.first), opened, starts, start, record, say, services, delivered: () => delivered, kept: () => delivered - released };
+  return { error: await start(rules.first), opened, starts, left, start, record, say, services, delivered: () => delivered, kept: () => delivered - released };
 };
 
 test('a start the rules forbid opens nothing and keeps nothing', async () => {
@@ -380,6 +393,39 @@ test('a goal of a Codex thread that the person stopped does not go on by itself,
   rearmGoal('x');
   await start();
   assert.deepEqual(goals().slice(2), ['checkStopped', 'rearm']);
+});
+
+test("changed settings take a new process for Codex's threads as well: a loaded one keeps what it was loaded with", async () => {
+  const areas = (left: readonly string[]): readonly string[] => [...new Set(left.map((key) => key.split(' ')[0] as string))];
+  for (const [before, after, stale] of [
+    [{}, { webSearch: 'off' }, ['chat', 'project']],
+    [{ permissions: 'ask' }, { permissions: 'dontAsk' }, ['chat', 'project']],
+    [{}, { userHooks: true }, ['project']],
+    [{ theme: 'dark' }, { theme: 'light', userHooks: false }, []],
+  ] as const) {
+    const { left, opened, start, services } = await starting('codex', {});
+    services.news.say('settings', { before, after } as never);
+    assert.deepEqual(areas(left), stale, JSON.stringify(after));
+    if (stale.length > 0) assert.ok(left.includes('project true ask') && left.includes('project false dontAsk'));
+    await start();
+    assert.equal(opened.length, stale.length > 0 ? 2 : 1, JSON.stringify(after));
+  }
+});
+
+test('a Codex thread that enters or leaves research leaves the process that has it loaded', async () => {
+  const { left, opened, start, record } = await starting('codex', { mode: () => 'plan' });
+  await start();
+  assert.deepEqual([opened.length, left], [1, []]);
+  record.messages = [{ id: 'q', role: 'user', text: '/research What is new?', at: 0 }];
+  await start();
+  assert.deepEqual([opened.length, left], [2, ['project false plan']]);
+  record.messages = [];
+  await start();
+  assert.deepEqual([opened.length, left], [3, ['project false plan', 'project false plan']]);
+  const claude = await starting('claude', { mode: () => 'plan' });
+  claude.record.messages = [{ id: 'q', role: 'user', text: '/research What is new?', at: 0 }];
+  await claude.start();
+  assert.deepEqual([claude.opened.length, claude.left], [2, []]);
 });
 
 test('a stricter level chosen while a session starts is the one it opens at', async () => {

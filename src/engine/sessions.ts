@@ -12,7 +12,7 @@ import { type BackgroundUpdate, type EngineEvent, type Given, type Permissions, 
 import type { LiveSession, ModuleFactory, Sessions, StartMode } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Conversation, Image, Pick, Vendor } from '../shared/model.ts';
+import type { Area, Conversation, Image, Pick, Vendor } from '../shared/model.ts';
 import type { ChatGroup } from '../shared/store.ts';
 import { groupFiles } from './groups.ts';
 import { isCliCommand, withAttachments } from './turns/history.ts';
@@ -30,6 +30,7 @@ import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit,
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
+import { serversIn, staleAreas } from './sessions/shared.ts';
 import { warming, type WithDraft } from './sessions/warm.ts';
 import type { WaitsPlus } from './waits.ts';
 import { type MemoryParts, type WithWorkWaits, workerMemory } from './worker_memory.ts';
@@ -193,6 +194,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const waitIdle = (conversation: string, held: Held, delay: number, again: boolean): void => {
     const off = s.clock.after(delay, () => {
       const stands = (): boolean => open.get(conversation) === held && held.cancelIdle === off && !held.retiring;
+      if (held.retiring && open.get(conversation) === held) return rest(conversation);
       if (!stands()) return;
       if (held.vendor !== 'codex') return void (atRest(conversation, held) && retire(conversation, true));
       const thread = idleThread(conversation, held);
@@ -457,6 +459,14 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
 
   // ---- Starting one ----
 
+  /** Research changes what a thread is told, and one still loaded would keep the old words: its peers move to a new process too. */
+  const leaveShared = ({ permissions, userHooks }: Held, area: Area): void => {
+    for (const [id, peer] of open) {
+      if (peer.vendor === 'codex' && peer.permissions === permissions && peer.userHooks === userHooks && s.conversations.get(id)?.area === area) peer.retiring = true;
+    }
+    s.drivers.codex.retireServer?.({ area, userHooks, permissions });
+  };
+
   const groupOf = (conversation: string, record: Read): ChatGroup | undefined =>
     record.area === 'chat' ? s.store.groups.now().find((g) => g.conversationIds.includes(conversation)) : undefined;
   /** The level a start runs at now, once nothing forbids it. */
@@ -587,7 +597,10 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const again = same && held.prepared && mode === 'turn';
     if (same && !again) return reused(held);
     if (!('all' in before)) return begin(conversation, asked, mode, stands, rounds, true);
-    if (held && (!again || vendor === 'codex')) retire(conversation, false);
+    if (held && (!again || vendor === 'codex')) {
+      retire(conversation, false);
+      if (held.vendor === 'codex' && held.research !== wanted.research) leaveShared(held, record.area);
+    }
     if (!cli) throw new Fail('error.notConnected');
     const forked = record.nativeFork;
     const forks = forked !== undefined && supported(forked, pick, s.drivers[vendor].canFork());
@@ -666,6 +679,12 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     background.forget(conversation);
     // Nobody is left to stop what these run.
     for (const one of replaced.values()) if (one.conversation === conversation) one.session.close();
+  });
+  // What runs goes on as it began; the next turn of each starts with the new settings.
+  s.news.on('settings', ({ before, after }) => {
+    const areas = staleAreas(before, after);
+    for (const [id, held] of open) if (areas.some((area) => s.conversations.get(id)?.area === area)) held.retiring = true;
+    for (const key of serversIn(areas)) s.drivers.codex.retireServer?.(key);
   });
   s.news.on('clis', ({ vendors }) => {
     for (const vendor of vendors) probed.delete(vendor);
