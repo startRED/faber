@@ -88,17 +88,6 @@ const settled = (list) => {
   });
 };
 
-/**
- * The ids are numbered as they are met, those of what was left out here among them, which moves every later number. The gaps
- * are closed and the order stays, so an id in another's place still shows.
- */
-const renumber = (transcript) => {
-  const text = JSON.stringify(transcript);
-  const met = [...new Set(Array.from(text.matchAll(/<id (\d+)>/g), ([, n]) => Number(n)))].sort((a, b) => a - b);
-  const places = new Map(met.map((n, i) => [n, i + 1]));
-  return JSON.parse(text.replace(/<id (\d+)>/g, (_, n) => `<id ${places.get(Number(n))}>`));
-};
-
 /** A transcript with both engines' own ways put in one form. */
 export function alike(transcript) {
   const files = {};
@@ -107,10 +96,10 @@ export function alike(transcript) {
     const held = rule ? rule[1](text) : text;
     if (held !== undefined) files[name] = held;
   }
-  return renumber({
+  return {
     ...transcript,
     ...(transcript.steps && { steps: transcript.steps.map(step) }),
     ...(transcript.says && { says: Object.fromEntries(Object.entries(transcript.says).map(([name, list]) => [name, settled(list)])) }),
     files,
-  });
+  };
 }

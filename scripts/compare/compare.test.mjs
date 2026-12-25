@@ -228,16 +228,6 @@ test('the ledger lists the same answers in any order, and another cost is anothe
   assert.notEqual(found(ledger(0.5, 0), ledger(0.5)), 0);
 });
 
-test('what is left out by chance moves no later id, and an id in the place of another still shows', () => {
-  const drawn = (id) => ({ kind: `background <id ${id}>`, item: { id: `<id ${id}>`, vendor: 'codex', command: 'x' } });
-  const run = (events, thread, asked = thread) => ({ steps: [{ ok: { id: '<id 1>' } }], says: { '<id 1>': events }, calls: [{ thread: `<id ${thread}>`, asked: `<id ${asked}>` }], files: {} });
-  const found = (a, b) => differences(alike(a), alike(b)).length;
-  assert.equal(found(run([drawn(2), drawn(3)], 4), run([drawn(2)], 3)), 0);
-  assert.equal(found(run([drawn(2)], 3), run([], 2)), 0);
-  assert.notEqual(found(run([drawn(2)], 3), run([], 2, 1)), 0);
-  assert.notEqual(found(run([], 2, 1), run([], 1, 2)), 0);
-});
-
 test('a message with no state that is told twice still has none', () => {
   const told = (status) => ({ event: { type: 'message', conversationId: 'c', message: { id: 'q', role: 'user', text: 'Hi', ...(status && { status }) } } });
   const states = (...said) => folded(said).c[0].states;
