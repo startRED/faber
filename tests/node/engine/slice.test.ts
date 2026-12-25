@@ -120,3 +120,25 @@ test('a CLI that dies in the middle of a reply ends that reply alone', async (t)
   assert.equal((await again.call('open', { id: dies })).ok.messages[1].error, broken.error);
   assert.equal((await lastOf(again, lives)).text, whole.text);
 });
+
+test('a process started while the person types still hears what was said before', async (t) => {
+  const world = worldOf('warm');
+  use(world, { file: 'claude/chat.jsonl', any: true });
+  const first = await started(world, t.after.bind(t));
+  const id = await send(first, ASKED);
+  await first.idle();
+  assert.equal(await first.stop(), 0);
+  // The CLI has no session to go back to, as after a change of AI.
+  const file = join(world, 'data/conversations', `${id}.json`);
+  const { sessions: _, ...saved } = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify(saved));
+
+  const engine = await started(world, t.after.bind(t));
+  assert.deepEqual(await engine.call('warm', request('', id)), { ok: null });
+  await send(engine, 'And at sunset?', id);
+  await engine.idle();
+  const talks = calls(world).filter((call) => call.args.includes('stream-json'));
+  assert.equal(talks.length, 2, 'the warm process answered: one start for each engine');
+  const told = talks.at(-1)?.sent.map((line) => JSON.stringify(line)).join('') ?? '';
+  assert.ok(told.includes(ASKED) && told.includes('And at sunset?'), 'the history went along');
+});

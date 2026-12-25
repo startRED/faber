@@ -32,6 +32,8 @@ interface Held extends LiveSession {
   readonly resumed: boolean;
   /** The CLI named its session, and no turn ran on it yet: only one that shows output can be gone back to. */
   unsaved?: string;
+  /** The CLI has heard nothing of this conversation yet: the first turn brings the history along. */
+  untold: boolean;
   used: number;
   cancelIdle?: () => void;
   readonly letGo: () => void;
@@ -232,6 +234,12 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       faber: !local,
     };
   };
+  /** Whether the history goes with this turn. A session that was only prepared keeps owing it. */
+  const heardFirst = (held: Held, record: Read, mode: StartMode): boolean => {
+    const fresh = held.untold && contextMessages(read(record)).length > 0;
+    if (mode === 'turn') held.untold = false;
+    return fresh;
+  };
   const begin = async (conversation: string, asked: Pick, mode: StartMode): Promise<{ live: LiveSession; fresh: boolean }> => {
     const pick = resolved(asked, null, []);
     const { vendor } = pick;
@@ -253,7 +261,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (held && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning)) {
       held.used = s.clock.steady();
       held.cancelIdle?.();
-      return { live: held, fresh: false };
+      return { live: held, fresh: heardFirst(held, record, mode) };
     }
     if (held) retire(conversation, false);
     if (!cli) throw new Fail('error.notConnected');
@@ -276,12 +284,12 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       letGo();
       throw e;
     }
-    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, retiring: false, resumed: resume !== null, used: s.clock.steady(), letGo };
+    const live: Held = { ...wanted, sid, asked: pick.model, tuning, session, retiring: false, resumed: resume !== null, untold: resume === null, used: s.clock.steady(), letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
     if (mode === 'prepare') rest(conversation);
-    return { live, fresh: resume === null && contextMessages(read(record)).length > 0 };
+    return { live, fresh: heardFirst(live, record, mode) };
   };
 
   s.news.on('work', ({ conversation }) => rest(conversation));
