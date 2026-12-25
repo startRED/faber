@@ -39,8 +39,6 @@ export function resultKind(c: Conversation): EndKind | null {
     (reply.halt !== undefined && reply.halt !== 'reason.keepGoing.done' && reply.halt !== 'reason.keepGoing.silent') ||
     unansweredQuestion(reply) ||
     reply.checks?.state === 'needsYou' ||
-    // What a list says of it if Faber ends before the checks do: its done is not verified (`interruptedChecks`).
-    (reply.checks?.state === 'running' && reply.wrapUp !== undefined) ||
     (reply.wrapUp !== undefined && asks(reply.wrapUp)) ||
     ((outcome === 'blocked' || outcome === 'needsYou') && reply.wrapUp !== undefined && reply.wrapUp.answered === undefined)
   ) {

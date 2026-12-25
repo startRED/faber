@@ -6,6 +6,7 @@ import { branch } from '../../../src/engine/branch.ts';
 import { pinned } from '../../../src/core/router.ts';
 import type { Message } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
+import { routingDesk } from './support/routing_desk.ts';
 import { keyOf, openDesk, settled } from './support/desk.ts';
 
 const root = temporaryFolder('auto-learning');
@@ -19,6 +20,22 @@ const learner = () => {
   };
   return { learned: learning(s as never), lifted: () => held.kinds.code?.lifted ?? false };
 };
+
+test('a follow-up teaches Auto only if the first answer was done at submission', async () => {
+  for (const status of ['streaming', 'done'] as const) {
+    const d = await openDesk({ folder: `${root}/${(desks += 1)}` });
+    const { id } = d.s.conversations.create({ area: 'chat', title: 'T' });
+    d.s.conversations.append(id, [{ id: 'q', role: 'user', text: 'x', at: 1 }, answered({ status })]);
+    const account = await routingDesk();
+    Object.assign(d.s.store, { learned: account.s.store.learned });
+    learning(d.s);
+    const sent = d.s.turns.send({ conversationId: id, area: 'chat', text: 'Next', choice: { vendor: 'codex' }, images: [], files: [] });
+    d.s.conversations.message(id, 'a', (m) => void (m.status = 'done'));
+    await sent;
+    await settled();
+    assert.deepEqual(account.disk.learned.kinds.code?.marks ?? [], status === 'done' ? ['kept'] : []);
+  }
+});
 
 test('taking the offered step up counts as two marks, and a plain retry as one', async () => {
   const nudge = { reason: 'reason.nudge.failed', vendor: 'claude' as const, model: pinned('claude', 'sonnet'), effort: 'high' as const };

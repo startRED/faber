@@ -933,6 +933,15 @@ test('a plan never starts on an AI that the project’s publishing rule leaves o
   assert.equal(d.around.askedFor.at(-1), 'p');
 });
 
+test('a changed plan takes precedence over a missing folder', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Check the parser.' });
+  await change(d, { permissionsRevision: 'another' });
+  Object.assign(d.s.conversations, { folder: async () => { throw new Error('missing folder'); } });
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'error.permission.planChanged');
+});
+
 test('a plan card without its revision, or made before another mode was picked, cannot approve but can keep planning', async () => {
   const d = await desk({ settings: { permissions: 'plan' } });
   const { id, turn } = await d.working();

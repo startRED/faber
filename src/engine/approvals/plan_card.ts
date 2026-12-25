@@ -114,15 +114,19 @@ export const planCards = (s: Services, levels: Levels, cards: Cards, answers: An
         cards.drop(id, reply, [request]);
         return s.turns.drain(id);
       }
+      const checkRevision = ({ input }: Permission): void => {
+        if (!isRecord(input) || !Object.hasOwn(input, 'modeRevision') || input['modeRevision'] !== (levels.revision(id) ?? null)) throw new Fail('error.permission.planChanged');
+      };
+      checkRevision(first.card);
       await s.conversations.folder(id);
       // From here to the message nothing waits: a second click finds no card.
       const found = find(id, reply, request);
       if (!found) throw stale();
-      const { input } = found.card;
-      if (!isRecord(input) || !Object.hasOwn(input, 'modeRevision') || input['modeRevision'] !== (levels.revision(id) ?? null)) throw new Fail('error.permission.planChanged');
+      checkRevision(found.card);
       checkSend(id);
       // The first attempt ended the session. An unchanged retry sends no draft from the screen.
-      if (input['retryEdited'] === true && typeof input['plan'] === 'string') edited ??= input['plan'];
+      const kept = field(found.card.input, 'retryEdited') === true ? field(found.card.input, 'plan') : undefined;
+      if (typeof kept === 'string') edited ??= kept;
       else if (vendorDriver(found.vendor) === 'claude') endPlanning(id, reply, request, edited !== undefined);
       cards.drop(id, reply, [request]);
       await start(id, reply, mode, found.card, edited);

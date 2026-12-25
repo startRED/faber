@@ -27,6 +27,7 @@ export interface EngineNews {
   /** Every process of that session is known to have stopped. */
   writersGone: { conversation: string; sid: number };
 
+  answerKept: { reason: string };
   turnStarted: TurnRef & { vendor: Vendor };
   /** Every step after the turn was decided and nothing went on by itself. `end` is null when a new turn already waits. */
   turnEnded: TurnRef & { ok: boolean; stopped: boolean; end: EndKind | null };

@@ -261,6 +261,8 @@ export interface SideQuestion {
   readonly part: UsagePart;
   readonly withinMs: number;
   readonly sent?: () => void;
+  /** A creative comparison dispatches both questions only once both sessions are open. */
+  readonly dispatch?: (send: () => void) => void;
   /** The account and money it is counted on. */
   readonly conversation?: string;
   readonly stop?: AbortSignal;
@@ -486,7 +488,7 @@ export interface Waits {
 
 export interface Routing {
   /** Picks for a request in Auto. `only` keeps the vendor. Null when nobody can answer. */
-  route(request: { readonly conversation: string; readonly text: string; readonly attached: number; readonly fileBytes: number; readonly only?: Vendor; readonly before?: ModelPick }): Promise<ModelPick | null>;
+  route(request: { readonly conversation: string; readonly text: string; readonly attached: number; readonly images?: number; readonly fileBytes: number; readonly only?: Vendor; readonly before?: ModelPick }): Promise<ModelPick | null>;
   /**
    * The pick when nobody has to be asked. Throws the key of why nobody answers. `project`: where publishing waits for the
    * person, Auto leaves Antigravity out; without it, work in a project leaves it out when any project asks to publish.
