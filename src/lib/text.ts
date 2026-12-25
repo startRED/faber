@@ -18,6 +18,12 @@ export const trimEnd = (s: string): string => {
   while (end > 0 && END.test(s[end - 1]!)) end--;
   return s.slice(0, end);
 };
+/** Without the line breaks it ends with. A pattern would try each break in the middle of the text again. */
+export const withoutLineEnd = (s: string): string => {
+  let end = s.length;
+  while (end > 0 && (s[end - 1] === '\n' || s[end - 1] === '\r')) end--;
+  return s.slice(0, end);
+};
 export const trim = (s: string): string => trimEnd(trimStart(s));
 export const isBlank = (s: string): boolean => trimStart(s) === '';
 /** `split_whitespace`: the words, never an empty one. */

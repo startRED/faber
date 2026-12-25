@@ -90,7 +90,7 @@ pub use refusal::{Refusal, Why};
 pub mod process_tree;
 
 #[cfg(windows)]
-pub use launch::{Child, Output, spawn_detached, spawn_in_job, spawn_in_job_plain};
+pub use launch::{Child, Output, spawn_detached, spawn_detached_verbatim, spawn_in_job, spawn_in_job_plain};
 
 #[cfg(windows)]
 mod launch {
@@ -289,7 +289,8 @@ mod launch {
     }
 
     impl CommandText {
-        fn new(command: &std::process::Command) -> io::Result<Self> {
+        /// `verbatim` stands in for the arguments, exactly as written.
+        fn new(command: &std::process::Command, verbatim: Option<&OsStr>) -> io::Result<Self> {
             let application = wide(command.get_program())?;
             let mut line = Vec::new();
             quote(command.get_program(), &mut line)?;
@@ -297,7 +298,12 @@ mod launch {
                 line.push(b' ' as u16);
                 quote(arg, &mut line)?;
             }
-            line.push(0);
+            if let Some(verbatim) = verbatim {
+                line.push(b' ' as u16);
+                line.extend(wide(verbatim)?);
+            } else {
+                line.push(0);
+            }
             let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
             for (key, value) in command.get_envs() {
                 env.retain(|(existing, _)| !existing.as_encoded_bytes().eq_ignore_ascii_case(key.as_encoded_bytes()));
@@ -328,10 +334,23 @@ mod launch {
 
     /// Starts a desktop executable detached, with no inherited standard streams or other handles.
     pub fn spawn_detached(command: &std::process::Command) -> io::Result<()> {
+        detach(command, None)
+    }
+
+    /// The same with the rest of the command line exactly as written, for a program with quoting rules of its own. The caller
+    /// checked every piece of it; `command` has no arguments.
+    pub fn spawn_detached_verbatim(command: &std::process::Command, line: &OsStr) -> io::Result<()> {
+        if command.get_args().next().is_some() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "arguments and a command line exclude each other"));
+        }
+        detach(command, Some(line))
+    }
+
+    fn detach(command: &std::process::Command, verbatim: Option<&OsStr>) -> io::Result<()> {
         if !std::path::Path::new(command.get_program()).is_absolute() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "the application executable path must be resolved before launch"));
         }
-        let mut text = CommandText::new(command)?;
+        let mut text = CommandText::new(command, verbatim)?;
         // SAFETY: the startup structure is initialized, the buffers outlive creation and only success returns owned handles.
         unsafe {
             let startup = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..std::mem::zeroed() };
@@ -447,7 +466,7 @@ mod launch {
         if !std::path::Path::new(command.get_program()).is_absolute() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "the CLI executable path must be resolved before launch"));
         }
-        let mut text = CommandText::new(command)?;
+        let mut text = CommandText::new(command, None)?;
         let mut desktop = desktop.map(|name| wide(OsStr::new(name))).transpose()?;
         for end in &stdio {
             // SAFETY: only the three child ends are inheritable, and HANDLE_LIST restricts inheritance to them.

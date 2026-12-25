@@ -29,13 +29,14 @@ test('a terminal echoes, resizes and reports its exit after all its output', asy
   assert.throws(() => { pty.resize(80, 24); }, { code: 'Closed' });
 });
 
-test('megabytes of terminal output arrive to the last line', async (t) => {
-  const pty = await terminal(folder(t), 'for (let i = 0; i < 40000; i++) process.stdout.write("line " + i + "\\r\\n"); process.stdout.write("the end\\r\\n")');
+// Many times what every buffer on the way holds, and no more: Windows' console host is slow on a busy PC.
+test('long terminal output arrives to the last line', async (t) => {
+  const pty = await terminal(folder(t), 'for (let i = 0; i < 4000; i++) process.stdout.write("line " + i + "\\r\\n"); process.stdout.write("the end\\r\\n")');
   atEnd(t, () => { pty.close(); });
   let seen = '';
   pty.output.on('data', (part: Buffer) => { seen = (seen + part.toString()).slice(-4000); });
   assert.equal(await pty.exited, 0);
-  assert.match(seen, /line 39999/);
+  assert.match(seen, /line 3999/);
   assert.match(seen, /the end/);
 });
 

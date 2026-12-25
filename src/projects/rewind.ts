@@ -1,0 +1,301 @@
+// The private history of what turns did to a project's files: a point before each turn, what the turn left, and the way back.
+// Bounded in size and age. Git only names the files; their bytes come from plain files held open.
+//
+// It reads and hashes whole projects, so it belongs in a thread of its own (src/engine/rewind/). One call at a time.
+import { newId } from '../lib/ids.ts';
+import { openRoot, type ProtectedRoot } from '../native/index.ts';
+import { utf8 } from '../store/fault.ts';
+import { byteOrder } from '../shared/codec/codec.ts';
+import { Fail } from '../shared/failure.ts';
+import type { RewindCursor, RewindPoint } from '../shared/model.ts';
+import type { RewindSavedConversation } from '../shared/projects.ts';
+import { BASELINE_LIMIT, FILE_LIMIT, PATH_LIMIT, RECOVERY_RESERVE } from './rewind/budget.ts';
+import { LISTING_LIMIT, type Names } from './rewind/names.ts';
+import { CapturePolicy, nestedRepository, silentlyExcluded } from './rewind/policy.ts';
+import { type Image, type Point, type Snapshot, bytesOf, coverageOf, emptySnapshot } from './rewind/records.ts';
+import { Restorer } from './rewind/restore.ts';
+import { codeOf, notFound } from './rewind/store.ts';
+
+export type { Conversing, Restored } from './rewind/restore.ts';
+export { gitNames, type Names } from './rewind/names.ts';
+
+/** How long listing and reading one project may take. What is left by then counts as not saved. */
+const SCAN_MS = 10_000;
+/** The most a capture can need: every file, its record, and the pack's index and rounding. */
+const CAPTURE_ROOM = BASELINE_LIMIT + RECOVERY_RESERVE / 2 + 4 * 1024 * 1024;
+
+/** The parts of a conversation that a point keeps: never its messages or attachments. */
+export type Bindings = Pick<RewindSavedConversation, 'sessions' | 'tentative' | 'choice' | 'plan' | 'context' | 'summary'>;
+export interface CaptureAsked {
+  /** As the engine spells the folder, which is part of the history's own name for it. */
+  readonly root: string;
+  readonly conversation: string;
+  readonly saved: Bindings;
+  readonly message: string;
+  readonly turn: string;
+  readonly at: number;
+  /** Something else was writing in the folder already. */
+  readonly unknownAuthor: boolean;
+}
+export type Owned = readonly [conversation: string, point: RewindPoint];
+/** What the turns left, read but not yet true: the engine first makes sure nothing started writing meanwhile. */
+export interface Sealing {
+  readonly ids: readonly string[];
+  readonly after: Snapshot;
+}
+
+export class History extends Restorer {
+  /** Sealed points whose record is not on the disk yet. */
+  readonly #publishing = new Set<string>();
+  readonly #names: Names;
+
+  private constructor(names: Names, data: string, root: ProtectedRoot) {
+    super(data, root);
+    this.#names = names;
+  }
+  /** Opens the history in Faber's data folder, finishes removals that were cut and lets go of what is too old. */
+  static async open(data: string, at: number, names: Names): Promise<History> {
+    const history = new History(names, ...(await Restorer.openData(data)));
+    try {
+      await history.load();
+      await history.recoverOwnCleanup();
+      await history.inspectProjects();
+      await history.cleanup(at);
+      return history;
+    } catch (error) {
+      history.close();
+      throw error;
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ capture
+
+  async capture({ root, conversation, saved, message, turn, at, unknownAuthor }: CaptureAsked): Promise<RewindPoint> {
+    const reader = await openRoot(root);
+    try {
+      const identity = bytesOf(reader.identity);
+      const folder = this.folderId(root, identity);
+      await this.admit(folder, CAPTURE_ROOM);
+      await this.prepareFolder(folder);
+      const before = await this.#snapshot(root, folder, reader);
+      const previous = this.#newestIn(folder);
+      const info: RewindPoint = { id: newId(), messageId: message, turnId: turn, at, coverage: coverageOf(before), sealed: false, cursor: { entry: null, turn: null } };
+      const point: Point = {
+        info, folder, root, root_identity: identity, conversation, parent: previous?.info.id ?? null, sequence: (previous?.sequence ?? 0) + 1, before, after: null,
+        saved: { ...saved, messages: [], piece_values: [], queued: [] }, writers: [`turn:${turn}`], unknown_author: unknownAuthor,
+      };
+      await this.savePoint(point);
+      this.points.set(info.id, point);
+      this.active.add(info.id);
+      return { ...info };
+    } finally {
+      reader.close();
+    }
+  }
+  #newestIn(folder: string): Point | undefined {
+    let newest: Point | undefined;
+    for (const point of this.points.values()) if (point.folder === folder && (!newest || point.sequence >= newest.sequence)) newest = point;
+    return newest;
+  }
+  async #snapshot(root: string, folder: string, reader: ProtectedRoot): Promise<Snapshot> {
+    await this.beginBatch(folder);
+    const snapshot = await this.#scan(root, folder, reader);
+    await this.finishBatch(snapshot);
+    return snapshot;
+  }
+  async #scan(root: string, folder: string, reader: ProtectedRoot): Promise<Snapshot> {
+    const last = this.#newestIn(folder);
+    const previous = last && (last.after ?? last.before);
+    const deadline = performance.now() + SCAN_MS;
+    const gitDir = this.folderDir(folder);
+    const list = (ignored: boolean): Promise<Uint8Array> => this.#names({ root, gitDir, ignored }, Math.max(0, deadline - performance.now()));
+    const listed = await list(false);
+    const ignored = await list(true);
+    const snapshot = emptySnapshot(listed.length <= LISTING_LIMIT && ignored.length <= LISTING_LIMIT);
+    for (const path of namesIn(ignored, snapshot)) {
+      snapshot.excluded.add(path.replace(/\/+$/, ''));
+      if (snapshot.excluded.size > PATH_LIMIT) {
+        snapshot.complete = false;
+        break;
+      }
+    }
+    const policy = new CapturePolicy(reader.path);
+    const paths = new Set<string>();
+    const nested = new Map<string, boolean>();
+    for (const path of namesIn(listed, snapshot)) {
+      // What is no plain file is only asked about once opening it fails: the safe open refuses it by itself.
+      if (policy.namesAllow(path) && !nestedRepository(reader.path, path, nested)) paths.add(path);
+      else snapshot.excluded.add(path.replace(/\/+$/, ''));
+      if (paths.size > PATH_LIMIT) {
+        snapshot.complete = false;
+        break;
+      }
+    }
+    let size = 0;
+    for (const path of [...paths].sort(byteOrder).slice(0, PATH_LIMIT)) {
+      if (performance.now() >= deadline) {
+        snapshot.complete = false;
+        snapshot.skipped.add(path);
+        continue;
+      }
+      const image = await this.#saveFile(path, { folder, reader, policy, snapshot, cached: previous?.files.get(path), left: BASELINE_LIMIT - size });
+      if (!image) continue;
+      size += image.bytes;
+      snapshot.files.set(path, image);
+    }
+    return snapshot;
+  }
+  /** Saves one file, or notes in the snapshot why not. One that changes while it is read gets a second try. */
+  async #saveFile(path: string, scan: Scan): Promise<Image | null> {
+    const { snapshot, reader } = scan;
+    for (let tries = 0; tries < 2; tries++) {
+      try {
+        const image = await this.#readFile(path, scan);
+        if (image) return image;
+        snapshot.excluded.add(path);
+        return null;
+      } catch (error) {
+        if (silentlyExcluded(reader.path, path)) {
+          snapshot.excluded.add(path);
+          return null;
+        }
+        if (notFound(error)) {
+          snapshot.absent.add(path);
+          return null;
+        }
+        if (codeOf(error) !== 'WouldBlock') break;
+      }
+    }
+    snapshot.skipped.add(path);
+    return null;
+  }
+  /** Null: the name led to a file the history may not read. */
+  async #readFile(path: string, { folder, reader, policy, cached, left }: Scan): Promise<Image | null> {
+    const { file, fingerprint, token: mark, protection: security, size } = await reader.openCaptured(path);
+    try {
+      if (size > FILE_LIMIT || size > left) throw new Fail('error.rewind.tooLarge');
+      const [identity, protection, token] = [bytesOf(fingerprint), bytesOf(security), mark ? bytesOf(mark) : undefined];
+      const unchanged = cached !== undefined && token !== undefined && cached.token === token && cached.identity === identity && cached.protection === protection && cached.bytes === size;
+      if (!(unchanged && policy.canReuseAdmission(path)) && !(await policy.allowsFile(path, file))) return null;
+      if (unchanged) {
+        this.work.filesReused++;
+        return cached;
+      }
+      const bytes = await file.readStable(fingerprint, size + 1);
+      if (bytes.length !== size) throw new Fail('error.rewind.storage');
+      this.work.filesRead++;
+      this.work.bytesRead += size;
+      const place = await this.writeCaptureBlob(folder, bytes);
+      return { ...place, bytes: size, protection, identity, ...(token === undefined ? {} : { token }) };
+    } finally {
+      file.close();
+    }
+  }
+
+  // --------------------------------------------------------------------------------------------------------------- seal
+
+  /** The points still open in a folder. */
+  #open(root: string): Point[] {
+    return [...this.points.values()].filter((point) => point.root === root && this.active.has(point.info.id) && !point.info.sealed);
+  }
+  openIn(root: string): Owned[] {
+    return this.#open(root).map((point) => [point.conversation, { ...point.info }]);
+  }
+  list(conversation: string): RewindPoint[] {
+    return [...this.points.values()].filter((point) => point.conversation === conversation).map(({ info }) => ({ ...info })).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  }
+  /** Where the AI's own session was before this turn: a restore can then cut that session instead of starting another. */
+  turnCursor(conversation: string, turn: string, cursor: RewindCursor, thread: string | undefined): void {
+    for (const point of this.points.values()) {
+      if (point.conversation !== conversation || point.info.turnId !== turn) continue;
+      if (point.info.cursor.turn === null) {
+        const saved = point.saved.sessions.codex ?? point.saved.tentative.codex;
+        const { native: _native, ...rest } = point.saved;
+        point.saved = saved && saved === thread && cursor.turn ? { ...rest, native: { thread: saved, before_turn: cursor.turn } } : rest;
+      }
+      point.info = { ...point.info, cursor: { ...cursor } };
+    }
+  }
+  recordWriters(conversation: string, writers: readonly string[]): void {
+    for (const point of this.points.values()) {
+      if (point.conversation === conversation && this.active.has(point.info.id)) point.writers = [...new Set([...point.writers, ...writers])].sort();
+    }
+  }
+  /** Reads what the turns left. It proves nothing by itself: something may have started writing meanwhile. */
+  async scanSeal(root: string): Promise<Sealing> {
+    const reader = await openRoot(root);
+    try {
+      const identity = bytesOf(reader.identity);
+      const folder = this.folderId(root, identity);
+      const ids = [...this.points.values()]
+        .filter((point) => point.folder === folder && point.root_identity === identity && this.active.has(point.info.id) && !point.info.sealed)
+        .map((point) => point.info.id);
+      if (ids.length === 0) throw new Fail('error.rewind.folderChanged');
+      return { ids, after: await this.#snapshot(root, folder, reader) };
+    } finally {
+      reader.close();
+    }
+  }
+  /** Makes it true in memory at once, then on the disk. A point whose record cannot be saved is not to be trusted. */
+  async seal({ ids, after }: Sealing, at: number): Promise<void> {
+    const { incomplete, skipped } = coverageOf(after);
+    const updates: Point[] = [];
+    for (const id of ids) {
+      const point = this.points.get(id);
+      if (!point) continue;
+      const { coverage } = point.info;
+      const info: RewindPoint = { ...point.info, sealed: true, coverage: { ...coverage, incomplete: coverage.incomplete || incomplete, skipped: coverage.skipped + skipped } };
+      updates.push({ ...point, info, after, review_shared: ids.length > 1 || point.unknown_author });
+    }
+    for (const point of updates) {
+      this.points.set(point.info.id, { ...point, info: { ...point.info, sealed: false } });
+      this.active.delete(point.info.id);
+      this.#publishing.add(point.info.id);
+    }
+    for (const [index, point] of updates.entries()) {
+      try {
+        await this.savePoint(point);
+      } catch (error) {
+        for (const { info } of updates.slice(index)) {
+          this.#publishing.delete(info.id);
+          const kept = this.points.get(info.id);
+          if (kept) kept.info = { ...info, sealed: false, coverage: { ...info.coverage, unavailable: true, incomplete: true } };
+        }
+        throw error;
+      }
+      this.points.set(point.info.id, point);
+      this.#publishing.delete(point.info.id);
+    }
+    await this.cleanupKnown(at);
+  }
+  protected publishing(id: string): boolean {
+    return this.#publishing.has(id);
+  }
+}
+
+interface Scan {
+  readonly folder: string;
+  readonly reader: ProtectedRoot;
+  readonly policy: CapturePolicy;
+  readonly snapshot: Snapshot;
+  readonly cached: Image | undefined;
+  /** The bytes this capture may still take. */
+  readonly left: number;
+}
+/** The names of a listing. One that is no text makes the snapshot incomplete: nothing can name that file later. */
+function* namesIn(listing: Uint8Array, snapshot: Snapshot): Generator<string> {
+  for (let at = 0; at < listing.length; ) {
+    const found = listing.indexOf(0, at);
+    const end = found < 0 ? listing.length : found;
+    if (end > at) {
+      let name: string | undefined;
+      try {
+        name = utf8(listing.subarray(at, end));
+      } catch {
+        snapshot.complete = false;
+      }
+      if (name !== undefined) yield name;
+    }
+    at = end + 1;
+  }
+}

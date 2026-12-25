@@ -4,6 +4,7 @@ import type { EngineCalls, EngineScreen, EngineStart, EngineWatch, ScreenMessage
 import type { Services, Shell } from '../contract/ports.ts';
 import { createLink } from '../desktop/link.ts';
 import { mediaOf } from '../engine/media.ts';
+import { NativeError } from '../native/index.ts';
 import { network } from '../projects/visual.ts';
 import { Fail, failureOnWire } from '../shared/failure.ts';
 import type { Host, HostParts } from './run.ts';
@@ -21,6 +22,13 @@ export const replyCalls = (services: () => Promise<Services>): Answers<'mediaRea
   mediaClear: async () => mediaOf(await services()).clear(),
   visualNetwork: async () => network((await services()).store.settings.now().webSearch),
 });
+
+/** Why the engine did not start, in what the person reads (src/desktop/refusal.ts): the reason and folder when known, never a stack. */
+export const refusedStart = (e: unknown): ShellCalls['refused']['args'] => {
+  if (e instanceof Fail) return { why: e.key, path: null, detail: `${e.key} ${e.detail ?? ''}`.trim() };
+  const { why = null, path = null } = (e instanceof NativeError && e.refusal) || {};
+  return { why, path, detail: e instanceof Error ? e.message : 'unknown' };
+};
 
 export const serveDesktop = (parent: Port, parts: HostParts): void => {
   let host: Promise<Host> | undefined;
@@ -63,8 +71,8 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
     host.then(
       () => void link.call('ready', null).catch(() => {}),
       (e: unknown) => {
-        const detail = e instanceof Fail ? `${e.key} ${e.detail ?? ''}`.trim() : e instanceof Error ? (e.stack ?? e.message) : 'unknown';
-        void link.call('refused', { why: e instanceof Fail ? e.key : null, path: null, detail }).catch(() => {});
+        console.error('faber: the engine did not start:', e);
+        void link.call('refused', refusedStart(e)).catch(() => {});
       },
     );
   };

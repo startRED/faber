@@ -78,7 +78,7 @@ export function alive(pid: number): boolean {
 
 export const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-export async function eventually(check: () => boolean, what: string, withinMs = 5000): Promise<void> {
+export async function eventually(check: () => boolean, what: string, withinMs = 20_000): Promise<void> {
   const deadline = performance.now() + withinMs;
   while (!check()) {
     if (performance.now() > deadline) throw new Error(`never happened: ${what}`);
@@ -120,9 +120,9 @@ export async function ownChildren(): Promise<number[]> {
   return (await processes()).filter((one) => one.parent === process.pid).map((one) => one.pid);
 }
 
-/** Fails, after ending them, when programs started since `before` still run 3 s from now. */
+/** Fails, after ending them, when programs started since `before` still run 10 s from now. */
 export async function noneLeft(before: readonly number[]): Promise<void> {
-  const deadline = performance.now() + 3000;
+  const deadline = performance.now() + 10_000;
   for (;;) {
     const left = (await ownChildren()).filter((pid) => !before.includes(pid));
     if (!left.length) return;

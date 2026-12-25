@@ -1,7 +1,7 @@
 // The versions of a message (parity T7): the conversations of the same family that hold the same messages before it and a
 // message of the person's own at its place. No second history is stored.
 import type { Services } from '../contract/ports.ts';
-import type { Message, Versions } from '../shared/model.ts';
+import type { BranchOf, Message, Versions } from '../shared/model.ts';
 
 interface Shape {
   readonly id: string;
@@ -69,4 +69,32 @@ export async function versionsOf(s: Services, id: string): Promise<Versions[]> {
     members.push({ id: member, createdAt: c.createdAt, messages: c.messages.map(({ id: m, role, at }) => ({ id: m, role, at })) });
   }
   return versionsAmong(members, id);
+}
+
+/**
+ * A conversation that goes takes no family apart: what branched from it now branches from where it came from (from the first
+ * of its branches when it was the first of the family), so the versions that stay keep finding each other. `heir` is where
+ * `gone` itself branched from, read before its record went. For `conversations.remove`; wired by the lane of turns.
+ */
+export async function keepFamily(s: Services, gone: string, heir: BranchOf | undefined): Promise<void> {
+  const ids = s.store.conversations.branches().filter(([, parent]) => parent === gone).map(([child]) => child);
+  const children: { id: string; createdAt: number }[] = [];
+  for (const id of ids) {
+    const c = await s.conversations.open(id).catch(() => undefined);
+    if (c) children.push({ id, createdAt: c.createdAt });
+  }
+  // The folder lists files in no fixed order: the oldest branch is the first, then by id.
+  children.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  let next = heir;
+  for (const { id } of children) {
+    const own = s.conversations.get(id)?.branchOf;
+    const from = next;
+    s.conversations.edit(id, 'conversations', (c) => {
+      if (from) c.branchOf = from;
+      else delete c.branchOf;
+    });
+    if (!next && own) next = { conversationId: id, messageId: own.messageId };
+    // Written before the answer: the chat they branched from is gone already.
+    await s.conversations.saved(id).catch(() => s.log('a branch of a deleted conversation could not be saved'));
+  }
 }

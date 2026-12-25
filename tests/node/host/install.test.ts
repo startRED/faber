@@ -26,7 +26,7 @@ const gateOf = (busy = (): boolean => false) => {
     admit: () => close('idle', busy())(),
     admitStopping: () => close('stopping', false)(),
     noteResume: async () => void asked.push('note'),
-    resumeAfterUpdate: async () => {},
+    resumeAfterUpdate: async () => [],
   };
   return { gate, asked };
 };

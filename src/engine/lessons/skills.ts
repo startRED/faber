@@ -12,12 +12,13 @@ import { lstat, readFile, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Services } from '../../contract/ports.ts';
 import { codeOf, missing } from '../../lib/files.ts';
+import { list, remove, rootOf, validName, write, writtenHash } from '../../projects/project_skills.ts';
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { ProjectSkill } from '../../shared/projects.ts';
 import type { Lesson, LessonSkill } from '../../shared/store.ts';
 import { SKILL_NOTE, carried, refused, rememberWritten, skillName, skills } from '../../store/lessons.ts';
-import { type ProjectSkillFiles, trusted } from '../memory/trusted.ts';
+import { trusted } from '../memory/trusted.ts';
 
 /** One lesson skill as the record has it. */
 interface Topic {
@@ -30,8 +31,6 @@ type Listed = ReadonlyMap<string, ProjectSkill>;
 
 /** A skill's whole folder is at most this much, or it would not be listed as in use. */
 const SKILL_BYTES = 1024 * 1024;
-const rootOf = (folder: string): string => join(folder, '.agents', 'skills');
-const validName = (name: string): boolean => name.length <= 64 && /^[a-z\d]+(?:-[a-z\d]+)*$/.test(name);
 const wroteThis = (topic: Topic, revision: string | undefined): boolean => revision !== undefined && topic.wrote.has(revision);
 
 /** Whether a skill folder reads as one the lessons wrote. Asked only when the record cannot say, to take a skill out of use. */
@@ -77,13 +76,13 @@ export interface LessonSkills {
   revoke(project: string, lessons: readonly Lesson[], topic: string): Promise<void>;
 }
 
-export function lessonSkills(s: Services, files: ProjectSkillFiles): LessonSkills {
+export function lessonSkills(s: Services): LessonSkills {
   const store = trusted(s);
   const listed: LessonSkills['listed'] = async ({ id, path }) => {
-    const { skills: found } = await files.list(path, await store.keptSkills(id));
+    const { skills: found } = await list(path, await store.keptSkills(id));
     return new Map(found.map((skill) => [skill.name, skill]));
   };
-  const hashOf = ({ name, description, text }: LessonSkill): string => files.writtenHash(name, description, text);
+  const hashOf = ({ name, description, text }: LessonSkill): string => writtenHash(name, description, text);
   const revokeWrote = async (project: string, name: string, wrote: ReadonlySet<string>): Promise<void> => {
     const hashes = (await store.keptSkills(project))[name] ?? [];
     if (hashes.some((hash) => wrote.has(hash))) await store.revokeSkill(project, name);
@@ -91,7 +90,7 @@ export function lessonSkills(s: Services, files: ProjectSkillFiles): LessonSkill
 
   /** Writes one skill and approves that text alone: an earlier one, put back as it was, does not load. */
   const writeSkill = async (place: Place, { name, description, text }: LessonSkill): Promise<void> => {
-    const hash = await files.write(place.path, name, description, text);
+    const hash = await write(place.path, name, description, text);
     await store.revokeSkill(place.id, name);
     await store.keepSkill(place.id, name, hash);
   };
@@ -106,7 +105,7 @@ export function lessonSkills(s: Services, files: ProjectSkillFiles): LessonSkill
     if (ours) {
       // This record's own text, of now or earlier, wherever it came back from: it goes, if it is still that text now.
       if (!wroteThis(topic, (await listed(place)).get(name)?.revision)) return;
-      await files.remove(place.path, name);
+      await remove(place.path, name);
     }
     // Only where nothing is: what someone put there meanwhile is theirs.
     if (topic.skill && (await freed(join(rootOf(place.path), name), !ours && now !== undefined))) await writeSkill(place, topic.skill);

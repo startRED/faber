@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { type ProjectsPlus, projectsWith } from '../../../src/engine/projects.ts';
+import { Fail } from '../../../src/shared/failure.ts';
 import { projectsBench, refusal, type ProjectsBench } from './support/projects.ts';
 
 const DAMAGED = '[{"id": "p", "limits"';
@@ -132,4 +134,139 @@ test('what the person said never to touch holds when its record cannot be read, 
   writeFileSync(join(b.data, 'decisions-kept.json'), '{"');
   assert.deepEqual(await b.projects.neverTouch(id, path), [join(path, 'secret')], 'a rule this run has seen');
   assert.equal(await refusal(b.projects.neverTouch('other', path)), 'error.store.corrupt', 'nothing says what is forbidden: no start');
+});
+
+test('removing a project waits for its work, ends its apps first and never touches the folder', async () => {
+  const done: string[] = [];
+  let held = true;
+  const b = await projectsBench({
+    more: {
+      projects: projectsWith((s) => ({
+        stopApps: async (id) => {
+          done.push(`apps ${s.store.projects.now().some((p) => p.id === id)}`);
+          if (held) throw new Fail('error.runApp.held');
+        },
+        endTerminals: (id) => void done.push(`terminals ${s.store.projects.now().some((p) => p.id === id)}`),
+      })),
+    },
+  });
+  const path = b.folder('site', { 'a.txt': 'a', '.faber/taste.md': '- Warm.\n' });
+  const { id } = await b.projects.openFolder(path);
+  const other = await b.projects.openFolder(b.folder('other'));
+  const c = inProject(b, id);
+  b.working.add(c);
+  assert.equal(await refusal(b.ask('remove_project', { id })), 'error.project.busy');
+  assert.deepEqual(done, []);
+  b.working.clear();
+  assert.equal(await refusal(b.ask('remove_project', { id })), 'error.runApp.held');
+  assert.ok(b.projects.get(id), 'an app that cannot be ended leaves the project in the list');
+  held = false;
+  const gone: unknown[] = [];
+  b.s.news.on('projects', (news) => gone.push(news));
+  await b.ask('remove_project', { id });
+  assert.deepEqual(done, ['apps true', 'apps true', 'terminals false']);
+  assert.deepEqual(gone, [{ project: id, removed: true }]);
+  assert.deepEqual((await b.ask('projects', {})).map((p) => p.id), [other.id]);
+  assert.equal(readFileSync(join(path, 'a.txt'), 'utf8') + readFileSync(join(path, '.faber/taste.md'), 'utf8'), 'a- Warm.\n');
+  assert.ok(b.s.conversations.get(c), 'its conversations stay');
+  assert.equal(await refusal(b.ask('remove_project', { id })), 'error.project.notFound');
+});
+
+test('a moved project gets its new folder and keeps everything else', async () => {
+  const b = await projectsBench();
+  const [old, now, other] = [b.folder('old'), b.folder('new'), b.folder('other')];
+  const { id } = await b.projects.openFolder(old);
+  await b.projects.openFolder(other);
+  await b.projects.edit(id, (p) => ({ ...p, paused: true }));
+  await b.ask('save_environment', { name: 'Work', folders: [old, other] });
+  const c = inProject(b, id);
+  assert.equal(await refusal(b.ask('repoint_project', { id, path: join(b.base, 'none') })), 'error.project.missing');
+  assert.equal(await refusal(b.ask('repoint_project', { id, path: b.folder('home/.ssh') })), 'error.workingFolder');
+  assert.equal(await refusal(b.ask('repoint_project', { id, path: other })), 'error.project.changed', 'another project has it');
+  assert.equal(await refusal(b.ask('repoint_project', { id: '../x', path: now })), 'error.journal.badId');
+  assert.equal(await refusal(b.ask('repoint_project', { id: 'none', path: now })), 'error.project.notFound');
+  b.working.add(c);
+  assert.equal(await refusal(b.ask('repoint_project', { id, path: now })), 'error.project.busy');
+  b.working.clear();
+  assert.equal(b.projects.get(id)?.path, old);
+  const moved = await b.ask('repoint_project', { id, path: now });
+  assert.deepEqual(moved, { id, name: 'new', path: now, separateCopies: true, paused: true, state: 'present', repository: true });
+  assert.deepEqual(b.asked, [`retire ${c} true`], 'its process works in the old folder');
+  const view = await b.ask('recents', {});
+  assert.deepEqual(view.folders.map((f) => f.path), [now, other]);
+  assert.deepEqual(view.environments[0]?.folders.map((f) => f.path), [now, other]);
+});
+
+test('the dialog picks a folder, a closed one changes nothing, and a hidden Faber never opens it to move a project', async () => {
+  const b = await projectsBench({ test: false });
+  const path = b.folder('site');
+  assert.equal(await refusal(b.ask('add_project', {})), 'error.host.noWindow');
+  b.picks.push(null, path, null);
+  assert.equal(await b.ask('add_project', {}), null);
+  const made = await b.ask('add_project', {});
+  assert.equal(made?.path, path);
+  assert.equal(await b.ask('repoint_project', { id: made!.id }), null);
+  const hidden = await projectsBench();
+  assert.equal(await refusal(hidden.ask('repoint_project', { id: 'p' })), 'error.project.missing');
+  assert.deepEqual(hidden.asked, []);
+});
+
+test('an environment opens what it can, its first folder the most recent', async () => {
+  const b = await projectsBench();
+  const [one, two] = [b.folder('one'), b.folder('two')];
+  await b.ask('save_environment', { name: ' Both ', folders: [one, two] });
+  const [saved] = (await b.ask('recents', {})).environments;
+  assert.equal(saved?.name, 'Both');
+  assert.deepEqual((await b.ask('start_environment', { id: saved!.id })).map((p) => p.path), [one, two]);
+  assert.deepEqual(b.store.recents.now().folders, [one, two]);
+  rmSync(one, { recursive: true });
+  assert.deepEqual((await b.ask('start_environment', { id: saved!.id })).map((p) => p.path), [two]);
+  rmSync(two, { recursive: true });
+  assert.equal(await refusal(b.ask('start_environment', { id: saved!.id })), 'error.recents.gone');
+  await b.ask('forget_recent', { path: one });
+  assert.deepEqual((await b.ask('recents', {})).folders, [{ path: two, name: 'two', parent: b.base, reason: 'reason.recents.gone' }]);
+  await b.ask('forget_environment', { id: saved!.id });
+  assert.equal(await refusal(b.ask('start_environment', { id: saved!.id })), 'error.environment.gone');
+  assert.equal(await refusal(b.ask('save_environment', { name: '', folders: [b.base] })), 'error.environment.name');
+});
+
+test('the person chooses how conversations start, pauses a project and sets its limits', async () => {
+  const b = await projectsBench();
+  const { id } = await b.projects.openFolder(b.folder('site'));
+  const starts = { choice: { vendor: 'claude' as const, model: 'opus' }, access: 'plan' as const };
+  await b.ask('project_starts', { projectId: id, starts });
+  assert.deepEqual(b.projects.get(id)?.starts, starts);
+  await b.ask('project_starts', { projectId: id });
+  assert.equal('starts' in b.projects.get(id)!, false);
+  const c = inProject(b, id);
+  b.working.add(c);
+  assert.equal((await b.ask('project_pause', { projectId: id, paused: true })).paused, true);
+  assert.deepEqual(b.asked, [`interrupt ${c}`]);
+  assert.equal(b.projects.whyRefused(id, 'reviewHelper'), 'reason.project.paused');
+  assert.equal('paused' in (await b.ask('project_pause', { projectId: id, paused: false })), false);
+  assert.deepEqual((await b.ask('project_limits', { projectId: id, limits: { proposeBeforeStart: true } })).limits, { proposeBeforeStart: true });
+  assert.equal(b.projects.whyRefused(id, 'childConversation'), 'reason.project.proposeBeforeStart');
+  assert.equal(await refusal(() => b.ask('project_limits', { projectId: id })), 'error.host.badArgs');
+  assert.equal(await refusal(() => b.ask('project_limits', { projectId: id, limits: {}, rules: 'Ask before publishing' })), 'error.host.badArgs');
+  assert.equal(await refusal(() => b.ask('project_limits', { projectId: id, rules: 'Be kind.' })), 'error.project.rules');
+});
+
+test('the list hides private automation, and says when a folder went away while nobody looked', async () => {
+  const b = await projectsBench({ seed: (data, base) => writeFileSync(join(data, 'projects.json'), JSON.stringify([{ id: 'p', name: 'site', path: join(base, 'site'), schedules: { secret: 1 }, workflows: [], other: 1 }])) });
+  const path = b.folder('site');
+  await (b.projects as ProjectsPlus).refreshFolders();
+  assert.deepEqual(await b.ask('projects', {}), [{ id: 'p', name: 'site', path, separateCopies: true, other: 1, state: 'present', repository: true }]);
+  rmSync(path, { recursive: true });
+  let said = 0;
+  b.s.news.on('listed', () => (said += 1));
+  await (b.projects as ProjectsPlus).refreshFolders();
+  await (b.projects as ProjectsPlus).refreshFolders();
+  assert.equal((await b.ask('projects', {}))[0]?.state, 'missing');
+  assert.equal(said, 1);
+  // The window comes to the front.
+  await b.engine.start();
+  b.folder('site');
+  b.s.news.say('focused', {});
+  for (let i = 0; i < 100 && b.projects.get('p')?.state !== 'present'; i += 1) await new Promise((again) => setTimeout(again, 10));
+  assert.equal(b.projects.get('p')?.state, 'present');
 });
