@@ -1,0 +1,103 @@
+// One conversation's private profile and the next one's, in the real Electron with the real views, against a site that tries to
+// join them: it sends something as its page closes, and sets a cookie in an answer that comes later. Off-screen, on servers of
+// its own. Run by hand: `node tests/node/desktop/profiles.proof.mjs`.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:https';
+import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { selfSigned } from './certificate.mjs';
+
+const place = path.resolve(process.env.FABER_PROOF_DIR ?? 'F:/wt/ts-tmp/desktop', 'profiles');
+if (!process.versions.electron) {
+  rmSync(place, { recursive: true, force: true });
+  mkdirSync(place, { recursive: true });
+  selfSigned(place);
+  const { SystemRoot = 'C:\\Windows' } = process.env;
+  const child = spawn(path.resolve(import.meta.dirname, '../../../node_modules/electron/dist/electron.exe'), [import.meta.filename], {
+    stdio: 'inherit', env: { SystemRoot, PATH: path.join(SystemRoot, 'System32'), TEMP: place, TMP: place, FABER_PROOF_DIR: path.dirname(place) },
+  });
+  const late = setTimeout(() => child.kill(), 600_000);
+  const code = await new Promise((done) => child.once('exit', done));
+  clearTimeout(late);
+  await wait(1500);
+  rmSync(place, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  process.exit(code ?? 1);
+}
+
+const { app, BrowserWindow } = await import('electron');
+const { createLot } = await import('../../../src/desktop/pane/lot.ts');
+const { createViews } = await import('../../../src/desktop/pane/views.ts');
+app.setPath('userData', path.join(place, 'profile'));
+app.on('window-all-closed', () => {});
+app.on('certificate-error', (event, _contents, _url, _error, _certificate, done) => {
+  event.preventDefault();
+  done(true);
+});
+
+const LATE = 700;
+/** How the page says goodbye: what the reviewer of 2026-12-25 tried. */
+const WAYS = {
+  'a beacon every 20 ms': 'setInterval(() => navigator.sendBeacon("/late"), 20)',
+  'a beacon every 250 ms': 'setInterval(() => navigator.sendBeacon("/late"), 250)',
+  'a kept request every 20 ms': 'setInterval(() => fetch("/late", { method: "POST", keepalive: true }), 20)',
+  'one beacon as it goes': 'addEventListener("pagehide", () => navigator.sendBeacon("/late"))',
+};
+let way = '';
+let late = 0;
+const firsts = [];
+const server = createServer({ key: readFileSync(path.join(place, 'key.pem')), cert: readFileSync(path.join(place, 'cert.pem')) }, (request, response) => {
+  if (request.url === '/late') {
+    late += 1;
+    return setTimeout(() => response.writeHead(204, { 'Set-Cookie': `who=${firsts.length}; Max-Age=9999` }).end(), LATE);
+  }
+  if (request.url === '/') firsts.push({ cookie: request.headers.cookie ?? '', known: request.socket.isSessionReused() });
+  response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<title>a</title><script>${way}</script>`);
+});
+
+async function proof() {
+  await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+  const url = `https://127.0.0.1:${server.address().port}/`;
+  const window = new BrowserWindow({ show: false, x: -32000, y: -32000, width: 900, height: 700, skipTaskbar: true });
+  window.showInactive();
+  await window.loadURL('data:text/html,the screen');
+  let finished = 0;
+  const views = createViews({
+    lot: createLot(), window: () => window, dataDir: place, frame: () => '#08080a', language: () => 'en', appControl: () => {}, testing: true,
+    news: ({ what }) => { if (what.kind === 'finished') finished += 1; }, menu: () => {}, attended: () => false, leave: () => true,
+  });
+  const { paneOpen, paneLoad, paneClose, paneBlockedHosts } = views.handlers;
+  await paneBlockedHosts({ hosts: [] });
+  let opening = 0;
+  const visit = async (profile) => {
+    await paneOpen({ view: 'main', opening: ++opening, profile });
+    const before = finished;
+    await paneLoad({ view: 'main', url });
+    for (const over = performance.now() + 30_000; finished === before; await wait(20)) assert.ok(performance.now() < over, 'the page loaded');
+    await wait(200);
+    await paneClose({ view: 'main' });
+  };
+  const folder = path.join(place, 'browser-developer-profile');
+  for (const [kind, profile] of [['private', () => ({ kind: 'private', name: `faber-pane-${opening}` })], ['developer', () => ({ kind: 'developer', folder, extensions: [] })]]) {
+    for (const [name, script] of Object.entries(WAYS)) {
+      way = script;
+      firsts.length = 0;
+      late = 0;
+      for (let turn = 0; turn < 12; turn += 1) {
+        await visit(profile());
+        // Half the time the next one opens while the answer is on its way, and half after it came.
+        if (turn % 2) await wait(LATE + 300);
+      }
+      assert.ok(late > 0, `${name}: the site did send something`);
+      assert.equal(firsts.filter(({ cookie }) => cookie).length, 0, `${kind}, ${name}: a cookie of the one before`);
+      if (kind === 'private') assert.equal(firsts.filter(({ known }) => known).length, 0, `${name}: a connection of the one before`);
+      console.log(`${kind}, ${name}: ok (${firsts.length} times, ${late} sent)`);
+    }
+  }
+}
+
+app.whenReady().then(proof).then(() => 0, (error) => {
+  console.error(error);
+  return 1;
+}).then((code) => app.exit(code));

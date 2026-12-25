@@ -1,6 +1,6 @@
 // The profiles the browser's views open on. A private one lives in memory; the developer one is a folder of its own and runs
-// the extensions the person picked. Electron keeps a session until the app ends, so a private profile whose last view closed
-// is wiped and given to the next one the engine names: it is private to one profile at a time, and always starts clean.
+// the extensions the person picked. A private one is never given out twice: what a page sends as it closes is answered after
+// any clearing, and a cookie in that answer, or a connection a server knows again, would join two conversations.
 import { app, session, type Session, type WebContents } from 'electron';
 import path from 'node:path';
 import type { PaneProfile } from '../../contract/pane.ts';
@@ -47,10 +47,11 @@ export interface Held {
 type Kept = Held & { key: string; users: number; ready: Promise<void> };
 
 export interface Profiles {
-  /** The session of `profile`, clean if no view is on it. `capture` holds its requests to this PC. */
+  /** The session of `profile`, clean if no view is on it, and for a private one never used before. `capture` holds its
+   * requests to this PC. */
   take(profile: PaneProfile, capture: readonly string[] | null): Promise<Held>;
-  /** A view no longer uses it. */
-  leave(held: Held): void;
+  /** A view no longer uses it, and its page is gone once `gone` is. */
+  leave(held: Held, gone: Promise<void>): void;
   clear(held: Held): Promise<void>;
   /** Clears the developer profile for good: its data and the extensions it loaded. */
   forgetDeveloper(folder: string): Promise<void>;
@@ -59,10 +60,9 @@ export interface Profiles {
 /** `mayGo` holds every page a main frame loads, however it started. */
 export function createProfiles(dataDir: string, mayGo: (url: string) => boolean, saw: (contents: WebContents, url: string) => void, permits: Permits): Profiles {
   const held = new Map<string, Kept>();
-  const spare: Session[] = [];
   const developers = new Map<string, Session>();
-  /** A clearing under way: a profile is not given out before it ends. */
-  const clearing = new Map<Session, Promise<void>>();
+  /** Until the last page of the developer profile is gone. */
+  let leaving = Promise.resolve();
   let slots = 0;
   const trusts = new WeakMap<Session, Trust>();
   const trustOf = (made: Session): Trust => {
@@ -89,13 +89,16 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
     return made;
   }
 
+  function privateSession(): Session {
+    // A name without `persist:` is a profile in memory only.
+    const made = session.fromPartition(`faber-pane-${++slots}`);
+    guardSession(made, saw, permits);
+    return made;
+  }
+
   function clean(made: Session): Promise<void> {
     trustOf(made).clear();
-    const work = wipe(made).finally(() => {
-      if (clearing.get(made) === work) clearing.delete(made);
-    });
-    clearing.set(made, work);
-    return work;
+    return wipe(made);
   }
 
   return {
@@ -104,14 +107,10 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
       let kept = held.get(key);
       if (!kept) {
         const developer = profile.kind === 'developer';
-        let made = developer ? developerSession(profile.folder) : spare.pop();
-        if (!made) {
-          // A name without `persist:` is a profile in memory only.
-          made = session.fromPartition(`faber-pane-${++slots}`);
-          guardSession(made, saw, permits);
-        }
+        const made = developer ? developerSession(profile.folder) : privateSession();
         guardRequests(made, developer, capture);
-        kept = { key, session: made, developer, trust: trustOf(made), users: 0, ready: clearing.get(made) ?? Promise.resolve() };
+        // The one on the disk is used again: cleared once its last page can send nothing more, with what was on its way.
+        kept = { key, session: made, developer, trust: trustOf(made), users: 0, ready: developer ? leaving.then(() => clean(made)) : Promise.resolve() };
         held.set(key, kept);
       }
       kept.users += 1;
@@ -124,15 +123,14 @@ export function createProfiles(dataDir: string, mayGo: (url: string) => boolean,
       }
       return kept;
     },
-    leave(one) {
+    leave(one, gone) {
       const kept = one as Kept;
       kept.users -= 1;
       if (kept.users > 0) return;
       if (held.get(kept.key) === kept) held.delete(kept.key);
-      const done = clean(kept.session);
-      // One that could not be cleared is never used again.
-      if (kept.developer) void done.catch(() => {});
-      else void done.then(() => spare.push(kept.session), () => {});
+      if (kept.developer) leaving = gone;
+      // What it holds goes, from the disk or from memory. A developer one taken again meanwhile is cleared by that.
+      void gone.then(() => (held.has(kept.key) ? undefined : clean(kept.session))).catch(() => {});
     },
     clear: (one) => clean(one.session),
     async forgetDeveloper(folder) {

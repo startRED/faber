@@ -136,6 +136,7 @@ export function createViews(host: ViewsHost): Views {
     entry.find?.close();
     const { contents, view, held } = entry;
     const window = host.window();
+    const gone = contents.isDestroyed() ? Promise.resolve() : new Promise<void>((done) => contents.once('destroyed', done));
     if (!contents.isDestroyed()) {
       const focused = contents.isFocused();
       if (contents.debugger.isAttached()) contents.debugger.detach();
@@ -147,7 +148,7 @@ export function createViews(host: ViewsHost): Views {
       }
       contents.close();
     }
-    profiles.leave(held);
+    profiles.leave(held, gone);
   }
 
   /** The view died or lost its page: the engine hears it once. */
@@ -165,7 +166,7 @@ export function createViews(host: ViewsHost): Views {
     const held = await profiles.take(profile, name === 'capture' ? capture.blockedHosts : null);
     const window = host.window();
     if (overtaken() || !window) {
-      profiles.leave(held);
+      profiles.leave(held, Promise.resolve());
       throw new Error('the browser closed');
     }
     const view = new WebContentsView({

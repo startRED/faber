@@ -3,24 +3,20 @@
 // the list is this script's own. Run by hand: `node tests/node/desktop/questions.proof.mjs`.
 // `--first` ends after the first question of a fresh start and says how long its card took.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createSecure } from 'node:https';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { selfSigned } from './certificate.mjs';
 
 const place = path.resolve(process.env.FABER_PROOF_DIR ?? 'F:/wt/ts-tmp/desktop', 'questions');
 if (!process.versions.electron) {
   rmSync(place, { recursive: true, force: true });
   mkdirSync(place, { recursive: true });
   const { SystemRoot = 'C:\\Windows' } = process.env;
-  // A certificate no computer trusts, made for this run. Git for Windows brings the program, not always in one place.
-  const openssl = ['Git/mingw64/bin', 'Git/usr/bin', 'OpenSSL/bin'].map((folder) => `C:/Program Files/${folder}/openssl.exe`).find((file) => existsSync(file));
-  const config = path.join(place, 'openssl.cnf');
-  writeFileSync(config, '[req]\ndistinguished_name = name\nx509_extensions = more\n[name]\n[more]\nsubjectAltName = IP:127.0.0.1\n');
-  execFileSync(process.env.OPENSSL ?? openssl, ['req', '-x509', '-config', config, '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
-    '-keyout', path.join(place, 'key.pem'), '-out', path.join(place, 'cert.pem')], { stdio: 'ignore', env: { SystemRoot, OPENSSL_CONF: config } });
+  selfSigned(place);
   const child = spawn(path.resolve(import.meta.dirname, '../../../node_modules/electron/dist/electron.exe'), [import.meta.filename, ...process.argv.slice(2)], {
     stdio: 'inherit', env: { SystemRoot, PATH: path.join(SystemRoot, 'System32'), TEMP: place, TMP: place, FABER_PROOF_DIR: path.dirname(place) },
   });
@@ -137,7 +133,7 @@ async function proof() {
   assert.equal(await first.run('!!document.querySelector("input[type=checkbox]")'), false);
   await press('ok');
   assert.equal(await alerted, 'went on');
-  if (process.argv.includes('--first')) return;
+  if (process.argv.includes('--first')) return paneClose({ view: 'main' });
   const answered = run('confirm("sure?")');
   await press('ok');
   assert.equal(await answered, true);
