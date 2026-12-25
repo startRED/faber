@@ -41,6 +41,8 @@ test('a path is used only where it really leads', windows, async (t) => {
   }
   assert.ok(!(await uses(root, 'Write', path.join(outside, 'new'))));
   assert.ok(await uses(root, 'Write', path.join(root, 'new')) && (await uses(root, 'Write', path.join(root, 'new').toUpperCase())));
+  const file = put(path.join(root, 'kept.txt'));
+  assert.ok((await uses(root, 'Write', file)) && !(await uses(root, 'Write', `${file}\\`)) && !(await uses(root, 'Read', `${file}/`)), 'a file is no folder');
   link(outside, path.join(root, 'escape'));
   link(path.join(root, 'nowhere'), path.join(root, 'dangling'));
   assert.ok(!(await uses(root, 'Write', 'escape/new')) && !(await uses(root, 'Read', 'escape/key')) && !(await uses(root, 'Write', 'dangling/x')));
