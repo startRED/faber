@@ -2,19 +2,20 @@
 // refuses to delete.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
+import { Worker } from 'node:worker_threads';
 import { antigravityDriver } from '../../../src/drivers/agy/open.ts';
 import { agyFolder } from '../../../src/drivers/agy/folders.ts';
 import type { Session } from '../../../src/drivers/contract.ts';
 import { connectStoreRoots } from '../../../src/store/permissions.ts';
-import { removeTree, spawn } from '../../../src/native/index.ts';
-import { removeFolder } from '../../../src/store/removal.ts';
+import { openMemoryDirectory, removeTree, spawn } from '../../../src/native/index.ts';
+import { removeFolder, removeWithin } from '../../../src/store/removal.ts';
 import { folder, server } from '../drivers/agy_support.ts';
 import { identityOf, launcherOf, launchOf } from '../drivers/open_support.ts';
-import { FakeProcess, Heard } from '../drivers/replay.ts';
+import { FakeProcess, Heard, TEMPORARY } from '../drivers/replay.ts';
 import { atEnd, node, until, windows } from './helpers.ts';
 
 connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] });
@@ -58,6 +59,8 @@ test('one folder in use holds the removal for one limit, and all the rest goes',
   assert.ok(!existsSync(tree), 'it goes once the program is gone');
   await removeFolder(tree);
   await removeFolder(join(tree, 'never', 'there'));
+  const spentOnFile = await took(assert.rejects(removeFolder(file(tree)), { code: 'NotADirectory' }));
+  assert.ok(spentOnFile < 1_500 && existsSync(tree), `a file in its place is refused at once, not after ${spentOnFile} ms`);
 });
 
 test('a link Windows does not let go is never gone through', { skip: !windows }, async (t) => {
@@ -111,15 +114,16 @@ test('the folder above exchanged for a link between two tries leads nowhere else
 
 /**
  * Works in `sub\\a`, when there is one. Once the first file of `sub\\b` goes it takes all of `sub` away, and makes a junction of
- * the empty folder where it stands, which holding a folder open does not prevent. Says 0 when it did.
+ * the empty folder where it stands, which holding a folder open does not prevent. Says 0 when it did. With two
+ * names it only tries to make the junction.
  */
-const EXCHANGER = `param([string]$Sub, [string]$Away, [string]$To)
-Add-Type @'
+const EXCHANGER = `Add-Type -OutputType ConsoleApplication -OutputAssembly exchanger.exe @'
 using System; using System.IO; using System.Runtime.InteropServices; using System.Text; using Microsoft.Win32.SafeHandles;
 public static class Exchanger {
   [DllImport("kernel32", SetLastError=true, CharSet=CharSet.Unicode)] static extern SafeFileHandle CreateFileW(string n, uint a, uint s, IntPtr p, uint c, uint f, IntPtr t);
   [DllImport("kernel32", SetLastError=true)] static extern bool DeviceIoControl(SafeFileHandle h, uint c, byte[] i, int n, IntPtr o, int m, out int r, IntPtr v);
   [DllImport("kernel32", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool MoveFileExW(string a, string b, uint f);
+  public static void Main(string[] a) { Console.WriteLine("said " + (a.Length == 2 ? Set(a[0], a[1]) : Run(a[0], a[1], a[2]))); }
   static int Set(string at, string to) {
     using (var h = CreateFileW(at, 0x100, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
       if (h.IsInvalid) return Marshal.GetLastWin32Error();
@@ -147,14 +151,24 @@ public static class Exchanger {
   }
 }
 '@
-"said " + [Exchanger]::Run($Sub, $Away, $To)
 `;
+let made: Promise<string> | undefined;
+let madeIn: string | undefined;
+/** The program, compiled once for all the tests here: that takes seconds, or a minute when the PC is busy. */
+const exchanger = (): Promise<string> =>
+  (made ??= (async () => {
+    mkdirSync(TEMPORARY, { recursive: true });
+    madeIn = mkdtempSync(join(TEMPORARY, 'exchanger-'));
+    writeFileSync(join(madeIn, 'make.ps1'), EXCHANGER);
+    await run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'make.ps1'], { cwd: madeIn, windowsHide: true });
+    return join(madeIn, 'exchanger.exe');
+  })());
+after(() => (madeIn === undefined ? undefined : removeFolder(madeIn)));
 
 for (const how of ['removeFolder', 'removeTree with keepRoot'] as const) {
   test(`a folder made a link where it stands while it is emptied leads nowhere: ${how}`, { skip: !windows, timeout: 90_000 }, async (t) => {
     const outer = folder(t);
-    const script = join(outer, 'exchanger.ps1');
-    writeFileSync(script, EXCHANGER);
+    const exe = await exchanger();
     const many = Array.from({ length: 1_500 }, (_, i) => join('b', `${i}`));
     const names = Array.from({ length: 20 }, (_, i) => `c${i}`);
     let exchanged = 0;
@@ -167,7 +181,7 @@ for (const how of ['removeFolder', 'removeTree with keepRoot'] as const) {
       for (const name of many) writeFileSync(join(sub, name), '');
       // The same names on both sides: one read in the folder must not be removed through the link.
       for (const name of names) for (const dir of [sub, theirs]) writeFileSync(join(dir, name), '');
-      const program = await spawn({ file: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, sub, away, theirs], cwd: outer });
+      const program = await spawn({ file: exe, args: [sub, away, theirs], cwd: outer });
       atEnd(t, () => { program.close(); });
       const said = until(program.stdout, /said -?\d+/);
       await until(program.stdout, 'here');
@@ -180,6 +194,71 @@ for (const how of ['removeFolder', 'removeTree with keepRoot'] as const) {
     assert.ok(exchanged > 0, 'the folder was never made a link in time');
   });
 }
+
+test('a folder on the way exchanged for a link without stopping leads nowhere', { skip: !windows, timeout: 60_000 }, async (t) => {
+  const outer = folder(t);
+  const [project, outside] = [join(outer, 'project'), join(outer, 'outside')];
+  const names = Array.from({ length: 80 }, (_, i) => `s${i}`);
+  for (const name of names) for (const root of [join(project, '.agents', 'skills'), outside]) file(root, name, 'in.txt');
+  const count = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker(`
+    const { parentPort, workerData: [project, outside, count] } = require('node:worker_threads');
+    const fs = require('node:fs');
+    const [skills, aside] = [project + '/.agents/skills', project + '/aside'];
+    const sure = (work) => { for (let i = 0; i < 100000; i++) try { return work(); } catch {} };
+    let [done, stop] = [0, false];
+    parentPort.on('message', () => { stop = true; });
+    const again = () => {
+      try { fs.renameSync(skills, aside); } catch { return stop ? parentPort.postMessage(done) : setImmediate(again); }
+      // Node makes a folder first and then the link of it: one it could not finish, because a removal held it, is in the way.
+      sure(() => {
+        try { fs.symlinkSync(outside, skills, 'junction'); } catch (error) { fs.rmdirSync(skills); throw error; }
+      });
+      sure(() => fs.rmdirSync(skills));
+      sure(() => fs.renameSync(aside, skills));
+      done++;
+      Atomics.add(count, 0, 1);
+      stop ? parentPort.postMessage(done) : setImmediate(again);
+    };
+    parentPort.postMessage('here');
+    again();`, { eval: true, workerData: [project, outside, count] });
+  atEnd(t, async () => { await worker.terminate(); });
+  const next = (): Promise<unknown> => new Promise((resolve, reject) => { worker.once('message', resolve).once('error', reject); });
+  await next();
+  for (const name of names) {
+    // A removal holds the way, so nothing is exchanged while one runs: each begins at any moment of a new exchange.
+    const before = Atomics.load(count, 0);
+    await eventually(() => Atomics.load(count, 0) > before, 5_000, 'nothing was exchanged');
+    for (const until = performance.now() + Math.random() * 10; performance.now() < until; );
+    await removeWithin(project, `.agents/skills/${name}`, 200).catch(() => {});
+  }
+  const last = next();
+  worker.postMessage('stop');
+  const done = Number(await last);
+  assert.ok(done > 20, `${done} exchanges`);
+  assert.equal(names.filter((name) => existsSync(join(outside, name, 'in.txt'))).length, names.length);
+  const stayed = readdirSync(join(project, '.agents', 'skills')).length;
+  assert.ok(stayed < names.length, `${stayed} stayed`);
+});
+
+test('while a folder and the way to it are held, none of them can become a link', { skip: !windows }, async (t) => {
+  const outer = realpathSync(folder(t));
+  const [exe, outside] = [await exchanger(), join(outer, 'outside')];
+  mkdirSync(outside);
+  const way = ['.agents', '.agents/skills', '.agents/skills/one'].map((name) => join(outer, name));
+  mkdirSync(way[2]!, { recursive: true });
+  const set = async (at: string): Promise<string> => (await run(exe, [at, outside], { windowsHide: true })).stdout.trim();
+  const held = await openMemoryDirectory(outer, { relative: '.agents/skills/one' });
+  try {
+    for (const at of way) assert.throws(() => { renameSync(at, join(outer, 'aside')); }, at);
+    // ERROR_DIR_NOT_EMPTY
+    for (const at of way.slice(0, 2)) assert.equal(await set(at), 'said 145', at);
+  } finally {
+    held.close();
+  }
+  renameSync(way[2]!, join(outer, 'aside'));
+  assert.equal(await set(way[1]!), 'said 0', 'it can once nothing is held');
+});
 
 test('names that no path of Windows can say go too while something else is in use', { skip: !windows }, async (t) => {
   const tree = join(folder(t), 'tree');
