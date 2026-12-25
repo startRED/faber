@@ -84,6 +84,8 @@ const probe = options.build ? null : (() => {
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
+const startupLog = () => { try { return readFileSync(path.join(data, 'startup.log'), 'utf8').slice(-800); } catch { return ''; } };
+
 /** Starts the app and says when its window first painted and when its message box took a letter, from the process's start. */
 async function start(which) {
   const [command, args] = APPS[which].start;
@@ -91,7 +93,7 @@ async function start(which) {
   const child = spawn(command, args, { env, cwd: work, stdio: ['ignore', 'ignore', 'pipe'] });
   let words = '';
   child.stderr.on('data', (text) => { words = (words + text).slice(-3000); });
-  const page = await openPage(PAGE, begun + 90_000, () => child.exitCode !== null).catch((error) => { throw new Error(`${error.message}: ${words}`); });
+  const page = await openPage(PAGE, begun + 90_000, () => child.exitCode !== null).catch((error) => { throw new Error(`${error.message}: ${words}\n${startupLog()}`); });
   const app = { which, child, page, begun, words: () => words };
   // A run in the cloud has no system wish for less motion, and no window of another program takes the focus away.
   await page.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
@@ -411,7 +413,8 @@ async function prepare() {
   }
   rmSync(seeded, { recursive: true, force: true });
   cpSync(data, seeded, { recursive: true });
-  for (const name of ['startup.log', 'running.marker']) rmSync(path.join(seeded, name), { force: true });
+  // What names this very folder or this run: the chats' own folder is made anew beside each copy.
+  for (const name of ['startup.log', 'running.marker', 'chat-workspace.json', 'channel']) rmSync(path.join(seeded, name), { recursive: true, force: true });
 }
 
 /** The processor's own record of each part, for feel-costs.mjs to read: the screen's and the engine's. */
