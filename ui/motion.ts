@@ -229,6 +229,14 @@ export function animateList(root: HTMLElement, subtree = false): void {
     const capture = () => { if (!animations.size) before = new Map(children().map((el) => [el, el.getBoundingClientRect()])); };
     const resize = () => { viewWidth = innerWidth; viewHeight = innerHeight; capture(); };
     const transitioned = (event: TransitionEvent) => { if (!PAINT_ONLY.has(event.propertyName)) capture(); };
+    // Only the list's own scroll moves its rows. One inside a row moves none of them, so their places are read once it is
+    // over: each list around a conversation measured itself again at every step of its scroll.
+    let settled: ReturnType<typeof setTimeout> | undefined;
+    const scrolled = (event: Event) => {
+      clearTimeout(settled);
+      if (event.target === root) capture();
+      else settled = setTimeout(capture, 120);
+    };
     const update = () => {
       const items = children();
       // Viewport reflow must never animate content from a position outside the new window.
@@ -373,7 +381,7 @@ export function animateList(root: HTMLElement, subtree = false): void {
       if (root.matches('.tour')) queueMicrotask(update);
       else update();
     }
-    root.addEventListener('scroll', capture, true);
+    root.addEventListener('scroll', scrolled, true);
     root.addEventListener('transitionend', transitioned);
     const unwatchResize = watchResize(resize);
     onCleanup(() => {
@@ -381,7 +389,8 @@ export function animateList(root: HTMLElement, subtree = false): void {
       sideObserver?.disconnect();
       reflow?.disconnect();
       delete root.dataset.motionList;
-      root.removeEventListener('scroll', capture, true);
+      clearTimeout(settled);
+      root.removeEventListener('scroll', scrolled, true);
       root.removeEventListener('transitionend', transitioned);
       unwatchResize();
       for (const animation of animations.values()) animation.cancel();

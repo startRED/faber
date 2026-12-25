@@ -556,6 +556,93 @@ test('a stop during such an answer also stops the message that waits behind it, 
   assert.ok(!process.killed);
 });
 
+/** A message whose reply was stopped while the CLI still answered an ended command: it begins with it all the same. */
+const crossedAndStopped = async () => {
+  const at = await answered();
+  at.session.send({ text: 'And the tests?' });
+  await at.process.read();
+  at.process.say(begins, word('The build passed.'));
+  await settle();
+  at.session.interrupt();
+  await at.process.read();
+  at.process.say(result({ ...OWN_END, subtype: 'interrupted', is_error: true }));
+  await settle();
+  at.heard.all.length = 0;
+  return at;
+};
+const stopped = result({ subtype: 'interrupted', is_error: true });
+
+test('a stopped message the CLI is slow to begin with has its five seconds from then, and the next one goes after it', async () => {
+  const { process, session, heard, clock } = await crossedAndStopped();
+  session.send({ text: 'What is the weather?' });
+  await clock.advance(14_000);
+  assert.deepEqual([process.killed, process.unread], [false, 0]);
+  process.say(echo('And the tests?'), begins);
+  assert.equal((await process.read()).request.subtype, 'interrupt');
+  await clock.advance(4_000);
+  assert.ok(!process.killed);
+  process.say(stopped);
+  assert.equal((await process.read()).message.content, 'What is the weather?');
+  await clock.advance(60_000);
+  assert.deepEqual([process.killed, heard.of('error')], [false, []]);
+});
+
+test('one it never says to begin with is stopped after a while, and a process that ignores that too gives the next one back', async () => {
+  for (const begun of ['late', 'never', 'ended'] as const) {
+    const { process, session, heard, clock } = await crossedAndStopped();
+    session.send({ text: 'What is the weather?' });
+    await clock.advance(15_000);
+    assert.equal((await process.read()).request.subtype, 'interrupt');
+    await clock.advance(4_000);
+    if (begun === 'ended') {
+      process.say(stopped);
+      assert.equal((await process.read()).message.content, 'What is the weather?');
+      continue;
+    }
+    if (begun === 'late') {
+      // That stop came before there was anything to stop.
+      process.say(begins);
+      assert.equal((await process.read()).request.subtype, 'interrupt');
+      await clock.advance(4_000);
+      assert.ok(!process.killed);
+      process.say(begins);
+    }
+    await clock.advance(1_000);
+    assert.ok(process.killed);
+    assert.deepEqual(heard.all.filter((e) => e.type === 'unsent' || e.type === 'error'), [{ type: 'unsent', again: true }, { type: 'error', message: 'error.cli.interruptTimeout', fatal: true }]);
+  }
+});
+
+test('while a stopped message is still to begin, another ended command is not taken for its end', async () => {
+  const { process, session } = await crossedAndStopped();
+  session.send({ text: 'What is the weather?' });
+  process.say(begins, result(OWN_END));
+  assert.equal((await process.read()).request.subtype, 'interrupt');
+  await settle();
+  assert.equal(process.unread, 0, 'the CLI has the message before it to begin with');
+  process.say(echo('And the tests?'), begins, stopped);
+  assert.equal((await process.read()).request.subtype, 'interrupt');
+  assert.equal((await process.read()).message.content, 'What is the weather?');
+});
+
+test('while a stopped message is still to begin, a stop of the next one keeps it here, and a compaction waits', async () => {
+  const { process, session, heard } = await crossedAndStopped();
+  session.send({ text: 'What is the weather?' });
+  session.steer({ text: 'In Lisbon' }, 'joins');
+  session.interrupt();
+  await settle();
+  assert.deepEqual(heard.all.map((e) => e.type).filter((type) => ['steerFailed', 'unsent', 'done'].includes(type)), ['steerFailed', 'unsent', 'done']);
+  assert.deepEqual([heard.of('done')[0]?.ok, 'again' in (heard.of('unsent')[0] ?? {}), process.unread], [false, false, 0]);
+  session.compact();
+  await settle();
+  assert.equal(process.unread, 0);
+  process.say(echo('And the tests?'), begins, stopped);
+  assert.equal((await process.read()).request.subtype, 'interrupt');
+  assert.match((await process.read()).message.content, /^\/compact /);
+  await settle();
+  assert.equal(process.unread, 0, 'what was stopped never goes');
+});
+
 test('an ignored interrupt ends the process after five seconds, and says so when that is not confirmed', async () => {
   for (const [confirmed, message] of [
     [true, 'error.cli.interruptTimeout'],

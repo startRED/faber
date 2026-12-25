@@ -45,16 +45,16 @@ async function build() {
   const patch = (file, ...changes) => {
     const full = path.join(ROOT, file);
     let text = readFileSync(full, 'utf8');
-    for (const [from, to] of changes) {
-      if (!from.test(text)) throw new Error(`${file} is not as this script knows it: ${from}`);
+    for (const [from, to, maybe] of changes) {
+      if (!from.test(text) && !maybe) throw new Error(`${file} is not as this script knows it: ${from}`);
       text = text.replace(from, to);
     }
     writeFileSync(full, text);
   };
   const inspector = "import { open as openInspector } from 'node:inspector';\n";
   patch('src/desktop/main.ts', [/^/, inspector], [/^if \(app\.isPackaged && \['remote-debugging-port'.*$/m, `openInspector(${INSPECT.window});`],
-    // It starts itself again without the words it does not know, the port among them.
-    [/^const kept = keptArgs\(args\);$/m, 'const kept = args;']);
+    // A main process that starts itself again leaves out the words it does not know, the port among them.
+    [/^const kept = keptArgs\(args\);$/m, 'const kept = args;', true]);
   patch('src/host/main.ts', [/$/, `\n${inspector}openInspector(${INSPECT.engine});\n`]);
   const { dist } = await import(pathToFileURL(path.join(ROOT, 'scripts/dist.mjs')).href);
   const { app } = await dist({ version: '2.1.0', installer: false });
