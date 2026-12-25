@@ -34,7 +34,7 @@ const searching = (rows: () => { skills: Rows; servers: Rows }) => {
       fetch: async (address, options) => {
         const url = new URL(address);
         asked.push(url);
-        assert.deepEqual([options?.hosts, options?.limit], [[url.host], 128 * 1024]);
+        assert.deepEqual([options?.hosts, options?.limit], [[url.host], 512 * 1024]);
         const said = url.host === 'skills.sh' ? rows().skills : rows().servers;
         if (said === null) throw new Error('down');
         return said === 'never' ? new Promise(() => {}) : Buffer.from(said);

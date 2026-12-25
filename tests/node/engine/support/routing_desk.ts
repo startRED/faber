@@ -27,6 +27,8 @@ export interface RoutingDeskOptions {
   readonly projects?: readonly Project[];
   readonly env?: readonly [string, string][];
   readonly ledger?: Ledger;
+  /** The ledger's file is damaged, or its copy is still kept. */
+  readonly damaged?: boolean;
   /** What any other run of a CLI prints. */
   readonly prints?: (args: readonly string[]) => string | Promise<string>;
   /** What a CLI answers, line by line, to each message written to it; without it none starts. */
@@ -37,7 +39,7 @@ export interface RoutingDeskOptions {
   readonly codexAccount?: () => Promise<readonly EngineEvent[]>;
   /** What `claude auth status` prints. */
   readonly status?: string;
-  readonly codexModels?: readonly ModelInfo[];
+  readonly codexModels?: readonly ModelInfo[] | (() => Promise<readonly ModelInfo[]>);
 }
 const SUBSCRIBED = JSON.stringify({ loggedIn: true, subscriptionType: 'max', authMethod: 'claude.ai', email: 'somebody@example.com' });
 
@@ -82,9 +84,10 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
   const saves = { ledger: 0, fails: false };
   /** Whether git is on this PC, and what the last look for it found. */
   const git = { installed: true, seen: true };
-  const disk = { ledger, learned: { kinds: {} } as AutoLearned };
+  const disk = { ledger, learned: { kinds: {} } as AutoLearned, damaged: options.damaged ?? false };
   const kept = <N extends 'ledger' | 'learned'>(name: N) => ({
     now: () => disk[name],
+    forSpending: async () => (disk.damaged ? Promise.reject(new Fail('error.store.corrupt')) : disk[name]),
     async change(change: (now: (typeof disk)[N]) => (typeof disk)[N]) {
       const next = change(disk[name]);
       await Promise.resolve();
@@ -115,7 +118,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
         return { code: 0, stdout: new TextEncoder().encode(out), stderr: new Uint8Array(), cut: false };
       },
     },
-    drivers: { codex: { models: async (account?: (events: readonly EngineEvent[]) => void) => (account?.(options.codexSays ?? []), codexModels), ...(options.codexAccount ? { readAccount: options.codexAccount } : {}) } },
+    drivers: { codex: { models: async (account?: (events: readonly EngineEvent[]) => void) => (account?.(options.codexSays ?? []), typeof codexModels === 'function' ? codexModels() : codexModels), ...(options.codexAccount ? { readAccount: options.codexAccount } : {}) } },
     switches: { automatic: () => true, off: (part: string) => off.has(part) },
     git: { missing: () => !git.seen, refresh: () => void (git.seen = git.installed) },
     tools: { busy: () => false, computer: { unattended: (id: string) => void unattended.push(id) } },

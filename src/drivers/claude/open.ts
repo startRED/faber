@@ -5,17 +5,18 @@ import { markedEnv } from '../../core/proc.ts';
 import { defaultModel } from '../../core/router.ts';
 import type { Launcher, Programs } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
+import { sandboxFolder } from '../../projects/project/copy.ts';
 import { findCli } from '../../store/cli.ts';
 import { childEnv, claudeRulePath, deniesDataWrite, editsOwnCopy, checkedInput, guardedCopyInput, guardedInput, namesProtected, namesRecord, relocatedCredentials, relocatedSignIns, storeEditRules } from '../../store/permissions.ts';
 import type { Launch, LocalRun } from '../../contract/driver.ts';
-import type { Driver, Session, SessionOpen, Vendor } from '../contract.ts';
+import type { Driver, NativePoint, Session, SessionOpen, Vendor } from '../contract.ts';
 import { identified } from '../identity.ts';
-import type { PermissionChecks } from './approvals.ts';
+import type { GuardedCopy, PermissionChecks } from './approvals.ts';
 import type { ServerParts } from './faber_server.ts';
 import { claudeArgs } from './args.ts';
 import { givenAtStart } from './given.ts';
 import { autocompactTokens, flagsFromHelp, modeForClaude, supportsFork } from './launch.ts';
-import { type ClaudeOptions, type Spawner, startClaude, startClaudeFork } from './session.ts';
+import { type ClaudeOptions, type Spawner, startClaude, startClaudeFork, startClaudeInCopy } from './session.ts';
 import type { ClaudeWords, PermissionPaths } from './world.ts';
 
 export interface ClaudeParts {
@@ -36,7 +37,8 @@ export interface ClaudeParts {
   readonly localEnvironment: (run: LocalRun) => Readonly<Record<string, string | null>>;
 }
 
-const HELP_MS = 10_000;
+/** The first start of a CLI after an update can take this long: an antivirus reads the whole program. */
+const HELP_MS = 20_000;
 /** What it says of a flag it no longer has: it was changed under a running Faber. */
 const REFUSED_FLAG = /unknown option/i;
 const env = (name: string): string | undefined => process.env[name];
@@ -56,6 +58,12 @@ const checks: PermissionChecks = {
   guardedInput: async (root, mode, tool, input, sandbox) => (await guardedInput({ root, mode, tool, input, sandbox: own(sandbox), resolve })) ?? undefined,
   guardedCopyInput: async (root, mode, tool, input, sandbox, copy) => (await guardedCopyInput({ root, mode, tool, input, sandbox: own(sandbox), resolve }, copy)) ?? undefined,
 };
+
+/** Its folder is checked against the whole record at every request: the copy may be gone, or be another folder, by then. */
+const inCopy = ({ dataDir, conversation, copy }: NonNullable<SessionOpen['copy']>): GuardedCopy => ({
+  path: copy.path,
+  folder: async (cwd) => (await sandboxFolder(dataDir, conversation, copy, cwd)) ?? undefined,
+});
 
 /** contract-request: belongs in `Driver`. Only Claude Code has it. */
 export interface TakesPlugins {
@@ -126,7 +134,7 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
     if (!cli) return;
     const help = await parts.programs
       .run({ file: cli.command, args: [...cli.prefix, '--help'], cwd: parts.dataDir, env: markedEnv(), withinMs: HELP_MS })
-      // Only a help that ran to its end says which flags there are.
+      // A help that failed, or came half, says nothing of what this CLI takes.
       .then(({ code, cut, stdout }) => (code === 0 && !cut ? new TextDecoder().decode(stdout) : ''), () => '');
     flags = flagsFromHelp(help);
     forks = supportsFork(help);
@@ -143,13 +151,13 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
   return {
     vendor,
     open(start): Session {
-      // The rules of a separate copy need its checks at every call, which the copies module still has to bring.
-      if (start.copy) throw new Fail('error.host.notPorted', 'a session in a separate copy');
       // Asked again right before the program starts: the server may go meanwhile.
       toLocal(start.launch);
       const options = optionsOf(start);
       const sink = refusing(counted({ ...start, sink: identified(start.sink, start.identity) }));
-      return start.fork ? startClaudeFork(options, { point: start.fork, supported: forks, valid: (point) => valid(point, vendor) }, sink) : startClaude(options, sink);
+      const fork = start.fork && { point: start.fork, supported: forks, valid: (point: NativePoint) => valid(point, vendor) };
+      if (start.copy) return startClaudeInCopy(options, sink, inCopy(start.copy), fork);
+      return fork ? startClaudeFork(options, fork, sink) : startClaude(options, sink);
     },
     async given(launch: Launch) {
       const options = optionsOf({ launch, sink: () => {} });

@@ -2,7 +2,7 @@
 // `edit`, `message`, `tool` and `append`, which also save it. What a change means belongs to the module that asked for it.
 //
 // A conversation is written from its first message on: one still being typed is only in memory, and goes with its session.
-import { mkdir, realpath, rm } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { runState } from '../core/conversation_state.ts';
 import { cleanName, endedCurrent } from '../core/model.ts';
@@ -12,6 +12,7 @@ import { validId } from '../lib/ids.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
 import type { WithClose } from './helpers.ts';
+import { installHold } from './install_gate.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import type { WithInputs } from './turns.ts';
 import { moveToProject } from './move_chat.ts';
@@ -23,6 +24,7 @@ import type { ConversationRow } from '../shared/host.ts';
 import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
 import { editable } from '../store/messages.ts';
 import { checkedFolder } from '../store/permissions.ts';
+import { removeFolder } from '../store/removal.ts';
 import { summary } from '../store/row.ts';
 import { appsOf } from './apps.ts';
 import { removeOwned } from './conversations/attachments.ts';
@@ -32,12 +34,15 @@ import { rowsOf } from './conversations/rows.ts';
 import { typedTitle } from './conversations/title.ts';
 import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
 import { unlessMissing } from './not_ported.ts';
+import { waitsForCommand } from './plans/members.ts';
 
 const SAVE_AFTER = 100;
 /** What was read or written this recently is likely to be asked for again. */
 const RECENT = 15 * 60_000;
 const LET_GO_EVERY = 5 * 60_000;
 const CLOSING = 3_000;
+/** How long the folder of a deleted conversation is tried for: what the AI started there may take a moment to end. */
+const FOLDER_LIMIT = 10_000;
 /** A save that failed is tried again by itself: until it goes through, only memory has the change. */
 const RETRY_AFTER = 5_000;
 /** The longest the list is kept with no news of a change: a done card leaves it by the clock alone. */
@@ -68,6 +73,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   /** The ones whose last save failed: the screen hears of the first, and of another only once all of them were saved. */
   const failing = new Set<string>();
   const retries = new Map<string, () => void>();
+  /** What the CLIs of one that left memory said their commands are: only a session hears it, and the file never has it. */
+  const commandsOf = new Map<string, LiveConversation['commands']>();
+  const installing = installHold(s);
   /** Deleted in this run. One that was being opened meanwhile must not come back without a file. */
   const removed = new Set<string>();
   const cleaning = new Set<Promise<void>>();
@@ -140,6 +148,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     if (made) return made.record;
     if (!found) throw gone();
     const record: LiveConversation = afterReading(found.conversation, s.clock.now(), s.newId);
+    const commands = commandsOf.get(id);
+    if (commands && commandsOf.delete(id)) record.commands = commands;
     memory.set(id, { record, holds: 0, kept: true });
     changed();
     return record;
@@ -161,7 +171,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
 
   const summaryOf = (record: LiveConversation): Summary => {
     const { ended, state: _state, ...row } = summary(record);
-    const working = record.messages.length > 0 ? { state: runState(record, s.turns.busy(record.id)) } : {};
+    // One that left a command running (a dev server) is not at work; one that waits for its command is.
+    const working = record.messages.length > 0 ? { state: runState(record, s.turns.current(record.id) !== undefined || waitsForCommand(s, record)) } : {};
     return { ...row, ...working, ...(ended && endedCurrent(ended, s.clock.now()) ? { ended } : {}) };
   };
   const build = (): Summary[] => {
@@ -211,6 +222,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     failing.delete(id);
     stopRetry(id);
     if (deleted) removed.add(id);
+    if (deleted) commandsOf.delete(id);
     if (onScreen === id) onScreen = undefined;
     s.news.say('gone', { conversation: id, removed: deleted });
   };
@@ -228,7 +240,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     };
   };
   const clean = (folder: string): void => {
-    const done = rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }).catch(() => s.log('a folder of a deleted conversation stayed'));
+    const done = removeFolder(folder, FOLDER_LIMIT).catch(() => s.log('a folder of a deleted conversation stayed'));
     cleaning.add(done);
     void done.then(() => cleaning.delete(done));
   };
@@ -272,13 +284,19 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
-    const known = memory.get(id)?.record ?? (validId(id) ? await s.store.conversations.head(id).catch(() => null) : null);
-    if (known?.temporary) await remove(id);
+    const saved = validId(id) ? await s.store.conversations.head(id).catch(() => undefined) : undefined;
+    const known = memory.get(id)?.record ?? saved;
+    if (!known?.temporary) return;
+    // A record another program put there is not the one the person closed: what is in memory says nothing of it.
+    if (saved && !saved.temporary) throw new Fail('error.chat.deleteFailed');
+    await remove(id);
   };
   const closeOtherTemporary: WithTemporary['closeOtherTemporary'] = async (keep?: string): Promise<void> => {
     const others = [...memory.values()].filter((e) => e.record.temporary && e.record.id !== keep);
-    for (const { record } of others) await remove(record.id).catch((e: unknown) => s.tell({ type: 'saveFailed', key: e instanceof Fail ? e.key : 'error.chat.deleteFailed' }));
+    for (const { record } of others) await closeSaying(record.id);
   };
+  /** One nobody asked to close: what stays behind is said to the screen. */
+  const closeSaying = (id: string): Promise<void> => closeTemporary(id).catch((e: unknown) => s.tell({ type: 'saveFailed', key: e instanceof Fail ? e.key : 'error.chat.deleteFailed' }));
 
   /** `needed`: at work, or the one that started a conversation still in memory, which reports to it. */
   const unused = ({ record, holds, kept }: Entry, needed: ReadonlySet<string>): boolean => {
@@ -293,7 +311,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     for (const entry of [...memory.values()].filter((e) => unused(e, needed()))) {
       const { id } = entry.record;
       if (!(await saves.flush(id).then(() => true, () => false))) continue;
-      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, needed())) forget(id, false);
+      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, needed())) {
+        if (entry.record.commands) commandsOf.set(id, entry.record.commands);
+        forget(id, false);
+      }
     }
   };
   const letGoLater = (): void => {
@@ -476,6 +497,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     tool_detail: reads.toolDetail,
     start_card: reads.startCard,
     async start_temporary_chat() {
+      if (installing()) throw new Fail('error.update.activeOperations');
       const { id } = port.create({ area: 'chat', temporary: true });
       try {
         await saveNow(id);
@@ -545,7 +567,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     async start() {
       letGoLater();
       // The previous run ended before it could remove them.
-      for (const id of await s.store.conversations.temporaryIds()) await closeTemporary(id).catch(() => {});
+      for (const id of await s.store.conversations.temporaryIds()) await closeSaying(id);
     },
     async stop() {
       cancelLetGo();

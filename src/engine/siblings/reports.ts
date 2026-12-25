@@ -21,6 +21,11 @@ type Capped = { capped?(conversation: string): void };
 // contract-request: `later` on `Turns.sendByItself`: it waits in the queue until `drain`.
 type Sends = { sendByItself(...said: [...Required<Parameters<Services['turns']['sendByItself']>>, later: boolean]): Promise<void> };
 type Written = Omit<Report, 'lead'>;
+/** What passes by itself or with the person: the report stays owed. */
+const DISK: readonly string[] = ['error.chat.saveFailed', 'error.chat.saveFull'];
+const LATER: readonly string[] = ['error.queueFull', 'reason.project.paused', ...DISK];
+/** How long after the disk refused a report it is tried again. */
+const DISK_AGAIN = 60_000;
 const wordsOf = (e: unknown): string => (e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? (e.stack ?? e.message) : 'unknown');
 
 export const reports = (s: Services) => {
@@ -34,6 +39,8 @@ export const reports = (s: Services) => {
   /** One end of a conversation is told at a time. */
   const lines = new Map<string, Promise<void>>();
   const flushed = new Map<string, Report[]>();
+  /** Leads whose reports wait for the disk. */
+  const waitingDisk = new Set<string>();
   let quiet: ReadonlyMap<string, readonly string[]> = new Map();
   /** As Faber opens, what is owed only takes its place in the queue: the person sees it, and no reply starts. */
   let opening = false;
@@ -92,6 +99,16 @@ export const reports = (s: Services) => {
   };
   const onDisk = async (lead: string): Promise<boolean> => s.conversations.saved(lead).then(() => true, () => false);
 
+  const againLater = (lead: string): void => {
+    if (closing || waitingDisk.has(lead)) return;
+    waitingDisk.add(lead);
+    s.clock.after(DISK_AGAIN, () => {
+      waitingDisk.delete(lead);
+      // One that is in the queue already, for a turn the disk refused, only has to go out.
+      refill(lead).then(retry).catch(lost);
+    });
+  };
+
   /** Queues or sends them as one turn: the lead reads them all at once. */
   const send = async (lead: string, all: readonly Written[]): Promise<void> => {
     const p = get(lead);
@@ -108,8 +125,10 @@ export const reports = (s: Services) => {
       await (s.turns as Sends).sendByItself(lead, text, { why: 'wake.childDone', ...(rest.length === 0 ? {} : { ids: rest.map((r) => r.id) }) }, first.id, opening);
     } catch (e) {
       const key = e instanceof Fail ? e.key : '';
-      if (key === 'error.queueFull') wait();
-      else if (!closing) {
+      if (LATER.includes(key)) {
+        wait();
+        if (DISK.includes(key)) againLater(lead);
+      } else if (!closing) {
         // Nobody sends it again. One the day's money refuses is not lost without a word.
         if (key === 'reason.goal.cap') (s.goals as Capped).capped?.(lead);
         else lost(e);
@@ -147,6 +166,10 @@ export const reports = (s: Services) => {
     }
     if (!delivered(p, id)) return true;
     if (await onDisk(lead)) await over(child, lead, id);
+    else {
+      owe(lead, child);
+      againLater(lead);
+    }
     return false;
   };
   /** The one that started it, and any above that waits for this very conversation. */
