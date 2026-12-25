@@ -63,6 +63,9 @@ const said = (step, detail) => {
 };
 
 const run = (file, args, options = {}) => spawnSync(file, args, { windowsHide: true, encoding: 'utf8', timeout: 180_000, ...options });
+/** Ends every Faber and 2.0's browser, by name. Never `/T`: a child is found by its parent's number, and Windows gives the number
+ * of a program that ended to a new one, so a Faber could pass for the parent of this machine's own agent. */
+const endFabers = () => run('taskkill.exe', ['/F', '/IM', 'faber.exe', '/IM', 'msedgewebview2.exe']);
 async function prove() {
   assert.ok(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted', 'Only on a fresh GitHub-hosted Windows');
   const { APPDATA, LOCALAPPDATA, RUNNER_TEMP, SystemRoot } = process.env;
@@ -91,7 +94,7 @@ async function prove() {
   /** A copy of the public 2.0.0 that stays when the update replaces the installed one. */
   const older = faber({ folder: path.join(RUNNER_TEMP, 'two', 'Faber'), env: process.env, data });
   const stop = async () => {
-    run('taskkill.exe', ['/F', '/T', '/IM', 'faber.exe']);
+    endFabers();
     await eventually('Faber did not end', () => processes().length === 0, 30_000);
   };
   const install = (file, line) => {
@@ -896,7 +899,7 @@ async function prove() {
     feeding(false);
     feed.closeAllConnections();
     feed.close();
-    run('taskkill.exe', ['/F', '/T', '/IM', 'faber.exe']);
+    endFabers();
     if (/^[0-9A-F]{40}$/i.test(thumbprint)) powershell(`Remove-Item 'Cert:\\LocalMachine\\Root\\${thumbprint}','Cert:\\LocalMachine\\My\\${thumbprint}' -ErrorAction SilentlyContinue`);
     keep({ done: true });
     if (!report.pass) console.log(JSON.stringify(report, null, 2));
@@ -919,7 +922,7 @@ async function follow(minutes) {
       process.kill(pid);
       const hosts = path.join(process.env.SystemRoot, 'System32/drivers/etc/hosts');
       writeFileSync(hosts, readFileSync(hosts, 'latin1').replace('127.0.0.1 github.com\r\n', ''), 'latin1');
-      run('taskkill.exe', ['/F', '/T', '/IM', 'faber.exe']);
+      endFabers();
       appendFileSync(health, listed);
     }
     await pause(5000);
@@ -933,6 +936,6 @@ if (process.argv.includes('--build')) await build();
 else if (process.argv.includes('--start')) {
   const log = openSync(path.join(path.dirname(reportFile), 'proof.log'), 'w');
   spawn(process.execPath, [import.meta.filename], { detached: true, stdio: ['ignore', log, log] }).unref();
-} else if (process.argv.includes('--follow')) await follow(4);
+} else if (process.argv.includes('--follow')) await follow(2);
 else if (process.argv.includes('--end')) process.exitCode = (await follow(0)) ? 0 : 1;
 else await prove();
