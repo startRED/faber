@@ -291,7 +291,7 @@ test('a squash lands when each file the branch changed is the same in the person
     if (line.startsWith('merge-base')) return 'f0f0';
     const full = '--no-renames --no-ext-diff --no-textconv --ignore-submodules=none';
     if (line.startsWith(`diff --name-only -z ${full} f0f0`)) return files;
-    if (line.startsWith(`diff --quiet ${full}`)) return args[6] === same && args.slice(8).join() === '--,a,b' ? '' : false;
+    if (line.startsWith(`diff --quiet ${full}`)) return args[6] === same && args[8] === '--' && args.slice(9).join('\0') === files.replace(/\0$/, '') ? '' : false;
     return line.startsWith('status') ? '' : HEAD;
   });
   assert.equal(await goes(git('refs/heads/main', 'a\0b\0'), copy), true);
@@ -470,14 +470,15 @@ test('no link on the way leads a removal or a retirement anywhere else', async (
     git.merged = true;
     const going = act === 'finish' ? setAside(data, ID, copy) : null;
     const elsewhere = fresh();
-    for (const name of [ID, `.going-${ID}`]) put(join(elsewhere, name, 'theirs.txt'));
+    const theirs = act === 'setAside' ? [ID] : [ID, `.going-${ID}`];
+    for (const name of theirs) put(join(elsewhere, name, 'theirs.txt'));
     renameSync(home(data), join(data, 'before'));
     symlinkSync(elsewhere, home(data), 'junction');
     if (act === 'remove') await assert.rejects(remove(git, data, ID, copy), failsWith('error.copy.failed'));
     else if (act === 'setAside') assert.equal(setAside(data, ID, copy), null);
     else await assert.rejects(going?.finish(git) ?? assert.fail(), failsWith('error.copy.failed'));
-    assert.deepEqual(readdirSync(elsewhere).sort(), [ID, `.going-${ID}`].sort(), act);
-    for (const name of [ID, `.going-${ID}`]) assert.ok(existsSync(join(elsewhere, name, 'theirs.txt')), act);
+    assert.deepEqual(readdirSync(elsewhere).sort(), theirs.toSorted(), act);
+    for (const name of theirs) assert.ok(existsSync(join(elsewhere, name, 'theirs.txt')), act);
   }
 });
 
