@@ -10,7 +10,7 @@
 //   the same folder stops the running one. Its output streams to a log in `.faber/verify/`.
 // - Idle costs nothing: no process, no timer, no watcher.
 import { freeMemory, type Free, admission, cap } from './verify/admit.ts';
-import { type Changed, type Marks, moved, type Seen } from './verify/changes.ts';
+import { type Changed, installed, type Marks, moved, type Seen } from './verify/changes.ts';
 import { type Journal, journal as journalIn, type Known } from './verify/journal.ts';
 import { ledger as ledgerIn, memoryLedger, proofKey, type Ledger } from './verify/ledger.ts';
 import { type Log, noLog, openLog } from './verify/log.ts';
@@ -272,7 +272,7 @@ export function verifier(options: VerifierOptions): Verifier {
   const spec = ({ request, vars }: Turn, tokens: readonly string[], memory?: number): Spec => ({
     program: tokens[0] ?? '', args: tokens.slice(1), cwd: request.folder, env: vars, memory,
   });
-  const run = (turn: Turn, what: Spec, log: Log): Promise<Ran> => runCheck(turn.runner, what, log, { deadline, clock, stop: turn.stop, guard, jobs: turn.jobs });
+  const run = (turn: Turn, what: Spec, log: Log): Promise<Ran> => runCheck(turn.runner, what, log, { deadline, clock, stop: turn.stop, guard: guard && (() => inFront(turn.stop)), jobs: turn.jobs });
   /** Large outputs are read in the worker. One it could not read still ended as it did. */
   const read = async ({ jobs, request: { folder }, stop }: Turn, command: string, ran: Ran): Promise<VerifyCheck> =>
     jobs && ran.output.length > SMALL
@@ -283,7 +283,7 @@ export function verifier(options: VerifierOptions): Verifier {
   const install = async (turn: Turn, todo: readonly Todo[], log: Log): Promise<VerifyCheck | boolean> => {
     const { folder, setup = [] } = turn.request;
     if (!todo.some(({ check }) => onNode(check)) || !setup.includes('npm ci')) return false;
-    if (await stat(join(folder, 'node_modules')).then(() => true, () => false)) return false;
+    if (await installed(folder)) return false;
     await gameOver(turn.stop);
     await log.line('== npm ci (the dependencies were not installed in this folder) ==');
     const ran = await run(turn, spec(turn, ['npm', 'ci', '--no-audit', '--no-fund']), log);
@@ -389,12 +389,12 @@ export function verifier(options: VerifierOptions): Verifier {
     };
     const renew = (row: Row): void => void (row.todo = { ...row.todo, key: keyOf(row.todo.check) });
     try {
-      const installed = await install(turn, open.map(({ todo }) => todo), log);
-      if (installed === true) {
+      const fresh = await install(turn, open.map(({ todo }) => todo), log);
+      if (fresh === true) {
         // What a pass depends on is now what was installed.
         await lookAgain();
         rows.forEach(renew);
-      } else if (installed) results.push(installed);
+      } else if (fresh) results.push(fresh);
       for (const row of open) await one(row);
       // What changed while the checks ran is checked once more. When it changes again (somebody is still writing, or the check
       // itself writes what it reads), nothing was proved of what is there now.

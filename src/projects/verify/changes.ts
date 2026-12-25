@@ -2,7 +2,7 @@
 // git does not ignore, each with a hash of its content. Asked of git through the engine's own runner (fixed arguments, no
 // shell, no hooks); there is no file watcher, so a verify asks git each time, and once more when its checks ended.
 import { createHash } from 'node:crypto';
-import { open, opendir, readdir, readFile, stat } from 'node:fs/promises';
+import { lstat, open, opendir, readdir, readFile, stat } from 'node:fs/promises';
 import { trim } from '../../lib/text.ts';
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { join } from '../../store/permissions/path.ts';
@@ -77,6 +77,14 @@ const markOf = async (path: string): Promise<string> => {
 };
 /** The lists the package managers write once everything is installed. */
 const INSTALLED = ['.package-lock.json', '.yarn-integrity', '.yarn-state.yml', '.pnpm/lock.yaml'];
+/** Whether the packages of `folder` are there whole. An `npm ci` that was cut leaves a folder without any of those lists. One
+ * that is a link belongs to another folder, and an install would empty that one: it counts as whole. */
+export async function installed(folder: string): Promise<boolean> {
+  const own = await lstat(join(folder, 'node_modules')).catch(() => undefined);
+  if (!own?.isDirectory()) return own !== undefined;
+  const lists = await Promise.all(INSTALLED.map((name) => stat(join(folder, `node_modules/${name}`)).then(() => true, () => false)));
+  return lists.includes(true);
+}
 async function ignoredIn(folders: readonly string[]): Promise<[string, string][]> {
   const found: [string, string][] = [];
   for (const [n, folder] of folders.entries()) {
