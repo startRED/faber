@@ -43,7 +43,9 @@ function placesOf(word: string, cwd: string | null, read: Var = environment): st
     if (cwd !== null && normal(cwd).startsWith(`${name.toLowerCase()}:`)) found.push(resolve(cwd, rest));
     found.push(folded(`${name}:/${rest}`));
   }
-  if (WINDOWS && /^\/[a-z](?:\/|$)/i.test(token)) found.push(folded(`${token.charAt(1)}:/${token.slice(3)}`));
+  // Git Bash, Cygwin and WSL.
+  const mounted = /^\/(?:(?:proc\/+)?cygdrive\/+|mnt\/+)?([a-z])(?:\/(.*))?$/is.exec(token);
+  if (WINDOWS && mounted && !token.startsWith('//')) found.push(folded(`${mounted[1]}:/${mounted[2] ?? ''}`));
   const own = /^~(?=\/|$)/.test(token) ? home(read) : null;
   if (own !== null) found.push(folded(`${unified(own)}/${token.slice(2)}`));
   const path = onThisPc(!absolute(token) ? resolve(cwd ?? '', token) : token.startsWith('//') ? `/${folded(token)}` : folded(token));
