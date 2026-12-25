@@ -439,7 +439,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const { permissions, userHooks } = level;
     // The folder is checked at every turn: a link in its path may lead elsewhere since the last one.
     const folder = await s.conversations.folder(conversation).catch((e: unknown) => {
-      retire(conversation, true);
+      if (mode !== 'prepare' || stands()) retire(conversation, true);
       throw e;
     });
     await known(vendor);
@@ -572,7 +572,11 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       const ahead = firstOf(held.kit, text);
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
-    start: (conversation, pick, mode, stands = () => true) => starts.run(conversation, async () => (stands() ? begin(conversation, pick, mode, stands) : null)),
+    start(conversation, pick, mode, wanted = () => true) {
+      // What is only got ready never replaces a process at work. A turn with no session yet (0) waits for this very start.
+      const stands = mode === 'prepare' ? (): boolean => wanted() && (!s.turns.busy(conversation) || s.turns.current(conversation)?.sid === 0) : wanted;
+      return starts.run(conversation, async () => (stands() ? begin(conversation, pick, mode, stands) : null));
+    },
     died(conversation, sid, why) {
       const held = open.get(conversation);
       if (held?.sid === sid) held.sink({ type: 'error', message: why, fatal: true });
