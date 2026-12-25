@@ -202,7 +202,10 @@ async function measure(ctx: Ctx, app: App, id: string, media: boolean): Promise<
     ensure(drawing, 'the fixture GPU process was absent from the memory sample');
     const total = now.reduce((sum, p) => sum + p.privateMb, 0);
     peak = Math.max(peak, opened, played, total);
-    const reading = `${label} cycle ${cycle}: open ${opened.toFixed(1)}, play ${played.toFixed(1)}, close ${total.toFixed(1)}, GPU ${drawing.privateMb.toFixed(1)}, JS heap ${heap.toFixed(2)} MiB`;
+    // A step in the total says nothing by itself: whose memory it is, and what the page still holds, say whether something is kept.
+    const roles = [...Map.groupBy(now, (p) => p.role)].map(([role, of]) => `${role}x${of.length} ${of.reduce((sum, p) => sum + p.privateMb, 0).toFixed(0)}`).sort().join(' ');
+    const live = (await page.cdp.call('Memory.getDOMCounters')) as { documents: number; nodes: number; jsEventListeners: number };
+    const reading = `${label} cycle ${cycle}: open ${opened.toFixed(1)}, play ${played.toFixed(1)}, close ${total.toFixed(1)}, GPU ${drawing.privateMb.toFixed(1)}, JS heap ${heap.toFixed(2)} MiB; ${roles}; DOM ${live.documents}/${live.nodes}/${live.jsEventListeners}`;
     ctx.notes.push(reading);
     ensure(total <= 500, reading);
     if (checkpoint > 0) samples.push({ private: total, gpu: drawing.privateMb, heap });
