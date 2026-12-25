@@ -228,17 +228,7 @@ async function shortMenus(ctx: Ctx, page: Page, mode: string, found: sx.Finding[
         }
         if (selector === '.cmenu') await page.rightClick(css('.composer textarea'));
         else await page.click(css('#set-permissions-pick'));
-        // The context menu comes a frame or more after the press: it is named as soon as it is there.
-        await page.eval(`new Promise((done, fail) => {
-          const until = performance.now() + 2000;
-          const look = () => {
-            const menu = document.querySelector(${JSON.stringify(selector)});
-            if (menu) { menu.dataset.surface = ${JSON.stringify(surface)}; done(true); }
-            else if (performance.now() > until) fail(new Error('the menu never opened'));
-            else requestAnimationFrame(look);
-          };
-          look();
-        })`);
+        await page.eval(`document.querySelector(${JSON.stringify(selector)}).dataset.surface = ${JSON.stringify(surface)}; true`);
       });
       if (mode === 'full') judgeMotion(ctx, found, selector === '.cmenu' ? 'chat.new' : 'settings', surface, step, mode, watched.samples[0]!);
       else {
