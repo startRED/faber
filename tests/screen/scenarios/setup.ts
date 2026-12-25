@@ -1,13 +1,13 @@
 // Ported from testkit/src/screen/setup.rs: the account cards of the first run, end to end: connecting an installed CLI,
 // installing one from a loopback release, going on with none, memory with the first run open, and that closing it leaves no
 // process or file behind.
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures, type Opened } from '../driver/app.ts';
 import { resize, saved, settingsFile } from '../driver/elements.ts';
-import { ask, ensure, equal, eventually, pause, QUESTION, type Scenario } from '../driver/helpers.ts';
+import { ask, ensure, equal, eventually, invoke, pause, QUESTION, type Scenario } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';
-import { type Release, serveRelease } from '../driver/release.ts';
+import { AGY_PROGRAM, type Release, serveRelease } from '../driver/release.ts';
 import type { Launch } from '../driver/sandbox.ts';
 
 const BUDGET_MB = 400;
@@ -130,6 +130,91 @@ export const scenarios: Scenario[] = [
     }),
   },
   {
+    // Without `agy`, Antigravity is offered like the other two: Install fetches its manifest and the program it names, places
+    // it in its installer's folder, runs its setup, and the card offers Sign in. French is the step's longest language, and
+    // 720 px its narrowest window.
+    name: 'setup: without agy, Antigravity installs from its official source and signs in, in French at 720 px',
+    async run(ctx) {
+      ctx.writeSettings({ language: 'fr' });
+      const release = await serveRelease(ctx);
+      const launch: Launch = { ...claudeInstalled(release), gemini: 'absent' };
+      try {
+        let app = await ctx.launch(launch);
+        let { page } = app;
+        await waitForGuide(page);
+        await resize(page, 720, 480);
+        const pick = guide.role('button', await page.textOf('setup.antigravity')).exact();
+        await page.waitVisible(pick);
+        await page.click(pick);
+        await page.waitVisible(card('gemini').text(await page.textOf('setup.notInstalled')).exact());
+        await page.waitVisible(card('gemini').text(await page.textOf('setup.antigravityPlan')).exact());
+        const install = await actionOf(page, 'gemini', 'setup.install');
+        await page.waitVisible(install);
+        const fits = `(() => { const b = document.querySelector('.setup-card[data-vendor="gemini"] .setup-card-actions button').getBoundingClientRect(), box = document.querySelector('.firstrun'); return b.top >= 0 && b.bottom <= innerHeight && b.right <= innerWidth && box.scrollWidth <= box.clientWidth; })()`;
+        await page.waitFor("Antigravity's Install inside the window, nothing wider than it", fits);
+        await ctx.shot(app, 'setup-antigravity-install-fr-720');
+        // 720 px is the narrowest the window can be, so that and a wide window are the two to see.
+        await resize(page, 1280, 800);
+        await ctx.shot(app, 'setup-antigravity-install-fr-1280');
+        await resize(page, 720, 480);
+        await page.click(install);
+
+        const signIn = await actionOf(page, 'gemini', 'setup.signIn');
+        await page.waitVisible(signIn);
+        // Install fades out as Sign in fades in; the picture is of the card once both have finished.
+        await page.waitFor("the card's animations to finish", "document.getAnimations().every(a => a.playState !== 'running')");
+        await pause(0.3);
+        const installed = readFileSync(path.join(ctx.sandbox.profile, 'AppData/Local/agy/bin/agy.exe'));
+        ensure(installed.equals(release.payload), 'the served program must be the installed agy.exe');
+        ensure(release.requests.some((r) => r.startsWith('/manifests/windows_')), `the manifest should have been read: ${release.requests.join(', ')}`);
+        ensure(release.requests.includes(AGY_PROGRAM), `the program should have been downloaded: ${release.requests.join(', ')}`);
+        ensure(lines(ctx).includes('install'), `agy.exe install should have run, as the official installer does: ${lines(ctx).join(', ')}`);
+        await page.waitFor("Antigravity's sign-in inside the window, nothing wider than it", fits);
+        await ctx.shot(app, 'setup-antigravity-fr-720');
+        await resize(page, 1280, 800);
+        await ctx.shot(app, 'setup-antigravity-fr-1280');
+        ensure(statSync(path.join(ctx.sandbox.data, 'agy-check')).isDirectory(), "the sign-in check runs in a scratch folder inside Faber's data");
+        await page.click(signIn);
+        const marker = path.join(ctx.sandbox.state, 'gemini.signed-in');
+        await eventually('the fake Antigravity sign-in to complete', 15_000, () => existsSync(marker));
+        const again = await actionOf(page, 'gemini', 'setup.checkAgain');
+        if (await page.isVisible(again)) await page.click(again);
+        await connected(page, 'gemini');
+        await finish(page);
+        await skipTour(page);
+        await readyToChat(page);
+        const group = css('.model-menu .model-group.gemini').hasText('Antigravity');
+        const model = css('.model-content .model-option').hasText('Gemini 4 Neon');
+        await page.click(css('.composer .model-chip'));
+        await page.waitVisible(group);
+        await page.click(group);
+        await page.waitVisible(model).catch(async (error: Error) => {
+          const state = await invoke<{ antigravityModels?: unknown }>(page, 'state');
+          throw new Error(`${error.message}; menu: ${String(await page.eval("document.querySelector('.model-menu')?.innerText"))}; the engine's Antigravity models: ${JSON.stringify(state.antigravityModels)}`);
+        });
+        await page.waitFor('the Antigravity mark in the model menu', "document.querySelector('.model-menu .model-group.gemini .mk.gemini')?.getBoundingClientRect().width > 0");
+        await ctx.shot(app, 'composer-antigravity-fr-desktop');
+        await page.press('Escape');
+        await resize(page, 390, 844);
+        await page.click(css('.composer .model-chip'));
+        await page.waitVisible(group);
+        await page.click(group);
+        await ctx.shot(app, 'composer-antigravity-fr-phone');
+        await ctx.close(app);
+        app = await ctx.launch(launch);
+        page = app.page;
+        await readyToChat(page);
+        await page.click(css('.composer .model-chip'));
+        await page.waitVisible(group);
+        await page.click(group);
+        await page.waitVisible(model);
+        await ctx.close(app);
+      } finally {
+        release.close();
+      }
+    },
+  },
+  {
     name: 'C5.1: installed signed-in Claude connects without reinstalling and answers the first question',
     run: (ctx) => withRelease(ctx, true, async (release) => {
       const app = await ctx.launch(claudeInstalled(release));
@@ -209,6 +294,32 @@ export const scenarios: Scenario[] = [
       // Closes while the guide itself is still open, and waits for the status and login children to stop.
       await ctx.close(app);
       await ctx.gone(5000);
+    }),
+  },
+  {
+    name: 'first run: no AI to the end shows no tutorial, and connecting an account afterwards starts it',
+    run: (ctx) => withRelease(ctx, false, async (release) => {
+      const app = await ctx.launch(codexMissing(release));
+      const { page } = app;
+      await waitForGuide(page);
+      await finish(page);
+      // With no AI connected the new conversation gives way to the empty state, and the tutorial does not start.
+      await page.waitVisible(await page.named('heading', 'empty.noAiTitle'));
+      equal(await page.count(css('.composer')), 0, 'no composer with no AI');
+      await pause(0.5);
+      equal(await page.count(css('.tour')), 0, 'no tutorial with no AI');
+      // The button of the empty state opens the account cards in their plain mode; connecting there brings the tutorial.
+      await page.click(await page.named('button', 'empty.noAiButton'));
+      await waitForGuide(page);
+      await clickInGuide(page, 'setup.chatgpt');
+      await installAndConnectCodex(ctx, page, release);
+      await page.click(guide.role('button', await page.textOf('setup.close')).exact());
+      await skipTour(page);
+      await saved(ctx, 'the end of the tutorial to be saved', (s) => s.tutorialDone === true);
+      // Asking Codex for its limits and models starts app servers: they ask again only while the models are missing.
+      const servers = ctx.records().filter((r) => r.args[0] === 'app-server').length;
+      ensure(servers <= 3, `Codex was asked for its models too often: ${servers} app servers`);
+      await ctx.close(app);
     }),
   },
   {
