@@ -9,12 +9,13 @@ import type { TurnRef } from '../../../src/contract/state.ts';
 import { MAX_ASKS, OWN_RUN, REFUSED, refusals } from '../../../src/core/proof.ts';
 import { buildChecks } from '../../../src/engine/checks.ts';
 import { countsAs, type PartMark, type PlansPlus, type RefusedDone, tried } from '../../../src/engine/verifying.ts';
-import { verifier } from '../../../src/projects/verify.ts';
+import { type Runner, type Started, type Verifier, verifier } from '../../../src/projects/verify.ts';
 import type { Conversation, Message, PlanPart, ToolUse, WrapUp } from '../../../src/shared/model.ts';
 import type { VerifyOutcome, VerifyVerdict } from '../../../src/shared/projects.ts';
-import { fake, type Says } from '../projects/verify_support.ts';
+import { fake, printed, type Says } from '../projects/verify_support.ts';
+import { JOBS } from '../../../src/worker/jobs.ts';
 import { temporaryFolder } from '../temp.ts';
-import { openDesk, until } from './support/desk.ts';
+import { openDesk, settled, until } from './support/desk.ts';
 import { standIns } from './support/modules.ts';
 
 const root = temporaryFolder('checks');
@@ -30,7 +31,7 @@ interface Plan {
   readonly concluded: unknown[];
   conclude(turn: TurnRef, s: Services): void;
 }
-const open = async (script: Record<string, Says>, { rules = RULES, automatic = ['checks'], off = false } = {}) => {
+const open = async (script: Record<string, Says>, { rules = RULES, automatic = ['checks'], off = false, made }: { rules?: string; automatic?: string[]; off?: boolean; made?: (s: Services) => Verifier } = {}) => {
   const runner = fake(script);
   const plan: Plan = { part: null, done: null, counted: [], concluded: [], conclude: () => {} };
   const folder = join(root, String((folders += 1)));
@@ -38,7 +39,7 @@ const open = async (script: Record<string, Says>, { rules = RULES, automatic = [
     folder,
     replaced: {
       // No git here: every check runs.
-      checks: (s) => buildChecks(() => verifier({ runner, clock: s.clock }))(Object.create(s, { git: { value: { missing: () => true } }, switches: { value: { ...s.switches, off: () => off } } }) as Services),
+      checks: (s) => buildChecks(() => made?.(s) ?? verifier({ runner, clock: s.clock }))(Object.create(s, { git: { value: { missing: () => true } }, switches: { value: { ...s.switches, off: () => off } }, workers: { value: { run: async (name: 'projectMap', ...args: Parameters<(typeof JOBS)['projectMap']>) => JOBS[name](...args) } } }) as Services),
       plans: (s) => {
         const { port } = (standIns.plans as NonNullable<typeof standIns.plans>)(s);
         const more: Partial<PlansPlus> = {
@@ -184,6 +185,199 @@ test('a Stop before the project was read starts no check at all', async () => {
   await until(() => !d.s.checks.running(id));
   assert.deepEqual(d.runner.started, []);
   assert.ok(d.reply(turn).wrapUp?.done === false && d.reply(turn).wrapUp?.proof?.labelled);
+});
+
+const doubted = (m: Message): boolean => m.checks === undefined && m.wrapUp?.done === false && m.wrapUp.outcome === 'needsYou' && (m.wrapUp.proof?.labelled ?? false);
+
+/** Checks whose every step the test decides: when each one is there, when it ends and when its processes are known to be gone. */
+const byHand = async (rules?: string) => {
+  const checks: { line: string; there: () => void; exit: (code: number) => void; gone: () => void; stopped: boolean }[] = [];
+  const runner: Runner = {
+    start({ program, args }) {
+      const [there, exit, gone] = [Promise.withResolvers<Started>(), Promise.withResolvers<number | null>(), Promise.withResolvers<boolean>()];
+      const stop = (): void => void (one.stopped = true);
+      const one = {
+        line: [program, ...args].join(' '), exit: exit.resolve, gone: () => gone.resolve(true), stopped: false,
+        there: () => there.resolve({ stdout: printed(), stderr: printed(), exit: exit.promise, confirmed: gone.promise, stop }),
+      };
+      checks.push(one);
+      return there.promise;
+    },
+  };
+  const d = await open({}, { made: (s) => verifier({ clock: s.clock, runner }), ...(rules !== undefined && { rules }) });
+  const close = () => {
+    const engine = { closed: false, over: d.engine.stop().then(() => void (engine.closed = true)) };
+    return engine;
+  };
+  return { ...d, checks, close };
+};
+
+test('a Faber that closes during the checks leaves the done as not verified on the disk, and waits for their processes', async () => {
+  const d = await byHand();
+  const { id, turn } = await d.working('project');
+  d.concludes(turn);
+  assert.equal(d.state(turn), 'running', 'said from the first moment: a crash before the checks start is no plain done either');
+  await d.s.conversations.saved(id);
+  assert.equal(d.disk.get(id)?.messages.at(-1)?.checks?.state, 'running');
+  await until(() => d.checks.length === 1);
+  d.checks[0]?.there();
+  await settled();
+  const engine = d.close();
+  await until(() => doubted(d.disk.get(id)?.messages.at(-1) as Message) && d.checks[0]?.stopped === true);
+  await settled();
+  assert.equal(engine.closed, false, 'a process of the checks still runs');
+  d.checks[0]?.gone();
+  await engine.over;
+  assert.ok(doubted(d.disk.get(id)?.messages.at(-1) as Message));
+  assert.equal(d.s.turns.current(id), undefined, 'nothing goes on in a Faber that closed');
+});
+
+test('a Faber that closes while a check is being started ends it and waits until it is gone', async () => {
+  const d = await byHand();
+  const { turn } = await d.working('project');
+  d.concludes(turn);
+  await until(() => d.checks.length === 1);
+  const engine = d.close();
+  await settled();
+  assert.equal(engine.closed, false, 'the start has not answered yet');
+  d.checks[0]?.there();
+  await until(() => d.checks[0]?.stopped === true);
+  await settled();
+  assert.equal(engine.closed, false, 'what it started still runs');
+  d.checks[0]?.gone();
+  await engine.over;
+});
+
+test('a Faber that closes between two checks starts no other', async () => {
+  const d = await byHand(RULES.replace('npm test', 'npm test\nnpm run lint'));
+  const { turn } = await d.working('project');
+  d.concludes(turn);
+  await until(() => d.checks.length === 1);
+  d.checks[0]?.there();
+  await settled();
+  d.checks[0]?.exit(0);
+  const engine = d.close();
+  await settled();
+  assert.equal(engine.closed, false, 'the first is not known to be gone');
+  d.checks[0]?.gone();
+  await engine.over;
+  assert.equal(d.checks.length, 1);
+});
+
+test("a Faber that closes waits for the agent's own verify too, and starts no check from then on", async () => {
+  const d = await byHand();
+  const { id, turn } = await d.working('project');
+  const asked = d.call('verifyCall', turn, {});
+  await until(() => d.checks.length === 1);
+  d.checks[0]?.there();
+  await settled();
+  const engine = d.close();
+  await until(() => d.checks[0]?.stopped === true);
+  await settled();
+  assert.equal(engine.closed, false, 'its process still runs');
+  d.checks[0]?.gone();
+  await Promise.all([engine.over, asked]);
+
+  await d.call('verifyCall', turn, {}, 'v2');
+  d.s.conversations.message(id, turn.reply, (m) => void Object.assign(m, { status: 'done', tools: [EDIT], wrapUp: box() }));
+  assert.equal(d.s.checks.holdsEnd(turn), false);
+  assert.ok(doubted(d.reply(turn)), 'nothing can prove it any more');
+  await settled();
+  assert.equal(d.checks.length, 1);
+});
+
+test('a done whose folder cannot be used is not verified, never a plain done', async () => {
+  const d = await open({ 'npm test': GOOD });
+  const { id, turn } = await d.working('project');
+  d.s.conversations.folder = async () => Promise.reject(new Error('gone'));
+  d.concludes(turn);
+  await until(() => !d.s.checks.running(id));
+  assert.ok(doubted(d.reply(turn)));
+  assert.deepEqual(d.runner.started, []);
+});
+
+test('a check the person confirmed still runs when the agent takes it out of the declared list', async () => {
+  const d = await open({ 'npm test': BAD, 'node --version': ['v24\n', 0] });
+  await d.s.projects.edit('p', (p) => ({ ...p, proof: { declared: ['npm test'], commands: ['npm test'], setup: [] } }) as typeof p);
+  writeFileSync(join(d.project, 'AGENTS.md'), RULES.replace('npm test', 'node --version'));
+  const { turn } = await d.working('project');
+  d.concludes(turn);
+  await until(() => d.state(turn) === 'failed');
+  assert.deepEqual(d.runner.started, ['npm test', 'node --version']);
+});
+
+/** A verifier that only answers: what each level finds. */
+const answering = (asked: string[], fast: Partial<VerifyOutcome>, full: Partial<VerifyOutcome>): Verifier => ({
+  start: async ({ request }) => {
+    const { level } = await request();
+    asked.push(level);
+    return { level, checks: [], millis: 1, ...(level === 'fast' ? fast : full) };
+  },
+  stop: () => false, idle: () => true, busy: () => false, activeIn: () => false, unknownIn: () => false, gameInFront: async () => false,
+});
+const checked = (verdict: VerifyVerdict) => ({ checks: [{ command: 'npm test', verdict, millis: 1 }] });
+
+test('a fast run in which no check passed proves nothing: every check runs, and only what passed counts', async () => {
+  for (const [fast, full, state, runs = ['fast', 'full']] of [
+    [checked('leftOut'), checked('passed'), 'passed'],
+    [{ reason: 'reason.verify.nothingChanged' }, checked('failed'), 'failed'],
+    [checked('leftOut'), checked('leftOut'), undefined],
+    [checked('unchanged'), checked('failed'), 'passed', ['fast']],
+  ] as const) {
+    const asked: string[] = [];
+    const d = await open({}, { made: () => answering(asked, fast, full) });
+    const { id, turn } = await d.working('project');
+    d.concludes(turn);
+    await until(() => !d.s.checks.running(id));
+    assert.equal(d.state(turn), state);
+    if (!state) assert.ok(doubted(d.reply(turn)));
+    assert.deepEqual(asked, runs);
+  }
+});
+
+test("the agent's own verify in which nothing ran leaves the done to Faber's checks", async () => {
+  const asked: string[] = [];
+  const d = await open({}, { made: () => answering(asked, { reason: 'reason.verify.nothingChanged' }, checked('passed')) });
+  const { id, turn } = await d.working('project');
+  d.s.conversations.message(id, turn.reply, (m) => void (m.tools = [EDIT, { id: 'v1', name: 'Verify', input: {} }]));
+  assert.equal((await d.call('verifyCall', turn, {}))?.[0], true);
+  d.s.conversations.tool(id, 'v1', (tool) => void Object.assign(tool, { ok: true, output: 'No file changed.' }));
+  d.s.conversations.message(id, turn.reply, (m) => void (m.wrapUp = box()));
+  d.done(id);
+  await until(() => d.state(turn) === 'passed');
+  assert.deepEqual(asked, ['fast', 'fast', 'full']);
+});
+
+test('a verify the agent did not wait for ends with its turn, however the turn ended', async () => {
+  const d = await open({ 'npm test': ['', null] });
+  const { id, turn } = await d.working('project');
+  void d.call('verifyCall', turn, {});
+  await until(() => d.runner.started.length === 1);
+  d.done(id);
+  await until(() => d.runner.ended === 1);
+});
+
+test('a check that cannot start here goes to the person at once, never back to the agent', async () => {
+  const rules = { rules: RULES.replace('npm test', 'npm test\n./gradlew test\npytest') };
+  const d = await open({ 'npm test': GOOD }, rules);
+  const { id, turn } = await d.working('project');
+  d.concludes(turn);
+  await until(() => !d.s.checks.running(id));
+  const { checks, wrapUp, proofAsks } = d.reply(turn);
+  assert.equal(d.s.turns.current(id), undefined, 'no turn was sent to fix it');
+  assert.equal(proofAsks, undefined);
+  assert.deepEqual([checks?.state, checks?.passed, checks?.failed?.map((f) => f.command)], ['needsYou', 1, ['./gradlew test', 'pytest']]);
+  assert.match(checks?.failed?.[1]?.lines?.join(' ') ?? '', /not run It could not start/);
+  assert.ok(wrapUp?.done === false && wrapUp.proof?.labelled && !wrapUp.proof.failed, 'not verified, and not said to have failed');
+
+  // Beside a real failure, only that one is sent back.
+  const both = await open({ 'npm test': BAD }, rules);
+  const other = await both.working('project');
+  both.concludes(other.turn);
+  await until(() => both.s.turns.current(other.id));
+  const sent = both.s.conversations.get(other.id)?.messages.find((m) => m.wake?.why === 'wake.checksFixing');
+  assert.deepEqual(sent?.wake?.checks, ['npm test']);
+  assert.ok(sent?.text.includes('expected number') && !sent.text.includes('pytest') && !sent.text.includes('gradlew'));
 });
 
 test('a project with no checks is said to have none, and only when the automation is on', async () => {

@@ -13,6 +13,7 @@ import { Fail } from '../../../src/shared/failure.ts';
 import type { WorkCopy } from '../../../src/shared/model.ts';
 import { WINDOWS } from '../../../src/store/permissions/path.ts';
 import { HEAD, type Repo, repository } from '../projects/repo.ts';
+import { workIn } from '../projects/git_support.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type World, conversation, message, rest, world } from './git_support.ts';
 
@@ -236,7 +237,7 @@ test('a copy with work found nowhere else is deleted only when the person says s
   release.drop();
   await until(() => s.git.said().includes(`branch -D ${copy.branch}`));
   assert.ok(!existsSync(copy.path));
-  assert.ok(s.git.said().includes(`worktree remove --force -- ${copy.path}`));
+  assert.ok(s.git.said().includes(`worktree remove --force --force -- ${copy.path}`));
 });
 
 test('an agent at work, or a message while git looked, makes the deletion ask', async () => {
@@ -253,18 +254,35 @@ test('an agent at work, or a message while git looked, makes the deletion ask', 
   assert.equal((await s.port.release('one', true)).stands(), true);
 });
 
-test('a copy a program still holds is tried again a few times', async () => {
+test('of two related copies deleted in a row, the second asks while the first is going', async () => {
+  const s = setup();
+  const [first] = [await idle(s, 'aaaa-1'), await idle(s, 'bbbb-2'), await idle(s, 'cccc-3')];
+  s.git.related = true;
+  const [release, looked] = [await s.port.release('aaaa-1', false), await s.port.release('cccc-3', false)];
+  assert.equal(release.stands(), true, 'the other branches hold its commits');
+  assert.equal(looked.stands(), false, 'a look from before the first one went is worth nothing');
+  s.records.delete('aaaa-1');
+  const two = await s.port.release('bbbb-2', false);
+  assert.equal(two.stands(), true, 'the third one still holds them');
+  await assert.rejects(s.port.release('cccc-3', false), failsWith('error.copy.unsaved'), 'nobody else does');
+  // The branch is gone: what is asked of git says so by itself.
+  release.drop();
+  await until(() => s.git.said().includes(`branch -D ${first.branch}`));
+  await assert.rejects(s.port.release('cccc-3', false), failsWith('error.copy.unsaved'));
+});
+
+test('a copy a program still holds is tried again a few times', { skip: !WINDOWS }, async () => {
   const s = setup();
   const copy = await idle(s, 'one');
-  s.git.busy = true;
+  const free = workIn(copy.path);
   const release = await s.port.release('one', true);
   s.records.delete('one');
   release.drop();
-  const tries = () => s.git.said().filter((line) => line.startsWith('worktree remove')).length;
-  await until(() => tries() === 1);
+  await new Promise((done) => setTimeout(done, 100));
+  assert.ok(existsSync(copy.path));
+  free();
   await new Promise((done) => setTimeout(done, 20));
-  assert.equal(tries(), 1, 'not before a moment passed');
-  s.git.busy = false;
+  assert.ok(existsSync(copy.path), 'not before a moment passed');
   s.clock.tick(500);
   await until(() => s.git.said().includes(`branch -D ${copy.branch}`));
   assert.ok(!existsSync(copy.path));
@@ -485,6 +503,25 @@ test('a sweep starts with the engine and after a turn, and none once Faber close
   s.clock.tick(3_600_000);
   s.port.sweep();
   assert.equal(s.logged.length, 2);
+});
+
+test('closing waits for a copy being made, for a while, and starts no other', async () => {
+  const s = setup();
+  const going = Promise.withResolvers<void>();
+  s.git.onAdd = () => going.promise;
+  conversation(s, 'one');
+  const ready = s.port.ready('one', 'one-a');
+  await until(() => s.git.said().some((line) => line.startsWith('worktree add')));
+  let stopped = false;
+  const stop = s.stop().then(() => { stopped = true; });
+  s.clock.tick(3_000);
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(stopped, false);
+  conversation(s, 'two');
+  await assert.rejects(s.port.ready('two', 'two-a'), failsWith('error.copy.failed'));
+  going.resolve();
+  await Promise.all([stop, ready]);
+  assert.ok(s.records.get('one')?.copy?.root, 'the copy is recorded before the engine ends');
 });
 
 test('a sweep that cannot ask leaves the engine running and says so in the log', async () => {

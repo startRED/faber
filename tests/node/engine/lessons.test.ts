@@ -363,11 +363,9 @@ test("a skill someone else wrote under a lesson's name is never written over or 
     const file = w.skillFile('learned-wording');
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, theirs);
-    const approve = async (): Promise<void> => {
-      const { createHash } = await import('node:crypto');
-      await w.store.keepSkill(PROJECT, 'learned-wording', createHash('sha256').update(theirs).digest('hex'));
-    };
-    await approve();
+    // The person turned it on under Skills.
+    const { revision } = (await w.run('project_skills', { projectId: PROJECT })).skills[0]!;
+    await w.run('set_project_skill', { projectId: PROJECT, name: 'learned-wording', on: true, revision: revision ?? null });
     const untouched = async (): Promise<void> => {
       await w.lessons.settled();
       assert.deepEqual([readFileSync(file, 'utf8'), await w.skillState('learned-wording')], [theirs, 'inUse']);
@@ -440,10 +438,87 @@ test("an earlier text of a lesson's skill never loads again, and off under Skill
   assert.equal(await w.lessons.skillStaysOff(PROJECT, 'deploy', revision), false, 'a skill that is not a lesson is not its business');
 });
 
-test('without the skill folders of the project the lessons are kept and each says it reaches no AI', async () => {
-  const w = await memoryWorld(null);
+test('undoing, turning off or removing a lesson takes the approval of its skill away', async () => {
+  const w = await memoryWorld();
+  w.answer(CHECKED);
+  const approved = async (): Promise<number> => (await w.store.keptSkills(PROJECT))['learned-tests']?.length ?? 0;
+  const id = await work(w, 'Fix the parser');
+  const line = noteOf(w, id);
+  const file = w.skillFile('learned-tests');
+  const wrote = readFileSync(file, 'utf8');
+  const gone = async (how: string): Promise<void> => {
+    assert.equal(await approved(), 0, how);
+    // The same text back in its place, by a checkout or by an agent, is in no session.
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, wrote);
+    assert.equal(await w.skillState('learned-tests'), 'off', how);
+    rmSync(dirname(file), { recursive: true });
+  };
+  assert.equal(await approved(), 1);
+  await w.lessons.change(PROJECT, line.id, { state: 'off' });
+  await gone('off');
+  await w.lessons.change(PROJECT, line.id, { state: 'kept' });
+  assert.equal(await approved(), 1);
+  // The approval goes before the folder does: a folder somebody holds leaves nothing in use.
+  let free = (): void => {};
+  const held = w.lessons.skillTurn(PROJECT, () => new Promise<void>((done) => (free = done)));
+  const undone = w.lessons.answer(id, line.id, false);
+  while ((await w.store.lessons.checked(PROJECT))[0]?.state !== 'gone') await new Promise(setImmediate);
+  assert.equal(await approved(), 0, 'undone, with its folder still there');
+  free();
+  await Promise.all([held, undone]);
+  await gone('undone');
+});
+
+test('off and removed under Skills turn the lesson off, and its skill is turned on again only by the lesson', async () => {
+  const w = await memoryWorld();
   w.answer(CHECKED);
   const { id } = noteOf(w, await work(w, 'Fix the parser'));
-  assert.deepEqual((await w.list()).blocked, { [id]: 'learned-tests' });
-  assert.ok(!existsSync(join(w.folder, '.agents')));
+  const skill = async () => (await w.run('project_skills', { projectId: PROJECT })).skills.find(({ name }) => name === 'learned-tests');
+  const file = w.skillFile('learned-tests');
+  const wrote = readFileSync(file, 'utf8');
+  assert.equal((await skill())?.state, 'inUse');
+  await w.run('set_project_skill', { projectId: PROJECT, name: 'learned-tests', on: false });
+  await w.lessons.settled();
+  assert.deepEqual([await states(w), await w.carried()], [['off'], '']);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, wrote);
+  const revision = (await skill())?.revision ?? null;
+  await assert.rejects(w.run('set_project_skill', { projectId: PROJECT, name: 'learned-tests', on: true, revision }), { key: 'error.skills.lesson' });
+  await w.lessons.change(PROJECT, id, { state: 'kept' });
+  assert.match(await w.carried(), /npm test/);
+  await w.run('remove_project_skill', { projectId: PROJECT, name: 'learned-tests' });
+  await w.lessons.settled();
+  assert.deepEqual([await states(w), await skill(), existsSync(dirname(file))], [['off'], undefined, false]);
+});
+
+test('the name of a lesson is looked for as it is written', async () => {
+  const w = await memoryWorld();
+  w.answer(CHECKED);
+  await work(w, 'Fix the parser');
+  // A topic of a record written by hand: as a pattern it is not even one.
+  await w.store.lessons.change(PROJECT, (lessons) => lessons.map((lesson) => ({ ...lesson, topic: 'tests (new' })));
+  w.answer('none');
+  await work(w, 'Read it', [['npm test', true]], { tools: [tool('Read', { file_path: '.agents/skills/learned-tests (new/SKILL.md' })] });
+  assert.deepEqual([(await only(w)).uses, w.logged], [1, []]);
+});
+
+test('a yes on its way to the disk is not taken back by asking the same thing again', async () => {
+  const w = await memoryWorld();
+  w.answer(TASTE);
+  const id = await work(w, 'Shorten the labels');
+  await Promise.all([w.lessons.answer(id, noteOf(w, id).id, true), w.lessons.retried(id, 'answer')]);
+  assert.deepEqual(await states(w), ['kept']);
+});
+
+test('two lessons learned at the same moment are both kept, and Turn on finds no room when all are in use', async () => {
+  const w = await memoryWorld();
+  const ids = [w.finished('Labels', [], { reply: { tools: [] } }), w.finished('Menus', [], { reply: { tools: [] } })];
+  const said = [TASTE, answer({ topic: 'menus', when: 'Writing menu items', how: ['Use a verb first.'], say: 'Faber starts menu items with a verb.', example: '', sort: 'taste', command: null, changes: true })];
+  w.answer(async ({ conversation }) => said[ids.indexOf(conversation as string)]!);
+  await Promise.all(ids.map((id) => w.lessons.learn(id, 'answer')));
+  assert.deepEqual(await states(w), ['kept', 'kept']);
+  const [lesson] = (await w.list()).lessons as [Lesson];
+  await w.store.lessons.change(PROJECT, () => [{ ...lesson, id: 'off', state: 'off' }, ...Array.from({ length: CAP }, (_, n) => ({ ...lesson, id: `${n}` }))]);
+  await assert.rejects(w.lessons.change(PROJECT, 'off', { state: 'kept' }), { key: 'error.lesson.full' });
 });

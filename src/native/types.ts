@@ -187,8 +187,9 @@ export interface ProcessApi {
 export interface PipeConnection {
   readonly socket: Duplex;
   /**
-   * The client runs inside a tree this process started (`spawn` or `openPty`), however it was launched. Also true when that
-   * cannot be asked: in doubt, a client is held to an AI's limits.
+   * The client runs inside a tree this process started (`spawn` or `openPty`), however deep. Also true when that cannot be
+   * asked: in doubt, a client is held to an AI's limits. False proves nothing: a program in the tree can have Windows itself
+   * start another one outside it (WMI, a scheduled task). Build no permission on it.
    */
   readonly inOwnTree: boolean;
 }

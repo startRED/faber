@@ -55,7 +55,7 @@ export const standIns: Replaced = {
       whyNotConcluded: () => null,
     },
   }),
-  checks: () => ({ port: { running: () => false, stop: () => {}, holdsEnd: () => false, picture: () => {} } }),
+  checks: () => ({ port: { running: () => false, stop: () => {}, holdsEnd: () => false, picture: () => {}, verifier: null } }),
   changes: () => ({ port: { capture: async () => {}, seal: () => {}, blocked: () => false, writers: () => {}, writing: () => false, notice: () => null } }),
 };
 

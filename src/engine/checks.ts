@@ -15,6 +15,7 @@ const real = (s: Services): Verifier =>
   verifier({
     runner: realRunner(s.clock),
     clock: s.clock,
+    jobs: s.workers,
     // Without a window there is nobody at the PC to disturb.
     guard: async () => !s.test && (await s.shell('gameInFront', null).catch(() => false)),
     failed: (e) => s.log(`a run of checks broke: ${e instanceof Error ? (e.stack ?? e.message) : 'unknown'}`),
@@ -23,7 +24,8 @@ const real = (s: Services): Verifier =>
 
 /** `make`: another verifier for a test, or none. */
 export const buildChecks = (make: (s: Services) => Verifier | null = real): ModuleFactory<'checks'> => (s) => {
-  const v = verifying(s, make(s));
+  const one = make(s);
+  const v = verifying(s, one);
   const gate = doneGate(s, v);
   const pictures = answerPictures(s);
   const look = lookingAround(s);
@@ -42,10 +44,11 @@ export const buildChecks = (make: (s: Services) => Verifier | null = real): Modu
       stop: v.stop,
       holdsEnd: gate.holdsEnd,
       picture: pictures.ended,
+      verifier: one,
     },
     calls: { verifyCall: v.verifyCall, mapCall: v.mapCall },
     async start() {
-      // Nobody hears the checks of a session that is gone or of a turn that was stopped.
+      // Nobody hears the checks of a session that is gone or of a turn that is over; those that hold a turn's end ended before.
       listening.push(
         s.news.on('gone', ({ conversation }) => {
           v.stop(conversation);
@@ -56,13 +59,16 @@ export const buildChecks = (make: (s: Services) => Verifier | null = real): Modu
         s.news.on('turnStarted', (turn) => {
           const last = replies.get(turn.conversation);
           if (last === turn.reply) return;
-          if (last !== undefined) ended(turn.conversation, last);
+          if (last !== undefined) {
+            v.stop(turn.conversation);
+            ended(turn.conversation, last);
+          }
           replies.set(turn.conversation, turn.reply);
           look.started(turn);
           pictures.started(turn);
         }),
-        s.news.on('turnEnded', ({ conversation, reply, ok }) => {
-          if (!ok) v.stop(conversation);
+        s.news.on('turnEnded', ({ conversation, reply }) => {
+          v.stop(conversation);
           ended(conversation, reply);
         }),
       );
@@ -70,7 +76,8 @@ export const buildChecks = (make: (s: Services) => Verifier | null = real): Modu
     async stop() {
       for (const end of listening.splice(0)) end();
       pictures.close();
-      v.stopAll();
+      gate.close();
+      await v.close();
     },
   };
 };

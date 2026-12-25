@@ -10,7 +10,7 @@ import { byteLength } from '../lib/text.ts';
 import { joined } from '../projects/own_launch.ts';
 import { agentOverrides, COMPUTER, isClaude, type Kits, launchName, resources, serves } from '../projects/tools/kits.ts';
 import type { Conversation, KitReport, Vendor } from '../shared/model.ts';
-import type { CatalogKit, KitAsked } from './mcp_servers.ts';
+import type { CatalogKit, KitAsked, SavedServers } from './mcp_servers.ts';
 
 type Read = NonNullable<ReturnType<Services['conversations']['get']>>;
 /** `[native session, catalog ids, identity of what it was started with]`. */
@@ -137,7 +137,7 @@ export interface ComputerUse {
   /** Why this start does not have it though the person switched it on, for the reply. */
   why(asked: KitAsked): Promise<string | undefined>;
   /** Gives its server what it needs from Faber, or leaves it out of this start. */
-  launch(conversation: string, server: ServerLaunch): ServerLaunch | undefined;
+  launch(conversation: string, server: ServerLaunch, vendor: Vendor): ServerLaunch | undefined;
   /** A switch, a removal or a setting changed: sessions that may no longer have it end. */
   revoke(): void;
   /** Before its files move: every session that has it ends. */
@@ -172,6 +172,11 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
   });
   s.news.on('gone', ({ conversation }) => waiting.delete(conversation));
 
+  const savedServers = (record: Read, { vendor, area, permissions, disabled }: KitAsked, previous: readonly string[]): SavedServers => ({
+    now: kits.serverIdentity(previous, { area, permissions, disabled }),
+    merge: (ids, identity) => idsToSave(kits, vendor, { ids, identity }, record.sessionKits?.[vendor]),
+  });
+
   return {
     async kit(asked) {
       const { vendor, area, folder, conversation } = asked;
@@ -184,7 +189,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
       const got = await kits.kit({ ...asked, vendor: reader, folder: project ? folder : undefined, ...(skills ? { skills } : {}), wait: project, previous });
       try {
         const { choice } = got;
-        const launches = choice.servers.flatMap((server) => (server.name === computerName ? (computer?.launch(conversation, server) ?? []) : [server]));
+        const launches = choice.servers.flatMap((server) => (server.name === computerName ? (computer?.launch(conversation, server, asked.vendor) ?? []) : [server]));
         const plugin = choice.plugin && (project || !isClaude(vendor)) ? choice.ready?.snapshot?.root : undefined;
         const words = resources(choice);
         const error = (await computer?.why(asked)) ?? got.report.error;
@@ -197,7 +202,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
           servers: launches,
           ...(words === undefined ? {} : { skillInstructions: words }),
           agentOverrides: agentOverrides(choice),
-          kit: { servers: got.servers, identity: got.identity, plugin: plugin !== undefined, launches, ids: got.report.ids },
+          kit: { servers: got.servers, identity: got.identity, plugin: plugin !== undefined, launches, ids: got.report.ids, ...(vendor === 'codex' && record ? { saved: savedServers(record, asked, previous) } : {}) },
           report: () => report(conversation, { ...got.report, ...(error == null ? {} : { error }) }),
           release: got.release,
         };
@@ -206,6 +211,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
         throw e;
       }
     },
+    standing: async () => JSON.stringify([[...(await kits.installed())].sort(([a], [b]) => (a < b ? -1 : 1)), await kits.selection()]),
     async installed() {
       const installed = await kits.installed();
       return new Set(kits.store.resources.filter((item) => serves(item) && installed.has(item.id)).map(launchName));

@@ -213,3 +213,13 @@ test('"Got it" takes it off the list until another request is held back, and nev
   });
   assert.equal(await seen(turn.reply), 'ok', 'a count alone is enough');
 });
+
+test('a request of a turn that is over is kept nowhere', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  d.done(id);
+  await d.s.turns.sendByItself(id, 'More.', { why: 'wake.asked' });
+  await settled();
+  d.s.approvals.parked(turn, { toolUseId: 'late', tool: 'Bash', input: { command: 'git push' } });
+  assert.deepEqual(d.s.conversations.get(id)?.messages.flatMap((m) => m.parked ?? []), []);
+});

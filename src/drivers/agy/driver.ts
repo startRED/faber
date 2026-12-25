@@ -39,8 +39,8 @@ export interface AgyParts {
   readonly readOnly?: (tool: string, input: unknown) => Promise<boolean>;
   /** The real place a path of a request names; undefined when it has none. */
   readonly target: (path: string) => Promise<string | undefined>;
-  /** What must never reach the log or the screen: the secret of the relay. */
-  readonly secret?: string;
+  /** What must never reach the log or the screen: the secret of the relay, and the conversation's token. */
+  readonly secrets: readonly string[];
   /** A process is owned, so an end that was not confirmed can be tried again. */
   readonly owned: boolean;
   readonly clock: Clock;
@@ -151,8 +151,7 @@ export class AgyDriver implements Machine<RelayInput> {
     return false;
   }
   #clean(words: string): string {
-    const { secret } = this.#parts;
-    return secret === undefined ? words : words.replaceAll(secret, '[redacted]');
+    return this.#parts.secrets.reduce((said, secret) => said.replaceAll(secret, '[redacted]'), words);
   }
 
   // --------------------------------------------------------------------------------------------------------- what goes next

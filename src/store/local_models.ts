@@ -4,6 +4,7 @@
 
 import { statSync } from 'node:fs';
 import path from 'node:path';
+import { AGENT_MARK } from '../core/proc.ts';
 import { byteLength, isSpace, takeChars, trim } from '../lib/text.ts';
 import type { LocalMeasured, LocalModel, LocalPc, RemoteFile, SavedDownload } from '../shared/store.ts';
 import { sanitizeArchivePath } from './install.ts';
@@ -151,10 +152,14 @@ function wordsOf(extra: string): string[] {
 /** The changes to a process's environment; null takes a name away. */
 export type Changes = Readonly<Record<string, string | null>>;
 
-/** What the server's process gets on top of Faber's environment: its key and the folders of its libraries. */
-export function environment(runner: Runner, key: string, search: string | undefined): Changes {
+const without = (names: readonly string[], unwanted: RegExp): Record<string, null> => Object.fromEntries(names.filter((name) => unwanted.test(name)).map((name) => [name, null]));
+
+/** What the server's process gets on top of Faber's environment: its key and the folders of its libraries. `inherited`: the names
+ * set there. The engine reads every flag from a `LLAMA_*` name too, so what `OWN_FLAGS` refuses would come in that way: tools of
+ * its own, another PC to work on, a file of keys. */
+export function environment(runner: Runner, key: string, search: string | undefined, inherited: readonly string[] = []): Changes {
   const folders = [...runner.libraries, ...(search === undefined ? [] : [search])];
-  return { LLAMA_API_KEY: key, PATH: folders.join(path.delimiter) };
+  return { ...without(inherited, /^LLAMA_/i), LLAMA_API_KEY: key, PATH: folders.join(path.delimiter) };
 }
 
 /** Each of these sends the conversation somewhere else, or something of the person's to the server. */
@@ -169,7 +174,16 @@ const ELSEWHERE = [
   'CLAUDE_CODE_OAUTH_TOKEN',
   'ANTHROPIC_CUSTOM_HEADERS',
   'ANTHROPIC_UNIX_SOCKET',
+  // The CLI's own reports, with the words of the conversation when the person asked for them.
+  'CLAUDE_CODE_ENABLE_TELEMETRY',
+  'CLAUDE_CODE_ENHANCED_TELEMETRY_BETA',
+  'ENABLE_ENHANCED_TELEMETRY_BETA',
+  'ENABLE_BETA_TRACING_DETAILED',
+  'BETA_TRACING_ENDPOINT',
+  'CLAUDE_CODE_PROPAGATE_TRACEPARENT',
 ] as const;
+/** The settings of those reports, a name for each. */
+const REPORTS = /^(CLAUDE_CODE_)?OTEL_/i;
 
 const clamp = (value: number, least: number, most: number): number => Math.min(Math.max(Math.floor(value), least), most);
 
@@ -189,12 +203,13 @@ const roomOf = (context: number): { window: number; answer: number; tool: number
 /**
  * What the agent's process gets so that its requests go to the server on `port`. The token is always set: with the address alone
  * the CLI would send the person's own sign-in there. `direct` is what the person already keeps away from their proxy: the CLI has
- * no exception for this PC, so a proxy would read the whole conversation.
+ * no exception for this PC, so a proxy would read the whole conversation. `inherited`: the names set in Faber's own environment.
  */
-export function agentEnvironment(model: LocalModel, port: number, key: string, direct?: string): Changes {
+export function agentEnvironment(model: LocalModel, port: number, key: string, direct?: string, inherited: readonly string[] = []): Changes {
   const near = direct ? `${direct},127.0.0.1` : '127.0.0.1';
   const room = roomOf(model.context);
   return {
+    ...without(inherited, REPORTS),
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
     ANTHROPIC_AUTH_TOKEN: key,
     // Unset, a key the CLI saved for a paid account would travel beside the token.
@@ -222,6 +237,18 @@ export function agentEnvironment(model: LocalModel, port: number, key: string, d
     ANTHROPIC_DEFAULT_SONNET_MODEL: model.id,
     ANTHROPIC_DEFAULT_OPUS_MODEL: model.id,
   };
+}
+
+/**
+ * What a Faber started by an agent of a model on this PC found in its environment of what that agent was given. Its own CLIs
+ * would talk to that model, with its key, in the place of the person's account. What the person keeps away from their proxy stays:
+ * it holds their own list.
+ */
+export function leftOfAgent(env: Readonly<Record<string, string | undefined>>): string[] {
+  const local = env['CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST'] === '1' && /^http:\/\/127\.0\.0\.1:\d+$/.test(env['ANTHROPIC_BASE_URL'] ?? '');
+  if (env[AGENT_MARK] === undefined || !local) return [];
+  const given = Object.entries(agentEnvironment(modelOf('', ''), 0, ''));
+  return given.flatMap(([name, value]) => (value === null || name.toLowerCase() === 'no_proxy' ? [] : [name]));
 }
 
 // ---- Files ----

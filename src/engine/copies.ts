@@ -4,14 +4,14 @@ import { lstat } from 'node:fs/promises';
 import { guarded } from '../contract/driver.ts';
 import type { Copies, ModuleFactory, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
-import { hasAny, hasWork, branchFor, headOf, home, make, namesOf, remove, unsaved } from '../projects/project/copy.ts';
+import { hasAny, hasWork, branchFor, deletionsBegun, headOf, home, leaving, make, namesOf, recallRemovals, remove, unsaved } from '../projects/project/copy.ts';
 import { sameFolder } from '../projects/project/git.ts';
 import { Sweeps } from '../projects/project/maintenance.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Project, WorkCopy } from '../shared/model.ts';
 import { isDir } from '../store/permissions/disk.ts';
 import { WINDOWS, join } from '../store/permissions/path.ts';
-import { NONE, type CopyNeeds } from './copies/needs.ts';
+import { NONE, given, type CopyNeeds } from './copies/needs.ts';
 import { storageOf } from './copies/storage.ts';
 import { type CopyState, sweepAll } from './copies/sweep.ts';
 
@@ -19,6 +19,8 @@ import { type CopyState, sweepAll } from './copies/sweep.ts';
 const TRIES = 10;
 const TRY_AFTER = 500;
 const CLOSING = 3_000;
+/** A copy being made when Faber closes gets longer: cut short, it has to be made again. */
+const CLOSING_MADE = 10_000;
 
 // contract-request: these two belong to `Copies` once something calls them: `branch` (lane chats) `branched`, and a warm-up
 // in `sessions` that also serves projects `due`.
@@ -179,6 +181,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       const under = making.get(id);
       if (under) return under;
       const plan = planOf(id, reply);
+      if (plan && closing) throw new Fail('error.copy.failed');
       const before = s.conversations.get(id)?.copy;
       if (!plan) return before ?? null;
       // Named before anything can go wrong: whatever happens meanwhile, a restart included, the next message makes this copy
@@ -200,12 +203,19 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       await s.conversations.open(id);
       const seen = state(id);
       if (!seen) return { stands: () => true, drop: () => {} };
+      if (!discard) for (const data of [s.dataDir, ...needs().storage().roots].filter(storage.available)) await recallRemovals(data);
+      let begun = deletionsBegun();
       const why = discard ? null : await whyKept(id, seen);
       if (why) throw why;
       return {
         stands: () => {
           const now = state(id);
-          return discard || !now || (!now.busy && now.messages === seen.messages && now.updatedAt === seen.updatedAt);
+          const still = !now || (!now.busy && now.messages === seen.messages && now.updatedAt === seen.updatedAt);
+          // Another copy started to go since the look: it may be the one that held this work too.
+          if (!discard && !(still && deletionsBegun() === begun)) return false;
+          // From here on this branch keeps nobody else's work. Should the deletion stop after all, others only ask once more.
+          if (leaving(seen.copy.branch)) begun++;
+          return true;
         },
         drop: () => dropLater(id, seen.copy),
       };
@@ -255,10 +265,13 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     async stop() {
       closing = true;
       silence();
-      const late = Promise.withResolvers<void>();
-      const cancel = s.clock.after(CLOSING, late.resolve);
-      await Promise.race([sweeping, late.promise]).finally(cancel);
+      const within = async (ms: number, work: Promise<unknown>): Promise<void> => {
+        const late = Promise.withResolvers<void>();
+        const cancel = s.clock.after(ms, late.resolve);
+        await Promise.race([work, late.promise]).finally(cancel);
+      };
+      await Promise.all([within(CLOSING, sweeping), within(CLOSING_MADE, Promise.allSettled(making.values()))]);
     },
   };
 };
-export const copies: ModuleFactory<'copies'> = copiesWith(() => ({}));
+export const copies: ModuleFactory<'copies'> = copiesWith(given);

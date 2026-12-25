@@ -15,6 +15,7 @@ import { wrapUp } from '../../drivers/progress.ts';
 import { takeChars, trimEnd } from '../../lib/text.ts';
 import { commandTokens } from '../../projects/project/checks.ts';
 import { ok, text } from '../../projects/verify.ts';
+import { neverRan } from '../../projects/verify/outcome.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Conversation, FailedCheck, Message, QueuedTurn, ToolUse } from '../../shared/model.ts';
 import type { VerifyLevel, VerifyOutcome } from '../../shared/projects.ts';
@@ -28,6 +29,7 @@ const failuresOf = (outcome: VerifyOutcome): FailedCheck[] =>
   outcome.checks
     .filter((c) => c.verdict === 'failed' || c.verdict === 'notFinished')
     .map(({ command, summary, failures = [] }) => ({ command, lines: [...(summary ? [summary] : []), ...failures.slice(0, SHOWN).map((f) => trimEnd(f))] }));
+/** What the agent is asked to fix; a check that cannot start here is nothing it can. */
 const repairText = (outcome: VerifyOutcome): string =>
   `${REFUSED}: Faber ran the project's checks and they failed.\n\n${text(outcome)}\n\nFix these failures, re-run the checks until they exit 0, then conclude again with the <|faber-wrap-up|> JSON block. After ${MAX_ASKS} failed attempts, Faber stops the task as needs_you (never done).`;
 /** A message of the person's, or a report, that goes out by itself once the turn is over. */
@@ -41,12 +43,19 @@ export interface Gate {
   holdsEnd(turn: TurnRef): boolean;
   /** Faber's own checks hold the end of this conversation's turn. */
   holds(conversation: string): boolean;
+  /** Faber closes: a done still waiting for its checks is marked as not verified now, before the last save.
+   * The caller ends the checks and waits for them. */
+  close(): void;
 }
 
 export const doneGate = (s: Services, v: Verifying): Gate => {
-  const holding = new Set<string>();
+  const holding = new Map<string, TurnRef>();
+  let closed = false;
   const get = (id: string): Read | undefined => s.conversations.get(id);
-  const change = ({ conversation, reply }: TurnRef, make: (m: Message) => void): void => void s.conversations.message(conversation, reply, make);
+  const change = ({ conversation, reply }: TurnRef, make: (m: Message) => void): void => {
+    // What was marked when Faber closed is the last word: the record may be saved already.
+    if (!closed) s.conversations.message(conversation, reply, make);
+  };
   const show = ({ conversation, reply }: TurnRef): void => {
     s.turns.show(conversation, reply, true);
     s.news.say('work', { conversation });
@@ -60,7 +69,7 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
     const live = s.sessions.live(conversation);
     if (!v.offers(c.area, live?.permissions ?? s.approvals.mode(conversation))) return null;
     const last = c.messages.at(-1);
-    if (last?.id !== reply || last.role !== 'assistant' || last.status !== 'done' || last.checks) return null;
+    if (last?.id !== reply || last.role !== 'assistant' || last.status !== 'done') return null;
     return live?.folder ?? (c.copy ? copyFolder(c.copy) : (s.projects.get(c.projectId ?? '')?.path ?? ''));
   };
   /** Whether the reply the checks were for is still the end of the conversation, with nothing started since. */
@@ -84,6 +93,11 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
   /** Done does not stand: the reply waits for the person, and "Keep going" ends with why. */
   const halt = ({ conversation, reply }: TurnRef): void => {
     if (get(conversation)?.keepGoing) s.waits.halt(conversation, reply, HALT);
+  };
+  /** Nothing proved the done: it waits for the person, said to be not verified. */
+  const doubt = (turn: TurnRef): void => {
+    change(turn, unverified);
+    halt(turn);
   };
   /** Sends the agent back with what failed. False when it could not: done is then the person's. */
   const repair = async (turn: TurnRef, outcome: VerifyOutcome, passed: number, failed: FailedCheck[]): Promise<boolean> => {
@@ -111,10 +125,7 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
   };
   const weigh = async (turn: TurnRef, outcome: VerifyOutcome): Promise<void> => {
     if (!closesStill(turn)) return change(turn, unverified);
-    if (outcome.reason === STOPPED) {
-      change(turn, unverified);
-      return halt(turn);
-    }
+    if (outcome.reason === STOPPED) return doubt(turn);
     if (outcome.reason === NO_CHECKS) {
       return change(turn, (m) => {
         delete m.checks;
@@ -122,12 +133,14 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
       });
     }
     const passed = verdictsOf(outcome).passed.length;
-    if (ok(outcome)) return change(turn, (m) => void (m.checks = { state: 'passed', passed, failed: [] }));
-    const failed = failuresOf(outcome);
-    if (await repair(turn, outcome, passed, failed)) return;
+    if (ok(outcome)) return passed === 0 ? doubt(turn) : change(turn, (m) => void (m.checks = { state: 'passed', passed, failed: [] }));
+    // What never started stays out of what goes back to the agent: it would be sent to fix the same thing at every task.
+    const ran = { ...outcome, checks: outcome.checks.filter((c) => !neverRan(c)) };
+    const broken = !ok(ran);
+    if (broken && (await repair(turn, ran, passed, failuresOf(ran)))) return;
     change(turn, (m) => {
-      m.checks = { state: 'needsYou', passed, failed };
-      needsYou(m, { failed: true });
+      m.checks = { state: 'needsYou', passed, failed: failuresOf(outcome) };
+      needsYou(m, broken ? { failed: true } : {});
     });
     halt(turn);
   };
@@ -140,18 +153,28 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
       throw e;
     }
   };
+  const underWay = (turn: TurnRef): void => change(turn, (m) => void (m.checks = { state: 'running', passed: 0, failed: [] }));
   const run = (turn: TurnRef, ready: Prepared, job: Job): Promise<VerifyOutcome> => {
-    change(turn, (m) => void (m.checks = { state: 'running', passed: 0, failed: [] }));
+    underWay(turn);
     show(turn);
     return v.run(turn.conversation, ready, job);
   };
   const ownChecks = async (turn: TurnRef, root: string, job: Job): Promise<void> => {
     const ready = await prepared(turn, 'fast');
     if (job.stop.aborted) return change(turn, unverified);
-    if (!ready) return;
-    if (ready.request.commands.length > 0) return weigh(turn, await run(turn, ready, job));
+    if (!ready) return doubt(turn);
+    if (ready.request.commands.length > 0) {
+      const outcome = await run(turn, ready, job);
+      if (!ok(outcome) || verdictsOf(outcome).passed.length > 0) return weigh(turn, outcome);
+      // Fast found nothing to check: no check reads what changed, or the work is already in the base. Every check runs.
+      return weigh(turn, await run(turn, { ...ready, level: 'full', request: { ...ready.request, level: 'full' } }, job));
+    }
     // Nothing to run, and the agent ran no check either: the conclusion says so.
-    if (!hasCheckReceiptAfterLastEdit(get(turn.conversation) as Conversation, root)) change(turn, (m) => proofOf(m, { noCheck: true }));
+    const checked = hasCheckReceiptAfterLastEdit(get(turn.conversation) as Conversation, root);
+    change(turn, (m) => {
+      delete m.checks;
+      if (!checked) proofOf(m, { noCheck: true });
+    });
   };
 
   /** The checks a refused done names, when Faber can run them itself and nothing came after the block. */
@@ -205,11 +228,14 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
     orNull(() => plansOf(s).refusedDone?.(turn.conversation));
   };
 
-  const settle = async (turn: TurnRef, root: string, asked: ReturnType<typeof named>): Promise<void> => {
-    const job = v.begin(turn.conversation);
+  const settle = async (turn: TurnRef, root: string, asked: ReturnType<typeof named>, job: Job): Promise<void> => {
+    await Promise.resolve();
     try {
       if (asked) await namedChecks(turn, asked, job);
-      if (mayRun(turn) !== null && unproven(turn, root)) await ownChecks(turn, root, job);
+      if (mayRun(turn) !== null && unproven(turn, root)) {
+        underWay(turn);
+        await ownChecks(turn, root, job);
+      } else if (!asked) change(turn, unverified);
     } catch (e) {
       // Faber's own mistake is no proof.
       s.log(`the checks at the end of a turn broke: ${e instanceof Error ? (e.stack ?? e.message) : 'unknown'}`);
@@ -217,19 +243,30 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
     } finally {
       job.over();
       holding.delete(turn.conversation);
-      s.turns.checked(turn);
+      if (!closed) s.turns.checked(turn);
     }
   };
   return {
     holds: (conversation) => holding.has(conversation),
     holdsEnd(turn) {
       const root = mayRun(turn);
-      if (root === null) return false;
+      if (root === null || get(turn.conversation)?.messages.at(-1)?.checks) return false;
       const asked = named(turn, root);
       if (!asked && !unproven(turn, root)) return false;
-      holding.add(turn.conversation);
-      void settle(turn, root, asked);
+      if (closed) {
+        // No check starts any more, and what nothing proved is no plain done.
+        s.conversations.message(turn.conversation, turn.reply, unverified);
+        return false;
+      }
+      // From here on the record says so: a Faber that ends before the checks did never leaves a plain done behind.
+      if (!asked) underWay(turn);
+      holding.set(turn.conversation, turn);
+      void settle(turn, root, asked, v.begin(turn.conversation));
       return true;
+    },
+    close() {
+      for (const turn of holding.values()) change(turn, (m) => void (m.checks?.state === 'running' && unverified(m)));
+      closed = true;
     },
   };
 };

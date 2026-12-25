@@ -2,9 +2,15 @@
 // and answers less than it reads: a value that crosses back is copied, which costs about as much as parsing it did.
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { answer, scan } from '../core/map.ts';
 import { roomsOf } from '../engine/rooms.ts';
+import { cleanPart } from '../projects/verify/clean.ts';
+import { seedCopy } from '../projects/project/seed.ts';
+import { result } from '../projects/verify/outcome.ts';
 import { exportJob } from '../store/export.ts';
 import { STORE_JOBS } from '../store/jobs.ts';
+import { searchNotes } from '../projects/memory_search.ts';
+import { NOTE_JOBS } from '../store/project_memory/jobs.ts';
 import { judgeRequest } from '../store/permissions/request.ts';
 import { savedUsage } from '../store/usage_history.ts';
 
@@ -18,12 +24,23 @@ export const JOBS = {
   savedUsage,
   /** The words, matches and prompts of one saved conversation. */
   ...STORE_JOBS,
+  /** The notes of a project, which come with its repository. */
+  ...NOTE_JOBS,
+  searchNotes,
   /** One saved conversation as Markdown. In a thread of its own: `exportConversation`. */
   exportJob,
   /** Whether a long request of an AI must be refused. In a thread of its own: `store/permissions/request.ts`. */
   judgeRequest,
   /** The rooms of a project's folder, whose every source file is read and taken apart. */
   rooms: roomsOf,
+  /** A new copy's build folders, from the project's. In a thread of its own: src/engine/projects/seeds.ts. */
+  seedCopy,
+  /** A part of what a check printed, without its secrets. */
+  cleanPart,
+  /** What a check printed, read into its short form. */
+  checkResult: result,
+  /** The project's map for the agent, from every file of its folder. */
+  projectMap: async (folder: string, input: unknown): Promise<[boolean, string]> => answer(await scan(folder), input),
 };
 export type Jobs = typeof JOBS;
 export type JobName = keyof Jobs;

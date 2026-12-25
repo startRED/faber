@@ -230,7 +230,10 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       recovery.move(id, turnId);
     },
     quota: () => ({ quotas: [...readings.values()].toSorted((a, b) => VENDOR_ORDER.indexOf(a.vendor) - VENDOR_ORDER.indexOf(b.vendor) || byteOrder(a.window, b.window)), usage: [...usage()] }),
-    quota_attention: ({ visible, focused }) => watch.attention(visible, focused),
+    quota_attention({ visible, focused }) {
+      if (focused) s.news.say('focused', {});
+      return watch.attention(visible, focused);
+    },
     /** It never changes how the sign-in is billed, and a plan the CLI names later takes its place. */
     answer_plan({ vendor, plan }) {
       const name = plan.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, PLAN_NAME);

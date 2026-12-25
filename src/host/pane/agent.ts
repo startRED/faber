@@ -272,16 +272,14 @@ async function act(main: Pane, conversation: string, tab: string, request: Reque
   }
 }
 
-/** The conversation's own view of the app itself. contract-request: a pane call for it; it goes as a DevTools command of
- * Faber's own meanwhile, as the first engine sent it. */
+/** The conversation's own view of the app itself. */
 async function appControl(main: Pane, conversation: string, input: Record<string, unknown>): Promise<Page> {
-  const value = await main.home.shell('paneCall', { view: main.view, method: 'Faber.appControl', params: { conversation, input } });
-  const picture = textAt(value, 'picture');
+  const { title, text, picture } = await main.home.shell('paneAppControl', { conversation, input });
   return {
     ...emptyPage(),
     url: `app:${textAt(input, 'app') ?? ''}`,
-    title: textAt(value, 'title') ?? '',
-    text: textAt(value, 'text') ?? '',
+    title,
+    text,
     picture: picture === null ? null : Buffer.from(picture, 'base64'),
   };
 }

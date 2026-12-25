@@ -1496,6 +1496,8 @@ export const de: Messages = {
   'error.commit.busy': 'Die KI arbeitet noch an den Dateien. Speichere den Commit, wenn ihre Antwort fertig ist.',
   'error.commit.unavailable': 'Diese Unterhaltung hat keine eigene Kopie für einen Commit.',
   'error.commit.partial': "Einige Änderungen an diesen Dateien wurden schon außerhalb dieses Felds für einen Commit beiseitegelegt, und Speichern würde das überschreiben: {detail}. Hake die Dateien hier ab oder bitte die KI, das zu klären, und speichere erneut. Nichts wurde gespeichert.",
+  'error.commit.branch': "Diese Kopie ist gerade auf keinem Git-Branch (vielleicht blieb ein Rebase auf halbem Weg stehen), und was du speicherst, könnte verloren gehen. Bitte die KI, das abzuschließen oder zum Branch zurückzukehren, und speichere erneut. Nichts wurde gespeichert.",
+  'error.commit.filter': "Dieses Projekt schickt diese Dateien durch ein Programm, bevor Git sie ablegt, zum Beispiel um sie zu verschlüsseln. Faber startet dieses Programm nicht, und Speichern würde sie hier unverändert ablegen: {detail}. Hake sie hier ab und bitte die KI, sie zu committen. Nichts wurde gespeichert.",
   'error.commit.lock': "Eine Git-Sperrdatei steht im Weg: {detail} Wenn kein Git läuft, lösche sie selbst, prüfe mit git status, ob Dateien vorgemerkt (staged) blieben, und speichere erneut.",
   'error.commit.read': "Faber konnte die Liste der geänderten Dateien nicht lesen (Git antwortete nicht rechtzeitig, oder es sind zu viele). Versuche es erneut.",
   'error.commit.unsure': "Möglicherweise wurde er gespeichert: sieh dir den Verlauf des Projekts an, bevor du erneut speicherst.",

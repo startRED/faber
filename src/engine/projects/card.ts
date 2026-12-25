@@ -7,7 +7,6 @@ import { renderCached } from '../../projects/project_map.ts';
 import { forCard, load } from '../../store/global_memory.ts';
 import { checkedFolder } from '../../store/permissions.ts';
 import { join, samePath } from '../../store/permissions/path.ts';
-import { keptForCard, keptProtected, tasteForCard } from '../../store/project_memory.ts';
 import { type Facts, cardWithContext, facts, noFacts } from '../../store/project_rules.ts';
 import type { Store } from '../../store/store.ts';
 
@@ -51,7 +50,7 @@ export function cards(s: Services): Cards {
     let failed: unknown;
     for (const place of new Set([folder, main ?? folder])) {
       try {
-        return await keptProtected(place, kept);
+        return await s.workers.run('keptProtected', place, kept);
       } catch (e) {
         if (!(await isGone(join(place, '.faber/decisions.md')))) failed ??= e;
       }
@@ -70,8 +69,8 @@ export function cards(s: Services): Cards {
       // A separate copy may hold other files: it is read by itself.
       const known = main && real && samePath(real, folder) ? main : await facts(folder).catch(noFacts);
       const [decisions, taste, map, preferences] = await Promise.all([
-        s.store.decisions.read(project.id).then((kept) => keptForCard(folder, kept)).catch(() => []),
-        store.approvedLearning(project.id).then((kept) => tasteForCard(folder, kept)).catch(() => []),
+        s.store.decisions.read(project.id).then((kept) => s.workers.run('keptForCard', folder, kept)).catch(() => []),
+        store.approvedLearning(project.id).then((kept) => s.workers.run('tasteForCard', folder, kept)).catch(() => []),
         renderCached(folder).catch(() => undefined),
         load(s.dataDir).then(forCard).catch(() => []),
       ]);

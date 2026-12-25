@@ -79,7 +79,8 @@ export const localTrial = (s: Services, parts: Pick<ServerParts, 'ask'>, models:
     standing(trial);
     const running = server.current();
     const served = running && sameRun(running, model, runner) ? running : server.start(model, runner);
-    const loaded = await served.ready;
+    // First that it listens by itself: its log may say that the model is loaded before the system was asked who holds the port.
+    const loaded = (await served.started.then(() => true, () => false)) && (await served.ready);
     standing(trial);
     if (!loaded) throw new Halt('unloaded');
     let speed: Speed = { read: 0, write: 0 };
