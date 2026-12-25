@@ -264,7 +264,8 @@ test('at the cap the least used is offered to go and forgotten records are bound
   const fewer = lessons.map((kept) => (kept.id === 'l3' ? { ...kept, state: 'off' as const } : kept));
   assert.equal(room(fewer), true);
   assert.equal(offeredToGo(fewer), undefined);
-  const left = trim([...fewer, ...many(REMEMBERED, 'g', () => ({ state: 'gone' }))]);
+  const left = [...fewer, ...many(REMEMBERED, 'g', () => ({ state: 'gone' }))];
+  trim(left);
   assert.equal(left.length, REMEMBERED);
   assert.equal(left.filter((kept) => kept.id.startsWith('l')).length, CAP, 'listed lessons stay');
   assert.equal(left.find((kept) => kept.state === 'gone')?.id, `g${CAP}`, 'the oldest forgotten go first');

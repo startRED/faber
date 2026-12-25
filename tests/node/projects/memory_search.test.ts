@@ -96,7 +96,7 @@ test('a long note is cut, the rest are counted and the whole answer stays in its
   const text = answer('needle', found(...hits), list, NOW);
   assert.ok(text.length <= ANSWER_CHARS, String(text.length));
   const note = text.split('\n').find((line) => line.startsWith('.faber/decisions.md:1 '));
-  assert.ok(note?.endsWith('…') && note.length < 320, note);
+  assert.ok(note?.endsWith('…') === true && note.length < 320, note ?? 'no note');
   assert.ok(text.includes('(4 more: add words)'));
   assert.match(text.split('\n').at(-1) ?? '', /^\(1\d more: add words\)$/, '20 notes, at most 8 shown');
 });
