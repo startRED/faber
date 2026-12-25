@@ -58,6 +58,12 @@ test('a path that names the drive as a device reads as Windows reads it', { skip
   }
 });
 
+test('the null device is only there in a folder that is', windows, () => {
+  for (const name of ['nul', 'dir\\nul', 'dir/NUL. ', 'gone\\..\\nul', 'a.txt\\nul:']) assert.equal(answer(`${dir}\\${name}`), 'failed', name);
+  for (const name of ['none\\nul', 'none/x/Nul .', 'dir\\none\\nul:', 'a|b\\nul']) assert.equal(answer(`${dir}\\${name}`), 'missing', name);
+  assert.deepEqual([canonicalize('nul'), canonicalize(`${dir.slice(0, 2)}no-such-folder\\nul`)], [{ ok: false, why: 'failed' }, { ok: false, why: 'missing' }]);
+});
+
 test('a link says where it leads, and a plain folder says it is none', windows, () => {
   assert.deepEqual(linkTarget(path.join(dir, 'dir')), { ok: true, value: null });
   const link = linkTarget(path.join(dir, 'dang'));
@@ -67,7 +73,7 @@ test('a link says where it leads, and a plain folder says it is none', windows, 
 
 test('only the first missing folder of a path is asked about', windows, () => {
   assert.equal(reached(dir, ['dir', 'x', 'y', 'z']), 2);
-  assert.equal(reached(dir, ['dir', 'x', 'nul']), null);
+  assert.equal(reached(dir, ['dir', 'x', 'nul']), 2);
   assert.equal(reached(dir, ['none', 'a:b', 'c']), null);
   let asked = 0;
   assert.equal(reached(dir, Array.from({ length: 10_000 }, () => 'n'), () => ++asked > 0), 1);

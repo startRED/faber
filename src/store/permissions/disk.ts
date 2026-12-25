@@ -16,6 +16,9 @@ const no = (why: Trouble): { ok: false; why: Trouble } => ({ ok: false, why });
 export const MAX_PATH = 32_760;
 const isVerbatim = (path: string): boolean => path.startsWith('\\\\?\\');
 
+/** The null device, which answers in every folder of a drive. */
+const NUL = /^nul[.: ]*$/i;
+const NULL_DEVICE = '\\\\.\\NUL';
 /** `GetFullPathNameW`: `.` and `..` folded, and what Windows drops from names dropped. */
 export function fullPath(path: string): string {
   if (!WINDOWS) return resolve(path);
@@ -42,8 +45,7 @@ export function fullPath(path: string): string {
     // Before another name, Windows drops a single dot at the end and no more.
     else names.push(i < segments.length - 1 && segment.endsWith('.') && !segment.endsWith('..') ? segment.slice(0, -1) : segment);
   });
-  // The null device answers in every folder.
-  if (/^nul[.: ]*$/i.test(segments.at(-1) ?? '')) return '\\\\.\\NUL';
+  if (NUL.test(segments.at(-1) ?? '') && !(first?.kind === 'prefix' && first.prefix.kind === 'unc')) return NULL_DEVICE;
   const last = names.at(-1);
   if (!open && last !== undefined) {
     names[names.length - 1] = bare(last);
@@ -112,7 +114,7 @@ function device(path: string): string | Trouble {
     if (names.at(-1) === '') open = names.pop() === '';
   }
   if (!names.length) return 'failed';
-  if (path[2] === '.' && names.length === 1 && /^nul[.: ]*$/i.test(names[0] ?? '')) return '\\\\.\\NUL';
+  if (path[2] === '.' && names.length === 1 && NUL.test(names[0] ?? '')) return NULL_DEVICE;
   if (/^[a-z]:$/i.test(names[0] ?? '')) return `\\\\?\\${names.join('\\')}${open ? '\\' : ''}`;
   return /^[a-z]:$/i.test(segments[0] ?? '') ? 'missing' : path;
 }
@@ -132,6 +134,11 @@ const isDirectory = (full: string): boolean => {
     return false;
   }
 };
+/** The full path of the folder this one names something in. */
+function folderOf(path: string): string {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'), /^[a-z]:/i.test(path) ? 1 : -1);
+  return fullPath(`${path.slice(0, cut + 1)}.`);
+}
 /** The path as Windows opens it, or why it opens nothing. */
 function opened(path: string): Asked<string> {
   if (path === '') return no('missing');
@@ -141,8 +148,10 @@ function opened(path: string): Asked<string> {
   const odd = WINDOWS && isVerbatim(written) ? unfolded(written) : null;
   if (odd) return no(odd);
   const full = drive(written) ?? written;
-  // Windows opens the null device but has no path for it; and a longer path than this exists nowhere.
-  return full === '\\\\.\\NUL' || full.length > MAX_PATH ? no('failed') : { ok: true, value: full };
+  // Windows opens the null device but has no path for it, and only looks for it in a folder that is there.
+  if (full === NULL_DEVICE) return no(!/^[\\/]{2}/.test(path) && gone(folderOf(path)) ? 'missing' : 'failed');
+  // A longer path than this exists nowhere.
+  return full.length > MAX_PATH ? no('failed') : { ok: true, value: full };
 }
 function trouble(full: string, error: unknown): { ok: false; why: Trouble } {
   const code = (error as NodeJS.ErrnoException).code;
@@ -248,7 +257,7 @@ export function reached(base: string, names: readonly string[], nothingAt: (dir:
   const colon = names.findIndex((name) => name.includes(':'));
   for (let last = names.length - 1; last > first; last--) {
     const name = names[last] ?? '';
-    if ((!literal && /^nul[.: ]*$/i.test(name)) || (colon >= 0 && colon < last) || badStream(name, true)) return null;
+    if ((colon >= 0 && colon < last) || badStream(name, true)) return null;
   }
   return Math.min(first + 1, names.length);
 }
