@@ -15,8 +15,11 @@ const placesOnly = (changes: unknown): unknown =>
 const AT_ONCE = 100;
 /** The same action in parts, so that a patch of many files is judged file by file instead of refused for its length. */
 export const partsOf = (action: unknown): unknown[] => {
-  if (!Array.isArray(action) || action.length <= AT_ONCE) return [action];
-  return Array.from({ length: Math.ceil(action.length / AT_ONCE) }, (_, i) => action.slice(i * AT_ONCE, (i + 1) * AT_ONCE));
+  // With a folder asked for, the list is beside it (`patchAction`).
+  const list = Array.isArray(action) ? action : field(action, 'changes');
+  if (!Array.isArray(list) || list.length <= AT_ONCE) return [action];
+  const parts = Array.from({ length: Math.ceil(list.length / AT_ONCE) }, (_, i) => list.slice(i * AT_ONCE, (i + 1) * AT_ONCE));
+  return Array.isArray(action) ? parts : [...parts, { ...(action as object), changes: [] }];
 };
 /** What a request to apply a patch acts on: its changes, and the folder it asks to write in. Undefined when it lists none. */
 export const patchAction = (input: unknown): unknown => {
