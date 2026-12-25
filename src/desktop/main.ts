@@ -10,9 +10,9 @@ import type { Settings } from '../shared/model.ts';
 import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { adoptAutostart, windowsAutostart } from './autostart.ts';
-import { dataOf, installedPlaces } from '../edition.ts';
+import { claim, dataOf, installedPlaces } from '../edition.ts';
 import { recordCrashes } from './crashes.ts';
-import { editionWords, firstStart, refuseInstalled } from './edition/first.ts';
+import { editionWords, firstStart, refuseFolder } from './edition/first.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
 import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
@@ -65,9 +65,10 @@ if (edition) {
   // starts, its engine and the AIs' own programs too, hears the folder it has.
   try {
     process.env.FABER_DATA_DIR = dataOf(edition, process.env, app.getPath('appData'));
+    claim(edition, process.env.FABER_DATA_DIR);
   } catch (error) {
     console.error('Faber did not start:', error instanceof Error ? error.message : error);
-    if (!testmode.hidden) refuseInstalled(NAME, String((error as { folder?: unknown }).folder ?? ''), app.getPreferredSystemLanguages()[0] ?? '');
+    if (!testmode.hidden) refuseFolder(NAME, error, app.getPreferredSystemLanguages()[0] ?? '');
     process.exit(1);
   }
 }
@@ -538,7 +539,7 @@ void app.whenReady().then(async () => {
     const words = editionWords(app.getPreferredSystemLanguages()[0] ?? '');
     const from = path.join(app.getPath('appData'), 'Faber');
     const go = await firstStart({
-      name: NAME, data: dataDir, from, installed: installedPlaces(process.env, app.getPath('appData')), words, hidden: testmode.hidden,
+      edition, data: dataDir, from, installed: installedPlaces(process.env, app.getPath('appData')), words, hidden: testmode.hidden,
       log: (stage, detail) => log(dataDir, stage, detail),
     });
     if (!go) return app.exit(0);

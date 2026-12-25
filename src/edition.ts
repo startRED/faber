@@ -1,7 +1,7 @@
 // The test edition: this Faber packed under a name of its own (`node scripts/dev-edition.mjs package`), to be tried beside the
 // installed one. What makes it one is the `edition` field of its package.json, which no variable and no switch can take away.
 // It has a data folder of its own and never opens, or comes near, the installed Faber's.
-import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -94,16 +94,73 @@ export class InstalledData extends Error {
   }
 }
 
+/** The start would use a folder that is not the edition's: it has files and no mark, or a name that programs read as another. */
+export class NotItsFolder extends Error {
+  readonly folder: string;
+  constructor(folder: string) {
+    super(`the test edition uses only an empty folder or its own, not ${folder}`);
+    this.folder = folder;
+  }
+}
+
+/** In a data folder the edition made. Without it nothing in the folder is the edition's to change or remove. */
+export const MARK = 'test-edition.json';
+interface Mark {
+  readonly edition: string;
+  /** The first question was answered: with a copy of the conversations, or without one. */
+  readonly started?: { readonly brought: boolean; readonly at: string };
+}
+/** The mark in `data`; undefined when there is none, or one nobody can read. */
+export function markOf(data: string): Mark | undefined {
+  const file = path.join(data, MARK);
+  try {
+    if (!lstatSync(file).isFile()) return undefined;
+    const mark = JSON.parse(readFileSync(file, 'utf8')) as Partial<Mark> | null;
+    return typeof mark?.edition === 'string' ? (mark as Mark) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+export const isOwn = (edition: Edition, data: string): boolean => markOf(data)?.edition === edition.name;
+/** Whether nothing is there. The mark itself, cut in the middle, is nothing yet: it is written before anything else. */
+function empty(folder: string): boolean {
+  try {
+    return readdirSync(folder).every((name) => name === MARK || name === `${MARK}.new`);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+/** Makes an empty or missing `data` the edition's, before anything else is written there. Any other folder is refused as it is. */
+export function claim(edition: Edition, data: string): void {
+  if (isOwn(edition, data)) return;
+  if (!empty(data) || !empty(`${data}-chat-work`)) throw new NotItsFolder(data);
+  mkdirSync(data, { recursive: true });
+  write(data, { edition: edition.name });
+}
+/** Writes down that the first question was answered. */
+export function begin(edition: Edition, data: string, brought: boolean): void {
+  if (!isOwn(edition, data)) throw new NotItsFolder(data);
+  write(data, { edition: edition.name, started: { brought, at: new Date().toISOString() } });
+}
+function write(data: string, mark: Mark): void {
+  const file = path.join(data, MARK);
+  writeFileSync(`${file}.new`, JSON.stringify(mark));
+  renameSync(`${file}.new`, file);
+}
+
 /** Everything the edition keeps, in one folder of its own: its uninstaller takes away this one and nothing else. */
 export const homeOf = (edition: Edition, config: string): string => path.join(config, edition.name);
 
 /**
  * The edition's data folder: the one built in, or another that `FABER_DATA_DIR` names, for a proof. Throws `InstalledData` when
- * it, or a folder in it that is a link, is or touches anything of the installed Faber. Nothing is made or written before this.
+ * it, or a folder in it that is a link, is or touches anything of the installed Faber, and `NotItsFolder` for one with files
+ * the edition did not make. This only looks: nothing is made or written before `claim`.
  */
 export function dataOf(edition: Edition, env: Env, config: string): string {
   const data = env.FABER_DATA_DIR || path.join(homeOf(edition, config), 'data');
   if (!path.isAbsolute(data)) throw new InstalledData(data);
+  // Windows' own programs drop a dot or a space at the end of a name, so git and the browser would work in another folder.
+  if (data.split(/[\\/]/).some((part) => /[. ]$/.test(part) && part !== '.' && part !== '..')) throw new NotItsFolder(data);
   const closed = installedPlaces(env, config);
   const refuse = (folder: string): void => {
     if (closed.some((place) => touches(folder, place))) throw new InstalledData(folder);
@@ -112,6 +169,7 @@ export function dataOf(edition: Edition, env: Env, config: string): string {
   for (const folder of [data, path.dirname(data)]) {
     for (const entry of links(folder)) refuse(path.join(folder, entry));
   }
+  if (!isOwn(edition, data) && (!empty(data) || !empty(`${data}-chat-work`))) throw new NotItsFolder(data);
   return data;
 }
 /** The folders a command line names with `--data`, in either way of writing it. */

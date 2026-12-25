@@ -22,7 +22,7 @@ import { appTools } from '../engine/tools.ts';
 import { pluginsOff } from '../engine/tools/start_reports.ts';
 import { STARTUP_LOG } from '../desktop/startup.ts';
 import { logTo } from '../desktop/update/notes.ts';
-import { editionAt, installedPlaces, InstalledData, touches } from '../edition.ts';
+import { type Edition, editionAt, installedPlaces, InstalledData, isOwn, NotItsFolder, touches } from '../edition.ts';
 import { eventBus } from '../lib/bus.ts';
 import { endRun, installHook, startRun } from '../projects/crash.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
@@ -95,18 +95,20 @@ const words: ClaudeParts['words'] = persona.WORDS;
 /** The last word on it, where the world is made: a test never learns where the person's real data is. */
 export const installedOf = (test: boolean, folder: string | null): string | null => (test ? null : folder);
 
-/** In the test edition the installed Faber's folders are closed to every AI, as the edition's own are, and no engine opens one. */
-export const keptApart = (dataDir: string, edition: boolean, places = installedPlaces(process.env)): boolean => {
+/** In the test edition the installed Faber's folders are closed to every AI, as the edition's own are, and no engine opens one,
+ * nor any other folder the edition did not mark as its own. */
+export const keptApart = (dataDir: string, edition: Edition | null, places = installedPlaces(process.env)): boolean => {
   if (!edition) return false;
   const near = places.find((place) => touches(dataDir, place));
   if (near !== undefined) throw new InstalledData(near);
+  if (!isOwn(edition, dataDir)) throw new NotItsFolder(dataDir);
   for (const place of places) protectDataFolder(place);
   return true;
 };
 
 export const startHost = async ({ dataDir, test, version, commit, installedDataDir, windowsPid }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
-  const apart = keptApart(dataDir, editionAt(path.resolve(import.meta.dirname, '..', '..')) !== null);
+  const apart = keptApart(dataDir, editionAt(path.resolve(import.meta.dirname, '..', '..')));
   // Looked at before anything is written: only an empty folder is a new person, who is asked where storage goes. The test
   // edition keeps everything in its one folder, which goes with it.
   const choice = await openChoice(dataDir, test || apart);

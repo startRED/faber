@@ -11,7 +11,8 @@
     "wait": "OK",
     "room": "There is not enough room on the disk for the copy. It needs {gb} GB free. Nothing was changed.",
     "failed": "The conversations could not be copied. The originals were not changed. You can try again or start with nothing.\n\n{detail}",
-    "refused": "{name} did not open, because it would have used the data of the Faber you already have:\n{folder}\n\nNothing was read or changed there."
+    "refused": "{name} did not open, because it would have used the data of the Faber you already have:\n{folder}\n\nNothing was read or changed there.",
+    "foreign": "{name} did not open, because it cannot keep its data in this folder:\n{folder}\n\nIt needs a folder that is empty or already its own. Nothing was changed there. The folder comes from the FABER_DATA_DIR variable: without it, {name} uses its own."
   },
   "pt-BR": {
     "about": "Este é o {name}, a edição de teste do Faber. Ele guarda conversas e configurações só dele, nunca se atualiza sozinho e nunca muda o Faber que você já tem. Os dois podem ficar abertos ao mesmo tempo.",
@@ -25,7 +26,8 @@
     "wait": "OK",
     "room": "Não há espaço suficiente no disco para a cópia. Ela precisa de {gb} GB livres. Nada foi mudado.",
     "failed": "Não deu para copiar as conversas. As originais não foram mudadas. Você pode tentar de novo ou começar sem nada.\n\n{detail}",
-    "refused": "O {name} não abriu, porque usaria os dados do Faber que você já tem:\n{folder}\n\nNada foi lido nem mudado lá."
+    "refused": "O {name} não abriu, porque usaria os dados do Faber que você já tem:\n{folder}\n\nNada foi lido nem mudado lá.",
+    "foreign": "O {name} não abriu, porque não pode guardar os dados dele nesta pasta:\n{folder}\n\nEle precisa de uma pasta vazia ou que já seja dele. Nada foi mudado lá. A pasta vem da variável FABER_DATA_DIR: sem ela, o {name} usa a pasta dele."
   },
   "es": {
     "about": "Este es {name}, la edición de prueba de Faber. Guarda sus propias conversaciones y ajustes, nunca se actualiza solo y nunca cambia el Faber que ya tienes. Los dos pueden estar abiertos a la vez.",
@@ -39,7 +41,8 @@
     "wait": "Aceptar",
     "room": "No hay espacio suficiente en el disco para la copia. Necesita {gb} GB libres. No se cambió nada.",
     "failed": "No se pudieron copiar las conversaciones. Las originales no cambiaron. Puedes intentarlo otra vez o empezar sin nada.\n\n{detail}",
-    "refused": "{name} no se abrió, porque habría usado los datos del Faber que ya tienes:\n{folder}\n\nAllí no se leyó ni se cambió nada."
+    "refused": "{name} no se abrió, porque habría usado los datos del Faber que ya tienes:\n{folder}\n\nAllí no se leyó ni se cambió nada.",
+    "foreign": "{name} no se abrió, porque no puede guardar sus datos en esta carpeta:\n{folder}\n\nNecesita una carpeta vacía o que ya sea suya. Allí no se cambió nada. La carpeta viene de la variable FABER_DATA_DIR: sin ella, {name} usa la suya."
   },
   "fr": {
     "about": "Voici {name}, l’édition de test de Faber. Il garde ses propres conversations et réglages, ne se met jamais à jour tout seul et ne change jamais le Faber que vous avez déjà. Les deux peuvent rester ouverts en même temps.",
@@ -53,7 +56,8 @@
     "wait": "OK",
     "room": "Il n’y a pas assez de place sur le disque pour la copie. Il faut {gb} Go libres. Rien n’a été modifié.",
     "failed": "Les conversations n’ont pas pu être copiées. Les originales n’ont pas été modifiées. Vous pouvez réessayer ou commencer sans rien.\n\n{detail}",
-    "refused": "{name} ne s’est pas ouvert, car il aurait utilisé les données du Faber que vous avez déjà :\n{folder}\n\nRien n’y a été lu ni modifié."
+    "refused": "{name} ne s’est pas ouvert, car il aurait utilisé les données du Faber que vous avez déjà :\n{folder}\n\nRien n’y a été lu ni modifié.",
+    "foreign": "{name} ne s'est pas ouvert, car il ne peut pas garder ses données dans ce dossier :\n{folder}\n\nIl lui faut un dossier vide ou qui est déjà le sien. Rien n'y a été modifié. Le dossier vient de la variable FABER_DATA_DIR : sans elle, {name} utilise le sien."
   },
   "de": {
     "about": "Das ist {name}, die Testausgabe von Faber. Sie hat eigene Unterhaltungen und Einstellungen, aktualisiert sich nie von selbst und ändert nie etwas an dem Faber, das du schon hast. Beide können gleichzeitig offen sein.",
@@ -67,6 +71,7 @@
     "wait": "OK",
     "room": "Auf dem Datenträger ist nicht genug Platz für die Kopie. Sie braucht {gb} GB. Es wurde nichts geändert.",
     "failed": "Die Unterhaltungen konnten nicht kopiert werden. Die Originale wurden nicht geändert. Du kannst es noch einmal versuchen oder leer beginnen.\n\n{detail}",
-    "refused": "{name} wurde nicht geöffnet, weil es die Daten des Faber benutzt hätte, das du schon hast:\n{folder}\n\nDort wurde nichts gelesen und nichts geändert."
+    "refused": "{name} wurde nicht geöffnet, weil es die Daten des Faber benutzt hätte, das du schon hast:\n{folder}\n\nDort wurde nichts gelesen und nichts geändert.",
+    "foreign": "{name} wurde nicht geöffnet, weil es seine Daten nicht in diesem Ordner speichern kann:\n{folder}\n\nEs braucht einen leeren Ordner oder einen, der ihm schon gehört. Dort wurde nichts geändert. Der Ordner kommt aus der Variable FABER_DATA_DIR: Ohne sie verwendet {name} seinen eigenen."
   }
 }

@@ -1,15 +1,25 @@
 // What the test edition's uninstaller runs before it takes the program away: `<program> edition_remove.js <the folder of the
-// applications' data>`. It removes the edition's own folder, and what a link in it leads to stays (src/store/removal.ts).
+// applications' data>`. It removes the data folder the edition marked as its own, and what a link in it leads to stays
+// (src/store/removal.ts).
+import { readdir, rmdir } from 'node:fs/promises';
 import path from 'node:path';
-import { type Edition, editionAt, homeOf, installedPlaces, InstalledData, touches } from './edition.ts';
+import { type Edition, editionAt, homeOf, installedPlaces, InstalledData, isOwn, MARK, touches } from './edition.ts';
 import { removeFolder } from './store/removal.ts';
 
 export async function removeHome(edition: Edition | null, config: string | undefined, env: Readonly<Record<string, string | undefined>>): Promise<void> {
   if (!edition || !config || !path.isAbsolute(config)) throw new Error('only the test edition removes its data');
   const home = homeOf(edition, config);
   if (installedPlaces(env, config).some((place) => touches(home, place))) throw new InstalledData(home);
-  // An antivirus, or a program the edition started and that is just ending, may hold a file for a moment.
-  await removeFolder(home, 20_000);
+  const data = path.join(home, 'data');
+  if (isOwn(edition, data)) {
+    // The mark goes last: a removal that is cut can be done again. An antivirus, or a program the edition started and that is
+    // just ending, may hold a file for a moment.
+    await removeFolder(`${data}-chat-work`, 20_000);
+    for (const name of await readdir(data)) if (name !== MARK) await removeFolder(path.join(data, name), 20_000);
+    await removeFolder(data, 20_000);
+  }
+  // What somebody else put beside it stays, and the folder with it.
+  await rmdir(home).catch(() => {});
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {

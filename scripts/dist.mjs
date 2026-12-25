@@ -201,6 +201,8 @@ export async function dist({ version, product = 'Faber', edition = false, key, i
   if (process.platform !== 'win32') throw new Error('The Windows installer is built on Windows');
   if (!/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(product) || define.some((name) => !/^[A-Z_]+$/.test(name))) throw new Error('Not a name');
   if (edition && /^faber$/i.test(product)) throw new Error('The test edition needs a name of its own');
+  // Under its name a normal Faber would open the installed one's data.
+  if (!edition && /^fabertest$/i.test(product)) throw new Error('FaberTest is the test edition: say --edition');
   const need = createRequire(path.join(root, 'installer/package.json'));
   const tool = (name) => import(pathToFileURL(need.resolve(name)).href);
   const asar = await tool('@electron/asar');

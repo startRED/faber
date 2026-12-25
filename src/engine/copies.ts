@@ -4,6 +4,7 @@ import { lstat } from 'node:fs/promises';
 import { guarded } from '../contract/driver.ts';
 import type { Copies, ModuleFactory, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
+import { markOf } from '../edition.ts';
 import { hasAny, hasWork, branchFor, deletionsBegun, headOf, home, inUse, leaving, make, namesOf, notYet, recallRemovals, remove, unsaved } from '../projects/project/copy.ts';
 import { sameFolder } from '../projects/project/git.ts';
 import { Sweeps } from '../projects/project/maintenance.ts';
@@ -49,6 +50,7 @@ const made = (copy: WorkCopy | undefined): copy is WorkCopy & { root: string } =
 export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): ModuleFactory<'copies'> => (s) => {
   let asked: CopyNeeds | undefined;
   const needs = (): CopyNeeds => (asked ??= { ...NONE, ...more(s) });
+  const apart = markOf(s.dataDir) ? 'fabertest-' : '';
   const storage = storageOf(s.dataDir, () => needs().storage().roots);
   /** One at a time for a conversation: whoever asks meanwhile waits for the same copy. */
   const making = new Map<string, Promise<WorkCopy | null>>();
@@ -115,7 +117,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     const data = copy ? storage.of(id, copy) : needs().storage().fresh ?? s.dataDir;
     if (data === null) return null;
     const lead = stepLead(c);
-    const branch = copy?.branch ?? branchFor(c.title || (c.messages.find((m) => m.role === 'user')?.text ?? ''), id);
+    const branch = copy?.branch ?? branchFor(c.title || (c.messages.find((m) => m.role === 'user')?.text ?? ''), id, apart);
     return { folder: project.path, data, id, branch, from: lead ?? undefined, at: needs().startAt(id), step: lead !== undefined };
   };
   const setCopy = async (id: string, copy: WorkCopy | undefined): Promise<void> => {
@@ -242,7 +244,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       const from = await s.conversations.open(source);
       const project = projectOf(from);
       if (!project || (!from.copy && project.separateCopies === false)) return create(null);
-      const plan: Making = { folder: project.path, data: needs().storage().fresh ?? s.dataDir, id, branch: branchFor(title, id), from: from.copy?.branch };
+      const plan: Making = { folder: project.path, data: needs().storage().fresh ?? s.dataDir, id, branch: branchFor(title, id, apart), from: from.copy?.branch };
       const settled = Promise.withResolvers<WorkCopy | null>();
       // The sweep keeps away until the conversation exists.
       making.set(id, settled.promise);

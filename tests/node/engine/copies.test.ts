@@ -8,6 +8,7 @@ import type { CopyNeeds } from '../../../src/engine/copies/needs.ts';
 import { PRESSED_WAIT, buildWaits } from '../../../src/engine/copies/sweep.ts';
 import type { Copies } from '../../../src/contract/ports.ts';
 import type { LiveConversation } from '../../../src/contract/state.ts';
+import { claim } from '../../../src/edition.ts';
 import { BUILD_KEEP, home } from '../../../src/projects/project/copy.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { WorkCopy } from '../../../src/shared/model.ts';
@@ -86,6 +87,20 @@ test('each project conversation gets a copy of its own on a branch of its own, n
   assert.ok(s.saved.includes('one'));
   assert.equal(await s.port.ready('one', 'later'), a, 'one that is there is used as it is');
   assert.equal(adds(s).length, 2);
+});
+
+test("the test edition's branch for a conversation is never the one the installed Faber has for it", async () => {
+  const s = setup();
+  const marked = join(base, 'marked', 'data');
+  mkdirSync(marked, { recursive: true });
+  claim({ name: 'FaberTest', id: 'x' }, marked);
+  const w = world(marked, s.git);
+  w.projects.set('p', { id: 'p', name: 'Project', path: s.root, separateCopies: true });
+  const { port } = copiesWith(() => ({}))(w.services);
+  const theirs = await s.sent('one');
+  conversation(w, 'one');
+  const copy = await (port as Copies as CopyPort).ready('one', 'one-a');
+  assert.deepEqual([theirs.branch, copy?.branch], ['faber/fix-the-login-page-one', 'faber/fabertest-fix-the-login-page-one']);
 });
 
 test('a second message meanwhile waits for the same copy', async () => {

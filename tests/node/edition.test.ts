@@ -6,20 +6,29 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { CLI, EDITION_REMOVE, packedFor, stageApp } from '../../scripts/dist.mjs';
-import { bring } from '../../src/desktop/edition/bring.ts';
-import { dataOf, type Edition, editionAt, homeOf, InstalledData, installedPlaces, namedData } from '../../src/edition.ts';
+import { bring as copyInto, clean } from '../../src/desktop/edition/bring.ts';
+import { begin, claim, dataOf, type Edition, editionAt, homeOf, InstalledData, installedPlaces, isOwn, MARK, markOf, namedData, NotItsFolder } from '../../src/edition.ts';
 import { removeHome } from '../../src/edition_remove.ts';
 import { keptApart, startHost } from '../../src/host/run.ts';
 import { RESUME_WAIT } from '../../src/engine/install_gate.ts';
 import type { Conversation, Message } from '../../src/shared/model.ts';
 import { openArchive } from '../../src/store/archive.ts';
 import { storeRoots } from '../../src/store/permissions/ports.ts';
+import { keptProtected } from '../../src/store/project_memory.ts';
+import { keep, listed } from './store/project_memory/support.ts';
 import { temporaryFolder } from './temp.ts';
 
 const EDITION: Edition = { name: 'FaberTest', id: 'io.github.startred.faber.fabertest' };
 const root = temporaryFolder('edition');
 // Where this PC's person has their folders: here nobody has any.
 Object.assign(process.env, { USERPROFILE: path.join(root, 'nobody'), HOME: path.join(root, 'nobody') });
+/** The edition's own data folder in `config`, as its first start makes it. */
+const ownData = (env: Record<string, string>, config: string): string => {
+  const data = dataOf(EDITION, env, config);
+  claim(EDITION, data);
+  return data;
+};
+const bring = (what: Omit<Parameters<typeof copyInto>[0], 'edition'>) => copyInto({ ...what, edition: EDITION });
 let worlds = 0;
 /** A made-up person: nothing of the real one is named, so nothing of theirs can be reached. */
 const world = () => {
@@ -103,6 +112,55 @@ test('whatever would lead the test edition to the installed data stops its start
   assert.deepEqual(contents(config), before);
 });
 
+test('a folder with files the edition did not make is refused, and nothing in it changes', async () => {
+  const { at, config, env } = world();
+  // A 2.0 told to keep its data elsewhere hears the same variable.
+  const other = path.join(at, 'somewhere', 'data');
+  for (const name of ['conversations/one.json', 'attachments/one/photo.png', 'side-chats/one.json', 'sent/one', 'chat/one/page.html', 'chat-groups.json', 'projects.json', 'settings.json', 'decisions-kept.json']) put(path.join(other, name), name);
+  put(path.join(`${other}-bringing`, 'mine.txt'), 'mine');
+  const before = contents(at);
+  assert.throws(() => dataOf(EDITION, { ...env, FABER_DATA_DIR: other }, config), NotItsFolder);
+  assert.throws(() => claim(EDITION, other), NotItsFolder);
+  assert.throws(() => begin(EDITION, other, false), NotItsFolder);
+  await assert.rejects(clean(EDITION, other), NotItsFolder);
+  await assert.rejects(copyInto({ from: path.join(config, 'Faber'), data: other, installed: [], edition: EDITION }), NotItsFolder);
+  assert.deepEqual(contents(at), before);
+  // Somebody else's mark, a link or a folder called so is none of its own.
+  put(path.join(other, MARK), JSON.stringify({ edition: 'Another' }));
+  assert.throws(() => dataOf(EDITION, { ...env, FABER_DATA_DIR: other }, config), NotItsFolder);
+  // Beside an empty folder, the chats' files of somebody else.
+  const beside = path.join(at, 'beside', 'data');
+  put(path.join(`${beside}-chat-work`, 'page.html'), 'mine');
+  assert.throws(() => dataOf(EDITION, { ...env, FABER_DATA_DIR: beside }, config), NotItsFolder);
+  // Its own place is no exception.
+  put(path.join(config, 'FaberTest', 'data', 'conversations', 'one.json'), 'mine');
+  assert.throws(() => dataOf(EDITION, env, config), NotItsFolder);
+  await removeHome(EDITION, config, env);
+  assert.equal(readFileSync(path.join(config, 'FaberTest', 'data', 'conversations', 'one.json'), 'utf8'), 'mine', 'nor does the uninstaller take it');
+
+  // Windows' own programs read these names without what is at their end.
+  for (const name of ['Faber.', 'Faber ', 'x. \\data', 'x /data', 'Faber...']) assert.throws(() => dataOf(EDITION, { ...env, FABER_DATA_DIR: `${config}\\${name}` }, config), NotItsFolder, name);
+
+  const fresh = path.join(at, 'fresh', 'data');
+  for (const name of [fresh, path.join(at, 'made')]) {
+    if (name !== fresh) mkdirSync(name);
+    assert.equal(dataOf(EDITION, { ...env, FABER_DATA_DIR: name }, config), name);
+    assert.ok(name !== fresh || !existsSync(name), 'looking makes nothing');
+    claim(EDITION, name);
+    put(path.join(name, 'conversations', 'one.json'), '{}');
+    assert.equal(dataOf(EDITION, { ...env, FABER_DATA_DIR: name }, config), name, 'the next start finds its own');
+    claim(EDITION, name);
+    assert.deepEqual([markOf(name)?.started, isOwn({ ...EDITION, name: 'Another' }, name)], [undefined, false]);
+    begin(EDITION, name, true);
+    assert.equal(markOf(name)?.started?.brought, true);
+  }
+  // A mark cut in the middle of the very first write is no reason to refuse for ever.
+  const cut = path.join(at, 'cut');
+  put(path.join(cut, MARK), '');
+  claim(EDITION, cut);
+  assert.ok(isOwn(EDITION, cut));
+});
+
 test('its command line looks at every folder it is told, however it is written', () => {
   assert.deepEqual(namedData(['status', '--data', 'C:\\one', '--json', '--data=C:\\two', '--data']), ['C:\\one', 'C:\\two']);
 });
@@ -110,10 +168,12 @@ test('its command line looks at every folder it is told, however it is written',
 test('its engine refuses the same folders, and closes them to every AI', () => {
   const { config, real, env } = world();
   const places = installedPlaces(env, config);
-  assert.throws(() => keptApart(real, true, places), InstalledData);
-  assert.equal(keptApart(real, false, places), false);
+  assert.throws(() => keptApart(real, EDITION, places), InstalledData);
+  assert.equal(keptApart(real, null, places), false);
   const own = path.join(config, 'FaberTest', 'data');
-  assert.equal(keptApart(own, true, places), true);
+  assert.throws(() => keptApart(own, EDITION, places), NotItsFolder, 'one it did not mark');
+  claim(EDITION, own);
+  assert.equal(keptApart(own, EDITION, places), true);
   assert.ok([real, path.join(config, 'Faber-chat-work')].every((folder) => storeRoots().profileDataRoots().includes(folder)));
 });
 
@@ -138,6 +198,11 @@ const installed = async (real: string) => {
   archive.search.stop();
   put(path.join(real, 'conversations', 'damaged.json'), '{"id":');
   put(path.join(real, 'attachments', 'plain', 'photo.png'), 'a picture');
+  // "Never touch legacy" is in the project; that the person kept it is in Faber's data.
+  const site = path.join(path.dirname(real), 'site');
+  put(path.join(site, '.faber', 'decisions.md'), '- Never touch `legacy/`. [by person]\n');
+  put(path.join(site, 'legacy', 'a'), '');
+  put(path.join(real, 'decisions-kept.json'), JSON.stringify({ site: [await keep(site, await listed(site), 0)] }));
   put(path.join(real, 'projects.json'), JSON.stringify([{ id: 'site', name: 'Site', path: path.join(path.dirname(real), 'site'), later: 1 }]));
   put(path.join(real, 'settings.json'), JSON.stringify({ language: 'pt-BR', autostart: true, previews: true, faberTrust: true, later: { a: 1 } }));
   put(path.join(real, 'channel', 'secret'), 'secret');
@@ -154,14 +219,14 @@ test('the copy has every conversation, nothing of it goes on by itself, and the 
   const { config, real, env } = world();
   await installed(real);
   const before = contents(config);
-  const data = dataOf(EDITION, env, config);
+  const data = ownData(env, config);
   // Half a copy of an earlier try goes.
   put(path.join(data, 'conversations', 'old.json'), '{}');
   const brought = await bring({ from: real, data, installed: installedPlaces(env, config) });
   assert.deepEqual(brought, { conversations: 9, leftOut: 2 });
   assert.deepEqual(Object.fromEntries(Object.entries(contents(config)).filter(([file]) => !file.includes('FaberTest'))), before);
   assert.deepEqual(readdirSync(path.dirname(data)), ['data'], 'nothing half made stays');
-  assert.deepEqual(readdirSync(data).sort(), ['attachments', 'chat', 'conversations', 'projects.json', 'settings.json'], 'no sign-in, budget, work copy or record of 2.0 comes along');
+  assert.deepEqual(readdirSync(data).sort(), ['attachments', 'chat', 'conversations', 'decisions-kept.json', 'projects.json', 'settings.json', MARK], 'no sign-in, budget, work copy or record of 2.0 comes along');
 
   const [first, copied] = [openArchive(real), openArchive(data)];
   const words = async (from: typeof first, id: string) => (await from.get(id))?.messages.map((m) => [m.id, m.role, m.text]);
@@ -171,6 +236,8 @@ test('the copy has every conversation, nothing of it goes on by itself, and the 
     assert.deepEqual([c.sessions, c.queued ?? [], c.keepGoing, c.copy, c.messages.some((m) => m.closed || m.status === 'streaming' || m.permissions?.length)], [{}, [], undefined, undefined, false], id);
   }
   assert.equal((await copied.get('work'))?.projectStartPending, true);
+  const kept = JSON.parse(readFileSync(path.join(data, 'decisions-kept.json'), 'utf8'));
+  assert.deepEqual(await keptProtected(path.join(config, 'site'), kept.site), ['legacy'], 'what the person said never to touch is still protected');
   assert.equal((await copied.get('own-folder'))?.workingFolder, undefined);
   assert.ok((await copied.get('persons-folder'))?.workingFolder);
   first.search.stop();
@@ -188,7 +255,7 @@ test('a copy that fails half way leaves nothing behind, and the original as it w
   await installed(real);
   writeFileSync(path.join(real, 'settings.json'), '{"language":');
   const before = contents(config);
-  const data = dataOf(EDITION, env, config);
+  const data = ownData(env, config);
   await assert.rejects(bring({ from: real, data, installed: installedPlaces(env, config) }));
   assert.deepEqual(Object.fromEntries(Object.entries(contents(config)).filter(([file]) => !file.includes('FaberTest'))), before);
   assert.ok(!existsSync(path.join(data, 'conversations')));
@@ -197,7 +264,8 @@ test('a copy that fails half way leaves nothing behind, and the original as it w
 test('an engine opened on the copy starts no work by itself', { timeout: 120_000 }, async () => {
   const { at, config, local, real, env } = world();
   await installed(real);
-  const data = dataOf(EDITION, env, config);
+  const data = ownData(env, config);
+  begin(EDITION, data, true);
   await bring({ from: real, data, installed: installedPlaces(env, config) });
   Object.assign(process.env, { PATH: '', USERPROFILE: at, HOME: at, APPDATA: config, LOCALAPPDATA: local });
   const told: string[] = [];
@@ -219,6 +287,8 @@ test('removing the edition takes its folder and nothing a link in it leads to', 
   put(path.join(real, 'conversations', 'one.json'), '{}');
   put(path.join(at, 'project', 'file.txt'), 'mine');
   const home = homeOf(EDITION, config);
+  ownData(env, config);
+  put(path.join(home, 'data-chat-work', 'plain', 'page.html'), 'x');
   const deep = path.join(home, 'data', 'copies', ...Array.from({ length: 12 }, () => 'a-long-folder-name-of-a-package'));
   put(`\\\\?\\${path.join(deep, 'index.js')}`, 'x');
   symlinkSync(path.join(at, 'project'), path.join(home, 'data', 'link'), 'junction');
