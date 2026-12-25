@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { installGate, RESUME_WAIT } from '../../../src/engine/install_gate.ts';
+import { installGate, installHold, RESUME_WAIT } from '../../../src/engine/install_gate.ts';
 import type { QueuedTurn } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type DeskOptions, openDesk, settled } from './support/desk.ts';
@@ -20,10 +20,13 @@ test('an install nobody asked for waits for all work, the restart of the person 
   const gate = installGate(d.s, none);
   const held: boolean[] = [];
   d.s.news.on('held', ({ on }) => void held.push(on));
+  const holds = installHold(d.s);
   const open = gate.admit();
+  assert.equal(holds(), true, 'whoever starts work hears it');
   assert.throws(() => gate.admit(), /activeOperations/);
   assert.throws(() => gate.admitStopping(), /activeOperations/);
   open();
+  assert.equal(holds(), false);
   open();
   assert.deepEqual(held, [true, false]);
   const { id } = await d.working();

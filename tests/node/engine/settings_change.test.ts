@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { decisionLog } from '../../../src/engine/approvals/decision_log.ts';
+import type { EngineNews } from '../../../src/contract/news.ts';
 import type { Conversation, Settings } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { keyOf, openDesk, settled, until } from './support/desk.ts';
@@ -131,6 +132,17 @@ test('settings that changed between the card and the answer refuse it, also when
     assert.equal(await answer(d, id, 'web', true), 'error.permission.stale', JSON.stringify(moves));
     assert.equal(replies[0]?.[0], false);
     assert.deepEqual(record(d), []);
+  }
+});
+
+test('the same web search picked again makes a card that waits stale, and a save of something else does not', async () => {
+  for (const [picked, said] of [[['webSearch'], 'error.permission.stale'], [undefined, 'error.permission.stale'], [['appearance'], 'ok']] as const) {
+    const d = await desk({ permissions: 'ask', webSearch: 'cached' });
+    const { id } = await working(d);
+    calls(d, id, 'web', { web_search: 'live' });
+    const now = d.s.store.settings.now();
+    d.s.news.say('settings', { before: now, after: now, ...(picked && { picked }) } as EngineNews['settings']);
+    assert.equal(await answer(d, id, 'web', true), said, String(picked));
   }
 });
 
