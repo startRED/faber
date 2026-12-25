@@ -16,7 +16,7 @@ import { Fail } from '../../shared/failure.ts';
 import { BASELINE_LIMIT, Budget, FILE_LIMIT, FOLDER_LIMIT, POINT_LIMIT, RECOVERY_RESERVE, RETENTION, TOTAL_LIMIT, asFail, isKey } from './budget.ts';
 import { Batch, blobName, entryReach, readEntry, stored } from './pack.ts';
 import { PathCheck } from './policy.ts';
-import { type Bytes, type Image, type Journal, type Point, type Snapshot, newPool, rawOf, recordsWith } from './records.ts';
+import { type Bytes, type Image, type Journal, type Point, type Snapshot, journalTexts, newPool, rawOf, recordsWith } from './records.ts';
 
 /** What finishing one file may add beyond its bytes: allocation rounding and the stream's own framing. */
 const ROUNDING = 64 * 1024;
@@ -136,6 +136,7 @@ export class Store {
   #charges = new Map<string, number>();
   readonly #prepared = new Set<string>();
   #batch: PendingBatch | null = null;
+  #journalText = journalTexts(RECORDS);
 
   protected constructor(data: string, root: ProtectedRoot) {
     this.data = data;
@@ -739,7 +740,10 @@ export class Store {
   }
   /** Saved first and believed afterwards. */
   protected async saveJournal(journal: Journal): Promise<void> {
-    await this.#replaceRecord(`${journal.folder}/journals/${journal.id}.json`, Buffer.from(encode(RECORDS.journal, journal)), true);
+    const bytes = Buffer.from(this.#journalText(journal));
+    // Nobody keeps those texts once the files are done.
+    if (journal.files_done) this.#journalText = journalTexts(RECORDS);
+    await this.#replaceRecord(`${journal.folder}/journals/${journal.id}.json`, bytes, true);
   }
 
   // ----------------------------------------------------------------------------------------------------------- cleanup

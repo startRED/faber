@@ -5,11 +5,11 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { ProtectedRoot } from '../../../../src/native/index.ts';
 import { FILE_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
-import { recordsWith } from '../../../../src/projects/rewind/records.ts';
+import { journalTexts, recordsWith } from '../../../../src/projects/rewind/records.ts';
 import { decode, encode } from '../../../../src/shared/codec/json.ts';
 import { rewindJournal, rewindSavedPoint } from '../../../../src/shared/codec/projects.ts';
 import { type Between, during } from './cuts.ts';
-import { CONVERSATION, Desk, emptySaved, json, key, newFolder } from './support.ts';
+import { CONVERSATION, Desk, emptySaved, json, key, message, newFolder } from './support.ts';
 
 type Captured = Awaited<ReturnType<ProtectedRoot['openCaptured']>>;
 /** Not every volume keeps the journal that gives a file its token; there everything is read again. This one gives them all. */
@@ -308,6 +308,41 @@ test('points and journals are the text the shared format writes', async () => {
   assert.equal(encode(own.point, decode(own.point, point)), point);
   assert.equal(encode(rewindJournal, decode(rewindJournal, journal)), journal);
   assert.equal(encode(own.journal, decode(own.journal, journal)), journal);
+});
+test('a journal written step by step is the text of the shared format, and an unchanged version is made into text once', async () => {
+  const s = await Desk.start();
+  s.write('a', 'before');
+  s.git.names = ['a', 'gone'];
+  await s.capture('m1', 1);
+  s.write('a', 'after');
+  s.write('gone', 'new');
+  await s.seal(2);
+  const { id } = await s.restore('m1', 'both', 3);
+  const own = recordsWith();
+  const journal = decode(own.journal, readFileSync(join(s.store, 'journals', `${id}.json`), 'utf8'));
+  const [operation] = journal.operations;
+  assert.ok(operation?.before && journal.operations.length === 2);
+  let made = 0;
+  const { protection, ...rest } = operation.before;
+  operation.before = Object.defineProperty({ ...rest, protection }, 'protection', { enumerable: true, get: () => (made++, protection) });
+  const expected = structuredClone(journal);
+  const text = journalTexts(own);
+  made = 0;
+  const steps: ((one: typeof journal) => void)[] = [
+    () => {},
+    (one) => void (one.operations[0]!.applied = false),
+    (one) => void (one.operations[0]!.temporary = { path: 'q "\u2028\ud800é', identity: null }),
+    (one) => void (one.operations[1]!.displaced = { path: '7', identity: '\0\xff' }),
+    (one) => void one.retained.push(['__proto__', { oid: 'f'.repeat(64), bytes: 0, protection: '', identity: '\x01', offset: 7, pack: 'e'.repeat(64) }]),
+    (one) => void (one.before = { ...one.before, summary: 'sum', messages: [message('é"', { text: '\ud800\n' })] }),
+    (one) => void Object.assign(one, { point: null, message_id: null, mode: null, operations: [], partial: true, files_done: true }),
+  ];
+  for (const step of steps) {
+    step(journal);
+    step(expected);
+    assert.equal(text(journal), encode(own.journal, expected));
+  }
+  assert.equal(made, 1);
 });
 
 test('the turn of the AI\'s own session goes on the point only for the session that was there before', async () => {
