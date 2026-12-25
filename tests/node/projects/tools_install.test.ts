@@ -287,9 +287,28 @@ test('new tools go to the drive the person chose, and one keeps its place while 
   await assert.rejects(reset.installFrom(other, sources), /error\.storage\.unreachable/);
   assert.equal(await reset.unreachable('other'), true);
   assert.equal(await reset.unreachable('careful'), false);
+  assert.deepEqual([...(await reset.hasCopies())], ['careful', 'other'], 'a place that cannot be seen stays taken');
   await reset.remove('careful', 'person');
   renameSync(join(base, 'detached'), external);
   assert.deepEqual([...(await reset.installed()).keys()], ['other']);
+});
+
+test('the drive for new tools may change while the store is open', async () => {
+  const base = fresh();
+  const [data, external] = [join(base, 'profile'), join(base, 'Faber-storage')];
+  mkdirSync(data);
+  put(join(external, '.faber-owner'), data);
+  const { item, sources } = await skill(base);
+  const other = { ...item, id: 'other' };
+  let chosen: string | undefined;
+  const store = open(data, { items: [item, other], newStorage: async () => chosen });
+  await store.installFrom(item, sources);
+  chosen = external;
+  await store.installFrom(other, sources);
+  assert.deepEqual([names(data, 'tools/plugin/skills'), names(external, 'tools/plugin/skills')], [['careful'], ['other']]);
+  assert.deepEqual([...(await store.hasCopies())], ['careful', 'other']);
+  await store.remove('careful', 'person');
+  assert.deepEqual([...(await store.hasCopies())], ['other']);
 });
 
 test('a first install that fails forgets the drive it was meant for', async () => {

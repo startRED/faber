@@ -8,7 +8,6 @@ import type { WorkCopy } from '../../shared/model.ts';
 import type { ChangeList, ChangePatch, RecoverySnapshot } from '../../shared/projects.ts';
 import { checkedFolder } from '../../store/permissions.ts';
 import { copyOf, gitOf } from '../commit.ts';
-import type { CopyPort } from '../copies.ts';
 import { oneAtATime } from './reads.ts';
 
 export interface ChangeReads {
@@ -52,7 +51,7 @@ export function workspaceInspector(s: Services): InspectWorkspace {
   });
   /** What git says of the folder the session really works in, when that is the conversation's own copy. */
   const look = async (id: string, copy: WorkCopy, cwd: string): Promise<RecoverySnapshot | null> => {
-    const [data, git] = [(s.copies as CopyPort).storage(id), gitOf(s)];
+    const [data, git] = [s.copies.storage(id), gitOf(s)];
     const folder = data === null ? null : await sandboxFolder(data, id, copy, cwd);
     return folder !== null && git && (await checkedFolder(folder)) !== null ? recoverySnapshot(git, copy) : null;
   };

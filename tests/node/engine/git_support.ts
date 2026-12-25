@@ -79,7 +79,7 @@ export const world = (dataDir: string, git: Executor): World => {
       w.saved.push(id);
     },
   };
-  const service: Git & Executor = { ...git, missing: () => w.state.gitMissing, run: () => Promise.reject(new Error('run')), asPerson: () => Promise.reject(new Error('asPerson')) };
+  const service: Git = { ...git, missing: () => w.state.gitMissing, refresh: () => {}, run: () => Promise.reject(new Error('run')), asPerson: () => Promise.reject(new Error('asPerson')) };
   const services = {
     dataDir, clock, conversations, git: service,
     newId: (() => { let n = 0; return () => `new-${++n}`; })(),

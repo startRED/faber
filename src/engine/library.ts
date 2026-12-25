@@ -3,7 +3,6 @@ import { tally, project } from '../core/results.ts';
 import { detect as piecesOf, saveValue } from '../core/pieces.ts';
 import { list as visualsOf } from '../projects/visual.ts';
 import { find as findMentions } from '../projects/mention.ts';
-import { executorOf } from '../projects/project/git.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import type { Search } from '../store/search.ts';
@@ -116,7 +115,7 @@ export const library: LeafFactory<'library'> = (s) => {
           const path = c ? folderOf(s, c) : s.store.projects.now().find((p) => p.id === projectId)?.path;
           const root = await checked(path);
           if (root === undefined) return [];
-          return findMentions(root, s.git.missing() ? null : executorOf(s.git), query).catch(() => []);
+          return findMentions(root, s.git.missing() ? null : s.git, query).catch(() => []);
         }),
     },
   };

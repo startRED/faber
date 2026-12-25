@@ -137,6 +137,10 @@ export const localDesk = async (options: DeskOptions = {}) => {
     ask: async () => Promise.reject(new Error('nobody answers')),
     freePort: async () => 40_000 + starts.length,
     env: () => undefined,
+    reach: { version: '9.9.9', request: async () => Promise.reject(new Error('no network in this test')) },
+    tries: 2,
+    wait: async () => {},
+    free: async () => null,
     ...options.parts,
   };
   const { port, handlers, stop } = localWith(() => parts)(services as unknown as Services);
