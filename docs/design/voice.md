@@ -199,8 +199,8 @@ engines have not been run.
 
 ## Checks
 
-`engine/src/dictation/tests.rs` (a fake recogniser: sessions, order, idle unload by paused time, the 5-minute limit, the
-clip deleted on every path), `engine/src/dictation/{wav,hints,models}.rs`, `src/host/dictation.ts`,
+`tests/node/leaves/dictation.test.ts` (a fake recogniser: sessions, order, idle unload by paused time, the 5-minute limit, the
+clip deleted on every path), `src/engine/dictation/{wav,hints,models}.ts`, `src/host/dictation.ts`,
 `src/desktop/microphone.ts` (the rule), `tests/ui/voice.check.ts` (the pause detector, the words into the draft, the
 hint list, every state and every failure with a fake input and a fake recogniser, the box and its keys) and
 `scripts/dictation-worker-check.mjs` (the real worker on a real clip, by hand: it needs the installed kit).

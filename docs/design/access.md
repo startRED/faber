@@ -41,7 +41,7 @@ level a new conversation starts with only from the screen (`src/host/reach.ts`).
 conversation's level whenever that conversation has one, and a branch keeps the source's level, never its grants. A
 conversation made stricter makes the loaded conversations it started that are now looser as strict, which stops their turns.
 An agent never sends work to, resumes or drives through a host command a conversation with more access than its own
-(`not_looser`, also in `host/src/lib.rs`).
+(`notLooser`, `src/engine/siblings/rules.ts`).
 Turning on Full access, for a conversation or as the default, asks once and says which it applies to. Plan approval sets
 the approved level on the conversation, and research moves only its conversation to Plan, in the same write as its message.
 The composer shows the pending choice while it saves and restores the saved choice if the engine refuses it; the plan

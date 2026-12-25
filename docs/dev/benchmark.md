@@ -61,7 +61,7 @@ The sample has Projects requests (organize files, build a to-do app, fix an invo
 
 ## Browser reads
 
-`bench/browse/` holds fixed local pages (shop, long article, sign-up form, secrets); `tests/ui/browse-bench.check.ts` reads them as the host does and counts tokens with `scripts/tool-tokens.mjs` plus 60 for the lines Faber adds. Old = the whole page text on every call.
+`bench/browse/` holds fixed local pages (shop, long article, sign-up form, secrets); `tests/ui/browse-bench.check.ts` reads them as the host does and counts tokens, plus 60 for the lines Faber adds. Old = the whole page text on every call.
 
 | Page | Old read | First read now | Repeat read now | Flow (calls) old → now |
 |---|---|---|---|---|

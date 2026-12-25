@@ -158,7 +158,7 @@ phase.
    Other changes still need the person's picker, permission mode or setting, revoked or changed Codex catalog tools,
    a plan-limit hand-over (rule 4), Faber's guide arriving in a session, Auto's one move up after a light start or a late verdict, or
    Auto's model by role (R612, `by_role`).
-   Proof: `engine/tests/auto.rs`, `a_second_message_without_a_verdict_keeps_the_process_model_and_effort` and `auto_effort_`.
+   Proof: `tests/node/engine/routing.test.ts`, `tests/node/engine/auto_roles.test.ts` and `tests/node/engine/warm.test.ts`.
 4. **Hand work to another model through a written summary or a diff, not the conversation.** Thinking blocks are tied to
    the model that wrote them.
 5. **Interrupt gracefully before killing, watch for silence, and kill the whole process tree on Windows.** The stop uses
@@ -185,7 +185,7 @@ A project agent can hand reading, building or review to a helper, and is told to
 These rules hold today. Work out of quota [moves to any AI with room](../design/keep-going.md#out-of-quota), with
 its earlier messages or their summary; a helper gets a brief. The silence cutoff protects commands, other tools, helper
 processes and quick questions. A project plan gives an estimate. Past 150% of it, Faber warns once and switches to economy
-until `wrap_up` reports done (`engine/src/engine/plan.rs`, `src/drivers/progress.ts`). The running total covers turns,
+until `wrap_up` reports done (`src/engine/plans.ts`, `src/drivers/progress.ts`). The running total covers turns,
 helpers and quick questions in the conversation and those it started. Unpriced work counts as zero and a rewind restores
 no spend. An estimate first given after a costly stretch counts the whole turn. Each session starts with its mode, model
 and effort. CLI probes without sessions carry no model. Faber keeps startup `capabilities` and maps results to `reason.*`.

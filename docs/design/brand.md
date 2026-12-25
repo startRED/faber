@@ -35,7 +35,7 @@ must be copied there.
    measured 0.75.
 4. Write the outlines as a second path next to the mark's path. The view box is 0 0 226.93 64.
 
-**App icons** (`src-tauri/icons/`).
+**App icons** (`installer/icons/`).
 
 1. `npx tauri icon docs/brand/icon-dark.svg -o <scratch folder>` makes the PNG, ICNS and ICO set. Keep `32x32.png`,
    `128x128.png`, `128x128@2x.png`, `icon.png` and `icon.icns`. Drop the Android, iOS and Windows Store files: Faber does

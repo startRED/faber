@@ -159,13 +159,12 @@ elsewhere than a late counter. Points per dollar are not measured for every mode
 
 ### Synthetic monthly acceptance
 
-`engine/tests/simulation.rs` runs four weeks with 200 deterministic seeds, busy weekday usage, shared-account use and
+`tests/node/core/pacing_simulation.test.ts` runs four weeks with 200 deterministic seeds, busy weekday usage, shared-account use and
 a burst. Both modes use the same gate and synthetic capacity: US$190.10 for the smaller vendor, US$760.40 for the larger
 (100 and 400 old cost units, each US$1.901). The results below describe the original 2026-10-12 profiles;
 they are historical measurements, not a rerun of the 2026-11-10 table.
 The simulation provides ideal fresh readings; it does not model real account latency or establish a live guarantee.
-The full test is ignored in ordinary runs and was run explicitly with
-`cargo test --release -p faber-engine --test simulation -- --ignored --nocapture` on 2026-10-12.
+Those results came from the Rust test of the same simulation, run by hand on 2026-10-12.
 
 | Measure | Pacing on | Pacing off |
 | --- | ---: | ---: |
@@ -201,6 +200,6 @@ is claimed.
 
 Existing hidden-screen memory proofs passed: Task 11 measured 108-110 MB idle, 184 MB after six looks, and 141 MB for
 1,000 messages. These measurements used the fake CLI and are not a real pulse memory measurement. With
-`CARGO_TARGET_DIR=target/proofs`, testkit artifacts and screenshots live in `target/proofs/faber-test`; no junction is
+the Rust builds of the time, test artifacts and screenshots lived in `target/proofs/faber-test`; no junction is
 needed. The locale keys, review disposition and implementation limits are listed in
 `docs/history/superpowers/auto-quota-pacing-report.md`.

@@ -7,7 +7,7 @@ installed command line can read the app's data. Check it in a profile without th
 For two signed Tauri builds, start from the older installation and exercise both the sidebar restart and an idle
 tray update. Confirm the new version reopens in the same mode, no old processes remain, and the existing
 conversation, settings and project paths load. Verify the same install and data folders are used. The unit tests
-in `src/desktop/update.ts` and `src-tauri/src/update/handoff.rs` cover the internal update flow.
+in `tests/node/desktop/updater.test.ts` and `tests/node/desktop/updates.test.ts` cover the internal update flow.
 
 ## Previous desktop installations
 

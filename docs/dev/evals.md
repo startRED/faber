@@ -34,13 +34,13 @@ with this evaluation's number, never a silent growth. A change to when a lead st
 ## Guides carry their tests
 
 Each first-party guide (`frontend-craft`, `frontend-proof`, `media-craft`, `media-proof`, `workflow-proof`,
-`roblox-game-dev`, `project-notes`) keeps three to five cases in an `evals/` folder beside its `SKILL.md` (task 451). A
+`roblox-game-dev`, `project-notes`) keeps three to five cases in `tests/evals/guides/<name>/` (task 451), outside the app. A
 guide written for an older model turns into dead weight or a wrong instruction, and nobody re-reads guides; running the
 same case with and without the guide notices. Each case is a request written the way a person who does not program
 writes it, chosen where the plain tool is likely to fall short without the guide.
 
-The layout is Claude Code's `claude plugin eval` layout, followed exactly: `evals/<case>/prompt.md` (front matter:
-`max_turns`, `timeout_seconds`, `allowed_tools`, `tags`; body: the request), `evals/<case>/graders/<name>.md` (one
+The layout is Claude Code's `claude plugin eval` layout, followed exactly: `<case>/prompt.md` (front matter:
+`max_turns`, `timeout_seconds`, `allowed_tools`, `tags`; body: the request), `<case>/graders/<name>.md` (one
 grader each, its options in the front matter) and, for a case that starts from files, `case.yaml` naming `scaffold.sh`,
 which copies `workspace/`. Claude Code has no graders written as code, so the cases use only its `regex`, `file_exists`
 and `tool_used` types, and `scripts/guide-eval.mjs` computes those same three with plain functions. Our own addition is
@@ -83,8 +83,8 @@ The first measurement (2026-12-03, Claude Code only, one sample, US$ 6.09 of a U
 `frontend-proof`: guide 1.00, emptied 0.42, none 0.42, keep. `project-notes`: guide 1.00, none 0.00, but the emptied
 guide 0.78, so no verdict: its description alone (`.faber/notes/`) carries most of the lift. `roblox-game-dev`: guide
 0.79, none 0.46, no verdict, since the cap stopped the emptied arm after three of four cases. Run it when a guide changes and when a new model or tool version arrives. `src/projects/guide.ts` reads only each
-`SKILL.md`, never the `evals/` folders.
+`SKILL.md`; the cases never reach the app.
 
 The three guides a project session's own words name (`src/projects/guide/skills/`: `team-work`, `record-decision`,
 `fix-a-bug`, task 454) hold rules that used to be always loaded, so their cases are the lead cases of
-`scripts/persona-eval.mjs` above, old words against new, rather than `evals/` folders here.
+`scripts/persona-eval.mjs` above, old words against new, rather than folders under `tests/evals/guides/`.

@@ -35,7 +35,7 @@ node scripts/bench/week-test.mjs --run --budget <usd> [--plain claude|codex] [--
   `risk-review`, `brevity`, `project-map`, `lessons`, `debug-confidence`, `resume-stale-check`) for ablation runs.
 - `--run --budget <usd>` requires an explicit positive budget approved by the owner, executes the arms sequentially through
   the real CLI/Faber runners, stops before exceeding `--budget`, writes `week-test-receipt.json` and
-  `week-test-scorecard.md` when `--out` is set, and never runs in `cargo t` or CI.
+  `week-test-scorecard.md` when `--out` is set, and never runs in tests or CI.
 
 ## Scoreboard contract (R619)
 
