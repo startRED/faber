@@ -12,7 +12,7 @@ export const MAX_QUEUED = 10;
 export { queueWaits };
 
 /** A return that waits for the person: only they send it on. */
-const needsSend = (q: QueuedTurn): boolean => typeof q.wake?.waitRestart === 'object';
+export const needsSend = (q: QueuedTurn): boolean => typeof q.wake?.waitRestart === 'object';
 /** What goes out after this reply: the head after a good one, and only Faber's own oldest after one that failed. */
 export const nextQueued = (c: Read): number => {
   const last = c.messages.at(-1);
@@ -22,11 +22,13 @@ export const nextQueued = (c: Read): number => {
   return -1;
 };
 /** What joins the running turn without a turn of its own. */
-const JOINING = new Set(['wake.asked', 'wake.childDone', 'wake.childQuiet', 'wake.recalled']);
+const JOINING: ReadonlySet<string> = new Set(['wake.asked', 'wake.childDone', 'wake.childQuiet', 'wake.recalled']);
+/** What agents of one family tell each other: it need not wait for the end of a step's own reply. */
+export const coordinates = (q: Pick<QueuedTurn, 'wake'>): boolean => q.wake !== undefined && JOINING.has(q.wake.why);
 /** Whether the message at the head may go into the running turn: same vendor, model and effort, or Auto on a turn Auto chose. */
 export const joins = (c: Read, q: QueuedTurn, live: LiveSession): boolean => {
   // Research runs at a level of its own, so it never joins a turn of another.
-  if ((q.wake && !JOINING.has(q.wake.why)) || researchQuestion(q.text) !== undefined) return false;
+  if ((q.wake && !coordinates(q)) || researchQuestion(q.text) !== undefined) return false;
   const { vendor, model, effort } = q.choice;
   if (vendor === 'auto') {
     // One that names another model than the running one waits for its own turn, on that model.

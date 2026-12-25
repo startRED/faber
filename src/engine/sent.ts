@@ -4,16 +4,13 @@
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ServerLaunch } from '../contract/driver.ts';
+import type { Given, ServerLaunch } from '../contract/driver.ts';
 import { realDisk, replaceFile } from '../lib/files.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { byteLength, cutBytes, isBlank, trim } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Message, SentPart } from '../shared/model.ts';
 import { researchQuestion } from './turns/research.ts';
-
-/** One part before it is kept: `text` is whole. */
-export type Given = Omit<SentPart, 'cut'>;
 
 /** A longer text is cut: a resent history repeats a conversation the screen already holds. */
 const MAX_TEXT = 64 * 1024;

@@ -161,7 +161,7 @@ test('a process started while the person types still hears what was said before'
 
   // Research runs at a level of its own, which is not here yet: it must not run at this one.
   const known = (await engine.call('conversations', {})).ok.length;
-  for (const one of [id, null]) assert.equal((await engine.call('send', request('/research the sky', one))).error?.key ?? 'sent', 'error.host.notPorted');
+  for (const one of [id, undefined]) assert.equal((await engine.call('send', request('/research the sky', one))).error?.key ?? 'sent', 'error.host.notPorted');
   assert.deepEqual([talks(world).length, (await engine.call('conversations', {})).ok.length], [2, known]);
 });
 
