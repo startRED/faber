@@ -73,6 +73,11 @@ try {
     // The page says it is a title bar. Windows must take it for a page, or a click on it drags Faber's window.
     const mouse = await mouseOver(app.child.pid);
     await until('Windows to take the site for a page', async () => (await mouse.hit([[900, 400]]))[0] === 1, 5000);
+    await site.run(`document.body.appendChild(document.createElement('div')).attachShadow({mode:'closed'}).innerHTML =
+      '<style>b::before{content:"";position:fixed;inset:0;-webkit-app-region:drag!important;pointer-events:none}</style><b></b>'`);
+    await site.run('requestAnimationFrame(() => requestAnimationFrame(() => { window.shadowDrawn = true; }))');
+    await until('the shadow tree to draw', () => site.run('window.shadowDrawn'), 5000);
+    assert.equal((await mouse.hit([[900, 400]]))[0], 1, 'a shadow tree cannot drag the window');
     mouse.close();
   }
   assert.equal(await site.run('typeof faberShell + typeof process + typeof require'), 'undefinedundefinedundefined');

@@ -483,7 +483,7 @@ native MXC proof.
 The isolated command tool gives agents explicit file-search paths and a retry for inaccessible Git exclude metadata. See
 [Permissions](design/permissions.md) for the Windows proof.
 
-The developer profile of Faber's browser (R616) is the folder `browser-developer-profile` in Faber's data folder: the on-disk profiles for extension testing, one folder in it per profile, made as developer mode opens the pane. Each is emptied when its page closes and used again once nothing of that page runs in it; what an earlier run left goes at the next one. Turning the mode off, or "Delete the developer profile", deletes the folder.
+The developer profile of Faber's browser (R616) is the folder `browser-developer-profile` in Faber's data folder: the on-disk profiles for extension testing, one folder in it per profile, made as developer mode opens the pane. Browsing data is cleared when the page closes. An extension's own local storage can survive clearing and be read by that extension in another conversation that reuses the same profile. A different profile has separate storage. What an earlier run left goes at the next developer opening. Turning the mode off, or "Delete the developer profile", deletes the folder.
 
 ## Shell commands
 

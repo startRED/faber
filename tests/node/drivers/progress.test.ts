@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { keepingUnknown } from '../../../src/shared/codec/codec.ts';
+import { decode, encode } from '../../../src/shared/codec/json.ts';
+import { plan as planCodec } from '../../../src/shared/codec/model.ts';
 import * as p from '../../../src/drivers/progress.ts';
 import type { Plan, StepState } from '../../../src/drivers/progress.ts';
 import { overlap } from '../../../src/drivers/progress/wave.ts';
@@ -184,6 +187,19 @@ test('a plan is replaced whole, moves on with advance and keeps one step in prog
   assert.ok(end.steps.every((s) => s.state === 'done'), 'advancing past the end finishes it');
   refused({ advance: true, evidence: 'Nothing' });
   assert.equal(p.plan(end, { steps: [] }, 6), undefined, 'an empty list clears it');
+});
+
+test('a plan update keeps future fields on the plan and its steps', () => {
+  const codec = keepingUnknown(planCodec);
+  const part = { id: 'p', area: 'App', name: 'Page', state: 'missing', since: 1, removed: false, pictures: [], future: 7 };
+  const batch = { integratedCheck: 'test all', items: { s1: {} }, changedAfter: { s1: 1 }, future: true };
+  const saved = { at: 1, future: false, steps: [{ id: 's1', text: 'Build', state: 'pending', check: 'test one', later: 0 }], contract: { future: 'keep', batch }, parts: [part] };
+  const updated = made(decode(codec, JSON.stringify(saved)), { size: 'normal' }, 2);
+  assert.deepEqual(JSON.parse(encode(codec, updated as ReturnType<typeof codec.read>)), { ...saved, at: 2, size: 'normal' });
+  const sent = made(updated, { steps: [{ text: 'Build', state: 'pending' }], parts: [{ id: 'p', name: 'Home' }], contract: {} }, 3);
+  assert.deepEqual(JSON.parse(encode(codec, sent as ReturnType<typeof codec.read>)), {
+    ...saved, at: 3, size: 'normal', contract: { ...saved.contract, size: 'normal' }, parts: [{ ...part, name: 'Home' }], partsAt: 3,
+  });
 });
 
 test('the first estimate starts the count, a new number keeps it and economy mode holds it', () => {
