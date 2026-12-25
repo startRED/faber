@@ -64,6 +64,10 @@ const messagesCodec = list(messageCodec);
 /** The same messages by what a file would hold of them, however their numbers were spelled there. */
 export const sameMessages = (a: readonly Message[], b: readonly Message[]): boolean =>
   a === b || (a.length === b.length && a.every((one, i) => one.id === b[i]?.id) && isDeepStrictEqual(toWire(messagesCodec, a as Message[]), toWire(messagesCodec, b as Message[])));
+const hasAll = (those: RewindSavedConversation, these: RewindSavedConversation): boolean => {
+  const ids = new Set(those.messages.map(({ id }) => id));
+  return these.messages.every(({ id }) => ids.has(id));
+};
 const expectedOf = (now: Current | null): ExpectedFile | null => now && { fingerprint: rawOf(now.identity), bytes: now.bytes };
 /** What a conversation holds once `saved` was put into it: its sessions are gone, except a native one that goes back too. */
 export const taken = (saved: RewindSavedConversation): RewindSavedConversation => ({
@@ -389,11 +393,13 @@ export class Restorer extends Store {
   }
 
   /** The redo ended without its messages: Faber 2.0 closes one that was cut so, and the record is all that still has them. The
-   * conversation is as the restore left it, and no later restore made it so: that one has the messages then. */
-  #owesMessages({ id, conversation, at, redo, conversation_done, before, after }: Journal, { saved }: Conversing): boolean {
-    if (!redo || !conversation_done || sameMessages(before.messages, after.messages) || !sameMessages(after.messages, saved.messages)) return false;
+   * conversation is as the restore left it, and no later restore made it so: that one has the messages then. The clock may have
+   * been set back since, so one that has them all and can be undone counts whatever its time; and one that nobody can read may
+   * be that one. */
+  #owesMessages({ id, folder, conversation, at, redo, conversation_done, before, after }: Journal, { saved }: Conversing): boolean {
+    if (!redo || !conversation_done || this.keepsAll(folder) || sameMessages(before.messages, after.messages) || !sameMessages(after.messages, saved.messages)) return false;
     return ![...this.journals.values()].some((other) =>
-      other.id !== id && other.conversation === conversation && other.at >= at && !sameMessages(other.before.messages, other.after.messages) && sameMessages(other.after.messages, saved.messages));
+      other.id !== id && other.conversation === conversation && (other.at >= at || (!other.redo && hasAll(other.before, before))) && !sameMessages(other.before.messages, other.after.messages) && sameMessages(other.after.messages, saved.messages));
   }
   #offered(journal: Journal, conversation: Conversing, at: number): boolean {
     return (!journal.redo || unfinished(journal) || this.#owesMessages(journal, conversation)) && journal.files_done && journal.expires > at;
@@ -722,7 +728,13 @@ export class Restorer extends Store {
         await this.#dropUnmoved(journal).catch(() => {});
         continue;
       }
-      if (journal.files_done) changed = journal.redo ? journal.before : journal.after;
+      const current = changed ?? saved;
+      // The conversation went on since, under a Faber that could not read this record: neither side of it has what came then, so
+      // the messages stay as they are. Both sides say so too, for a Faber that finishes a record without looking.
+      if (journal.files_done && !hasAll(journal.before, current) && !hasAll(journal.after, current)) {
+        journal.before = journal.after = taken(current);
+        mixed ||= !journal.redo && journal.operations.some(({ applied }) => applied);
+      } else if (journal.files_done) changed = journal.redo ? journal.before : journal.after;
       // Half of the files moved: the messages stay, and what was saved remains there to be undone.
       else {
         journal.after = changed ? taken(changed) : saved;

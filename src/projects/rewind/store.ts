@@ -90,24 +90,29 @@ interface Listed {
   readonly id: string;
 }
 interface SetAside extends Listed {
-  /** It was read, and it says nothing this program understands. Otherwise another program may only be holding it. */
+  /** It was read, and reading it again never helps. Otherwise another program may only be holding it, or it is a restore that a
+   * later Faber has not finished: that one, or 2.0, finishes it one day, so until then its folder and its conversation wait. */
   readonly damaged: boolean;
   /** Whole all the same, so a later Faber may have written it: it keeps its name, and that one finds it there. */
   readonly later: boolean;
+  /** What such an unfinished one says of itself: nothing beside it may be readable either. */
+  readonly root?: string;
+  readonly conversation?: string;
   /** Its conversations were told, and it holds no folder any more. */
   readonly apart: boolean;
+  /** Since when it is there: for a damaged one that is apart, since its conversations were told. */
   readonly written: number;
 }
 /** A damaged journal under this name is apart. The 2.0 app reads only names that end in `.json`. */
 const APART = '.json.damaged';
 /** An empty file of this name beside a journal of a later Faber says the same of it. */
 const TOLD = '.json.told';
-const wholeRecord = (text: string): boolean => {
+const wholeRecord = (text: string): Readonly<Record<string, unknown>> | null => {
   try {
     const value: unknown = JSON.parse(text);
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
   } catch {
-    return false;
+    return null;
   }
 };
 const RECORDS = recordsWith();
@@ -174,7 +179,12 @@ export class Store {
    * beside it. An unfinished journal keeps its point, so one with no readable record beside it was finished, or both are damaged.
    */
   brokenRoots(): string[] {
-    return this.#rootsWith(false);
+    const said = [...this.#setAside.values()].flatMap(({ damaged, root }) => (damaged ? [] : root ?? []));
+    return [...new Set([...this.#rootsWith(false), ...said])];
+  }
+  /** The conversations whose unfinished restore only a later Faber can read. */
+  brokenFor(): string[] {
+    return [...this.#setAside.values()].flatMap(({ damaged, conversation }) => (damaged ? [] : conversation ?? []));
   }
   /** The folders with a journal that is apart: what a cut left there may have no record. */
   protected apartRoots(): string[] {
@@ -221,22 +231,18 @@ export class Store {
     return this.brokenRoots();
   }
   /** Something of the folder could not be read, so nobody knows which saved versions it needs. */
-  #keepsAll(folder: string): boolean {
+  protected keepsAll(folder: string): boolean {
     return [...this.#setAside.values()].some((one) => one.folder === folder);
+  }
+  /** A restore may be half done there and nobody was told, so nothing of it goes by its age: the records beside it say who is. */
+  #waits(folder: string): boolean {
+    return [...this.#setAside.values()].some((one) => one.folder === folder && one.kind === 'journals' && !one.apart);
   }
   async #read(listed: readonly Listed[]): Promise<void> {
     const records = recordsWith(newPool());
     const check = new PathCheck();
     const reads = this.#readAhead(listed.map(({ folder, kind, id }) => `${folder}/${kind}/${id}.json`));
-    let [damaged, later] = [false, false];
-    const understood = <T>(codec: Codec<T>, text: string): T => {
-      try {
-        return decode(codec, text);
-      } catch (error) {
-        later = wholeRecord(text);
-        throw error;
-      }
-    };
+    let damaged = false;
     const checked = (record: Point | Journal, { folder, id }: Listed, own: string, paths: Iterable<string>): void => {
       if (own !== id || record.folder !== folder || !uuidName(record.conversation)) throw outside();
       // By its name alone: what it leads to now may be a link into a folder nobody may read. Nothing opens or writes a file
@@ -245,19 +251,22 @@ export class Store {
       for (const path of paths) if (!check.named(record.root, path)) throw outside();
     };
     for (const one of listed) {
-      damaged = later = false;
+      damaged = false;
+      let undecoded = '';
       try {
         const bytes = await reads.next();
         damaged = true;
-        const text = utf8(bytes);
+        undecoded = utf8(bytes);
         if (one.kind === 'points') {
-          const point = understood(records.point, text);
+          const point = decode(records.point, undecoded);
+          undecoded = '';
           const { before } = point;
           // Nothing opens what was skipped: a link into a folder nobody may read is no reason to lose the point.
           checked(point, one, point.info.id, [...before.files.keys(), ...before.absent]);
           this.points.set(one.id, point);
         } else {
-          const journal = understood(records.journal, text);
+          const journal = decode(records.journal, undecoded);
+          undecoded = '';
           checked(journal, one, journal.id, journal.operations.map((operation) => operation.path));
           this.journals.set(one.id, journal);
         }
@@ -265,7 +274,13 @@ export class Store {
         const { folder, kind, id } = one;
         const name = `${folder}/${kind}/${id}.json`;
         const found = await unlessMissing(lstat(join(this.data, name)));
-        if (found) this.#setAside.set(name, { folder, kind, id, damaged, later, apart: later && this.#told.has(`${folder}/${kind}/${id}${TOLD}`), written: found.mtimeMs });
+        if (!found) continue;
+        const whole = wholeRecord(undecoded);
+        const later = whole !== null;
+        // Every Faber passes over a record that says this, so nobody changes the messages for it later.
+        const over = kind === 'points' || whole?.conversation_done === true;
+        const said = later && !over ? { ...(typeof whole?.root === 'string' && { root: whole.root }), ...(typeof whole?.conversation === 'string' && { conversation: whole.conversation }) } : {};
+        this.#setAside.set(name, { folder, kind, id, damaged: damaged && (!later || over), later, apart: later && over && this.#told.has(`${folder}/${kind}/${id}${TOLD}`), written: found.mtimeMs, ...said });
       }
     }
     this.work.pathChecks += check.resolved;
@@ -283,7 +298,7 @@ export class Store {
           if (name.endsWith('.json') && uuidName(id)) found.push({ folder, kind, id });
           const apart = kind === 'journals' && name.endsWith(APART) ? name.slice(0, -APART.length) : '';
           const saved = uuidName(apart) && (await unlessMissing(lstat(join(place, name))));
-          if (saved) this.#setAside.set(`${folder}/${kind}/${name}`, { folder, kind, id: apart, damaged: true, later: false, apart: true, written: saved.mtimeMs });
+          if (saved) this.#setAside.set(`${folder}/${kind}/${name}`, { folder, kind, id: apart, damaged: true, later: false, apart: true, written: Math.max(saved.mtimeMs, saved.ctimeMs) });
           if (kind === 'journals' && name.endsWith(TOLD) && uuidName(name.slice(0, -TOLD.length))) this.#told.add(`${folder}/${kind}/${name}`);
         }
       }
@@ -432,7 +447,7 @@ export class Store {
       // Only this folder's own points relieve its limit or its count.
       const ownOnly = count >= POINT_LIMIT || budget.of(folder) + bytes > FOLDER_LIMIT - RECOVERY_RESERVE;
       // Letting go of a point gives no room back where everything is kept, only its place in the count.
-      const oldest = this.#oldestFirst().find((point) => !this.#pinned(point.info.id) && (!ownOnly || point.folder === folder) && (count >= POINT_LIMIT || !this.#keepsAll(point.folder)));
+      const oldest = this.#oldestFirst().find((point) => !this.#pinned(point.info.id) && (!ownOnly || point.folder === folder) && (count >= POINT_LIMIT || !this.keepsAll(point.folder)));
       if (!oldest) throw new Fail('error.rewind.budget');
       await this.#retire(oldest);
     }
@@ -804,15 +819,16 @@ export class Store {
   }
   async #clean(at: number): Promise<void> {
     for (const { id, folder, conversation_done, files_done, operations, expires } of this.journals.values()) {
-      if (!conversation_done || expires > at) continue;
+      if (!conversation_done || expires > at || this.#waits(folder)) continue;
       // Only this record tells whose the file is that a cut left under another name, in a folder that may come back.
       if (!files_done && operations.some(({ displaced }) => displaced !== null)) continue;
       await this.#delete(`${folder}/journals/${id}.json`);
       this.journals.delete(id);
     }
     // As old as any other that goes, and nobody could ever use it.
-    for (const [name, { damaged, written }] of this.#setAside) {
-      if (!damaged || at - written < RETENTION) continue;
+    const beside = new Set([...this.points.values(), ...this.journals.values()].map(({ folder }) => folder));
+    for (const [name, { damaged, written, kind, folder, apart }] of this.#setAside) {
+      if (!damaged || at - written < RETENTION || (kind === 'journals' && !apart && beside.has(folder))) continue;
       await this.#delete(name);
       this.#setAside.delete(name);
     }
@@ -823,9 +839,9 @@ export class Store {
     }
     const budget = await this.usage();
     for (const point of this.#oldestFirst()) {
-      if (this.#pinned(point.info.id)) continue;
+      if (this.#pinned(point.info.id) || this.#waits(point.folder)) continue;
       const young = Math.max(0, at - point.info.at) < RETENTION;
-      const fits = this.#keepsAll(point.folder) || budget.total < TOTAL_LIMIT - RECOVERY_RESERVE && budget.of(point.folder) < FOLDER_LIMIT - RECOVERY_RESERVE;
+      const fits = this.keepsAll(point.folder) || budget.total < TOTAL_LIMIT - RECOVERY_RESERVE && budget.of(point.folder) < FOLDER_LIMIT - RECOVERY_RESERVE;
       if (!young || !fits || this.#pointsOf(point.folder) >= POINT_LIMIT) await this.#retire(point);
     }
     await this.#collectUnreferenced();
@@ -853,7 +869,7 @@ export class Store {
   async #collectUnreferenced(): Promise<void> {
     const kept = this.#referenced();
     for (const folder of await this.#ownFolders()) {
-      const all = this.#keepsAll(folder);
+      const all = this.keepsAll(folder);
       for (const prefix of all ? [] : await this.#entries(`${folder}/objects`)) {
         if (!hexName(prefix.name, 2) || !prefix.isDirectory()) continue;
         for (const { name } of await this.#entries(`${folder}/objects/${prefix.name}`)) {

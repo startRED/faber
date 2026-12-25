@@ -440,6 +440,64 @@ test('what only a damaged restore needed stays as long as its text, which a star
   assert.equal(existsSync(apart), false);
 });
 
+test('a restore that a later Faber has not finished holds its folder and conversation until that one does, however old it is', async () => {
+  const now = Date.now();
+  const s = await Desk.start();
+  s.write('file', 'before');
+  s.git.names = ['file'];
+  await s.capture('m1', now);
+  s.write('file', 'after');
+  await s.seal(now);
+  const { id } = await s.restore('m1', 'files', now);
+  const path = join(s.store, 'journals', `${id}.json`);
+  const text = readFileSync(path, 'utf8');
+  const { operations, ...rest } = JSON.parse(text);
+  const later = JSON.stringify({ ...rest, steps: operations });
+  writeFileSync(path, later);
+  const kept = s.packs();
+  const holds = () => [s.history.brokenRoots(), s.history.brokenFor(), s.history.damagedFor()];
+  const held = [[s.folder], [CONVERSATION], []];
+  for (const at of [now, now + 31 * 24 * 3600 * 1000, now + 400 * 24 * 3600 * 1000]) {
+    await s.reopen(at);
+    assert.deepEqual(holds(), held);
+    assert.deepEqual([await s.history.putDamagedApart(), await s.history.readAgain()], [[s.folder], [s.folder]]);
+    assert.deepEqual([holds(), readFileSync(path, 'utf8'), readdirSync(join(s.store, 'journals')), s.packs()], [held, later, [`${id}.json`], kept]);
+  }
+  // The point beside it is of that Faber too.
+  const [point = ''] = readdirSync(join(s.store, 'points'));
+  writeFileSync(join(s.store, 'points', point), '{"format":3}');
+  await s.reopen(now);
+  assert.deepEqual(holds(), held, 'the record itself says where, and whose it is');
+  writeFileSync(path, text);
+  assert.deepEqual([await s.history.readAgain(), s.history.brokenFor(), s.history.recoveryFor(CONVERSATION)], [[], [], true]);
+});
+
+test('a damaged restore older than a month waits for its conversation to be told, and stays a month more', async () => {
+  const day = 24 * 3600 * 1000;
+  const now = Date.now();
+  const s = await Desk.start();
+  s.write('file', 'before');
+  s.git.names = ['file'];
+  await s.capture('m1', now - 40 * day);
+  s.write('file', 'after');
+  await s.seal(now - 40 * day);
+  const { id } = await s.restore('m1', 'files', now - 40 * day);
+  const path = join(s.store, 'journals', `${id}.json`);
+  writeFileSync(path, '{"cut in ha');
+  utimesSync(path, new Date(now - 40 * day), new Date(now - 40 * day));
+  const kept = s.packs();
+  for (let start = 0; start < 2; start++) {
+    await s.reopen(now);
+    assert.deepEqual([existsSync(path), s.history.damagedFor(), s.packs()], [true, [[CONVERSATION, false]], kept]);
+  }
+  await s.history.putDamagedApart();
+  for (const [at, there] of [[now, true], [now + 29 * day, true], [now + 31 * day, false]] as const) {
+    await s.reopen(at);
+    assert.equal(existsSync(`${path}.damaged`), there);
+  }
+  assert.deepEqual(s.packs(), []);
+});
+
 test('a restore of a later Faber keeps its name and holds nobody once told, is found by that Faber, and goes when it is old', async () => {
   const now = Date.now();
   const s = await Desk.start();

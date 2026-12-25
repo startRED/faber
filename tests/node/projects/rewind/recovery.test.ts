@@ -159,6 +159,34 @@ test('the messages of a redo that Faber 2.0 closed without them can still be had
   assert.deepEqual([s.saved.messages.map((m) => m.id), s.history.redos(s.conversation, 10)], [['m1', 'r1', 'm2'], []]);
 });
 
+test('an old redo is not offered in the place of a newer restore, whatever the clock says or when nobody can read that one', async () => {
+  const { s, id } = await wentBack();
+  await s.redo(id, 4);
+  await s.history.acknowledge(id);
+  s.saved.messages.push(message('m2', { at: 5 }));
+  // The clock was set back.
+  const newer = await s.restore('m1', 'both', 2);
+  await s.history.acknowledge(newer.id);
+  assert.deepEqual(s.history.redos(s.conversation, 6).map((one) => one.id), [newer.id]);
+  await assert.rejects(s.redo(id, 6), key('unavailable'));
+  writeFileSync(join(s.store, 'journals', `${newer.id}.json`), '{"cut in ha');
+  await s.reopen(7);
+  assert.deepEqual(s.history.redos(s.conversation, 8), []);
+  await s.history.putDamagedApart();
+  assert.deepEqual(s.history.redos(s.conversation, 8), []);
+});
+test('an earlier restore to the same message does not hide the messages of a cut redo that only its record has', async () => {
+  const { s, id } = await wentBack();
+  s.saved.messages.push(message('m2', { at: 4 }));
+  const second = await s.restore('m2', 'conversation', 5);
+  await s.history.acknowledge(second.id);
+  const path = join(s.store, 'journals', `${second.id}.json`);
+  // As Faber 2.0 closes a redo that was cut.
+  writeFileSync(path, JSON.stringify({ ...json(path), redo: true, files_done: true, conversation_done: true }));
+  await s.reopen(6);
+  assert.deepEqual(s.history.redos(s.conversation, 7).map((one) => one.id), [second.id, id]);
+});
+
 test('a redo stays offered for the file the person changed, until they choose it', async () => {
   const { s, id } = await wentBack();
   s.write('b', 'mine');
@@ -245,6 +273,47 @@ test('a restart finishes the messages of a restore whose files were done', async
   await s.history.acknowledge(id);
   await s.redo(id, 5);
   assert.deepEqual([s.saved.messages[0]?.id, s.read('file')], ['m1', 'after']);
+});
+
+test('messages that came after a restore whose end was not saved stay when it is finished', async () => {
+  for (const mode of ['both', 'conversation', 'redo'] as const) {
+    const s = await start();
+    let durable = structuredClone(s.saved);
+    const { id } = await s.restore('m1', mode === 'redo' ? 'both' : mode, 3);
+    if (mode === 'redo') {
+      await s.history.acknowledge(id);
+      durable = structuredClone(s.saved);
+      await s.redo(id, 4);
+    }
+    // A Faber that could not read the record let the conversation go on.
+    s.saved = { ...durable, messages: [...durable.messages, message('new', { at: 5 })] };
+    const now = structuredClone(s.saved.messages);
+    await s.reopen(6);
+    assert.equal(await s.recover(), mode === 'both', 'the files went back and the messages did not');
+    assert.deepEqual(s.saved.messages, now, mode);
+    // Any Faber that finishes it once more, without looking, leaves them there too.
+    const { before, after } = json(join(s.store, 'journals', `${id}.json`));
+    assert.deepEqual([before.messages.length, after.messages.length], [now.length, now.length]);
+    await s.history.acknowledge(id);
+    if (mode !== 'both') continue;
+    assert.deepEqual((await s.redo(id, 7)).restored, ['file']);
+    assert.deepEqual([s.saved.messages, s.read('file')], [now, 'after']);
+  }
+});
+test('a restore is finished over a conversation of which the disk had less', async () => {
+  const s = await start();
+  s.saved.messages.push(message('m2', { at: 3 }));
+  const less = structuredClone(s.saved);
+  s.saved.messages.push(message('r2', { role: 'assistant', at: 3 }));
+  const { id } = await s.restore('m2', 'conversation', 4);
+  // The answer was not on the disk yet; the record has it.
+  s.saved = less;
+  await s.reopen(5);
+  assert.equal(await s.recover(), false);
+  assert.deepEqual(s.saved.messages.map((one) => one.id), ['m1']);
+  await s.history.acknowledge(id);
+  await s.redo(id, 6);
+  assert.deepEqual(s.saved.messages.map((one) => one.id), ['m1', 'm2', 'r2']);
 });
 
 test('a restore waits for a folder that is away, and is finished when it returns', async () => {

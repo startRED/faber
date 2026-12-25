@@ -958,10 +958,40 @@ test('a record of a later Faber is left where it is, and its conversation is tol
   await first.engine.stop();
   const [name = ''] = readdirSync(join(first.dataDir, 'rewind')).filter((entry) => entry.length === 64);
   const path = join(first.dataDir, 'rewind', name, 'journals', `${journal}.json`);
-  writeFileSync(path, '{"format":3}');
+  const later = '{"format":3,"conversation_done":true}';
+  writeFileSync(path, later);
   const next = await bench({ folder, disk });
   await until(() => !next.port.blocked(id));
-  assert.deepEqual([disk.get(id)?.rewindNotice, readFileSync(path, 'utf8')], ['note.rewind.later', '{"format":3}']);
+  assert.deepEqual([disk.get(id)?.rewindNotice, readFileSync(path, 'utf8')], ['note.rewind.later', later]);
+});
+test('a restore that a later Faber has not finished keeps its conversation waiting, so nothing newer can go when that one finishes it', async () => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  const first = await bench({ folder, disk });
+  const { id, message } = await worked(first);
+  await first.engine.stop();
+  const cut = structuredClone(disk.get(id) as Conversation);
+  const second = await bench({ folder, disk });
+  const { id: journal } = await second.restore(id, message);
+  await second.engine.stop();
+  const [name = ''] = readdirSync(join(first.dataDir, 'rewind')).filter((entry) => entry.length === 64);
+  const place = join(first.dataDir, 'rewind', name);
+  const path = join(place, 'journals', `${journal}.json`);
+  const record = { ...JSON.parse(readFileSync(path, 'utf8')), conversation_done: false };
+  const { operations, root, ...rest } = record;
+  writeFileSync(path, JSON.stringify({ ...rest, place: root, steps: operations }));
+  // Nothing beside it says where that was, and it says only whose.
+  rmSync(join(place, 'points'), { recursive: true });
+  disk.set(id, cut);
+  const next = await bench({ folder, disk });
+  await until(() => next.logged.some((line) => line.includes('cannot be read, so its folder waits')));
+  assert.deepEqual([next.port.blocked(id), disk.get(id)?.rewindNotice], [true, cut.rewindNotice]);
+  assert.equal(await keyOf(next.s.turns.sendByItself(id, 'Go on.', { why: 'wake.asked' })).then((key) => key === 'ok' && next.live.has(id)), false);
+  assert.equal(await keyOf(next.call('rewind_recover', { id })), 'error.rewind.recovery');
+  assert.equal(await keyOf(next.port.mayRemove(id)), 'error.rewind.deleteRecovery');
+  writeFileSync(path, JSON.stringify(record));
+  await next.call('rewind_recover', { id });
+  assert.deepEqual([next.port.blocked(id), next.read('a.txt')], [false, 'before']);
 });
 
 test('a damaged record holds its folder while the conversation could not be told', async () => {
