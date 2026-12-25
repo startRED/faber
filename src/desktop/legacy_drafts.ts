@@ -24,6 +24,8 @@ const OURS = /^faber-draft-reader-[A-Za-z0-9]{6}$/;
 const PREFIX = 'faber.';
 /** The fields of `ui/unsent.ts`: the text, the mark of its attachments, and how far 2.0's own import of a 1.0 draft came. */
 const [KEPT, ATTACHED, IMPORTED] = ['faber.unsent.', 'faber.unsent-attachments.', 'faber.legacy-drafts-imported.'];
+const interrupted = (stored: ReadonlyMap<string, string>, key: string) =>
+  stored.get(IMPORTED + key) === 'pending' || stored.get('faber.tauri-drafts-imported.' + key) === 'pending';
 const MAX_SNAPSHOT = 1024 * 1024 * 1024;
 /** A move that keeps failing is given up after this many starts: the screen must not wait for it for ever. */
 const TRIES = 3;
@@ -182,27 +184,27 @@ const DATABASE = `(create) => new Promise((resolve, reject) => {
   opening.onerror = () => create ? reject(opening.error) : resolve(null);
   opening.onsuccess = () => resolve(opening.result);
 })`;
-const LIST = `(async () => {
+const LIST = `(() => {
   const local = Object.keys(localStorage).filter((key) => key.startsWith(${JSON.stringify(PREFIX)})).map((key) => [key, localStorage.getItem(key)]);
-  const db = await (${DATABASE})(false);
-  if (!db) return { local, keys: [] };
-  const keys = await new Promise((resolve, reject) => {
-    const request = db.transaction('attachments').objectStore('attachments').getAllKeys();
-    request.onsuccess = () => resolve(request.result.filter((key) => typeof key === 'string'));
-    request.onerror = () => reject(request.error);
-  });
-  db.close();
-  return { local, keys };
+  return { local };
 })()`;
-const readOne = (key: string): string => `(async (key) => {
+const readOne = (key: string, remaining?: number): string => `(async (key, remaining) => {
   const db = await (${DATABASE})(false);
   if (!db) return undefined;
   const record = await new Promise((resolve, reject) => {
     const request = db.transaction('attachments').objectStore('attachments').get(key);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
-  });
-  db.close();
+  }).finally(() => db.close());
+  let size = 0;
+  if (remaining !== undefined) {
+    size = 4 * JSON.stringify(record.inlined).length;
+    for (const item of [...record.images, ...record.files]) {
+      if (!(item.bytes instanceof Blob)) throw new Error('Missing attachment bytes');
+      size += item.bytes.size + 4 * ((item.name?.length ?? 0) + item.bytes.type.length);
+    }
+    if (size > remaining) return { size };
+  }
   const pack = async (value) => {
     if (value instanceof Blob) {
       const text = await new Promise((resolve, reject) => {
@@ -219,8 +221,9 @@ const readOne = (key: string): string => `(async (key) => {
     }
     return value;
   };
+  if (remaining !== undefined) return { size, record: await pack(record) };
   return JSON.stringify(await pack(record));
-})(${JSON.stringify(key)})`;
+})(${JSON.stringify(key)}, ${remaining})`;
 const writeFiles = (key: string, files: string | null): string => `(async (key, record) => {
   const unpack = (value) => {
     if (Array.isArray(value)) return value.map(unpack);
@@ -334,7 +337,7 @@ const fieldsOf = (local: Iterable<string>): string[] =>
 
 async function draftIn(run: Run, stored: ReadonlyMap<string, string>, key: string): Promise<Draft> {
   // Half of a 1.0 draft that 2.0 was still taking over, which it hides too.
-  if (stored.get(IMPORTED + key) === 'pending') return { text: null, files: null };
+  if (interrupted(stored, key) || stored.get(ATTACHED + key) === 'forget') return { text: null, files: null };
   const attached = stored.get(ATTACHED + key) === '1';
   const files = attached ? await run(readOne(key)) : null;
   if (attached && (typeof files !== 'string' || files === 'null')) throw new Error('A saved attachment record is missing');
@@ -357,8 +360,10 @@ const carry = (move: Move, source: Source, folder: string, drafts: Record<string
     };
     for (const key of fieldsOf(theirs.keys())) {
       over.throwIfAborted();
+      if (ours.get(ATTACHED + key) === 'forget') continue;
       try {
         const draft = await draftIn(read, theirs, key);
+        if (draft.text === null && draft.files === null) continue;
         await bring(key, draft, drafts[key]);
         drafts[key] = digestOf(draft);
       } catch {
@@ -376,25 +381,48 @@ const carry = (move: Move, source: Source, folder: string, drafts: Record<string
   }));
 
 /** What a page of the old origin answers to `LIST`. */
-interface Listed { local: [string, string][]; keys: string[] }
+interface Listed { local: [string, string][] }
 interface Packed { 'faber:blob': string; type: string }
 interface OldAttachment { name?: string; mediaType?: string; bytes: Packed }
 interface OldRecord { images: OldAttachment[]; files: OldAttachment[]; inlined: unknown }
 
 /** The unsent fields of an old profile, in the shape `ui/unsent.ts` takes; `completed` ones stay out. */
-export function draftsOf(local: readonly [string, string][], records: ReadonlyMap<string, unknown>, completed: readonly string[]): unknown {
+export async function draftsOf(local: readonly [string, string][], read: Run, completed: readonly string[]) {
   const stored = new Map(local);
+  const done = new Set(completed);
   const pack = ({ name, mediaType, bytes }: OldAttachment) => ({ name, mediaType, type: bytes.type, bytes: bytes['faber:blob'] });
+  const drafts = [];
+  const limit = 24 * 1024 * 1024;
+  let remaining = limit;
   let incomplete = false;
-  const drafts = fieldsOf(stored.keys()).filter((key) => !completed.includes(key)).flatMap((key) => {
+  let more = false;
+  for (const key of fieldsOf(stored.keys())) {
+    if (done.has(key)) continue;
+    if (drafts.length >= 256) { more = true; break; }
+    if (interrupted(stored, key)) { incomplete = true; continue; }
     const marker = stored.get(ATTACHED + key);
-    const record = marker === '1' ? (records.get(key) as OldRecord | undefined) : undefined;
-    if (marker === '1' && !record) incomplete = true;
-    if (marker === 'forget' || (marker === '1' && !record)) return [];
-    const attachments = record && { images: record.images.map(pack), files: record.files.map(pack), inlined: record.inlined };
-    return [{ key, text: stored.get(KEPT + key) ?? null, attachments }];
-  });
-  return { drafts, place: stored.get('faber.place') ?? null, incomplete, more: false };
+    if (marker === 'forget') continue;
+    const text = stored.get(KEPT + key) ?? null;
+    let size = 4 * (key.length + (text?.length ?? 0));
+    try {
+      let record: OldRecord | undefined;
+      if (marker === '1') {
+        const result = await read(readOne(key, remaining - size)) as { size: number; record?: OldRecord };
+        size += result.size;
+        record = result.record;
+      }
+      if (size > limit) { incomplete = true; continue; }
+      if (size > remaining) { more = true; break; }
+      if (marker === '1' && !record) { incomplete = true; continue; }
+      const attachments = record && { images: record.images.map(pack), files: record.files.map(pack), inlined: record.inlined };
+      drafts.push({ key, text, attachments });
+      remaining -= size;
+    } catch {
+      incomplete = true;
+    }
+  }
+  const place = stored.get('faber.place');
+  return { drafts, place: place !== undefined && place.length <= 4096 ? place : null, incomplete, more };
 }
 
 /** The unsent fields of the Electron 1.0, for a screen that says it never took all of them (2.0 took them field by field,
@@ -405,10 +433,8 @@ export async function draftsFrom1(move: Move, completed: readonly string[]): Pro
   const folder = await mkdtemp(path.join(move.temp, READER));
   try {
     return await reading(move, source, folder, 25_000, async (read) => {
-      const { local, keys } = await read(LIST) as Listed;
-      const records = new Map<string, unknown>();
-      for (const key of keys) records.set(key, JSON.parse(await read(readOne(key)) as string));
-      return draftsOf(local, records, completed);
+      const { local } = await read(LIST) as Listed;
+      return draftsOf(local, read, completed);
     });
   } finally {
     await rm(folder, { recursive: true, force: true }).catch(() => {});

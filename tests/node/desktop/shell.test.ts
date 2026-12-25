@@ -107,6 +107,21 @@ test('the screen of a new window is answered with what was asked of Windows ahea
   assert.deepEqual([await keeper.registered(), asked], [true, 4], 'later the system is asked again');
 });
 
+test('settings ask Windows again as soon as the screen is ready', async () => {
+  const system = fakeAutostart(true);
+  const keeper = askedAhead(system, () => 0);
+  keeper.ahead();
+  assert.equal(await keeper.registered(), true);
+  keeper.ready();
+  await system.set(false);
+  assert.equal(await shownAutostart(keeper, true), false);
+});
+
+test('an existing Run value cannot mask a refused write', async () => {
+  const keeper = windowsAutostart('Faber', async (args) => args[0] === 'add' ? 1 : 0);
+  await assert.rejects(keeper.set(true));
+});
+
 test('an unreadable Run list cannot confirm removal at sign-in', async (t) => {
   t.mock.method(console, 'error', () => {});
   const absent = windowsAutostart('Faber', async (args) => args.includes('/v') ? 1 : 0);

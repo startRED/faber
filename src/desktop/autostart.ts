@@ -57,7 +57,8 @@ export function windowsAutostart(program: string, run = reg): AutostartKeeper {
   return {
     registered,
     async set(on) {
-      await run(on ? regArgs.add(program) : regArgs.remove);
+      const code = await run(on ? regArgs.add(program) : regArgs.remove);
+      if (on && code !== 0) throw new Error('could not write the Run value');
       if ((await registered()) !== on) throw new Error('the Run list did not change');
     },
   };
