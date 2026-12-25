@@ -1,6 +1,7 @@
 // Where each tool of the store is and which one counts as installed. The ledger (`installed.json`) and the files must both say
 // so: an install that was cut leaves nothing a session would load half.
-import { lstat, mkdir, stat } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdir, rename, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { missing, realDisk, replaceFile } from '../../lib/files.ts';
 import { openCatalogFile } from '../../native/index.ts';
@@ -8,7 +9,7 @@ import { byteOrder, map, str } from '../../shared/codec/codec.ts';
 import { decode, encodePretty } from '../../shared/codec/json.ts';
 import type { PluginDefinition, ToolItem } from '../../shared/projects.ts';
 import { folderDigest, smallFile } from './kits/files.ts';
-import { fileRoots, sourceRoot } from './location.ts';
+import { fileRoots, sameStore, sourceRoot } from './location.ts';
 import { validId } from './names.ts';
 import { listed, mustBePlain } from './plain.ts';
 import { sameItem } from './same.ts';
@@ -106,22 +107,49 @@ export async function writtenLedger(stock: Pick<Stock, 'root'>): Promise<Ledger>
 const SHELVES = ['plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled'] as const;
 /** Listed with no pin's name: kept, given to no session, until the person replaces it. */
 const UNKNOWN = 'unknown';
-/** A list that is gone while more than one tool is on the shelves is written again from them, before anything else writes
- * one: each that matches its pin as that pin, the others as `UNKNOWN`. One alone is an install that was cut. */
+/** Whether the list is there and says something. One that cannot be opened now throws: it is not damaged for that. */
+async function legible(path: string): Promise<boolean> {
+  const bytes = await ownBytes(path);
+  try {
+    return bytes !== undefined && typeof decode(ledgerFile, strictText(bytes)) === 'object';
+  } catch {
+    return false;
+  }
+}
+async function namesIn(folder: string): Promise<string[]> {
+  const found = await listed(folder);
+  if (!found) throw new Error('A folder of the tool store cannot be read');
+  return found;
+}
+/** A list that is gone or damaged is written again before anything else writes one, from everything that accounts for a
+ * tool: the shelves, the records of those on a drive, and the originals a move holds. A tool whose copy, where its record
+ * says it lives, matches its pin is listed as that pin; every other one as `UNKNOWN`. Nothing is written while a folder
+ * that has to be read cannot be. */
 export async function relist(stock: Stock): Promise<void> {
-  if (await taken(ledgerPath(stock))) return;
-  const found = new Map<string, { item: ToolItem; folder: string }>();
+  const path = ledgerPath(stock);
+  const there = await taken(path);
+  if (there && (await legible(path))) return;
+  /** Each tool, and the folder to judge it by; none when its copy is not where it lives. */
+  const found = new Map<string, string | undefined>();
+  const count = async (name: string, folder?: string): Promise<void> => {
+    if (validId(name) && itemOf(stock, name) && !found.get(name)) found.set(name, folder);
+  };
   for (const root of await fileRoots(stock)) {
     for (const shelf of SHELVES) {
-      for (const name of (await listed(join(root, shelf))) ?? []) {
-        const item = validId(name) ? itemOf(stock, name) : undefined;
-        if (item) found.set(name, { item, folder: join(root, shelf, name) });
-      }
+      for (const name of await namesIn(join(root, shelf))) await count(name, validId(name) && (await sameStore(await sourceRoot(stock, name), root)) ? join(root, shelf, name) : undefined);
     }
   }
-  if (found.size < 2) return;
+  for (const name of await namesIn(join(stock.root, 'locations'))) if (name.endsWith('.json')) await count(name.slice(0, -'.json'.length));
+  // `storage-move/held` of the data folder: `moving/recovery.ts`.
+  for (const shelf of SHELVES) for (const name of await namesIn(join(stock.data, 'storage-move', 'held', shelf))) await count(name);
+  if (!there && found.size === 0) return;
   const said: Record<string, string> = {};
-  for (const [id, { item, folder }] of [...found].sort(([a], [b]) => byteOrder(a, b))) said[id] = (await verifyItem(stock, folder, item).catch(() => false)) ? item.commit : UNKNOWN;
+  for (const id of [...found.keys()].sort(byteOrder)) {
+    const [item, folder] = [itemOf(stock, id)!, found.get(id)];
+    said[id] = folder !== undefined && (await verifyItem(stock, folder, item).catch(() => false)) ? item.commit : UNKNOWN;
+  }
+  // Kept for whoever wants to read what was in it.
+  if (there) await rename(path, `${path}.damaged-${randomUUID().slice(0, 8)}`);
   await writeLedger(stock, said);
 }
 /** The ledger as a change starts from it: empty when there is none, and never guessed when it cannot be read. */
