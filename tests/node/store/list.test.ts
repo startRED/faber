@@ -5,12 +5,15 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { decode } from '../../../src/shared/codec/json.ts';
 import { conversation as codec } from '../../../src/shared/codec/model.ts';
+import { listFile, listRow } from '../../../src/shared/codec/store.ts';
 import type { Conversation } from '../../../src/shared/model.ts';
 import { savedState } from '../../../src/core/conversation_state.ts';
 import { isFault } from '../../../src/store/fault.ts';
 import { pageOf, said } from '../../../src/store/history.ts';
 import { type Archive, openArchive } from '../../../src/store/archive.ts';
 import { buildOf } from '../../../src/store/list.ts';
+import { STORE_JOBS } from '../../../src/store/jobs.ts';
+import { ROW_VERSION } from '../../../src/store/row.ts';
 import { pagePositions } from '../../../src/store/transcript.ts';
 import { temporaryFolder } from '../temp.ts';
 import { long, recorded, step } from './support.ts';
@@ -29,6 +32,86 @@ const titles = async (store: Archive): Promise<string[]> => (await store.list())
 const plain = (id: string, title: string): unknown => ({ ...recorded(), id, title });
 
 describe('the list', () => {
+  test('row rules cover optional fields too', () => {
+    const fields: string[] = [];
+    const watch = (value: Record<string, unknown>): object => new Proxy(value, {
+      get(target, name: string) {
+        fields.push(name);
+        return target[name];
+      },
+    });
+    listRow.read(watch({
+      file: 'one.json', len: 1, temporary: false,
+      index: watch({
+        row: watch({ id: 'one', title: 'One', area: 'project', updatedAt: 1 }),
+        agent: watch({ state: 'concluded', latest_reply: watch({ position: 0, count: 1, id: 'a' }) }),
+      }),
+    }), '');
+    assert.equal([ROW_VERSION, ...fields].join(' '),
+      '1 file pending len modified temporary index row followUps id reason title area projectId branch updatedAt keepGoing archived pinnedAt startedBy waitingOn childState childChoice childLine ended state replyState plan results stuck agent state copy_path pages latest_reply position count id child_on_start message_count');
+  });
+
+  test('unchanged row rules survive a new package', async () => {
+    const root = temporaryFolder('row-rules');
+    const first = openArchive(root);
+    put(root, 'one', from({ id: 'one' }));
+    await first.list();
+    const saved = decode(listFile, readFileSync(join(root, 'conversation-list.json'), 'utf8'));
+    assert.equal(saved.build, `rows-${ROW_VERSION}`);
+    const next = openArchive(root, { jobs: { ...STORE_JOBS, rowOf: async () => assert.fail('opened the chat') } });
+    assert.deepEqual(await titles(next), ['Saved']);
+  });
+
+  test('only unchecked rows remain after an interrupted upgrade', async () => {
+    const root = temporaryFolder('row-upgrade');
+    const first = openArchive(root, { build: '2.0.0-1234-5678' });
+    for (const id of ['a', 'b', 'c']) put(root, id, from({ id }));
+    await first.list();
+    const file = join(root, 'conversation-list.json');
+    const saved = decode(listFile, readFileSync(file, 'utf8'));
+    for (const { index } of saved.rows) Object.assign(index.row, { title: 'Old', keepGoing: true, startedBy: 'wrong' });
+    writeFileSync(file, JSON.stringify(saved));
+    put(root, 'c', from({ id: 'c', title: 'Changed file' }));
+    const read: string[] = [];
+    const jobs = { ...STORE_JOBS, rowOf: (dir: string, id: string) => {
+      read.push(id);
+      return STORE_JOBS.rowOf(dir, id);
+    } };
+    const next = openArchive(root, { jobs });
+    assert.deepEqual((await next.list(true)).map((r) => r.title).sort(), ['Changed file', 'Old', 'Old']);
+    assert.deepEqual(read, ['c']);
+    assert.deepEqual(next.rows.now().map((r) => r.id), ['c']);
+    assert.equal(await next.rows.current('a'), undefined);
+    const stop = new AbortController();
+    const changed: string[] = [];
+    const options = { streaming: () => false, changed: (id: string) => void changed.push(id) };
+    await next.rows.recheck({ ...options, signal: stop.signal, checked: async () => stop.abort() });
+    assert.equal(changed.length, 1);
+    const last = openArchive(root, { jobs });
+    await last.list(true);
+    assert.equal(last.rows.now().length, 2);
+    assert.equal(read.length, 2);
+    await last.rows.recheck({ ...options, signal: new AbortController().signal, checked: async () => {} });
+    assert.deepEqual(changed.sort(), ['a', 'b']);
+    assert.deepEqual(read.sort(), ['a', 'b', 'c']);
+    assert.deepEqual(await last.startScan(), { startedBy: [], waitingOn: [], keepGoing: [] });
+  });
+
+  test('a save during a row check wins', async () => {
+    const root = temporaryFolder('row-save');
+    const before = openArchive(root, { build: 'node-123-456' });
+    put(root, 'one', from({ id: 'one' }));
+    await before.list();
+    const next: Archive = openArchive(root, { jobs: { ...STORE_JOBS, async rowOf(dir, id) {
+      const old = await STORE_JOBS.rowOf(dir, id);
+      await next.saveChecked(from({ id, title: 'Newer' }));
+      return old;
+    } } });
+    await next.list(true);
+    await next.rows.recheck({ signal: new AbortController().signal, streaming: () => false, changed: () => {}, checked: async () => {} });
+    assert.equal(next.rows.known('one')?.index.row.title, 'Newer');
+  });
+
   test('a failed scan retains rows and requests another look', async () => {
     const root = temporaryFolder('missing-list');
     const store = openArchive(root);

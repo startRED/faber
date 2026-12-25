@@ -1,6 +1,6 @@
 // Puts the engine together: every module once, each given the same `Services`. Only this file knows them all.
 import type { AllHandlers } from '../contract/handlers.ts';
-import type { CallAnswerer, LatePorts, ModuleFactory, PortName, Services } from '../contract/ports.ts';
+import type { Built, CallAnswerer, LatePorts, ModuleFactory, PortName, Services } from '../contract/ports.ts';
 import type { CallEvent, CallType } from '../contract/driver.ts';
 import { systemClock } from '../lib/clock.ts';
 import { Fail } from '../shared/failure.ts';
@@ -50,7 +50,7 @@ export interface Engine {
   readonly handlers: AllHandlers;
   readonly calls: Readonly<Partial<Record<CallType, CallAnswerer>>>;
   readonly tools: Readonly<Record<string, CallAnswerer>>;
-  start(): Promise<void>;
+  start(afterList?: () => Promise<void>): Promise<void>;
   /** Every module is asked to stop, also when one fails. One that does not end is left behind after `STOPPING`. */
   stop(): Promise<void>;
 }
@@ -93,7 +93,7 @@ const answering = (found: () => Pick<Engine, 'calls' | 'tools'>, log: (line: str
 const STOPPING = 20_000;
 const LAST = 10_000;
 
-type Part = { readonly gives?: Partial<LatePorts>; handlers?: AllHandlers; calls?: Engine['calls']; tools?: Engine['tools']; start?(): Promise<void>; stop?(): Promise<void>; last?(): Promise<void> };
+type Part = Pick<Built<PortName>, 'start' | 'needsList' | 'rechecked' | 'stop' | 'last'> & { readonly gives?: Partial<LatePorts>; handlers?: AllHandlers; calls?: Engine['calls']; tools?: Engine['tools'] };
 /** What the others find until `apps` and `terminals` are built, and in an engine without them: nothing runs, nothing is open. */
 const NONE: LatePorts = { apps: { active: () => false, end: async () => {} }, terminals: { holds: () => false, endOf: () => {} } };
 /** The whole engine. `replaced`: other modules in the place of its own, for a test of the whole. */
@@ -128,15 +128,34 @@ export const buildModules = (world: Partial<World>, ports: Partial<Ports>, leave
     await Promise.race([(async () => end())(), late.promise]).finally(cancel);
   };
   found = { calls: merged('call', built.map((b) => b.calls)), tools: merged('tool', built.map((b) => b.tools)) };
+  const engine = services as unknown as Services;
+  const closing = new AbortController();
   return {
-    services: services as unknown as Services,
+    services: engine,
     handlers: merged('command', built.map((b) => b.handlers)),
     ...found,
-    start: async () => {
+    start: async (afterList) => {
       allowRemovals();
-      for (const module of built) await module.start?.();
+      const recheck = world.store?.conversations?.recheck;
+      for (const module of built) if (!recheck || !module.needsList) await module.start?.();
+      if (!recheck) return afterList?.();
+      const { signal } = closing;
+      const recover = async (): Promise<void> => {
+        await recheck({
+          signal,
+          streaming: () => ports.conversations !== undefined && [...engine.conversations.loaded()].some((c) => c.messages.at(-1)?.status === 'streaming'),
+          changed: (conversation) => engine.news.say('listed', { conversation }),
+          async checked(id, row) {
+            for (const module of built) if (!signal.aborted && module.rechecked) await module.rechecked(id, row);
+          },
+        });
+        for (const module of built) if (!signal.aborted && module.needsList) await module.start?.();
+        if (!signal.aborted) await afterList?.();
+      };
+      void recover().catch(() => world.log?.('conversation recovery stopped before the list was ready'));
     },
     stop: async () => {
+      closing.abort();
       // First: a large folder on its way out would hold the closing.
       endRemovals();
       const ends = await Promise.allSettled(built.toReversed().map((module) => within(STOPPING, module, () => module.stop?.())));

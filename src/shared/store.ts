@@ -540,7 +540,7 @@ export interface StorageKinds {
   rest: number | null;
 }
 
-/** The file as written. A row counts only for the program that wrote it (`build`): another may make rows differently. */
+/** Older engines check their executable's identity here. New ones name the row rules. */
 export interface ListFile {
   build: string;
   rows: ListRow[];
@@ -548,6 +548,7 @@ export interface ListFile {
 
 export interface ListRow {
   file: string;
+  pending?: boolean;
   len: number;
   /** The file's last change, in seconds and nanoseconds since 1970. */
   modified: [number, number] | null;

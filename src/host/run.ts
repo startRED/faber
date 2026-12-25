@@ -237,8 +237,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   // With the store's claim held no other Faber runs here, so the marker found is of a run that ended without closing.
   if (!test) await startRun(dataDir, version, commit);
   try {
-    await engine.start();
-    await resumeAtStart(services, gate);
+    await engine.start(() => resumeAtStart(services, gate));
   } catch (e) {
     await close().catch(() => log('the engine that could not start did not close well'));
     throw e;

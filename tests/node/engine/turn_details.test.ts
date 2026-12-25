@@ -136,7 +136,8 @@ for (const where of ['its files are looked through', 'its CLI starts'] as const)
     // The next one is sent while the stopped start is still under way.
     await send('Say pong', id);
     gate.resolve();
-    // `send` answers before the turn begins.
+    // The second send may already be visible while the released start still waits for its microtask.
+    await settled();
     for (const until = Date.now() + 10_000; Date.now() < until && !words().some((text) => text.endsWith('Say pong')); ) await settled();
     assert.equal(starts, where === 'its CLI starts' ? 2 : 1, 'no process is opened for a reply stopped before it');
     // What was stopped goes along with the next one as history only.

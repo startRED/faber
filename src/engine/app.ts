@@ -86,7 +86,7 @@ const projectsNow = async (s: Services): Promise<Project[]> => {
 };
 
 /** Everything the screen draws its first frame from. */
-const appState = async (s: Services, unclean: UncleanExit | null): Promise<AppState> => {
+const appState = async (s: Services, unclean: UncleanExit | null, preview = false): Promise<AppState> => {
   const settings = await shown(s, s.store.settings.now());
   const gitMissing = orWhenMissing(() => s.git.missing(), false);
   const antigravity = orWhenMissing(() => s.routing.antigravityModels(), undefined);
@@ -96,7 +96,7 @@ const appState = async (s: Services, unclean: UncleanExit | null): Promise<AppSt
   return {
     ...(gitMissing && { gitReason: 'reason.git_missing' as const }),
     background: s.sessions.commands.list(),
-    conversations: [...s.conversations.listed()],
+    conversations: [...s.conversations.listed(preview)],
     projects: (await projectsNow(s)).map(hideAutomation),
     groups: [...s.store.groups.now()],
     vendors: vendorsOf(s),
@@ -223,7 +223,7 @@ export const app: LeafFactory<'app'> = (s) => {
         }
       },
       async state() {
-        return { ...(await appState(s, unclean)), storageChoice: (await choiceOf(s)).status() };
+        return { ...(await appState(s, unclean, true)), storageChoice: (await choiceOf(s)).status() };
       },
       async app_control_state({ by }) {
         const state = await appState(s, unclean);

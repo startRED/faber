@@ -60,7 +60,7 @@ export interface StoreOptions {
   /** Tests pass one that fails like a full disk. */
   disk?: Disk;
   clock?: Clock;
-  /** Names the program, so rows another build kept are not believed. */
+  /** Tests can stand in for other row rules. */
   build?: string;
   /** Where whole conversations are read for search: a worker, or this loop when nothing is said. */
   jobs?: StoreJobs;
@@ -134,6 +134,9 @@ const versionOf = (stamp: Stamp | undefined): Version => {
 
 const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): ConversationFiles => ({
   list: rows.now,
+  get recheck() {
+    return rows.pending() ? rows.recheck : undefined;
+  },
   keepList: rows.keep,
   exists: rows.has,
   async read(id: string, newest?: Newest) {
@@ -239,7 +242,7 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
       archive.branchLinks(),
     ]);
     const refresh = async (): Promise<void> => {
-      await archive.list();
+      await archive.list(true);
     };
     await refresh();
     if (archive.rows.unsure()) {

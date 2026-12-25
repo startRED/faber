@@ -6,19 +6,23 @@
 import { constants, statSync } from 'node:fs';
 import { copyFile, lstat, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { Clock } from '../lib/clock.ts';
 import { missing, readJson, retryBusy, temporaryBeside, writeFault } from '../lib/files.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { encode } from '../shared/codec/json.ts';
 import { listFile } from '../shared/codec/store.ts';
-import type { Conversation, Summary } from '../shared/model.ts';
+import type { Summary } from '../shared/model.ts';
 import type { ListRow } from '../shared/store.ts';
 import { fault, plainId } from './fault.ts';
 import { type Stamp, stampFrom } from './plain.ts';
-import { type Indexed, indexOf } from './row.ts';
+import { type Indexed, ROW_VERSION } from './row.ts';
 
-/** How often a busy list writes `conversation-list.json` again at most; closing writes it too. */
+/** Outside an upgrade, a busy list writes this often at most. Closing writes it too. */
 const KEEP_EVERY_MS = 30_000;
+const RECHECK_MS = 60_000;
+const STREAM_PAUSE_MS = 100;
 const DAY_MS = 86_400_000;
 
 export const stampOf = async (path: string): Promise<Stamp | undefined> => {
@@ -35,9 +39,7 @@ export interface Row extends Indexed {
   readonly stamp: Stamp;
 }
 
-/** The program `file` belongs to, by its own bytes on the disk: rows written by any other build, or by the first engine, are read
- * again from the files. Inside a package it is the package that is looked at: Electron gives every file in there the time
- * the process began, so each start would read every conversation again. */
+/** The legacy package identity, kept for the compatibility test. */
 export const buildOf = (file: string): string => {
   const own = process as { noAsar?: boolean };
   const before = own.noAsar;
@@ -52,11 +54,20 @@ export const buildOf = (file: string): string => {
   }
 };
 
+export interface Recheck {
+  signal: AbortSignal;
+  streaming(): boolean;
+  changed(id: string): void;
+  checked(id: string, row: Summary | null): Promise<void>;
+}
+
 export interface Rows {
   /** The rows of every conversation, the newest first, after a look at every file: only those that changed are read. */
-  list(): Promise<Summary[]>;
+  list(preview?: boolean): Promise<Summary[]>;
   /** The same from memory alone: what the last look and the saves since then know. */
-  now(): Summary[];
+  now(preview?: boolean): Summary[];
+  pending(id?: string): boolean;
+  recheck(options: Recheck): Promise<void>;
   /** Whether a file is known under `id`, readable or not. */
   has(id: string): boolean;
   /** The row of `id` if its file is still the one it was made from. */
@@ -85,14 +96,14 @@ export interface RowsOptions {
   /** Where the rows are kept between runs. */
   file: string;
   clock: Clock;
-  /** Names the program that makes the rows. */
+  /** Tests can stand in for other row rules. */
   build?: string;
-  /** The conversation as its files say; undefined when it cannot be read. */
-  read(id: string): Promise<Conversation | undefined>;
+  read(id: string): Promise<Indexed | undefined>;
 }
 
-export const rowsOf = ({ directory, file, clock, build = buildOf(import.meta.filename), read }: RowsOptions): Rows => {
+export const rowsOf = ({ directory, file, clock, build = `rows-${ROW_VERSION}`, read }: RowsOptions): Rows => {
   const rows = new Map<string, Row>();
+  const pending = new Set<string>();
   /** The files whose last reading failed, and whether the person dismissed that exact file for this run. */
   const unreadable = new Map<string, { stamp: Stamp; dismissed: boolean; row?: Summary }>();
   const path = (id: string): string => join(directory, `${id}.json`);
@@ -106,16 +117,24 @@ export const rowsOf = ({ directory, file, clock, build = buildOf(import.meta.fil
   const alone = <T>(work: () => Promise<T>): Promise<T> => locks.run('read', work);
 
   const set = (id: string, row: Row): void => {
+    pending.delete(id);
     rows.set(id, row);
     dirty = true;
   };
+  const forget = (id: string): void => {
+    pending.delete(id);
+    dirty = rows.delete(id) || dirty;
+    unreadable.delete(id);
+  };
+  const known = (id: string): Row | undefined => pending.has(id) ? undefined : rows.get(id);
   const load = async (): Promise<void> => {
     const kept = await readJson(file, listFile).catch(() => undefined);
-    if (!kept || build === '' || kept.build !== build) return;
-    for (const { file: name, len, modified, temporary, index } of kept.rows) {
+    if (!kept || build === '') return;
+    for (const { file: name, len, modified, temporary, index, pending: unfinished } of kept.rows) {
       const id = name.endsWith('.json') ? name.slice(0, -5) : '';
       // Only a plain name inside the folder, and a time a file can have; one already known here is newer.
-      if (id === '' || /[/\\]/.test(id) || !modified || modified[1] >= 1e9 || rows.has(id)) continue;
+      if (!plainId(id) || index.row.id !== id || !modified || modified[1] >= 1e9 || rows.has(id)) continue;
+      if (kept.build !== build || unfinished) pending.add(id);
       rows.set(id, { stamp: `${len}:${BigInt(modified[0]) * 1_000_000_000n + BigInt(modified[1])}`, temporary, index });
     }
   };
@@ -126,7 +145,7 @@ export const rowsOf = ({ directory, file, clock, build = buildOf(import.meta.fil
     keptAt = clock.steady();
     const kept: ListRow[] = [...rows].map(([id, { stamp, temporary, index }]) => {
       const at = timeOf(stamp);
-      return { file: `${id}.json`, len: lengthOf(stamp), modified: [Number(at / 1_000_000_000n), Number(at % 1_000_000_000n)], temporary, index };
+      return { file: `${id}.json`, ...(pending.has(id) && { pending: true }), len: lengthOf(stamp), modified: [Number(at / 1_000_000_000n), Number(at % 1_000_000_000n)], temporary, index };
     });
     // Only a help for the next start: a write that fails leaves that start to read the files.
     const temporary = temporaryBeside(file);
@@ -134,14 +153,16 @@ export const rowsOf = ({ directory, file, clock, build = buildOf(import.meta.fil
       await writeFile(temporary, encode(listFile, { build, rows: kept }));
       await rename(temporary, file);
     } catch {
+      dirty = true;
       await rm(temporary, { force: true }).catch(() => {});
     }
   };
 
   const ids = async (): Promise<string[]> => (await readdir(directory)).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5));
   let missed = false;
-  const now = (): Summary[] => {
-    const seen = [...rows.values()].map(shown).concat([...unreadable].map(([id, u]) => (rows.has(id) ? undefined : u.row)));
+  const now = (preview = false): Summary[] => {
+    const seen = [...rows].map(([id, row]) => ((preview && !missed) || !pending.has(id) ? shown(row) : undefined));
+    for (const [id, u] of unreadable) if (!rows.has(id)) seen.push(u.row);
     return seen.filter((row) => row !== undefined).sort((a, b) => b.updatedAt - a.updatedAt);
   };
 
@@ -161,20 +182,21 @@ export const rowsOf = ({ directory, file, clock, build = buildOf(import.meta.fil
     if (unreadable.has(id)) unreadable.set(id, { stamp, dismissed: false, row });
     return row;
   };
-  const fresh = async (id: string): Promise<Summary | undefined> => {
+  const fresh = async (id: string, preview: boolean): Promise<Summary | undefined> => {
     const stamp = await stampOf(path(id));
+    if (rows.has(id) && ((!preview && pending.has(id)) || rows.get(id)?.stamp !== stamp)) forget(id);
     if (stamp === undefined) return undefined;
-    const known = rows.get(id);
-    if (known?.stamp === stamp) {
+    const before = rows.get(id);
+    if (before?.stamp === stamp) {
       unreadable.delete(id);
-      return shown(known);
+      return shown(before);
     }
-    const c = await alone(() => read(id));
+    const indexed = await alone(() => read(id));
     // A save may have made a newer row meanwhile.
     const newer = rows.get(id);
-    if (newer && newer !== known) return shown(newer);
-    if (!c) return damagedRow(id, stamp);
-    const row: Row = { stamp, ...indexOf(c) };
+    if (newer !== before) return newer && shown(newer);
+    if (!indexed) return damagedRow(id, stamp);
+    const row: Row = { stamp, ...indexed };
     unreadable.delete(id);
     set(id, row);
     return shown(row);
@@ -186,41 +208,96 @@ export const rowsOf = ({ directory, file, clock, build = buildOf(import.meta.fil
     const days = ended?.kind === 'failed' ? 1 : 7;
     return ended && clock.now() - ended.at < days * DAY_MS ? { ...row, ended } : row;
   };
-  const listed = async (): Promise<Summary[]> => {
+  const listed = async (preview: boolean): Promise<Summary[]> => {
     await ready();
     const all = await ids().catch(() => undefined);
     missed = !all;
     if (!all) return now();
     const there = new Set(all);
-    for (const id of rows.keys()) if (!there.has(id)) dirty = rows.delete(id) || dirty;
+    for (const id of rows.keys()) if (!there.has(id)) forget(id);
     for (const id of unreadable.keys()) if (!there.has(id)) unreadable.delete(id);
     const answer: Summary[] = [];
     // Most cost one look at the file.
     for (let from = 0; from < all.length; from += 16) {
-      for (const row of await Promise.all(all.slice(from, from + 16).map(fresh))) if (row) answer.push(row);
+      for (const row of await Promise.all(all.slice(from, from + 16).map((id) => fresh(id, preview)))) if (row) answer.push(row);
     }
     return answer.sort((a, b) => b.updatedAt - a.updatedAt);
   };
 
+  const check = async (id: string, before: Row, signal: AbortSignal): Promise<void> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const stamp = await stampOf(path(id));
+      if (signal.aborted || rows.get(id) !== before) return;
+      const indexed = stamp && (await alone(() => read(id)));
+      const after = await stampOf(path(id));
+      // A save, opening or removal during the worker's read wins, even if the file kept its timestamp.
+      if (signal.aborted || rows.get(id) !== before) return;
+      if (stamp && stamp === after && indexed) {
+        set(id, { stamp, ...indexed });
+        return;
+      }
+      if (!attempt) {
+        await pause(300);
+        continue;
+      }
+      forget(id);
+      if (stamp && stamp === after && !indexed) {
+        unreadable.set(id, { stamp, dismissed: false });
+        await damagedRow(id, stamp);
+      }
+    }
+  };
+  const recheck: Rows['recheck'] = async ({ signal, streaming, changed, checked }) => {
+    const todo = [...pending].map((id) => [id, rows.get(id)!] as const);
+    for (const [id, before] of todo) {
+      if (signal.aborted) return;
+      await pause(streaming() ? STREAM_PAUSE_MS : 0);
+      if (signal.aborted) return;
+      const limit = new AbortController();
+      const stop = AbortSignal.any([signal, limit.signal]);
+      const one = async (): Promise<void> => {
+        await check(id, before, stop);
+        if (stop.aborted) return;
+        const row = known(id);
+        if (!isDeepStrictEqual(shown(before), row ? shown(row) : unreadable.get(id)?.row)) changed(id);
+        await inTurn(async () => {
+          if (dirty && !signal.aborted) await write();
+        });
+        const current = known(id);
+        if (current && !stop.aborted) await checked(id, current.temporary ? null : current.index.row);
+      };
+      const late = Promise.withResolvers<void>();
+      const timer = setTimeout(() => {
+        limit.abort();
+        late.reject(new Error('conversation row check timed out'));
+      }, RECHECK_MS);
+      timer.unref();
+      try {
+        await Promise.race([one(), late.promise]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  };
+
   return {
     now,
+    pending: (id) => id === undefined ? pending.size > 0 : pending.has(id),
+    recheck,
     has: (id) => rows.has(id) || unreadable.has(id),
     unsure: () => missed || [...unreadable.values()].some((u) => !u.row && !u.dismissed),
-    forget(id) {
-      dirty = rows.delete(id) || dirty;
-      unreadable.delete(id);
-    },
-    list: () =>
+    forget,
+    list: (preview = false) =>
       inTurn(async () => {
-        const answer = await listed();
+        const answer = await listed(preview);
         if (dirty && build !== '' && clock.steady() - keptAt >= KEEP_EVERY_MS) await write();
         return answer;
       }),
     async current(id) {
-      const row = rows.get(id);
+      const row = known(id);
       return row && (await stampOf(path(id))) === row.stamp ? row : undefined;
     },
-    known: (id) => rows.get(id),
+    known,
     set,
     readable: (id) => void unreadable.delete(id),
     ready,

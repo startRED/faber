@@ -98,6 +98,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     if (retries.has(id)) return;
     const again = (): void => {
       retries.delete(id);
+      // The scheduled retry can wait out a short Windows file lock again, without doing so on every edit.
+      refused.delete(id);
       if (memory.has(id)) saves.mark(id);
     };
     retries.set(id, s.clock.after(RETRY_AFTER, again));
@@ -217,8 +219,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const working = record.messages.length > 0 ? { state: runState(record, s.turns.current(record.id) !== undefined || waitsForCommand(s, record)) } : {};
     return { ...row, ...working, ...(ended && endedCurrent(ended, s.clock.now()) ? { ended } : {}) };
   };
-  const build = (): Summary[] => {
-    const rows = new Map(s.store.conversations.list().map((row) => [row.id, row]));
+  const build = (preview = false): Summary[] => {
+    const rows = new Map(s.store.conversations.list(preview).map((row) => [row.id, row]));
     for (const { record, kept } of memory.values()) {
       if (!kept || record.temporary) rows.delete(record.id);
       else rows.set(record.id, summaryOf(record));
@@ -237,7 +239,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const at = s.clock.steady();
     return built && at - built.at < LIST_KEPT ? built : (built = { at, list: build() });
   };
-  const list = (): readonly Summary[] => current().list;
+  const list = (preview = false): readonly Summary[] => preview && s.store.conversations.recheck ? build(true) : current().list;
 
   /** Where a session may start: what was checked is what is used, and a link put there since may lead somewhere else. */
   const checked = async (folder: string): Promise<string> => {
@@ -672,6 +674,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       // The previous run ended before it could remove them.
       for (const id of await s.store.conversations.temporaryIds()) await closeSaying(id);
       await leftovers.resume();
+    },
+    async rechecked(id, row) {
+      changed();
+      if (!row && !memory.has(id)) await closeSaying(id);
     },
     async stop() {
       cancelLetGo();
