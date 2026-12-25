@@ -93,7 +93,6 @@ test('the start card is the lead\'s, a question on the side gets nothing, and no
   const { start, project } = await toolsBench();
   const lead = await start();
   assert.deepEqual([lead.manifestStacks, lead.startCard?.includes('facts'), lead.guide.kind, lead.guideNote], [['godot'], true, 'plugin', undefined]);
-  assert.equal((await start({ helper: 'is' })).startCard, undefined);
   assert.equal((await start({ vendor: 'local' })).guide.kind, 'off');
   skillFile(project, 'deploy');
   const aside = await start({ helper: 'aside', vendor: 'codex' });

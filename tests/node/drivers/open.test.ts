@@ -8,6 +8,8 @@ import type { Launch, SessionOpen } from '../../../src/drivers/contract.ts';
 import { drivers, type DriverParts } from '../../../src/drivers/index.ts';
 import { WORDS } from '../../../src/drivers/persona.ts';
 import type { EnvChanges } from '../../../src/native/types.ts';
+import { Fail } from '../../../src/shared/failure.ts';
+import { agentEnvironment, modelOf } from '../../../src/store/local_models.ts';
 import { connectStoreRoots } from '../../../src/store/permissions.ts';
 import { folder, recording, server } from './agy_support.ts';
 import { identityOf, launcherOf, launchOf, NOTHING, type PlayedLauncher, TOKEN, toolServer } from './open_support.ts';
@@ -120,6 +122,7 @@ const claudeParts = (process: FakeProcess): DriverParts & { readonly launcher: R
   dataRoots: () => [],
   dataDir: 'data',
   originalSkills: [],
+  localEnvironment: () => assert.fail('no model of this PC was asked for'),
 });
 
 test('Claude Code gets the same token, hidden and ended the same way', async () => {
@@ -134,6 +137,42 @@ test('Claude Code gets the same token, hidden and ended the same way', async () 
   assert.equal((await heard.until('writerExit')).confirmed, true);
   assert.ok(!JSON.stringify(heard.all).includes(TOKEN));
   assert.ok(identity.revoked > 0);
+});
+
+const RUN = { port: 41_234, context: 65_536, name: 'Big' };
+test('an agent on a model of this PC is sent to its server, and to nothing of the sign-in of the person', async () => {
+  const parts = { ...claudeParts(new FakeProcess()), localEnvironment: ({ port }: typeof RUN) => agentEnvironment(modelOf('C:/big.gguf', 'local-big'), port, 'key-of-the-server') };
+  claudeDriver('local', parts).open({ launch: launchOf({ tuning: { local: RUN } }), sink: () => {}, identity: identityOf() });
+  await settle();
+  const env = envOf(parts.launcher);
+  const names = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST'];
+  assert.deepEqual(names.map((name) => env[name]), ['http://127.0.0.1:41234', 'key-of-the-server', 'key-of-the-server', null, null, '1']);
+  assert.equal(env['FABER_AGENT_TOKEN'], TOKEN);
+});
+
+test('with no server of its own an agent on a model of this PC never starts', async (t) => {
+  const gone = { key: 'error.localModel.gone' };
+  let up = false;
+  const parts = {
+    ...claudeParts(new FakeProcess()),
+    localEnvironment: () => {
+      if (!up) throw new Fail('error.localModel.gone');
+      return {};
+    },
+  };
+  const local = claudeDriver('local', parts);
+  const heard = new Heard();
+  const start = (tuning: Launch['tuning']) => ({ launch: launchOf({ tuning }), sink: heard.sink });
+  assert.throws(() => local.open(start({})), gone, 'nothing served it');
+  assert.throws(() => local.open(start({ local: RUN })), gone, 'its server went');
+  up = true;
+  assert.throws(() => claudeDriver('claude', parts).open(start({ local: RUN })), gone, 'a run of this PC under the sign-in of the maker');
+  const session = local.open(start({ local: RUN }));
+  t.after(() => session.close());
+  up = false;
+  await settle();
+  assert.equal(heard.of('error')[0]?.fatal, true, 'its server went between the look and the start');
+  assert.equal(parts.launcher.starts.length, 0);
 });
 
 test('a CLI whose parts are not here yet opens nothing and says why', () => {
