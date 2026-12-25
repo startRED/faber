@@ -13,7 +13,10 @@ if (process.isMainFrame) {
   // The port goes to the page itself, once per engine: what crosses it never passes through this process's bridge.
   ipcRenderer.on('faber:port', (event) => window.postMessage('faber:port', '*', event.ports));
 
+  const EDITION = '--faber-edition=';
   contextBridge.exposeInMainWorld('faberShell', {
+    /** The name of the test edition; nothing in the real Faber. */
+    edition: process.argv.find((arg) => arg.startsWith(EDITION))?.slice(EDITION.length),
     /** Asks for the port. The page listens for it first. */
     connect: () => ipcRenderer.send('faber:connect'),
     invoke: async (command, args) => {
@@ -28,6 +31,11 @@ if (process.isMainFrame) {
       return () => void ipcRenderer.removeListener(channel, handler);
     },
     stored: () => ipcRenderer.send('faber:window', 'stored'),
+    spelling: {
+      /** After a right-click the page let through: the words Windows would put in place of the one under it, or none. */
+      onCorrections: (listener) => void ipcRenderer.on('faber:corrections', (_event, words) => listener(words)),
+      correct: (word) => ipcRenderer.send('faber:correct', word),
+    },
     window: {
       minimize: () => ipcRenderer.send('faber:window', 'minimize'),
       toggleMaximize: () => ipcRenderer.send('faber:window', 'toggleMaximize'),
@@ -38,6 +46,8 @@ if (process.isMainFrame) {
         ipcRenderer.on('faber:window-resized', handler);
         return () => void ipcRenderer.removeListener('faber:window-resized', handler);
       },
+      /** A press anywhere in the window, in screen pixels: the title bar gives the page no event of its own (src/desktop/bar.ts). */
+      onPressed: (listener) => void ipcRenderer.on('faber:pressed', (_event, x, y) => listener(x, y)),
     },
   });
 }

@@ -4,11 +4,15 @@
 //   node scripts/dev-edition.mjs start [--keep]   opens Faber Dev as a new person (--keep: reopens the last session)
 //   node scripts/dev-edition.mjs update [--force] builds the newest green `dev` and refreshes the hub page
 //   node scripts/dev-edition.mjs hub              refreshes and opens the hub page (changes by day and every screen)
+//   node scripts/dev-edition.mjs package          builds one installer of this checkout, as it is, under the name FaberTest
 //
-// Everything lives in one folder (FABER_DEV_HOME, default E:\Apps\FaberDev): its own clone of the repository (never the
-// working checkout other sessions change), its own build folder, its own data and the hub page. It builds only commits
+// `package` is for trying a whole new Faber as it would ship, before it lands: an app with a name, a folder and data of its own
+// that refuses to open the installed Faber's (src/edition.ts, docs/dev/dev-edition.md). It uses nothing of what follows.
+//
+// Everything else lives in one folder (FABER_DEV_HOME, default F:\Apps\FaberDev): its own clone of the repository (never the
+// working checkout other sessions change), its own data and the hub page. It builds only commits
 // that landed on `dev`, which CI lets in only when every system is green, and a failed build keeps the last
-// working program. Faber Dev runs with FABER_DATA_DIR, so the app keeps its own data and, as in tests, never updates
+// working version. It runs from that clone with its own Electron. Faber Dev runs with FABER_DATA_DIR, so the app keeps its own data and, as in tests, never updates
 // itself, never registers to start with Windows and never holds the single-instance lock. The AIs are the real CLIs with
 // their own sign-in; nothing here reads or copies it.
 //
@@ -20,13 +24,10 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 
-const HOME = resolve(process.env.FABER_DEV_HOME ?? 'E:\\Apps\\FaberDev');
+const HOME = resolve(process.env.FABER_DEV_HOME ?? 'F:\\Apps\\FaberDev');
 const SRC = join(HOME, 'src');
-const TARGET = join(HOME, 'target');
-const APP = join(HOME, 'app');
-const EXE = join(APP, 'faber-dev.exe');
-const NEXT = join(APP, 'faber-dev.next.exe');
 const DATA = join(HOME, 'data');
+const ELECTRON = join(SRC, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const HUB = join(HOME, 'hub');
 const STATE = join(HOME, 'state.json');
 const LOCK = join(HOME, 'update.lock');
@@ -36,11 +37,6 @@ const REPO = 'startRED/faber';
 const BRANCH = 'dev';
 const DAYS = 21;
 const HERE = dirname(fileURLToPath(import.meta.url));
-// The owner's PC keeps Rust outside the default folders (AGENTS.md); elsewhere the usual ones are found on PATH.
-const RUST = { RUSTUP_HOME: 'E:\\Apps\\rust\\rustup', CARGO_HOME: 'E:\\Apps\\rust\\cargo', extra: ['E:\\Apps\\zig', 'E:\\Apps\\rust\\cargo\\bin'] };
-// Only what tells this build apart from the installed Faber: its own name and its own WebView2 profile folder.
-const CONFIG = JSON.stringify({ identifier: 'io.github.startred.faber.dev', productName: 'Faber Dev', bundle: { active: false } });
-
 const say = (line) => console.log(`[faber-dev] ${line}`);
 const readState = () => (existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : {});
 const writeState = (patch) => writeFileSync(STATE, JSON.stringify({ ...readState(), ...patch }, null, 2));
@@ -55,16 +51,6 @@ function run(program, args, options = {}) {
 }
 const git = (...args) => run('git', ['-C', SRC, ...args]).stdout.trim();
 
-function buildEnv() {
-  const env = { ...process.env, CARGO_TARGET_DIR: TARGET };
-  if (existsSync(RUST.CARGO_HOME)) {
-    Object.assign(env, { RUSTUP_HOME: RUST.RUSTUP_HOME, CARGO_HOME: RUST.CARGO_HOME });
-    env.PATH = [...RUST.extra, env.PATH ?? env.Path].join(';');
-    delete env.Path;
-  }
-  return env;
-}
-
 /** Brings the private clone to the newest `dev`; returns its commit. */
 function syncSource() {
   mkdirSync(HOME, { recursive: true });
@@ -77,33 +63,26 @@ function syncSource() {
   git('fetch', '--quiet', 'origin', BRANCH);
   const sha = git('rev-parse', 'FETCH_HEAD');
   git('checkout', '--quiet', '--force', '--detach', sha);
-  git('clean', '-fdq', '-e', 'node_modules');
+  git('clean', '-fdq', '-e', 'node_modules', '-e', 'dist');
   return sha;
 }
 
 const hashOf = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 function build(sha) {
-  const env = buildEnv();
   const lock = hashOf(join(SRC, 'package-lock.json'));
-  if (readState().lock !== lock || !existsSync(join(SRC, 'node_modules'))) {
-    say('installing the screen packages...');
-    run(process.execPath, [npmCli(), 'ci', '--no-audit', '--no-fund'], { cwd: SRC, env, stdio: 'inherit' });
+  if (readState().lock !== lock || !existsSync(ELECTRON)) {
+    say('installing the packages...');
+    run(process.execPath, [npmCli(), 'ci', '--no-audit', '--no-fund'], { cwd: SRC, stdio: 'inherit' });
+    run(process.execPath, [join(SRC, 'node_modules', 'electron', 'install.js')], { cwd: SRC, stdio: 'inherit' });
     writeState({ lock });
   }
-  say(`building Faber Dev at ${sha.slice(0, 8)} (the first build takes a few minutes, later ones less)...`);
-  const tauri = join(SRC, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
-  const args = [tauri, 'build', '--debug', '--no-bundle', '--config', CONFIG];
-  try {
-    run(process.execPath, args, { cwd: SRC, env, stdio: 'inherit' });
-  } catch {
-    // The shared compile cache's server sometimes drops its connection mid-build; a build without it is slower but sure.
-    say('build failed; trying once more without the shared compile cache...');
-    run(process.execPath, args, { cwd: SRC, env: { ...env, RUSTC_WRAPPER: '' }, stdio: 'inherit' });
-  }
-  mkdirSync(APP, { recursive: true });
-  copyFileSync(join(TARGET, 'debug', 'faber.exe'), NEXT);
-  writeState({ pending: sha, builtAt: new Date().toISOString(), lastFailure: null });
+  say(`building Faber Dev at ${sha.slice(0, 8)}...`);
+  // Beside the screen in use, which stays until this one is whole.
+  run(process.execPath, [join(SRC, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', '../dist.next'], { cwd: SRC, stdio: 'inherit' });
+  rmSync(join(SRC, 'dist'), { recursive: true, force: true });
+  renameSync(join(SRC, 'dist.next'), join(SRC, 'dist'));
+  writeState({ current: sha, builtAt: new Date().toISOString(), lastFailure: null });
 }
 
 function npmCli() {
@@ -111,20 +90,6 @@ function npmCli() {
   const found = candidates.find(existsSync);
   if (!found) throw new Error('npm not found next to node');
   return found;
-}
-
-/** A waiting build replaces the program only while Faber Dev is closed: Windows refuses to rename a running one. */
-function promote() {
-  if (!existsSync(NEXT)) return;
-  try {
-    if (existsSync(EXE)) renameSync(EXE, join(APP, 'faber-dev.prev.exe'));
-    renameSync(NEXT, EXE);
-    const state = readState();
-    writeState({ current: state.pending, pending: null });
-    say(`now on ${String(state.pending).slice(0, 8)}`);
-  } catch {
-    say('Faber Dev is open: the new build waits for the next start');
-  }
 }
 
 function update({ force = false, quiet = false } = {}) {
@@ -140,12 +105,14 @@ function update({ force = false, quiet = false } = {}) {
     } catch {}
     const sha = syncSource();
     const state = readState();
-    const have = state.pending ?? state.current;
-    if (force || have !== sha || !(existsSync(EXE) || existsSync(NEXT))) {
+    const have = state.current;
+    if (force || have !== sha || !existsSync(join(SRC, 'dist', 'index.html'))) {
       try {
         build(sha);
       } catch (error) {
         writeState({ lastFailure: { sha, at: new Date().toISOString(), message: String(error.message).slice(-1500) } });
+        // The sources go back to the version that works.
+        if (have) git('checkout', '--quiet', '--force', '--detach', have);
         say(`build failed, the last working Faber Dev stays: ${error.message.split('\n')[0]}`);
       }
     } else if (!quiet) say('already on the newest green version');
@@ -183,25 +150,24 @@ function removeSession(folder) {
 
 /**
  * Every start is a new person by default: a new, empty session folder holding both Faber's data and the page's own
- * browser profile (WebView2 lets WEBVIEW2_USER_DATA_FOLDER override the folder the app asks for), so nothing carries
+ * browser profile, which live in it, so nothing carries
  * over: not conversations, not projects, not what the screen keeps in local storage. `keep` reopens the newest session.
  * Older sessions are deleted, except one still open (Windows refuses to delete files in use).
  */
 function start({ keep = false } = {}) {
-  if (!existsSync(EXE) && !existsSync(NEXT)) update();
-  promote();
-  if (!existsSync(EXE)) throw new Error(`no Faber Dev program yet, see ${LOG}`);
+  if (!existsSync(join(SRC, 'dist', 'index.html'))) update();
+  if (!existsSync(join(SRC, 'dist', 'index.html')) || !existsSync(ELECTRON)) throw new Error(`no Faber Dev build yet, see ${LOG}`);
   mkdirSync(DATA, { recursive: true });
   const newest = readdirSync(DATA).filter((n) => /^\d{4}-\d\d-\d\dT[\d-]+Z$/.test(n)).sort().at(-1);
   const session = keep && newest ? newest : new Date().toISOString().replace(/[:.]/g, '-');
   for (const old of readdirSync(DATA)) if (old !== session) removeSession(join(DATA, old));
   // Faber puts a few folders next to its data folder, so the data sits one level down and the session holds them all.
   const folder = join(DATA, session);
-  mkdirSync(join(folder, 'webview'), { recursive: true });
+  mkdirSync(folder, { recursive: true });
   say(keep && newest ? `continuing session ${session}` : 'starting as a new person, from the first screen');
-  const env = { ...process.env, FABER_DATA_DIR: join(folder, 'faber'), WEBVIEW2_USER_DATA_FOLDER: join(folder, 'webview') };
+  const env = { ...process.env, FABER_DATA_DIR: join(folder, 'faber') };
   delete env.FABER_CHANNEL;
-  spawn(EXE, [], { cwd: APP, env, detached: true, stdio: 'ignore' }).unref();
+  spawn(ELECTRON, [join(SRC, 'src', 'desktop', 'main.ts')], { cwd: SRC, env, detached: true, stdio: 'ignore' }).unref();
   // Look for a newer green build in the background; it is used from the next start.
   writeFileSync(LOG, `--- ${new Date().toISOString()}\n`);
   const out = openSync(LOG, 'a');
@@ -251,38 +217,20 @@ function attachNotes(list) {
 }
 
 /** The screenshots of the newest green CI run of the branch, downloaded once per run. */
+/** The main screens of the built version, photographed now (scripts/shots.mjs), hidden and sandboxed. */
 function screens() {
-  const shots = join(HUB, 'shots');
+  const folder = join(HUB, 'shots');
   try {
-    const list = JSON.parse(
-      run('gh', ['run', 'list', '-R', REPO, '--branch', BRANCH, '--workflow', 'ci.yml', '--status', 'success', '-L', '1', '--json', 'databaseId,headSha,createdAt']).stdout,
-    );
-    if (!list.length) return null;
-    const { databaseId: id, headSha, createdAt } = list[0];
-    const folder = join(shots, String(id));
-    if (!existsSync(folder)) {
-      say('downloading the screens of the newest green run...');
-      const tmp = join(HUB, 'download');
-      rmSync(tmp, { recursive: true, force: true });
-      run('gh', ['run', 'download', String(id), '-R', REPO, '-p', 'log-screen-*', '-D', tmp], { allowFail: true });
-      mkdirSync(folder, { recursive: true });
-      for (const file of walk(tmp)) if (file.endsWith('.png')) copyFileSync(file, join(folder, basename(file)));
-      rmSync(tmp, { recursive: true, force: true });
-      for (const old of readdirSync(shots)) if (old !== String(id)) rmSync(join(shots, old), { recursive: true, force: true });
-    }
-    return { id, headSha, createdAt, files: readdirSync(folder).filter((f) => f.endsWith('.png')).sort() };
+    run(process.execPath, [join(SRC, 'scripts', 'shots.mjs'), 'dev', '--every-screen'], { cwd: SRC });
+    const made = join(SRC, '.faber', 'verify', 'critique', 'dev');
+    rmSync(folder, { recursive: true, force: true });
+    mkdirSync(folder, { recursive: true });
+    const files = readdirSync(made).filter((f) => f.endsWith('.png')).sort();
+    for (const file of files) copyFileSync(join(made, file), join(folder, file));
+    return { id: '', headSha: readState().current ?? '', createdAt: new Date().toISOString(), files };
   } catch (error) {
     say(`screens not refreshed: ${String(error.message).split('\n')[0]}`);
     return null;
-  }
-}
-
-function* walk(dir) {
-  if (!existsSync(dir)) return;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) yield* walk(full);
-    else yield full;
   }
 }
 
@@ -327,12 +275,12 @@ ${behind.length ? `<details><summary>Bastidores (${behind.length})</summary><ul 
     const placed = new Map(GROUPS.map(([name]) => [name, []]));
     for (const file of shots.files) placed.get(GROUPS.find(([, re]) => re.test(file))[0]).push(file);
     screenHtml =
-      `<p class="meta">${shots.files.length} fotos da última versão aprovada em todos os testes (${esc(shots.headSha.slice(0, 8))}, ${esc(new Date(shots.createdAt).toLocaleString('pt-BR'))}). Clique para ampliar.</p>` +
+      `<p class="meta">${shots.files.length} fotos da versão construída (${esc(shots.headSha.slice(0, 8))}, ${esc(new Date(shots.createdAt).toLocaleString('pt-BR'))}). Clique para ampliar.</p>` +
       [...placed]
         .filter(([, files]) => files.length)
         .map(
           ([name, files]) =>
-            `<h2>${esc(name)} <small>${files.length}</small></h2><div class="grid">${files.map((f) => `<figure><img loading="lazy" src="shots/${shots.id}/${esc(f)}" alt="${esc(f)}" onclick="zoom(this)"><figcaption>${esc(f.replace(/\.png$/, '').replaceAll('-', ' '))}</figcaption></figure>`).join('')}</div>`,
+            `<h2>${esc(name)} <small>${files.length}</small></h2><div class="grid">${files.map((f) => `<figure><img loading="lazy" src="shots/${esc(f)}" alt="${esc(f)}" onclick="zoom(this)"><figcaption>${esc(f.replace(/\.png$/, '').replaceAll('-', ' '))}</figcaption></figure>`).join('')}</div>`,
         )
         .join('');
   }
@@ -379,11 +327,27 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementB
   return page;
 }
 
+// ------------------------------------------------------------------------------------------------------------ package
+
+const EDITION = 'FaberTest';
+
+async function pack() {
+  const root = resolve(HERE, '..');
+  if (!existsSync(join(root, 'installer', 'node_modules'))) run(process.execPath, [npmCli(), 'ci', '--prefix', join(root, 'installer'), '--no-audit', '--no-fund'], { cwd: root, stdio: 'inherit' });
+  run(process.execPath, [join(root, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: root, stdio: 'inherit' });
+  const { dist } = await import('./dist.mjs');
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const out = join(root, 'dist-installer');
+  const { installer, megabytes } = await dist({ version, product: EDITION, edition: true, out });
+  rmSync(join(out, 'work'), { recursive: true, force: true });
+  say(`${EDITION} ${version}, ${Math.round(megabytes)} MB, sha256 ${hashOf(installer)}\n${installer}`);
+}
+
 // ------------------------------------------------------------------------------------------------------------ install
 
 function shortcuts() {
   const icon = join(HOME, 'faber-dev.ico');
-  const source = join(SRC, 'src-tauri', 'icons', 'icon.ico');
+  const source = join(SRC, 'installer', 'icons', 'icon.ico');
   if (existsSync(source)) copyFileSync(source, icon);
   const items = [
     ['Faber Dev', 'start'],
@@ -403,7 +367,6 @@ function install() {
   mkdirSync(HOME, { recursive: true });
   copyFileSync(fileURLToPath(import.meta.url), SELF);
   update();
-  promote();
   shortcuts();
   hub();
 }
@@ -414,6 +377,7 @@ try {
   else if (command === 'start') start({ keep: flags.includes('--keep') });
   else if (command === 'update') update({ force: flags.includes('--force'), quiet: flags.includes('--quiet') });
   else if (command === 'hub') hub();
+  else if (command === 'package') await pack();
   else if (command === 'shortcuts') shortcuts();
   else throw new Error(`unknown command ${command}`);
 } catch (error) {

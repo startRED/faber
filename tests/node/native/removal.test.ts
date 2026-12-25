@@ -13,7 +13,7 @@ import { agyFolder } from '../../../src/drivers/agy/folders.ts';
 import type { Session } from '../../../src/drivers/contract.ts';
 import { connectStoreRoots } from '../../../src/store/permissions.ts';
 import { openMemoryDirectory, openRemoval, removeTree, spawn } from '../../../src/native/index.ts';
-import { allowRemovals, endRemovals, removeFolder, removeWithin } from '../../../src/store/removal.ts';
+import { allowRemovals, endRemovals, removeFolder, removeWithin, removing } from '../../../src/store/removal.ts';
 import { folder, server } from '../drivers/agy_support.ts';
 import { identityOf, launcherOf, launchOf } from '../drivers/open_support.ts';
 import { FakeProcess, Heard, TEMPORARY } from '../drivers/replay.ts';
@@ -83,6 +83,76 @@ test('a large folder nothing refuses goes whole, in parts that leave the disk to
   assert.ok(!existsSync(tree));
 });
 
+const large = (tree: string, folders: number): void => {
+  for (let i = 0; i < folders; i++) {
+    mkdirSync(join(tree, `${i}`), { recursive: true });
+    for (let j = 0; j < 200; j++) writeFileSync(join(tree, `${i}`, `${j}`), '');
+  }
+};
+
+test('a quiet removal runs behind everything else, any other does not', { skip: !windows, timeout: 120_000 }, async (t) => {
+  // The lowest priority any thread of this process has, looked at from outside until it is the one of background mode.
+  const look = (seconds: number): string => `[Console]::Out.WriteLine('looks'); $low = 99; $end = (Get-Date).AddSeconds(${seconds})
+    while ($low -gt 4 -and (Get-Date) -lt $end) { foreach ($one in (Get-Process -Id ${process.pid}).Threads) { if ($one.BasePriority -lt $low) { $low = $one.BasePriority } } }
+    [Console]::Out.WriteLine("lowest $low")`;
+  const lowest = async (quiet: boolean): Promise<number> => {
+    const tree = join(folder(t), 'tree');
+    large(tree, 30);
+    const eye = await spawn({ file: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), args: ['-NoProfile', '-NonInteractive', '-Command', look(quiet ? 20 : 3)] });
+    atEnd(t, () => { eye.close(); });
+    let said = '';
+    eye.stdout.on('data', (words: Buffer) => { said += words; });
+    await eventually(() => said.includes('looks'), 30_000, 'it looks');
+    await removeFolder(tree, 0, quiet);
+    assert.ok(!existsSync(tree));
+    await eventually(() => said.includes('lowest'), 40_000, 'it has looked');
+    return Number(/lowest (\d+)/.exec(said)?.[1]);
+  };
+  assert.ok((await lowest(false)) > 4);
+  assert.equal(await lowest(true), 4);
+});
+
+test('closing cuts a quiet removal, and what it left goes later, with nothing outside touched', { skip: !windows, timeout: 120_000 }, async (t) => {
+  const [outer, elsewhere] = [folder(t), folder(t)];
+  const [tree, kept] = [join(outer, 'tree'), file(elsewhere, 'kept.txt')];
+  large(tree, 60);
+  symlinkSync(elsewhere, join(tree, '0', 'link'), 'junction');
+  symlinkSync(elsewhere, join(tree, 'zz'), 'junction');
+  const beside = file(outer, 'tree-2', 'near.txt');
+  t.after(allowRemovals);
+  const going = removeFolder(tree, 0, true).then(() => 'gone', (error: { code?: string }) => error.code);
+  await eventually(() => !existsSync(join(tree, '0')), 30_000, 'it began');
+  const spent = await took((endRemovals(), going));
+  assert.equal(await going, 'TimedOut');
+  assert.ok(spent < 1_500, `${spent} ms`);
+  await assert.rejects(removeFolder(tree, 60_000, true), { code: 'TimedOut' }, 'none begins any more');
+  allowRemovals();
+  assert.ok(existsSync(tree), 'it was cut halfway');
+  // The part under way when Faber closed may still hold what it is at.
+  await removeFolder(tree, 5_000, true);
+  assert.deepEqual([existsSync(tree), readFileSync(kept, 'utf8'), readFileSync(beside, 'utf8')], [false, 'words', 'words']);
+});
+
+test('what is asked before each part ends the removal there, and its own words come out', async () => {
+  let [asked, parts] = [0, 0];
+  const endless = { attempt: async () => { parts += 1; throw Object.assign(new Error('more is left'), { code: 'TimedOut' }); }, close: () => {}, [Symbol.dispose]: () => {} };
+  // Also one that sounds like a folder that is gone, which counts as removed.
+  const back = Object.assign(new Error('the chat is back'), { code: 'ENOENT' });
+  await assert.rejects(removing(async () => endless, 60_000, false, async () => { if (++asked === 3) throw back; }), (error) => error === back);
+  assert.deepEqual([asked, parts], [3, 2]);
+});
+
+test('closing waits a second for a removal, however long its part takes', async (t) => {
+  t.after(allowRemovals);
+  // Far longer than the part was given, as on a slow disk.
+  const slow = { attempt: () => new Promise<void>((resolve) => setTimeout(resolve, 5_000)), close: () => {}, [Symbol.dispose]: () => {} };
+  const going = removing(async () => slow, 60_000).then(() => 'gone', (error: { code?: string }) => error.code);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const spent = await took((endRemovals(), going));
+  assert.equal(await going, 'TimedOut');
+  assert.ok(spent > 800 && spent < 2_000, `${spent} ms`);
+});
+
 test('a link Windows does not let go is never gone through', { skip: !windows }, async (t) => {
   const [outer, elsewhere] = [folder(t), folder(t)];
   const tree = join(outer, 'tree');
@@ -121,8 +191,18 @@ test('the folder above exchanged for a link between two tries leads nowhere else
     const removal = removeFolder(tree, 5_000).catch(() => {});
     await eventually(() => !existsSync(join(tree, 'busy', 'in.txt')), 3_000, 'the first try did not come');
     await leave();
-    // Nothing waits here: the next try finds the link in the place of the folder it began in.
-    renameSync(above, aside);
+    // Nothing waits here: the next try finds the link in the place of the folder it began in. While a try is at work Windows
+    // refuses the rename.
+    const moved = (): boolean => {
+      try {
+        renameSync(above, aside);
+        return true;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EPERM') return false;
+        throw e;
+      }
+    };
+    if (!moved()) await eventually(moved, 3_000, 'the folder was never let go');
     symlinkSync(join(elsewhere, `${round}`), above, 'junction');
     exchanged += Number(existsSync(join(aside, 'Documents')));
     await removal;
