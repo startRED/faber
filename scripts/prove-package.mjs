@@ -54,12 +54,15 @@ try {
   assert.ok(loaded.length > 0 && loaded.every((file) => file.toLowerCase() === path.join(app, 'resources/faber-native.node').toLowerCase()), loaded.join());
   console.log(`ok  opened, answered, exported, searched; ${loaded.length} processes loaded ${path.relative(app, loaded[0])}`);
   await quit(first);
+  const listedBy = () => JSON.parse(readFileSync(path.join(data, 'conversation-list.json'), 'utf8')).build;
+  const program = listedBy();
 
   const second = await start();
   assert.deepEqual(it.read(id), said, 'the conversation after a restart');
   await it.say('And more', id);
   assert.equal(it.read(id).length, said.length * 2);
   await quit(second);
+  assert.equal(listedBy(), program, 'each start took itself for another program and read every conversation again');
   console.log('ok  the conversation was still there after a restart, and went on');
   console.log(existsSync(path.join(data, 'startup.log')) ? readFileSync(path.join(data, 'startup.log'), 'utf8').trim() : 'no startup.log');
 } finally {
