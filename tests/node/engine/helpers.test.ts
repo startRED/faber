@@ -398,6 +398,19 @@ test('a helper is never looser than the agent that asked', async (t) => {
   assert.equal((await d.hire(id, 'h0', d.piece(0))).start.launch.permissions, 'ask');
 });
 
+test('the weights an account learned decide between models that can do the piece', async (t) => {
+  const picks = async (dear: string): Promise<string | undefined> => {
+    const d = await crewDesk(t);
+    d.around.vendors = ['claude', 'codex'];
+    Object.assign(d.s.routing, { factor: ({ model }: { model: string }) => ({ m: model === dear ? 1000 : 1, w: 1, stepOk: true, read: 0 }) });
+    const { id } = await d.crew(0);
+    return (await d.hire(id, 'h0', { job: 'read', title: 'Read', brief: 'Find where the limits are.' })).start.launch.model;
+  };
+  const usual = await picks('');
+  assert.ok(usual);
+  assert.notEqual(await picks(usual), usual);
+});
+
 test('three helpers at a time', async (t) => {
   const d = await crewDesk(t);
   const { id } = await d.crew(3);

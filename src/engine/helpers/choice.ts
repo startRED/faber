@@ -35,8 +35,10 @@ export const refusalOf = (why: string): NoHelper =>
 /** Its sign-in is a confirmed plan, whatever is left of it now. */
 export const subscribed = (s: Services, vendor: Vendor): boolean => s.routing.vendors().includes(vendor) && (vendor === 'gemini' || s.routing.snap(vendor).billing === 'subscription');
 
-/** contract-request: `Routing.factor`: the hours of the week and the weights each account learned are inside `routing`. */
+/** contract-request: `Routing.factor` (`RoutingPlus`): the hours of the week and the weights each account learned are inside `routing`. */
 const factorOf = (s: Services): FactorOf => {
+  const { factor } = s.routing as { readonly factor?: FactorOf };
+  if (factor) return factor;
   const now = s.clock.now();
   const offset = -new Date(now).getTimezoneOffset() * 60;
   return ({ vendor, model }) => {
