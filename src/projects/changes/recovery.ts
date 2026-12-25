@@ -31,7 +31,7 @@ const unknown = (): RecoverySnapshot => ({
 
 /** One path git wrote. */
 function pathIn(bytes: Buffer | null): string | null {
-  const text = bytes && bytes.length <= GIT_PATH_BYTES ? textOf(bytes)?.replace(/[\r\n]+$/, '') : null;
+  const text = bytes && bytes.length <= GIT_PATH_BYTES ? textOf(bytes)?.replace(/(?<![\r\n])[\r\n]+$/, '') : null;
   return text && !/[\0\r\n]/.test(text) ? text : null;
 }
 async function pathFile(folder: string, name: string): Promise<string | null> {

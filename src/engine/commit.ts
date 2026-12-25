@@ -4,7 +4,7 @@ import type { Services } from '../contract/ports.ts';
 import { committed } from '../core/act.ts';
 import { onThisPc } from '../core/model.ts';
 import { candidates } from '../core/route.ts';
-import { lines, takeChars, trim, trimEnd, trimStart } from '../lib/text.ts';
+import { lines, takeChars, trim, trimEnd, trimStart, withoutEnds } from '../lib/text.ts';
 import { draftInput, pending, save } from '../projects/changes.ts';
 import type { Executor } from '../projects/project/git.ts';
 import { Fail } from '../shared/failure.ts';
@@ -23,7 +23,7 @@ const UNSEEN = /\p{Cc}|[\u00AD\u061C\u180E\u200B\u200E\u200F\u2028-\u202E\u2060-
 /** What a drafted message may keep: no hidden marks, no code fences, no quotes around it, and a bounded size. */
 export const cleanMessage = (text: string): string => {
   const kept = lines(text).filter((line) => !trimStart(line).startsWith('```')).map((line) => trimEnd(line.replace(UNSEEN, '')));
-  return takeChars(trim(trim(kept.join('\n')).replace(/^["'`“”]+|["'`“”]+$/gu, '')), LONGEST);
+  return takeChars(trim(withoutEnds(trim(kept.join('\n')), "\"'`“”")), LONGEST);
 };
 
 /** The copy whose changes are read and saved, or null: the conversation is gone, is no project's or has no copy of its own. */

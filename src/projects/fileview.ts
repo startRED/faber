@@ -3,7 +3,7 @@
 // folder, no protected file.
 import type { FileView } from '../shared/projects.ts';
 import { missing } from '../lib/files.ts';
-import { asciiLower, lines, trim } from '../lib/text.ts';
+import { asciiLower, lines, trim, withoutEnds, withoutLast } from '../lib/text.ts';
 import { WINDOWS } from '../store/permissions/path.ts';
 import { read, safe } from './changes/files.ts';
 import { FILE_BYTES } from './changes/list.ts';
@@ -65,7 +65,7 @@ function unescaped(text: string): string {
 function below(root: string, path: string): string | null {
   // A name the system holds that is no text would alias another folder once written as one.
   if (!root.isWellFormed()) return null;
-  const written = (WINDOWS ? nativePath(root).replaceAll('\\', '/') : root).replace(/\/+$/, '');
+  const written = withoutLast(WINDOWS ? nativePath(root).replaceAll('\\', '/') : root, '/');
   // Without its `\\?\` a folder whose name ends in a dot or a space is another folder for Windows.
   if (WINDOWS && written.split('/').some((part) => /[. ]$/.test(part))) return null;
   const head = path.slice(0, written.length);
@@ -88,7 +88,7 @@ export function literal(root: string, path: string): FileRef | null {
 
 /** The file `raw` names inside `root`, or null when it points anywhere else or at a protected file. */
 export function parse(root: string, raw: string): FileRef | null {
-  const bare = trim(raw).replace(/^[`"']+|[`"']+$/g, '').replace(/^file:\/\/(?:\/(?=[a-zA-Z]:))?/, '');
+  const bare = withoutEnds(trim(raw), "`\"'").replace(/^file:\/\/(?:\/(?=[a-zA-Z]:))?/, '');
   const { path, line, end } = splitLine(unescaped(bare));
   const file = literal(root, path.replaceAll('\\', '/'));
   return file && { ...file, ...(line && { line, ...(end !== undefined && { end }) }) };

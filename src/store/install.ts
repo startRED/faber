@@ -3,6 +3,7 @@
 import { constants } from 'node:fs';
 import { copyFile, mkdir, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { withoutLast } from '../lib/text.ts';
 import { NativeError, removeTree } from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import { utf8 } from './fault.ts';
@@ -189,7 +190,7 @@ const platformOf = (arch: string) => {
 
 async function installClaude(work: Work): Promise<string> {
   const { request, ports, tmp, downloads } = work;
-  const base = (request.sources?.claudeBase ?? 'https://downloads.claude.ai/claude-code-releases').replace(/\/+$/, '');
+  const base = withoutLast(request.sources?.claudeBase ?? 'https://downloads.claude.ai/claude-code-releases', '/');
   work.check(base);
   await makeFolders(work);
   work.stage('download');
@@ -288,7 +289,7 @@ async function publish(from: string, to: string): Promise<void> {
  * official script, that last step failing does not fail the install: the program is in place and Faber finds it there. */
 async function installAgy(work: Work): Promise<string> {
   const { request, ports, downloads } = work;
-  const base = request.sources?.agyBase?.replace(/\/+$/, '') ?? `https://${AGY_MANIFEST_HOST}`;
+  const base = request.sources?.agyBase?.replace(/(?<!\/)\/+$/, '') ?? `https://${AGY_MANIFEST_HOST}`;
   const platform = platformOf(work.arch).agy;
   const source = `${base}/manifests/${platform}.json`;
   work.check(source);

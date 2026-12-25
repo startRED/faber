@@ -5,7 +5,7 @@ import { relocatedCredentials, secret, type Var } from '../../store/permissions.
 import { linkStat, realOf, realOr } from '../../store/permissions/disk.ts';
 import { join, parts } from '../../store/permissions/path.ts';
 import { environment } from '../../store/permissions/places.ts';
-import { equalsIgnoringAsciiCase } from '../../lib/text.ts';
+import { equalsIgnoringAsciiCase, withoutLast } from '../../lib/text.ts';
 import { ownLog, safe } from '../changes/files.ts';
 import { nativePath } from '../project/git.ts';
 
@@ -20,7 +20,7 @@ const written = (real: string): string => {
     if (name !== '..') names.push(name);
     else if (last !== undefined && last !== '' && !last.endsWith(':')) names.pop();
   }
-  return names.join('/').replace(/\/+$/, '');
+  return withoutLast(names.join('/'), '/');
 };
 type Moved = readonly (readonly [path: string, file: boolean])[];
 /** Resolved each time: a moved folder can come to lead elsewhere while its variable stays the same. */
