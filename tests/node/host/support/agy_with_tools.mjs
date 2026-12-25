@@ -1,5 +1,5 @@
 // A stand-in for Antigravity that really starts the tool server it is given, as the CLI does: every prompt calls one of
-// Faber's tools through it and answers with what the tool said. `servers.txt` gets the process ids of the servers.
+// Faber's tools through it and answers with what the tool said. It asks for no hidden window: none may come of itself. `servers.txt` gets the process ids of the servers.
 import { spawn } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,7 +18,7 @@ const ask = (method, params) => new Promise((done) => {
   server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next++, method, params })}\n`);
 });
 const start = async ({ command, args, env }) => {
-  server = spawn(command, args, { env: { ...process.env, ...Object.fromEntries(env.map(({ name, value }) => [name, value])) }, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  server = spawn(command, args, { env: { ...process.env, ...Object.fromEntries(env.map(({ name, value }) => [name, value])) }, stdio: ['pipe', 'pipe', 'inherit'] });
   appendFileSync(join(world, 'servers.txt'), `${server.pid}\n`);
   lines(server.stdout, ({ id, result, error }) => waiting.get(id)?.(result ?? { error }));
   await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'agy', version: '1' } });

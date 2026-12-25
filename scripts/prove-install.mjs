@@ -11,14 +11,14 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { cpSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { freemem } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { folderHeld, programsNamed } from '../src/native/index.ts';
 import { dist } from './dist.mjs';
-import { eventually, faber, powershell, standIn } from './package-run.mjs';
+import { consoles, eventually, faber, powershell, processesOf, standIn } from './package-run.mjs';
 
 assert.equal(process.platform, 'win32');
 const root = path.resolve(import.meta.dirname, '..');
@@ -170,6 +170,12 @@ async function prove() {
   };
   const hosts = path.join(SystemRoot, 'System32/drivers/etc/hosts');
   const hostsBefore = readFileSync(hosts);
+  /** Whether github.com is the feed of this proof. The machine itself needs the real one, so it never lasts longer than a case.
+   * Out there no Faber finds an update it could install: each trusts this proof's key alone. */
+  const feeding = (on) => {
+    writeFileSync(hosts, on ? Buffer.concat([hostsBefore, Buffer.from('\r\n127.0.0.1 github.com\r\n')]) : hostsBefore);
+    run('ipconfig.exe', ['/flushdns']);
+  };
   const pfx = path.join(work, 'feed.pfx');
   const thumbprint = powershell(`
     $cert = New-SelfSignedCertificate -DnsName 'github.com' -Type SSLServerAuthentication -CertStoreLocation 'Cert:\\LocalMachine\\My'
@@ -247,11 +253,10 @@ async function prove() {
 
   try {
     await new Promise((resolve, reject) => { feed.once('error', reject); feed.listen(443, '127.0.0.1', resolve); });
-    writeFileSync(hosts, Buffer.concat([hostsBefore, Buffer.from('\r\n127.0.0.1 github.com\r\n')]));
-    powershell('Clear-DnsClientCache');
+    feeding(true);
 
     // ==== from nothing
-    keep({ now: 'from nothing' });
+    keep({ now: 'from nothing', pid: process.pid });
     assert.ok(!existsSync(data) && reg(UNINSTALL, 'DisplayName') === undefined, 'a runner without Faber');
     standIn(path.join(APPDATA, 'npm'), world);
     const standard = path.join(LOCALAPPDATA, 'Faber');
@@ -402,6 +407,26 @@ async function prove() {
     assert.deepEqual(sums(), old, "2.0's own profile was only read");
     said("2.0's profile is only read", { files: Object.keys(old).length });
     said('the new Faber opens', await measured(here));
+
+    // ==== a message to Antigravity, whose tool server is the packed command line: no console window may show up
+    keep({ now: 'a message to Antigravity' });
+    feeding(false);
+    let look = await consoles();
+    run('cmd.exe', ['/d', '/c', 'start "" cmd.exe /d /c exit']);
+    await pause(3000);
+    assert.notEqual((await look.seen()).length, 0, 'the look sees a console window');
+    here.open();
+    await answers(GOOD);
+    look = await consoles();
+    const { tools: given, said: toolSaid } = await here.tool('site');
+    await here.say('A console must not show for this either');
+    await pause(1000);
+    assert.deepEqual(await look.seen(), []);
+    assert.ok(given.includes('faber') && /rename/.test(toolSaid), toolSaid);
+    const servers = readFileSync(path.join(world, 'servers.txt'), 'utf8').trim().split('\n').map(Number);
+    assert.ok(processesOf(path.join(place, 'bin/faber.exe')).some((row) => servers.includes(row.pid)), 'the tool server is the packed command line');
+    await stop();
+    said('Antigravity answered with one of the tools of the installed Faber, and no console window showed', { tools: given });
 
     // ==== the new Faber open, then 2.0: 2.0 hands over and ends, and writes nothing
     keep({ now: 'the new Faber open, then 2.0' });
@@ -711,6 +736,7 @@ async function prove() {
 
     // ==== this Faber's own updater: a failed install, then a good one with a tool server still running
     keep({ now: "this Faber's own updater" });
+    feeding(true);
     offer = { version: '2.1.1', file: path.join(made, asset(BAD)) };
     const own = walk(place);
     open(['--autostart']);
@@ -821,7 +847,7 @@ async function prove() {
     const log = path.join(data, 'update.log');
     if (existsSync(log)) report.log = readFileSync(log, 'utf8').split('\n');
     report.requests = requests;
-    writeFileSync(hosts, hostsBefore);
+    feeding(false);
     feed.closeAllConnections();
     feed.close();
     run('taskkill.exe', ['/F', '/T', '/IM', 'faber.exe']);
@@ -831,10 +857,27 @@ async function prove() {
   }
 }
 
-/** Waits up to `minutes` for a proof that runs by itself; answers its report. */
+/** Waits up to `minutes` for a proof that runs by itself; answers its report. Notes the machine's health meanwhile, and ends
+ * the proof before it takes the machine with it. */
 async function follow(minutes) {
   const read = () => { try { return JSON.parse(readFileSync(reportFile, 'utf8')); } catch { return {}; } };
-  for (const end = Date.now() + minutes * 60_000; Date.now() < end && !read().done;) await pause(5000);
+  const health = path.join(path.dirname(reportFile), 'health.log');
+  for (const end = Date.now() + minutes * 60_000; Date.now() < end && !read().done;) {
+    const listed = run('tasklist.exe', ['/fo', 'csv', '/nh'], { timeout: 20_000 }).stdout ?? '';
+    const [all, fabers] = [listed.split('\n').length, listed.split('"faber.exe"').length - 1];
+    const freeMB = Math.round(freemem() / 1e6);
+    const { now, pid } = read();
+    appendFileSync(health, `${new Date().toISOString()} free=${freeMB}MB processes=${all} faber=${fabers} ${now ?? ''}\n`);
+    if (pid && (freeMB < 700 || fabers > 60)) {
+      writeFileSync(reportFile, JSON.stringify({ ...read(), done: true, error: `ended from outside: ${freeMB} MB free, ${fabers} processes of Faber` }, null, 2));
+      process.kill(pid);
+      const hosts = path.join(process.env.SystemRoot, 'System32/drivers/etc/hosts');
+      writeFileSync(hosts, readFileSync(hosts, 'latin1').replace('127.0.0.1 github.com\r\n', ''), 'latin1');
+      run('taskkill.exe', ['/F', '/T', '/IM', 'faber.exe']);
+      appendFileSync(health, listed);
+    }
+    await pause(5000);
+  }
   const { steps = [], now, minutes: at, done, pass, error } = read();
   console.log(JSON.stringify({ passed: steps.length, now, at, done, pass, error }, null, 2));
   return pass;
@@ -844,6 +887,6 @@ if (process.argv.includes('--build')) await build();
 else if (process.argv.includes('--start')) {
   const log = openSync(path.join(path.dirname(reportFile), 'proof.log'), 'w');
   spawn(process.execPath, [import.meta.filename], { detached: true, stdio: ['ignore', log, log] }).unref();
-} else if (process.argv.includes('--follow')) await follow(8);
+} else if (process.argv.includes('--follow')) await follow(4);
 else if (process.argv.includes('--end')) process.exitCode = (await follow(0)) ? 0 : 1;
 else await prove();

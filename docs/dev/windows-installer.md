@@ -83,6 +83,7 @@ own and holds a conversation in it.
 
 Never run a Faber installer on a PC with a real Faber: both share the keys above. `--product <Name>` builds one with keys of
 its own for a sandbox folder. The real proof runs on a hosted Windows when a branch `check/ts-installer-<n>` is pushed
-(`.github/workflows/installer-proof.yml`, `scripts/prove-install.mjs`), with the real app and a stand-in for the AI CLI. It
+(`.github/workflows/installer-proof.yml`, `scripts/prove-install.mjs`), with the real app and stand-ins for two AI CLIs. It
 signs with a key made in the run and changes the public key inside its installed copy of the public 2.0.0 and inside the new
-packages, so it does not prove the owner's signature on a real release.
+packages, so it does not prove the owner's signature on a real release. The report and the machine's health are uploaded every
+four minutes (`installer-proof-<nn>`), because a machine that is lost keeps nothing.
